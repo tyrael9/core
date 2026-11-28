@@ -13294,7 +13294,7 @@ if (f54mPassed)
         }
 
         std::vector<uint64> currentHostiles;
-        std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> currentThreatSnapshots;
+        std::vector<DirectHealThreatRecipientSnapshot> currentThreatSnapshots;
         if (f55dMutationApplied)
         {
             for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
@@ -13310,8 +13310,8 @@ if (f54mPassed)
             }
             std::sort(currentHostiles.begin(), currentHostiles.end());
             std::sort(currentThreatSnapshots.begin(), currentThreatSnapshots.end(),
-                [](PartyBotEngine::DirectHealThreatRecipientSnapshot const& left,
-                   PartyBotEngine::DirectHealThreatRecipientSnapshot const& right)
+                [](DirectHealThreatRecipientSnapshot const& left,
+                   DirectHealThreatRecipientSnapshot const& right)
                 {
                     return left.hostileGuid < right.hostileGuid;
                 });
@@ -13319,7 +13319,7 @@ if (f54mPassed)
                 IsExactDirectHealThreatRecipientSet(
                     f55dExpectedHostiles, currentHostiles);
             f55dSnapshotChanged = f55dGuidSetStable &&
-                !PartyBotEngine::IsExactDirectHealThreatRecipientSnapshot(
+                !IsExactDirectHealThreatRecipientSnapshot(
                     queuedSpell->m_partyBotDeferredExpectedThreatSnapshots,
                     currentThreatSnapshots);
         }

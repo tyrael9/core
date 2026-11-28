@@ -3841,11 +3841,34 @@ bool Spell::IsPartyBotDeferredImpactContextCurrent() const
     if (!PartyBotEngine::IsExactDirectHealThreatRecipientSnapshot(
             m_partyBotDeferredExpectedThreatSnapshots, currentThreatSnapshots))
     {
+        uint64 mismatchGuid = 0;
+        float expectedThreat = 0.0f;
+        float currentThreat = 0.0f;
+        for (auto const& expected : m_partyBotDeferredExpectedThreatSnapshots)
+        {
+            auto current = std::find_if(
+                currentThreatSnapshots.begin(), currentThreatSnapshots.end(),
+                [&expected](PartyBotEngine::DirectHealThreatRecipientSnapshot const& value)
+                {
+                    return value.hostileGuid == expected.hostileGuid;
+                });
+            if (current == currentThreatSnapshots.end() ||
+                current->threat != expected.threat)
+            {
+                mismatchGuid = expected.hostileGuid;
+                expectedThreat = expected.threat;
+                currentThreat = current == currentThreatSnapshots.end()
+                    ? 0.0f : current->threat;
+                break;
+            }
+        }
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSpellAdmission] impact threat-recipient values changed: spell=%u expectedCount=%u currentCount=%u.",
+            "[PartyBotSpellAdmission] impact threat-recipient values changed: spell=%u expectedCount=%u currentCount=%u hostileGuid=%llu expectedThreat=%.3f currentThreat=%.3f.",
             m_spellInfo ? m_spellInfo->Id : 0u,
             static_cast<uint32>(m_partyBotDeferredExpectedThreatSnapshots.size()),
-            static_cast<uint32>(currentThreatSnapshots.size()));
+            static_cast<uint32>(currentThreatSnapshots.size()),
+            static_cast<unsigned long long>(mismatchGuid),
+            expectedThreat, currentThreat);
         return false;
     }
 

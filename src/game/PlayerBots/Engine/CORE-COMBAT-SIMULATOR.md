@@ -12,6 +12,15 @@ Source commit [6a2a1eed](https://github.com/tyrael9/core/commit/6a2a1eed3baeb2d0
 The earlier trusted run [#2378](https://github.com/tyrael9/core/actions/runs/46181763333) failed before F55c cast admission because F54n intentionally left a third hostile reference in the shared fixture (gate=0, refsBefore=3). The correction snapshots/restores that state and constructs the isolated two-reference baseline, so #2384 now closes this fixture setup issue. F55c proves hostile-reference identity stability only; it does not prove threat-value changes on stable references or the complete proc/child/script threat graph.
 
 
+## F55d — queued same-reference threat-value drift (fixture implemented; trusted CI pending)
+
+The five-Player Core fixture creates an isolated two-reference baseline and queues the real instant self-targeted Desperate Prayer (19236) deferred SpellEvent. After prepare captures the two hostile GUIDs and raw threat values, the fixture increments the threat value for one already-present HostileReference. It explicitly verifies that the live GUID set remains identical (2 references), while the captured value snapshot differs; Group, Map, caster and recipient identity stay unchanged.
+
+At impact Core must reach the distinct `impact threat-recipient values changed` branch with matching expected/current counts and an exact hostile GUID plus expected/current raw float values. The runner requires authorization skipped, one Failed (not Interrupted) terminal, cleared current Spell, reaped event, unchanged health/mana and post-mutation threat values, no GCD/cooldown, restored AI and exact restoration of the original hostile reference set/values. The fixture is now mandatory in `tools/partybot-simulator/run-ci.sh`; PR-safe/trusted runtime validation is pending the CI runs for the new commit.
+
+This proves only same-reference value revalidation for the self-recipient used by the existing instant self-heal safety path. It does not authorize cast-time or party-target healing, or prove all recipients affected by `HostileRefManager::threatAssist`, numeric threat deltas across the whole party, or helpful-proc/Script/Aura/triggered-child closure.
+
+
 ## F54s — queued recipient leaves the Group (trusted runtime validated 2026-11-27 PT)
 
 Trusted push [#46065342721](https://github.com/tyrael9/core/actions/runs/46065342721) on F54s code [9648f47](https://github.com/tyrael9/core/commit/9648f476cc1b2b6ff456b8b7b11e5e7413838627) passed the full Linux ARM64 / Vanilla 5875 Core-backed simulator through final Runtime PASS; GDB reported normal inferior exit. Matching PR-safe build [#46065350461](https://github.com/tyrael9/core/actions/runs/46065350461) passed.

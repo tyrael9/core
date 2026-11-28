@@ -709,6 +709,33 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55c rejected a queued self-heal when a
 fi
 echo "[PartyBotSimulator] PASS: F55c rejected a deferred heal when its hostile-reference set changed between prepare and impact; authorization and deferred side effects remained blocked." | tee -a "$LOG_FILE"
 
+# F55d keeps the hostile GUID set stable while mutating one existing reference's
+# raw Core threat value. The new value gate must reject before authorization.
+f55d_line="$(grep -F '[PartyBotSimulator] F55d same-reference threat value drift:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "capturedValuesMatch=1" "threatMutationApplied=1" "sameGuidSet=1" "snapshotChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=2" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referencesRestored=1" "adapterRestored=1"; do
+    if [[ "$f55d_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55d same-reference threat-value assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+f55d_reject="$(grep -F '[PartyBotSpellAdmission] impact threat-recipient values changed: spell=19236 expectedCount=2 currentCount=2' "$LOG_FILE" | tail -n 1 || true)"
+if [[ -z "$f55d_reject" ]]; then
+    echo "[PartyBotSimulator] F55d did not reach Core's same-GUID numeric threat-value rejection branch." | tee -a "$LOG_FILE"
+    exit 1
+fi
+f55d_expected_threat="$(grep -oE 'expectedThreat=-?[0-9]+([.][0-9]+)?' <<< "$f55d_reject" | cut -d= -f2)"
+f55d_current_threat="$(grep -oE 'currentThreat=-?[0-9]+([.][0-9]+)?' <<< "$f55d_reject" | cut -d= -f2)"
+if ! [[ "$f55d_expected_threat" =~ ^-?[0-9]+([.][0-9]+)?$ && "$f55d_current_threat" =~ ^-?[0-9]+([.][0-9]+)?$ ]] ||
+   ! awk -v expected="$f55d_expected_threat" -v current="$f55d_current_threat" 'BEGIN { if (current <= expected + 0.5) exit 1 }'; then
+    echo "[PartyBotSimulator] F55d Core expected/current raw threat values did not prove a positive same-reference mutation." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F55d rejected a deferred heal when a captured HostileReference threat value changed with an unchanged GUID set; authorization and deferred side effects remained blocked." | tee -a "$LOG_FILE"
+
 f54q_line="$(grep -F '[PartyBotSimulator] F54q queued deferred-cast interruption:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
 for expected in "castAccepted=1" "queuedBeforeCancel=1" "interruptApi=1" "currentSpellCleared=1" "spellFinished=1" "eventRetained=1" "terminalInterrupted=1" "authorizeSkipped=1" "terminalOnce=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "adapterRestored=1"; do
     if [[ "$f54q_line" != *"$expected"* ]]; then

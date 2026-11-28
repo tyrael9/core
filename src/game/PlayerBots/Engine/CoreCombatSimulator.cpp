@@ -13262,15 +13262,17 @@ if (f54mPassed)
             for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
                  ref; ref = ref->next())
             {
+                Unit* source = ref->getSourceUnit();
                 bool found = false;
-                for (auto const& snapshot :
-                     queuedSpell->m_partyBotDeferredExpectedThreatSnapshots)
-                    if (snapshot.hostileGuid ==
-                        ref->getUnitGuid().GetRawValue())
-                    {
-                        found = std::fabs(snapshot.threat - ref->getThreat()) < 0.001f;
-                        break;
-                    }
+                if (source)
+                    for (auto const& snapshot :
+                         queuedSpell->m_partyBotDeferredExpectedThreatSnapshots)
+                        if (snapshot.hostileGuid ==
+                            source->GetObjectGuid().GetRawValue())
+                        {
+                            found = std::fabs(snapshot.threat - ref->getThreat()) < 0.001f;
+                            break;
+                        }
                 if (!found)
                 {
                     f55dCapturedValuesMatch = false;
@@ -13303,10 +13305,15 @@ if (f54mPassed)
                 ++f55dRefsAfter;
                 Unit* source = ref->getSourceUnit();
                 if (source)
-                    currentHostiles.push_back(
-                        source->GetObjectGuid().GetRawValue());
-                currentThreatSnapshots.emplace_back(
-                    ref->getUnitGuid().GetRawValue(), ref->getThreat());
+                {
+                    uint64 const hostileGuid =
+                        source->GetObjectGuid().GetRawValue();
+                    currentHostiles.push_back(hostileGuid);
+                    currentThreatSnapshots.emplace_back(
+                        hostileGuid, ref->getThreat());
+                }
+                else
+                    currentThreatSnapshots.emplace_back(0, ref->getThreat());
             }
             std::sort(currentHostiles.begin(), currentHostiles.end());
             std::sort(currentThreatSnapshots.begin(), currentThreatSnapshots.end(),

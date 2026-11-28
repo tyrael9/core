@@ -3709,9 +3709,11 @@ namespace
 // an identity snapshot only: it intentionally does not estimate threat points
 // or claim proc/child-effect closure.
 bool CollectPartyBotDeferredThreatRecipientGuids(
-    Unit* recipient, std::vector<uint64>& hostileGuids)
+    Unit* recipient, std::vector<uint64>& hostileGuids,
+    std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot>& threatSnapshots)
 {
     hostileGuids.clear();
+    threatSnapshots.clear();
     if (!recipient || !recipient->IsInWorld() || !recipient->IsAlive() ||
         !recipient->GetMap())
         return false;
@@ -3733,6 +3735,7 @@ bool CollectPartyBotDeferredThreatRecipientGuids(
             hostileUnit->GetMap() != recipient->GetMap())
         {
             hostileGuids.clear();
+            threatSnapshots.clear();
             return false;
         }
 
@@ -3741,14 +3744,23 @@ bool CollectPartyBotDeferredThreatRecipientGuids(
         if (!hostileGuid)
         {
             hostileGuids.clear();
+            threatSnapshots.clear();
             return false;
         }
+
         hostileGuids.push_back(hostileGuid);
+        threatSnapshots.emplace_back(hostileGuid, reference->getThreat());
     }
 
     std::sort(hostileGuids.begin(), hostileGuids.end());
-    return PartyBotEngine::IsCanonicalDirectHealThreatRecipientSet(
-        hostileGuids);
+    std::sort(threatSnapshots.begin(), threatSnapshots.end(),
+        [](PartyBotEngine::DirectHealThreatRecipientSnapshot const& left,
+           PartyBotEngine::DirectHealThreatRecipientSnapshot const& right)
+        {
+            return left.hostileGuid < right.hostileGuid;
+        });
+    return PartyBotEngine::IsCanonicalDirectHealThreatRecipientSet(hostileGuids) &&
+        PartyBotEngine::IsCanonicalDirectHealThreatRecipientSnapshot(threatSnapshots);
 }
 } // namespace
 
@@ -3761,6 +3773,7 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     m_partyBotDeferredExpectedMapId = 0;
     m_partyBotDeferredExpectedInstanceId = 0;
     m_partyBotDeferredExpectedHostileGuids.clear();
+    m_partyBotDeferredExpectedThreatSnapshots.clear();
 
     Player* caster = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
     Player* recipient = m_targets.getUnitTarget()
@@ -3782,7 +3795,8 @@ bool Spell::CapturePartyBotDeferredImpactContext()
         caster->GetMapId() != recipient->GetMapId() ||
         caster->GetInstanceId() != recipient->GetInstanceId() ||
         !CollectPartyBotDeferredThreatRecipientGuids(
-            recipient, m_partyBotDeferredExpectedHostileGuids))
+            recipient, m_partyBotDeferredExpectedHostileGuids,
+            m_partyBotDeferredExpectedThreatSnapshots))
         return false;
 
     m_partyBotDeferredExpectedCasterGuid =
@@ -3810,8 +3824,9 @@ bool Spell::IsPartyBotDeferredImpactContextCurrent() const
         return false;
 
     std::vector<uint64> currentHostileGuids;
+    std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> currentThreatSnapshots;
     if (!CollectPartyBotDeferredThreatRecipientGuids(
-            recipient, currentHostileGuids) ||
+            recipient, currentHostileGuids, currentThreatSnapshots) ||
         !PartyBotEngine::IsExactDirectHealThreatRecipientSet(
             m_partyBotDeferredExpectedHostileGuids, currentHostileGuids))
     {
@@ -3820,6 +3835,17 @@ bool Spell::IsPartyBotDeferredImpactContextCurrent() const
             m_spellInfo ? m_spellInfo->Id : 0u,
             static_cast<uint32>(m_partyBotDeferredExpectedHostileGuids.size()),
             static_cast<uint32>(currentHostileGuids.size()));
+        return false;
+    }
+
+    if (!PartyBotEngine::IsExactDirectHealThreatRecipientSnapshot(
+            m_partyBotDeferredExpectedThreatSnapshots, currentThreatSnapshots))
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSpellAdmission] impact threat-recipient values changed: spell=%u expectedCount=%u currentCount=%u.",
+            m_spellInfo ? m_spellInfo->Id : 0u,
+            static_cast<uint32>(m_partyBotDeferredExpectedThreatSnapshots.size()),
+            static_cast<uint32>(currentThreatSnapshots.size()));
         return false;
     }
 

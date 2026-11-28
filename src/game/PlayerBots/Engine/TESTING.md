@@ -43,13 +43,21 @@ Validation for source commit 6a2a1eed:
 - Trusted push #2384: success; pure tests, report collector, Configure, full ARM64 build and fixture-backed Core simulator passed. The exact Core mismatch branch and no-side-effect/terminal/cleanup assertions passed, the run reached final Runtime PASS, and GDB exited normally. Artifact: #15279712331.
 - Historical trusted #2378 exposed fixture coupling before cast admission (gate=0, refsBefore=3); the #2384 result confirms the isolated two-reference baseline and exact restoration fix.
 
-This closes only the hostile-reference identity sub-gate. It does not prove changing threat values on stable references, complete hostile/recipient threat deltas, or the full helpful-proc/SpellScript/AuraScript/triggered-child graph. Those remain H3 blockers; cast-time admission stays fail-closed.
+This closes the hostile-reference identity sub-gate. F55d now adds a value-only snapshot of each reference's raw Core threat amount and rechecks it at impact; pure Engine tests prove same-GUID amount drift is rejected and negative/non-finite amounts are invalid. Existing simulator fixtures cover the unchanged-value path, but a real queued-cast numeric-drift fixture is still pending. Complete hostile/recipient threat deltas and the full helpful-proc/SpellScript/AuraScript/triggered-child graph remain H3 blockers; cast-time admission stays fail-closed.
 
 ## F55d preparation — HealReservation terminal status matrix (pure tests)
 
 The standalone test TestPriestHealReservationStartRollbackAndTerminalRelease now exercises Succeeded, Failed and Interrupted Core terminal statuses after the adapter reports a successful cast start. Each terminal is correlated by exact heal type, target, owner, action ID and spell ID; another healer's reservation remains intact, and duplicate terminal delivery is harmless. The companion reservation test covers mismatched action/spell/target/encounter events.
 
 This is a pure listener/action-contract test, not a Core-backed cast-time-heal fixture. The live PartyBotAI registration and terminal-forwarding path exists, but an end-to-end timed cast still needs trusted positive/negative admission, target/threat revalidation, no-side-effect rejection, and mana/GCD/cooldown plus reservation cleanup assertions. Keep the Core m_timer > 0 deferred-cast veto until those tests pass; no healer dispatch is enabled.
+
+
+
+## F55d — same-reference threat-value snapshot (implementation; trusted negative fixture pending)
+
+The deferred instant self-heal now captures each live HostileReference as a canonical (hostile GUID, raw Core threat float) pair at prepare and recollects the same pairs after Core rebuilds the impact target list. The GUID-set check remains separate so F55c keeps its exact historical diagnostic. If the GUID set is unchanged but any existing reference's raw value changes, the new impact-value gate rejects before authorization, GCD/cooldown, power, threat/proc or healing effects. Values must be finite and nonnegative; snapshots are sorted by nonzero unique GUID. The comparison is exact because both samples come from the same Core float storage, not independently calculated estimates.
+
+Pure test TestDirectHealThreatRecipientSetIdentity now also covers a stable GUID set with one changed threat amount, duplicate/zero GUIDs and negative/NaN/infinite values. This is still a self-recipient snapshot only: it does not yet prove threat fan-out to all Group members or proc/child/script closure. Existing simulator fixtures cover the unchanged-value acceptance path and F55c identity drift; a new real queued-cast fixture changing only an existing HostileReference value is required before this F55d slice can be called trusted-runtime validated.
 
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 

@@ -4275,6 +4275,35 @@ void TestDirectHealThreatRecipientSetIdentity()
         std::vector<std::uint64_t>{101, 202, 202}));
     assert(!IsExactDirectHealThreatRecipientSet(
         expected, std::vector<std::uint64_t>{}));
+
+    std::vector<DirectHealThreatRecipientSnapshot> const threatExpected{
+        {101, 0.0f}, {202, 250.0f}, {303, 600.5f}};
+    assert(IsCanonicalDirectHealThreatRecipientSnapshot(threatExpected));
+    assert(IsExactDirectHealThreatRecipientSnapshot(threatExpected, threatExpected));
+    assert(HaveSameDirectHealThreatRecipientGuids(threatExpected, threatExpected));
+
+    std::vector<DirectHealThreatRecipientSnapshot> changedAmount = threatExpected;
+    changedAmount[1].threat += 0.25f;
+    assert(HaveSameDirectHealThreatRecipientGuids(threatExpected, changedAmount));
+    assert(!IsExactDirectHealThreatRecipientSnapshot(threatExpected, changedAmount));
+
+    std::vector<DirectHealThreatRecipientSnapshot> changedIdentity = threatExpected;
+    changedIdentity[1].hostileGuid = 204;
+    assert(!HaveSameDirectHealThreatRecipientGuids(threatExpected, changedIdentity));
+    assert(!IsExactDirectHealThreatRecipientSnapshot(threatExpected, changedIdentity));
+
+    assert(!IsCanonicalDirectHealThreatRecipientSnapshot(
+        std::vector<DirectHealThreatRecipientSnapshot>{{101, 100.0f}, {101, 200.0f}}));
+    assert(!IsCanonicalDirectHealThreatRecipientSnapshot(
+        std::vector<DirectHealThreatRecipientSnapshot>{{0, 100.0f}}));
+    assert(!IsCanonicalDirectHealThreatRecipientSnapshot(
+        std::vector<DirectHealThreatRecipientSnapshot>{{101, -1.0f}}));
+    assert(!IsCanonicalDirectHealThreatRecipientSnapshot(
+        std::vector<DirectHealThreatRecipientSnapshot>{
+            {101, std::numeric_limits<float>::quiet_NaN()}}));
+    assert(!IsCanonicalDirectHealThreatRecipientSnapshot(
+        std::vector<DirectHealThreatRecipientSnapshot>{
+            {101, std::numeric_limits<float>::infinity()}}));
 }
 
 void TestDirectHealHelpfulProcRiskClassifier() {

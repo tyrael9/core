@@ -31,6 +31,7 @@
 #include "Player.h"
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
+#include "PlayerBots/Engine/DirectHealImpactContract.h"
 #include <vector>
 #include <memory>
 
@@ -304,6 +305,7 @@ class Spell
         uint32 m_partyBotDeferredExpectedMapId = 0;
         uint32 m_partyBotDeferredExpectedInstanceId = 0;
         std::vector<uint64> m_partyBotDeferredExpectedHostileGuids;
+        std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
         bool m_partyBotDeferredEffectsCommitted = false;
         uint32 m_partyBotDeferredInterruptFlags = 0;
         uint64 m_partyBotItemUseId = 0;

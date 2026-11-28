@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_DIRECT_HEAL_IMPACT_CONTRACT_H
 #define MANGOS_PARTYBOT_DIRECT_HEAL_IMPACT_CONTRACT_H
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -129,6 +130,63 @@ inline bool IsExactDirectHealThreatRecipientSet(
     return IsCanonicalDirectHealThreatRecipientSet(expected) &&
         IsCanonicalDirectHealThreatRecipientSet(current) &&
         expected == current;
+}
+
+// Value snapshot for one live hostile source. A stable GUID set is not enough:
+// Core can change threat on an existing HostileReference without adding/removing
+// the reference. The float is the raw Core reference value, not an estimate.
+struct DirectHealThreatRecipientSnapshot
+{
+    std::uint64_t hostileGuid;
+    float threat;
+
+    DirectHealThreatRecipientSnapshot()
+        : hostileGuid(0), threat(0.0f) {}
+
+    DirectHealThreatRecipientSnapshot(std::uint64_t guid, float amount)
+        : hostileGuid(guid), threat(amount) {}
+};
+
+inline bool IsCanonicalDirectHealThreatRecipientSnapshot(
+    std::vector<DirectHealThreatRecipientSnapshot> const& snapshots)
+{
+    for (std::size_t index = 0; index < snapshots.size(); ++index)
+    {
+        DirectHealThreatRecipientSnapshot const& snapshot = snapshots[index];
+        if (!snapshot.hostileGuid || !std::isfinite(snapshot.threat) ||
+            snapshot.threat < 0.0f ||
+            (index && snapshots[index - 1].hostileGuid >= snapshot.hostileGuid))
+            return false;
+    }
+    return true;
+}
+
+inline bool HaveSameDirectHealThreatRecipientGuids(
+    std::vector<DirectHealThreatRecipientSnapshot> const& expected,
+    std::vector<DirectHealThreatRecipientSnapshot> const& current)
+{
+    if (!IsCanonicalDirectHealThreatRecipientSnapshot(expected) ||
+        !IsCanonicalDirectHealThreatRecipientSnapshot(current) ||
+        expected.size() != current.size())
+        return false;
+
+    for (std::size_t index = 0; index < expected.size(); ++index)
+        if (expected[index].hostileGuid != current[index].hostileGuid)
+            return false;
+    return true;
+}
+
+inline bool IsExactDirectHealThreatRecipientSnapshot(
+    std::vector<DirectHealThreatRecipientSnapshot> const& expected,
+    std::vector<DirectHealThreatRecipientSnapshot> const& current)
+{
+    if (!HaveSameDirectHealThreatRecipientGuids(expected, current))
+        return false;
+
+    for (std::size_t index = 0; index < expected.size(); ++index)
+        if (expected[index].threat != current[index].threat)
+            return false;
+    return true;
 }
 
 } // namespace PartyBotEngine

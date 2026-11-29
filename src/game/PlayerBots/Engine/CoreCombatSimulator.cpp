@@ -13282,13 +13282,40 @@ if (f54mPassed)
             }
         }
 
-        // F55e: first exercise the live Core impact-context predicate with
-        // the non-empty GUID/value snapshot unchanged. This is a read-only
-        // predicate probe; the queued SpellEvent remains pending and no effects
-        // are committed. F55d then mutates the same reference to verify denial.
+        // F55e: exercise the exact Core threat-snapshot comparator against
+        // the live, non-empty HostileReference set before F55d mutates it.
+        // Collect source GUID + raw value from Core references, then run the
+        // same comparator used by IsPartyBotDeferredImpactContextCurrent.
+        // This is read-only; the queued SpellEvent remains pending.
         if (f55dCapturedValuesMatch)
+        {
+            std::vector<uint64> stableHostileGuids;
+            std::vector<DirectHealThreatRecipientSnapshot> stableThreatSnapshots;
+            for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
+                 ref; ref = ref->next())
+            {
+                Unit* source = ref->getSourceUnit();
+                uint64 const hostileGuid = source
+                    ? source->GetObjectGuid().GetRawValue() : 0;
+                stableHostileGuids.push_back(hostileGuid);
+                stableThreatSnapshots.emplace_back(hostileGuid, ref->getThreat());
+            }
+            std::sort(stableHostileGuids.begin(), stableHostileGuids.end());
+            std::sort(stableThreatSnapshots.begin(), stableThreatSnapshots.end(),
+                [](DirectHealThreatRecipientSnapshot const& left,
+                   DirectHealThreatRecipientSnapshot const& right)
+                {
+                    return left.hostileGuid < right.hostileGuid;
+                });
             f55eStableSnapshotAccepted =
-                queuedSpell->IsPartyBotDeferredImpactContextCurrent();
+                stableHostileGuids.size() == 2 &&
+                IsExactDirectHealThreatRecipientSet(
+                    queuedSpell->m_partyBotDeferredExpectedHostileGuids,
+                    stableHostileGuids) &&
+                IsExactDirectHealThreatRecipientSnapshot(
+                    queuedSpell->m_partyBotDeferredExpectedThreatSnapshots,
+                    stableThreatSnapshots);
+        }
 
         // Mutate an existing reference. Its source GUID and the complete
         // recipient GUID set must remain unchanged.

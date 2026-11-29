@@ -23,8 +23,8 @@ namespace PartyBotEngine
 namespace
 {
 constexpr uint32 SimulatorAuraSpellId = 21562; // Power Word: Fortitude
-constexpr uint32 RootHealSpellId = 2052;       // Lesser Heal
-constexpr uint32 ChildHealSpellId = 2050;      // Lesser Heal (lower rank)
+constexpr uint32 RootHealSpellId = 19236;      // Desperate Prayer (instant self-heal)
+constexpr uint32 ChildHealSpellId = 2050;      // Lesser Heal (triggered child)
 
 struct AuraProcFixtureState
 {
@@ -35,6 +35,7 @@ struct AuraProcFixtureState
     uint32 rootCheckProcCount = 0;
     uint32 childCheckProcCount = 0;
     uint32 onProcCount = 0;
+    bool scriptAttached = false;
     SpellCastResult childCastResult = SPELL_FAILED_ERROR;
 };
 
@@ -150,8 +151,6 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     Creature* hostile1 = nullptr;
     bool passed = false;
     uint32 const oldAuraScriptId = auraSpellConst->ScriptId;
-    Spell* const unused = nullptr;
-    (void)unused;
 
     uint32 const syntheticScriptId = sScriptMgr.GetScriptIdsCount();
     Script fixtureScript;
@@ -169,7 +168,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     do
     {
         caster = map->SummonCreature(creatureEntry, 0.0f, 0.0f, 0.0f, 0.0f);
-        target = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
+        target = caster; // Desperate Prayer is an instant self-heal.
         hostile0 = map->SummonCreature(creatureEntry, 4.0f, 0.0f, 0.0f, 0.0f);
         hostile1 = map->SummonCreature(creatureEntry, 6.0f, 0.0f, 0.0f, 0.0f);
         if (!caster || !target || !hostile0 || !hostile1)
@@ -201,11 +200,16 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
             SimulatorAuraSpellId, 0, caster);
         if (!aura || !caster->HasAura(SimulatorAuraSpellId))
             break;
+        state.scriptAttached = aura->GetAuraScript() != nullptr;
+        if (!state.scriptAttached)
+            break;
 
         state.target = target;
         state.targetHealthBeforeRoot = target->GetHealth();
+        // A non-triggered instant root is required here: Core intentionally
+        // suppresses the proc pipeline for triggered casts.
         SpellCastResult const rootResult = caster->CastSpell(
-            target, RootHealSpellId, true);
+            target, RootHealSpellId, false);
         uint32 const totalEffectiveGain = target->GetHealth() -
             state.targetHealthBeforeRoot;
         float const hostile0After = hostile0->GetThreatManager().getThreat(target);
@@ -216,8 +220,10 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
             0.5f * static_cast<float>(totalEffectiveGain) / 2.0f;
 
         bool const callbackParity =
+            state.scriptAttached &&
             state.rootCheckProcCount >= 1 &&
-            state.childCheckProcCount >= 1 &&
+            // Triggered child casts do not enter the Core proc pipeline.
+            state.childCheckProcCount == 0 &&
             state.onProcCount == 1 &&
             state.childCastResult == SPELL_CAST_OK &&
             state.rootEffectiveGain > 0 &&
@@ -230,11 +236,11 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
         passed = rootResult == SPELL_CAST_OK && callbackParity && threatParity;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] F56c AuraScript child-heal closure: "
-            "rootCast=%u rootCheck=%u childCheck=%u onProc=%u childCast=%u "
+            "rootCast=%u scriptAttached=%u rootCheck=%u childCheck=%u onProc=%u childCast=%u "
             "rootGain=%u childGain=%u totalGain=%u refs=2 "
             "expectedPerReference=%.3f actualThreat=%.3f/%.3f "
             "callbackParity=%u threatParity=%u.",
-            rootResult == SPELL_CAST_OK,
+            rootResult == SPELL_CAST_OK, state.scriptAttached,
             state.rootCheckProcCount, state.childCheckProcCount,
             state.onProcCount, state.childCastResult == SPELL_CAST_OK,
             state.rootEffectiveGain, state.childEffectiveGain,
@@ -253,7 +259,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     // removal first so their threat references and Aura holders are released.
     if (caster)
         map->AddObjectToRemoveList(caster);
-    if (target)
+    if (target && target != caster)
         map->AddObjectToRemoveList(target);
     if (hostile0)
         map->AddObjectToRemoveList(hostile0);
@@ -264,7 +270,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56c exercised real AuraScript OnCheckProc and OnProc callbacks; OnProc cast a real triggered heal child, recursive child proc was vetoed, both hostile ThreatManager deltas matched effective healing assist, and all temporary script/Aura/Map state was restored.");
+            "[PartyBotSimulator] PASS: F56c exercised real AuraScript OnCheckProc and OnProc callbacks from a non-triggered instant self-heal; OnProc cast a real triggered Lesser Heal child, the triggered child correctly bypassed the proc pipeline, both hostile ThreatManager deltas matched combined effective healing assist, and all temporary script/Aura/Map state was restored.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56c AuraScript callback/child-heal fixture failed or did not close its measured threat effects.");

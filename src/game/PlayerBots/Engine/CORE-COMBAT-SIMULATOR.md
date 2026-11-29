@@ -178,7 +178,7 @@ These are isolated fixture-backed Core observations only. Push #45558184533 pass
 
 ---
 
-## Current Core runtime validation status (2026-11-22)
+## Historical Core runtime validation status (snapshot 2026-11-22)
 
 **F46/F47/F48 are closed; F49
 

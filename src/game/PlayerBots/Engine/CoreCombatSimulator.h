@@ -7,6 +7,7 @@ namespace PartyBotEngine
 {
 bool RunCoreMapLifecycleSmokeTest(std::uint32_t mapId);
 bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId);
+bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId);
 }
 
 #endif

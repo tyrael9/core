@@ -119,6 +119,101 @@ AuraScript* CreateSimulatorAuraProcScript(SpellEntry const* /*spell*/)
     return new SimulatorAuraProcScript();
 }
 
+
+struct SpellScriptFixtureState
+{
+    uint32 factoryCount = 0;
+    uint32 initCount = 0;
+    uint32 checkCount = 0;
+    uint32 acceptedCheckCount = 0;
+    uint32 rejectedCheckCount = 0;
+    uint32 successfulStartCount = 0;
+    uint32 onCastCount = 0;
+    uint32 effectExecuteCount = 0;
+    uint32 effectIndexZeroCount = 0;
+    uint32 hitCount = 0;
+    uint32 afterHitCount = 0;
+    uint32 successfulFinishCount = 0;
+    bool rejectNextCast = false;
+};
+
+SpellScriptFixtureState* s_spellScriptFixtureState = nullptr;
+
+class SimulatorSpellScript final : public SpellScript
+{
+public:
+    void OnInit(Spell* /*spell*/) override
+    {
+        if (s_spellScriptFixtureState)
+            ++s_spellScriptFixtureState->initCount;
+    }
+
+    SpellCastResult OnCheckCast(Spell* /*spell*/, bool /*strict*/) const override
+    {
+        if (!s_spellScriptFixtureState)
+            return SPELL_FAILED_BAD_TARGETS;
+
+        SpellScriptFixtureState& state = *s_spellScriptFixtureState;
+        ++state.checkCount;
+        if (state.rejectNextCast)
+        {
+            ++state.rejectedCheckCount;
+            return SPELL_FAILED_BAD_TARGETS;
+        }
+
+        ++state.acceptedCheckCount;
+        return SPELL_CAST_OK;
+    }
+
+    void OnSuccessfulStart(Spell* /*spell*/) const override
+    {
+        if (s_spellScriptFixtureState)
+            ++s_spellScriptFixtureState->successfulStartCount;
+    }
+
+    void OnCast(Spell* /*spell*/) const override
+    {
+        if (s_spellScriptFixtureState)
+            ++s_spellScriptFixtureState->onCastCount;
+    }
+
+    bool OnEffectExecute(Spell* /*spell*/, SpellEffectIndex effIdx) const override
+    {
+        if (s_spellScriptFixtureState)
+        {
+            ++s_spellScriptFixtureState->effectExecuteCount;
+            if (effIdx == EFFECT_INDEX_0)
+                ++s_spellScriptFixtureState->effectIndexZeroCount;
+        }
+        return true;
+    }
+
+    void OnHit(Spell* /*spell*/, SpellMissInfo missInfo) const override
+    {
+        if (s_spellScriptFixtureState && missInfo == SPELL_MISS_NONE)
+            ++s_spellScriptFixtureState->hitCount;
+    }
+
+    void OnAfterHit(Spell* /*spell*/) const override
+    {
+        if (s_spellScriptFixtureState)
+            ++s_spellScriptFixtureState->afterHitCount;
+    }
+
+    void OnSuccessfulFinish(Spell* /*spell*/) const override
+    {
+        if (s_spellScriptFixtureState)
+            ++s_spellScriptFixtureState->successfulFinishCount;
+    }
+};
+
+SpellScript* CreateSimulatorSpellScript(SpellEntry const* /*spell*/)
+{
+    if (s_spellScriptFixtureState)
+        ++s_spellScriptFixtureState->factoryCount;
+    return new SimulatorSpellScript();
+}
+
 uint32 FindSimulatorCreatureEntry()
 {
     for (auto const& entry : sObjectMgr.GetCreatureInfoMap())
@@ -331,4 +426,153 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 
     return passed;
 }
+
+bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
+{
+    uint32 const creatureEntry = FindSimulatorCreatureEntry();
+    SpellEntry const* childSpellConst = sSpellMgr.GetSpellEntry(ChildHealSpellId);
+    if (!creatureEntry || !childSpellConst ||
+        childSpellConst->Effect[EFFECT_INDEX_0] != SPELL_EFFECT_HEAL ||
+        !childSpellConst->IsPositiveSpell())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56d could not resolve a Creature or the Vanilla Lesser Heal effect.");
+        return false;
+    }
+
+    Map* map = sMapMgr.CreateTestMap(mapId, true, 0.0f, 0.0f);
+    if (!map)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56d could not create its isolated test Map.");
+        return false;
+    }
+
+    Creature* caster = nullptr;
+    Creature* target = nullptr;
+    bool passed = false;
+    bool callbackParity = false;
+    bool rejectionParity = false;
+    uint32 const oldScriptId = childSpellConst->ScriptId;
+    uint32 const syntheticScriptId = sScriptMgr.GetScriptIdsCount();
+
+    Script fixtureScript;
+    fixtureScript.Name = "PartyBotSpellScriptSimulatorFixture";
+    fixtureScript.GetSpellScript = &CreateSimulatorSpellScript;
+    Script* const previousScript = sScriptMgr.ExchangeScript(
+        syntheticScriptId, &fixtureScript);
+
+    SpellEntry* childSpell = const_cast<SpellEntry*>(childSpellConst);
+    childSpell->ScriptId = syntheticScriptId;
+
+    SpellScriptFixtureState state;
+    s_spellScriptFixtureState = &state;
+
+    SpellCastResult acceptedResult = SPELL_FAILED_ERROR;
+    SpellCastResult rejectedResult = SPELL_CAST_OK;
+    uint32 acceptedHeal = 0;
+    uint32 rejectedHeal = 0;
+    uint32 healthBeforeRejected = 0;
+
+    do
+    {
+        caster = map->SummonCreature(creatureEntry, 0.0f, 0.0f, 0.0f, 0.0f);
+        target = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
+        if (!caster || !target)
+            break;
+
+        caster->SetFactionTemplateId(1);
+        target->SetFactionTemplateId(1);
+        caster->SetLevel(60);
+        target->SetLevel(60);
+        target->SetMaxHealth(5000);
+        target->SetHealth(1);
+
+        uint32 const healthBeforeAccepted = target->GetHealth();
+        acceptedResult = caster->CastSpell(
+            target, childSpell, true, nullptr, nullptr, caster->GetObjectGuid());
+        uint32 const healthAfterAccepted = target->GetHealth();
+        acceptedHeal = healthAfterAccepted > healthBeforeAccepted
+            ? healthAfterAccepted - healthBeforeAccepted : 0;
+
+        // The same real Core SpellEntry is replayed, but the attached SpellScript
+        // now vetoes it during CheckCast. No success/effect callback may run.
+        state.rejectNextCast = true;
+        healthBeforeRejected = target->GetHealth();
+        rejectedResult = caster->CastSpell(
+            target, childSpell, true, nullptr, nullptr, caster->GetObjectGuid());
+        uint32 const healthAfterRejected = target->GetHealth();
+        rejectedHeal = healthAfterRejected > healthBeforeRejected
+            ? healthAfterRejected - healthBeforeRejected : 0;
+
+        // Triggered spells finish synchronously, while their SpellEvents are
+        // still owned by the fixture Unit until the next Core Map update.
+        map->Update(1);
+
+        bool const factoryAndInitParity =
+            state.factoryCount == 2 && state.initCount == 2;
+        bool const checkParity =
+            state.checkCount == 2 &&
+            state.acceptedCheckCount == 1 &&
+            state.rejectedCheckCount == 1;
+        callbackParity =
+            state.successfulStartCount == 1 &&
+            state.onCastCount == 1 &&
+            state.effectExecuteCount == 1 &&
+            state.effectIndexZeroCount == 1 &&
+            state.hitCount == 1 &&
+            state.afterHitCount == 1 &&
+            state.successfulFinishCount == 1;
+        rejectionParity =
+            acceptedResult == SPELL_CAST_OK &&
+            rejectedResult == SPELL_FAILED_BAD_TARGETS &&
+            acceptedHeal > 0 &&
+            rejectedHeal == 0 &&
+            target->GetHealth() == healthBeforeRejected;
+
+        passed = factoryAndInitParity && checkParity &&
+            callbackParity && rejectionParity;
+
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F56d SpellScript lifecycle: "
+            "factory=%u init=%u check=%u acceptedCheck=%u rejectedCheck=%u "
+            "start=%u onCast=%u effect=%u effect0=%u hit=%u afterHit=%u finish=%u "
+            "acceptedResult=%u rejectedResult=%u healGain=%u rejectedHeal=%u "
+            "factoryAndInitParity=%u checkParity=%u acceptedCallbackParity=%u "
+            "rejectionParity=%u.",
+            state.factoryCount, state.initCount, state.checkCount,
+            state.acceptedCheckCount, state.rejectedCheckCount,
+            state.successfulStartCount, state.onCastCount,
+            state.effectExecuteCount, state.effectIndexZeroCount,
+            state.hitCount, state.afterHitCount, state.successfulFinishCount,
+            static_cast<uint32>(acceptedResult), static_cast<uint32>(rejectedResult),
+            acceptedHeal, rejectedHeal, factoryAndInitParity, checkParity,
+            callbackParity, rejectionParity);
+    }
+    while (false);
+
+    s_spellScriptFixtureState = nullptr;
+    childSpell->ScriptId = oldScriptId;
+    sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+    bool const scriptSlotRestored = childSpell->ScriptId == oldScriptId;
+    passed = passed && scriptSlotRestored;
+
+    if (caster)
+        map->AddObjectToRemoveList(caster);
+    if (target)
+        map->AddObjectToRemoveList(target);
+    map->Update(1);
+    sMapMgr.DeleteTestMap(map);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56d created real SpellScript instances through ScriptMgr, exercised OnInit/OnCheckCast/OnSuccessfulStart/OnCast/OnEffectExecute/OnHit/OnAfterHit/OnSuccessfulFinish on a real triggered Lesser Heal, then proved an OnCheckCast veto blocked the second spell's effects and restored the synthetic ScriptMgr slot.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56d SpellScript factory/callback lifecycle fixture failed or did not restore its script slot.");
+
+    return passed;
+}
+
+
 } // namespace PartyBotEngine

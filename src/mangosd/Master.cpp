@@ -249,6 +249,8 @@ int Master::Run()
         bool passed = PartyBotEngine::RunCoreMapLifecycleSmokeTest(mapId);
         if (passed)
             passed = PartyBotEngine::RunAuraScriptProcSimulatorSmokeTest(mapId);
+        if (passed)
+            passed = PartyBotEngine::RunSpellScriptSimulatorSmokeTest(mapId);
         World::StopNow(passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
     }
 

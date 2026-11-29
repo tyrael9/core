@@ -779,6 +779,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCh
     echo "[PartyBotSimulator] F56c AuraScript callback/child-heal PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+f56d_line="$(grep -F '[PartyBotSimulator] F56d SpellScript lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in "factory=2" "init=2" "check=2" "acceptedCheck=1" "rejectedCheck=1" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "rejectedHeal=0" "factoryAndInitParity=1" "checkParity=1" "acceptedCallbackParity=1" "rejectionParity=1"; do
+    if [[ "$f56d_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56d SpellScript assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F56d created real SpellScript instances through ScriptMgr, exercised OnInit/OnCheckCast/OnSuccessfulStart/OnCast/OnEffectExecute/OnHit/OnAfterHit/OnSuccessfulFinish on a real triggered Lesser Heal, then proved an OnCheckCast veto blocked the second spell's effects and restored the synthetic ScriptMgr slot." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F56d SpellScript factory/callback PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

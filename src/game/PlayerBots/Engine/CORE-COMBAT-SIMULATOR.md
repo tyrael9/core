@@ -23,8 +23,18 @@ Validation for source commit [b31e259](https://github.com/tyrael9/core/commit/b3
 - PR-safe [#2397](https://github.com/tyrael9/core/actions/runs/46200927420): **success** for pure tests, report collector, Configure, full ARM64 Server/Realm build and harness syntax. The simulator itself was skipped in the PR context because the private fixture credentials are intentionally unavailable there.
 - Simulator log artifact: [#15286251728](https://github.com/tyrael9/core/actions/runs/46200921254/artifacts/15286251728).
 
-This closes only same-reference raw-value revalidation for the self-recipient used by the existing instant self-heal safety path. It does not authorize cast-time or party-target healing, prove all recipients affected by `HostileRefManager::threatAssist`, establish whole-party numeric threat deltas, or close the helpful-proc/SpellScript/AuraScript/triggered-child graph. The `m_timer > 0` deferred-cast veto and the no-production-healer-registration rule remain in force.
+This closes only same-reference raw-value revalidation for the self-recipient used by the existing instant self-heal safety path. It does not authorize cast-time or party-target healing, prove actual successful-heal threat deltas across every target's hostile-reference list, or close the helpful-proc/SpellScript/AuraScript/triggered-child graph. `HostileRefManager::threatAssist` fans out over the references attached to the healed target; a multi-target spell would require a separate snapshot/delta proof for every successful target. The `m_timer > 0` deferred-cast veto and the no-production-healer-registration rule remain in force.
 
+
+## F55e — non-empty stable threat-snapshot positive comparison (trusted runtime pending)
+
+The five-Player fixture queues the same real instant self-targeted Desperate Prayer (19236) deferred SpellEvent used by F55d. After Core prepare captures two live hostile-source GUID/raw-threat pairs, and before F55d mutates either reference, the simulator re-reads the target Player's live HostileRefManager. It canonicalizes the source GUID set and the (source GUID, raw Core threat float) pairs, then compares both with the exact value-only helpers used by `Spell::IsPartyBotDeferredImpactContextCurrent`: `IsExactDirectHealThreatRecipientSet` and `IsExactDirectHealThreatRecipientSnapshot`. The test requires a non-empty two-reference set and an exact match. It does not call or expose Spell's protected impact-context method and does not authorize or commit the queued heal; it is a read-only positive snapshot-comparator probe immediately before the existing F55d negative mutation.
+
+Source commit [274211f](https://github.com/tyrael9/core/commit/274211f55a3d16c09274bbb10a1af5c658d9affc):
+- PR-safe [#2409](https://github.com/tyrael9/core/actions/runs/46210870373): **success** for pure Engine tests, report collector, Configure, full ARM64 Server/Realm build and harness syntax. Private-fixture runtime was skipped in PR context.
+- Trusted push [#2408](https://github.com/tyrael9/core/actions/runs/46210865935): full build, harness syntax and fixture-secret preflight passed; Core-backed simulator was still running at this document sync. Do not mark F55e trusted-runtime validated until the F55e marker, final `Runtime PASS` and normal GDB exit are observed.
+
+F55e is limited to the current self-recipient instant-heal fixture and the value-only comparator. It does not prove full multi-target threat fan-out, actual successful-heal threat deltas, helpful-proc/child/script closure, cast-time admission or terminal/resource/reservation lifecycle. Keep the `m_timer > 0` veto and no-production-healer-registration rule.
 
 ## F54s — queued recipient leaves the Group (trusted runtime validated 2026-11-27 PT)
 

@@ -919,7 +919,7 @@ private:
 
 
 static uint32 constexpr SIMULATOR_HEAL_SPELL_ID = 2050; // Lesser Heal (Rank 1), Vanilla 1.12.
-static uint32 constexpr SIMULATOR_DESPERATE_PRAYER_SPELL_ID = 19236; // Dwarf Priest racial heal.
+static uint32 constexpr SIMULATOR_DESPERATE_PRAYER_SPELL_ID = 19236; // Priest instant self-heal proc fixture.
 
 class SimulatorCoreHealAction final : public Action
 {
@@ -27163,9 +27163,9 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // and F9 multi-add threat path; do not create two Groups on the same Map.
     bool const realGroupThreatSnapshotPassed = RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map);
 
-    // F56f uses a real Dwarf Priest Player and the ordinary non-triggered
-    // Desperate Prayer cast path. The Player and its session are local to this
-    // fixture; no live player/account or production realm state is involved.
+    // F56f uses a real in-world Priest Player and the ordinary non-triggered
+    // Desperate Prayer cast path. Teach the fixture spell explicitly so this
+    // test measures proc generation rather than racial spell acquisition.
     uint32 f56fPartyFaction = 0;
     uint32 f56fHostileFaction = 0;
     bool const f56fFactionsFound =
@@ -27175,9 +27175,12 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const f56fPlayerCreated =
         f56fFactionsFound &&
         CreateSimulatorPlayer(*map, f56fPartyFaction, f56fSession,
-                              f56fPlayer, 0.0f, 6.0f, 0.0f, RACE_DWARF);
+                              f56fPlayer, 0.0f, 6.0f, 0.0f);
     ObjectGuid const f56fPlayerGuid =
         f56fPlayer ? f56fPlayer->GetObjectGuid() : ObjectGuid();
+    if (f56fPlayerCreated &&
+        !f56fPlayer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID))
+        f56fPlayer->LearnSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID, false);
     bool const f56fSpellLearned = f56fPlayerCreated &&
         f56fPlayer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID);
     bool const naturalPlayerProcScenarioPassed =

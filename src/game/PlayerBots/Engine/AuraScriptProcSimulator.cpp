@@ -21,6 +21,7 @@
 #include "World.h"
 
 #include <cmath>
+#include <vector>
 
 namespace PartyBotEngine
 {
@@ -40,6 +41,7 @@ struct AuraProcFixtureState
     uint32 rootEffectiveGain = 0;
     uint32 childEffectiveGain = 0;
     uint32 rootCheckProcCount = 0;
+    uint32 rootCastEndCheckProcCount = 0;
     uint32 rootAttackerCheckProcCount = 0;
     uint32 rootRecipientCheckProcCount = 0;
     uint32 childCheckProcCount = 0;
@@ -55,7 +57,7 @@ class SimulatorAuraProcScript final : public AuraScript
 public:
     optional<SpellProcEventTriggerCheck> OnCheckProc(
         Unit const* /*owner*/, Unit* /*victim*/, SpellAuraHolder* /*holder*/,
-        SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 /*procExtra*/,
+        SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 procExtra,
         WeaponAttackType /*attType*/, bool isVictim) override
     {
         if (!s_auraProcFixtureState || !procSpell)
@@ -63,6 +65,15 @@ public:
 
         if (procSpell->Id == s_auraProcFixtureState->rootSpellId)
         {
+            // A normal Player cast can emit an attacker-side CAST_END proc
+            // before its impact proc. Observe but reject that event: F56f is
+            // proving the natural helpful proc produced by the actual heal.
+            if (procExtra & PROC_EX_CAST_END)
+            {
+                ++s_auraProcFixtureState->rootCastEndCheckProcCount;
+                return SPELL_PROC_TRIGGER_FAILED;
+            }
+
             ++s_auraProcFixtureState->rootCheckProcCount;
             // The instant self-heal is observed on both proc sides. Accept
             // only the caster/attacker side so the AuraScript runs exactly one
@@ -911,7 +922,16 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool noFlatThreat = false;
     bool callbackParity = false;
     bool threatParity = false;
+    bool hostileRefCoverage = false;
+    bool allThreatRefsMatch = false;
     bool noPendingRootCast = false;
+    uint32 hostileRefCount = 0;
+    struct HostileThreatSnapshot
+    {
+        Unit* hostile = nullptr;
+        float threatBefore = 0.0f;
+    };
+    std::vector<HostileThreatSnapshot> hostileThreatSnapshots;
 
     do
     {
@@ -941,6 +961,32 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         float const hostile0Before = hostile0->GetThreatManager().getThreat(caster);
         float const hostile1Before = hostile1->GetThreatManager().getThreat(caster);
         if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+            break;
+
+        // Heal threat is divided over the recipient's complete live
+        // HostileRefManager, which can include references established by the
+        // outer LOS fixture before F56f starts. Snapshot every reference and
+        // require the two references created here to be part of that set.
+        bool sawHostile0 = false;
+        bool sawHostile1 = false;
+        for (auto* ref = caster->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+
+            hostileThreatSnapshots.push_back({
+                hostile, hostile->GetThreatManager().getThreat(caster)});
+            sawHostile0 = sawHostile0 || hostile == hostile0;
+            sawHostile1 = sawHostile1 || hostile == hostile1;
+        }
+        hostileRefCount = static_cast<uint32>(hostileThreatSnapshots.size());
+        hostileRefCoverage =
+            hostileRefCount == caster->GetHostileRefManager().getSize() &&
+            hostileRefCount >= 2 && sawHostile0 && sawHostile1;
+        if (!hostileRefCoverage)
             break;
 
         // The AuraScript is attached to a real in-world Player. Applying it
@@ -1007,10 +1053,22 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 sSpellMgr.GetSpellThreatMultiplier(rootSpellConst) +
              static_cast<float>(state.childEffectiveGain) *
                 sSpellMgr.GetSpellThreatMultiplier(childSpellConst));
-        expectedPerReference = totalThreat / 2.0f;
+        expectedPerReference = hostileRefCount
+            ? totalThreat / static_cast<float>(hostileRefCount)
+            : 0.0f;
+
+        allThreatRefsMatch = hostileRefCoverage && expectedPerReference > 0.0f;
+        for (HostileThreatSnapshot const& snapshot : hostileThreatSnapshots)
+        {
+            float const delta = snapshot.hostile->GetThreatManager().getThreat(caster) -
+                snapshot.threatBefore;
+            if (!Near(delta, expectedPerReference))
+                allThreatRefsMatch = false;
+        }
 
         callbackParity =
             state.scriptAttached &&
+            state.rootCastEndCheckProcCount == 1 &&
             state.rootCheckProcCount == 2 &&
             state.rootAttackerCheckProcCount == 1 &&
             state.rootRecipientCheckProcCount == 1 &&
@@ -1023,7 +1081,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             totalEffectiveGain == rootGain + state.childEffectiveGain;
         threatParity =
             noFlatThreat &&
-            expectedPerReference > 0.0f &&
+            hostileRefCoverage &&
+            allThreatRefsMatch &&
             Near(hostile0Delta, expectedPerReference) &&
             Near(hostile1Delta, expectedPerReference);
 
@@ -1073,24 +1132,27 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F56f natural Player AuraScript proc: "
         "naturalPlayerCast=1 rootSpell=%u castResult=%u class=%u "
-        "rootCheck=%u attackerCheck=%u recipientCheck=%u childCheck=%u "
-        "onProc=%u childCast=%u rootGain=%u childGain=%u totalGain=%u refs=2 "
-        "noFlatThreat=%u expectedPerReference=%.3f actualThreat=%.3f/%.3f "
+        "rootCheck=%u castEndCheck=%u attackerCheck=%u recipientCheck=%u childCheck=%u "
+        "onProc=%u childCast=%u rootGain=%u childGain=%u totalGain=%u refs=%u "
+        "hostileRefCoverage=%u allThreatRefsMatch=%u noFlatThreat=%u "
+        "expectedPerReference=%.3f actualThreat=%.3f/%.3f "
         "callbackParity=%u threatParity=%u noPendingRootCast=%u "
         "actorAuraRestored=%u scriptSlotRestored=%u fixtureActorsRemoved=%u.",
         RootHealSpellId, static_cast<uint32>(castResult),
         static_cast<uint32>(caster->GetClass()),
-        state.rootCheckProcCount, state.rootAttackerCheckProcCount,
-        state.rootRecipientCheckProcCount, state.childCheckProcCount,
-        state.onProcCount, state.childCastResult == SPELL_CAST_OK,
-        rootGain, state.childEffectiveGain, totalEffectiveGain,
-        noFlatThreat, expectedPerReference, hostile0Delta, hostile1Delta,
+        state.rootCheckProcCount, state.rootCastEndCheckProcCount,
+        state.rootAttackerCheckProcCount, state.rootRecipientCheckProcCount,
+        state.childCheckProcCount, state.onProcCount,
+        state.childCastResult == SPELL_CAST_OK,
+        rootGain, state.childEffectiveGain, totalEffectiveGain, hostileRefCount,
+        hostileRefCoverage, allThreatRefsMatch, noFlatThreat,
+        expectedPerReference, hostile0Delta, hostile1Delta,
         callbackParity, threatParity, noPendingRootCast,
         actorAuraRestored, scriptSlotRestored, fixtureActorsRemoved);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56f used a real in-world Priest Player's non-triggered Desperate Prayer cast to generate the natural helpful proc event; Core ran the AuraScript attacker/recipient checks and one triggered Lesser Heal child, both heal gains and both hostile ThreatManager deltas matched, and the Player aura plus temporary ScriptMgr slot were restored without synthetic ProcSystemArguments.");
+            "[PartyBotSimulator] PASS: F56f used a real in-world Priest Player's non-triggered Desperate Prayer cast to generate the natural helpful heal-impact proc; the cast-end-only proc was rejected, Core ran one AuraScript attacker/recipient check pair and one triggered Lesser Heal child, both heal gains matched, every live hostile ThreatManager delta matched Core's full-reference heal-assist split, the root cast settled and all temporary aura/script/actor state was restored.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56f natural Player AuraScript proc-generation fixture failed.");

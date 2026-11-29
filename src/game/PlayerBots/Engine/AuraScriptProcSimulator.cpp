@@ -959,11 +959,16 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         if (castResult != SPELL_CAST_OK)
             break;
 
-        // The simulator exits before the normal World loop. Honor Core's
-        // configured deferred-proc delay by draining only this Player's queue.
+        // This Player is deliberately isolated from Map's active-object
+        // update list. SPELL_CAST_OK only queued a Core SpellEvent; drive the
+        // Player's own Unit::Update so m_Events executes the real spell before
+        // UpdatePendingProcs drains its natural helpful proc. A second update
+        // covers a proc deferred beyond the first Player tick. Triggered child
+        // casts from OnProc retain their normal Core execution semantics.
         uint32 const procDelay = sWorld.getConfig(CONFIG_UINT32_SPELL_PROC_DELAY);
-        caster->UpdatePendingProcs(procDelay + 1);
-        map.Update(1);
+        uint32 const playerUpdateMs = procDelay + 250;
+        caster->Update(playerUpdateMs, playerUpdateMs);
+        caster->Update(playerUpdateMs, playerUpdateMs);
 
         uint32 const healthAfter = caster->GetHealth();
         totalEffectiveGain = healthAfter > healthBefore

@@ -748,6 +748,36 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55f matched the real successful direct
     echo "[PartyBotSimulator] F55f per-reference threat-distribution PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+
+# F56c proves the real AuraScript callback stages and a callback-dispatched
+# triggered direct-heal child; these values come from the isolated Core map.
+f56c_line="$(grep -F '[PartyBotSimulator] F56c AuraScript child-heal closure:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=1" "onProc=1" "childCast=1" "refs=2" "callbackParity=1" "threatParity=1"; do
+    if [[ "$f56c_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56c AuraScript callback assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+read_f56c_metric() {
+    printf '%s\\n' "$f56c_line" | sed -n "s/.*$1=\\([0-9][0-9]*\\).*/\\1/p"
+}
+root_check="$(read_f56c_metric rootCheck)"
+child_check="$(read_f56c_metric childCheck)"
+root_gain="$(read_f56c_metric rootGain)"
+child_gain="$(read_f56c_metric childGain)"
+total_gain="$(read_f56c_metric totalGain)"
+if ! [[ "$root_check" =~ ^[0-9]+$ && "$child_check" =~ ^[0-9]+$ &&
+        "$root_gain" =~ ^[0-9]+$ && "$child_gain" =~ ^[0-9]+$ &&
+        "$total_gain" =~ ^[0-9]+$ ]] ||
+   (( root_check < 1 || child_check < 1 || root_gain <= 0 ||
+      child_gain <= 0 || total_gain != root_gain + child_gain )); then
+    echo "[PartyBotSimulator] F56c effective-heal/callback accounting invalid: rootCheck=$root_check childCheck=$child_check root=$root_gain child=$child_gain total=$total_gain." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "[PartyBotSimulator] PASS: F56c exercised real AuraScript OnCheckProc and OnProc callbacks; OnProc cast a real triggered heal child, recursive child proc was vetoed, both hostile ThreatManager deltas matched effective healing assist, and all temporary script/Aura/Map state was restored." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F56c AuraScript callback/child-heal PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
 if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

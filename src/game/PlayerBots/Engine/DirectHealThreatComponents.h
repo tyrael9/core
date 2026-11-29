@@ -52,21 +52,88 @@ inline bool IsSupportedSingleTargetDirectHealEffectShape(
         (targetBIsNone && targetAIsSupportedFriendlyUnit && !targetAIsNone);
 }
 
-inline bool HasPotentialHelpfulSpellProc(
+// Typed, value-only inventory of direct-heal secondary-effect paths that
+// are not yet closed by the threat estimator. These bits describe why an
+// estimate must remain Unknown; setting a bit never grants cast permission.
+// Keep the individual sources separate so each can acquire its own Core
+// fixture and be removed only after its complete recipient/effect graph is
+// measured.
+enum DirectHealEffectClosureRisk : std::uint32_t
+{
+    DIRECT_HEAL_CLOSURE_RISK_NONE = 0,
+    DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT = 1u << 0,
+    DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC = 1u << 1,
+    DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG = 1u << 2,
+    DIRECT_HEAL_CLOSURE_RISK_CONFIGURED_SPELL_SCRIPT = 1u << 3,
+    DIRECT_HEAL_CLOSURE_RISK_TRIGGER_SPELL = 1u << 4,
+    DIRECT_HEAL_CLOSURE_RISK_TRIGGER_MISSILE = 1u << 5,
+    DIRECT_HEAL_CLOSURE_RISK_DUMMY_EFFECT = 1u << 6,
+    DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT = 1u << 7
+};
+
+inline constexpr bool HasDirectHealEffectClosureRisk(
+    std::uint32_t risks, DirectHealEffectClosureRisk risk)
+{
+    return risk != DIRECT_HEAL_CLOSURE_RISK_NONE &&
+        (risks & static_cast<std::uint32_t>(risk)) != 0;
+}
+
+inline constexpr std::uint32_t ClassifyDirectHealHelpfulProcClosure(
     bool hasAuraScript, bool hasHardcodedProc,
     std::uint32_t configuredProcFlags, std::uint32_t sideHelpfulProcFlag)
 {
-    return hasAuraScript || hasHardcodedProc ||
-        (configuredProcFlags & sideHelpfulProcFlag) != 0;
+    std::uint32_t risks = DIRECT_HEAL_CLOSURE_RISK_NONE;
+    if (hasAuraScript)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT;
+    if (hasHardcodedProc)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC;
+    if (configuredProcFlags & sideHelpfulProcFlag)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG;
+    return risks;
+}
+
+inline constexpr std::uint32_t ClassifyDirectHealSpellScriptClosure(
+    bool hasConfiguredScript)
+{
+    return hasConfiguredScript
+        ? DIRECT_HEAL_CLOSURE_RISK_CONFIGURED_SPELL_SCRIPT
+        : DIRECT_HEAL_CLOSURE_RISK_NONE;
+}
+
+inline constexpr std::uint32_t ClassifyDirectHealSecondaryEffectClosure(
+    bool triggerSpell, bool triggerMissile,
+    bool dummyEffect, bool scriptEffect)
+{
+    std::uint32_t risks = DIRECT_HEAL_CLOSURE_RISK_NONE;
+    if (triggerSpell)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_TRIGGER_SPELL;
+    if (triggerMissile)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_TRIGGER_MISSILE;
+    if (dummyEffect)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_DUMMY_EFFECT;
+    if (scriptEffect)
+        risks |= DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT;
+    return risks;
+}
+
+inline constexpr bool HasPotentialHelpfulSpellProc(
+    bool hasAuraScript, bool hasHardcodedProc,
+    std::uint32_t configuredProcFlags, std::uint32_t sideHelpfulProcFlag)
+{
+    return ClassifyDirectHealHelpfulProcClosure(
+        hasAuraScript, hasHardcodedProc,
+        configuredProcFlags, sideHelpfulProcFlag) !=
+            DIRECT_HEAL_CLOSURE_RISK_NONE;
 }
 
 // SpellScript callbacks can create secondary spells in OnCast, OnHit,
 // OnAfterHit or OnSuccessfulFinish. Until those script-specific effects are
 // audited, any spell with a configured ScriptId is outside the estimator's
 // closed direct-heal threat set.
-inline bool HasUnboundedDirectHealSpellScript(bool hasConfiguredScript)
+inline constexpr bool HasUnboundedDirectHealSpellScript(bool hasConfiguredScript)
 {
-    return hasConfiguredScript;
+    return ClassifyDirectHealSpellScriptClosure(hasConfiguredScript) !=
+        DIRECT_HEAL_CLOSURE_RISK_NONE;
 }
 
 // The pinned Core's TriggerSpell and TriggerMissile handlers create nested
@@ -74,11 +141,13 @@ inline bool HasUnboundedDirectHealSpellScript(bool hasConfiguredScript)
 // through hard-coded cases or ScriptMgr callbacks. Until their child spell,
 // caster and recipient closure is audited, any such effect makes the direct
 // heal's secondary threat recipients unbounded.
-inline bool HasUnboundedDirectHealSecondarySpellEffect(
+inline constexpr bool HasUnboundedDirectHealSecondarySpellEffect(
     bool triggerSpell, bool triggerMissile,
     bool dummyEffect, bool scriptEffect)
 {
-    return triggerSpell || triggerMissile || dummyEffect || scriptEffect;
+    return ClassifyDirectHealSecondaryEffectClosure(
+        triggerSpell, triggerMissile, dummyEffect, scriptEffect) !=
+            DIRECT_HEAL_CLOSURE_RISK_NONE;
 }
 
 // Spell::HandleAddTargetTriggerAuras scans active caster auras by their
@@ -141,6 +210,53 @@ inline bool CalculateDirectHealThreatComponents(
     return std::isfinite(components.assistThreatPerReference) &&
         std::isfinite(components.flatThreatPerReference);
 }
+// Compile-time matrix: each opaque script/secondary-effect source remains
+// independently visible to tests and the estimator. These are deliberately
+// fail-closed classifications, not approvals for any additional spell shape.
+static_assert(
+    ClassifyDirectHealHelpfulProcClosure(true, false, 0, 1u) ==
+        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT,
+    "An active AuraScript must remain a distinct closure risk");
+static_assert(
+    ClassifyDirectHealHelpfulProcClosure(false, true, 0, 1u) ==
+        DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC,
+    "Hard-coded helpful procs must remain a distinct closure risk");
+static_assert(
+    ClassifyDirectHealHelpfulProcClosure(false, false, 1u, 1u) ==
+        DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG,
+    "Configured helpful proc flags must remain a distinct closure risk");
+static_assert(
+    ClassifyDirectHealSpellScriptClosure(true) ==
+        DIRECT_HEAL_CLOSURE_RISK_CONFIGURED_SPELL_SCRIPT,
+    "A configured SpellScript must remain a closure risk");
+static_assert(
+    ClassifyDirectHealSecondaryEffectClosure(true, false, false, false) ==
+        DIRECT_HEAL_CLOSURE_RISK_TRIGGER_SPELL,
+    "TriggerSpell must remain independently classified");
+static_assert(
+    ClassifyDirectHealSecondaryEffectClosure(false, true, false, false) ==
+        DIRECT_HEAL_CLOSURE_RISK_TRIGGER_MISSILE,
+    "TriggerMissile must remain independently classified");
+static_assert(
+    ClassifyDirectHealSecondaryEffectClosure(false, false, true, false) ==
+        DIRECT_HEAL_CLOSURE_RISK_DUMMY_EFFECT,
+    "Dummy effects must remain independently classified");
+static_assert(
+    ClassifyDirectHealSecondaryEffectClosure(false, false, false, true) ==
+        DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT,
+    "ScriptEffect must remain independently classified");
+static_assert(
+    HasDirectHealEffectClosureRisk(
+        ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
+        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT) &&
+    HasDirectHealEffectClosureRisk(
+        ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
+        DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC) &&
+    HasDirectHealEffectClosureRisk(
+        ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
+        DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG),
+    "Independent proc risks must compose without masking one another");
+
 } // namespace PartyBotEngine
 
 #endif

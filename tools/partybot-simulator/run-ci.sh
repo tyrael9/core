@@ -1267,7 +1267,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: PartyBotEngine retargeted native Core F
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: Core Player Spell::CheckCast rejected a heal through a real closed GameObject collision model without applying healing, spending mana or starting a cast." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: Core Player Spell::CheckCast rejected a heal through a real closed GameObject collision model without applying healing, spending mana or starting a cast;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] The Player heal LOS rejection PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

@@ -40,6 +40,8 @@ struct AuraProcFixtureState
     uint32 targetHealthBeforeRoot = 0;
     uint32 rootEffectiveGain = 0;
     uint32 childEffectiveGain = 0;
+    Unit* secondaryChildTarget = nullptr;
+    uint32 secondaryChildEffectiveGain = 0;
     uint32 rootCheckProcCount = 0;
     uint32 rootCastEndCheckProcCount = 0;
     uint32 rootAttackerCheckProcCount = 0;
@@ -48,6 +50,7 @@ struct AuraProcFixtureState
     uint32 onProcCount = 0;
     bool scriptAttached = false;
     SpellCastResult childCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult secondaryChildCastResult = SPELL_FAILED_ERROR;
 };
 
 AuraProcFixtureState* s_auraProcFixtureState = nullptr;
@@ -126,6 +129,22 @@ public:
         state.childEffectiveGain = victim->GetHealth() > childHealthBefore
             ? victim->GetHealth() - childHealthBefore
             : 0;
+
+        // F56g extends this real AuraScript callback to a second distinct
+        // child-heal recipient. The fixture caller snapshots and checks that
+        // recipient's full, independent hostile-reference set.
+        if (state.secondaryChildTarget)
+        {
+            uint32 const secondaryHealthBefore =
+                state.secondaryChildTarget->GetHealth();
+            state.secondaryChildCastResult = owner->CastSpell(
+                state.secondaryChildTarget, ChildHealSpellId, true, nullptr,
+                triggeredByAura, owner->GetObjectGuid(), procSpell);
+            state.secondaryChildEffectiveGain =
+                state.secondaryChildTarget->GetHealth() > secondaryHealthBefore
+                    ? state.secondaryChildTarget->GetHealth() - secondaryHealthBefore
+                    : 0;
+        }
 
         // Return a concrete result so Core does not fall through to the
         // hard-coded handler for this aura type. The side effect is the
@@ -893,6 +912,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* auraSource = nullptr;
     Creature* hostile0 = nullptr;
     Creature* hostile1 = nullptr;
+    Creature* secondaryTarget = nullptr;
+    Creature* secondaryHostile0 = nullptr;
+    Creature* secondaryHostile1 = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -919,12 +941,24 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     float hostile0Delta = 0.0f;
     float hostile1Delta = 0.0f;
     float expectedPerReference = 0.0f;
+    float secondaryHostile0Delta = 0.0f;
+    float secondaryHostile1Delta = 0.0f;
+    float secondaryHostile0Before = 0.0f;
+    float secondaryHostile1Before = 0.0f;
+    float secondaryExpectedPerReference = 0.0f;
+    uint32 secondaryRefCount = 0;
+    bool secondaryRefCoverage = false;
+    bool secondaryChildFanoutParity = false;
+    bool exactChildRecipientSet = false;
+    bool secondaryThreatParity = false;
     bool noFlatThreat = false;
     bool callbackParity = false;
     bool threatParity = false;
     bool hostileRefCoverage = false;
     bool allThreatRefsMatch = false;
     bool noPendingRootCast = false;
+    bool f56fPassed = false;
+    bool f56gPassed = false;
     uint32 hostileRefCount = 0;
     struct HostileThreatSnapshot
     {
@@ -932,6 +966,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         float threatBefore = 0.0f;
     };
     std::vector<HostileThreatSnapshot> hostileThreatSnapshots;
+    std::vector<HostileThreatSnapshot> secondaryThreatSnapshots;
 
     do
     {
@@ -941,26 +976,71 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             creatureEntry, 4.0f, 6.0f, 0.0f, 0.0f);
         hostile1 = map.SummonCreature(
             creatureEntry, 6.0f, 6.0f, 0.0f, 0.0f);
-        if (!auraSource || !hostile0 || !hostile1)
+        secondaryTarget = map.SummonCreature(
+            creatureEntry, 8.0f, 6.0f, 0.0f, 0.0f);
+        secondaryHostile0 = map.SummonCreature(
+            creatureEntry, 10.0f, 6.0f, 0.0f, 0.0f);
+        secondaryHostile1 = map.SummonCreature(
+            creatureEntry, 12.0f, 6.0f, 0.0f, 0.0f);
+        if (!auraSource || !hostile0 || !hostile1 || !secondaryTarget ||
+            !secondaryHostile0 || !secondaryHostile1)
             break;
 
         auraSource->SetFactionTemplateId(caster->GetFactionTemplateId());
+        secondaryTarget->SetFactionTemplateId(caster->GetFactionTemplateId());
         hostile0->SetFactionTemplateId(hostileFaction);
         hostile1->SetFactionTemplateId(hostileFaction);
+        secondaryHostile0->SetFactionTemplateId(hostileFaction);
+        secondaryHostile1->SetFactionTemplateId(hostileFaction);
         auraSource->SetLevel(60);
+        secondaryTarget->SetLevel(60);
         hostile0->SetLevel(60);
         hostile1->SetLevel(60);
+        secondaryHostile0->SetLevel(60);
+        secondaryHostile1->SetLevel(60);
 
         caster->SetMaxHealth(5000);
         caster->SetHealth(1);
+        secondaryTarget->SetMaxHealth(5000);
+        secondaryTarget->SetHealth(1);
         hostile0->SetInCombatWith(caster);
         hostile1->SetInCombatWith(caster);
         hostile0->AddThreat(caster, 100.0f);
         hostile1->AddThreat(caster, 100.0f);
+        secondaryHostile0->SetInCombatWith(secondaryTarget);
+        secondaryHostile1->SetInCombatWith(secondaryTarget);
+        secondaryHostile0->AddThreat(secondaryTarget, 100.0f);
+        secondaryHostile1->AddThreat(secondaryTarget, 100.0f);
 
         float const hostile0Before = hostile0->GetThreatManager().getThreat(caster);
         float const hostile1Before = hostile1->GetThreatManager().getThreat(caster);
-        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+        secondaryHostile0Before =
+            secondaryHostile0->GetThreatManager().getThreat(secondaryTarget);
+        secondaryHostile1Before =
+            secondaryHostile1->GetThreatManager().getThreat(secondaryTarget);
+        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f ||
+            secondaryHostile0Before <= 0.0f || secondaryHostile1Before <= 0.0f)
+            break;
+
+        bool sawSecondaryHostile0 = false;
+        bool sawSecondaryHostile1 = false;
+        for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            secondaryThreatSnapshots.push_back({
+                hostile, hostile->GetThreatManager().getThreat(secondaryTarget)});
+            sawSecondaryHostile0 = sawSecondaryHostile0 || hostile == secondaryHostile0;
+            sawSecondaryHostile1 = sawSecondaryHostile1 || hostile == secondaryHostile1;
+        }
+        secondaryRefCount = static_cast<uint32>(secondaryThreatSnapshots.size());
+        secondaryRefCoverage =
+            secondaryRefCount == secondaryTarget->GetHostileRefManager().getSize() &&
+            secondaryRefCount == 2 && sawSecondaryHostile0 && sawSecondaryHostile1;
+        if (!secondaryRefCoverage)
             break;
 
         // Heal threat is divided over the recipient's complete live
@@ -999,6 +1079,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         state.scriptAttached = aura->GetAuraScript() != nullptr;
         if (!state.scriptAttached)
             break;
+        state.secondaryChildTarget = secondaryTarget;
 
         uint32 const healthBefore = caster->GetHealth();
         state.targetHealthBeforeRoot = healthBefore;
@@ -1066,6 +1147,39 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 allThreatRefsMatch = false;
         }
 
+        secondaryChildFanoutParity =
+            state.secondaryChildTarget == secondaryTarget &&
+            state.secondaryChildCastResult == SPELL_CAST_OK &&
+            state.secondaryChildEffectiveGain > 0 &&
+            secondaryRefCoverage;
+        exactChildRecipientSet =
+            state.target == caster && state.secondaryChildTarget == secondaryTarget &&
+            state.childCastResult == SPELL_CAST_OK &&
+            state.childEffectiveGain > 0 &&
+            state.secondaryChildCastResult == SPELL_CAST_OK &&
+            state.secondaryChildEffectiveGain > 0;
+        secondaryExpectedPerReference = secondaryRefCount
+            ? 0.5f * static_cast<float>(state.secondaryChildEffectiveGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                static_cast<float>(secondaryRefCount)
+            : 0.0f;
+        secondaryThreatParity = secondaryRefCoverage &&
+            secondaryExpectedPerReference > 0.0f;
+        secondaryHostile0Delta =
+            secondaryHostile0->GetThreatManager().getThreat(secondaryTarget) -
+            secondaryHostile0Before;
+        secondaryHostile1Delta =
+            secondaryHostile1->GetThreatManager().getThreat(secondaryTarget) -
+            secondaryHostile1Before;
+        for (HostileThreatSnapshot const& snapshot : secondaryThreatSnapshots)
+        {
+            float const delta =
+                snapshot.hostile->GetThreatManager().getThreat(secondaryTarget) -
+                snapshot.threatBefore;
+            if (!Near(delta, secondaryExpectedPerReference))
+                secondaryThreatParity = false;
+        }
+
         callbackParity =
             state.scriptAttached &&
             state.rootCastEndCheckProcCount == 1 &&
@@ -1086,12 +1200,17 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             Near(hostile0Delta, expectedPerReference) &&
             Near(hostile1Delta, expectedPerReference);
 
-        passed =
+        f56fPassed =
             castResult == SPELL_CAST_OK &&
             noPendingRootCast &&
             totalEffectiveGain > 0 &&
             callbackParity &&
             threatParity;
+        f56gPassed =
+            secondaryChildFanoutParity &&
+            exactChildRecipientSet &&
+            secondaryThreatParity;
+        passed = f56fPassed && f56gPassed;
     }
     while (false);
 
@@ -1114,6 +1233,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         hostile0 ? hostile0->GetObjectGuid() : ObjectGuid();
     ObjectGuid const hostile1Guid =
         hostile1 ? hostile1->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const secondaryTargetGuid =
+        secondaryTarget ? secondaryTarget->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const secondaryHostile0Guid =
+        secondaryHostile0 ? secondaryHostile0->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const secondaryHostile1Guid =
+        secondaryHostile1 ? secondaryHostile1->GetObjectGuid() : ObjectGuid();
 
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
@@ -1121,13 +1246,24 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(hostile0);
     if (hostile1)
         map.AddObjectToRemoveList(hostile1);
+    if (secondaryTarget)
+        map.AddObjectToRemoveList(secondaryTarget);
+    if (secondaryHostile0)
+        map.AddObjectToRemoveList(secondaryHostile0);
+    if (secondaryHostile1)
+        map.AddObjectToRemoveList(secondaryHostile1);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
         (!auraSourceGuid || map.GetCreature(auraSourceGuid) == nullptr) &&
         (!hostile0Guid || map.GetCreature(hostile0Guid) == nullptr) &&
-        (!hostile1Guid || map.GetCreature(hostile1Guid) == nullptr);
-    passed = passed && fixtureActorsRemoved;
+        (!hostile1Guid || map.GetCreature(hostile1Guid) == nullptr) &&
+        (!secondaryTargetGuid || map.GetCreature(secondaryTargetGuid) == nullptr) &&
+        (!secondaryHostile0Guid || map.GetCreature(secondaryHostile0Guid) == nullptr) &&
+        (!secondaryHostile1Guid || map.GetCreature(secondaryHostile1Guid) == nullptr);
+    bool const fixtureCleanupPassed =
+        actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
+    passed = passed && fixtureCleanupPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F56f natural Player AuraScript proc: "
@@ -1150,12 +1286,32 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         callbackParity, threatParity, noPendingRootCast,
         actorAuraRestored, scriptSlotRestored, fixtureActorsRemoved);
 
-    if (passed)
+    if (f56fPassed && fixtureCleanupPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F56f used a real in-world Priest Player's non-triggered Desperate Prayer cast to generate the natural helpful heal-impact proc; the cast-end-only proc was rejected, Core ran one AuraScript attacker/recipient check pair and one triggered Lesser Heal child, both heal gains matched, every live hostile ThreatManager delta matched Core's full-reference heal-assist split, the root cast settled and all temporary aura/script/actor state was restored.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56f natural Player AuraScript proc-generation fixture failed.");
+
+    // Always print F56g details so a rejected graph edge is diagnosable.
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F56g AuraScript child-recipient fan-out: rootSpell=%u childSpell=%u onProc=%u childCasts=%u primaryRecipient=%u secondaryRecipient=%u primaryChildGain=%u secondaryChildGain=%u primaryRefs=%u primaryThreatParity=%u secondaryRefs=%u secondaryRefCoverage=%u secondaryExpectedPerReference=%.3f secondaryThreat=%.3f/%.3f secondaryThreatParity=%u exactRecipientSet=%u noFlatThreat=%u cleanup=%u.",
+        RootHealSpellId, ChildHealSpellId, state.onProcCount,
+        state.childCastResult == SPELL_CAST_OK &&
+            state.secondaryChildCastResult == SPELL_CAST_OK ? 2u : 0u,
+        state.target == caster,
+        state.secondaryChildTarget == secondaryTarget,
+        state.childEffectiveGain, state.secondaryChildEffectiveGain,
+        hostileRefCount, threatParity, secondaryRefCount,
+        secondaryRefCoverage, secondaryExpectedPerReference,
+        secondaryHostile0Delta, secondaryHostile1Delta, secondaryThreatParity,
+        exactChildRecipientSet, noFlatThreat, fixtureCleanupPassed);
+    if (f56gPassed && fixtureCleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56g extended the natural Player-cast AuraScript proc to a second distinct heal recipient; both successful child recipients had complete independent HostileRefManager snapshots and every per-hostile assist-threat delta matched Core's full-reference split.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56g child-recipient fan-out fixture failed or did not match the per-hostile threat split.");
 
     return passed;
 }

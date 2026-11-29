@@ -10,7 +10,9 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellCaster.h"
 #include "SpellAuras.h"
@@ -33,6 +35,7 @@ constexpr uint32 FlashOfLightChildHealSpellId = 19993; // ScriptEffect child
 struct AuraProcFixtureState
 {
     Unit* target = nullptr;
+    uint32 rootSpellId = RootHealSpellId;
     uint32 targetHealthBeforeRoot = 0;
     uint32 rootEffectiveGain = 0;
     uint32 childEffectiveGain = 0;
@@ -58,7 +61,7 @@ public:
         if (!s_auraProcFixtureState || !procSpell)
             return optional<SpellProcEventTriggerCheck>();
 
-        if (procSpell->Id == RootHealSpellId)
+        if (procSpell->Id == s_auraProcFixtureState->rootSpellId)
         {
             ++s_auraProcFixtureState->rootCheckProcCount;
             // The instant self-heal is observed on both proc sides. Accept
@@ -92,7 +95,7 @@ public:
         uint32 /*procEx*/, uint32 /*cooldown*/) override
     {
         if (!s_auraProcFixtureState || !owner || !victim ||
-            !procSpell || procSpell->Id != RootHealSpellId)
+            !procSpell || procSpell->Id != s_auraProcFixtureState->rootSpellId)
             return SPELL_AURA_PROC_FAILED;
 
         AuraProcFixtureState& state = *s_auraProcFixtureState;
@@ -846,6 +849,235 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56e Flash of Light ScriptEffect/child-heal/threat "
             "fixture failed or did not restore its temporary ScriptMgr slot.");
+
+    return passed;
+}
+
+
+bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
+    Map& map, Player* caster, uint32 hostileFaction)
+{
+    uint32 const creatureEntry = FindSimulatorCreatureEntry();
+    SpellEntry const* auraSpellConst = sSpellMgr.GetSpellEntry(SimulatorAuraSpellId);
+    SpellEntry const* rootSpellConst = sSpellMgr.GetSpellEntry(RootHealSpellId);
+    SpellEntry const* childSpellConst = sSpellMgr.GetSpellEntry(ChildHealSpellId);
+    if (!creatureEntry || !caster || !caster->IsInWorld() ||
+        caster->GetClass() != CLASS_PRIEST ||
+        !caster->HasSpell(RootHealSpellId) ||
+        !auraSpellConst || !rootSpellConst || !childSpellConst ||
+        rootSpellConst->Effect[EFFECT_INDEX_0] != SPELL_EFFECT_HEAL ||
+        childSpellConst->Effect[EFFECT_INDEX_0] != SPELL_EFFECT_HEAL ||
+        !rootSpellConst->IsPositiveSpell() ||
+        !childSpellConst->IsPositiveSpell())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56f could not resolve an in-world Priest, its real Desperate Prayer spell, or the Vanilla Aura/child-heal SpellEntries.");
+        return false;
+    }
+
+    Creature* auraSource = nullptr;
+    Creature* hostile0 = nullptr;
+    Creature* hostile1 = nullptr;
+    bool passed = false;
+    bool scriptSlotRestored = false;
+    bool actorAuraRestored = false;
+    uint32 const oldAuraScriptId = auraSpellConst->ScriptId;
+
+    uint32 const syntheticScriptId = sScriptMgr.GetScriptIdsCount();
+    Script fixtureScript;
+    fixtureScript.Name = "PartyBotNaturalPlayerAuraProcFixture";
+    fixtureScript.GetAuraScript = &CreateSimulatorAuraProcScript;
+    Script* const previousScript = sScriptMgr.ExchangeScript(
+        syntheticScriptId, &fixtureScript);
+
+    SpellEntry* auraSpell = const_cast<SpellEntry*>(auraSpellConst);
+    auraSpell->ScriptId = syntheticScriptId;
+
+    AuraProcFixtureState state;
+    state.rootSpellId = RootHealSpellId;
+    state.target = caster;
+    s_auraProcFixtureState = &state;
+
+    SpellCastResult castResult = SPELL_FAILED_ERROR;
+    uint32 totalEffectiveGain = 0;
+    uint32 rootGain = 0;
+    float hostile0Delta = 0.0f;
+    float hostile1Delta = 0.0f;
+    float expectedPerReference = 0.0f;
+    bool noFlatThreat = false;
+    bool callbackParity = false;
+    bool threatParity = false;
+
+    do
+    {
+        auraSource = map.SummonCreature(
+            creatureEntry, 2.0f, 6.0f, 0.0f, 0.0f);
+        hostile0 = map.SummonCreature(
+            creatureEntry, 4.0f, 6.0f, 0.0f, 0.0f);
+        hostile1 = map.SummonCreature(
+            creatureEntry, 6.0f, 6.0f, 0.0f, 0.0f);
+        if (!auraSource || !hostile0 || !hostile1)
+            break;
+
+        auraSource->SetFactionTemplateId(caster->GetFactionTemplateId());
+        hostile0->SetFactionTemplateId(hostileFaction);
+        hostile1->SetFactionTemplateId(hostileFaction);
+        auraSource->SetLevel(60);
+        hostile0->SetLevel(60);
+        hostile1->SetLevel(60);
+
+        caster->SetMaxHealth(5000);
+        caster->SetHealth(1);
+        hostile0->SetInCombatWith(caster);
+        hostile1->SetInCombatWith(caster);
+        hostile0->AddThreat(caster, 100.0f);
+        hostile1->AddThreat(caster, 100.0f);
+
+        float const hostile0Before = hostile0->GetThreatManager().getThreat(caster);
+        float const hostile1Before = hostile1->GetThreatManager().getThreat(caster);
+        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+            break;
+
+        // The AuraScript is attached to a real in-world Player. Applying it
+        // from another friendly actor avoids Core's just-applied-aura proc
+        // suppression for the current caster at this same simulator tick.
+        SpellAuraHolder* aura = caster->AddAura(
+            SimulatorAuraSpellId, 0, auraSource);
+        if (!aura || !caster->HasAura(SimulatorAuraSpellId))
+            break;
+        state.scriptAttached = aura->GetAuraScript() != nullptr;
+        if (!state.scriptAttached)
+            break;
+
+        uint32 const healthBefore = caster->GetHealth();
+        state.targetHealthBeforeRoot = healthBefore;
+
+        // This is intentionally a normal, non-triggered Player cast. Core's
+        // Spell::DoAllEffectOnTarget must naturally produce ProcSystemArguments;
+        // this fixture does not call ProcDamageAndSpell or DealHeal itself.
+        castResult = caster->CastSpell(caster, rootSpellConst, false);
+        if (castResult != SPELL_CAST_OK)
+            break;
+
+        // The simulator exits before the normal World loop. Honor Core's
+        // configured deferred-proc delay by draining only this Player's queue.
+        uint32 const procDelay = sWorld.getConfig(CONFIG_UINT32_SPELL_PROC_DELAY);
+        caster->UpdatePendingProcs(procDelay + 1);
+        map.Update(1);
+
+        uint32 const healthAfter = caster->GetHealth();
+        totalEffectiveGain = healthAfter > healthBefore
+            ? healthAfter - healthBefore : 0;
+        rootGain = totalEffectiveGain >= state.childEffectiveGain
+            ? totalEffectiveGain - state.childEffectiveGain : 0;
+        state.rootEffectiveGain = rootGain;
+
+        hostile0Delta =
+            hostile0->GetThreatManager().getThreat(caster) - hostile0Before;
+        hostile1Delta =
+            hostile1->GetThreatManager().getThreat(caster) - hostile1Before;
+
+        SpellThreatEntry const* rootThreat =
+            sSpellMgr.GetSpellThreatEntry(RootHealSpellId);
+        SpellThreatEntry const* childThreat =
+            sSpellMgr.GetSpellThreatEntry(ChildHealSpellId);
+        noFlatThreat =
+            (!rootThreat || rootThreat->threat == 0) &&
+            (!childThreat || childThreat->threat == 0);
+
+        float const classThreatModifier =
+            caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+        float const totalThreat = classThreatModifier *
+            (static_cast<float>(rootGain) *
+                sSpellMgr.GetSpellThreatMultiplier(rootSpellConst) +
+             static_cast<float>(state.childEffectiveGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst));
+        expectedPerReference = totalThreat / 2.0f;
+
+        callbackParity =
+            state.scriptAttached &&
+            state.rootCheckProcCount == 2 &&
+            state.rootAttackerCheckProcCount == 1 &&
+            state.rootRecipientCheckProcCount == 1 &&
+            // A triggered child must not recursively enter the proc pipeline.
+            state.childCheckProcCount == 0 &&
+            state.onProcCount == 1 &&
+            state.childCastResult == SPELL_CAST_OK &&
+            rootGain > 0 &&
+            state.childEffectiveGain > 0 &&
+            totalEffectiveGain == rootGain + state.childEffectiveGain;
+        threatParity =
+            noFlatThreat &&
+            expectedPerReference > 0.0f &&
+            Near(hostile0Delta, expectedPerReference) &&
+            Near(hostile1Delta, expectedPerReference);
+
+        passed =
+            castResult == SPELL_CAST_OK &&
+            totalEffectiveGain > 0 &&
+            callbackParity &&
+            threatParity;
+    }
+    while (false);
+
+    if (caster->HasAura(SimulatorAuraSpellId))
+        caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
+    actorAuraRestored = !caster->HasAura(SimulatorAuraSpellId);
+
+    s_auraProcFixtureState = nullptr;
+    auraSpell->ScriptId = oldAuraScriptId;
+    Script* const removedFixture =
+        sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+    scriptSlotRestored =
+        removedFixture == &fixtureScript &&
+        auraSpell->ScriptId == oldAuraScriptId;
+    passed = passed && actorAuraRestored && scriptSlotRestored;
+
+    ObjectGuid const auraSourceGuid =
+        auraSource ? auraSource->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const hostile0Guid =
+        hostile0 ? hostile0->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const hostile1Guid =
+        hostile1 ? hostile1->GetObjectGuid() : ObjectGuid();
+
+    if (auraSource)
+        map.AddObjectToRemoveList(auraSource);
+    if (hostile0)
+        map.AddObjectToRemoveList(hostile0);
+    if (hostile1)
+        map.AddObjectToRemoveList(hostile1);
+    map.Update(1);
+
+    bool const fixtureActorsRemoved =
+        (!auraSourceGuid || map.GetCreature(auraSourceGuid) == nullptr) &&
+        (!hostile0Guid || map.GetCreature(hostile0Guid) == nullptr) &&
+        (!hostile1Guid || map.GetCreature(hostile1Guid) == nullptr);
+    passed = passed && fixtureActorsRemoved;
+
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F56f natural Player AuraScript proc: "
+        "naturalPlayerCast=1 rootSpell=%u castResult=%u class=%u "
+        "rootCheck=%u attackerCheck=%u recipientCheck=%u childCheck=%u "
+        "onProc=%u childCast=%u rootGain=%u childGain=%u totalGain=%u refs=2 "
+        "noFlatThreat=%u expectedPerReference=%.3f actualThreat=%.3f/%.3f "
+        "callbackParity=%u threatParity=%u actorAuraRestored=%u "
+        "scriptSlotRestored=%u fixtureActorsRemoved=%u.",
+        RootHealSpellId, static_cast<uint32>(castResult),
+        static_cast<uint32>(caster->GetClass()),
+        state.rootCheckProcCount, state.rootAttackerCheckProcCount,
+        state.rootRecipientCheckProcCount, state.childCheckProcCount,
+        state.onProcCount, state.childCastResult == SPELL_CAST_OK,
+        rootGain, state.childEffectiveGain, totalEffectiveGain,
+        noFlatThreat, expectedPerReference, hostile0Delta, hostile1Delta,
+        callbackParity, threatParity, actorAuraRestored,
+        scriptSlotRestored, fixtureActorsRemoved);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56f used a real in-world Priest Player's non-triggered Desperate Prayer cast to generate the natural helpful proc event; Core ran the AuraScript attacker/recipient checks and one triggered Lesser Heal child, both heal gains and both hostile ThreatManager deltas matched, and the Player aura plus temporary ScriptMgr slot were restored without synthetic ProcSystemArguments.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56f natural Player AuraScript proc-generation fixture failed.");
 
     return passed;
 }

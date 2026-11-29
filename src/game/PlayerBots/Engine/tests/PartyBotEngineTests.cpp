@@ -12,7 +12,7 @@
 #include "PriestDirectHealAction.h"
 #include "DirectHealThreatComponents.h"
 #include "DirectHealImpactContract.h"
-#include "Spells/AuraProcResultContract.h"
+#include "AuraProcResultContract.h"
 #include "FollowPartyLeaderTrigger.h"
 #include "BotBehaviorState.h"
 #include "AutoResurrectSelfTrigger.h"

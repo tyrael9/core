@@ -1166,7 +1166,7 @@ bool RunEngineCoreSpellHealSmokeTest(Map& map)
 // This fixture follows the same Core Player construction sequence as
 // PlayerBotAI::SpawnNewPlayer, but keeps its WorldSession local to the test.
 bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Player*& player,
-                          float x = 0.0f, float y = 6.0f, float z = 4.0f,
+                          float x = 0.0f, float y = 6.0f, float z = 4.0f)
 {
     player = new Player(&session);
     uint8 gender = GENDER_MALE;

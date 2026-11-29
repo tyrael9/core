@@ -1167,15 +1167,15 @@ bool RunEngineCoreSpellHealSmokeTest(Map& map)
 // PlayerBotAI::SpawnNewPlayer, but keeps its WorldSession local to the test.
 bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Player*& player,
                           float x = 0.0f, float y = 6.0f, float z = 4.0f,
-                          uint8 race = RACE_HUMAN)
+                          float x = 0.0f, float y = 6.0f, float z = 4.0f)
 {
     player = new Player(&session);
     uint8 gender = GENDER_MALE;
     uint8 skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialHair = 0;
-    Player::SelectRandomAppearance(race, gender, hairStyle, hairColor, face, facialHair, skin);
+    Player::SelectRandomAppearance(RACE_HUMAN, gender, hairStyle, hairColor, face, facialHair, skin);
     uint32 const guidLow = sObjectMgr.GeneratePlayerLowGuid();
     std::string const name = sObjectMgr.GenerateFreePlayerName();
-    if (!player->Create(guidLow, name, race, CLASS_PRIEST, gender,
+    if (!player->Create(guidLow, name, RACE_HUMAN, CLASS_PRIEST, gender,
                         skin, face, hairStyle, hairColor, facialHair))
     {
         delete player;

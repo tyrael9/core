@@ -115,6 +115,27 @@ Core's Flash of Light special branch is gated by the Paladin family and SpellIco
 The first trusted push [#2469](https://github.com/tyrael9/core/actions/runs/46249822077) found an incorrect test lookup key (recipient rather than healer). The correction in [`c9a9c5d`](https://github.com/tyrael9/core/commit/c9a9c5dace9274097661c6e3683d709942c2f5ed) passed PR-safe [#2485](https://github.com/tyrael9/core/actions/runs/46251755527) and trusted push [#2484](https://github.com/tyrael9/core/actions/runs/46251750754). The trusted marker reported `healGain=70`, expected `17.500`, actual healer threat `17.500/17.500`, recipient threat delta `0.000/0.000`, `callbackParity=1`, `threatParity=1` and `scriptSlotRestored=1`; final Runtime PASS. Artifact [#15306502615](https://github.com/tyrael9/core/actions/runs/46251750754/artifacts/15306502615).
 
 This closes only the rank-1 Flash of Light → 19993 path. Other ScriptEffect IDs, Holy Light and database `spell_scripts` dispatch remain fail-closed. No Paladin adapter or production action is enabled.
+
+## F56f — natural Player-cast AuraScript proc generation (implemented; trusted runtime pending)
+
+The fixture uses a real in-world Priest Player that knows Desperate Prayer (19236), plus the loaded AuraScript and Lesser Heal child SpellEntries. It attaches a temporary AuraScript to the Player's aura, seeds two real hostile `ThreatManager` references to the Player, and casts Desperate Prayer as a normal **non-triggered Player cast**. Core must naturally generate the helpful proc from `Spell::DoAllEffectOnTarget`; the fixture does not synthesize `ProcSystemArguments`, call `ProcDamageAndSpell`, or apply root healing through `DealHeal`.
+
+The Player is intentionally isolated from the Map active-object update list. `SPELL_CAST_OK` initially queues a real Core `SpellEvent`, so draining only `UpdatePendingProcs` is insufficient. The corrected implementation on current HEAD [`a3753f0`](https://github.com/tyrael9/core/commit/a3753f0ca288a79169ec24d2dd1a794ac6d00265) advances that Player's own `Unit::Update` twice, each by the configured proc delay plus 250 ms. This lets Core execute the queued root spell before processing its natural helpful proc, while preserving the triggered child's normal Core execution semantics.
+
+The F56f marker and runner gate require:
+- The actual non-triggered Player cast of Desperate Prayer to be accepted.
+- Exactly two root `OnCheckProc` checks split into one attacker-side and one recipient-side check; exactly one `OnProc`; zero recursive child proc checks; and one accepted triggered Lesser Heal child.
+- Positive and separately accounted root/child effective healing, with the total equal to their sum.
+- Two live hostile references and exact per-hostile healer-threat parity with Core's heal-assist calculation, with no flat spell-threat row.
+- Removal of the temporary Player aura, restoration of the original Aura SpellEntry ScriptId and ScriptMgr slot, and removal of all three fixture Creatures from the Map.
+
+Validation on current HEAD:
+- PR-safe PartyBot build [#2520](https://github.com/tyrael9/core/actions/runs/46307453231) passed pure Engine tests, report-collector tests, CMake configure, the full Linux ARM64 / Vanilla 5875 server+realm build and simulator-runner shell syntax.
+- The PR workflow intentionally skipped fixture-secret preflight and the Core-backed simulator runtime. Therefore this run **does not validate the F56f runtime marker**.
+- Generic CI Build [#2659](https://github.com/tyrael9/core/actions/runs/46307453280) was skipped by the workflow's explicit branch exclusion; the dedicated PartyBot workflow is the branch's CI path. This is not a build failure.
+- Do not close F56f until a trusted push on the same source has the complete required F56f marker, final simulator `Runtime PASS`, and normal GDB exit. No healer action is production-registered; keep the deferred-cast `m_timer > 0` veto and the existing instant self-heal admission boundary.
+
+F56f is a narrow natural-proc generation test, not universal AuraScript/SpellScript closure, not cast-time admission, and not authorization for a healer action.
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

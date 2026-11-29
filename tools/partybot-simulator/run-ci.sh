@@ -734,6 +734,20 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55e live pre-impact predicate accepted
     echo "[PartyBotSimulator] F55e stable-snapshot positive predicate marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+
+# F55f validates the actual successful direct-heal threat distribution across
+# every live hostile reference attached to the healed target.
+f55f_line="$(grep -F '[PartyBotSimulator] F55f direct-heal threat distribution:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "healApplied=1" "refCount=3" "recipientSetExact=1" "noSpellThreatBonus=1" "ownersAllowAssistThreat=1" "deltaMatches=1"; do
+    if [[ "$f55f_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55f direct-heal threat-distribution assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55f matched the real successful direct-heal assist threat delta on every hostile reference attached to the healed target" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55f per-reference threat-distribution PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
 if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

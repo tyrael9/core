@@ -58,6 +58,7 @@
 #include "SpellCastTargetsInfo.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "Threat/ThreatManager.h"
 #include "Database/DatabaseEnv.h"
 #include "Timer.h"
 #include "World.h"
@@ -11987,6 +11988,14 @@ if (f54mPassed)
     float f54nExpectedThreat1 = 0.0f;
     float f54nActualThreat0 = 0.0f;
     float f54nActualThreat1 = 0.0f;
+    bool f55fNoSpellThreatBonus = false;
+    bool f55fRecipientSetExact = false;
+    bool f55fOwnersAllowAssistThreat = false;
+    bool f55fThreatDeltasMatch = false;
+    uint32 f55fLiveReferenceCount = 0;
+    uint32 f55fActualHealGain = 0;
+    float f55fSpellThreatMultiplier = 0.0f;
+    float f55fExpectedPerReference = 0.0f;
 
     SpellEntry const* const f54nDesperatePrayer =
         sSpellMgr.GetSpellEntry(19236);
@@ -12310,6 +12319,110 @@ if (f54mPassed)
                         f54nActualThreat1 <= f54nExpectedThreat1 + 0.5f &&
                         f54nLateRecipientThreatApplied &&
                         f54nLateRecipientUnpredicted;
+
+                    // F55f: validate successful direct-heal assist threat on
+                    // every hostile reference attached to the actual healed
+                    // target. Core uses real DealHeal gain, class/spell
+                    // modifiers, live reference-count division, then
+                    // ThreatCalcHelper::CalcThreat for each hostile source.
+                    // Exclude separate spell_threat table bonuses and hard-CC
+                    // suppression so the expected per-reference delta is exact.
+                    f55fActualHealGain =
+                        healer->GetHealth() > f54nHealthBeforeCast
+                            ? healer->GetHealth() - f54nHealthBeforeCast : 0;
+                    SpellThreatEntry const* const f55fSpellThreatEntry =
+                        sSpellMgr.GetSpellThreatEntry(f54nDesperatePrayer->Id);
+                    f55fNoSpellThreatBonus =
+                        !f55fSpellThreatEntry || f55fSpellThreatEntry->threat == 0.0f;
+
+                    std::vector<uint64> f55fLiveSourceGuids;
+                    std::vector<uint64> f55fExpectedSourceGuids;
+                    for (uint32 i = 0; i < 3; ++i)
+                        if (f54nHostiles[i].creature)
+                            f55fExpectedSourceGuids.push_back(
+                                f54nHostiles[i].creature->GetObjectGuid().GetRawValue());
+                    for (HostileReference* reference =
+                             healer->GetHostileRefManager().getFirst();
+                         reference; reference = reference->next())
+                    {
+                        ++f55fLiveReferenceCount;
+                        Unit* source = reference->getSourceUnit();
+                        if (!source || !source->IsAlive() ||
+                            !source->IsInMap(healer))
+                            continue;
+                        f55fLiveSourceGuids.push_back(
+                            source->GetObjectGuid().GetRawValue());
+                    }
+                    std::sort(f55fLiveSourceGuids.begin(),
+                              f55fLiveSourceGuids.end());
+                    std::sort(f55fExpectedSourceGuids.begin(),
+                              f55fExpectedSourceGuids.end());
+                    f55fRecipientSetExact =
+                        f55fLiveReferenceCount == 3 &&
+                        f55fLiveSourceGuids.size() == 3 &&
+                        f55fExpectedSourceGuids.size() == 3 &&
+                        std::adjacent_find(f55fLiveSourceGuids.begin(),
+                                           f55fLiveSourceGuids.end()) ==
+                            f55fLiveSourceGuids.end() &&
+                        f55fLiveSourceGuids == f55fExpectedSourceGuids;
+
+                    f55fOwnersAllowAssistThreat = f55fRecipientSetExact;
+                    if (f55fOwnersAllowAssistThreat)
+                    {
+                        for (SimulatorActor const& hostile : f54nHostiles)
+                        {
+                            Creature* owner = hostile.creature;
+                            if (!owner ||
+                                owner->HasUnitState(UNIT_STATE_CONFUSED |
+                                                    UNIT_STATE_FLEEING |
+                                                    UNIT_STATE_ISOLATED) ||
+                                (owner->HasUnitState(UNIT_STATE_STUNNED) &&
+                                 owner->HasBreakableByDamageAuraType(
+                                     SPELL_AURA_MOD_STUN, 0)))
+                            {
+                                f55fOwnersAllowAssistThreat = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    float const f55fClassThreatModifier =
+                        healer->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+                    f55fSpellThreatMultiplier =
+                        sSpellMgr.GetSpellThreatMultiplier(f54nDesperatePrayer);
+                    bool const f55fThreatInputsValid =
+                        f55fActualHealGain > 0 &&
+                        f55fLiveReferenceCount == 3 &&
+                        f55fRecipientSetExact &&
+                        f55fOwnersAllowAssistThreat &&
+                        f55fNoSpellThreatBonus &&
+                        !f54nDesperatePrayer->HasAttribute(
+                            SPELL_ATTR_EX4_NO_HELPFUL_THREAT) &&
+                        std::isfinite(f55fSpellThreatMultiplier) &&
+                        f55fSpellThreatMultiplier >= 0.0f;
+                    if (f55fThreatInputsValid)
+                    {
+                        float const totalHealAssistThreat =
+                            static_cast<float>(f55fActualHealGain) *
+                            f55fClassThreatModifier *
+                            f55fSpellThreatMultiplier;
+                        float const perReferenceBeforeThreatMods =
+                            totalHealAssistThreat /
+                            static_cast<float>(f55fLiveReferenceCount);
+                        f55fExpectedPerReference =
+                            ThreatCalcHelper::CalcThreat(
+                                healer, perReferenceBeforeThreatMods, false,
+                                f54nDesperatePrayer->GetSpellSchoolMask(),
+                                f54nDesperatePrayer);
+                        f55fThreatDeltasMatch =
+                            std::isfinite(f55fExpectedPerReference) &&
+                            std::fabs(f54nActualThreat0 -
+                                      f55fExpectedPerReference) < 0.5f &&
+                            std::fabs(f54nActualThreat1 -
+                                      f55fExpectedPerReference) < 0.5f &&
+                            std::fabs(f54nLateRecipientThreat -
+                                      f55fExpectedPerReference) < 0.5f;
+                    }
                 }
             }
 
@@ -15157,6 +15270,19 @@ if (f54mPassed)
     if (f54nPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F54n kept the deferred instant self-heal Unknown, added a third hostile reference after cast start but before its queued SpellEvent, observed Core apply healing threat to that previously unpredicted recipient, and restored Player/AI/actor state.");
+    sLog.Out(LOG_BASIC,
+        f55fThreatDeltasMatch ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F55f direct-heal threat distribution: healApplied=%u healGain=%u refCount=%u recipientSetExact=%u noSpellThreatBonus=%u ownersAllowAssistThreat=%u spellThreatMultiplier=%.3f expectedPerReference=%.3f actualThreat=%.3f/%.3f/%.3f deltaMatches=%u.",
+        f54nHealApplied ? 1u : 0u, f55fActualHealGain,
+        f55fLiveReferenceCount, f55fRecipientSetExact ? 1u : 0u,
+        f55fNoSpellThreatBonus ? 1u : 0u,
+        f55fOwnersAllowAssistThreat ? 1u : 0u,
+        f55fSpellThreatMultiplier, f55fExpectedPerReference,
+        f54nActualThreat0, f54nActualThreat1, f54nLateRecipientThreat,
+        f55fThreatDeltasMatch ? 1u : 0u);
+    if (f55fThreatDeltasMatch)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F55f matched the real successful direct-heal assist threat delta on every hostile reference attached to the healed target using the actual DealHeal gain, spell/class modifiers, live reference-count division and Core ThreatCalcHelper.");
 
     // F54f must run before this boundary so its real proc/child Spell work
     // still has live source-Map Players. Restore the original Group/session

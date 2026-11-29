@@ -13184,6 +13184,7 @@ if (f54mPassed)
     uint32 const f55dGroupCount = f55dGroup ? f55dGroup->GetMembersCount() : 0;
     bool f55dCastAccepted = false, f55dQueued = false;
     bool f55dCapturedValuesMatch = false, f55dMutationApplied = false;
+    bool f55eStableSnapshotAccepted = false;
     bool f55dGuidSetStable = false, f55dSnapshotChanged = false;
     bool f55dGroupUnchanged = false, f55dAuthorizeSkipped = false;
     bool f55dTerminalOnce = false, f55dTerminalFailed = false;
@@ -13280,6 +13281,14 @@ if (f54mPassed)
                 }
             }
         }
+
+        // F55e: first exercise the live Core impact-context predicate with
+        // the non-empty GUID/value snapshot unchanged. This is a read-only
+        // predicate probe; the queued SpellEvent remains pending and no effects
+        // are committed. F55d then mutates the same reference to verify denial.
+        if (f55dCapturedValuesMatch)
+            f55eStableSnapshotAccepted =
+                queuedSpell->IsPartyBotDeferredImpactContextCurrent();
 
         // Mutate an existing reference. Its source GUID and the complete
         // recipient GUID set must remain unchanged.
@@ -13437,10 +13446,11 @@ if (f54mPassed)
         f55dAdapterRestored && f55dReferencesRestored;
 
     sLog.Out(LOG_BASIC, f55dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55d same-reference threat value drift: gate=%u baselineReady=%u castAccepted=%u queuedBeforeMutation=%u capturedValuesMatch=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u health=%u/%u mana=%u/%u threatDeltaAfterMutation=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referencesRestored=%u adapterRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
+        "[PartyBotSimulator] F55d same-reference threat value drift: gate=%u baselineReady=%u castAccepted=%u queuedBeforeMutation=%u capturedValuesMatch=%u stableSnapshotAccepted=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u health=%u/%u mana=%u/%u threatDeltaAfterMutation=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referencesRestored=%u adapterRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
         f55dGate ? 1u : 0u, f55dInitialSetReady ? 1u : 0u,
         f55dCastAccepted ? 1u : 0u, f55dQueued ? 1u : 0u,
         f55dCapturedValuesMatch ? 1u : 0u,
+                f55eStableSnapshotAccepted ? 1u : 0u,
         f55dMutationApplied ? 1u : 0u, f55dGuidSetStable ? 1u : 0u,
         f55dSnapshotChanged ? 1u : 0u, f55dGroupUnchanged ? 1u : 0u,
         f55dAuthorizeSkipped ? 1u : 0u, f55dTerminalOnce ? 1u : 0u,
@@ -13454,6 +13464,9 @@ if (f54mPassed)
         f55dReferencesRestored ? 1u : 0u,
         f55dAdapterRestored ? 1u : 0u,
         f55dThreatBefore, f55dThreatAfterMutation, f55dGroupId);
+    if (f55eStableSnapshotAccepted)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F55e live pre-impact predicate accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation; the predicate probe committed no deferred effects.");
     if (f55dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change; no deferred effects were committed.");

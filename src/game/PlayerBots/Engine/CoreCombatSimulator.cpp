@@ -27225,7 +27225,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              playerHealLosPassed ? 1u : 0u,
              movePointControlSafetyPassed ? 1u : 0u,
              movementInterruptPassed ? 1u : 0u,
-             realGroupThreatSnapshotPassed ? 1u : 0u,
+             realGroupThreatSnapshotPassed ? 1u : 0u);
 
     sMapMgr.DeleteTestMap(map);
 

@@ -911,6 +911,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool noFlatThreat = false;
     bool callbackParity = false;
     bool threatParity = false;
+    bool noPendingRootCast = false;
 
     do
     {
@@ -974,6 +975,11 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         caster->Update(playerUpdateMs, playerUpdateMs);
         caster->Update(playerUpdateMs, playerUpdateMs);
 
+        // Healing/proc deltas prove effects occurred; also require Core to
+        // have removed the completed non-triggered root cast from the Player's
+        // active non-melee spell slots before the fixture tears down its aura.
+        noPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
+
         uint32 const healthAfter = caster->GetHealth();
         totalEffectiveGain = healthAfter > healthBefore
             ? healthAfter - healthBefore : 0;
@@ -1023,6 +1029,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
 
         passed =
             castResult == SPELL_CAST_OK &&
+            noPendingRootCast &&
             totalEffectiveGain > 0 &&
             callbackParity &&
             threatParity;
@@ -1069,8 +1076,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "rootCheck=%u attackerCheck=%u recipientCheck=%u childCheck=%u "
         "onProc=%u childCast=%u rootGain=%u childGain=%u totalGain=%u refs=2 "
         "noFlatThreat=%u expectedPerReference=%.3f actualThreat=%.3f/%.3f "
-        "callbackParity=%u threatParity=%u actorAuraRestored=%u "
-        "scriptSlotRestored=%u fixtureActorsRemoved=%u.",
+        "callbackParity=%u threatParity=%u noPendingRootCast=%u "
+        "actorAuraRestored=%u scriptSlotRestored=%u fixtureActorsRemoved=%u.",
         RootHealSpellId, static_cast<uint32>(castResult),
         static_cast<uint32>(caster->GetClass()),
         state.rootCheckProcCount, state.rootAttackerCheckProcCount,
@@ -1078,8 +1085,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         state.onProcCount, state.childCastResult == SPELL_CAST_OK,
         rootGain, state.childEffectiveGain, totalEffectiveGain,
         noFlatThreat, expectedPerReference, hostile0Delta, hostile1Delta,
-        callbackParity, threatParity, actorAuraRestored,
-        scriptSlotRestored, fixtureActorsRemoved);
+        callbackParity, threatParity, noPendingRootCast,
+        actorAuraRestored, scriptSlotRestored, fixtureActorsRemoved);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

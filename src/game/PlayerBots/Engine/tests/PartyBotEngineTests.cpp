@@ -12,6 +12,7 @@
 #include "PriestDirectHealAction.h"
 #include "DirectHealThreatComponents.h"
 #include "DirectHealImpactContract.h"
+#include "Spells/AuraProcResultContract.h"
 #include "FollowPartyLeaderTrigger.h"
 #include "BotBehaviorState.h"
 #include "AutoResurrectSelfTrigger.h"
@@ -4306,6 +4307,62 @@ void TestDirectHealThreatRecipientSetIdentity()
             {101, std::numeric_limits<float>::infinity()}}));
 }
 
+void TestAuraProcResultContract() {
+    enum class ProcResult {
+        CantTrigger,
+        Failed,
+        Ok
+    };
+
+    using AuraProcResultContract::ResolveOnProcResult;
+
+    auto const cantTrigger = ResolveOnProcResult(
+        ProcResult::CantTrigger, ProcResult::CantTrigger, ProcResult::Failed,
+        true, false);
+    assert(cantTrigger.skipCurrentAura);
+    assert(!cantTrigger.markAnyAuraProc);
+    assert(!cantTrigger.updateChargeUsage);
+    assert(!cantTrigger.consumeCharge);
+
+    auto const failedNoBurn = ResolveOnProcResult(
+        ProcResult::Failed, ProcResult::CantTrigger, ProcResult::Failed,
+        true, false);
+    assert(!failedNoBurn.skipCurrentAura);
+    assert(failedNoBurn.markAnyAuraProc);
+    assert(failedNoBurn.updateChargeUsage);
+    assert(!failedNoBurn.consumeCharge);
+
+    auto const failedBurn = ResolveOnProcResult(
+        ProcResult::Failed, ProcResult::CantTrigger, ProcResult::Failed,
+        true, true);
+    assert(failedBurn.markAnyAuraProc);
+    assert(failedBurn.updateChargeUsage);
+    assert(failedBurn.consumeCharge);
+
+    auto const successDefault = ResolveOnProcResult(
+        ProcResult::Ok, ProcResult::CantTrigger, ProcResult::Failed,
+        true, false);
+    assert(!successDefault.skipCurrentAura);
+    assert(successDefault.markAnyAuraProc);
+    assert(successDefault.updateChargeUsage);
+    assert(successDefault.consumeCharge);
+
+    auto const successFailureBurn = ResolveOnProcResult(
+        ProcResult::Ok, ProcResult::CantTrigger, ProcResult::Failed,
+        true, true);
+    assert(successFailureBurn.markAnyAuraProc);
+    assert(successFailureBurn.updateChargeUsage);
+    assert(!successFailureBurn.consumeCharge);
+
+    auto const chargeLess = ResolveOnProcResult(
+        ProcResult::Ok, ProcResult::CantTrigger, ProcResult::Failed,
+        false, false);
+    assert(!chargeLess.skipCurrentAura);
+    assert(chargeLess.markAnyAuraProc);
+    assert(!chargeLess.updateChargeUsage);
+    assert(!chargeLess.consumeCharge);
+}
+
 void TestDirectHealHelpfulProcRiskClassifier() {
     constexpr std::uint32_t kDealHelpfulSpell = 1u << 4;
     constexpr std::uint32_t kTakeHelpfulSpell = 1u << 7;
@@ -4334,10 +4391,18 @@ void TestDirectHealHelpfulProcRiskClassifier() {
         ClassifyDirectHealHelpfulProcClosure(
             true, false, 0, kDealHelpfulSpell);
     assert(casterAuraScriptRisk ==
-        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT);
+        (DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT |
+         DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC |
+         DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC));
     assert(HasDirectHealEffectClosureRisk(
         casterAuraScriptRisk,
         DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT));
+    assert(HasDirectHealEffectClosureRisk(
+        casterAuraScriptRisk,
+        DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC));
+    assert(HasDirectHealEffectClosureRisk(
+        casterAuraScriptRisk,
+        DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC));
 
     std::uint32_t const targetProcRisk =
         ClassifyDirectHealHelpfulProcClosure(
@@ -7568,6 +7633,7 @@ int main() {
     TestExactSingleResolvedDirectHealTargetContract();
     TestResolvedDirectHealImpactContextRequiresSameLiveGroupShard();
     TestDirectHealThreatRecipientSetIdentity();
+    TestAuraProcResultContract();
     TestDirectHealHelpfulProcRiskClassifier();
     TestDirectHealThreatComponentsSplitAcrossAllHostileReferences();
     TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure();

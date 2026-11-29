@@ -68,7 +68,9 @@ enum DirectHealEffectClosureRisk : std::uint32_t
     DIRECT_HEAL_CLOSURE_RISK_TRIGGER_SPELL = 1u << 4,
     DIRECT_HEAL_CLOSURE_RISK_TRIGGER_MISSILE = 1u << 5,
     DIRECT_HEAL_CLOSURE_RISK_DUMMY_EFFECT = 1u << 6,
-    DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT = 1u << 7
+    DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT = 1u << 7,
+    DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC = 1u << 8,
+    DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC = 1u << 9
 };
 
 inline constexpr bool HasDirectHealEffectClosureRisk(
@@ -84,7 +86,15 @@ inline constexpr std::uint32_t ClassifyDirectHealHelpfulProcClosure(
 {
     std::uint32_t risks = DIRECT_HEAL_CLOSURE_RISK_NONE;
     if (hasAuraScript)
+    {
+        // The pinned Core has two independent AuraScript proc callbacks:
+        // OnCheckProc can override default eligibility, and OnProc can
+        // override the aura-type handler. A concrete virtual override set is
+        // not introspectable, so both remain opaque closure risks.
         risks |= DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT;
+        risks |= DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC;
+        risks |= DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC;
+    }
     if (hasHardcodedProc)
         risks |= DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC;
     if (configuredProcFlags & sideHelpfulProcFlag)
@@ -215,7 +225,9 @@ inline bool CalculateDirectHealThreatComponents(
 // fail-closed classifications, not approvals for any additional spell shape.
 static_assert(
     ClassifyDirectHealHelpfulProcClosure(true, false, 0, 1u) ==
-        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT,
+        (DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT |
+         DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC |
+         DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC),
     "An active AuraScript must remain a distinct closure risk");
 static_assert(
     ClassifyDirectHealHelpfulProcClosure(false, true, 0, 1u) ==
@@ -249,6 +261,12 @@ static_assert(
     HasDirectHealEffectClosureRisk(
         ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
         DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT) &&
+    HasDirectHealEffectClosureRisk(
+        ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
+        DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_CHECK_PROC) &&
+    HasDirectHealEffectClosureRisk(
+        ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
+        DIRECT_HEAL_CLOSURE_RISK_AURA_SCRIPT_PROC) &&
     HasDirectHealEffectClosureRisk(
         ClassifyDirectHealHelpfulProcClosure(true, true, 3u, 1u),
         DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC) &&

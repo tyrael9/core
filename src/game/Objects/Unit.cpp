@@ -51,6 +51,7 @@
 #include "Transport.h"
 #include "CreatureGroups.h"
 #include "ScriptMgr.h"
+#include "Spells/AuraProcResultContract.h"
 #include "ZoneScript.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
@@ -4326,21 +4327,20 @@ void Unit::HandleTriggers(Unit* pVictim, uint32 procExtra, uint32 amount, uint32
             if (!procResult.has_value())
                 procResult = (*caster.*AuraProcHandler[auraModifier->m_auraname])(itr.target, amount, originalAmount, triggeredByAura, procSpell, itr.procFlag, procExtra, cooldown);
 
-            switch (procResult.value())
-            {
-                case SPELL_AURA_PROC_CANT_TRIGGER:
-                    continue;
-                case SPELL_AURA_PROC_FAILED:
-                    if (useCharges)
-                        useCharges = triggeredByHolder->GetSpellProto()->HasAttribute(SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE);
-                    break;
-                case SPELL_AURA_PROC_OK:
-                    if (useCharges)
-                        useCharges = !triggeredByHolder->GetSpellProto()->HasAttribute(SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE);
-                    break;
-            }
-
-            anyAuraProc = true;
+            AuraProcResultContract::Resolution const procResolution =
+                AuraProcResultContract::ResolveOnProcResult(
+                    procResult.value(),
+                    SPELL_AURA_PROC_CANT_TRIGGER,
+                    SPELL_AURA_PROC_FAILED,
+                    useCharges,
+                    triggeredByHolder->GetSpellProto()->HasAttribute(
+                        SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE));
+            if (procResolution.skipCurrentAura)
+                continue;
+            if (procResolution.updateChargeUsage)
+                useCharges = procResolution.consumeCharge;
+            if (procResolution.markAnyAuraProc)
+                anyAuraProc = true;
         }
         // Remove charge (aura can be removed by triggers)
         if (useCharges && anyAuraProc && !triggeredByHolder->IsDeleted())

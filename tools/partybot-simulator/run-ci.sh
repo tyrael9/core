@@ -749,8 +749,9 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55f matched the real successful direct
     exit 1
 fi
 
-# F56c proves real AuraScript callbacks from a non-triggered instant heal and
-# a callback-dispatched triggered child; triggered child casts bypass proc checks.
+# F56c dispatches a synthetic helpful-heal event through Core's real
+# ProcDamageAndSpell path, applies root healing via DealHeal, and validates one
+# triggered child heal plus both hostile threat-reference deltas.
 f56c_line="$(grep -F '[PartyBotSimulator] F56c AuraScript child-heal closure:' "$LOG_FILE" | tail -n 1)"
 for expected in "rootDispatch=1" "scriptAttached=1" "rootCheck=2" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "rootHealApplied=1" "refs=2" "callbackParity=1" "threatParity=1"; do
     if [[ "$f56c_line" != *"$expected"* ]]; then

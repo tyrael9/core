@@ -257,7 +257,7 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (2026-11-26)
+## 17. Current implementation status (2026-11-28)
 
 Implemented and supported by pure tests and/or fixture-backed Core runtime, as stated in ROADMAP.md:
 
@@ -265,12 +265,13 @@ Implemented and supported by pure tests and/or fixture-backed Core runtime, as s
 - GUID/scalar-only PartySnapshot, same-map five-Player Group/hostile/threat builder, shared map/instance PartyCoordinator, reservations, stable formation slots and value-only death/resurrection/cast/movement/item lifecycle events.
 - Exclusive NewEngine authority with no Legacy policy fallback. The only production NewEngine behavior currently registered is narrow out-of-combat Group-leader Follow plus StopFollowing recovery; Legacy remains the default runtime mode.
 - Core-backed simulator coverage for follow/formation, leader handoff, five-Player regroup, wipe/death/resurrection, generic action preflight, movement/item-use lifecycle, trace budgets and Priest direct-heal forecast/source audits.
-- Priest Phase 6 has a substantial test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, Core heal/damage ordering, proc/target-trigger paths, a representative nested child chain, pushback and interruption invalidation. F54k random HoT bounds and F54l school-aware absorb pools/known-school damage matching are trusted-runtime validated; F54m adds bounded child-chain depth/loop coverage.
+- Priest Phase 6 remains a test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, ordered damage/heal cases, named proc/target-trigger paths, bounded nested child chains, and per-hostile direct-heal threat measurement. F55a–F55f close only their named impact/threat gates. F56a adds typed fail-closed effect-risk categories; F56b shares Core AuraProc result/charge semantics with pure tests. F56c adds an AuraScript callback/child-heal fixture using the Core proc dispatcher and DealHeal; its trusted runtime is pending. See ROADMAP.md and HEALER-ARCHITECTURE.md for exact scope.
 
 Still gated:
 
-- `PriestDirectHealAction` and the Priest Healing Strategy are not registered in production. Its whole-action threat estimate remains fail-closed/Unknown; the test-only execution fixture is not a production policy.
-- F54m deeper child-chain closure, complete Core ordering and the whole-action helpful-threat/proc/recipient envelope (F54n) must each close independently. F54k/F54l have trusted-runtime evidence but remain diagnostic/test-only.
+- `PriestDirectHealAction` and the Priest Healing Strategy are not registered in production. The whole-action threat estimate remains fail-closed/Unknown; the test-only execution fixtures are not production policy.
+- F56c must pass trusted runtime. Its current event is deliberately synthetic and proves the callback/child-dispatch slice, not the natural proc-generation path of a real Player cast.
+- SpellScript factory/callback, ScriptEffect and additional child graphs must be closed for supported shapes; cast-time acceptance/rejection and complete HealReservation, mana, GCD and cooldown behavior across Succeeded/Failed/Interrupted terminals remain unproven.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue class/role strategies are not implemented as production policies.
 - Broader party-wide target/threat/CC/interrupt/dispel coordination and Vanilla dungeon/raid encounter strategies remain future phases.
 - The trace/reporting pipeline is bounded and useful; richer AI/boss state, broader arbitration detail, ordinary-member per-hit health deltas, cross-map closure and deployment-diagnostics integration remain explicit gaps.
@@ -279,11 +280,11 @@ NewEngine is an exclusive development mode, not a complete/playable combat AI. M
 
 ## 18. Immediate next implementation sequence
 
-1. F54k is trusted-runtime validated: keep the guaranteed floor in triage and both reachable bounds in the diagnostic timeline.
-2. F54l is trusted-runtime validated: bounded School Absorb pools match only known intersecting damage schools; Mana Shield, charged Aura paths, AuraScript paths, unknown schools and ambiguous same-time matching remain excluded.
-3. F54m: extend the representative three-cast nested chain to a bounded four-cast chain with a deliberate cycle; prove Core rejects the fifth cast at the configured chain limit, while every recipient's healing/threat parity and complete cleanup are preserved.
-4. F54n: close supported Core ordering plus helpful-threat, proc, script and recipient paths. Unknown remains a hard veto.
-5. Register `PriestDirectHealAction` and the Priest Healing Strategy only after the full action threat estimate is Complete or NoThreat for the exact supported spell shape.
-6. Extend the same action/trace/runtime contracts across remaining classes, then party coordination and encounter-specific Vanilla strategies.
+1. Finish and verify the F56c trusted Core runtime fixture on the current branch head. Keep its synthetic ProcDamageAndSpell/DealHeal scope explicit; do not treat it as natural Player cast coverage.
+2. Add trusted Core fixtures for SpellScript factory/callback dispatch and audit ScriptEffect paths, preserving fail-closed behavior for unrecognized cases.
+3. Extend effect-closure tests over supported child graphs and exact successful recipients, including actual per-hostile ThreatManager deltas for every successful target.
+4. Add Core-backed cast-time acceptance/rejection and target/threat revalidation.
+5. Verify the real Succeeded/Failed/Interrupted HealReservation lifecycle together with mana, GCD and cooldown commit/rollback.
+6. Reassess and register the Priest direct-heal action only after its exact supported shapes have complete threat and effect closure. Then expand the same contracts to additional classes, party coordination and Vanilla encounter strategies.
 
 No merge, image publication, production deployment or live-realm change is implied by these milestones.

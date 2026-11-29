@@ -88,6 +88,18 @@ Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834c
 
 F56a does not claim callback/child closure and does not authorize a spell; it makes the remaining independent unknowns explicit and testable. Keep the Core `m_timer > 0` deferred-cast veto and no-production-healer-registration rule.
 
+## F56b — shared Core AuraProc result/charge contract (trusted and PR CI passed)
+
+The new `AuraProcResultContract.h` is consumed by both Core's `HandleTriggers` implementation and the standalone tests. It preserves Core's existing meanings of `SPELL_AURA_PROC_CANT_TRIGGER`, `SPELL_AURA_PROC_FAILED` and `SPELL_AURA_PROC_OK`, including `SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE`. Tests cover charge retention/consumption for the relevant outcomes. Trusted push [#2443](https://github.com/tyrael9/core/actions/runs/46222634634) and PR-safe [#2444](https://github.com/tyrael9/core/actions/runs/46222638723) passed. No new cast shape is authorized.
+
+## F56c — AuraScript callback/child-heal fixture (trusted runtime pending)
+
+The first trusted attempt [#2455](https://github.com/tyrael9/core/actions/runs/46230394040) failed at runtime after the non-triggered Desperate Prayer Creature cast returned `SPELL_CAST_OK` without applying its Priest-only effect; the AuraScript callback and child heal therefore did not run.
+
+Current HEAD [`75b25e7`](https://github.com/tyrael9/core/commit/75b25e7e2bcf3f6122c7e8cf8cdb199d394de5d7) calls Core `SpellCaster::ProcDamageAndSpell` with synthetic `ProcSystemArguments`, applies root effective healing via Core `DealHeal`, and lets AuraScript `OnProc` cast one real triggered Lesser Heal child. Mandatory assertions cover the attacker/recipient OnCheckProc split, one OnProc, no recursive child proc, positive root/child effective gains, exact combined healing and two hostile ThreatManager deltas. Only the fixture Creature's deferred proc queue is advanced.
+
+PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) was still compiling the ARM64 Server/Realm at this documentation snapshot, so the Core runtime remains unvalidated. The fixture is a Core callback-dispatch test with an explicitly synthetic root proc event; it is not natural Player spell-cast proc-generation coverage.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

@@ -96,9 +96,9 @@ public:
         AuraProcFixtureState& state = *s_auraProcFixtureState;
         ++state.onProcCount;
 
-        // Core dispatches AuraScript OnProc before applying the root heal
-        // itself. Measure the child inside this callback; derive the root
-        // contribution after the outer non-triggered cast has fully returned.
+        // This fixture dispatches the proc event before applying root
+        // healing through Core DealHeal. Measure the child inside this callback;
+        // derive the root contribution after that DealHeal call completes.
         uint32 const childHealthBefore = victim->GetHealth();
         state.childCastResult = owner->CastSpell(
             victim, ChildHealSpellId, true, nullptr, triggeredByAura,
@@ -182,7 +182,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     do
     {
         caster = map->SummonCreature(creatureEntry, 0.0f, 0.0f, 0.0f, 0.0f);
-        target = caster; // Desperate Prayer is an instant self-heal.
+        target = caster; // Preserve the self-targeted fixture shape; no root cast occurs.
         auraSource = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
         hostile0 = map->SummonCreature(creatureEntry, 4.0f, 0.0f, 0.0f, 0.0f);
         hostile1 = map->SummonCreature(creatureEntry, 6.0f, 0.0f, 0.0f, 0.0f);

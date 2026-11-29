@@ -61,22 +61,26 @@ A CI pass is not an in-game test. A simulator pass proves only its asserted Core
 
 No merge, image publication, deployment or realm-side change is authorised by CI alone.
 
-## 8. Current implementation position (2026-11-26)
+## 8. Current implementation position (2026-11-28)
 
-Phase 5 death/recovery and generic movement foundations are closed with trusted Core runtime evidence. The first production NewEngine behavior remains the narrow Follow policy; all other combat policy coverage is still development work.
+Phase 5 death/recovery and generic movement foundations are closed with trusted Core runtime evidence. The first production NewEngine behavior remains narrow Group-leader Follow plus StopFollowing; Legacy is still the default and the other combat policies remain development work.
 
-Phase 6 is in the Priest Healer vertical slice. Current test-only evidence covers target/rank selection, Heal reservations, direct heals/HoTs/absorbs, bounded timeline, ordered damage/heal cases, helpful procs, target-trigger fan-out, a representative nested child chain and direct-heal pushback/interruption. F54k's Core random-dither floor/ceil interval, F54l's bounded school-specific absorb matching and F54m's four-cast/cyclic-fifth child-chain fixture all passed trusted runtime. F54m also proves five-recipient healing, per-hostile incremental threat parity, temporary-state restoration and clean simulator shutdown. F54n's trusted deferred instant-heal race proves that a new HostileReference may appear after pre-cast estimation and receive real Core healing-assist threat; the whole action now remains `Unknown`/empty rather than promoting the earlier component rows. See `ROADMAP.md`, `THREAT-BUDGETS.md` and `HEALING-FORECAST.md` for the exact evidence and next safety boundary.
+Phase 6 is still a Priest-first healer safety slice, not a production healer. Current test-only evidence includes target/rank selection, Heal reservations, direct heals/HoTs/absorbs, bounded timeline, ordered damage/heal cases, named helpful-proc and target-trigger paths, bounded nested-child protection, and direct-heal threat deltas for one successful target's hostile-reference set. F55a–F55f prove only their named impact/threat gates. F56a adds typed fail-closed risk categories. F56b makes Core AuraProc result/charge semantics shared with pure tests (trusted #2443 and PR #2444 passed). F56c exercises AuraScript callbacks through Core ProcDamageAndSpell, with a DealHeal root and one real triggered Lesser Heal child; trusted run #2461 is pending, and the earlier #2455 fixture failed because a Creature did not apply the Priest-only root spell effect. The current F56c fixture uses a synthetic ProcSystemArguments event and does not prove natural Player cast proc generation.
 
 Still blocked from production:
 - `PriestDirectHealAction` whole-action threat remains Unknown; no Priest Healing Strategy is registered.
-- F54n has proved the deferred-recipient race and the required fail-closed behavior. The next implementation step is a Core pre-impact authorization hook that refreshes actual recipients and atomically checks/reserves threat before irreversible effects; prove safe reject/refund timing first. Until then the action estimate remains Unknown and no Priest Healing Strategy is registered.
+- F56c trusted runtime remains pending. SpellScript factory/callback, ScriptEffect and other child-effect paths must also be tested and fail closed when unknown.
+- Core cast-time acceptance/rejection and complete Succeeded/Failed/Interrupted HealReservation, mana, GCD and cooldown lifecycle are not yet validated. Keep the current `m_timer > 0` deferred-cast veto.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue production strategies remain unimplemented.
 - Party-wide target/threat/CC/interrupt/dispel policy and dungeon/raid encounter strategies remain future phases.
 
 ## 9. Near-term implementation order
 
-1. Preserve F54k's trusted HoT lower/upper interval and F54l's known-school absorb boundary.
-2. F54m's bounded four-cast child-chain, cyclic fifth-cast rejection and per-hostile threat parity are trusted-runtime validated.
-3. F54n: implement and validate Core map-thread pre-impact authorization, exact recipient re-resolution, proc/script/trigger vetoes and atomic threat reservations; preserve Unknown if the hook cannot reject safely before irreversible effects.
-4. Only then register the Priest direct-heal action and Priest Healing Strategy.
-5. Expand to remaining classes/roles, party coordination and Vanilla encounter strategies.
+1. Complete and verify F56c through trusted Core runtime; retain the explicit synthetic-dispatch/DealHeal scope.
+2. Add real SpellScript factory/callback and ScriptEffect effect-closure fixtures; keep unsupported categories fail-closed.
+3. Extend supported child-effect closure and per-successful-target hostile-reference threat-delta checks.
+4. Prove Core cast-time acceptance/rejection and live target/threat revalidation.
+5. Verify real Succeeded/Failed/Interrupted HealReservation lifecycle alongside mana, GCD and cooldown commit/rollback.
+6. Only after the exact Priest action shapes have complete effect and threat closure may the Priest direct-heal action be considered for production registration; then expand to other classes/roles, party coordination and Vanilla encounter strategies.
+
+No merge, image publication, production deployment or live-realm change is implied by these milestones.

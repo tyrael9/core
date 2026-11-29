@@ -13450,7 +13450,7 @@ if (f54mPassed)
         f55dGate ? 1u : 0u, f55dInitialSetReady ? 1u : 0u,
         f55dCastAccepted ? 1u : 0u, f55dQueued ? 1u : 0u,
         f55dCapturedValuesMatch ? 1u : 0u,
-                f55eStableSnapshotAccepted ? 1u : 0u,
+        f55eStableSnapshotAccepted ? 1u : 0u,
         f55dMutationApplied ? 1u : 0u, f55dGuidSetStable ? 1u : 0u,
         f55dSnapshotChanged ? 1u : 0u, f55dGroupUnchanged ? 1u : 0u,
         f55dAuthorizeSkipped ? 1u : 0u, f55dTerminalOnce ? 1u : 0u,

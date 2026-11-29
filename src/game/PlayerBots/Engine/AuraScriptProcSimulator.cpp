@@ -15,6 +15,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "ThreatManager.h"
+#include "World.h"
 
 #include <cmath>
 
@@ -226,6 +227,11 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
         // suppresses the proc pipeline for triggered casts.
         SpellCastResult const rootResult = caster->CastSpell(
             target, RootHealSpellId, false);
+        // The opt-in simulator exits before the normal World loop. If Core is
+        // configured to defer ordinary aura procs, drain only this actor's
+        // pending proc queue so the same real callback path is exercised.
+        uint32 const procDelay = sWorld.getConfig(CONFIG_UINT32_SPELL_PROC_DELAY);
+        caster->UpdatePendingProcs(procDelay + 1);
         uint32 const totalEffectiveGain = target->GetHealth() -
             state.targetHealthBeforeRoot;
         state.rootEffectiveGain = totalEffectiveGain > state.childEffectiveGain

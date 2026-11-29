@@ -4158,6 +4158,18 @@ bool RunEngineCorePlayerHealLosSmokeTest(Map& map)
 
     bool const lineOfSightRestored = blockerDetached &&
         healer->IsWithinLOSInMap(patient.creature);
+
+    // F56f reuses this already-created Priest Player/session. The LOS-rejected
+    // cast above did not start a spell or consume GCD; run natural proc coverage
+    // before the final Group fixture can put the shared test Map into reset.
+    if (!healer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID))
+        healer->LearnSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID, false);
+    bool const f56fSpellLearned =
+        healer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID);
+    bool const f56fPassed = f56fSpellLearned &&
+        RunNaturalPlayerAuraProcSimulatorSmokeTest(
+            map, healer, unusedHostileFaction);
+
     healerSession.LogoutPlayer(false);
     bool const playerCleaned = healerSession.GetPlayer() == nullptr;
     healer = nullptr;
@@ -4168,17 +4180,18 @@ bool RunEngineCorePlayerHealLosSmokeTest(Map& map)
     bool const rejected = registered && selected && blockerFound && blockedLineOfSight &&
         executionFailed && castResult == SPELL_FAILED_LINE_OF_SIGHT &&
         healthAfter == healthBefore && manaAfter == manaBefore &&
-        noPending && noGcd && lineOfSightRestored && cleaned;
+        noPending && noGcd && lineOfSightRestored && cleaned && f56fPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Player heal LOS revalidation: registered=%u selected=%u baseLOS=%u blockerTemplates=%u testedModels=%u blockerFound=%u blockerEntry=%u blockedLOS=%u executionFailed=%u castResult=%u health=%u>%u mana=%u>%u noPending=%u noGcd=%u losRestored=%u cleanup=%u.",
+             "[PartyBotSimulator] Player heal LOS revalidation: registered=%u selected=%u baseLOS=%u blockerTemplates=%u testedModels=%u blockerFound=%u blockerEntry=%u blockedLOS=%u executionFailed=%u castResult=%u health=%u>%u mana=%u>%u noPending=%u noGcd=%u losRestored=%u f56fNaturalProc=%u cleanup=%u.",
              registered ? 1u : 0u, selected ? 1u : 0u, baseLineOfSight ? 1u : 0u,
              static_cast<uint32>(blockerTemplates.size()), testedModels,
              blockerFound ? 1u : 0u, blockerEntry, blockedLineOfSight ? 1u : 0u,
              executionFailed ? 1u : 0u, static_cast<uint32>(castResult),
              healthBefore, healthAfter, manaBefore, manaAfter,
              noPending ? 1u : 0u, noGcd ? 1u : 0u,
-             lineOfSightRestored ? 1u : 0u, cleaned ? 1u : 0u);
+             lineOfSightRestored ? 1u : 0u,
+              f56fPassed ? 1u : 0u, cleaned ? 1u : 0u);
 
     if (!rejected)
     {
@@ -4188,7 +4201,7 @@ bool RunEngineCorePlayerHealLosSmokeTest(Map& map)
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: Core Player Spell::CheckCast rejected a heal through a real closed GameObject collision model without applying healing, spending mana or starting a cast.");
+             "[PartyBotSimulator] PASS: Core Player Spell::CheckCast rejected a heal through a real closed GameObject collision model without applying healing, spending mana or starting a cast; F56f verified natural Player-cast AuraScript proc generation on the same live Priest.");
     return true;
 }
 
@@ -27163,48 +27176,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // and F9 multi-add threat path; do not create two Groups on the same Map.
     bool const realGroupThreatSnapshotPassed = RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map);
 
-    // F56f uses a real in-world Priest Player and the ordinary non-triggered
-    // Desperate Prayer cast path. Teach the fixture spell explicitly so this
-    // test measures proc generation rather than racial spell acquisition.
-    uint32 f56fPartyFaction = 0;
-    uint32 f56fHostileFaction = 0;
-    bool const f56fFactionsFound =
-        FindMutuallyHostileFactions(f56fPartyFaction, f56fHostileFaction);
-    WorldSession f56fSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
-    Player* f56fPlayer = nullptr;
-    bool const f56fPlayerCreated =
-        f56fFactionsFound &&
-        CreateSimulatorPlayer(*map, f56fPartyFaction, f56fSession,
-                              f56fPlayer, 0.0f, 6.0f, 0.0f);
-    ObjectGuid const f56fPlayerGuid =
-        f56fPlayer ? f56fPlayer->GetObjectGuid() : ObjectGuid();
-    if (f56fPlayerCreated &&
-        !f56fPlayer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID))
-        f56fPlayer->LearnSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID, false);
-    bool const f56fSpellLearned = f56fPlayerCreated &&
-        f56fPlayer->HasSpell(SIMULATOR_DESPERATE_PRAYER_SPELL_ID);
-    bool const naturalPlayerProcScenarioPassed =
-        f56fSpellLearned &&
-        RunNaturalPlayerAuraProcSimulatorSmokeTest(
-            *map, f56fPlayer, f56fHostileFaction);
-
-    if (f56fSession.GetPlayer())
-        f56fSession.LogoutPlayer(false);
-    else if (f56fPlayer)
-        delete f56fPlayer;
-    bool const f56fSessionCleaned = !f56fSession.GetPlayer();
-    bool const f56fPlayerDetached =
-        !f56fPlayerGuid || map->GetUnit(f56fPlayerGuid) == nullptr;
-    bool const naturalPlayerProcPassed =
-        naturalPlayerProcScenarioPassed && f56fSessionCleaned && f56fPlayerDetached;
-    if (!naturalPlayerProcPassed)
-        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] F56f Player/session cleanup or natural proc fixture failed (factions=%u created=%u spell=%u scenario=%u sessionCleaned=%u detached=%u).",
-            f56fFactionsFound ? 1u : 0u, f56fPlayerCreated ? 1u : 0u,
-            f56fSpellLearned ? 1u : 0u,
-            naturalPlayerProcScenarioPassed ? 1u : 0u,
-            f56fSessionCleaned ? 1u : 0u, f56fPlayerDetached ? 1u : 0u);
-
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
                               creatureHealPassed && playerHealPassed &&
@@ -27220,10 +27191,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               playerFollowCastSafetyPassed && followRetargetPassed &&
                               playerHealRevalidationPassed && playerHealLosPassed &&
                               movePointControlSafetyPassed && movementInterruptPassed &&
-                              realGroupThreatSnapshotPassed && naturalPlayerProcPassed;
+                              realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u naturalPlayerProc=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -27255,7 +27226,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              movePointControlSafetyPassed ? 1u : 0u,
              movementInterruptPassed ? 1u : 0u,
              realGroupThreatSnapshotPassed ? 1u : 0u,
-              naturalPlayerProcPassed ? 1u : 0u);
 
     sMapMgr.DeleteTestMap(map);
 

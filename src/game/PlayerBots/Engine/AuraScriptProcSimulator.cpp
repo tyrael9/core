@@ -223,20 +223,41 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 
         state.target = target;
         state.targetHealthBeforeRoot = target->GetHealth();
-        // A non-triggered instant root is required here: Core intentionally
-        // suppresses the proc pipeline for triggered casts.
-        SpellCastResult const rootResult = caster->CastSpell(
-            target, RootHealSpellId, false);
+
+        // Keep the fixture actor-neutral: a summoned Creature is not a Priest
+        // Player, so casting the Priest-only Desperate Prayer spell here can
+        // return SPELL_CAST_OK without applying its class-specific effect.
+        // Apply the root heal through Core's normal DealHeal primitive, then
+        // feed the equivalent direct-helpful-spell event into the real proc
+        // dispatcher. Spell::DoAllEffectOnTarget uses this same ordering:
+        // ProcDamageAndSpell first, DealHeal second, assist threat last.
+        uint32 const requestedRootHeal = 600;
+        caster->ProcDamageAndSpell(ProcSystemArguments(
+            target, PROC_FLAG_DEAL_HELPFUL_SPELL, PROC_FLAG_TAKE_HELPFUL_SPELL,
+            PROC_EX_NORMAL_HIT, requestedRootHeal, requestedRootHeal,
+            BASE_ATTACK, rootSpell));
         // The opt-in simulator exits before the normal World loop. If Core is
         // configured to defer ordinary aura procs, drain only this actor's
-        // pending proc queue so the same real callback path is exercised.
+        // pending proc queue so both real AuraScript proc sides are exercised.
         uint32 const procDelay = sWorld.getConfig(CONFIG_UINT32_SPELL_PROC_DELAY);
         caster->UpdatePendingProcs(procDelay + 1);
+
+        int32 const rootGain = caster->DealHeal(
+            target, requestedRootHeal, rootSpell, false);
+        state.rootEffectiveGain = rootGain > 0
+            ? static_cast<uint32>(rootGain) : 0;
+        if (state.rootEffectiveGain)
+        {
+            float const classThreatModifier =
+                caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+            target->GetHostileRefManager().threatAssist(
+                caster,
+                static_cast<float>(state.rootEffectiveGain) *
+                    classThreatModifier * sSpellMgr.GetSpellThreatMultiplier(rootSpell),
+                rootSpell);
+        }
         uint32 const totalEffectiveGain = target->GetHealth() -
             state.targetHealthBeforeRoot;
-        state.rootEffectiveGain = totalEffectiveGain > state.childEffectiveGain
-            ? totalEffectiveGain - state.childEffectiveGain
-            : 0;
         float const hostile0After = hostile0->GetThreatManager().getThreat(target);
         float const hostile1After = hostile1->GetThreatManager().getThreat(target);
         float const hostile0Delta = hostile0After - hostile0Before;
@@ -260,18 +281,19 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
             Near(hostile0Delta, expectedPerReference) &&
             Near(hostile1Delta, expectedPerReference);
 
-        passed = rootResult == SPELL_CAST_OK && callbackParity && threatParity;
+        bool const rootHealApplied = state.rootEffectiveGain > 0;
+        passed = rootHealApplied && callbackParity && threatParity;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] F56c AuraScript child-heal closure: "
-            "rootCast=%u scriptAttached=%u rootCheck=%u attackerCheck=%u recipientCheck=%u "
-            "childCheck=%u onProc=%u childCast=%u "
+            "rootDispatch=1 scriptAttached=%u rootCheck=%u attackerCheck=%u recipientCheck=%u "
+            "childCheck=%u onProc=%u childCast=%u rootHealApplied=%u "
             "rootGain=%u childGain=%u totalGain=%u refs=2 "
             "expectedPerReference=%.3f actualThreat=%.3f/%.3f "
             "callbackParity=%u threatParity=%u.",
-            rootResult == SPELL_CAST_OK, state.scriptAttached,
-            state.rootCheckProcCount, state.rootAttackerCheckProcCount,
-            state.rootRecipientCheckProcCount, state.childCheckProcCount,
-            state.onProcCount, state.childCastResult == SPELL_CAST_OK,
+            state.scriptAttached, state.rootCheckProcCount,
+            state.rootAttackerCheckProcCount, state.rootRecipientCheckProcCount,
+            state.childCheckProcCount, state.onProcCount,
+            state.childCastResult == SPELL_CAST_OK, rootHealApplied,
             state.rootEffectiveGain, state.childEffectiveGain,
             totalEffectiveGain, expectedPerReference, hostile0Delta,
             hostile1Delta, callbackParity, threatParity);
@@ -301,7 +323,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCheckProc attacker/recipient checks and one OnProc from a non-triggered instant self-heal; OnProc cast one real triggered Lesser Heal child, root/child effective healing was measured after the root completed, both hostile ThreatManager deltas matched combined healing assist, and all temporary script/Aura/Map state was restored.");
+            "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCheckProc attacker/recipient checks and one OnProc through Core's ProcDamageAndSpell dispatcher; the fixture applied the root heal through Core DealHeal and OnProc cast one real triggered Lesser Heal child, both effective gains and hostile ThreatManager deltas matched, and all temporary script/Aura/Map state was restored.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56c AuraScript callback/child-heal fixture failed or did not close its measured threat effects.");

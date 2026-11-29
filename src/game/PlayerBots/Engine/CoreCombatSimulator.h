@@ -3,12 +3,17 @@
 
 #include <cstdint>
 
+class Map;
+class Player;
+
 namespace PartyBotEngine
 {
 bool RunCoreMapLifecycleSmokeTest(std::uint32_t mapId);
 bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId);
 bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId);
 bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId);
+bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
+    Map& map, Player* caster, std::uint32_t hostileFaction);
 }
 
 #endif

@@ -1861,6 +1861,16 @@ AuraScript* ScriptMgr::GetAuraScript(SpellEntry const* pSpell)
     return pTempScript->GetAuraScript(pSpell);
 }
 
+Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)
+{
+    if (scriptId >= m_scripts.size())
+        m_scripts.resize(scriptId + 1, nullptr);
+
+    Script* previous = m_scripts[scriptId];
+    m_scripts[scriptId] = replacement;
+    return previous;
+}
+
 bool ScriptMgr::OnGossipHello(Player* pPlayer, Creature* pCreature)
 {
     Script* pTempScript = m_scripts[pCreature->GetScriptId()];

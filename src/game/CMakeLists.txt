@@ -197,6 +197,7 @@ set (game_SRCS
     PlayerBots/Engine/ShadowStrategies.cpp
     PlayerBots/Engine/PartySnapshotBuilder.cpp
     PlayerBots/Engine/CoreCombatSimulator.cpp
+    PlayerBots/Engine/AuraScriptProcSimulator.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp

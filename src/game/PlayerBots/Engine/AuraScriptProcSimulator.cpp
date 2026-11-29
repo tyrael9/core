@@ -1,0 +1,277 @@
+/*
+ * Isolated Core-backed AuraScript callback/triggered-child regression.
+ * This runs only from the opt-in PartyBot simulator, after Core initialization
+ * and before the world loop or any client-facing listener is started.
+ */
+
+#include "CoreCombatSimulator.h"
+
+#include "Creature.h"
+#include "Log.h"
+#include "Map.h"
+#include "MapManager.h"
+#include "ObjectMgr.h"
+#include "ScriptMgr.h"
+#include "SpellAuras.h"
+#include "SpellMgr.h"
+#include "ThreatManager.h"
+
+#include <cmath>
+
+namespace PartyBotEngine
+{
+namespace
+{
+constexpr uint32 SimulatorAuraSpellId = 21562; // Power Word: Fortitude
+constexpr uint32 RootHealSpellId = 2052;       // Lesser Heal
+constexpr uint32 ChildHealSpellId = 2050;      // Lesser Heal (lower rank)
+
+struct AuraProcFixtureState
+{
+    Unit* target = nullptr;
+    uint32 targetHealthBeforeRoot = 0;
+    uint32 rootEffectiveGain = 0;
+    uint32 childEffectiveGain = 0;
+    uint32 rootCheckProcCount = 0;
+    uint32 childCheckProcCount = 0;
+    uint32 onProcCount = 0;
+    SpellCastResult childCastResult = SPELL_FAILED_ERROR;
+    bool triggeredByAuraObserved = false;
+};
+
+AuraProcFixtureState* s_auraProcFixtureState = nullptr;
+
+class SimulatorAuraProcScript final : public AuraScript
+{
+public:
+    optional<SpellProcEventTriggerCheck> OnCheckProc(
+        Unit const* /*owner*/, Unit* /*victim*/, SpellAuraHolder* /*holder*/,
+        SpellEntry const* procSpell, uint32 /*procFlag*/, uint32 /*procExtra*/,
+        WeaponAttackType /*attType*/, bool /*isVictim*/) override
+    {
+        if (!s_auraProcFixtureState || !procSpell)
+            return optional<SpellProcEventTriggerCheck>();
+
+        if (procSpell->Id == RootHealSpellId)
+        {
+            ++s_auraProcFixtureState->rootCheckProcCount;
+            // Deliberately accept the root event even though this aura has no
+            // database proc flags. This proves OnCheckProc can override the
+            // default eligibility calculation on the real Core path.
+            return SPELL_PROC_TRIGGER_OK;
+        }
+
+        if (procSpell->Id == ChildHealSpellId)
+        {
+            ++s_auraProcFixtureState->childCheckProcCount;
+            // The child must not recursively enter the same AuraScript proc.
+            return SPELL_PROC_TRIGGER_FAILED;
+        }
+
+        return SPELL_PROC_TRIGGER_FAILED;
+    }
+
+    optional<SpellAuraProcResult> OnProc(
+        Unit* owner, Unit* victim, uint32 /*amount*/, int32 /*originalAmount*/,
+        Aura* triggeredByAura, SpellEntry const* procSpell, uint32 /*procFlag*/,
+        uint32 /*procEx*/, uint32 /*cooldown*/) override
+    {
+        if (!s_auraProcFixtureState || !owner || !victim ||
+            !procSpell || procSpell->Id != RootHealSpellId)
+            return SPELL_AURA_PROC_FAILED;
+
+        AuraProcFixtureState& state = *s_auraProcFixtureState;
+        ++state.onProcCount;
+        state.triggeredByAuraObserved = triggeredByAura != nullptr;
+        state.rootEffectiveGain = victim->GetHealth() > state.targetHealthBeforeRoot
+            ? victim->GetHealth() - state.targetHealthBeforeRoot
+            : 0;
+
+        uint32 const childHealthBefore = victim->GetHealth();
+        state.childCastResult = owner->CastSpell(
+            victim, ChildHealSpellId, true, nullptr, triggeredByAura,
+            owner->GetObjectGuid(), procSpell);
+        state.childEffectiveGain = victim->GetHealth() > childHealthBefore
+            ? victim->GetHealth() - childHealthBefore
+            : 0;
+
+        // Return a concrete result so Core does not fall through to the
+        // hard-coded handler for this aura type. The side effect is the
+        // triggered direct-heal child cast above.
+        return SPELL_AURA_PROC_OK;
+    }
+};
+
+AuraScript* CreateSimulatorAuraProcScript(SpellEntry const* /*spell*/)
+{
+    return new SimulatorAuraProcScript();
+}
+
+uint32 FindSimulatorCreatureEntry()
+{
+    for (auto const& entry : sObjectMgr.GetCreatureInfoMap())
+    {
+        CreatureInfo const* info = entry.second.get();
+        if (info && info->display_id[0] && info->level_min > 0)
+            return entry.first;
+    }
+    return 0;
+}
+
+bool Near(float actual, float expected)
+{
+    return std::fabs(actual - expected) <= 0.02f;
+}
+} // namespace
+
+bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
+{
+    uint32 const creatureEntry = FindSimulatorCreatureEntry();
+    SpellEntry const* auraSpellConst = sSpellMgr.GetSpellEntry(SimulatorAuraSpellId);
+    SpellEntry const* rootSpell = sSpellMgr.GetSpellEntry(RootHealSpellId);
+    SpellEntry const* childSpell = sSpellMgr.GetSpellEntry(ChildHealSpellId);
+    if (!creatureEntry || !auraSpellConst || !rootSpell || !childSpell ||
+        !rootSpell->IsPositiveSpell() || !childSpell->IsPositiveSpell())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56c could not resolve the fixture Creature or Vanilla heal/aura SpellEntries.");
+        return false;
+    }
+
+    Map* map = sMapMgr.CreateTestMap(mapId, true, 0.0f, 0.0f);
+    if (!map)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56c could not create its isolated test Map.");
+        return false;
+    }
+
+    Creature* caster = nullptr;
+    Creature* target = nullptr;
+    Creature* hostile0 = nullptr;
+    Creature* hostile1 = nullptr;
+    bool passed = false;
+    uint32 const oldAuraScriptId = auraSpellConst->ScriptId;
+    Spell* const unused = nullptr;
+    (void)unused;
+
+    uint32 const syntheticScriptId = sScriptMgr.GetScriptIdsCount();
+    Script fixtureScript;
+    fixtureScript.Name = "PartyBotAuraProcSimulatorFixture";
+    fixtureScript.GetAuraScript = &CreateSimulatorAuraProcScript;
+    Script* const previousScript = sScriptMgr.ExchangeScript(
+        syntheticScriptId, &fixtureScript);
+
+    SpellEntry* auraSpell = const_cast<SpellEntry*>(auraSpellConst);
+    auraSpell->ScriptId = syntheticScriptId;
+
+    AuraProcFixtureState state;
+    s_auraProcFixtureState = &state;
+
+    do
+    {
+        caster = map->SummonCreature(creatureEntry, 0.0f, 0.0f, 0.0f, 0.0f);
+        target = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
+        hostile0 = map->SummonCreature(creatureEntry, 4.0f, 0.0f, 0.0f, 0.0f);
+        hostile1 = map->SummonCreature(creatureEntry, 6.0f, 0.0f, 0.0f, 0.0f);
+        if (!caster || !target || !hostile0 || !hostile1)
+            break;
+
+        caster->SetFactionTemplateId(1);
+        target->SetFactionTemplateId(1);
+        hostile0->SetFactionTemplateId(2);
+        hostile1->SetFactionTemplateId(2);
+
+        caster->SetLevel(60);
+        target->SetLevel(60);
+        hostile0->SetLevel(60);
+        hostile1->SetLevel(60);
+        target->SetMaxHealth(5000);
+        target->SetHealth(1);
+
+        hostile0->SetInCombatWith(target);
+        hostile1->SetInCombatWith(target);
+        hostile0->AddThreat(target, 100.0f);
+        hostile1->AddThreat(target, 100.0f);
+
+        float const hostile0Before = hostile0->GetThreatManager().getThreat(target);
+        float const hostile1Before = hostile1->GetThreatManager().getThreat(target);
+        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+            break;
+
+        SpellAuraHolder* aura = caster->AddAura(
+            SimulatorAuraSpellId, 0, caster);
+        if (!aura || !caster->HasAura(SimulatorAuraSpellId))
+            break;
+
+        state.target = target;
+        state.targetHealthBeforeRoot = target->GetHealth();
+        SpellCastResult const rootResult = caster->CastSpell(
+            target, RootHealSpellId, true);
+        uint32 const totalEffectiveGain = target->GetHealth() -
+            state.targetHealthBeforeRoot;
+        float const hostile0After = hostile0->GetThreatManager().getThreat(target);
+        float const hostile1After = hostile1->GetThreatManager().getThreat(target);
+        float const hostile0Delta = hostile0After - hostile0Before;
+        float const hostile1Delta = hostile1After - hostile1Before;
+        float const expectedPerReference =
+            0.5f * static_cast<float>(totalEffectiveGain) / 2.0f;
+
+        bool const callbackParity =
+            state.rootCheckProcCount >= 1 &&
+            state.childCheckProcCount >= 1 &&
+            state.onProcCount == 1 &&
+            state.triggeredByAuraObserved &&
+            state.childCastResult == SPELL_CAST_OK &&
+            state.rootEffectiveGain > 0 &&
+            state.childEffectiveGain > 0 &&
+            state.rootEffectiveGain + state.childEffectiveGain == totalEffectiveGain;
+        bool const threatParity =
+            Near(hostile0Delta, expectedPerReference) &&
+            Near(hostile1Delta, expectedPerReference);
+
+        passed = rootResult == SPELL_CAST_OK && callbackParity && threatParity;
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F56c AuraScript child-heal closure: "
+            "rootCast=%u rootCheck=%u childCheck=%u onProc=%u childCast=%u "
+            "rootGain=%u childGain=%u totalGain=%u refs=2 "
+            "expectedPerReference=%.3f actualThreat=%.3f/%.3f "
+            "callbackParity=%u threatParity=%u.",
+            rootResult == SPELL_CAST_OK,
+            state.rootCheckProcCount, state.childCheckProcCount,
+            state.onProcCount, state.childCastResult == SPELL_CAST_OK,
+            state.rootEffectiveGain, state.childEffectiveGain,
+            totalEffectiveGain, expectedPerReference, hostile0Delta,
+            hostile1Delta, callbackParity, threatParity);
+    }
+    while (false);
+
+    if (caster)
+        caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
+    s_auraProcFixtureState = nullptr;
+    auraSpell->ScriptId = oldAuraScriptId;
+    sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+
+    // Test-map destruction owns the temporary summons; request ordinary Core
+    // removal first so their threat references and Aura holders are released.
+    if (caster)
+        map->AddObjectToRemoveList(caster);
+    if (target)
+        map->AddObjectToRemoveList(target);
+    if (hostile0)
+        map->AddObjectToRemoveList(hostile0);
+    if (hostile1)
+        map->AddObjectToRemoveList(hostile1);
+    map->Update(1);
+    sMapMgr.DeleteTestMap(map);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56c exercised real AuraScript OnCheckProc and OnProc callbacks; OnProc cast a real triggered heal child, recursive child proc was vetoed, both hostile ThreatManager deltas matched effective healing assist, and all temporary script/Aura/Map state was restored.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56c AuraScript callback/child-heal fixture failed or did not close its measured threat effects.");
+
+    return passed;
+}
+} // namespace PartyBotEngine

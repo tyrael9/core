@@ -246,7 +246,9 @@ int Master::Run()
     if (partyBotSimulator)
     {
         uint32 const mapId = sConfig.GetIntDefault("PartyBot.Simulator.MapId", 33);
-        bool const passed = PartyBotEngine::RunCoreMapLifecycleSmokeTest(mapId);
+        bool passed = PartyBotEngine::RunCoreMapLifecycleSmokeTest(mapId);
+        if (passed)
+            passed = PartyBotEngine::RunAuraScriptProcSimulatorSmokeTest(mapId);
         World::StopNow(passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
     }
 

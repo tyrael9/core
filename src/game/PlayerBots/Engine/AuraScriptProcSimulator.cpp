@@ -696,8 +696,11 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     uint32 healGain = 0;
     float hostile0Delta = 0.0f;
     float hostile1Delta = 0.0f;
+    float hostile0RecipientThreatDelta = 0.0f;
+    float hostile1RecipientThreatDelta = 0.0f;
     float expectedPerReference = 0.0f;
     bool noFlatThreat = false;
+    bool recipientThreatPreserved = false;
     bool callbackParity = false;
     bool threatParity = false;
     bool scriptSlotRestored = false;
@@ -728,9 +731,18 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         hostile0->AddThreat(target, 100.0f);
         hostile1->AddThreat(target, 100.0f);
 
-        float const hostile0Before = hostile0->GetThreatManager().getThreat(target);
-        float const hostile1Before = hostile1->GetThreatManager().getThreat(target);
-        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+        // The hostile references are attached to the healed recipient, but
+        // Core applies heal-assist threat to the real caster/healer entry.
+        float const hostile0RecipientThreatBefore =
+            hostile0->GetThreatManager().getThreat(target);
+        float const hostile1RecipientThreatBefore =
+            hostile1->GetThreatManager().getThreat(target);
+        float const hostile0HealerThreatBefore =
+            hostile0->GetThreatManager().getThreat(caster);
+        float const hostile1HealerThreatBefore =
+            hostile1->GetThreatManager().getThreat(caster);
+        if (hostile0RecipientThreatBefore <= 0.0f ||
+            hostile1RecipientThreatBefore <= 0.0f)
             break;
 
         SpellThreatEntry const* rootThreat =
@@ -748,9 +760,16 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         healGain = healthAfter > healthBefore ? healthAfter - healthBefore : 0;
 
         hostile0Delta =
-            hostile0->GetThreatManager().getThreat(target) - hostile0Before;
+            hostile0->GetThreatManager().getThreat(caster) - hostile0HealerThreatBefore;
         hostile1Delta =
-            hostile1->GetThreatManager().getThreat(target) - hostile1Before;
+            hostile1->GetThreatManager().getThreat(caster) - hostile1HealerThreatBefore;
+        hostile0RecipientThreatDelta =
+            hostile0->GetThreatManager().getThreat(target) - hostile0RecipientThreatBefore;
+        hostile1RecipientThreatDelta =
+            hostile1->GetThreatManager().getThreat(target) - hostile1RecipientThreatBefore;
+        recipientThreatPreserved =
+            Near(hostile0RecipientThreatDelta, 0.0f) &&
+            Near(hostile1RecipientThreatDelta, 0.0f);
 
         float const classThreatModifier =
             caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
@@ -767,6 +786,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             state.hitCount == 1;
         threatParity =
             noFlatThreat &&
+            recipientThreatPreserved &&
             expectedPerReference > 0.0f &&
             Near(hostile0Delta, expectedPerReference) &&
             Near(hostile1Delta, expectedPerReference);
@@ -792,13 +812,17 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         "[PartyBotSimulator] F56e Flash of Light ScriptEffect child-heal: "
         "rootSpell=%u rootEffectMask=%u childSpell=%u castResult=%u "
         "factory=%u init=%u effect=%u effect0=%u hit=%u healGain=%u refs=2 "
-        "noFlatThreat=%u expectedPerReference=%.3f actualThreat=%.3f/%.3f "
-        "callbackParity=%u threatParity=%u scriptSlotRestored=%u.",
+        "noFlatThreat=%u expectedPerReference=%.3f "
+        "recipientThreatDelta=%.3f/%.3f recipientThreatPreserved=%u "
+        "actualHealerThreat=%.3f/%.3f callbackParity=%u threatParity=%u "
+        "scriptSlotRestored=%u.",
         FlashOfLightSpellId, scriptEffectMask, FlashOfLightChildHealSpellId,
         static_cast<uint32>(castResult), state.factoryCount, state.initCount,
         state.effectCount, state.effectIndexZeroCount, state.hitCount,
-        healGain, noFlatThreat, expectedPerReference, hostile0Delta,
-        hostile1Delta, callbackParity, threatParity, scriptSlotRestored);
+        healGain, noFlatThreat, expectedPerReference,
+        hostile0RecipientThreatDelta, hostile1RecipientThreatDelta,
+        recipientThreatPreserved, hostile0Delta, hostile1Delta,
+        callbackParity, threatParity, scriptSlotRestored);
 
     if (caster)
         map->AddObjectToRemoveList(caster);

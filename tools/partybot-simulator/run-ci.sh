@@ -1464,7 +1464,7 @@ done
 grep -F "[PartyBotSimulator] PASS: F54c live Core snapshot skipped an Engine-owned heal already covered by its Heal reservation" "$LOG_FILE" >/dev/null
 
 f56e_line="$(grep -F '[PartyBotSimulator] F56e Flash of Light ScriptEffect child-heal:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootSpell=19750" "childSpell=19993" "factory=1" "init=1" "effect=1" "effect0=1" "hit=1" "refs=2" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "scriptSlotRestored=1"; do
+for expected in "rootSpell=19750" "childSpell=19993" "factory=1" "init=1" "effect=1" "effect0=1" "hit=1" "refs=2" "noFlatThreat=1" "recipientThreatPreserved=1" "actualHealerThreat=" "callbackParity=1" "threatParity=1" "scriptSlotRestored=1"; do
     if [[ "$f56e_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56e Flash of Light ScriptEffect assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

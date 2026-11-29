@@ -72,6 +72,22 @@ PR-safe [#2409](https://github.com/tyrael9/core/actions/runs/46210870373) passed
 
 F55e is only a positive snapshot-comparator check for the existing two-reference self-recipient instant self-heal fixture. It does not prove a committed positive heal, per-target threat delta fan-out, party-target/multi-target support, helpful-proc or script/child closure, cast-time admission or end-to-end reservation/resource/cooldown lifecycle. Keep the deferred cast-time veto and no-production-healer-registration rule.
 
+## F55f — successful direct-heal target threat fan-out/delta (trusted runtime validated)
+
+Trusted push [#2429](https://github.com/tyrael9/core/actions/runs/46211975563) executed one real direct instant heal and measured `healGain=496`, exact three-reference recipient identity, no positive spell_threat table bonus, assist-threat owner eligibility, expected per-reference threat `82.667` and actual deltas `82.667/82.667/82.667`; `deltaMatches=1`. Artifact [#15289364772](https://github.com/tyrael9/core/actions/runs/46211975563/artifacts/15289364772).
+
+The F56a regression trusted push [#2433](https://github.com/tyrael9/core/actions/runs/46217025980) reran the same real Core path with a measured gain of 325 and expected/actual deltas `54.167/54.167/54.167`; recipient identity, no-spell-bonus and owner eligibility assertions all passed. It reached final Runtime PASS and normal GDB exit. Artifact [#15292975909](https://github.com/tyrael9/core/actions/runs/46217025980/artifacts/15292975909).
+
+F55f closes the actual assist-threat fan-out for one successful heal target and the hostile references attached to that target. It does not prove every target selector, multi-target spell, scripted effect or child graph.
+
+## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
+
+Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834cc096f65727b9d9cad30) and [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) added `DirectHealEffectClosureRisk` categories for active AuraScript, hard-coded helpful proc, helpful-proc flags, configured SpellScript, TriggerSpell, TriggerMissile, Dummy and ScriptEffect. The existing estimator helpers retain their boolean fail-closed contract but derive it from the typed classifiers.
+
+`TestDirectHealHelpfulProcRiskClassifier` now verifies individual AuraScript/proc/SpellScript/effect categories and combined independent bits; compile-time assertions cover all category mappings. PR-safe [#2434](https://github.com/tyrael9/core/actions/runs/46217030337) passed pure Engine tests, report collector, Configure, full ARM64 build and harness syntax. Trusted push [#2433](https://github.com/tyrael9/core/actions/runs/46217025980) passed the same checks plus the fixture-backed simulator, final Runtime PASS and normal GDB exit. Artifact [#15292975909](https://github.com/tyrael9/core/actions/runs/46217025980/artifacts/15292975909).
+
+F56a does not claim callback/child closure and does not authorize a spell; it makes the remaining independent unknowns explicit and testable. Keep the Core `m_timer > 0` deferred-cast veto and no-production-healer-registration rule.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

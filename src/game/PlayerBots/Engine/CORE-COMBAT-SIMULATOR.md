@@ -36,6 +36,20 @@ The matching PR-safe [#2409](https://github.com/tyrael9/core/actions/runs/462108
 
 F55e is limited to the current self-recipient instant-heal fixture and the value-only comparator. It does not prove a committed positive heal, actual threat deltas across every successful target's hostile-reference list, multi-target support, helpful-proc/child/script closure, cast-time admission or terminal/resource/reservation lifecycle. Keep the `m_timer > 0` veto and no-production-healer-registration rule.
 
+## F55f — successful direct-heal threat fan-out/deltas (trusted runtime validated 2026-11-28 PT)
+
+The fixture executes a real direct instant heal against one recipient with exactly three live hostile references. It verifies the exact recipient set, confirms no positive `spell_threat` table bonus applies and all three hostile owners allow assist threat, then compares each actual ThreatManager delta with the Core-derived per-reference amount.
+
+Trusted push [#2429](https://github.com/tyrael9/core/actions/runs/46211975563) measured `healGain=496`, `refCount=3`, expected and actual deltas `82.667/82.667/82.667`, and `deltaMatches=1`; artifact [#15289364772](https://github.com/tyrael9/core/actions/runs/46211975563/artifacts/15289364772). The F56a regression push [#2433](https://github.com/tyrael9/core/actions/runs/46217025980) repeated the fixture with `healGain=325` and `54.167/54.167/54.167`, again `deltaMatches=1`; artifact [#15292975909](https://github.com/tyrael9/core/actions/runs/46217025980/artifacts/15292975909). The full simulator reached final Runtime PASS and GDB exited normally.
+
+This proves the actual assist-threat fan-out for one successful heal target and every hostile reference attached to that target. It does not prove arbitrary multi-target selector behavior, all possible spell threat bonuses, child/script closure or cast-time healing.
+
+## F56a — typed fail-closed effect-closure risk inventory (trusted CI/runtime regression passed)
+
+Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834cc096f65727b9d9cad30) and [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) added a bitwise inventory separating active AuraScript, hard-coded helpful proc, helpful-proc flags, configured SpellScript, TriggerSpell, TriggerMissile, Dummy and ScriptEffect. The estimator's existing bool predicates now delegate to these classifiers; compile-time and pure Engine tests verify each risk and combinations without changing the fail-closed outcome.
+
+PR-safe [#2434](https://github.com/tyrael9/core/actions/runs/46217030337) and trusted push [#2433](https://github.com/tyrael9/core/actions/runs/46217025980) passed. The trusted run completed the full ARM64 build and simulator regression, including F54f/g/h and F55f; artifact [#15292975909](https://github.com/tyrael9/core/actions/runs/46217025980/artifacts/15292975909). This is an auditability/classification improvement only; it does not close arbitrary script or child paths and does not permit any additional cast shape.
+
 ## F54s — queued recipient leaves the Group (trusted runtime validated 2026-11-27 PT)
 
 Trusted push [#46065342721](https://github.com/tyrael9/core/actions/runs/46065342721) on F54s code [9648f47](https://github.com/tyrael9/core/commit/9648f476cc1b2b6ff456b8b7b11e5e7413838627) passed the full Linux ARM64 / Vanilla 5875 Core-backed simulator through final Runtime PASS; GDB reported normal inferior exit. Matching PR-safe build [#46065350461](https://github.com/tyrael9/core/actions/runs/46065350461) passed.
@@ -89,11 +103,15 @@ No heal, mana, hostile-threat, cooldown or GCD side effect occurred. The rejecti
 
 F54m remains trusted-runtime validated in [#45932033065](https://github.com/tyrael9/core/actions/runs/45932033065): four successful nested casts healed all five Group Players, both hostile ThreatManagers matched 253.000 incremental threat, the cyclic fifth child was rejected exactly five times and all temporary state was restored. Artifact: [#15168729927](https://github.com/tyrael9/core/actions/runs/45932033065/artifacts/15168729927). F54k's random HoT interval passed in [#45889183898](https://github.com/tyrael9/core/actions/runs/45889183898), artifact [#15150693633](https://github.com/tyrael9/core/actions/runs/45889183898/artifacts/15150693633). F54l's school-aware absorb matching passed in [#45909113490](https://github.com/tyrael9/core/actions/runs/45909113490), artifact [#15158903603](https://github.com/tyrael9/core/actions/runs/45909113490/artifacts/15158903603).
 
-### Current validated code head and next validation gate — action-level threat remains Unknown
+### Current validated code head — H3 remains in progress; whole-action threat remains Unknown
 
-Latest trusted-runtime validated lifecycle milestone: F54t. F54p's cooldown/GCD boundary, F54q's queued-cast interruption, F54r's late-recipient drift, F54s's Group-leave target re-resolution and F54t's target leaving the source Map/World while remaining in the Group are all trusted-runtime validated. F54o also validates the narrow Core-owned pre-impact admission seam for one instant self-target mana heal, and F54p proves its cooldown/GCD commit boundary. These proofs do not make the whole direct-heal threat estimate safe for production: the exact spell shape, current hostile set and per-hostile Core components can be inspected, but a snapshot taken before `Spell::prepare` is not a stable recipient-set proof. `Spell::prepare` enqueues a `SpellEvent`; F54n demonstrates that a HostileReference can be added before the delayed effect executes. Do not promote the early component rows to `Complete` or `NoThreat`. The next lifecycle gate is F54u, which must prove cancellation when the target remains in World and Group but has moved to a different Map/instance. Broader healing-policy admission must continue to account for SpellScript, AuraScript, caster/recipient procs, target-trigger children and all Core effect recipients; if authorization cannot occur before every irreversible side effect with a reliable exact recipient set, retain `Unknown`.
+Current code/test head [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) passed PR-safe [#2434](https://github.com/tyrael9/core/actions/runs/46217030337) and trusted push [#2433](https://github.com/tyrael9/core/actions/runs/46217025980). The trusted run completed pure Engine/report tests, full ARM64 build, fixture-backed Core simulator, final Runtime PASS and normal GDB exit; artifact [#15292975909](https://github.com/tyrael9/core/actions/runs/46217025980/artifacts/15292975909).
 
-`PriestDirectHealAction` and the Priest Healing Strategy remain unregistered. Chain heals, party/AoE heals, implicit multi-target selectors and any unresolved side effect remain fail-closed. The current status in this section is authoritative; older notes below preserve their point-in-time scope.
+F55f proves measured actual direct-heal assist threat for one successful recipient and all three hostile references attached to that recipient. F54f/g/h/m prove their named delayed proc, target-trigger, nested and bounded child cases. F56a makes the remaining AuraScript/SpellScript/helpful-proc/secondary-effect risks explicit and independently testable, but preserves fail-closed classification.
+
+These are scoped evidence, not complete action-level threat closure. Unknown or unmeasured script callbacks, recipient sets, effect/proc graphs and threat owners still veto the estimate. The healer action and strategy remain unregistered. Next H3 gates are explicit Core callback/child fixtures, then timed-cast acceptance/rejection, then end-to-end reservation and resource/cooldown lifecycle. Core `m_timer > 0` deferred-cast veto remains in force.
+
+
 
 ### Previous trusted slice — F54f generic proc-child parity
 

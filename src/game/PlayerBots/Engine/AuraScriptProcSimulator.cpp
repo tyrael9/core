@@ -12,6 +12,7 @@
 #include "MapManager.h"
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
+#include "SpellCaster.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "ThreatManager.h"

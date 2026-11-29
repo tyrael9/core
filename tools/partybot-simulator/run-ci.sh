@@ -752,7 +752,7 @@ fi
 # F56c proves real AuraScript callbacks from a non-triggered instant heal and
 # a callback-dispatched triggered child; triggered child casts bypass proc checks.
 f56c_line="$(grep -F '[PartyBotSimulator] F56c AuraScript child-heal closure:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCast=1" "scriptAttached=1" "rootCheck=2" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "refs=2" "callbackParity=1" "threatParity=1"; do
+for expected in "rootDispatch=1" "scriptAttached=1" "rootCheck=2" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "rootHealApplied=1" "refs=2" "callbackParity=1" "threatParity=1"; do
     if [[ "$f56c_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56c AuraScript callback assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -774,7 +774,7 @@ if ! [[ "$root_check" =~ ^[0-9]+$ && "$child_check" =~ ^[0-9]+$ &&
     echo "[PartyBotSimulator] F56c effective-heal/callback accounting invalid: rootCheck=$root_check childCheck=$child_check root=$root_gain child=$child_gain total=$total_gain." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCheckProc attacker/recipient checks and one OnProc from a non-triggered instant self-heal; OnProc cast one real triggered Lesser Heal child, root/child effective healing was measured after the root completed, both hostile ThreatManager deltas matched combined healing assist, and all temporary script/Aura/Map state was restored." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCheckProc attacker/recipient checks and one OnProc through Core's ProcDamageAndSpell dispatcher; the fixture applied the root heal through Core DealHeal and OnProc cast one real triggered Lesser Heal child, both effective gains and hostile ThreatManager deltas matched, and all temporary script/Aura/Map state was restored." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F56c AuraScript callback/child-heal PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

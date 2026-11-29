@@ -65,7 +65,7 @@ No merge, image publication, deployment or realm-side change is authorised by CI
 
 Phase 5 death/recovery and generic movement foundations are closed with trusted Core runtime evidence. The first production NewEngine behavior remains narrow Group-leader Follow plus StopFollowing; Legacy is still the default and the other combat policies remain development work.
 
-Phase 6 remains a Priest-first healer safety slice, not a production healer. Current test-only evidence includes target/rank selection, Heal reservations, direct heals/HoTs/absorbs, bounded timeline, ordered damage/heal cases, named helpful-proc and target-trigger paths, bounded nested-child protection, and direct-heal threat deltas for one successful target's hostile-reference set. F55a–F55f prove only their named impact/threat gates. F56a/F56b cover typed fail-closed effect risks and shared Core AuraProc result/charge semantics. F56c exercises synthetic Core AuraScript proc dispatch/DealHeal/triggered child healing. F56d passed trusted runtime for the real Lesser Heal SpellScript factory/init/callback/veto path. F56e adds one Flash of Light rank-1 SCRIPT_EFFECT to child 19993 healing and per-hostile threat fixture. Its first trusted run reached the child and heal but revealed a wrong ThreatManager lookup (recipient instead of healer); the assertion is corrected and awaits trusted rerun. F56c remains synthetic and does not prove natural Player proc generation.
+Phase 6 remains a Priest-first healer safety slice, not a production healer. Current test-only evidence includes target/rank selection, Heal reservations, direct heals/HoTs/absorbs, bounded timeline, ordered damage/heal cases, named helpful-proc and target-trigger paths, bounded nested-child protection, and direct-heal threat deltas for one successful target's hostile-reference set. F55a–F55f prove only their named impact/threat gates. F56a/F56b cover typed fail-closed effect risks and shared Core AuraProc result/charge semantics. F56c exercises synthetic Core AuraScript proc dispatch/DealHeal/triggered child healing. F56d passed trusted runtime for the real Lesser Heal SpellScript factory/init/callback/veto path. F56e adds one Flash of Light rank-1 SCRIPT_EFFECT to child 19993 healing and per-hostile threat fixture. Its corrected trusted run passed on #2484 with effective heal 70, two exact 17.500 healer-threat deltas, unchanged recipient threat entries, all child callback parity and ScriptMgr restoration assertions passing. Natural Player proc generation remains a separate next H3 gate. F56c remains synthetic and does not prove natural Player proc generation.
 
 Still blocked from production:
 - `PriestDirectHealAction` whole-action threat remains Unknown; no Priest Healing Strategy is registered.
@@ -76,8 +76,8 @@ Still blocked from production:
 
 ## 9. Near-term implementation order
 
-1. Rerun the corrected F56e Flash of Light ScriptEffect/child-heal/threat fixture through trusted Core runtime; keep other ScriptEffect paths fail-closed.
-2. Extend supported child-effect closure and per-successful-target hostile-reference threat-delta checks; separately test natural Player proc generation.
+1. Implement F56f: exercise a real Player heal cast through Core's natural proc-generation path and the AuraScript attacker/recipient checks plus one triggered child heal.
+2. Extend supported child-effect closure and per-successful-target hostile-reference threat-delta checks.
 3. Prove Core cast-time acceptance/rejection and live target/threat revalidation.
 4. Verify real Succeeded/Failed/Interrupted HealReservation lifecycle alongside mana, GCD and cooldown commit/rollback.
 6. Only after the exact Priest action shapes have complete effect and threat closure may the Priest direct-heal action be considered for production registration; then expand to other classes/roles, party coordination and Vanilla encounter strategies.

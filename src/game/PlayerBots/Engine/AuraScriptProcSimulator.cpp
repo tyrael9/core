@@ -451,6 +451,8 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
     Creature* caster = nullptr;
     Creature* target = nullptr;
     bool passed = false;
+    bool factoryAndInitParity = false;
+    bool checkParity = false;
     bool callbackParity = false;
     bool rejectionParity = false;
     uint32 const oldScriptId = childSpellConst->ScriptId;
@@ -509,9 +511,9 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
         // still owned by the fixture Unit until the next Core Map update.
         map->Update(1);
 
-        bool const factoryAndInitParity =
+        factoryAndInitParity =
             state.factoryCount == 2 && state.initCount == 2;
-        bool const checkParity =
+        checkParity =
             state.checkCount == 2 &&
             state.acceptedCheckCount == 1 &&
             state.rejectedCheckCount == 1;
@@ -532,22 +534,6 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
 
         passed = factoryAndInitParity && checkParity &&
             callbackParity && rejectionParity;
-
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F56d SpellScript lifecycle: "
-            "factory=%u init=%u check=%u acceptedCheck=%u rejectedCheck=%u "
-            "start=%u onCast=%u effect=%u effect0=%u hit=%u afterHit=%u finish=%u "
-            "acceptedResult=%u rejectedResult=%u healGain=%u rejectedHeal=%u "
-            "factoryAndInitParity=%u checkParity=%u acceptedCallbackParity=%u "
-            "rejectionParity=%u scriptSlotRestored=%u.",
-            state.factoryCount, state.initCount, state.checkCount,
-            state.acceptedCheckCount, state.rejectedCheckCount,
-            state.successfulStartCount, state.onCastCount,
-            state.effectExecuteCount, state.effectIndexZeroCount,
-            state.hitCount, state.afterHitCount, state.successfulFinishCount,
-            static_cast<uint32>(acceptedResult), static_cast<uint32>(rejectedResult),
-            acceptedHeal, rejectedHeal, factoryAndInitParity, checkParity,
-            callbackParity, rejectionParity, scriptSlotRestored);
     }
     while (false);
 
@@ -556,6 +542,22 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
     sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
     bool const scriptSlotRestored = childSpell->ScriptId == oldScriptId;
     passed = passed && scriptSlotRestored;
+
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F56d SpellScript lifecycle: "
+        "factory=%u init=%u check=%u acceptedCheck=%u rejectedCheck=%u "
+        "start=%u onCast=%u effect=%u effect0=%u hit=%u afterHit=%u finish=%u "
+        "acceptedResult=%u rejectedResult=%u healGain=%u rejectedHeal=%u "
+        "factoryAndInitParity=%u checkParity=%u acceptedCallbackParity=%u "
+        "rejectionParity=%u scriptSlotRestored=%u.",
+        state.factoryCount, state.initCount, state.checkCount,
+        state.acceptedCheckCount, state.rejectedCheckCount,
+        state.successfulStartCount, state.onCastCount,
+        state.effectExecuteCount, state.effectIndexZeroCount,
+        state.hitCount, state.afterHitCount, state.successfulFinishCount,
+        static_cast<uint32>(acceptedResult), static_cast<uint32>(rejectedResult),
+        acceptedHeal, rejectedHeal, factoryAndInitParity, checkParity,
+        callbackParity, rejectionParity, scriptSlotRestored);
 
     if (caster)
         map->AddObjectToRemoveList(caster);

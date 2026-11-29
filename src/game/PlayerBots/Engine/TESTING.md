@@ -92,13 +92,13 @@ F56a does not claim callback/child closure and does not authorize a spell; it ma
 
 The new `AuraProcResultContract.h` is consumed by both Core's `HandleTriggers` implementation and the standalone tests. It preserves Core's existing meanings of `SPELL_AURA_PROC_CANT_TRIGGER`, `SPELL_AURA_PROC_FAILED` and `SPELL_AURA_PROC_OK`, including `SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE`. Tests cover charge retention/consumption for the relevant outcomes. Trusted push [#2443](https://github.com/tyrael9/core/actions/runs/46222634634) and PR-safe [#2444](https://github.com/tyrael9/core/actions/runs/46222638723) passed. No new cast shape is authorized.
 
-## F56c — AuraScript callback/child-heal fixture (trusted runtime pending)
+## F56c — AuraScript callback/child-heal fixture (trusted runtime validated)
 
 The first trusted attempt [#2455](https://github.com/tyrael9/core/actions/runs/46230394040) failed at runtime after the non-triggered Desperate Prayer Creature cast returned `SPELL_CAST_OK` without applying its Priest-only effect; the AuraScript callback and child heal therefore did not run.
 
 Current HEAD [`75b25e7`](https://github.com/tyrael9/core/commit/75b25e7e2bcf3f6122c7e8cf8cdb199d394de5d7) calls Core `SpellCaster::ProcDamageAndSpell` with synthetic `ProcSystemArguments`, applies root effective healing via Core `DealHeal`, and lets AuraScript `OnProc` cast one real triggered Lesser Heal child. Mandatory assertions cover the attacker/recipient OnCheckProc split, one OnProc, no recursive child proc, positive root/child effective gains, exact combined healing and two hostile ThreatManager deltas. Only the fixture Creature's deferred proc queue is advanced.
 
-PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) was still compiling the ARM64 Server/Realm at this documentation snapshot, so the Core runtime remains unvalidated. The fixture is a Core callback-dispatch test with an explicitly synthetic root proc event; it is not natural Player spell-cast proc-generation coverage.
+PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed pure tests, report collector, Configure, ARM64 Server/Realm build and harness syntax; private runtime was skipped by design. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) passed the full fixture-backed Core simulator, with `rootGain=380`, `childGain=51`, `totalGain=431`, one OnProc, correct attacker/recipient OnCheckProc split and exact `107.750/107.750` ThreatManager deltas. Final Runtime PASS and normal GDB exit; artifact [#15299357992](https://github.com/tyrael9/core/actions/runs/46233412925/artifacts/15299357992). The fixture is a Core callback-dispatch test with an explicitly synthetic root proc event; it is not natural Player spell-cast proc-generation coverage.
 
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 

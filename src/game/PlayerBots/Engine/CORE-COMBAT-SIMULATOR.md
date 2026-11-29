@@ -54,13 +54,13 @@ PR-safe [#2434](https://github.com/tyrael9/core/actions/runs/46217030337) and tr
 
 `AuraProcResultContract.h` extracts Core's interpretation of `SPELL_AURA_PROC_CANT_TRIGGER`, `SPELL_AURA_PROC_FAILED` and `SPELL_AURA_PROC_OK` into a shared value contract. Core's `HandleTriggers` path and standalone Engine tests consume the same helper. Tests cover charge consumption/retention and the `SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE` exception. Trusted push [#2443](https://github.com/tyrael9/core/actions/runs/46222634634) and PR-safe [#2444](https://github.com/tyrael9/core/actions/runs/46222638723) passed. This shares semantics and tests; it does not authorize a new spell shape.
 
-## F56c — AuraScript callback and child-heal fixture (runtime pending)
+## F56c — AuraScript callback and child-heal fixture (trusted runtime validated)
 
 The initial fixture used a non-triggered Desperate Prayer cast by a summoned Creature. Trusted push [#2455](https://github.com/tyrael9/core/actions/runs/46230394040) compiled successfully but failed its runtime assertion: `CastSpell` returned `SPELL_CAST_OK` without applying the Priest-only spell effect to the Creature; no root callback or child heal occurred.
 
 Current HEAD [`75b25e7`](https://github.com/tyrael9/core/commit/75b25e7e2bcf3f6122c7e8cf8cdb199d394de5d7) dispatches synthetic `ProcSystemArguments` through the real Core `SpellCaster::ProcDamageAndSpell` entry point, applies the root through Core `DealHeal`, and lets the real AuraScript `OnProc` cast one triggered Lesser Heal child. Assertions cover the attacker/recipient OnCheckProc split, exactly one OnProc, no recursive child proc check, positive root/child effective gains and matching ThreatManager deltas across two hostile references. Deferred procs are drained only from the fixture Creature's own queue.
 
-This proves a scoped Core callback-dispatch/child-effect path, not natural Player spell-cast proc generation or arbitrary AuraScript/SpellScript closure. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) was still building at this snapshot; matching PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed with private fixture runtime skipped. F56c remains unvalidated until trusted runtime passes.
+This proves a scoped Core callback-dispatch/child-effect path, not natural Player spell-cast proc generation or arbitrary AuraScript/SpellScript closure. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) passed the full ARM64/Core simulator: rootGain=380, childGain=51, totalGain=431; both hostile ThreatManager deltas were exactly 107.750; callbackParity=1 and threatParity=1; final Runtime PASS and normal GDB exit. Artifact [#15299357992](https://github.com/tyrael9/core/actions/runs/46233412925/artifacts/15299357992). Matching PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed pure/build checks; private runtime was skipped by design.
 
 ## F54s — queued recipient leaves the Group (trusted runtime validated 2026-11-27 PT)
 

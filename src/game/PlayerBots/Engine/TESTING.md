@@ -122,6 +122,8 @@ The fixture uses a real in-world Priest Player that knows Desperate Prayer (1923
 
 The Player is intentionally isolated from the Map active-object update list. `SPELL_CAST_OK` initially queues a real Core `SpellEvent`, so draining only `UpdatePendingProcs` is insufficient. The corrected implementation on current HEAD [`a3753f0`](https://github.com/tyrael9/core/commit/a3753f0ca288a79169ec24d2dd1a794ac6d00265) advances that Player's own `Unit::Update` twice, each by the configured proc delay plus 250 ms. This lets Core execute the queued root spell before processing its natural helpful proc, while preserving the triggered child's normal Core execution semantics. The fixture is invoked from `RunEngineCorePlayerHealLosSmokeTest` using that LOS fixture's same live Priest/session; `f56fPassed` is required for the LOS fixture to pass, and `playerHealLosPassed` remains part of the aggregate Core map test matrix. After F56f returns, the outer fixture logs out the Player and requires session teardown before deleting its remaining test actor.
 
+After the two Player updates, the fixture also requires `!Player::IsNonMeleeSpellCasted(false)`, proving the accepted non-triggered root spell has left the Player's active non-melee cast slots before the fixture removes its AuraScript. The runner reports this as `noPendingRootCast=1` and makes it a required F56f field.
+
 The F56f marker and runner gate require:
 - The actual non-triggered Player cast of Desperate Prayer to be accepted.
 - Exactly two root `OnCheckProc` checks split into one attacker-side and one recipient-side check; exactly one `OnProc`; zero recursive child proc checks; and one accepted triggered Lesser Heal child.

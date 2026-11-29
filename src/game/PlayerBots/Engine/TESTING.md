@@ -100,13 +100,24 @@ Current HEAD [`75b25e7`](https://github.com/tyrael9/core/commit/75b25e7e2bcf3f61
 
 PR-safe [#2462](https://github.com/tyrael9/core/actions/runs/46233416812) passed pure tests, report collector, Configure, ARM64 Server/Realm build and harness syntax; private runtime was skipped by design. Trusted push [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) passed the full fixture-backed Core simulator, with `rootGain=380`, `childGain=51`, `totalGain=431`, one OnProc, correct attacker/recipient OnCheckProc split and exact `107.750/107.750` ThreatManager deltas. Final Runtime PASS and normal GDB exit; artifact [#15299357992](https://github.com/tyrael9/core/actions/runs/46233412925/artifacts/15299357992). The fixture is a Core callback-dispatch test with an explicitly synthetic root proc event; it is not natural Player spell-cast proc-generation coverage.
 
+## F56d — real SpellScript factory/callback/rejection lifecycle (trusted runtime validated)
+
+The simulator temporarily assigns a ScriptMgr entry to the real Vanilla Lesser Heal SpellEntry and creates actual SpellScript instances through Core. It requires two factory/OnInit calls and two OnCheckCast calls: the first cast is accepted and runs OnSuccessfulStart, OnCast, OnEffectExecute (effect index zero), OnHit, OnAfterHit and OnSuccessfulFinish exactly once; the second cast is rejected with SPELL_FAILED_BAD_TARGETS, applies no healing, and runs no success/effect callbacks. Core ScriptMgr slot and SpellEntry ScriptId restoration are mandatory.
+
+Trusted push [#2467](https://github.com/tyrael9/core/actions/runs/46241413276) on a8bb948 passed full ARM64/Core runtime. F56d measured factory=2 init=2 check=2 acceptedCheck=1 rejectedCheck=1 start=1 onCast=1 effect=1 effect0=1 hit=1 afterHit=1 finish=1 acceptedResult=255 rejectedResult=10 healGain=55 rejectedHeal=0; all parity and restoration flags were 1. Final Runtime PASS and normal GDB exit; artifact [#15302591071](https://github.com/tyrael9/core/actions/runs/46241413276/artifacts/15302591071). PR-safe [#2468](https://github.com/tyrael9/core/actions/runs/46241416933) passed pure/build/syntax; private runtime skipped by design.
+
+This is the exact tested Lesser Heal SpellScript behavior, not an authorization for other spells or arbitrary script code.
+
+## F56e — Flash of Light ScriptEffect to child 19993 (implementation; trusted runtime pending)
+
+Core's Flash of Light special branch is gated by the Paladin family and SpellIconID 242, requires a live target, calculates the Flash of Light heal amount plus any Libram modifier, then invokes triggered child spell 19993. The F56e fixture validates loaded data for Flash of Light rank 1 (19750) and child 19993, temporarily attaches a SpellScript to the exact child row, and requires one child factory/init/effect/OnHit sequence, effective target healing, no positive flat spell-threat rows on either root or child, matching Core heal-assist deltas on both hostile ThreatManagers, and exact ScriptMgr/SpellEntry restoration. Its source and runner gate have been added; the new trusted runtime run has not yet completed. Other ScriptEffect IDs, Holy Light and database spell_scripts dispatch remain fail-closed.
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.
 
 The new pure test verifies Shaman class/role eligibility, affordable rank selection, under-heal fallback, cast-time propagation and the explicit allow-list. This is a policy/profile adapter only: it does not register a Core action, cast a spell or claim that the current instant-only threat/admission path supports a 1.5-second party-target cast. Core cast-time admission and complete per-hostile threat closure remain a separate required milestone.
 
-Paladin's main heals are not the same shape: Holy Light and Flash of Light use `SPELL_EFFECT_SCRIPT_EFFECT` in Vanilla 1.12 spell data. The pinned Core has a special Flash of Light effect path that triggers child spell 19993 after applying the rank amount and Libram modifiers. That path stays outside the generic Heal-effect catalog pending a separate child-cast and threat audit.
+Paladin's main heals are not the same shape: Holy Light and Flash of Light use `SPELL_EFFECT_SCRIPT_EFFECT` in Vanilla 1.12 spell data. The pinned Core has a special Flash of Light effect path that triggers child spell 19993 after applying the rank amount and Libram modifiers. That path stays outside the generic Heal-effect catalog. F56e adds a narrow Flash of Light rank-1 ScriptEffect/19993 child-heal and hostile-threat fixture; trusted runtime is pending, and no Paladin adapter or production action is enabled.
 
 ## H1 — class-neutral healer policy and value-only class spell catalog
 

@@ -1,6 +1,6 @@
 # Cross-class healer architecture
 
-Status: design contract and rollout plan, 2026-11-28. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist.
+Status: design contract and rollout plan, 2026-11-29. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter.
 
 ## Decision
 
@@ -20,7 +20,7 @@ The branch already contains useful shared infrastructure:
 
 These are shared mechanisms, not yet a complete shared healer implementation. Important current Priest-only gates remain:
 
-1. `PartySnapshotBuilder.cpp` now collects value-only direct-heal profiles for healer-role Paladin, Shaman, Priest and Druid bots. Rows contain spell ID, positive direct-heal base amount, Core-calculated mana cost, actor-adjusted Core cast time and a strict `supportedSingleTargetDirect` effect-shape flag. This catalog change is in CI validation; its shape flag is not whole-action safety.
+1. `PartySnapshotBuilder.cpp` collects value-only direct-heal profiles for healer-role Paladin, Shaman, Priest and Druid bots. Rows contain spell ID, positive direct-heal base amount, Core-calculated mana cost, actor-adjusted Core cast time and a strict `supportedSingleTargetDirect` effect-shape flag. This catalog is validated at build/runtime fixture level; its shape flag is not whole-action safety.
 2. `HealerPolicy.h` now owns class-neutral uncovered-health accounting, incoming-credit, target triage, Heal-reservation and deterministic direct-heal rank selection. `PriestHealingPolicy.h` preserves Priest-named compatibility wrappers and the explicit Priest class gate.
 3. `PriestDirectHealAction.h` and `PartyBotAI::CanCastDirectHeal` remain Priest-only. No Paladin/Shaman/Druid action adapter exists yet; a later adapter must apply its own spell allow-list and class-specific policy.
 4. No healing action/strategy is registered in production NewEngine. Default spell-cast admission remains `Unmanaged`; whole-action healing threat remains fail-closed until complete proc/child-effect fan-out and the relevant Core admission shape are proven.
@@ -190,3 +190,9 @@ The follow-up to the common-policy extraction records direct-heal profiles for a
 The shape bit is deliberately narrow: one positive single-target direct-heal effect with a supported explicit friendly/self target mode, excluding AoE, chain/fan-out selectors, extra non-heal effects, scripts, weapon procs, reflects and channels. It is a candidate/profile filter only. It does not prove the active aura/proc graph, child-cast closure, full hostile threat set, or whether F54o's deferred pre-impact admission hook accepts the spell. In particular, nonzero cast-time party heals are still blocked by the current threat/admission path.
 
 The shared pure rank selector ignores profile rows without this shape bit. Priest compatibility entry points remain class-gated; a later class adapter must apply its own explicit spell allow-list and class-specific rank/cast-time policy.
+
+## 2026-11-29 evidence update — F56d / F56e
+
+F56d passed trusted Core runtime on source/test HEAD a8bb948: the real ScriptMgr SpellScript factory/init/check/success callback lifecycle for Lesser Heal was observed; a second cast was vetoed in OnCheckCast without healing or success callbacks; and the temporary script slot plus SpellEntry ScriptId were restored. See ROADMAP.md and TESTING.md for the run and artifact.
+
+F56e is a narrow Core behavior probe for Flash of Light rank 1 (19750), not a class adapter. It follows only the pinned Core's hard-coded Paladin family / SpellIconID 242 SCRIPT_EFFECT branch to child spell 19993, instruments the child through ScriptMgr and checks effective healing plus threat on two hostile references. Other ScriptEffect IDs, Holy Light, DB spell_scripts, natural proc generation, cast-time admission and end-to-end reservation/resource lifecycle remain unsupported or unproven. No Paladin or other healer action is production-registered.

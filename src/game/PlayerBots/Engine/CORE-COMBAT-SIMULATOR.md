@@ -1,5 +1,13 @@
 # Core-backed PartyBot combat simulator
 
+## F56d — SpellScript lifecycle fixture (trusted runtime validated)
+
+Trusted push [#2467](https://github.com/tyrael9/core/actions/runs/46241413276) on source/test HEAD a8bb948 passed the full Core runtime. The real Lesser Heal SpellEntry was temporarily wired to a ScriptMgr SpellScript: two script objects were created/initialized; one cast was accepted and exercised OnSuccessfulStart, OnCast, OnEffectExecute, OnHit, OnAfterHit and OnSuccessfulFinish; the second was rejected in OnCheckCast with no heal or success callbacks. The exact marker recorded healGain=55, rejectedHeal=0 and scriptSlotRestored=1, with all parity flags set. Final Runtime PASS and normal GDB exit; artifact [#15302591071](https://github.com/tyrael9/core/actions/runs/46241413276). PR-safe #2468 passed pure/build/syntax; runtime skipped by design.
+
+## F56e — Flash of Light ScriptEffect child-heal/threat fixture (trusted runtime pending)
+
+The pinned Core's Paladin EffectScriptEffect handler has a hard-coded Flash of Light branch gated by family/icon and invokes triggered child spell 19993. The new fixture checks loaded spell 19750 is Paladin family, icon 242 and has the exact single ScriptEffect slot; child 19993 must have the expected Heal effect. It temporarily instruments 19993 with a ScriptMgr SpellScript, executes the real root ScriptEffect, and requires one child factory/init/effect/OnHit callback, positive effective healing, no positive flat spell-threat rows on root or child, exact Core heal-assist threat deltas on two hostile references and exact ScriptMgr slot/SpellEntry ScriptId restoration. Only this root/child pair is covered; all other hard-coded ScriptEffect and DB spell_scripts paths remain unsupported. The new trusted runtime result is pending.
+
 
 ## F55c — deferred hostile-reference identity drift (trusted runtime validated 2026-11-28 PT)
 

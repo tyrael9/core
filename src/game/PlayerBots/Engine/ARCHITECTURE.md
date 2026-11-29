@@ -257,7 +257,7 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (2026-11-28)
+## 17. Current implementation status (2026-11-29)
 
 Implemented and supported by pure tests and/or fixture-backed Core runtime, as stated in ROADMAP.md:
 
@@ -265,13 +265,15 @@ Implemented and supported by pure tests and/or fixture-backed Core runtime, as s
 - GUID/scalar-only PartySnapshot, same-map five-Player Group/hostile/threat builder, shared map/instance PartyCoordinator, reservations, stable formation slots and value-only death/resurrection/cast/movement/item lifecycle events.
 - Exclusive NewEngine authority with no Legacy policy fallback. The only production NewEngine behavior currently registered is narrow out-of-combat Group-leader Follow plus StopFollowing recovery; Legacy remains the default runtime mode.
 - Core-backed simulator coverage for follow/formation, leader handoff, five-Player regroup, wipe/death/resurrection, generic action preflight, movement/item-use lifecycle, trace budgets and Priest direct-heal forecast/source audits.
-- Priest Phase 6 remains a test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, ordered damage/heal cases, named proc/target-trigger paths, bounded nested child chains, and per-hostile direct-heal threat measurement. F55a–F55f close only their named impact/threat gates. F56a adds typed fail-closed effect-risk categories; F56b shares Core AuraProc result/charge semantics with pure tests. F56c adds an AuraScript callback/child-heal fixture using the Core proc dispatcher and DealHeal; trusted runtime passed its named scope (root=380, child=51, total=431; two hostile deltas=107.750 each). The event is synthetic and does not prove natural Player proc generation. See ROADMAP.md and HEALER-ARCHITECTURE.md for exact scope.
+- Priest Phase 6 remains a test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, ordered damage/heal cases, named proc/target-trigger paths, bounded nested child chains, and per-hostile direct-heal threat measurement. F55a–F55f close only their named impact/threat gates. F56a/F56b cover typed fail-closed effect risk and shared Core AuraProc result/charge semantics. F56c tests synthetic Core AuraScript proc dispatch/DealHeal/child healing; natural Player proc generation remains unproven. F56d validates one real Lesser Heal ScriptMgr SpellScript lifecycle and OnCheckCast veto on trusted runtime. F56e adds one Flash of Light rank-1 ScriptEffect/19993 child-heal/threat fixture awaiting trusted runtime. See ROADMAP.md and HEALER-ARCHITECTURE.md for exact boundaries.
 
 Still gated:
 
 - `PriestDirectHealAction` and the Priest Healing Strategy are not registered in production. The whole-action threat estimate remains fail-closed/Unknown; the test-only execution fixtures are not production policy.
-- F56c is trusted-runtime validated for its synthetic Core proc-dispatch/DealHeal/triggered-child slice; natural Player proc generation remains a separate open gate.
-- SpellScript factory/callback, ScriptEffect and additional child graphs must be closed for supported shapes; cast-time acceptance/rejection and complete HealReservation, mana, GCD and cooldown behavior across Succeeded/Failed/Interrupted terminals remain unproven.
+- F56c is trusted-runtime validated only for synthetic Core proc dispatch/DealHeal/triggered-child behavior; natural Player proc generation remains open.
+- F56d is trusted-runtime validated for the actual Lesser Heal SpellScript factory/init/success callback and OnCheckCast veto path; it does not generalize to other scripts.
+- F56e adds one hard-coded Flash of Light rank-1 ScriptEffect-to-19993 child-heal fixture with child ScriptMgr callbacks and hostile-threat parity; the new branch revision still needs trusted runtime. Other ScriptEffect paths, Holy Light, DB script dispatch and arbitrary child graphs remain fail-closed.
+- Core cast-time acceptance/rejection and complete HealReservation, mana, GCD and cooldown behavior across Succeeded/Failed/Interrupted terminals remain unproven.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue class/role strategies are not implemented as production policies.
 - Broader party-wide target/threat/CC/interrupt/dispel coordination and Vanilla dungeon/raid encounter strategies remain future phases.
 - The trace/reporting pipeline is bounded and useful; richer AI/boss state, broader arbitration detail, ordinary-member per-hit health deltas, cross-map closure and deployment-diagnostics integration remain explicit gaps.
@@ -280,10 +282,9 @@ NewEngine is an exclusive development mode, not a complete/playable combat AI. M
 
 ## 18. Immediate next implementation sequence
 
-1. Finish and verify the F56c trusted Core runtime fixture on the current branch head. Keep its synthetic ProcDamageAndSpell/DealHeal scope explicit; do not treat it as natural Player cast coverage.
-2. Add trusted Core fixtures for SpellScript factory/callback dispatch and audit ScriptEffect paths, preserving fail-closed behavior for unrecognized cases.
-3. Extend effect-closure tests over supported child graphs and exact successful recipients, including actual per-hostile ThreatManager deltas for every successful target.
-4. Add Core-backed cast-time acceptance/rejection and target/threat revalidation.
+1. Verify the F56e Flash of Light ScriptEffect/19993 fixture through trusted Core runtime; keep all other ScriptEffect shapes fail-closed.
+2. Extend effect-closure tests over supported child graphs and exact successful recipients, including actual per-hostile ThreatManager deltas for every successful target and natural Player proc-generation coverage.
+3. Add Core-backed cast-time acceptance/rejection and target/threat revalidation.
 5. Verify the real Succeeded/Failed/Interrupted HealReservation lifecycle together with mana, GCD and cooldown commit/rollback.
 6. Reassess and register the Priest direct-heal action only after its exact supported shapes have complete threat and effect closure. Then expand the same contracts to additional classes, party coordination and Vanilla encounter strategies.
 

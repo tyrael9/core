@@ -27,6 +27,8 @@ namespace
 constexpr uint32 SimulatorAuraSpellId = 21562; // Power Word: Fortitude
 constexpr uint32 RootHealSpellId = 19236;      // Desperate Prayer (instant self-heal)
 constexpr uint32 ChildHealSpellId = 2050;      // Lesser Heal (triggered child)
+constexpr uint32 FlashOfLightSpellId = 19750; // Flash of Light rank 1
+constexpr uint32 FlashOfLightChildHealSpellId = 19993; // ScriptEffect child
 
 struct AuraProcFixtureState
 {
@@ -206,6 +208,51 @@ public:
             ++s_spellScriptFixtureState->successfulFinishCount;
     }
 };
+
+struct FlashOfLightChildScriptState
+{
+    uint32 factoryCount = 0;
+    uint32 initCount = 0;
+    uint32 effectCount = 0;
+    uint32 effectIndexZeroCount = 0;
+    uint32 hitCount = 0;
+};
+
+FlashOfLightChildScriptState* s_flashOfLightChildScriptState = nullptr;
+
+class SimulatorFlashOfLightChildSpellScript final : public SpellScript
+{
+public:
+    void OnInit(Spell* /*spell*/) override
+    {
+        if (s_flashOfLightChildScriptState)
+            ++s_flashOfLightChildScriptState->initCount;
+    }
+
+    bool OnEffectExecute(Spell* /*spell*/, SpellEffectIndex effIdx) const override
+    {
+        if (s_flashOfLightChildScriptState)
+        {
+            ++s_flashOfLightChildScriptState->effectCount;
+            if (effIdx == EFFECT_INDEX_0)
+                ++s_flashOfLightChildScriptState->effectIndexZeroCount;
+        }
+        return true;
+    }
+
+    void OnHit(Spell* /*spell*/, SpellMissInfo missInfo) const override
+    {
+        if (s_flashOfLightChildScriptState && missInfo == SPELL_MISS_NONE)
+            ++s_flashOfLightChildScriptState->hitCount;
+    }
+};
+
+SpellScript* CreateFlashOfLightChildSpellScript(SpellEntry const* /*spell*/)
+{
+    if (s_flashOfLightChildScriptState)
+        ++s_flashOfLightChildScriptState->factoryCount;
+    return new SimulatorFlashOfLightChildSpellScript();
+}
 
 SpellScript* CreateSimulatorSpellScript(SpellEntry const* /*spell*/)
 {
@@ -576,5 +623,207 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
     return passed;
 }
 
+
+bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
+{
+    uint32 const creatureEntry = FindSimulatorCreatureEntry();
+    SpellEntry const* flashSpellConst = sSpellMgr.GetSpellEntry(FlashOfLightSpellId);
+    SpellEntry const* childSpellConst =
+        sSpellMgr.GetSpellEntry(FlashOfLightChildHealSpellId);
+
+    uint32 scriptEffectMask = 0;
+    if (flashSpellConst)
+    {
+        for (uint32 i = 0; i < MAX_EFFECT_INDEX; ++i)
+        {
+            if (flashSpellConst->Effect[i] == SPELL_EFFECT_SCRIPT_EFFECT)
+                scriptEffectMask |= (1u << i);
+        }
+    }
+
+    bool const rootShapeValid =
+        flashSpellConst &&
+        flashSpellConst->SpellFamilyName == SPELLFAMILY_PALADIN &&
+        flashSpellConst->SpellIconID == 242 &&
+        scriptEffectMask == 1u;
+    bool const childShapeValid =
+        childSpellConst &&
+        childSpellConst->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_HEAL &&
+        childSpellConst->IsPositiveSpell();
+    if (!creatureEntry || !rootShapeValid || !childShapeValid)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56e Vanilla Flash of Light/19993 data gate failed: "
+            "creature=%u rootPresent=%u family=%u icon=%u scriptEffectMask=%u "
+            "childPresent=%u childEffect0=%u childPositive=%u.",
+            creatureEntry != 0, flashSpellConst != nullptr,
+            flashSpellConst ? flashSpellConst->SpellFamilyName : 0,
+            flashSpellConst ? flashSpellConst->SpellIconID : 0,
+            scriptEffectMask, childSpellConst != nullptr,
+            childSpellConst ? childSpellConst->Effect[EFFECT_INDEX_0] : 0,
+            childSpellConst && childSpellConst->IsPositiveSpell());
+        return false;
+    }
+
+    Map* map = sMapMgr.CreateTestMap(mapId, true, 0.0f, 0.0f);
+    if (!map)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56e could not create its isolated test Map.");
+        return false;
+    }
+
+    Creature* caster = nullptr;
+    Creature* target = nullptr;
+    Creature* hostile0 = nullptr;
+    Creature* hostile1 = nullptr;
+    bool passed = false;
+
+    SpellEntry* childSpell = const_cast<SpellEntry*>(childSpellConst);
+    uint32 const oldScriptId = childSpellConst->ScriptId;
+    uint32 const syntheticScriptId = sScriptMgr.GetScriptIdsCount();
+    Script fixtureScript;
+    fixtureScript.Name = "PartyBotFlashOfLightChildSimulatorFixture";
+    fixtureScript.GetSpellScript = &CreateFlashOfLightChildSpellScript;
+    Script* const previousScript =
+        sScriptMgr.ExchangeScript(syntheticScriptId, &fixtureScript);
+    childSpell->ScriptId = syntheticScriptId;
+
+    FlashOfLightChildScriptState state;
+    s_flashOfLightChildScriptState = &state;
+
+    SpellCastResult castResult = SPELL_FAILED_ERROR;
+    uint32 healGain = 0;
+    float hostile0Delta = 0.0f;
+    float hostile1Delta = 0.0f;
+    float expectedPerReference = 0.0f;
+    bool noFlatThreat = false;
+    bool callbackParity = false;
+    bool threatParity = false;
+    bool scriptSlotRestored = false;
+
+    do
+    {
+        caster = map->SummonCreature(creatureEntry, 0.0f, 0.0f, 0.0f, 0.0f);
+        target = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
+        hostile0 = map->SummonCreature(creatureEntry, 4.0f, 0.0f, 0.0f, 0.0f);
+        hostile1 = map->SummonCreature(creatureEntry, 6.0f, 0.0f, 0.0f, 0.0f);
+        if (!caster || !target || !hostile0 || !hostile1)
+            break;
+
+        caster->SetFactionTemplateId(1);
+        target->SetFactionTemplateId(1);
+        hostile0->SetFactionTemplateId(2);
+        hostile1->SetFactionTemplateId(2);
+
+        caster->SetLevel(60);
+        target->SetLevel(60);
+        hostile0->SetLevel(60);
+        hostile1->SetLevel(60);
+        target->SetMaxHealth(5000);
+        target->SetHealth(1);
+
+        hostile0->SetInCombatWith(target);
+        hostile1->SetInCombatWith(target);
+        hostile0->AddThreat(target, 100.0f);
+        hostile1->AddThreat(target, 100.0f);
+
+        float const hostile0Before = hostile0->GetThreatManager().getThreat(target);
+        float const hostile1Before = hostile1->GetThreatManager().getThreat(target);
+        if (hostile0Before <= 0.0f || hostile1Before <= 0.0f)
+            break;
+
+        SpellThreatEntry const* rootThreat =
+            sSpellMgr.GetSpellThreatEntry(FlashOfLightSpellId);
+        SpellThreatEntry const* childThreat =
+            sSpellMgr.GetSpellThreatEntry(FlashOfLightChildHealSpellId);
+        noFlatThreat =
+            (!rootThreat || rootThreat->threat == 0) &&
+            (!childThreat || childThreat->threat == 0);
+
+        uint32 const healthBefore = target->GetHealth();
+        castResult = caster->CastSpell(
+            target, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
+        uint32 const healthAfter = target->GetHealth();
+        healGain = healthAfter > healthBefore ? healthAfter - healthBefore : 0;
+
+        hostile0Delta =
+            hostile0->GetThreatManager().getThreat(target) - hostile0Before;
+        hostile1Delta =
+            hostile1->GetThreatManager().getThreat(target) - hostile1Before;
+
+        float const classThreatModifier =
+            caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+        expectedPerReference = noFlatThreat
+            ? classThreatModifier * static_cast<float>(healGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) / 2.0f
+            : 0.0f;
+
+        callbackParity =
+            state.factoryCount == 1 &&
+            state.initCount == 1 &&
+            state.effectCount == 1 &&
+            state.effectIndexZeroCount == 1 &&
+            state.hitCount == 1;
+        threatParity =
+            noFlatThreat &&
+            expectedPerReference > 0.0f &&
+            Near(hostile0Delta, expectedPerReference) &&
+            Near(hostile1Delta, expectedPerReference);
+
+        passed =
+            castResult == SPELL_CAST_OK &&
+            healGain > 0 &&
+            callbackParity &&
+            threatParity;
+    }
+    while (false);
+
+    s_flashOfLightChildScriptState = nullptr;
+    childSpell->ScriptId = oldScriptId;
+    Script* const removedFixture =
+        sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+    scriptSlotRestored =
+        removedFixture == &fixtureScript &&
+        childSpell->ScriptId == oldScriptId;
+    passed = passed && scriptSlotRestored;
+
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F56e Flash of Light ScriptEffect child-heal: "
+        "rootSpell=%u rootEffectMask=%u childSpell=%u castResult=%u "
+        "factory=%u init=%u effect=%u effect0=%u hit=%u healGain=%u refs=2 "
+        "noFlatThreat=%u expectedPerReference=%.3f actualThreat=%.3f/%.3f "
+        "callbackParity=%u threatParity=%u scriptSlotRestored=%u.",
+        FlashOfLightSpellId, scriptEffectMask, FlashOfLightChildHealSpellId,
+        static_cast<uint32>(castResult), state.factoryCount, state.initCount,
+        state.effectCount, state.effectIndexZeroCount, state.hitCount,
+        healGain, noFlatThreat, expectedPerReference, hostile0Delta,
+        hostile1Delta, callbackParity, threatParity, scriptSlotRestored);
+
+    if (caster)
+        map->AddObjectToRemoveList(caster);
+    if (target)
+        map->AddObjectToRemoveList(target);
+    if (hostile0)
+        map->AddObjectToRemoveList(hostile0);
+    if (hostile1)
+        map->AddObjectToRemoveList(hostile1);
+    map->Update(1);
+    sMapMgr.DeleteTestMap(map);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56e executed the real Vanilla Flash of Light "
+            "Paladin ScriptEffect branch, observed ScriptMgr create the exact 19993 "
+            "child-heal SpellScript and effect callback, measured its effective heal "
+            "and matched both hostile ThreatManager deltas to Core's heal-assist formula "
+            "with no flat spell-threat bonus; the temporary ScriptMgr slot was restored.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56e Flash of Light ScriptEffect/child-heal/threat "
+            "fixture failed or did not restore its temporary ScriptMgr slot.");
+
+    return passed;
+}
 
 } // namespace PartyBotEngine

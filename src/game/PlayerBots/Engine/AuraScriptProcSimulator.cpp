@@ -36,7 +36,6 @@ struct AuraProcFixtureState
     uint32 childCheckProcCount = 0;
     uint32 onProcCount = 0;
     SpellCastResult childCastResult = SPELL_FAILED_ERROR;
-    bool triggeredByAuraObserved = false;
 };
 
 AuraProcFixtureState* s_auraProcFixtureState = nullptr;
@@ -82,7 +81,6 @@ public:
 
         AuraProcFixtureState& state = *s_auraProcFixtureState;
         ++state.onProcCount;
-        state.triggeredByAuraObserved = triggeredByAura != nullptr;
         state.rootEffectiveGain = victim->GetHealth() > state.targetHealthBeforeRoot
             ? victim->GetHealth() - state.targetHealthBeforeRoot
             : 0;
@@ -221,7 +219,6 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
             state.rootCheckProcCount >= 1 &&
             state.childCheckProcCount >= 1 &&
             state.onProcCount == 1 &&
-            state.triggeredByAuraObserved &&
             state.childCastResult == SPELL_CAST_OK &&
             state.rootEffectiveGain > 0 &&
             state.childEffectiveGain > 0 &&

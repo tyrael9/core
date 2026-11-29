@@ -4328,6 +4328,49 @@ void TestDirectHealHelpfulProcRiskClassifier() {
     assert(!HasPotentialHelpfulSpellProc(
         false, false, kDealHelpfulSpell, kTakeHelpfulSpell));
 
+    // The typed closure inventory preserves why the estimator must stay
+    // Unknown, including an AuraScript even when no proc flag is configured.
+    std::uint32_t const casterAuraScriptRisk =
+        ClassifyDirectHealHelpfulProcClosure(
+            true, false, 0, kDealHelpfulSpell);
+    assert(casterAuraScriptRisk ==
+        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT);
+    assert(HasDirectHealEffectClosureRisk(
+        casterAuraScriptRisk,
+        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT));
+
+    std::uint32_t const targetProcRisk =
+        ClassifyDirectHealHelpfulProcClosure(
+            false, false, kTakeHelpfulSpell, kTakeHelpfulSpell);
+    assert(targetProcRisk == DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG);
+    assert(!HasDirectHealEffectClosureRisk(
+        targetProcRisk, DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT));
+
+    std::uint32_t const combinedProcRisk =
+        ClassifyDirectHealHelpfulProcClosure(
+            true, true, kDealHelpfulSpell, kDealHelpfulSpell);
+    assert(HasDirectHealEffectClosureRisk(
+        combinedProcRisk,
+        DIRECT_HEAL_CLOSURE_RISK_ACTIVE_AURA_SCRIPT));
+    assert(HasDirectHealEffectClosureRisk(
+        combinedProcRisk,
+        DIRECT_HEAL_CLOSURE_RISK_HARDCODED_HELPFUL_PROC));
+    assert(HasDirectHealEffectClosureRisk(
+        combinedProcRisk,
+        DIRECT_HEAL_CLOSURE_RISK_HELPFUL_PROC_FLAG));
+
+    std::uint32_t const secondaryEffectRisk =
+        ClassifyDirectHealSecondaryEffectClosure(true, true, true, true);
+    assert(secondaryEffectRisk ==
+        (DIRECT_HEAL_CLOSURE_RISK_TRIGGER_SPELL |
+         DIRECT_HEAL_CLOSURE_RISK_TRIGGER_MISSILE |
+         DIRECT_HEAL_CLOSURE_RISK_DUMMY_EFFECT |
+         DIRECT_HEAL_CLOSURE_RISK_SCRIPT_EFFECT));
+    assert(ClassifyDirectHealSpellScriptClosure(false) ==
+        DIRECT_HEAL_CLOSURE_RISK_NONE);
+    assert(ClassifyDirectHealSpellScriptClosure(true) ==
+        DIRECT_HEAL_CLOSURE_RISK_CONFIGURED_SPELL_SCRIPT);
+
     // A configured SpellScript can issue nested casts outside the generic
     // proc-flag path; it is fail-closed until its callback is audited.
     assert(!HasUnboundedDirectHealSpellScript(false));

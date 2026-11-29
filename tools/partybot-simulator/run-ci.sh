@@ -780,7 +780,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F56c exercised the real AuraScript OnCh
     exit 1
 fi
 f56d_line="$(grep -F '[PartyBotSimulator] F56d SpellScript lifecycle:' "$LOG_FILE" | tail -n 1)"
-for expected in "factory=2" "init=2" "check=2" "acceptedCheck=1" "rejectedCheck=1" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "rejectedHeal=0" "factoryAndInitParity=1" "checkParity=1" "acceptedCallbackParity=1" "rejectionParity=1"; do
+for expected in "factory=2" "init=2" "check=2" "acceptedCheck=1" "rejectedCheck=1" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "rejectedHeal=0" "factoryAndInitParity=1" "checkParity=1" "acceptedCallbackParity=1" "rejectionParity=1" "scriptSlotRestored=1"; do
     if [[ "$f56d_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56d SpellScript assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

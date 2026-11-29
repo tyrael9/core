@@ -539,7 +539,7 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
             "start=%u onCast=%u effect=%u effect0=%u hit=%u afterHit=%u finish=%u "
             "acceptedResult=%u rejectedResult=%u healGain=%u rejectedHeal=%u "
             "factoryAndInitParity=%u checkParity=%u acceptedCallbackParity=%u "
-            "rejectionParity=%u.",
+            "rejectionParity=%u scriptSlotRestored=%u.",
             state.factoryCount, state.initCount, state.checkCount,
             state.acceptedCheckCount, state.rejectedCheckCount,
             state.successfulStartCount, state.onCastCount,
@@ -547,7 +547,7 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
             state.hitCount, state.afterHitCount, state.successfulFinishCount,
             static_cast<uint32>(acceptedResult), static_cast<uint32>(rejectedResult),
             acceptedHeal, rejectedHeal, factoryAndInitParity, checkParity,
-            callbackParity, rejectionParity);
+            callbackParity, rejectionParity, scriptSlotRestored);
     }
     while (false);
 

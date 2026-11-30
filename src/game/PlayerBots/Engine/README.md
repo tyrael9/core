@@ -2,23 +2,20 @@
 
 Independent party-coordinated AI for the pinned Vanilla 1.12.1 / build 5875 vMaNGOS Core. The design borrows the Strategy / Trigger / Action / Value / Multiplier model from CMaNGOS PlayerBots and encounter-strategy ideas from AzerothCore, but all runtime behavior is implemented against the pinned vMaNGOS C++14 APIs.
 
-## Current status (2026-11-29 PT)
+## Current status (2026-11-30 PT)
 
-**Overall position: Phase 6 / Healer in progress.** Phases 0–5 have established foundations and lifecycle coverage. Phase 7 combat coordination is partial; Phase 8 encounter strategies have not started. This is not yet a complete/playable autonomous combat AI.
+**Overall position: Phase 6 / Healer in progress.** This is not yet a complete/playable autonomous combat AI. Phases 0–5 have established foundations and lifecycle coverage; Phase 7 combat coordination is partial; Phase 8 encounter strategies have not started.
 
-**Current branch:** `work/partybot-engine-foundation`. F56e is trusted-runtime validated for the narrow Flash of Light rank-1 (19750) → child 19993 path on [`c9a9c5d`](https://github.com/tyrael9/core/commit/c9a9c5dace9274097661c6e3683d709942c2f5ed). Trusted push [#2484](https://github.com/tyrael9/core/actions/runs/46251750754) passed the full Core-backed simulator; PR-safe [#2485](https://github.com/tyrael9/core/actions/runs/46251755527) passed tests/build/syntax. PR [#1](https://github.com/tyrael9/core/pull/1) remains Open / Draft against the pinned Vanilla 5875 validation base.
+**Implementation head:** [04604c4](https://github.com/tyrael9/core/commit/04604c4f5a2fde4fc0d9b99b98828654c245e089) implements F58c's shard-aware observed-damage metadata, PartySnapshot.hostilesComplete signal and pure current-hostile/source-closure assessment. F58c passes pure tests and compiles in the full ARM64 / Vanilla 5875 build, but still lacks a dedicated Core-backed fixture/runner marker. F58b's capture of actual post-mitigation damage for a grouped human Player with no PlayerAI remains trusted-runtime validated.
 
-**Latest completed validation:**
-- PR-safe [#2468](https://github.com/tyrael9/core/actions/runs/46241416933) passed pure Engine tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 Server/Realm build and simulator-harness syntax; private-fixture runtime was skipped by design.
-- Trusted push [#2467](https://github.com/tyrael9/core/actions/runs/46241413276) on `a8bb948` passed the full ARM64 build and fixture-backed Core runtime. F56d reported `factory=2 init=2 check=2 acceptedCheck=1 rejectedCheck=1 start=1 onCast=1 effect=1 hit=1 afterHit=1 finish=1 acceptedResult=255 rejectedResult=10 healGain=55 rejectedHeal=0`; callback/rejection parity and ScriptMgr-slot restoration flags were 1. Final Runtime PASS and normal GDB exit; artifact [#15302591071](https://github.com/tyrael9/core/actions/runs/46241413276).
-- F56c trusted predecessor [#2461](https://github.com/tyrael9/core/actions/runs/46233412925) passed with root/child gains 380/51, total 431 and exact `107.750/107.750` deltas; artifact [#15299357992](https://github.com/tyrael9/core/actions/runs/46233412925/artifacts/15299357992).
-- Trusted push [#2484](https://github.com/tyrael9/core/actions/runs/46251750754) on `c9a9c5d` passed the full ARM64/Core-backed simulator. F56e measured `healGain=70`, expected per-hostile healer threat `17.500`, actual healer threat `17.500/17.500`, recipient threat delta `0.000/0.000`, and all callback/threat/ScriptMgr restoration flags `1`; final Runtime PASS. Artifact [#15306502615](https://github.com/tyrael9/core/actions/runs/46251750754/artifacts/15306502615). The earlier #2469 failure was the wrong threat lookup key and was corrected before this successful run.
+**Latest CI:** trusted push [#2604](https://github.com/tyrael9/core/actions/runs/46372414729) passed the PartyBot workflow, fixture preflight and existing Core-backed simulator (Runtime PASS, normal GDB exit). PR-safe [#2605](https://github.com/tyrael9/core/actions/runs/46372420813) passed tests/build/syntax; private-fixture runtime was skipped by design. Generic CI Build #2742/#2743 was intentionally skipped by the branch-specific workflow exclusion, not failed.
 
-**Latest healer state:** H1/H2 are complete only at non-production policy/profile scope. H3 retains the trusted-runtime-validated F55a–F55f gates and named F54f/g/h/m proc/child cases. F56a adds typed fail-closed effect-risk categories; F56b shares Core AuraProc result/charge semantics; F56c validates synthetic AuraScript dispatch; F56d validates the tested Lesser Heal SpellScript callback/veto; F56e now validates the Flash of Light 19750→19993 ScriptEffect child-heal path and exact hostile healer-threat parity. Natural Player proc generation, broader effect/child closure, cast-time admission and end-to-end HealReservation/mana/GCD/cooldown lifecycle remain open. No healer strategy/action is production-registered.
+**PR:** [#1](https://github.com/tyrael9/core/pull/1) remains Open / Draft against validation/partybot-engine-base-0e3ff01.
 
-**Production behavior:** only `FollowPartyMemberAction` and `StopFollowingAction` are registered in production NewEngine. Legacy remains the default runtime mode. No healer, combat or encounter action is production-enabled. Keep Core's `m_timer > 0` deferred-cast veto.
+**Healer boundary:** F58a is not wired into production selection; F58c does not calculate damage rate or TTD. The existing m_timer > 0 deferred-cast veto remains. No healer, combat or encounter action is production-enabled; only FollowPartyMemberAction and StopFollowingAction are registered in production NewEngine. Legacy remains the default runtime mode.
 
-For the authoritative phase matrix, milestone mapping, exact safety boundaries and next gates, see [ROADMAP.md](ROADMAP.md).
+For authoritative phase status, remaining acceptance gates, and the F58c evidence boundary, see [ROADMAP.md](ROADMAP.md).
+
 
 ## Validation snapshot
 

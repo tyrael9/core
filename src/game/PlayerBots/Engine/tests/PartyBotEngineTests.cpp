@@ -3989,6 +3989,157 @@ void ConfigureMember(PartyMemberSnapshot& member, Guid guid, PartyRole role,
     member.alive = true;
     member.isMainTank = mainTank;
 }
+void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 812;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 1;
+    PartyMemberSnapshot member;
+    member.guid = 9001;
+    member.online = true;
+    member.alive = true;
+    member.inCombat = true;
+    member.health = 900;
+    member.maxHealth = 1000;
+    snapshot.members.push_back(member);
+
+    PartyCoordinator inactive;
+    ObservedDamageEvent event;
+    event.targetGuid = 9001;
+    event.attackerGuid = 7001;
+    event.damageAmount = 40;
+    event.healthBefore = 900;
+    event.healthAfter = 860;
+    event.spellId = 1234;
+    event.damageType = 2;
+    event.occurredAtMs = 1500;
+    assert(!inactive.RecordObservedDamage(event, 1500));
+
+    PartyCoordinator coordinator;
+    assert(coordinator.ObserveEncounter(snapshot, 1000, 30000).kind ==
+        EncounterTransitionKind::Started);
+    assert(coordinator.RecordObservedDamage(event, 1500));
+
+    std::vector<ObservedDamageEvent> copied;
+    assert(coordinator.CopyRecentObservedDamageEvents(9001, 2000, 1000, copied));
+    assert(copied.size() == 1);
+    assert(copied[0].targetGuid == event.targetGuid);
+    assert(copied[0].attackerGuid == event.attackerGuid);
+    assert(copied[0].damageAmount == 40);
+    assert(copied[0].healthBefore == 900 && copied[0].healthAfter == 860);
+    assert(copied[0].spellId == 1234 && copied[0].damageType == 2);
+    assert(copied[0].occurredAtMs == 1500);
+
+    // A complete interval with no hits for another member is valid. A later
+    // estimator must still require its own minimum number of samples.
+    assert(coordinator.CopyRecentObservedDamageEvents(9002, 2000, 1000, copied));
+    assert(copied.empty());
+    assert(!coordinator.CopyRecentObservedDamageEvents(
+        9001, 2000, PartyCoordinator::MaxObservedDamageWindowMs + 1, copied));
+    assert(!coordinator.CopyRecentObservedDamageEvents(9001, 1999, 1000, copied));
+
+    // An event without a resolved attacker invalidates the observation window.
+    ObservedDamageEvent unattributed = event;
+    unattributed.attackerGuid = 0;
+    unattributed.occurredAtMs = 1600;
+    unattributed.healthBefore = 860;
+    unattributed.healthAfter = 840;
+    unattributed.damageAmount = 20;
+    assert(!coordinator.RecordObservedDamage(unattributed, 1600));
+    assert(!coordinator.CopyRecentObservedDamageEvents(9001, 2000, 1000, copied));
+    assert(copied.empty());
+
+    // End/start boundaries never leak observations across encounters.
+    assert(coordinator.CloseEncounter(2100, "test_close").kind ==
+        EncounterTransitionKind::Ended);
+    assert(!coordinator.CopyRecentObservedDamageEvents(9001, 3000, 1000, copied));
+    snapshot.epoch = 2;
+    assert(coordinator.ObserveEncounter(snapshot, 3000, 30000).kind ==
+        EncounterTransitionKind::Started);
+    assert(coordinator.CopyRecentObservedDamageEvents(9001, 4000, 1000, copied));
+    assert(copied.empty());
+
+    // A malformed health delta creates an explicit gap instead of vanishing.
+    event.occurredAtMs = 4100;
+    event.healthBefore = 800;
+    event.healthAfter = 700;
+    event.damageAmount = 99;
+    assert(!coordinator.RecordObservedDamage(event, 4100));
+    assert(!coordinator.CopyRecentObservedDamageEvents(9001, 4200, 1000, copied));
+}
+
+void TestObservedDamageWindowOverflowAndClockWrapFailClosed()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 813;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 102;
+    snapshot.epoch = 1;
+    PartyMemberSnapshot member;
+    member.guid = 9101;
+    member.online = true;
+    member.alive = true;
+    member.inCombat = true;
+    member.health = 1000;
+    member.maxHealth = 1000;
+    snapshot.members.push_back(member);
+
+    PartyCoordinator overflow;
+    assert(overflow.ObserveEncounter(snapshot, 0, 30000).kind ==
+        EncounterTransitionKind::Started);
+    for (std::uint32_t i = 0; i <= PartyCoordinator::MaxObservedDamageEvents; ++i)
+    {
+        ObservedDamageEvent event;
+        event.targetGuid = 9101;
+        event.attackerGuid = 8100 + i;
+        event.damageAmount = 1;
+        event.healthBefore = 1000 - i;
+        event.healthAfter = event.healthBefore - 1;
+        event.occurredAtMs = 1000 + i;
+        assert(overflow.RecordObservedDamage(event, event.occurredAtMs));
+    }
+
+    std::vector<ObservedDamageEvent> copied;
+    assert(!overflow.CopyRecentObservedDamageEvents(9101, 2000, 1500, copied));
+    assert(copied.empty());
+    // The dropped event is now older than the query window, so retained history
+    // can again be complete; all retained observations are older than the window.
+    assert(overflow.CopyRecentObservedDamageEvents(9101, 4000, 1500, copied));
+    assert(copied.empty());
+
+    PartyCoordinator wrap;
+    snapshot.groupId = 814;
+    snapshot.instanceId = 103;
+    snapshot.epoch = 1;
+    std::uint32_t const start = 0xFFFFFC00u;
+    assert(wrap.ObserveEncounter(snapshot, start, 30000).kind ==
+        EncounterTransitionKind::Started);
+    ObservedDamageEvent wrapEvent;
+    wrapEvent.targetGuid = 9101;
+    wrapEvent.attackerGuid = 8101;
+    wrapEvent.damageAmount = 25;
+    wrapEvent.healthBefore = 1000;
+    wrapEvent.healthAfter = 975;
+    wrapEvent.occurredAtMs = start + 500u;
+    assert(wrap.RecordObservedDamage(wrapEvent, wrapEvent.occurredAtMs));
+    std::uint32_t const now = start + 1600u;
+    assert(wrap.CopyRecentObservedDamageEvents(9101, now, 1500, copied));
+    assert(copied.size() == 1 && copied[0].occurredAtMs == wrapEvent.occurredAtMs);
+
+    // GetExisting returns only a live entry and never creates a shard.
+    assert(!PartyCoordinatorRegistry::GetExisting(0, 33, 1));
+    assert(!PartyCoordinatorRegistry::GetExisting(8123456, 33, 9999));
+    std::shared_ptr<PartyCoordinator> created =
+        PartyCoordinatorRegistry::GetOrCreate(8123456, 33, 9999);
+    assert(created);
+    assert(PartyCoordinatorRegistry::GetExisting(8123456, 33, 9999) == created);
+    assert(!PartyCoordinatorRegistry::GetExisting(8123456, 33, 10000));
+    created.reset();
+    assert(!PartyCoordinatorRegistry::GetExisting(8123456, 33, 9999));
+}
+
 void TestNonBotPartyMemberStateChangesAreSampledWithoutDuplicates() {
     PartyCoordinator coordinator;
     PartySnapshot snapshot;
@@ -7771,6 +7922,8 @@ int main() {
     TestEncounterHeartbeatIsSharedThrottledSequencedAndWrapSafe();
     TestEncounterTraceBudgetIsPartyWideBoundedAndTerminalReserved();
     TestEncounterTraceBudgetConfigurationIsClampedAndBounded();
+    TestObservedDamageWindowIsBoundedAttributedAndShardScoped();
+    TestObservedDamageWindowOverflowAndClockWrapFailClosed();
     TestNonBotPartyMemberStateChangesAreSampledWithoutDuplicates();
     TestNonBotPartyMemberStateSamplingRejectsForeignShardSnapshots();
     TestSupportedSingleTargetDirectHealSpellShape();

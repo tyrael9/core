@@ -13,6 +13,8 @@ namespace PartyBotEngine {
 // coordinator and map-thread config adapter, so C++14 requires definitions.
 std::uint32_t const PartyCoordinator::HardMaxDetailTraceEvents;
 std::uint32_t const PartyCoordinator::HardMaxImportantTraceEvents;
+std::uint32_t const PartyCoordinator::MaxObservedDamageEvents;
+std::uint32_t const PartyCoordinator::MaxObservedDamageWindowMs;
 
 namespace {
 using RegistryKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>;
@@ -77,6 +79,86 @@ void PruneExpiredEntries(Registry& registry) {
             ++itr;
     }
 }
+}
+
+
+bool PartyCoordinator::RecordObservedDamage(ObservedDamageEvent const& event,
+                                             std::uint32_t nowMs)
+{
+    if (!m_encounterActive || !m_encounterId)
+        return false;
+    auto markIncomplete = [this, nowMs]()
+    {
+        m_observedDamageIncompleteAtMs = nowMs;
+        m_hasObservedDamageIncomplete = true;
+    };
+    std::uint32_t const eventAge = nowMs - event.occurredAtMs;
+    if (!event.targetGuid || !event.attackerGuid || !event.damageAmount ||
+        !event.healthBefore || event.healthAfter >= event.healthBefore ||
+        event.damageAmount != event.healthBefore - event.healthAfter ||
+        eventAge >= 0x80000000u || eventAge > MaxObservedDamageWindowMs)
+    {
+        markIncomplete();
+        return false;
+    }
+    auto itr = m_observedDamageEvents.begin();
+    while (itr != m_observedDamageEvents.end())
+    {
+        std::uint32_t const age = nowMs - itr->occurredAtMs;
+        if (age >= 0x80000000u)
+        {
+            markIncomplete();
+            itr = m_observedDamageEvents.erase(itr);
+        }
+        else if (age > MaxObservedDamageWindowMs)
+            itr = m_observedDamageEvents.erase(itr);
+        else
+            ++itr;
+    }
+    if (m_observedDamageEvents.size() >= MaxObservedDamageEvents)
+    {
+        m_observedDamageEvents.erase(m_observedDamageEvents.begin());
+        markIncomplete();
+    }
+    m_observedDamageEvents.push_back(event);
+    return true;
+}
+
+bool PartyCoordinator::CopyRecentObservedDamageEvents(
+    Guid targetGuid, std::uint32_t nowMs, std::uint32_t windowMs,
+    std::vector<ObservedDamageEvent>& events) const
+{
+    events.clear();
+    if (!targetGuid || !windowMs || windowMs > MaxObservedDamageWindowMs ||
+        !m_encounterActive || !m_encounterId)
+        return false;
+    std::uint32_t const encounterAge = nowMs - m_encounterStartedAtMs;
+    if (encounterAge >= 0x80000000u || encounterAge < windowMs)
+        return false;
+    if (m_hasObservedDamageIncomplete)
+    {
+        std::uint32_t const incompleteAge = nowMs - m_observedDamageIncompleteAtMs;
+        if (incompleteAge >= 0x80000000u || incompleteAge <= windowMs)
+            return false;
+    }
+    for (ObservedDamageEvent const& event : m_observedDamageEvents)
+    {
+        std::uint32_t const age = nowMs - event.occurredAtMs;
+        if (age >= 0x80000000u)
+        {
+            events.clear();
+            return false;
+        }
+        if (age > windowMs || event.targetGuid != targetGuid)
+            continue;
+        if (!event.attackerGuid)
+        {
+            events.clear();
+            return false;
+        }
+        events.push_back(event);
+    }
+    return true;
 }
 
 bool PartyCoordinator::IsExpired(std::uint32_t nowMs, std::uint32_t expiresAtMs) {
@@ -374,6 +456,9 @@ EncounterTransition PartyCoordinator::ObserveEncounter(PartySnapshot const& snap
             m_lastEncounterHeartbeatAtMs = 0;
             m_hasEncounterHeartbeat = false;
             m_trackedNonBotPartyMembers.clear();
+            m_observedDamageEvents.clear();
+            m_observedDamageIncompleteAtMs = 0;
+            m_hasObservedDamageIncomplete = false;
 
             transition.kind = EncounterTransitionKind::Started;
             transition.encounterId = m_encounterId;
@@ -427,6 +512,9 @@ EncounterTransition PartyCoordinator::CloseEncounter(std::uint32_t nowMs, char c
     m_lastEncounterHeartbeatAtMs = 0;
     m_hasEncounterHeartbeat = false;
     m_trackedNonBotPartyMembers.clear();
+    m_observedDamageEvents.clear();
+    m_observedDamageIncompleteAtMs = 0;
+    m_hasObservedDamageIncomplete = false;
     return transition;
 }
 
@@ -620,6 +708,19 @@ std::shared_ptr<PartyCoordinator> PartyCoordinatorRegistry::GetOrCreate(std::uin
     std::shared_ptr<PartyCoordinator> coordinator = std::make_shared<PartyCoordinator>();
     registry[key] = coordinator;
     return coordinator;
+}
+
+
+std::shared_ptr<PartyCoordinator> PartyCoordinatorRegistry::GetExisting(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+{
+    if (!groupId)
+        return std::shared_ptr<PartyCoordinator>();
+    std::lock_guard<std::mutex> lock(GetRegistryMutex());
+    Registry& registry = GetRegistry();
+    auto itr = registry.find(RegistryKey(groupId, mapId, instanceId));
+    return itr == registry.end() ? std::shared_ptr<PartyCoordinator>() :
+        itr->second.lock();
 }
 
 void PartyCoordinatorRegistry::PruneExpired() {

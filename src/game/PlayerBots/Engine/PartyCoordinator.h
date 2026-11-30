@@ -35,6 +35,19 @@ struct PartyMemberStateChange
     bool wasAlive = false, isAlive = false;
 };
 
+// Actual post-mitigation health loss from Unit::DealDamage; historical only.
+struct ObservedDamageEvent
+{
+    Guid targetGuid = 0;
+    Guid attackerGuid = 0;
+    std::uint32_t damageAmount = 0;
+    std::uint32_t healthBefore = 0;
+    std::uint32_t healthAfter = 0;
+    std::uint32_t spellId = 0;
+    std::uint32_t occurredAtMs = 0;
+    std::uint8_t damageType = 0;
+};
+
 struct EncounterHeartbeat
 {
     std::uint64_t encounterId = 0;
@@ -75,6 +88,12 @@ public:
     bool TryReserve(Reservation const& reservation, std::uint32_t nowMs);
     bool HasReservation(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
     std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
+    static std::uint32_t const MaxObservedDamageEvents = 128;
+    static std::uint32_t const MaxObservedDamageWindowMs = 8000;
+    bool RecordObservedDamage(ObservedDamageEvent const& event, std::uint32_t nowMs);
+    bool CopyRecentObservedDamageEvents(Guid targetGuid, std::uint32_t nowMs,
+                                        std::uint32_t windowMs,
+                                        std::vector<ObservedDamageEvent>& events) const;
     void ReleaseOwner(Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
@@ -147,6 +166,9 @@ private:
         bool alive = false;
     };
     std::vector<TrackedNonBotPartyMemberState> m_trackedNonBotPartyMembers;
+    std::vector<ObservedDamageEvent> m_observedDamageEvents;
+    std::uint32_t m_observedDamageIncompleteAtMs = 0;
+    bool m_hasObservedDamageIncomplete = false;
     PartySnapshot m_snapshot;
     std::uint64_t m_encounterId = 0;
     std::uint32_t m_encounterSequence = 0;
@@ -176,6 +198,9 @@ public:
     static std::shared_ptr<PartyCoordinator> GetOrCreate(std::uint32_t groupId,
                                                           std::uint32_t mapId,
                                                           std::uint32_t instanceId);
+    static std::shared_ptr<PartyCoordinator> GetExisting(std::uint32_t groupId,
+                                                         std::uint32_t mapId,
+                                                         std::uint32_t instanceId);
     static void PruneExpired();
 };
 }

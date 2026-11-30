@@ -52,6 +52,7 @@
 #include "CreatureGroups.h"
 #include "ScriptMgr.h"
 #include "PlayerBots/Engine/AuraProcResultContract.h"
+#include "PlayerBots/Engine/PartyCoordinator.h"
 #include "ZoneScript.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
@@ -767,6 +768,36 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
         if (healthBefore <= healthAfter)
             return;
         Player* victimPlayer = pVictim->ToPlayer();
+        if (victimPlayer)
+        {
+            Group* group = victimPlayer->GetGroup();
+            if (group && group->GetId() && !group->isBGGroup())
+            {
+                std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator =
+                    PartyBotEngine::PartyCoordinatorRegistry::GetExisting(
+                        group->GetId(), victimPlayer->GetMapId(),
+                        victimPlayer->GetInstanceId());
+                if (coordinator && coordinator->HasActiveEncounter() &&
+                    coordinator->GetEncounterGroupId() == group->GetId() &&
+                    coordinator->GetEncounterMapId() == victimPlayer->GetMapId() &&
+                    coordinator->GetEncounterInstanceId() == victimPlayer->GetInstanceId())
+                {
+                    PartyBotEngine::ObservedDamageEvent event;
+                    event.targetGuid = victimPlayer->GetObjectGuid().GetRawValue();
+                    event.attackerGuid = GetObjectGuid().GetRawValue();
+                    event.damageAmount = healthBefore - healthAfter;
+                    event.healthBefore = healthBefore;
+                    event.healthAfter = healthAfter;
+                    event.spellId = spellProto ? spellProto->Id : 0;
+                    event.damageType = static_cast<uint8>(damagetype);
+                    event.occurredAtMs = WorldTimer::getMSTime();
+                    coordinator->RecordObservedDamage(event, event.occurredAtMs);
+                }
+            }
+        }
+
+        // Retain the per-Bot diagnostic callback as well; shared observation above
+        // also captures human party members that do not own a PlayerAI.
         PlayerAI* observer = victimPlayer ? victimPlayer->AI() : nullptr;
         if (observer)
             observer->OnDamageTaken(

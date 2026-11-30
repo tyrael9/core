@@ -130,6 +130,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     int32 resisted = 0;
     bool spellMitigationKnown = false;
     bool physicalMitigationKnown = false;
+    bool spellPendingBeforeUpdate = false;
     uint32 observedDamageType = 0;
     std::vector<ObservedDamageEvent> events;
 
@@ -206,7 +207,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         // temporary attacker is not guaranteed to receive a Map active-object
         // tick during the fixture, so explicitly advance its Core Unit event
         // processor before observing the target's health delta.
-        bool const spellPendingBeforeUpdate =
+        spellPendingBeforeUpdate =
             attacker->IsNonMeleeSpellCasted(false);
         attacker->Update(4000u, 4000u);
         bool const spellSettled =

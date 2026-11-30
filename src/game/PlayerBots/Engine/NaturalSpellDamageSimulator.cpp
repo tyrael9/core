@@ -1,0 +1,247 @@
+/*
+ * F58f natural Core spell-direct damage/mitigation observation fixture.
+ *
+ * A grouped in-world Player receives a real Shadow Bolt while protected by a
+ * real Power Word: Shield. The observer must retain actual HP loss and spell
+ * CleanDamage absorb/resist separately from physical melee mitigation.
+ */
+
+#include "CoreCombatSimulator.h"
+
+#include "Creature.h"
+#include "Group/Group.h"
+#include "Log.h"
+#include "Map.h"
+#include "ObjectMgr.h"
+#include "PartyCoordinator.h"
+#include "Player.h"
+#include "SpellCaster.h"
+#include "SpellMgr.h"
+#include "World.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <thread>
+#include <vector>
+
+namespace PartyBotEngine
+{
+namespace
+{
+constexpr uint32 ShadowBoltRank10SpellId = 25307;
+constexpr uint32 PowerWordShieldRank1SpellId = 17;
+constexpr uint32 FixtureHealth = 100000;
+
+uint32 FindSpellDamageFixtureCreatureEntry()
+{
+    for (auto const& entry : sObjectMgr.GetCreatureInfoMap())
+    {
+        CreatureInfo const* info = entry.second.get();
+        if (info && info->display_id[0] && info->level_min > 0 &&
+            !(info->static_flags1 & CREATURE_STATIC_FLAG_NO_DEFENSE) &&
+            !(info->static_flags2 & CREATURE_STATIC_FLAG_2_NO_CRUSHING_BLOWS) &&
+            !(info->flags_extra & CREATURE_FLAG_EXTRA_ALWAYS_CRUSH))
+            return entry.first;
+    }
+
+    return 0;
+}
+} // namespace
+
+bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
+    Map& map, Player* target, uint32 hostileFaction)
+{
+    SpellEntry const* damageSpell =
+        sSpellMgr.GetSpellEntry(ShadowBoltRank10SpellId);
+    SpellEntry const* shieldSpell =
+        sSpellMgr.GetSpellEntry(PowerWordShieldRank1SpellId);
+    Group* group = target ? target->GetGroup() : nullptr;
+    uint32 const creatureEntry = FindSpellDamageFixtureCreatureEntry();
+
+    bool const spellRowsValid =
+        damageSpell &&
+        damageSpell->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
+        !damageSpell->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) &&
+        shieldSpell &&
+        shieldSpell->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_APPLY_AURA;
+    if (!target || !target->IsInWorld() || !group || !group->GetId() ||
+        group->isBGGroup() || !creatureEntry || !spellRowsValid)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58f fixture preflight failed: target=%u grouped=%u groupId=%u creature=%u spellRows=%u.",
+            target && target->IsInWorld(), group != nullptr,
+            group ? group->GetId() : 0u, creatureEntry != 0, spellRowsValid);
+        return false;
+    }
+
+    std::shared_ptr<PartyCoordinator> coordinator =
+        PartyCoordinatorRegistry::GetOrCreate(
+            group->GetId(), map.GetId(), map.GetInstanceId());
+    if (!coordinator)
+        return false;
+
+    Creature* attacker = nullptr;
+    ObjectGuid attackerGuidBeforeCleanup;
+    bool encounterStarted = false;
+    bool passed = false;
+    bool matchedEvent = false;
+    SpellCastResult castResult = SPELL_FAILED_ERROR;
+    uint32 const originalMaxHealth = target->GetMaxHealth();
+    uint32 const originalHealth = target->GetHealth();
+    uint32 hpLoss = 0;
+    uint32 absorbed = 0;
+    int32 resisted = 0;
+    bool spellMitigationKnown = false;
+    bool physicalMitigationKnown = false;
+    uint32 observedDamageType = 0;
+    std::vector<ObservedDamageEvent> events;
+
+    do
+    {
+        if (target->HasAura(PowerWordShieldRank1SpellId))
+            break;
+
+        attacker = map.SummonCreature(
+            creatureEntry, target->GetPositionX() + 2.0f,
+            target->GetPositionY(), target->GetPositionZ(),
+            target->GetOrientation());
+        if (!attacker)
+            break;
+
+        attackerGuidBeforeCleanup = attacker->GetObjectGuid();
+        attacker->SetFactionTemplateId(hostileFaction);
+        attacker->SetLevel(std::max<uint32>(target->GetLevel(), 60u));
+        attacker->SetMaxHealth(FixtureHealth);
+        attacker->SetHealth(FixtureHealth);
+        attacker->SetInCombatWith(target);
+        target->SetInCombatWith(attacker);
+
+        if (coordinator->HasActiveEncounter())
+            coordinator->CloseEncounter(WorldTimer::getMSTime(), "simulator_f58f_reset");
+        coordinator->InvalidateSnapshot();
+
+        PartySnapshot snapshot;
+        snapshot.groupId = group->GetId();
+        snapshot.mapId = map.GetId();
+        snapshot.instanceId = map.GetInstanceId();
+        snapshot.epoch = coordinator->NextSnapshotEpoch();
+        snapshot.capturedAtMs = WorldTimer::getMSTime();
+        PartyMemberSnapshot member;
+        member.guid = target->GetObjectGuid().GetRawValue();
+        member.mapId = map.GetId();
+        member.instanceId = map.GetInstanceId();
+        member.health = target->GetHealth();
+        member.maxHealth = target->GetMaxHealth();
+        member.online = true;
+        member.alive = target->IsAlive();
+        member.inCombat = true;
+        snapshot.members.push_back(member);
+
+        EncounterTransition const transition =
+            coordinator->ObserveEncounter(snapshot, snapshot.capturedAtMs, 30000u);
+        encounterStarted =
+            transition.kind == EncounterTransitionKind::Started &&
+            coordinator->HasActiveEncounter() &&
+            coordinator->GetEncounterGroupId() == group->GetId() &&
+            coordinator->GetEncounterMapId() == map.GetId() &&
+            coordinator->GetEncounterInstanceId() == map.GetInstanceId();
+        if (!encounterStarted)
+            break;
+
+        // Age the encounter before the damage sample so the event is fresh
+        // inside the complete one-second history query.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+
+        target->SetMaxHealth(FixtureHealth);
+        target->SetHealth(FixtureHealth);
+        SpellCastResult const shieldResult = target->CastSpell(
+            target, shieldSpell, true, nullptr, nullptr, target->GetObjectGuid());
+        if (shieldResult != SPELL_CAST_OK ||
+            !target->HasAura(PowerWordShieldRank1SpellId))
+            break;
+
+        uint32 const healthBefore = target->GetHealth();
+        castResult = attacker->CastSpell(
+            target, damageSpell, true, nullptr, nullptr,
+            attacker->GetObjectGuid());
+        uint32 const healthAfter = target->GetHealth();
+        hpLoss = healthBefore > healthAfter ? healthBefore - healthAfter : 0u;
+        if (castResult != SPELL_CAST_OK || !hpLoss)
+            break;
+
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (!coordinator->CopyRecentObservedDamageEvents(
+                target->GetObjectGuid().GetRawValue(), nowMs, 1000u, events))
+            break;
+
+        Guid const attackerRaw = attacker->GetObjectGuid().GetRawValue();
+        Guid const targetRaw = target->GetObjectGuid().GetRawValue();
+        auto event = std::find_if(
+            events.begin(), events.end(),
+            [attackerRaw, targetRaw](ObservedDamageEvent const& row)
+            {
+                return row.attackerGuid == attackerRaw &&
+                       row.targetGuid == targetRaw &&
+                       row.spellId == ShadowBoltRank10SpellId;
+            });
+        if (event == events.end())
+            break;
+
+        matchedEvent = true;
+        absorbed = event->spellAbsorbedAmount;
+        resisted = event->spellResistedAmount;
+        spellMitigationKnown = event->spellMitigationDetailsKnown;
+        physicalMitigationKnown = event->mitigationDetailsKnown;
+        observedDamageType = event->damageType;
+
+        bool const spellEvidenceValid =
+            spellMitigationKnown && absorbed > 0 && resisted >= 0;
+        bool const physicalEvidenceUnknown =
+            !physicalMitigationKnown &&
+            event->physicalMitigationAmount == 0 &&
+            event->absorbedAmount == 0 &&
+            event->resistedAmount == 0;
+        passed =
+            observedDamageType == static_cast<uint8>(SPELL_DIRECT_DAMAGE) &&
+            event->damageAmount == hpLoss &&
+            event->healthBefore - event->healthAfter == hpLoss &&
+            spellEvidenceValid && physicalEvidenceUnknown;
+    }
+    while (false);
+
+    if (target->HasAura(PowerWordShieldRank1SpellId))
+        target->RemoveAurasDueToSpell(PowerWordShieldRank1SpellId);
+    target->SetMaxHealth(originalMaxHealth);
+    target->SetHealth(std::min(originalHealth, originalMaxHealth));
+    if (attacker)
+    {
+        map.AddObjectToRemoveList(attacker);
+        map.Update(1);
+    }
+    if (encounterStarted && coordinator->HasActiveEncounter())
+        coordinator->CloseEncounter(WorldTimer::getMSTime(), "simulator_f58f_complete");
+    coordinator->InvalidateSnapshot();
+
+    bool const cleanup =
+        !target->HasAura(PowerWordShieldRank1SpellId) &&
+        (!attackerGuidBeforeCleanup ||
+         map.GetCreature(attackerGuidBeforeCleanup) == nullptr);
+    passed = passed && cleanup;
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u.",
+        static_cast<uint32>(castResult), ShadowBoltRank10SpellId,
+        observedDamageType, hpLoss, absorbed, resisted, matchedEvent,
+        spellMitigationKnown, physicalMitigationKnown,
+        encounterStarted, static_cast<uint32>(events.size()), cleanup);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58f used a real Core Shadow Bolt direct-damage cast against a grouped Player, recorded the actual HP delta and spell-specific absorb/resist evidence, kept physical mitigation unknown, and left F58d melee-only.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58f natural spell-direct damage observation fixture failed.");
+
+    return passed;
+}
+} // namespace PartyBotEngine

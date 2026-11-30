@@ -264,7 +264,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         !target->HasAura(PowerWordShieldRank1SpellId) &&
         (!attackerGuidBeforeCleanup ||
          map.GetCreature(attackerGuidBeforeCleanup) == nullptr) &&
-        (!ownedGroupWasCreated || target->GetGroup() == nullptr);
+        (!ownsTemporaryGroup || target->GetGroup() == nullptr);
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,

@@ -204,6 +204,19 @@ Runtime validation on head 8b3ac71: trusted push [#46459311478](https://github.c
 
 **Evidence boundary:** F58d covers only the tested ordinary melee DIRECT_DAMAGE path. It rejects DoT, direct spells and missing CleanDamage metadata; it does not predict arbitrary damage mechanics, natural attack-table outcomes, future source changes or future healing/absorbs. ttdLowerBoundMs is a conditional diagnostic under the observed sample regime, not a guaranteed death deadline and not an input to production healer selection.
 
+## F58f — spell-direct damage evidence (audit complete; implementation next)
+
+The Vanilla 5875 direct-spell path is distinct from the F58e natural melee path:
+
+1. `Spell::DoAllEffectOnTarget(TargetInfo*)` constructs `SpellNonMeleeDamage`, calls `SpellCaster::CalculateSpellDamage`, then `Unit::CalculateAbsorbResistBlock`, `DealDamageMods`, proc/log handling and finally `SpellCaster::DealSpellDamage`.
+2. `SpellCaster::DealSpellDamage` validates the spell and forwards to `Unit::DealDamage` with `SPELL_DIRECT_DAMAGE` (or `DOT` only for spells explicitly marked `SPELL_ATTR_EX3_TREAT_AS_PERIODIC`). Its `CleanDamage` carries absorb and resist, but its `damage` field is zero; therefore the melee-only CleanDamage physical mitigation field cannot be reused as spell mitigation.
+3. `Unit::DealDamage` currently records actual victim HP loss, attacker/target GUID, spell ID and damage type. Its mitigation detail branch is guarded by `damagetype == DIRECT_DAMAGE`, so ordinary `SPELL_DIRECT_DAMAGE` currently has no explicit known absorb/resist evidence in `ObservedDamageEvent`.
+4. `Spell::EffectSchoolDMG` accumulates the spell's base damage; the final damage path applies spell bonuses and victim-side modifiers before absorb/resist. The observation event is emitted after HP change, which is the correct place to measure actual health loss but does not by itself expose the pre-mitigation spell amount.
+
+**F58f acceptance boundary:** add spell-specific mitigation evidence without relabeling it as physical armor mitigation; preserve F58d's melee-only eligibility; verify a real Core spell cast against a grouped Player target with a fresh encounter coordinator; require nonzero source/target/spell identity and actual HP delta; separately exercise a fully absorbed/fully resisted or partially mitigated case where the chosen fixture supports it; assert the event's damage class and mitigation-known semantics. If the fixture cannot reliably force an absorb/resist case, report that coverage as absent rather than infer it. Do not broaden the TTD estimator to accept spell-direct events in this milestone.
+
+**Safety:** no F58a integration, no healer action registration, no change to `m_timer > 0`, and no DoT support in F58f. DoT cadence/remaining ticks/caster/overlap remains a later independent gate.
+
 ## F58e — natural Vanilla melee outcome and armor validation (trusted Core runtime validated)
 
 Implementation commit [1d86795](https://github.com/tyrael9/core/commit/1d867956583e56ddc8a46c30770a12201b5efc9f) adds `NaturalMeleeDamageSimulator.cpp`, declares the fixture in `CoreCombatSimulator.h`, adds it to the game target and runs it from the opt-in mangosd simulator chain. The fixture selects a loaded Creature template but excludes special cases `CREATURE_STATIC_FLAG_NO_DEFENSE`, `CREATURE_STATIC_FLAG_2_NO_CRUSHING_BLOWS` and `CREATURE_FLAG_EXTRA_ALWAYS_CRUSH`; this avoids accidentally treating a no-defense/always-crush training template as a representative attack-table target.

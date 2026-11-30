@@ -6,15 +6,15 @@ Independent party-coordinated AI for the pinned Vanilla 1.12.1 / build 5875 vMaN
 
 **Overall position: Phase 6 / Healer in progress.** This is not yet a complete/playable autonomous combat AI. Phases 0–5 have established foundations and lifecycle coverage; Phase 7 combat coordination is partial; Phase 8 encounter strategies have not started.
 
-**Implementation head:** [04604c4](https://github.com/tyrael9/core/commit/04604c4f5a2fde4fc0d9b99b98828654c245e089) implements F58c's shard-aware observed-damage metadata, PartySnapshot.hostilesComplete signal and pure current-hostile/source-closure assessment. F58c passes pure tests and compiles in the full ARM64 / Vanilla 5875 build, but still lacks a dedicated Core-backed fixture/runner marker. F58b's capture of actual post-mitigation damage for a grouped human Player with no PlayerAI remains trusted-runtime validated.
+**Implementation head:** [7004021](https://github.com/tyrael9/core/commit/7004021a35a4b2113122135a8af6003098b29a13) adds the dedicated F58c Core-backed source-closure fixture and exact sample-window handling. F58c is trusted Core runtime validated: two live hostile sources, four real Core damage events, complete snapshot enumeration, and rejection of incomplete/foreign evidence. F58b actual post-mitigation damage capture for grouped human Players without PlayerAI remains trusted-runtime validated.
 
-**Latest CI:** trusted push [#2604](https://github.com/tyrael9/core/actions/runs/46372414729) passed the PartyBot workflow, fixture preflight and existing Core-backed simulator (Runtime PASS, normal GDB exit). PR-safe [#2605](https://github.com/tyrael9/core/actions/runs/46372420813) passed tests/build/syntax; private-fixture runtime was skipped by design. Generic CI Build #2742/#2743 was intentionally skipped by the branch-specific workflow exclusion, not failed.
+**Latest CI:** trusted push [#46385784535](https://github.com/tyrael9/core/actions/runs/46385784535) passed pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build, harness syntax, fixture preflight and Core-backed simulator; the F58c diagnostic/runner marker appeared, GDB exited normally and aggregate Runtime PASS followed. Artifact [#15360269537](https://github.com/tyrael9/core/actions/runs/46385784535/artifacts/15360269537). PR-safe [#46385795471](https://github.com/tyrael9/core/actions/runs/46385795471) passed tests/build/syntax; private runtime skipped by design. Generic CI Build [#46385784506](https://github.com/tyrael9/core/actions/runs/46385784506) / [#46385795400](https://github.com/tyrael9/core/actions/runs/46385795400) was intentionally skipped by the branch-specific workflow exclusion, not failed.
 
 **PR:** [#1](https://github.com/tyrael9/core/pull/1) remains Open / Draft against validation/partybot-engine-base-0e3ff01.
 
-**Healer boundary:** F58a is not wired into production selection; F58c does not calculate damage rate or TTD. The existing m_timer > 0 deferred-cast veto remains. No healer, combat or encounter action is production-enabled; only FollowPartyMemberAction and StopFollowingAction are registered in production NewEngine. Legacy remains the default runtime mode.
+**Healer boundary:** F58a is not wired into production selection; F58c proves current hostile-source completeness only and does not calculate damage rate or TTD. The existing m_timer > 0 deferred-cast veto remains. No healer, combat or encounter action is production-enabled; only FollowPartyMemberAction and StopFollowingAction are registered in production NewEngine. Legacy remains the default runtime mode.
 
-For authoritative phase status, remaining acceptance gates, and the F58c evidence boundary, see [ROADMAP.md](ROADMAP.md).
+For authoritative phase status, remaining acceptance gates, and the F58c evidence boundary, see ROADMAP.md.
 
 
 ## Validation snapshot

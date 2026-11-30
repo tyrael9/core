@@ -55,22 +55,36 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         sSpellMgr.GetSpellEntry(ShadowBoltRank10SpellId);
     SpellEntry const* shieldSpell =
         sSpellMgr.GetSpellEntry(PowerWordShieldRank1SpellId);
-    Group temporaryGroup;
-    bool ownsTemporaryGroup = false;
+    std::unique_ptr<Group> temporaryGroup;
+    bool groupRegistered = false;
     if (target && target->IsInWorld() && !target->GetGroup())
     {
         // The natural Player-cast fixture is reached from the standalone LOS
         // Priest. Give that same live Player a real, one-member Core Group so
         // the observer is exercised through the grouped-member path.
-        if (!temporaryGroup.Create(target->GetObjectGuid(), target->GetName()))
+        temporaryGroup.reset(new Group());
+        if (!temporaryGroup->Create(target->GetObjectGuid(), target->GetName()))
         {
-            if (temporaryGroup.GetId())
-                temporaryGroup.Disband(true);
+            if (temporaryGroup->GetId())
+                temporaryGroup->Disband(true, target->GetObjectGuid());
             return false;
         }
-        ownsTemporaryGroup = true;
+        sObjectMgr.AddGroup(temporaryGroup.get());
+        groupRegistered = true;
     }
     Group* group = target ? target->GetGroup() : nullptr;
+    auto cleanupTemporaryGroup = [&]()
+    {
+        if (!temporaryGroup || !temporaryGroup->GetId())
+            return;
+        temporaryGroup->Disband(true, target->GetObjectGuid());
+        if (groupRegistered)
+        {
+            sObjectMgr.RemoveGroup(temporaryGroup.get());
+            groupRegistered = false;
+        }
+        temporaryGroup.reset();
+    };
     uint32 const creatureEntry = FindSpellDamageFixtureCreatureEntry();
 
     bool const spellRowsValid =
@@ -85,10 +99,10 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58f fixture preflight failed: target=%u grouped=%u groupId=%u temporaryGroup=%u creature=%u spellRows=%u.",
             target && target->IsInWorld(), group != nullptr,
-            group ? group->GetId() : 0u, ownsTemporaryGroup,
+            group ? group->GetId() : 0u, temporaryGroup != nullptr,
             creatureEntry != 0, spellRowsValid);
         if (ownsTemporaryGroup)
-            temporaryGroup.Disband(true);
+            cleanupTemporaryGroup();
         return false;
     }
 
@@ -240,13 +254,13 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         coordinator->CloseEncounter(WorldTimer::getMSTime(), "simulator_f58f_complete");
     coordinator->InvalidateSnapshot();
 
-    if (ownsTemporaryGroup)
-        temporaryGroup.Disband(true);
+    bool const ownedGroupWasCreated = temporaryGroup != nullptr;
+    cleanupTemporaryGroup();
     bool const cleanup =
         !target->HasAura(PowerWordShieldRank1SpellId) &&
         (!attackerGuidBeforeCleanup ||
          map.GetCreature(attackerGuidBeforeCleanup) == nullptr) &&
-        (!ownsTemporaryGroup || target->GetGroup() == nullptr);
+        (!ownedGroupWasCreated || target->GetGroup() == nullptr);
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,

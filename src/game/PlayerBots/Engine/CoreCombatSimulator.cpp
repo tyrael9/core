@@ -27643,6 +27643,17 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
         return false;
     }
 
+    // F58e owns an isolated map and tears it down before the larger combat
+    // matrix creates its own test map for this mapId.
+    bool const naturalMeleePassed =
+        RunNaturalMeleeDamageSimulatorSmokeTest(mapId);
+    if (!naturalMeleePassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] F58e natural melee fixture failed.");
+        return false;
+    }
+
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] Creating isolated test map %u.", mapId);
 

@@ -72,6 +72,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         sObjectMgr.AddGroup(temporaryGroup.get());
         groupRegistered = true;
     }
+    bool const ownsTemporaryGroup = temporaryGroup != nullptr;
     Group* group = target ? target->GetGroup() : nullptr;
     auto cleanupTemporaryGroup = [&]()
     {
@@ -110,7 +111,10 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         PartyCoordinatorRegistry::GetOrCreate(
             group->GetId(), map.GetId(), map.GetInstanceId());
     if (!coordinator)
+    {
+        cleanupTemporaryGroup();
         return false;
+    }
 
     Creature* attacker = nullptr;
     ObjectGuid attackerGuidBeforeCleanup;
@@ -254,7 +258,6 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         coordinator->CloseEncounter(WorldTimer::getMSTime(), "simulator_f58f_complete");
     coordinator->InvalidateSnapshot();
 
-    bool const ownedGroupWasCreated = temporaryGroup != nullptr;
     cleanupTemporaryGroup();
     bool const cleanup =
         !target->HasAura(PowerWordShieldRank1SpellId) &&

@@ -797,6 +797,15 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
                         event.resistedAmount = cleanDamage->resist;
                         event.mitigationDetailsKnown = true;
                     }
+                    else if (damagetype == SPELL_DIRECT_DAMAGE && cleanDamage &&
+                             cleanDamage->resist >= 0 && spellProto)
+                    {
+                        // SpellCaster::DealSpellDamage supplies CleanDamage(0, ..., absorb, resist).
+                        // Keep this evidence separate from physical melee mitigation.
+                        event.spellAbsorbedAmount = cleanDamage->absorb;
+                        event.spellResistedAmount = cleanDamage->resist;
+                        event.spellMitigationDetailsKnown = true;
+                    }
                     event.occurredAtMs = WorldTimer::getMSTime();
                     coordinator->RecordObservedDamage(event, event.occurredAtMs);
                 }

@@ -39,6 +39,7 @@
 #include "PlayerBots/Engine/PartySnapshotBuilder.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
+#include "PlayerBots/Engine/HostileDamageSourcePolicy.h"
 #include "PlayerBots/Engine/PriestHealingPolicy.h"
 #include "PlayerBots/Engine/HealingForecast.h"
 #include "PlayerBots/Engine/PriestDirectHealAction.h"
@@ -8779,6 +8780,127 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                  static_cast<unsigned long long>(
                      unmanagedMember->GetObjectGuid().GetRawValue()));
     }
+    // F58c: validate the live hostile set against actual Core damage records.
+    // Both hostile actors already target this Group member after the earlier
+    // tank/healer death-retarget fixture; this probe does not change victims.
+    uint32 const f58cDpsHealthBefore = dps ? dps->GetHealth() : 0u;
+    uint32 const f58cDamageStartMs = WorldTimer::getMSTime();
+    auto dealF58cSample = [&](Creature* source) -> bool
+    {
+        if (!dps || !source || !dps->IsAlive() || source->GetVictim() != dps)
+            return false;
+        uint32 const before = dps->GetHealth();
+        uint32 const dealt = source->DealDamage(
+            dps, 25u, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        uint32 const after = dps->GetHealth();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return dealt > 0u && after < before;
+    };
+    bool const f58cHit0a = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit1a = dealF58cSample(hostiles[1].creature);
+    bool const f58cHit0b = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit1b = dealF58cSample(hostiles[1].creature);
+    uint32 const f58cNowMs = WorldTimer::getMSTime();
+    bool const f58cCoordinatorActive = sharedDamageCoordinator &&
+        sharedDamageCoordinator->HasActiveEncounter();
+    if (sharedDamageCoordinator)
+        sharedDamageCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58cSnapshotView =
+        f58cCoordinatorActive && dps && dpsRetargetedAfterHealerDeath
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *sharedDamageCoordinator, f58cNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58cSnapshot;
+    bool const f58cSnapshotBuilt = f58cSnapshotView != nullptr;
+    if (f58cSnapshotBuilt)
+        f58cSnapshot = *f58cSnapshotView;
+    std::vector<ObservedDamageEvent> f58cObservedEvents;
+    bool const f58cEventWindowComplete = f58cCoordinatorActive && dps &&
+        sharedDamageCoordinator->CopyRecentObservedDamageEvents(
+            dps->GetObjectGuid().GetRawValue(), f58cNowMs, 8000u,
+            f58cObservedEvents);
+    ObservedDamageSourceClosureConfig f58cConfig;
+    f58cConfig.groupId = group->GetId();
+    f58cConfig.mapId = map.GetId();
+    f58cConfig.instanceId = map.GetInstanceId();
+    f58cConfig.maxSnapshotAgeMs = 1000u;
+    f58cConfig.observationWindowMs = 8000u;
+    ObservedDamageSourceClosureAssessment f58cAssessment;
+    bool const f58cAssessmentComplete = f58cSnapshotBuilt && dps &&
+        f58cEventWindowComplete && f58cSnapshot.hostilesComplete &&
+        AssessObservedDamageSourceClosure(
+            f58cSnapshot, dps->GetObjectGuid().GetRawValue(),
+            f58cObservedEvents, f58cNowMs, f58cConfig, f58cAssessment);
+    uint32 f58cLiveSourceCount = 0u;
+    bool f58cHasHostile0 = false, f58cHasHostile1 = false;
+    if (f58cSnapshotBuilt && dps)
+        for (HostileSnapshot const& hostile : f58cSnapshot.hostiles)
+            if (hostile.victimGuid == dps->GetObjectGuid().GetRawValue())
+            {
+                ++f58cLiveSourceCount;
+                f58cHasHostile0 = f58cHasHostile0 ||
+                    hostile.guid == hostiles[0].creature->GetObjectGuid().GetRawValue();
+                f58cHasHostile1 = f58cHasHostile1 ||
+                    hostile.guid == hostiles[1].creature->GetObjectGuid().GetRawValue();
+            }
+    uint32 f58cSource0Samples = 0u, f58cSource1Samples = 0u;
+    for (ObservedDamageSourceSampleSummary const& source : f58cAssessment.sources)
+    {
+        if (source.attackerGuid == hostiles[0].creature->GetObjectGuid().GetRawValue())
+            f58cSource0Samples = source.sampleCount;
+        if (source.attackerGuid == hostiles[1].creature->GetObjectGuid().GetRawValue())
+            f58cSource1Samples = source.sampleCount;
+    }
+    PartySnapshot f58cIncompleteSnapshot = f58cSnapshot;
+    f58cIncompleteSnapshot.hostilesComplete = false;
+    ObservedDamageSourceClosureAssessment f58cIncompleteAssessment;
+    bool const f58cIncompleteRejected = f58cSnapshotBuilt &&
+        !AssessObservedDamageSourceClosure(
+            f58cIncompleteSnapshot, dps ? dps->GetObjectGuid().GetRawValue() : 0u,
+            f58cObservedEvents, f58cNowMs, f58cConfig, f58cIncompleteAssessment) &&
+        f58cIncompleteAssessment.reason ==
+            ObservedDamageSourceClosureReason::IncompleteHostileSet;
+    std::vector<ObservedDamageEvent> f58cForeignEvents = f58cObservedEvents;
+    if (!f58cForeignEvents.empty())
+    {
+        ObservedDamageEvent foreign = f58cForeignEvents.back();
+        foreign.attackerGuid = 0xF58C000000000001ULL;
+        f58cForeignEvents.push_back(foreign);
+    }
+    ObservedDamageSourceClosureAssessment f58cForeignAssessment;
+    bool const f58cForeignSourceRejected = f58cSnapshotBuilt &&
+        !f58cForeignEvents.empty() &&
+        !AssessObservedDamageSourceClosure(
+            f58cSnapshot, dps ? dps->GetObjectGuid().GetRawValue() : 0u,
+            f58cForeignEvents, f58cNowMs, f58cConfig, f58cForeignAssessment) &&
+        f58cForeignAssessment.reason ==
+            ObservedDamageSourceClosureReason::ForeignObservedSource;
+    bool const f58cPassed = dpsRetargetedAfterHealerDeath &&
+        f58cCoordinatorActive && f58cHit0a && f58cHit1a && f58cHit0b && f58cHit1b &&
+        f58cSnapshotBuilt && f58cSnapshot.hostilesComplete &&
+        f58cLiveSourceCount == 2u && f58cHasHostile0 && f58cHasHostile1 &&
+        f58cEventWindowComplete && f58cObservedEvents.size() >= 4u &&
+        f58cAssessmentComplete && f58cAssessment.IsComplete() &&
+        f58cAssessment.sourceCount == 2u &&
+        f58cSource0Samples >= 2u && f58cSource1Samples >= 2u &&
+        f58cIncompleteRejected && f58cForeignSourceRejected;
+    sLog.Out(LOG_BASIC, f58cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58c current hostile-source closure: liveHits=%u snapshotBuilt=%u hostilesComplete=%u liveSources=%u events=%u eventWindowComplete=%u closed=%u source0Samples=%u source1Samples=%u incompleteRejected=%u foreignSourceRejected=%u.",
+        (f58cHit0a && f58cHit1a && f58cHit0b && f58cHit1b) ? 1u : 0u,
+        f58cSnapshotBuilt ? 1u : 0u, f58cSnapshot.hostilesComplete ? 1u : 0u,
+        f58cLiveSourceCount, static_cast<uint32>(f58cObservedEvents.size()),
+        f58cEventWindowComplete ? 1u : 0u, f58cAssessmentComplete ? 1u : 0u,
+        f58cSource0Samples, f58cSource1Samples,
+        f58cIncompleteRejected ? 1u : 0u, f58cForeignSourceRejected ? 1u : 0u);
+    if (f58cPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58c real Core PartySnapshotBuilder closed both live hostile sources against four distinct-time Core damage observations, and incomplete snapshots/foreign sources were rejected.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58c live hostile-source closure fixture failed.");
+    if (dps && f58cDpsHealthBefore)
+        dps->SetHealth(f58cDpsHealthBefore);
+
     if (unmanagedCoordinator.HasActiveEncounter())
     {
         EncounterTransition const unmanagedEnded =

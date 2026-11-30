@@ -179,6 +179,21 @@ Validation: trusted push [#46369907396](https://github.com/tyrael9/core/actions/
 
 **Boundary:** F58b proves historical actual HP-loss capture only. It does not calculate TTD, infer future damage, wire the survival-first selector into production selection or enable healer behavior. Missing/incomplete records remain Unknown.
 
+## F58c — current hostile-source closure (pure policy/build validated; Core fixture pending)
+
+Implementation commit [04604c4](https://github.com/tyrael9/core/commit/04604c4f5a2fde4fc0d9b99b98828654c245e089) adds HostileDamageSourcePolicy.h, shard identity (groupId/mapId/instanceId) to ObservedDamageEvent, and PartySnapshot.hostilesComplete. PartyCoordinator stamps the active encounter shard on stored events and rejects shard-mismatched rows. PartySnapshotBuilder marks hostile-source collection incomplete when hostile/HostileReference resolution encounters invalid, unresolved or foreign source data.
+
+AssessObservedDamageSourceClosure is a pure fail-closed predicate. It requires a fresh same-shard snapshot, complete hostile enumeration, a live same-shard target, unique valid current hostiles still targeting that target, and the configured minimum (default two) of fresh samples at distinct timestamps for every current source. Fresh observed events must be well-formed and map to that exact current source set. The helper reports typed rejection reasons and clears partial assessment data on failure. It is intentionally not a damage-rate/TTD estimator.
+
+The new pure test TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet covers:
+- positive closure for two current hostile sources with two distinct-time samples each;
+- rejection of incomplete hostile enumeration, a missing source sample, a newly targeting hostile, a switched/foreign observed attacker, same-timestamp or stale-only samples;
+- rejection of foreign/stale snapshots, missing target, dead or duplicate hostile, malformed HP delta and invalid sample configuration.
+
+Validation on latest implementation head 04604c4: trusted push [#2604](https://github.com/tyrael9/core/actions/runs/46372414729) passed pure Engine tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 build, harness syntax and fixture-secret preflight. Its existing Core-backed simulator also passed and reached aggregate Runtime PASS with normal GDB exit. PR-safe [#2605](https://github.com/tyrael9/core/actions/runs/46372420813) passed pure tests, report collector, Configure, full build and harness syntax; private-fixture runtime was skipped by design.
+
+**Critical evidence boundary:** the trusted runtime run proves the existing suite (including F58b's AI-null human damage capture), not F58c's new closure. tools/partybot-simulator/run-ci.sh currently has no F58c marker/assertion; no live Core fixture yet checks hostilesComplete or calls AssessObservedDamageSourceClosure with a Core-built snapshot and coordinator records. Do not label F58c trusted-runtime validated until that fixture and required runner assertion pass.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

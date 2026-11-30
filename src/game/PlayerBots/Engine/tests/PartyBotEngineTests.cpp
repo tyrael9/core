@@ -4802,6 +4802,7 @@ void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
     tank.isTank = true;
     tank.isMainTank = true;
     tank.healArrivalMs = 1200;
+    tank.healArrivalKnown = true;
     tank.arrivalForecastComplete = true;
     tank.projectedHealthAtHealArrival = 360;
 
@@ -4817,6 +4818,7 @@ void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
     // An imminent non-tank rescue overrides ordinary tank-safety work.
     HealerSurvivalCandidate emergency = makeCandidate(303, 300, 1000, 700);
     emergency.healArrivalMs = 1000;
+    emergency.healArrivalKnown = true;
     emergency.timeToDeathKnown = true;
     emergency.timeToDeathMs = 1100;
     candidates = {tank, injured, emergency};
@@ -4829,10 +4831,12 @@ void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
     // percentage when that lower-health target has more time remaining.
     HealerSurvivalCandidate soonest = makeCandidate(404, 180, 1000, 820);
     soonest.healArrivalMs = 1000;
+    soonest.healArrivalKnown = true;
     soonest.timeToDeathKnown = true;
     soonest.timeToDeathMs = 700;
     HealerSurvivalCandidate lowerHealth = makeCandidate(505, 100, 1000, 900);
     lowerHealth.healArrivalMs = 1000;
+    lowerHealth.healArrivalKnown = true;
     lowerHealth.timeToDeathKnown = true;
     lowerHealth.timeToDeathMs = 900;
     candidates = {lowerHealth, soonest};
@@ -4869,6 +4873,27 @@ void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
         candidates, config, selected, &selectedTier));
     assert(selected.targetGuid == unknownForecastTank.targetGuid);
     assert(selectedTier == HealerSurvivalPriorityTier::TankSafety);
+
+
+    // A known time-to-death without a known heal arrival must not be compared
+    // against a default zero-millisecond arrival and promoted to Emergency.
+    HealerSurvivalCandidate unknownArrival =
+        makeCandidate(1050, 500, 1000, 500);
+    unknownArrival.timeToDeathKnown = true;
+    unknownArrival.timeToDeathMs = 1;
+    candidates = {unknownArrival};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == unknownArrival.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::PartyStability);
+
+    // A complete arrival projection without a known arrival instant is malformed.
+    unknownArrival.arrivalForecastComplete = true;
+    unknownArrival.projectedHealthAtHealArrival = 500;
+    candidates = {unknownArrival};
+    assert(!SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(!selected.IsValid());
 
     HealerSurvivalCandidate tiedHigh = makeCandidate(1202, 300, 1000, 700);
     HealerSurvivalCandidate tiedLow = makeCandidate(1101, 300, 1000, 700);

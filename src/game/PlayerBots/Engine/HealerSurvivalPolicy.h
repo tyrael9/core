@@ -41,9 +41,11 @@ struct HealerSurvivalCandidate
     // Current health plus only supported incoming heal/absorb credit.
     std::uint32_t effectiveHealth = 0;
     std::uint32_t uncoveredMissingHealth = 0;
-    // Lower-bound health projected when this candidate's selected heal lands.
+    // Lower-bound health immediately before this candidate's heal effects land,
+    // after other supported incoming heals/absorbs and projected damage.
     std::uint32_t projectedHealthAtHealArrival = 0;
     std::uint32_t healArrivalMs = 0;
+    bool healArrivalKnown = false;
     std::uint32_t timeToDeathMs = 0;
     bool arrivalForecastComplete = false;
     bool timeToDeathKnown = false;
@@ -57,7 +59,7 @@ struct HealerSurvivalCandidate
             static_cast<std::uint64_t>(effectiveHealth) +
                 uncoveredMissingHealth <= maxHealth &&
             (!arrivalForecastComplete ||
-             projectedHealthAtHealArrival <= maxHealth) &&
+             (healArrivalKnown && projectedHealthAtHealArrival <= maxHealth)) &&
             (!isMainTank || isTank);
     }
 };
@@ -86,7 +88,7 @@ inline HealerSurvivalPriorityTier GetHealerSurvivalPriorityTier(
         static_cast<std::uint64_t>(candidate.healArrivalMs) +
         config.emergencyLeadTimeMs;
     bool const willDieBeforeSafeLanding =
-        candidate.timeToDeathKnown &&
+        candidate.healArrivalKnown && candidate.timeToDeathKnown &&
         static_cast<std::uint64_t>(candidate.timeToDeathMs) <= rescueDeadline;
 
     if (criticalHealth || willDieBeforeSafeLanding)

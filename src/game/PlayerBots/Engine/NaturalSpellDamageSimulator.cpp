@@ -148,7 +148,9 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
 
         attackerGuidBeforeCleanup = attacker->GetObjectGuid();
         attacker->SetFactionTemplateId(hostileFaction);
-        attacker->SetLevel(std::max<uint32>(target->GetLevel(), 60u));
+        // Keep the fixture caster above the level-60 Player so a bounded
+        // natural spell-hit retry is not dominated by level-based misses.
+        attacker->SetLevel(std::max<uint32>(target->GetLevel(), 63u));
         attacker->SetMaxHealth(FixtureHealth);
         attacker->SetHealth(FixtureHealth);
         attacker->SetInCombatWith(target);
@@ -198,23 +200,44 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
             !target->HasAura(PowerWordShieldRank1SpellId))
             break;
 
-        uint32 const healthBefore = target->GetHealth();
-        castResult = attacker->CastSpell(
-            target, damageSpell, true, nullptr, nullptr,
-            attacker->GetObjectGuid());
+        // A triggered CastSpell resolves through the real Core spell pipeline,
+        // but SPELL_CAST_OK can still end in a miss/resist with no health event.
+        // Retry only that natural outcome, bounded and fail-closed; never inject
+        // CleanDamage or synthesize an observation.
+        uint32 const maxSpellAttempts = 16u;
+        uint32 spellAttempts = 0u;
+        bool spellSettled = true;
+        while (spellAttempts < maxSpellAttempts && hpLoss == 0u)
+        {
+            if (!target->HasAura(PowerWordShieldRank1SpellId))
+                break;
 
-        // A successful CastSpell return only confirms acceptance. This
-        // temporary attacker is not guaranteed to receive a Map active-object
-        // tick during the fixture, so explicitly advance its Core Unit event
-        // processor before observing the target's health delta.
-        spellPendingBeforeUpdate =
-            attacker->IsNonMeleeSpellCasted(false);
-        attacker->Update(4000u, 4000u);
-        bool const spellSettled =
-            !attacker->IsNonMeleeSpellCasted(false);
+            uint32 const attemptHealthBefore = target->GetHealth();
+            castResult = attacker->CastSpell(
+                target, damageSpell, true, nullptr, nullptr,
+                attacker->GetObjectGuid());
+            if (castResult != SPELL_CAST_OK)
+                break;
 
-        uint32 const healthAfter = target->GetHealth();
-        hpLoss = healthBefore > healthAfter ? healthBefore - healthAfter : 0u;
+            bool const pendingThisAttempt =
+                attacker->IsNonMeleeSpellCasted(false);
+            spellPendingBeforeUpdate =
+                spellPendingBeforeUpdate || pendingThisAttempt;
+
+            // Advance only Unit's Core spell/event processor. Calling the
+            // virtual Creature::Update would also run Creature AI and could
+            // create an unrelated melee hit that contaminates this spell test.
+            if (pendingThisAttempt)
+                attacker->Unit::Update(4000u, 4000u);
+            spellSettled = !attacker->IsNonMeleeSpellCasted(false);
+            ++spellAttempts;
+
+            uint32 const attemptHealthAfter = target->GetHealth();
+            hpLoss = attemptHealthBefore > attemptHealthAfter
+                ? attemptHealthBefore - attemptHealthAfter : 0u;
+            if (hpLoss > 0u || !spellSettled)
+                break;
+        }
         if (castResult != SPELL_CAST_OK || !spellSettled || !hpLoss)
             break;
 
@@ -280,12 +303,12 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u pendingBeforeUpdate=%u.",
+        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u spellAttempts=%u pendingBeforeUpdate=%u.",
         static_cast<uint32>(castResult), ShadowBoltRank10SpellId,
         observedDamageType, hpLoss, absorbed, resisted, matchedEvent,
         spellMitigationKnown, physicalMitigationKnown,
         encounterStarted, static_cast<uint32>(events.size()), cleanup,
-        spellPendingBeforeUpdate);
+        spellAttempts, spellPendingBeforeUpdate);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

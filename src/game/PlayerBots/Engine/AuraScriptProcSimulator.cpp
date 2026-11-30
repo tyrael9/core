@@ -1308,6 +1308,10 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56g child-recipient fan-out fixture failed or did not match the per-hostile threat split.");
 
+    if (passed)
+        passed = RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
+            map, caster, hostileFaction);
+
     return passed;
 }
 

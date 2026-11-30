@@ -159,14 +159,24 @@ Trusted push [#46503429080](https://github.com/tyrael9/core/actions/runs/4650342
 
 **Evidence boundary:** this validates the tested Core melee-resolution calculation and landed-damage application, not every mob template or the full timed auto-attack scheduler/encounter pipeline. The sample weapon values are controlled fixture inputs; outcome selection, attack-table modifiers, armor mitigation and final landed damage are calculated by Core. F58e does not extend F58d's damage-rate estimator, prove direct-spell or DoT coverage, handle source/target/mechanism changes, forecast heal arrival or make TTD a production input. F58a remains unconnected, healer actions remain unregistered and the `m_timer > 0` veto remains intact.
 
-**Next gate:** separately validate Core spell-direct damage and its actual mitigation result; then periodic DoT cadence, remaining ticks, caster identity and overlapping effects. Only after those should source/target/mechanism transitions invalidate old rates and a conservative TTD be compared with heal arrival.
+**Next gate:** F58f's spell-direct observer and real Shadow Bolt/Power Word: Shield fixture are implemented. The first trusted run failed closed because the natural Player-cast target had no Group; the fixture now creates/registers a temporary real one-member Group and verifies teardown. The initial preflight failure also propagated through the F56f LOS fixture's aggregate gate; no separate LOS regression was established. Trusted retest is pending. Once F58f passes, F58g will validate real periodic DoT tick timing, caster attribution, refresh and overlap; only afterward should source/target/mechanism transitions invalidate old rates and a conservative TTD be compared with heal arrival.
+
+## F58f — spell-direct damage evidence (implementation committed; trusted runtime retest pending)
+
+The observer captures spell-direct absorb/resist in dedicated value-only fields and leaves physical melee mitigation fields unknown. The real Core fixture uses a grouped Player, Power Word: Shield and hostile Creature Shadow Bolt rank 10, then verifies exact source/target/spell identity, actual HP loss, positive absorb, explicit spell mitigation and no physical mitigation metadata. F58d continues to reject spell-direct events.
+
+The first trusted runtime exposed a fixture-context error: the standalone natural-proc Priest was not grouped. The fixture now creates/registers a temporary real one-member Group and disbands/removes it after the sample, checking that the Player is ungrouped again. Because F58f is chained into the F56f natural-proc smoke test, the preflight failure also made the aggregate F56f LOS stage false; the log did not show an independent LOS regression. The corrected runtime retest and PR-safe validation remain pending.
+
+## F58g — periodic damage / DoT evidence (Core audit complete; implementation not started)
+
+Core's periodic path is separate from direct spell damage: Aura::Update advances the periodic timer and tick count; Aura::PeriodicTick resolves caster and target-side spell modifiers, then applies school absorb/resist before Unit::DealDamage(..., DOT, ...). Aura::Refresh resets tick count and recalculates aura timing/amount, so refresh/reapplication is a new evidence regime. The first implementation slice must observe at least two natural ticks with distinct timestamps, exact caster/target/spell identity, current Aura tick/period/duration data and explicit absorb/resist evidence where available. Missing caster, unknown duration/period, refresh during sampling, incomplete history, map changes and overlapping same-spell casters remain fail-closed. F58g must not admit DOT into F58d until a later source/regime gate is validated.
 
 ## Numbering: phases, F-work items and H-healer milestones
 
 These identifiers are different axes and must not be mixed:
 
 - **Phase N** is the project-wide roadmap stage (0–8 above).
-- **Fxx / F54a…F54u / F55a… / F56a… / F57a… / F58a… / F58b… / F58c… / F58d… / F58e…** is the engineering work-item/test-milestone sequence. F58c source closure, F58d's narrow observed-melee pressure policy and F58e's natural melee outcome/armor fixture are trusted-runtime validated; direct spells, DoTs, regime transitions and heal-arrival coupling remain separate open gates, not production healer activation.
+- **Fxx / F54a…F54u / F55a… / F56a… / F57a… / F58a… / F58b… / F58c… / F58d… / F58e… / F58f… / F58g…** is the engineering work-item/test-milestone sequence. F58c source closure, F58d's narrow observed-melee pressure policy and F58e's natural melee outcome/armor fixture are trusted-runtime validated; F58f spell-direct evidence is implemented but awaiting trusted runtime retest, and F58g DoT remains at audit/design stage. Regime transitions and heal-arrival coupling remain separate open gates, not production healer activation.
 - **H0 / H1 / H2 / H3…** is the healer-architecture capability sequence in [HEALER-ARCHITECTURE.md](HEALER-ARCHITECTURE.md). H1 and H2 are complete at policy/profile scope; H3 is now in progress, not complete.
 - F-items can implement or validate parts of a Phase or H-milestone. There is no one-to-one numeric conversion between F54 and H3; F55a/F55b are task IDs nested under H3, not renamings of the H3 capability.
 

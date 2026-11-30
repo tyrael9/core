@@ -8649,12 +8649,21 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
     if (unmanagedMember)
         unmanagedMember->SetAI(previousUnmanagedAI);
 
+    std::uint32_t const unmanagedDamageObservationWindowMs = std::max<std::uint32_t>(
+        1u, (unmanagedDamageFinishedAt - unmanagedDamageStartedAt) + 1u);
+    std::uint32_t const sharedDamageEncounterAgeMs =
+        sharedDamageCoordinator
+            ? sharedDamageCoordinator->GetEncounterElapsedMs(unmanagedDamageFinishedAt)
+            : 0u;
+    bool const sharedDamageEncounterActive =
+        sharedDamageCoordinator && sharedDamageCoordinator->HasActiveEncounter();
     std::vector<ObservedDamageEvent> unmanagedObservedDamageEvents;
     bool const unmanagedDamageWindowComplete =
-        sharedDamageCoordinator &&
+        sharedDamageCoordinator && sharedDamageEncounterActive &&
         sharedDamageCoordinator->CopyRecentObservedDamageEvents(
             unmanagedMember ? unmanagedMember->GetObjectGuid().GetRawValue() : 0,
-            unmanagedDamageFinishedAt, 100, unmanagedObservedDamageEvents);
+            unmanagedDamageFinishedAt, unmanagedDamageObservationWindowMs,
+            unmanagedObservedDamageEvents);
     uint32 const unmanagedHealthAfterActualDamage = unmanagedMember
         ? unmanagedMember->GetHealth() : 0;
     uint32 const unmanagedActualHealthDelta =
@@ -8743,10 +8752,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
         unmanagedDeathDamage > 0 && unmanagedDeathRecords == 1 &&
         unmanagedResurrectionRecords == 1;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Unmanaged member state trace: baseline=%u victimNoAI=%u eventWindowComplete=%u damageObserved=%u healthDamage=%u healthRecord=%u deathDamage=%u deathRecord=%u resurrectionRecord=%u member_guid=%llu.",
+             "[PartyBotSimulator] Unmanaged member state trace: baseline=%u victimNoAI=%u coordinator=%u encounterActive=%u encounterAgeMs=%u queryWindowMs=%u eventWindowComplete=%u eventCount=%u damageObserved=%u healthDamage=%u healthRecord=%u deathDamage=%u deathRecord=%u resurrectionRecord=%u member_guid=%llu.",
              unmanagedBaselineValid ? 1u : 0u,
              unmanagedDamageVictimHasNoAI ? 1u : 0u,
+             sharedDamageCoordinator ? 1u : 0u,
+             sharedDamageEncounterActive ? 1u : 0u,
+             sharedDamageEncounterAgeMs, unmanagedDamageObservationWindowMs,
              unmanagedDamageWindowComplete ? 1u : 0u,
+             static_cast<uint32>(unmanagedObservedDamageEvents.size()),
              unmanagedDamageObservationCaptured ? 1u : 0u,
              unmanagedHealthDamage, unmanagedHealthRecords,
              unmanagedDeathDamage, unmanagedDeathRecords,

@@ -141,6 +141,23 @@ PR-safe PartyBot build #2565 [passed](https://github.com/tyrael9/core/actions/ru
 This is a named, measured fixture graph, not generalized AuraScript/script closure or permission to whitelist arbitrary multi-recipient heals. Unknown effect graphs remain fail-closed; no healer action is production-registered.
 
 F56f/F56g are narrow natural-proc and two-recipient fan-out proofs, not universal AuraScript/SpellScript/effect closure, not cast-time admission, and not authorization for a healer action.
+## F57a — deferred cast-time veto regression (trusted runtime pending)
+
+F57a adds a negative regression for the existing `Spell::prepare` guard that rejects deferred Engine heal effects when Core has resolved a nonzero cast timer. The guard remains unchanged; the fixture does not accept or authorize a cast-time heal.
+
+The fixture borrows Vanilla Lesser Healing Wave rank 1 (spell 8004)'s live `CastingTimeIndex`, verifies its Player-resolved duration is exactly 1500ms, and temporarily copies that index onto the existing Desperate Prayer self-heal test row. It leaves the self-targeted spell effect/selector shape intact so the test isolates cast-time rejection. A real Player `CastSpell` then must return `SPELL_FAILED_ERROR` during prepare before the pre-impact authorization callback.
+
+Required F57a assertions:
+- Core resolves a 1500ms timer from the actual Vanilla spell timing row.
+- Admission intent is observed once, pre-impact authorization is never called, and exactly one terminal callback reports Failed (not Interrupted).
+- The generic current-spell slot is clear and any SpellEvent owned by this fixture is reaped through Core's update path.
+- Health, mana, hostile threat, spell readiness/cooldown and GCD are unchanged by the rejected attempt.
+- The test adapter, original health/mana and original `CastingTimeIndex` are restored; the fixture is a required part of the aggregate simulator gate.
+
+CI status: trusted push [#2574](https://github.com/tyrael9/core/actions/runs/46332493536) passed pure Engine tests, report-collector tests, Configure, full Linux ARM64 / Vanilla 5875 server+realm build and simulator-runner syntax, and reached the Core-backed simulator. That runtime step is still in progress, so there is no F57a runtime PASS claim yet. PR-safe [#2575](https://github.com/tyrael9/core/actions/runs/46332498510) passed the build/test/syntax path; it intentionally skipped fixture-secret preflight and Core-backed runtime.
+
+Do not close F57a until trusted #2574 prints the complete F57a marker, the aggregate simulator reaches `Runtime PASS`, and GDB exits normally. This is only a negative test of the current `m_timer > 0` veto; positive timed-cast admission, party-target recipient/threat revalidation and end-to-end HealReservation/mana/GCD/cooldown settlement are separate H3 work. Do not dispatch Shaman LHW or register a healer action.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

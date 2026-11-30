@@ -59,7 +59,9 @@ uint32 FindSimulatorCreatureEntry()
     {
         CreatureInfo const* info = entry.second.get();
         if (info && info->display_id[0] && info->level_min > 0 &&
-            !(info->static_flags2 & CREATURE_STATIC_FLAG_2_NO_CRUSHING_BLOWS))
+            !(info->static_flags1 & CREATURE_STATIC_FLAG_NO_DEFENSE) &&
+            !(info->static_flags2 & CREATURE_STATIC_FLAG_2_NO_CRUSHING_BLOWS) &&
+            !(info->flags_extra & CREATURE_FLAG_EXTRA_ALWAYS_CRUSH))
             return entry.first;
     }
 
@@ -269,12 +271,12 @@ bool RunNaturalMeleeDamageSimulatorSmokeTest(std::uint32_t mapId)
         sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
             "[PartyBotSimulator] F58e natural melee: armor=%u "
             "normal=%u crit=%u block=%u blocked=%llu "
-            "crushing=%u glancing=%u playerReady=%u "
+            "crushing=%u glancing=%u other=%u playerReady=%u "
             "appliedHits=%u hpLoss=%llu "
             "armorAvg=%.2f/%.2f armorCleanAvg=%.2f.",
             armorObserved, ordinary.normal, ordinary.crit, ordinary.block,
             static_cast<unsigned long long>(ordinary.blockedAmount),
-            crushing.crushing, glancing.glancing, playerFixtureReady,
+            crushing.crushing, glancing.glancing, ordinary.other, playerFixtureReady,
             actualAppliedHits,
             static_cast<unsigned long long>(actualHealthLoss),
             Average(noArmor.normalDamage, noArmor.normal),

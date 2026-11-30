@@ -26,7 +26,7 @@ The direct-cast, HoT and all-school absorb amounts are added to the shared reser
 
 ## Deliberate non-goals and next milestone
 
-**Incoming hostile damage is not yet forecast from the live world.** `ProjectHealingTimeline` accepts explicit, caller-supplied damage events and validates their ordering/absorb semantics; `PartySnapshotBuilder` does not currently emit predicted future hostile hits or a trustworthy per-member time-to-death. F58a's survival-first selector therefore consumes explicit assessment inputs only. Missing/incomplete forecasts must stay unknown rather than being represented as zero incoming damage or zero time-to-death.
+**Incoming hostile damage is still not forecast from the live world. ProjectHealingTimeline accepts explicit, caller-supplied Heal/Damage events and validates their ordering/absorb semantics. PartySnapshotBuilder now emits a hostilesComplete source-enumeration signal, and F58c can reconcile current hostile identities with historical observations, but neither predicts future hits or provides a trustworthy per-member time-to-death. F58a's selector therefore still consumes explicit assessment inputs only. Missing/incomplete forecasts must remain Unknown, not zero incoming damage or zero time-to-death.
 
 ### F58b — bounded actual-damage observation (trusted runtime validated)
 
@@ -40,7 +40,17 @@ Pure tests cover exact observation fields, valid empty per-target windows, malfo
 
 Actual past damage is not itself a future-damage forecast. F58c must reconcile all observed attackers with a complete current same-shard hostile snapshot, require every current hostile source to still target the member, and require enough fresh samples from each source. Unsupported spell/DoT, source switches, newly targeting hostiles, mixed damage regimes, incomplete hostile snapshots or observation gaps remain Unknown. Do not infer TTD from raw Creature max damage multiplied by attack speed: Core melee damage also applies target modifiers, armor, hit outcomes, critical/crushing, block and other mitigation.
 
-F58b is a data-ingestion and completeness milestone, not a promise to predict all incoming damage. It does not calculate TTD, produce a future damage schedule, wire the F58a selector into snapshots, alter production healer behavior or bypass threat admission.
+F58b is a data-ingestion milestone, not a promise to predict all incoming damage. It does not calculate TTD, produce a future damage schedule, wire the F58a selector into snapshots, alter production healer behavior or bypass threat admission.
+
+### F58c — current hostile-source closure (pure tests/build passed; Core fixture pending)
+
+Commit [04604c4](https://github.com/tyrael9/core/commit/04604c4f5a2fde4fc0d9b99b98828654c245e089) adds a value-only closure gate in HostileDamageSourcePolicy.h. It consumes a PartySnapshot, one target GUID and recent ObservedDamageEvent rows. It requires the snapshot Group/Map/Instance/epoch and freshness to match the configured shard; hostilesComplete to be true; the target to be alive, online and on that shard; every current hostile GUID to be unique and valid; and every current source targeting the member to have the configured minimum of fresh, distinct-time observed hits. Every fresh event must carry matching target/shard identity and come from the current hostile set. Typed failure reasons make missing coverage fail closed.
+
+The snapshot builder sets hostilesComplete=false when its hostile or HostileReference collection encounters invalid/unresolvable/foreign source data. The coordinator now stamps shard identity on insertion and rejects cross-shard event records at query time. Unit tests cover the positive two-source case and the principal missing/stale/switched/foreign/malformed cases.
+
+Trusted push [#2604](https://github.com/tyrael9/core/actions/runs/46372414729) passed the pure tests and full ARM64 / Vanilla 5875 build, and its existing Core simulator reached Runtime PASS. However, the simulator runner has no F58c-specific assertion and the current live fixture does not call this assessment or verify hostilesComplete; therefore F58c is not yet trusted-runtime validated. PR-safe [#2605](https://github.com/tyrael9/core/actions/runs/46372420813) passed tests/build and skipped private-fixture runtime as designed.
+
+This is still only source-set completeness, not a damage-rate estimator or TTD model. The next gate is a dedicated Core fixture for a real same-shard target with multiple live hostile references and observed damage events, including source-change and incomplete-collection negatives, with a required F58c runner marker. Do not use this as a future-damage forecast or change production healer selection until rate/TTD and spell-arrival validation are separately complete.
 
 F54c is a coarse amount forecast, not a time simulation. F54d adds a bounded timeline and F54k adds trusted-runtime-validated per-tick random-dither intervals. F54l extends the diagnostic timeline with bounded school-specific absorb matching, but only for known-school post-resistance damage. The projection still does not infer random resistance results or how competing heals resolve in Core order. It also does not estimate helpful-threat fan-out or proc/script side effects. Unknown or unsupported values are never upgraded to a complete threat estimate.
 

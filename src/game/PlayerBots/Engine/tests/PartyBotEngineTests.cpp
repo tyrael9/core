@@ -4016,6 +4016,9 @@ void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
     event.healthAfter = 860;
     event.spellId = 1234;
     event.damageType = 2;
+    event.spellAbsorbedAmount = 13;
+    event.spellResistedAmount = 7;
+    event.spellMitigationDetailsKnown = true;
     event.occurredAtMs = 1500;
     assert(!inactive.RecordObservedDamage(event, 1500));
 
@@ -4032,6 +4035,10 @@ void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
     assert(copied[0].damageAmount == 40);
     assert(copied[0].healthBefore == 900 && copied[0].healthAfter == 860);
     assert(copied[0].spellId == 1234 && copied[0].damageType == 2);
+    assert(copied[0].spellAbsorbedAmount == 13);
+    assert(copied[0].spellResistedAmount == 7);
+    assert(copied[0].spellMitigationDetailsKnown);
+    assert(!copied[0].mitigationDetailsKnown);
     assert(copied[0].occurredAtMs == 1500);
     assert(copied[0].groupId == snapshot.groupId);
     assert(copied[0].mapId == snapshot.mapId);
@@ -5375,6 +5382,10 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
 
     std::vector<ObservedDamageEvent> spellMixed = events;
     spellMixed[0].damageType = 1;
+    spellMixed[0].spellId = 25307;
+    spellMixed[0].spellAbsorbedAmount = 44;
+    spellMixed[0].spellResistedAmount = 12;
+    spellMixed[0].spellMitigationDetailsKnown = true;
     assert(!AssessObservedDamageRate(snapshot, targetGuid, spellMixed, nowMs, config, assessment));
     assert(assessment.reason == ObservedDamageRateReason::UnsupportedDamageMechanic);
 

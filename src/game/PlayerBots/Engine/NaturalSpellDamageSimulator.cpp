@@ -201,9 +201,20 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         castResult = attacker->CastSpell(
             target, damageSpell, true, nullptr, nullptr,
             attacker->GetObjectGuid());
+
+        // A successful CastSpell return only confirms acceptance. This
+        // temporary attacker is not guaranteed to receive a Map active-object
+        // tick during the fixture, so explicitly advance its Core Unit event
+        // processor before observing the target's health delta.
+        bool const spellPendingBeforeUpdate =
+            attacker->IsNonMeleeSpellCasted(false);
+        attacker->Update(4000u, 4000u);
+        bool const spellSettled =
+            !attacker->IsNonMeleeSpellCasted(false);
+
         uint32 const healthAfter = target->GetHealth();
         hpLoss = healthBefore > healthAfter ? healthBefore - healthAfter : 0u;
-        if (castResult != SPELL_CAST_OK || !hpLoss)
+        if (castResult != SPELL_CAST_OK || !spellSettled || !hpLoss)
             break;
 
         uint32 const nowMs = WorldTimer::getMSTime();
@@ -268,11 +279,12 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u.",
+        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u pendingBeforeUpdate=%u.",
         static_cast<uint32>(castResult), ShadowBoltRank10SpellId,
         observedDamageType, hpLoss, absorbed, resisted, matchedEvent,
         spellMitigationKnown, physicalMitigationKnown,
-        encounterStarted, static_cast<uint32>(events.size()), cleanup);
+        encounterStarted, static_cast<uint32>(events.size()), cleanup,
+        spellPendingBeforeUpdate);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

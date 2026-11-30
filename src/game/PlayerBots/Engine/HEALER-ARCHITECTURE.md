@@ -79,13 +79,25 @@ The intended healer decision order is survival-first, not threat-first:
 4. **Mana efficiency (P3):** choose the least costly spell that still meets the required survival outcome. A cheaper under-heal must not be selected when it allows a preventable death; mana reserve/regen optimization follows survival constraints and is not yet implemented.
 5. **Threat handling (P4):** threat is a lower-order tactical concern, not a reason to suppress a known lifesaving heal. A complete, quantified threat envelope may eventually permit an explicit emergency risk override of the ordinary threat budget. **Unknown/incomplete effect, recipient or threat-owner closure remains a hard fail-closed admission blocker** and can never be overridden by a priority label. Live Core validation and impact revalidation remain mandatory.
 
-Thresholds and emergency lead time are explicit policy configuration, not hard-coded universal health percentages. Within the same urgency tier, a known shorter time-to-death wins; then lower normalized effective health, Main Tank/Tank tie-breaks, larger uncovered deficit and stable GUID order resolve ties.
+Thresholds and emergency lead time are explicit policy configuration, not hard-coded universal health percentages. A time-to-death estimate can establish the P0 heal deadline only when the selected spell's heal-arrival time is also explicitly known; an incomplete or missing arrival forecast must not be treated as a zero-millisecond heal. Projected health at arrival is the conservative lower bound before the candidate heal itself lands. Within the same urgency tier, a known shorter time-to-death wins; then lower normalized effective health, Main Tank/Tank tie-breaks, larger uncovered deficit and stable GUID order resolve ties.
 
 ### Current implementation boundary
 
 The existing `HealerPolicy.h` picker still selects by effective-health ratio, with Tank/Main Tank only as an exact-ratio tie-break. It does not currently project time-to-death or hostile damage. `HealingForecast` can project explicit Heal/Damage timeline events, but the current `PartySnapshot`/builder does not provide a predictive hostile-damage schedule. F58a introduces a separate pure ranking helper that consumes explicit assessments; it does not fabricate missing forecasts, replace the existing picker, connect an enemy-damage model, authorize casts or register a healer action. Live integration requires a trusted damage-input producer, spell-specific landing forecasts and Core-side revalidation.
 
 This is an accepted target policy and staged engineering plan, not a claim that all five priorities are already active in game.
+
+## F58a — survival-first target ranking (pure policy)
+
+F58a adds `HealerSurvivalPolicy.h` as an independent deterministic policy primitive. It consumes value-only candidate assessments and caller-supplied emergency/tank safety thresholds. Its ordering is Emergency rescue → Tank safety → Party stability, followed by known TTD, normalized effective health, Tank/Main Tank tie-breaks, uncovered deficit and stable GUID.
+
+The helper requires `healArrivalKnown` before comparing TTD with a rescue deadline. If an arrival forecast is marked complete while its heal-arrival instant is unknown, the candidate is invalid. The projected health-at-arrival field means the conservative lower bound immediately before this candidate's heal effects land; the candidate must never credit its own pending heal to establish its priority.
+
+Pure tests cover emergency non-tank rescue over tank safety, tank safety over routine stabilization, earliest known TTD, normalized health across different max-health pools, incomplete arrival forecast, unknown arrival with known TTD, deterministic ties, duplicate identity and malformed roles/thresholds.
+
+Validation: pure Engine tests passed; PR-safe [#46350698026](https://github.com/tyrael9/core/actions/runs/46350698026) and trusted current-head [#46350692518](https://github.com/tyrael9/core/actions/runs/46350692518) passed. The trusted run's Core-backed simulator reached aggregate `Runtime PASS` and normal GDB exit; that simulator covers the existing Core regression suite, while F58a itself is validated by pure tests and compilation, not a dedicated runtime dispatch.
+
+**Boundary:** this helper does not replace `HealerPolicy.h`'s existing effective-health picker, derive TTD, add hostile damage prediction to `PartySnapshotBuilder`, select/dispatch a spell, relax the hard threat gate or register a production healer action. F58b must first provide trustworthy actual-damage observations and explicit completeness before any live TTD input is considered.
 
 ## Class adapter contract
 
@@ -231,7 +243,7 @@ Trusted push #2564 on 6e4e88f passed the complete simulator. F56f marker: root/c
 
 F56f/F56g remain named, bounded fixture proofs—not universal AuraScript, SpellScript or secondary-effect closure. Do not widen the production supported spell set, do not authorize cast-time heals, keep `m_timer > 0`, keep unknown graphs fail-closed, and keep every healer action/strategy unregistered until the remaining H3 gates pass.
 
-## F57a — deferred cast-time veto regression (trusted runtime pending)
+## F57a — deferred cast-time veto regression (trusted runtime validated)
 
 F57a is a negative safety regression for the existing Core guard in `Spell::prepare` that rejects deferred Engine heal effects when the resolved cast timer is nonzero. It does not remove that guard and does not authorize a timed heal.
 
@@ -239,6 +251,6 @@ The simulator borrows the live Vanilla Lesser Healing Wave rank 1 (spell 8004) `
 
 The negative contract requires one intent callback, zero authorization callbacks, exactly one Failed (not Interrupted) terminal, no active generic cast, no surviving fixture-owned `SpellEvent`, unchanged health/mana/threat/cooldown/GCD, and restoration of the Player AI, health/mana and original `CastingTimeIndex`. The fixture is part of the aggregate Core simulator success gate.
 
-Validation status: push #2574 passed pure Engine tests, report collector, Configure, full ARM64 / Vanilla 5875 server+realm build and runner syntax; the trusted Core-backed simulator is still in progress. PR-safe #2575 passed the same build/test/syntax path and correctly skipped secret-backed runtime. Mark F57a runtime-validated only after #2574 reports its exact marker and aggregate `Runtime PASS` with normal GDB exit.
+Validation status: trusted push [#2574](https://github.com/tyrael9/core/actions/runs/46332493536) passed the full build and Core-backed simulator. Its log recorded `timingProfile=1 castTimeMs=1500 intentSeen=1 rejectedAtPrepare=1 authorizationSkipped=1 terminalFailedOnce=1 currentSpellCleared=1 eventReaped=1 eventUpdates=2`, unchanged health/mana/threat/cooldown/GCD, the F57a PASS marker, aggregate `Runtime PASS` and normal GDB exit. PR-safe [#2575](https://github.com/tyrael9/core/actions/runs/46332498510) also passed build/tests/syntax and skipped the private runtime by design.
 
 This proves only that the current timed-cast veto remains active and side-effect-free for this synthetic test shape. Positive timed-cast admission, party-target recipient revalidation, full threat closure and HealReservation/mana/GCD/cooldown settlement remain unproven. Keep `m_timer > 0`, keep Shaman LHW non-dispatchable, and keep all healer actions unregistered.

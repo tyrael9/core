@@ -8628,10 +8628,64 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
     uint32 const unmanagedHealthBefore = unmanagedMember
         ? unmanagedMember->GetHealth() : 0;
-    uint32 const unmanagedHealthDamage = unmanagedBaselineValid
+    std::shared_ptr<PartyCoordinator> const sharedDamageCoordinator =
+        unmanagedMember
+            ? PartyCoordinatorRegistry::GetExisting(
+                group->GetId(), map.GetId(), map.GetInstanceId())
+            : std::shared_ptr<PartyCoordinator>();
+    PlayerAI* const previousUnmanagedAI =
+        unmanagedMember ? unmanagedMember->AI() : nullptr;
+    if (unmanagedMember)
+        unmanagedMember->SetAI(nullptr);
+    bool const unmanagedDamageVictimHasNoAI =
+        unmanagedMember && unmanagedMember->AI() == nullptr;
+    uint32 const unmanagedDamageStartedAt = WorldTimer::getMSTime();
+    uint32 const unmanagedHealthDamage = unmanagedBaselineValid &&
+        unmanagedDamageVictimHasNoAI
         ? hostiles[0].creature->DealDamage(
             unmanagedMember, 100, nullptr, DIRECT_DAMAGE,
             SPELL_SCHOOL_MASK_NORMAL, nullptr, false) : 0;
+    uint32 const unmanagedDamageFinishedAt = WorldTimer::getMSTime();
+    if (unmanagedMember)
+        unmanagedMember->SetAI(previousUnmanagedAI);
+
+    std::vector<ObservedDamageEvent> unmanagedObservedDamageEvents;
+    bool const unmanagedDamageWindowComplete =
+        sharedDamageCoordinator &&
+        sharedDamageCoordinator->CopyRecentObservedDamageEvents(
+            unmanagedMember ? unmanagedMember->GetObjectGuid().GetRawValue() : 0,
+            unmanagedDamageFinishedAt, 100, unmanagedObservedDamageEvents);
+    uint32 const unmanagedHealthAfterActualDamage = unmanagedMember
+        ? unmanagedMember->GetHealth() : 0;
+    uint32 const unmanagedActualHealthDelta =
+        unmanagedHealthAfterActualDamage <= unmanagedHealthBefore
+            ? unmanagedHealthBefore - unmanagedHealthAfterActualDamage : 0;
+    bool unmanagedDamageObservationCaptured = false;
+    if (unmanagedDamageWindowComplete && unmanagedHealthDamage &&
+        unmanagedActualHealthDelta)
+    {
+        for (ObservedDamageEvent const& observed : unmanagedObservedDamageEvents)
+        {
+            uint32 const ageFromDamageStart =
+                observed.occurredAtMs - unmanagedDamageStartedAt;
+            if (observed.targetGuid ==
+                    unmanagedMember->GetObjectGuid().GetRawValue() &&
+                observed.attackerGuid ==
+                    hostiles[0].creature->GetObjectGuid().GetRawValue() &&
+                observed.damageAmount == unmanagedActualHealthDelta &&
+                observed.healthBefore == unmanagedHealthBefore &&
+                observed.healthAfter == unmanagedHealthAfterActualDamage &&
+                observed.spellId == 0 &&
+                observed.damageType == static_cast<uint8>(DIRECT_DAMAGE) &&
+                ageFromDamageStart < 0x80000000u &&
+                ageFromDamageStart <=
+                    unmanagedDamageFinishedAt - unmanagedDamageStartedAt)
+            {
+                unmanagedDamageObservationCaptured = true;
+                break;
+            }
+        }
+    }
     PartySnapshot unmanagedHealthSnapshot;
     bool const unmanagedHealthSnapshotBuilt = unmanagedHealthDamage > 0 &&
         unmanagedMember->GetHealth() < unmanagedHealthBefore &&
@@ -8683,19 +8737,25 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
         ? recordUnmanagedChanges(unmanagedResurrectionChanges) : 0;
 
     bool const unmanagedMemberStateTracePassed =
-        unmanagedBaselineValid && unmanagedHealthDamage > 0 &&
-        unmanagedHealthRecords == 1 && unmanagedDeathDamage > 0 &&
-        unmanagedDeathRecords == 1 && unmanagedResurrectionRecords == 1;
+        unmanagedBaselineValid && unmanagedDamageVictimHasNoAI &&
+        unmanagedDamageObservationCaptured &&
+        unmanagedHealthDamage > 0 && unmanagedHealthRecords == 1 &&
+        unmanagedDeathDamage > 0 && unmanagedDeathRecords == 1 &&
+        unmanagedResurrectionRecords == 1;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Unmanaged member state trace: baseline=%u healthDamage=%u healthRecord=%u deathDamage=%u deathRecord=%u resurrectionRecord=%u member_guid=%llu.",
-             unmanagedBaselineValid ? 1u : 0u, unmanagedHealthDamage,
-             unmanagedHealthRecords, unmanagedDeathDamage, unmanagedDeathRecords,
+             "[PartyBotSimulator] Unmanaged member state trace: baseline=%u victimNoAI=%u eventWindowComplete=%u damageObserved=%u healthDamage=%u healthRecord=%u deathDamage=%u deathRecord=%u resurrectionRecord=%u member_guid=%llu.",
+             unmanagedBaselineValid ? 1u : 0u,
+             unmanagedDamageVictimHasNoAI ? 1u : 0u,
+             unmanagedDamageWindowComplete ? 1u : 0u,
+             unmanagedDamageObservationCaptured ? 1u : 0u,
+             unmanagedHealthDamage, unmanagedHealthRecords,
+             unmanagedDeathDamage, unmanagedDeathRecords,
              unmanagedResurrectionRecords,
              static_cast<unsigned long long>(unmanagedMember
                  ? unmanagedMember->GetObjectGuid().GetRawValue() : 0));
     if (unmanagedMemberStateTracePassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                 "[PartyBotSimulator] PASS: real Core DealDamage and Player::ResurrectPlayer produced one sampled health, death and resurrection trace for a non-PlayerBots Group member; member_guid=%llu.",
+                 "[PartyBotSimulator] PASS: with the ordinary grouped Player's AI pointer cleared, real Core Unit::DealDamage recorded its exact post-mitigation HP delta and attacker/spell/type attribution in the shared PartyCoordinator, independently of PlayerAI; the same member also produced one sampled health, death and resurrection trace; member_guid=%llu.",
                  static_cast<unsigned long long>(
                      unmanagedMember->GetObjectGuid().GetRawValue()));
     if (unmanagedCoordinator.HasActiveEncounter())

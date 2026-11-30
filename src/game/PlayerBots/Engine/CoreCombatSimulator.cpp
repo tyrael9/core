@@ -12642,6 +12642,184 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F54o exercised real Core deferred spell admission; rejection preserved health, mana, hostile threat, cooldown and GCD state, while explicit authorization committed the self-heal, applicable cooldown/GCD and terminal callbacks.");
 
+    // F57a: preserve the timed-cast admission boundary. Borrow the live Vanilla
+    // 1.5-second Lesser Healing Wave cast-time row, temporarily apply only its
+    // CastingTimeIndex to the already-supported self-heal shape, and require
+    // Core to reject during prepare before starting a cast or committing any
+    // heal/resource/threat/cooldown/GCD effect. This is a negative regression,
+    // not acceptance of Shaman LHW or any other cast-time healing spell.
+    uint64 const f57aActionId = 0xF57A0001ULL;
+    uint64 const f57aEncounterId = 0xF57A0002ULL;
+    bool f57aTimingProfileReady = false;
+    bool f57aStaticShapeIntentSeen = false;
+    bool f57aRejectedAtPrepare = false;
+    bool f57aAuthorizationSkipped = false;
+    bool f57aTerminalFailedOnce = false;
+    bool f57aCurrentSpellCleared = false;
+    bool f57aEventReaped = false;
+    bool f57aNoEffects = false;
+    bool f57aSpellReadyBefore = false;
+    bool f57aNoGcdBefore = false;
+    bool f57aSpellReadyAfter = false;
+    bool f57aNoGcdAfter = false;
+    bool f57aAdapterRestored = false;
+    bool f57aCastingTimeRestored = false;
+    uint32 f57aCastTimeMs = 0;
+    uint32 f57aHealthBefore = 0;
+    uint32 f57aHealthAfter = 0;
+    uint32 f57aManaBefore = 0;
+    uint32 f57aManaAfter = 0;
+    uint32 f57aEventUpdates = 0;
+    float f57aThreatDelta = 0.0f;
+    bool f57aPassed = false;
+    if (f54oPassed && healer && f54nDesperatePrayer &&
+        healer->HasSpell(f54nDesperatePrayer->Id))
+    {
+        SpellEntry const* const f57aTimingProfile =
+            sSpellMgr.GetSpellEntry(8004); // Lesser Healing Wave rank 1.
+        SpellEntry* const f57aMutableRoot =
+            const_cast<SpellEntry*>(f54nDesperatePrayer);
+        uint32 const f57aOriginalCastTimeIndex =
+            f57aMutableRoot->CastingTimeIndex;
+        if (f57aTimingProfile && f57aTimingProfile->CastingTimeIndex)
+        {
+            uint32 const profileCastTime =
+                f57aTimingProfile->GetCastTime(healer);
+            f57aMutableRoot->CastingTimeIndex =
+                f57aTimingProfile->CastingTimeIndex;
+            f57aCastTimeMs = f57aMutableRoot->GetCastTime(healer);
+            f57aTimingProfileReady =
+                profileCastTime == 1500 && f57aCastTimeMs == profileCastTime;
+
+            PlayerAI* const f57aPreviousAI = healer->AI();
+            healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+            if (f54nDesperatePrayer->Category)
+                healer->RemoveSpellCategoryCooldown(
+                    f54nDesperatePrayer->Category, false);
+            healer->ResetGCD(f54nDesperatePrayer);
+            f57aSpellReadyBefore =
+                healer->IsSpellReady(f54nDesperatePrayer);
+            f57aNoGcdBefore = !healer->HasGCD(f54nDesperatePrayer);
+            healer->SetHealth(std::max<uint32>(
+                1u, healer->GetMaxHealth() / 2u));
+            healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
+            f57aHealthBefore = healer->GetHealth();
+            f57aManaBefore = healer->GetPower(POWER_MANA);
+
+            float f57aThreatBefore[3] = {};
+            for (uint32 i = 0; i < 3; ++i)
+                f57aThreatBefore[i] = f54nHostiles[i].creature
+                    ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
+                    : 0.0f;
+
+            SimulatorDeferredSpellAdmissionAI f57aAdapter(
+                healer, true, f57aActionId, f57aEncounterId);
+            healer->SetAI(&f57aAdapter);
+            SpellCastResult const f57aCastResult =
+                healer->CastSpell(healer, f54nDesperatePrayer, false);
+            f57aRejectedAtPrepare =
+                f57aCastResult == SPELL_FAILED_ERROR;
+            f57aStaticShapeIntentSeen = f57aAdapter.intentCalls == 1 &&
+                f57aAdapter.authorizeCalls == 0;
+
+            auto countF57aQueuedEvents = [&]() -> uint32
+            {
+                uint32 count = 0;
+                for (auto const& event : healer->m_Events.GetEvents())
+                {
+                    SpellEvent* spellEvent =
+                        dynamic_cast<SpellEvent*>(event.second);
+                    Spell* pendingSpell = spellEvent
+                        ? spellEvent->GetSpell() : nullptr;
+                    if (pendingSpell &&
+                        pendingSpell->GetPartyBotTraceActionId() == f57aActionId)
+                        ++count;
+                }
+                return count;
+            };
+
+            f57aCurrentSpellCleared =
+                healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+            f57aTerminalFailedOnce =
+                f57aAdapter.terminalCalls == 1 &&
+                f57aAdapter.terminalActionId == f57aActionId &&
+                f57aAdapter.terminalEncounterId == f57aEncounterId &&
+                f57aAdapter.terminalEngineAction &&
+                !f57aAdapter.terminalSuccess &&
+                !f57aAdapter.terminalInterrupted;
+            // If prepare left its owning SpellEvent queued, let Core reap it;
+            // never delete a Spell whose EventProcessor still owns it.
+            for (uint32 tick = 0;
+                 countF57aQueuedEvents() != 0 && tick < 20;
+                 ++tick)
+            {
+                healer->Unit::Update(50, 50);
+                ++f57aEventUpdates;
+            }
+            f57aEventReaped = countF57aQueuedEvents() == 0;
+
+            f57aHealthAfter = healer->GetHealth();
+            f57aManaAfter = healer->GetPower(POWER_MANA);
+            for (uint32 i = 0; i < 3; ++i)
+                if (f54nHostiles[i].creature)
+                    f57aThreatDelta += std::fabs(
+                        f54nHostiles[i].creature->GetThreatManager().getThreat(healer) -
+                        f57aThreatBefore[i]);
+            f57aSpellReadyAfter =
+                healer->IsSpellReady(f54nDesperatePrayer);
+            f57aNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
+            f57aNoEffects =
+                f57aHealthAfter == f57aHealthBefore &&
+                f57aManaAfter == f57aManaBefore &&
+                f57aThreatDelta < 0.01f &&
+                f57aSpellReadyBefore && f57aSpellReadyAfter &&
+                f57aNoGcdBefore && f57aNoGcdAfter;
+
+            healer->SetAI(f57aPreviousAI);
+            f57aAdapterRestored = healer->AI() == f57aPreviousAI;
+            f57aMutableRoot->CastingTimeIndex =
+                f57aOriginalCastTimeIndex;
+            f57aCastingTimeRestored =
+                f57aMutableRoot->CastingTimeIndex ==
+                f57aOriginalCastTimeIndex;
+            healer->SetHealth(savedHealth);
+            healer->SetPower(POWER_MANA, savedMana);
+            healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+            if (f54nDesperatePrayer->Category)
+                healer->RemoveSpellCategoryCooldown(
+                    f54nDesperatePrayer->Category, false);
+            healer->ResetGCD(f54nDesperatePrayer);
+        }
+    }
+
+    f57aPassed =
+        f57aTimingProfileReady && f57aStaticShapeIntentSeen &&
+        f57aRejectedAtPrepare && f57aAuthorizationSkipped &&
+        f57aTerminalFailedOnce && f57aCurrentSpellCleared &&
+        f57aEventReaped && f57aNoEffects && f57aAdapterRestored &&
+        f57aCastingTimeRestored;
+    sLog.Out(LOG_BASIC, f57aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F57a deferred cast-time veto: timingProfile=%u castTimeMs=%u intentSeen=%u rejectedAtPrepare=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u spellReadyAfter=%u noGcdBefore=%u noGcdAfter=%u adapterRestored=%u castingTimeRestored=%u.",
+        f57aTimingProfileReady ? 1u : 0u, f57aCastTimeMs,
+        f57aStaticShapeIntentSeen ? 1u : 0u,
+        f57aRejectedAtPrepare ? 1u : 0u,
+        f57aAuthorizationSkipped ? 1u : 0u,
+        f57aTerminalFailedOnce ? 1u : 0u,
+        f57aCurrentSpellCleared ? 1u : 0u,
+        f57aEventReaped ? 1u : 0u, f57aEventUpdates,
+        f57aHealthBefore, f57aHealthAfter,
+        f57aManaBefore, f57aManaAfter, f57aThreatDelta,
+        f57aNoEffects ? 1u : 0u,
+        f57aSpellReadyBefore ? 1u : 0u,
+        f57aSpellReadyAfter ? 1u : 0u,
+        f57aNoGcdBefore ? 1u : 0u,
+        f57aNoGcdAfter ? 1u : 0u,
+        f57aAdapterRestored ? 1u : 0u,
+        f57aCastingTimeRestored ? 1u : 0u);
+    if (f57aPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F57a applied Vanilla's real 1.5-second Lesser Healing Wave cast-time row to an otherwise admitted self-heal shape; Core rejected before starting the cast or authorizing deferred effects, preserved health/mana/threat/cooldown/GCD, emitted one failed terminal, reaped its SpellEvent and restored the SpellEntry.");
+
     // F55b: keep the queued cast strictly self-targeted, then remove its
     // caster from the live Group before the impact-time context validator runs.
     // This must reach the new Group-context rejection branch rather than the
@@ -15308,10 +15486,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] Required F54o/F55c/F54q/F54r/F54s/F54t/F54u Core spell admission lifecycle fixtures failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] Required F54o/F57a/F55c/F54q/F54r/F54s/F54t/F54u Core spell admission lifecycle fixtures failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

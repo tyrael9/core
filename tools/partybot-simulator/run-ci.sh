@@ -311,6 +311,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58c real Core PartySnapshotBuilder clo
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58c live current hostile-source closure and fail-closed negatives." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F58d built a conservative two-window melee pressure rate from live Core CleanDamage physical/absorb/resist components, calculated the health-depletion lower bound, and rejected DoT or incomplete mitigation evidence." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F58d did not validate the two-window melee pressure-rate and TTD lower-bound fixture." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F58d two-window melee pressure rate and health-depletion lower bound." | tee -a "$LOG_FILE"
 engine_action_attempt_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_attempt .*action=core_player_heal([[:space:]]|$)' "$LOG_FILE" || true)"
 engine_action_result_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_result .*action=core_player_heal .*attempted=1 result=success reason=adapter_returned_success([^[:alnum:]_]|$)' "$LOG_FILE" || true)"
 if [[ "$engine_action_attempt_count" != "2" || "$engine_action_result_count" != "2" ]]; then

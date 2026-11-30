@@ -56,8 +56,68 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         sSpellMgr.GetSpellEntry(ShadowBoltRank10SpellId);
     SpellEntry const* shieldSpell =
         sSpellMgr.GetSpellEntry(PowerWordShieldRank1SpellId);
+    struct InstanceBindingSnapshot
+    {
+        uint32 mapId;
+        DungeonPersistentState* state;
+        bool permanent;
+    };
+    std::vector<InstanceBindingSnapshot> originalInstanceBindings;
+    bool const originalInstanceValid = target && target->m_instanceValid;
+    if (target)
+    {
+        for (auto const& entry : target->GetBoundInstances())
+            originalInstanceBindings.push_back(
+                {entry.first, entry.second.state, entry.second.perm});
+    }
+
     std::unique_ptr<Group> temporaryGroup;
     bool groupRegistered = false;
+    bool groupBindingsRestored = true;
+    auto cleanupTemporaryGroup = [&]()
+    {
+        if (!temporaryGroup)
+            return;
+
+        if (temporaryGroup->GetId())
+        {
+            // Group::Create moves the Player's non-permanent instance binds to
+            // the temporary Group. A normal one-member Disband() resets those
+            // dungeon instances, which would invalidate later runtime fixtures.
+            // Restore every bind to the Player and remove it from the temporary
+            // Group first, so Disband() has no instance to reset.
+            std::vector<InstanceBindingSnapshot> groupBindings;
+            for (auto const& entry : temporaryGroup->GetBoundInstances())
+                groupBindings.push_back(
+                    {entry.first, entry.second.state, entry.second.perm});
+
+            for (auto const& binding : groupBindings)
+            {
+                if (target && binding.state)
+                    target->BindToInstance(binding.state, binding.permanent);
+                temporaryGroup->UnbindInstance(binding.mapId, false);
+            }
+            groupBindingsRestored =
+                groupBindingsRestored && temporaryGroup->GetBoundInstances().empty();
+
+            temporaryGroup->Disband(
+                true, target ? target->GetObjectGuid() : ObjectGuid());
+        }
+
+        if (groupRegistered)
+        {
+            sObjectMgr.RemoveGroup(temporaryGroup.get());
+            groupRegistered = false;
+        }
+        temporaryGroup.reset();
+
+        // Disband marks a non-permanently bound Player invalid for its current
+        // dungeon. This Group existed only for the fixture, so restore the
+        // exact pre-fixture instance-valid state after the binds were returned.
+        if (target)
+            target->m_instanceValid = originalInstanceValid;
+    };
+
     if (target && target->IsInWorld() && !target->GetGroup())
     {
         // The natural Player-cast fixture is reached from the standalone LOS
@@ -66,8 +126,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         temporaryGroup.reset(new Group());
         if (!temporaryGroup->Create(target->GetObjectGuid(), target->GetName()))
         {
-            if (temporaryGroup->GetId())
-                temporaryGroup->Disband(true, target->GetObjectGuid());
+            cleanupTemporaryGroup();
             return false;
         }
         sObjectMgr.AddGroup(temporaryGroup.get());
@@ -75,18 +134,6 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     }
     bool const ownsTemporaryGroup = temporaryGroup != nullptr;
     Group* group = target ? target->GetGroup() : nullptr;
-    auto cleanupTemporaryGroup = [&]()
-    {
-        if (!temporaryGroup || !temporaryGroup->GetId())
-            return;
-        temporaryGroup->Disband(true, target->GetObjectGuid());
-        if (groupRegistered)
-        {
-            sObjectMgr.RemoveGroup(temporaryGroup.get());
-            groupRegistered = false;
-        }
-        temporaryGroup.reset();
-    };
     uint32 const creatureEntry = FindSpellDamageFixtureCreatureEntry();
 
     bool const spellRowsValid =
@@ -296,20 +343,34 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     coordinator->InvalidateSnapshot();
 
     cleanupTemporaryGroup();
+    bool instanceBindingsRestored =
+        target->GetBoundInstances().size() == originalInstanceBindings.size();
+    for (auto const& binding : originalInstanceBindings)
+    {
+        InstancePlayerBind* restored = target->GetBoundInstance(binding.mapId);
+        if (!restored || restored->state != binding.state ||
+            restored->perm != binding.permanent)
+            instanceBindingsRestored = false;
+    }
+    bool const instanceValidityRestored =
+        target->m_instanceValid == originalInstanceValid;
     bool const cleanup =
         !target->HasAura(PowerWordShieldRank1SpellId) &&
         (!attackerGuidBeforeCleanup ||
          map.GetCreature(attackerGuidBeforeCleanup) == nullptr) &&
-        (!ownsTemporaryGroup || target->GetGroup() == nullptr);
+        (!ownsTemporaryGroup || target->GetGroup() == nullptr) &&
+        groupBindingsRestored && instanceBindingsRestored &&
+        instanceValidityRestored;
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u spellAttempts=%u pendingBeforeUpdate=%u.",
+        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u spellAttempts=%u pendingBeforeUpdate=%u groupBindingsRestored=%u instanceBindingsRestored=%u instanceValidityRestored=%u.",
         static_cast<uint32>(castResult), ShadowBoltRank10SpellId,
         observedDamageType, hpLoss, absorbed, resisted, matchedEvent,
         spellMitigationKnown, physicalMitigationKnown,
         encounterStarted, static_cast<uint32>(events.size()), cleanup,
-        spellAttempts, spellPendingBeforeUpdate);
+        spellAttempts, spellPendingBeforeUpdate, groupBindingsRestored,
+        instanceBindingsRestored, instanceValidityRestored);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

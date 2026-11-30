@@ -1529,4 +1529,25 @@ for field in normal crit block crushing glancing appliedHits hpLoss; do
 done
 grep -F "[PartyBotSimulator] PASS: F58e exercised actual Vanilla CalculateMeleeDamage attack rolls for equal-level melee, armor changes, Creature Block/Crit, higher-level Creature Crushing, and Player Glancing; landed Creature results also went through DealMeleeDamage and changed target health. No CleanDamage was injected and no production forecast was changed." "$LOG_FILE" >/dev/null
 
+f58f_line="$(grep -F '[PartyBotSimulator] F58f spell-direct observation:' "$LOG_FILE" | tail -n 1)"
+if [[ -z "$f58f_line" ]]; then
+    echo "[PartyBotSimulator] F58f spell-direct observation summary was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for expected in "castResult=255" "spellId=25307" "damageType=1" "matched=1" "spellMitigationKnown=1" "physicalMitigationKnown=0" "coordinator=1" "cleanup=1"; do
+    if [[ "$f58f_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F58f spell-direct observation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! printf '%s\n' "$f58f_line" | grep -Eq 'hpLoss=[1-9][0-9]*'; then
+    echo "[PartyBotSimulator] F58f did not observe positive HP loss." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! printf '%s\n' "$f58f_line" | grep -Eq 'absorbed=[1-9][0-9]*'; then
+    echo "[PartyBotSimulator] F58f did not observe positive spell absorb." | tee -a "$LOG_FILE"
+    exit 1
+fi
+grep -F "[PartyBotSimulator] PASS: F58f used a real Core Shadow Bolt direct-damage cast against a grouped Player, recorded the actual HP delta and spell-specific absorb/resist evidence, kept physical mitigation unknown, and left F58d melee-only." "$LOG_FILE" >/dev/null
+
 echo "[PartyBotSimulator] Runtime PASS: Core map, Creature updates, Core-applied direct/periodic-damage, explicit damage-interleaved healing projection, triggered caster/recipient child-heal and per-hostile threat parity, periodic-healing-assist, periodic-power-assist, periodic-mana-leech and composite periodic-life-leech threat-impact parity, threat switching, Engine attack, triggered spell healing, Player non-triggered spell completion, Engine-selected item-backed self-utility action and stale-inventory race rejection, single-/multi-slot Core item-use aggregation, stack-count consumable and item-as-reagent mutations, per-child Spell correlation and independent charge mutations, CoreAction map-thread actor/target/map-instance preflight, Core point movement, native FollowMovementGenerator tracking, Player follow pause/resume around a non-triggered cast, follow retarget/recovery after leader handoff and target removal, Player heal range/resource/LOS rejection, movement refusal under CAN_NOT_MOVE/POSSESSED, combined real five-Player Core Group roster/cache snapshot, multi-add healer-threat and Core threat projection, Tank/Healer death-reference cleanup, PartyBotAI encounter-correlated death/resurrection trace records, party-wide trace-budget overflow/one-shot marker, sampled non-PlayerBots health/death/resurrection events, server-shutdown encounter flush, source-map final-bot departure closure, source-to-destination dungeon-map transfer and destination shard recreation, five-Player party-wipe/resurrection recovery, NewEngine ghost self-resurrection and formation recovery, sampled trigger activation/cadence and originating-trigger candidate correlation, Engine action ID propagation through PartyBotAI and Core Spell prepare/finish terminal, multi-add retarget recovery, non-victim/offline HostileRefManager threat discovery, movement-driven Player cast interruption and actor cleanup, F54i same-millisecond Core Heal/Damage fail-closed, F54j caster damage pushback plus refreshed snapshot/interruption invalidation, F54k random HoT tick bounds, F54l school-aware absorb matching, F54m bounded four-cast child-chain depth/loop protection and four-spell per-hostile threat parity, F54n instant self-target direct-heal whole-action threat bounds plus active-proc/cast-time/AoE fail-closed gates, F54o deferred Core spell admission, F54p cooldown/GCD boundary, F54q pre-impact queued-cast cancellation, F54r late-recipient re-resolution rejection and F54s removed-Group-recipient rejection, F54t out-of-World target cancellation, F54u live cross-Map target cancellation, F54g target-trigger fan-out plus F54h nested child/grandchild chain, F56f natural Player-cast AuraScript proc generation, F56g exact two-recipient AuraScript child-heal threat fan-out and F58e natural Vanilla CalculateMeleeDamage attack outcomes/armor mitigation with Core-applied landed damage." | tee -a "$LOG_FILE"

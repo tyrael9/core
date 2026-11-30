@@ -301,6 +301,11 @@ if [[ "$f22_damage_count" != "1" ]]; then
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F22 recorded the real Core Unit::DealDamage health delta through PlayerAI/PartyBotAI with attacker, spell and damage-type attribution." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: with the ordinary grouped Player's AI pointer cleared, real Core Unit::DealDamage recorded its exact post-mitigation HP delta and attacker/spell/type attribution in the shared PartyCoordinator, independently of PlayerAI; the same member also produced one sampled health, death and resurrection trace" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F58b did not capture a real grouped human Player damage event while PlayerAI was null." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F58b real grouped human damage capture without PlayerAI." | tee -a "$LOG_FILE"
 engine_action_attempt_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_attempt .*action=core_player_heal([[:space:]]|$)' "$LOG_FILE" || true)"
 engine_action_result_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_result .*action=core_player_heal .*attempted=1 result=success reason=adapter_returned_success([^[:alnum:]_]|$)' "$LOG_FILE" || true)"
 if [[ "$engine_action_attempt_count" != "2" || "$engine_action_result_count" != "2" ]]; then

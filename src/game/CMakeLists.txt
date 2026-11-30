@@ -199,6 +199,7 @@ set (game_SRCS
     PlayerBots/Engine/CoreCombatSimulator.cpp
     PlayerBots/Engine/AuraScriptProcSimulator.cpp
     PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
+    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp

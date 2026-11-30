@@ -15562,42 +15562,63 @@ if (f54mPassed)
             "[PartyBotSimulator] PASS: F55f matched the real successful direct-heal assist threat delta on every hostile reference attached to the healed target using the actual DealHeal gain, spell/class modifiers, live reference-count division and Core ThreatCalcHelper.");
 
     // F58c/F58d: live hostile closure and conservative two-window melee pressure.
-    uint32 const f58dDpsHealthBefore = dps ? dps->GetHealth() : 0u;
-    uint32 const f58cDamageStartMs = WorldTimer::getMSTime();
-    // The long two-window probe runs after the existing F54n/F55f cast
-    // lifecycle fixtures. It resets and starts a fresh shard encounter so its
-    // real Unit::DealDamage observations cannot perturb later spell fixtures.
-    bool const f58dActorsReady = sharedDamageCoordinator && dps && dps->IsAlive() &&
-        hostiles[0].creature && hostiles[0].creature->IsAlive() &&
-        hostiles[1].creature && hostiles[1].creature->IsAlive();
-    if (f58dActorsReady && sharedDamageCoordinator->HasActiveEncounter())
-        sharedDamageCoordinator->CloseEncounter(
+    // This probe intentionally runs after the F54n/F55f healer lifecycle
+    // regressions. Use two new actors: F54g destroys one of the original
+    // hostiles, and the long damage sequence must not mutate prior spell tests.
+    std::shared_ptr<PartyCoordinator> f58dCoordinator =
+        PartyCoordinatorRegistry::GetOrCreate(
+            group->GetId(), map.GetId(), map.GetInstanceId());
+    if (f58dCoordinator && f58dCoordinator->HasActiveEncounter())
+        f58dCoordinator->CloseEncounter(
             WorldTimer::getMSTime(), "simulator_f58d_reset");
+
+    SimulatorActor f58dHostiles[2];
+    bool const f58dHostilesCreated = info &&
+        CreateSimulatorActor(
+            map, *info, hostileFaction, 20.0f, 10.0f, f58dHostiles[0]) &&
+        CreateSimulatorActor(
+            map, *info, hostileFaction, 24.0f, 10.0f, f58dHostiles[1]);
+    if (!f58dHostilesCreated)
+    {
+        DestroySimulatorActor(map, f58dHostiles[1]);
+        DestroySimulatorActor(map, f58dHostiles[0]);
+    }
+
+    bool const f58dActorsReady = f58dHostilesCreated && f58dCoordinator &&
+        dps && dps->IsAlive() && f58dHostiles[0].creature &&
+        f58dHostiles[0].creature->IsAlive() && f58dHostiles[1].creature &&
+        f58dHostiles[1].creature->IsAlive();
     if (f58dActorsReady)
     {
-        if (hostiles[0].creature->GetVictim() != dps)
-            hostiles[0].creature->AI()->AttackStart(dps);
-        if (hostiles[1].creature->GetVictim() != dps)
-            hostiles[1].creature->AI()->AttackStart(dps);
+        // Remove the single surviving hostile from the earlier group-threat
+        // fixture from this target's current-source set.
+        if (hostiles[0].creature && hostiles[0].creature->IsAlive() &&
+            healer && healer->IsAlive() &&
+            hostiles[0].creature->GetVictim() == dps)
+            hostiles[0].creature->AI()->AttackStart(healer);
+        f58dHostiles[0].creature->AI()->AttackStart(dps);
+        f58dHostiles[1].creature->AI()->AttackStart(dps);
     }
-    if (sharedDamageCoordinator)
-        sharedDamageCoordinator->InvalidateSnapshot();
+
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
     PartySnapshot const* f58dStartSnapshot = f58dActorsReady
         ? PartySnapshotBuilder::GetOrBuild(
-            dps, *sharedDamageCoordinator, WorldTimer::getMSTime(), 0u)
+            dps, *f58dCoordinator, WorldTimer::getMSTime(), 0u)
         : nullptr;
     EncounterTransition const f58dEncounterStarted =
         f58dStartSnapshot
-        ? sharedDamageCoordinator->ObserveEncounter(
+        ? f58dCoordinator->ObserveEncounter(
             *f58dStartSnapshot, WorldTimer::getMSTime(), 1000u)
         : EncounterTransition();
     bool const f58dEncounterReady = f58dActorsReady &&
-        sharedDamageCoordinator->HasActiveEncounter() &&
-        hostiles[0].creature->GetVictim() == dps &&
-        hostiles[1].creature->GetVictim() == dps;
+        f58dCoordinator->HasActiveEncounter() &&
+        f58dEncounterStarted.kind == EncounterTransitionKind::Started &&
+        f58dHostiles[0].creature->GetVictim() == dps &&
+        f58dHostiles[1].creature->GetVictim() == dps;
     uint32 const f58dDpsHealthBefore = dps ? dps->GetHealth() : 0u;
-    // The history API requires a full observation window to have elapsed
-    // since encounter start. Warm the fresh encounter before the first sample.
+    // CopyRecentObservedDamageEvents requires the encounter to have aged
+    // through the requested window. Warm up before starting the two sample bands.
     if (f58dEncounterReady)
         std::this_thread::sleep_for(std::chrono::milliseconds(1500));
     uint32 const f58cDamageStartMs = WorldTimer::getMSTime();
@@ -15615,21 +15636,21 @@ if (f54mPassed)
         uint32 const after = dps->GetHealth();
         return dealt > 0u && after < before;
     };
-    bool const f58cHit0a = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit0a = dealF58cSample(f58dHostiles[0].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit1a = dealF58cSample(hostiles[1].creature);
+    bool const f58cHit1a = dealF58cSample(f58dHostiles[1].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit0b = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit0b = dealF58cSample(f58dHostiles[0].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit1b = dealF58cSample(hostiles[1].creature);
+    bool const f58cHit1b = dealF58cSample(f58dHostiles[1].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(1600));
-    bool const f58cHit0c = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit0c = dealF58cSample(f58dHostiles[0].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit1c = dealF58cSample(hostiles[1].creature);
+    bool const f58cHit1c = dealF58cSample(f58dHostiles[1].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit0d = dealF58cSample(hostiles[0].creature);
+    bool const f58cHit0d = dealF58cSample(f58dHostiles[0].creature);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    bool const f58cHit1d = dealF58cSample(hostiles[1].creature);
+    bool const f58cHit1d = dealF58cSample(f58dHostiles[1].creature);
 
     uint32 const f58cNowMs = WorldTimer::getMSTime();
     uint32 const f58cQueryWindowMs = std::max<uint32>(
@@ -15637,13 +15658,13 @@ if (f54mPassed)
     bool const f58cLiveHits = f58cHit0a && f58cHit1a && f58cHit0b && f58cHit1b &&
         f58cHit0c && f58cHit1c && f58cHit0d && f58cHit1d;
     bool const f58cCoordinatorActive = f58dEncounterReady &&
-        sharedDamageCoordinator && sharedDamageCoordinator->HasActiveEncounter();
-    if (sharedDamageCoordinator)
-        sharedDamageCoordinator->InvalidateSnapshot();
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter();
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
     PartySnapshot const* f58cSnapshotView =
-        f58cCoordinatorActive && dps && dpsRetargetedAfterHealerDeath
+        f58cCoordinatorActive && dps
         ? PartySnapshotBuilder::GetOrBuild(
-            dps, *sharedDamageCoordinator, f58cNowMs, 0u)
+            dps, *f58dCoordinator, f58cNowMs, 0u)
         : nullptr;
     PartySnapshot f58cSnapshot;
     bool const f58cSnapshotBuilt = f58cSnapshotView != nullptr;
@@ -15651,7 +15672,7 @@ if (f54mPassed)
         f58cSnapshot = *f58cSnapshotView;
     std::vector<ObservedDamageEvent> f58cObservedEvents;
     bool const f58cEventWindowComplete = f58cCoordinatorActive && dps &&
-        sharedDamageCoordinator->CopyRecentObservedDamageEvents(
+        f58dCoordinator->CopyRecentObservedDamageEvents(
             dps->GetObjectGuid().GetRawValue(), f58cNowMs, f58cQueryWindowMs,
             f58cObservedEvents);
     ObservedDamageSourceClosureConfig f58cConfig;
@@ -15675,16 +15696,16 @@ if (f54mPassed)
             {
                 ++f58cLiveSourceCount;
                 f58cHasHostile0 = f58cHasHostile0 ||
-                    hostile.guid == hostiles[0].creature->GetObjectGuid().GetRawValue();
+                    hostile.guid == f58dHostiles[0].creature->GetObjectGuid().GetRawValue();
                 f58cHasHostile1 = f58cHasHostile1 ||
-                    hostile.guid == hostiles[1].creature->GetObjectGuid().GetRawValue();
+                    hostile.guid == f58dHostiles[1].creature->GetObjectGuid().GetRawValue();
             }
     uint32 f58cSource0Samples = 0u, f58cSource1Samples = 0u;
     for (ObservedDamageSourceSampleSummary const& source : f58cAssessment.sources)
     {
-        if (source.attackerGuid == hostiles[0].creature->GetObjectGuid().GetRawValue())
+        if (source.attackerGuid == f58dHostiles[0].creature->GetObjectGuid().GetRawValue())
             f58cSource0Samples = source.sampleCount;
-        if (source.attackerGuid == hostiles[1].creature->GetObjectGuid().GetRawValue())
+        if (source.attackerGuid == f58dHostiles[1].creature->GetObjectGuid().GetRawValue())
             f58cSource1Samples = source.sampleCount;
     }
     PartySnapshot f58cIncompleteSnapshot = f58cSnapshot;
@@ -15774,9 +15795,9 @@ if (f54mPassed)
     uint32 f58dSource0Pressure = 0u, f58dSource1Pressure = 0u;
     for (ObservedDamageSourceRateSummary const& source : f58dAssessment.sources)
     {
-        if (source.attackerGuid == hostiles[0].creature->GetObjectGuid().GetRawValue())
+        if (source.attackerGuid == f58dHostiles[0].creature->GetObjectGuid().GetRawValue())
             f58dSource0Pressure = source.conservativePressurePerSecond;
-        if (source.attackerGuid == hostiles[1].creature->GetObjectGuid().GetRawValue())
+        if (source.attackerGuid == f58dHostiles[1].creature->GetObjectGuid().GetRawValue())
             f58dSource1Pressure = source.conservativePressurePerSecond;
     }
     std::uint64_t const f58dExpectedTtdMs =
@@ -15784,7 +15805,7 @@ if (f54mPassed)
         ? (static_cast<std::uint64_t>(f58dTarget->health) * 1000u) /
             f58dAssessment.totalPressurePerSecond
         : 0u;
-    bool const f58dPassed = f58dAssessmentComplete &&
+    bool f58dPassed = f58dAssessmentComplete &&
         f58dAssessment.IsComplete() &&
         f58dAssessment.sourceCount == 2u &&
         f58dAssessment.totalSampleCount == 8u &&
@@ -15795,29 +15816,37 @@ if (f54mPassed)
             static_cast<std::uint64_t>(f58dSource0Pressure) + f58dSource1Pressure &&
         f58dAssessment.timeToHealthDepletionLowerBoundMs == f58dExpectedTtdMs &&
         f58dDotRejected && f58dMissingMitigationRejected;
+    if (dps && f58dDpsHealthBefore)
+        dps->SetHealth(f58dDpsHealthBefore);
+    if (f58dCoordinator && f58dCoordinator->HasActiveEncounter())
+        f58dCoordinator->CloseEncounter(
+            WorldTimer::getMSTime(), "simulator_f58d_complete");
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    bool const f58dHostile1Cleaned =
+        DestroySimulatorActor(map, f58dHostiles[1]);
+    bool const f58dHostile0Cleaned =
+        DestroySimulatorActor(map, f58dHostiles[0]);
+    bool const f58dHostilesCleaned =
+        f58dHostile0Cleaned && f58dHostile1Cleaned;
+    f58dPassed = f58dPassed && f58dHostilesCreated && f58dHostilesCleaned;
+
     sLog.Out(LOG_BASIC, f58dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58d two-window melee pressure rate: complete=%u samples=%u mitigationSamples=%u sources=%u source0PerSecond=%u source1PerSecond=%u totalPerSecond=%llu health=%u ttdLowerBoundMs=%llu dotRejected=%u missingMitigationRejected=%u.",
+        "[PartyBotSimulator] F58d two-window melee pressure rate: complete=%u samples=%u mitigationSamples=%u sources=%u source0PerSecond=%u source1PerSecond=%u totalPerSecond=%llu health=%u ttdLowerBoundMs=%llu dotRejected=%u missingMitigationRejected=%u actorsCreated=%u actorsCleaned=%u.",
         f58dAssessmentComplete ? 1u : 0u, f58dAssessment.totalSampleCount,
         f58dMitigationSamples, f58dAssessment.sourceCount,
         f58dSource0Pressure, f58dSource1Pressure,
         static_cast<unsigned long long>(f58dAssessment.totalPressurePerSecond),
         f58dTarget ? f58dTarget->health : 0u,
         static_cast<unsigned long long>(f58dAssessment.timeToHealthDepletionLowerBoundMs),
-        f58dDotRejected ? 1u : 0u, f58dMissingMitigationRejected ? 1u : 0u);
+        f58dDotRejected ? 1u : 0u, f58dMissingMitigationRejected ? 1u : 0u,
+        f58dHostilesCreated ? 1u : 0u, f58dHostilesCleaned ? 1u : 0u);
     if (f58dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F58d built a conservative two-window melee pressure rate from live Core CleanDamage physical/absorb/resist components, calculated the health-depletion lower bound, and rejected DoT or incomplete mitigation evidence.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58d live Core melee pressure-rate fixture failed.");
-
-    if (dps && f58dDpsHealthBefore)
-        dps->SetHealth(f58dDpsHealthBefore);
-    if (sharedDamageCoordinator && sharedDamageCoordinator->HasActiveEncounter())
-        sharedDamageCoordinator->CloseEncounter(
-            WorldTimer::getMSTime(), "simulator_f58d_complete");
-    if (sharedDamageCoordinator)
-        sharedDamageCoordinator->InvalidateSnapshot();
 
     // F54f must run before this boundary so its real proc/child Spell work
     // still has live source-Map Players. Restore the original Group/session

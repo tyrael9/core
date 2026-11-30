@@ -8767,10 +8767,18 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
              static_cast<unsigned long long>(unmanagedMember
                  ? unmanagedMember->GetObjectGuid().GetRawValue() : 0));
     if (unmanagedMemberStateTracePassed)
+    {
+        // Keep the existing F14 marker consumed by run-ci.sh (including its
+        // member_guid field) while adding the stronger F58b no-PlayerAI proof.
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                 "[PartyBotSimulator] PASS: real Core DealDamage and Player::ResurrectPlayer produced one sampled health, death and resurrection trace for a non-PlayerBots Group member; member_guid=%llu.",
+                 static_cast<unsigned long long>(
+                     unmanagedMember->GetObjectGuid().GetRawValue()));
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                  "[PartyBotSimulator] PASS: with the ordinary grouped Player's AI pointer cleared, real Core Unit::DealDamage recorded its exact post-mitigation HP delta and attacker/spell/type attribution in the shared PartyCoordinator, independently of PlayerAI; the same member also produced one sampled health, death and resurrection trace; member_guid=%llu.",
                  static_cast<unsigned long long>(
                      unmanagedMember->GetObjectGuid().GetRawValue()));
+    }
     if (unmanagedCoordinator.HasActiveEncounter())
     {
         EncounterTransition const unmanagedEnded =

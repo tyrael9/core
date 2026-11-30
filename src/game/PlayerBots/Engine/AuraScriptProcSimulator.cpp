@@ -941,6 +941,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     float hostile0Delta = 0.0f;
     float hostile1Delta = 0.0f;
     float expectedPerReference = 0.0f;
+    float combinedSharedThreatPerReference = 0.0f;
     float secondaryHostile0Delta = 0.0f;
     float secondaryHostile1Delta = 0.0f;
     float secondaryHostile0Before = 0.0f;
@@ -1135,7 +1136,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
                 static_cast<float>(secondaryRefCount)
             : 0.0f;
-        float const combinedSharedThreatPerReference =
+        combinedSharedThreatPerReference =
             expectedPerReference + secondaryExpectedPerReference;
 
         // Core records assist threat against the real caster. The two

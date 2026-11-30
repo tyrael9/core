@@ -131,6 +131,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     bool spellMitigationKnown = false;
     bool physicalMitigationKnown = false;
     bool spellPendingBeforeUpdate = false;
+    uint32 spellAttempts = 0u;
     uint32 observedDamageType = 0;
     std::vector<ObservedDamageEvent> events;
 
@@ -205,7 +206,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
         // Retry only that natural outcome, bounded and fail-closed; never inject
         // CleanDamage or synthesize an observation.
         uint32 const maxSpellAttempts = 16u;
-        uint32 spellAttempts = 0u;
+        spellAttempts = 0u;
         bool spellSettled = true;
         while (spellAttempts < maxSpellAttempts && hpLoss == 0u)
         {

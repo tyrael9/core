@@ -120,7 +120,11 @@ bool PartyCoordinator::RecordObservedDamage(ObservedDamageEvent const& event,
         m_observedDamageEvents.erase(m_observedDamageEvents.begin());
         markIncomplete();
     }
-    m_observedDamageEvents.push_back(event);
+    ObservedDamageEvent stored = event;
+    stored.groupId = m_encounterGroupId;
+    stored.mapId = m_encounterMapId;
+    stored.instanceId = m_encounterInstanceId;
+    m_observedDamageEvents.push_back(stored);
     return true;
 }
 
@@ -151,6 +155,13 @@ bool PartyCoordinator::CopyRecentObservedDamageEvents(
         }
         if (age > windowMs || event.targetGuid != targetGuid)
             continue;
+        if (event.groupId != m_encounterGroupId ||
+            event.mapId != m_encounterMapId ||
+            event.instanceId != m_encounterInstanceId)
+        {
+            events.clear();
+            return false;
+        }
         if (!event.attackerGuid)
         {
             events.clear();

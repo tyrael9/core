@@ -7,6 +7,7 @@
 #include "DpsAssistTrigger.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
+#include "HostileDamageSourcePolicy.h"
 #include "ShamanHealingPolicy.h"
 #include "PriestHealingPolicy.h"
 #include "HealingForecast.h"
@@ -4031,6 +4032,9 @@ void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
     assert(copied[0].healthBefore == 900 && copied[0].healthAfter == 860);
     assert(copied[0].spellId == 1234 && copied[0].damageType == 2);
     assert(copied[0].occurredAtMs == 1500);
+    assert(copied[0].groupId == snapshot.groupId);
+    assert(copied[0].mapId == snapshot.mapId);
+    assert(copied[0].instanceId == snapshot.instanceId);
 
     // A complete interval with no hits for another member is valid. A later
     // estimator must still require its own minimum number of samples.
@@ -5071,6 +5075,194 @@ void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
     assert(!SelectHealerTargetSurvivalFirst(
         candidates, config, selected, &selectedTier));
     assert(!selected.IsValid());
+}
+
+void TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet()
+{
+    std::uint32_t const nowMs = 10000;
+    Guid const targetGuid = 22001;
+    ObservedDamageSourceClosureConfig config;
+    config.groupId = 220;
+    config.mapId = 33;
+    config.instanceId = 101;
+    config.maxSnapshotAgeMs = 250;
+    config.observationWindowMs = 3000;
+    config.minimumSamplesPerSource = 2;
+
+    PartySnapshot snapshot;
+    snapshot.groupId = config.groupId;
+    snapshot.mapId = config.mapId;
+    snapshot.instanceId = config.instanceId;
+    snapshot.epoch = 77;
+    snapshot.capturedAtMs = nowMs - 50;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot target;
+    target.guid = targetGuid;
+    target.mapId = config.mapId;
+    target.instanceId = config.instanceId;
+    target.health = 300;
+    target.maxHealth = 1000;
+    target.online = true;
+    target.alive = true;
+    snapshot.members.push_back(target);
+
+    auto addHostile = [&](Guid guid)
+    {
+        HostileSnapshot hostile;
+        hostile.guid = guid;
+        hostile.victimGuid = targetGuid;
+        hostile.health = 500;
+        hostile.maxHealth = 1000;
+        hostile.positionValid = true;
+        hostile.alive = true;
+        snapshot.hostiles.push_back(hostile);
+    };
+    addHostile(23001);
+    addHostile(23002);
+
+    auto makeEvent = [&](Guid attackerGuid, std::uint32_t occurredAtMs)
+    {
+        ObservedDamageEvent event;
+        event.targetGuid = targetGuid;
+        event.attackerGuid = attackerGuid;
+        event.damageAmount = 25;
+        event.healthBefore = 500;
+        event.healthAfter = 475;
+        event.spellId = 0;
+        event.damageType = 0;
+        event.occurredAtMs = occurredAtMs;
+        event.groupId = config.groupId;
+        event.mapId = config.mapId;
+        event.instanceId = config.instanceId;
+        return event;
+    };
+
+    std::vector<ObservedDamageEvent> events = {
+        makeEvent(23001, nowMs - 1200),
+        makeEvent(23001, nowMs - 300),
+        makeEvent(23002, nowMs - 1000),
+        makeEvent(23002, nowMs - 200)
+    };
+    ObservedDamageSourceClosureAssessment assessment;
+    assert(AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.IsComplete());
+    assert(assessment.reason == ObservedDamageSourceClosureReason::None);
+    assert(assessment.sourceCount == 2);
+    assert(assessment.totalSampleCount == 4);
+    assert(assessment.sources[0].attackerGuid == 23001);
+    assert(assessment.sources[0].sampleCount == 2);
+    assert(assessment.sources[0].oldestSampleAgeMs == 1200);
+    assert(assessment.sources[0].newestSampleAgeMs == 300);
+    assert(assessment.sources[1].attackerGuid == 23002);
+    assert(assessment.sources[1].sampleCount == 2);
+
+    PartySnapshot incomplete = snapshot;
+    incomplete.hostilesComplete = false;
+    assert(!AssessObservedDamageSourceClosure(
+        incomplete, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::IncompleteHostileSet);
+
+    std::vector<ObservedDamageEvent> oneSourceOnly = {
+        makeEvent(23001, nowMs - 1200),
+        makeEvent(23001, nowMs - 300)
+    };
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, oneSourceOnly, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::InsufficientSamples);
+
+    // A source change inside the observation window invalidates the interval.
+    std::vector<ObservedDamageEvent> switchedSource = events;
+    switchedSource.push_back(makeEvent(23999, nowMs - 100));
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, switchedSource, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::ForeignObservedSource);
+
+    // A newly targeting hostile cannot inherit an older source's rate.
+    PartySnapshot newAttacker = snapshot;
+    HostileSnapshot newcomer;
+    newcomer.guid = 23003;
+    newcomer.victimGuid = targetGuid;
+    newcomer.health = 700;
+    newcomer.maxHealth = 1000;
+    newcomer.positionValid = true;
+    newcomer.alive = true;
+    newAttacker.hostiles.push_back(newcomer);
+    assert(!AssessObservedDamageSourceClosure(
+        newAttacker, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::InsufficientSamples);
+
+    std::vector<ObservedDamageEvent> sameTimestamp = {
+        makeEvent(23001, nowMs - 500),
+        makeEvent(23001, nowMs - 500),
+        makeEvent(23002, nowMs - 1000),
+        makeEvent(23002, nowMs - 200)
+    };
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, sameTimestamp, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::InsufficientSamples);
+
+    std::vector<ObservedDamageEvent> staleSource = {
+        makeEvent(23001, nowMs - 4000),
+        makeEvent(23001, nowMs - 500),
+        makeEvent(23002, nowMs - 1000),
+        makeEvent(23002, nowMs - 200)
+    };
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, staleSource, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::InsufficientSamples);
+
+    PartySnapshot foreign = snapshot;
+    foreign.instanceId += 1;
+    assert(!AssessObservedDamageSourceClosure(
+        foreign, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::ForeignShardSnapshot);
+
+    PartySnapshot oldSnapshot = snapshot;
+    oldSnapshot.capturedAtMs = nowMs - 1000;
+    assert(!AssessObservedDamageSourceClosure(
+        oldSnapshot, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::StaleSnapshot);
+
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, 99999, events, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageSourceClosureReason::MissingTarget);
+
+    PartySnapshot deadHostile = snapshot;
+    deadHostile.hostiles[0].alive = false;
+    assert(!AssessObservedDamageSourceClosure(
+        deadHostile, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::InvalidCurrentHostile);
+
+    PartySnapshot duplicateHostile = snapshot;
+    duplicateHostile.hostiles.push_back(duplicateHostile.hostiles[0]);
+    assert(!AssessObservedDamageSourceClosure(
+        duplicateHostile, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::DuplicateHostileGuid);
+
+    std::vector<ObservedDamageEvent> malformed = events;
+    malformed[0].damageAmount += 1;
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, malformed, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::MalformedObservedEvent);
+
+    ObservedDamageSourceClosureConfig wrongConfig = config;
+    wrongConfig.minimumSamplesPerSource = 1;
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, events, nowMs, wrongConfig, assessment));
+    assert(assessment.reason == ObservedDamageSourceClosureReason::InvalidConfig);
 }
 
 void TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded()
@@ -7938,6 +8130,7 @@ int main() {
     TestShamanLesserHealingWavePolicyUsesExplicitRankAllowList();
     TestClassNeutralHealerPolicyAcceptsPaladinProfile();
     TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety();
+    TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet();
     TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded();
     TestPriestHealingTargetSelectionAccountsForOtherBotHealReservations();
     TestPriestHealingTargetSelectionAccountsForIncomingHealsHotsAndAbsorbs();

@@ -46,6 +46,7 @@ struct ObservedDamageEvent
     std::uint32_t spellId = 0;
     std::uint32_t occurredAtMs = 0;
     std::uint8_t damageType = 0;
+    std::uint32_t groupId = 0, mapId = 0, instanceId = 0;
 };
 
 struct EncounterHeartbeat

@@ -328,15 +328,20 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
 
     ObjectGuid const mainTankGuid = group->GetMainTankGuid();
     std::map<Guid, HostileSnapshot> hostiles;
+    bool hostileSourceClosureComplete = true;
 
     // All data is copied into GUID/scalar values. Live pointers remain local to
     // this map update and never enter the cached PartySnapshot.
     auto addHostile = [&](Unit* hostileUnit) -> HostileSnapshot*
     {
-        if (!hostileUnit || !hostileUnit->IsInWorld() ||
-            hostileUnit->GetMap() != map ||
-            group->IsMember(hostileUnit->GetObjectGuid()))
+        if (!hostileUnit)
             return nullptr;
+        if (!hostileUnit->IsInWorld() || hostileUnit->GetMap() != map ||
+            group->IsMember(hostileUnit->GetObjectGuid()))
+        {
+            hostileSourceClosureComplete = false;
+            return nullptr;
+        }
 
         Guid const hostileGuid = hostileUnit->GetObjectGuid().GetRawValue();
         auto inserted = hostiles.emplace(hostileGuid, HostileSnapshot());
@@ -369,7 +374,10 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         for (HostileReference* reference : threatList)
         {
             if (!reference)
+            {
+                hostileSourceClosureComplete = false;
                 continue;
+            }
             ThreatEntrySnapshot threat;
             threat.unitGuid = reference->getUnitGuid().GetRawValue();
             threat.threat = reference->getThreat();
@@ -385,18 +393,30 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
 
     auto addHostileReference = [&](HostileReference* reference)
     {
-        if (!reference || !reference->getSource() || !reference->getTarget())
+        if (!reference)
             return;
+        if (!reference->getSource() || !reference->getTarget())
+        {
+            hostileSourceClosureComplete = false;
+            return;
+        }
 
         ThreatManager* source = reference->getSource();
         Unit* hostileUnit = source->getOwner();
         HostileSnapshot* hostile = addHostile(hostileUnit);
         if (!hostile)
+        {
+            hostileSourceClosureComplete = false;
             return;
+        }
 
         Guid const targetGuid = reference->getUnitGuid().GetRawValue();
-        if (reference->getTarget()->GetObjectGuid().GetRawValue() != targetGuid)
+        if (!targetGuid ||
+            reference->getTarget()->GetObjectGuid().GetRawValue() != targetGuid)
+        {
+            hostileSourceClosureComplete = false;
             return;
+        }
 
         // The online threat list was copied by addHostile. This path also
         // preserves references held by the party member when Core has moved
@@ -716,6 +736,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
     snapshot.hostiles.reserve(hostiles.size());
     for (auto& entry : hostiles)
         snapshot.hostiles.push_back(std::move(entry.second));
+    snapshot.hostilesComplete = hostileSourceClosureComplete;
     return true;
 }
 

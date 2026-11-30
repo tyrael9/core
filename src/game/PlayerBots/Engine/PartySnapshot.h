@@ -132,6 +132,9 @@ struct PartySnapshot {
     std::vector<PartyMemberSnapshot> members;
     std::vector<PartyCompanionSnapshot> companions;
     std::vector<HostileSnapshot> hostiles;
+    // True only when all same-shard attacker and HostileReference scans completed
+    // without unresolved or foreign source references.
+    bool hostilesComplete = false;
     PartyMemberSnapshot const* FindMember(Guid guid) const {
         for (auto const& member : members) if (member.guid == guid) return &member;
         return nullptr;

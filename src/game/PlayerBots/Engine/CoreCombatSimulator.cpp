@@ -12692,6 +12692,8 @@ if (f54mPassed)
                 profileCastTime == 1500 && f57aCastTimeMs == profileCastTime;
 
             PlayerAI* const f57aPreviousAI = healer->AI();
+            uint32 const f57aOriginalHealth = healer->GetHealth();
+            uint32 const f57aOriginalMana = healer->GetPower(POWER_MANA);
             healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
             if (f54nDesperatePrayer->Category)
                 healer->RemoveSpellCategoryCooldown(
@@ -12719,8 +12721,8 @@ if (f54mPassed)
                 healer->CastSpell(healer, f54nDesperatePrayer, false);
             f57aRejectedAtPrepare =
                 f57aCastResult == SPELL_FAILED_ERROR;
-            f57aStaticShapeIntentSeen = f57aAdapter.intentCalls == 1 &&
-                f57aAdapter.authorizeCalls == 0;
+            f57aStaticShapeIntentSeen = f57aAdapter.intentCalls == 1;
+            f57aAuthorizationSkipped = f57aAdapter.authorizeCalls == 0;
 
             auto countF57aQueuedEvents = [&]() -> uint32
             {
@@ -12782,8 +12784,8 @@ if (f54mPassed)
             f57aCastingTimeRestored =
                 f57aMutableRoot->CastingTimeIndex ==
                 f57aOriginalCastTimeIndex;
-            healer->SetHealth(savedHealth);
-            healer->SetPower(POWER_MANA, savedMana);
+            healer->SetHealth(f57aOriginalHealth);
+            healer->SetPower(POWER_MANA, f57aOriginalMana);
             healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
             if (f54nDesperatePrayer->Category)
                 healer->RemoveSpellCategoryCooldown(

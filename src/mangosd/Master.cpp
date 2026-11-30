@@ -253,6 +253,8 @@ int Master::Run()
             passed = PartyBotEngine::RunSpellScriptSimulatorSmokeTest(mapId);
         if (passed)
             passed = PartyBotEngine::RunFlashOfLightScriptEffectSimulatorSmokeTest(mapId);
+        if (passed)
+            passed = PartyBotEngine::RunNaturalMeleeDamageSimulatorSmokeTest(mapId);
         World::StopNow(passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
     }
 

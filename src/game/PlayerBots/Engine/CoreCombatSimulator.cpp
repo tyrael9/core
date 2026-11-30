@@ -8817,7 +8817,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
     std::vector<ObservedDamageEvent> f58cObservedEvents;
     bool const f58cEventWindowComplete = f58cCoordinatorActive && dps &&
         sharedDamageCoordinator->CopyRecentObservedDamageEvents(
-            dps->GetObjectGuid().GetRawValue(), f58cNowMs, 8000u,
+            dps->GetObjectGuid().GetRawValue(), f58cNowMs, f58cQueryWindowMs,
             f58cObservedEvents);
     ObservedDamageSourceClosureConfig f58cConfig;
     f58cConfig.groupId = group->GetId();

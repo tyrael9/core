@@ -272,11 +272,13 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
             spellPendingBeforeUpdate =
                 spellPendingBeforeUpdate || pendingThisAttempt;
 
-            // Advance only Unit's Core spell/event processor. Calling the
-            // virtual Creature::Update would also run Creature AI and could
-            // create an unrelated melee hit that contaminates this spell test.
-            if (pendingThisAttempt)
-                attacker->Unit::Update(4000u, 4000u);
+            // Spell::prepare queues a Core SpellEvent even for triggered
+            // spells. Shadow Bolt has projectile speed, so it can leave the
+            // non-melee cast slot before its delayed impact is delivered.
+            // Always advance only Unit's event processor; the virtual
+            // Creature::Update would also run Creature AI and can inject an
+            // unrelated melee hit into this spell-only fixture.
+            attacker->Unit::Update(4000u, 4000u);
             spellSettled = !attacker->IsNonMeleeSpellCasted(false);
             ++spellAttempts;
 

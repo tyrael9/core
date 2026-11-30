@@ -8801,6 +8801,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
     bool const f58cHit0b = dealF58cSample(hostiles[0].creature);
     bool const f58cHit1b = dealF58cSample(hostiles[1].creature);
     uint32 const f58cNowMs = WorldTimer::getMSTime();
+    uint32 const f58cQueryWindowMs = std::max<uint32>(
+        1u, (f58cNowMs - f58cDamageStartMs) + 1u);
     bool const f58cCoordinatorActive = sharedDamageCoordinator &&
         sharedDamageCoordinator->HasActiveEncounter();
     if (sharedDamageCoordinator)

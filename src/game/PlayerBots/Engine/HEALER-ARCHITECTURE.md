@@ -99,6 +99,16 @@ Validation: pure Engine tests passed; PR-safe [#46350698026](https://github.com/
 
 **Boundary:** this helper does not replace `HealerPolicy.h`'s existing effective-health picker, derive TTD, add hostile damage prediction to `PartySnapshotBuilder`, select/dispatch a spell, relax the hard threat gate or register a production healer action. F58b must first provide trustworthy actual-damage observations and explicit completeness before any live TTD input is considered.
 
+## F58b — actual damage observation input (CI pending)
+
+F58b's first implementation is [`4b82c71`](https://github.com/tyrael9/core/commit/4b82c71f1fa2af1f9db6244793e66f2386c4de8a). `Unit::DealDamage`'s existing post-health-change callback now writes the true `healthBefore - healthAfter` loss into the active party-shard coordinator. It uses a non-creating registry lookup and observes grouped human Players as well as Bots, without relying on the victim having a `PlayerAI`. The original Bot diagnostic callback remains untouched.
+
+The coordinator retains 128 records over at most 8 seconds, isolated by Group/Map/Instance and active encounter. Overflow, invalid deltas and missing attacker identity mark the observation interval incomplete. Queries reject incomplete intervals and return a valid empty list only when that interval was fully observed. Tests cover overflow recovery, wrap-safe timestamps, reset boundaries and registry lookup semantics.
+
+Push [#46352668665](https://github.com/tyrael9/core/actions/runs/46352668665) and PR-safe [#46352673700](https://github.com/tyrael9/core/actions/runs/46352673700) have passed pure tests and Configure; full ARM64 / Vanilla 5875 builds are still running.
+
+**Boundary:** this is historical damage capture only. There is no TTD estimate, no verification yet that a recorded attacker remains the victim's live hostile target, no damage-rate model and no change to the production picker. Next: reconcile event sources with current same-shard hostile victim relationships, require enough fresh samples and a complete window, and return Unknown for unsupported spell/DoT or mixed-source cases.
+
 ## Class adapter contract
 
 Each adapter supplies explicit, independently testable policy for:

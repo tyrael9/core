@@ -167,6 +167,16 @@ Pure tests cover emergency-over-tank ordering, earliest known death, tank-safety
 CI validation: PR-safe [#46350698026](https://github.com/tyrael9/core/actions/runs/46350698026) passed pure Engine tests, report collector, Configure, full ARM64 / Vanilla 5875 build and runner syntax. Trusted push [#46350692518](https://github.com/tyrael9/core/actions/runs/46350692518) passed the same stages plus fixture-secret preflight and aggregate Core-backed simulator `Runtime PASS` with normal GDB exit. Artifact: [#15346895112](https://github.com/tyrael9/core/actions/runs/46350692518/artifacts/15346895112). The aggregate simulator does not directly invoke this new pure selector; its own behavior is covered by pure tests and compile validation.
 
 **Boundary:** F58a is a pure policy primitive only. It does not add hostile damage prediction to `PartySnapshotBuilder`, calculate time-to-death, choose/dispatch a spell, bypass the current hard threat budget, or register a healer action. The current runtime target picker remains unchanged until a trusted damage-input producer, spell landing forecast and Core revalidation path exist.
+## F58b — bounded actual-damage event history
+
+The `PartyCoordinator` event window is tested for: active-encounter-only recording; exact target/attacker/actual-health-delta/spell/type/time fields; valid complete empty windows; rejection of an undersized/overlong interval; invalid and unattributed damage creating a completeness gap; encounter-close/start isolation; bounded 128-event overflow and recovery when the dropped interval ages outside the query window; uint32 clock wrap; and `GetExisting` returning only a live registry entry without creating one.
+
+The production hook in `Unit::DealDamage` records only after actual health changes and uses the HP delta, not the incoming damage parameter. It shares the active Group/Map/Instance coordinator; Battleground/group-zero and missing coordinator cases are skipped without allocation. Human and Bot Players are covered; the existing Bot diagnostic callback remains.
+
+Validation status: pure PartyBotEngine tests passed on push [#46352668665](https://github.com/tyrael9/core/actions/runs/46352668665) and PR-safe [#46352673700](https://github.com/tyrael9/core/actions/runs/46352673700). Report collector and Configure also passed; full ARM64 / Vanilla 5875 builds are still running. Do not mark F58b complete until both builds and the trusted Core-backed simulator have their final outcomes.
+
+**Boundary:** F58b does not calculate TTD or enable healer behavior. Missing/incomplete records remain Unknown.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

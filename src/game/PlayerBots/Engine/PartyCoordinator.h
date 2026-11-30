@@ -50,6 +50,10 @@ struct ObservedDamageEvent
     std::uint32_t physicalMitigationAmount = 0, absorbedAmount = 0;
     std::int32_t resistedAmount = 0;
     bool mitigationDetailsKnown = false;
+    // Spell-direct CleanDamage carries absorb/resist, but no physical mitigation.
+    std::uint32_t spellAbsorbedAmount = 0;
+    std::int32_t spellResistedAmount = 0;
+    bool spellMitigationDetailsKnown = false;
     std::uint32_t groupId = 0, mapId = 0, instanceId = 0;
 };
 

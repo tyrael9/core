@@ -6,6 +6,7 @@
 #include "ShadowStrategies.h"
 #include "DpsAssistTrigger.h"
 #include "HealerPolicy.h"
+#include "HealerSurvivalPolicy.h"
 #include "ShamanHealingPolicy.h"
 #include "PriestHealingPolicy.h"
 #include "HealingForecast.h"
@@ -4778,6 +4779,124 @@ void TestClassNeutralHealerPolicyAcceptsPaladinProfile()
     assert(!target.IsValid());
 }
 
+void TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety()
+{
+    HealerSurvivalPolicyConfig config;
+    config.emergencyHealthFloorBasisPoints = 2000;
+    config.tankSafetyFloorBasisPoints = 4500;
+    config.emergencyLeadTimeMs = 200;
+
+    auto makeCandidate = [](Guid guid, std::uint32_t effectiveHealth,
+                            std::uint32_t maxHealth,
+                            std::uint32_t uncoveredMissingHealth)
+    {
+        HealerSurvivalCandidate candidate;
+        candidate.targetGuid = guid;
+        candidate.effectiveHealth = effectiveHealth;
+        candidate.maxHealth = maxHealth;
+        candidate.uncoveredMissingHealth = uncoveredMissingHealth;
+        return candidate;
+    };
+
+    HealerSurvivalCandidate tank = makeCandidate(101, 400, 1000, 600);
+    tank.isTank = true;
+    tank.isMainTank = true;
+    tank.healArrivalMs = 1200;
+    tank.arrivalForecastComplete = true;
+    tank.projectedHealthAtHealArrival = 360;
+
+    HealerSurvivalCandidate injured = makeCandidate(202, 260, 1000, 740);
+    std::vector<HealerSurvivalCandidate> candidates = {injured, tank};
+    HealerTargetSelection selected;
+    HealerSurvivalPriorityTier selectedTier;
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == tank.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::TankSafety);
+
+    // An imminent non-tank rescue overrides ordinary tank-safety work.
+    HealerSurvivalCandidate emergency = makeCandidate(303, 300, 1000, 700);
+    emergency.healArrivalMs = 1000;
+    emergency.timeToDeathKnown = true;
+    emergency.timeToDeathMs = 1100;
+    candidates = {tank, injured, emergency};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == emergency.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::Emergency);
+
+    // Within the emergency tier, earliest known death beats a lower health
+    // percentage when that lower-health target has more time remaining.
+    HealerSurvivalCandidate soonest = makeCandidate(404, 180, 1000, 820);
+    soonest.healArrivalMs = 1000;
+    soonest.timeToDeathKnown = true;
+    soonest.timeToDeathMs = 700;
+    HealerSurvivalCandidate lowerHealth = makeCandidate(505, 100, 1000, 900);
+    lowerHealth.healArrivalMs = 1000;
+    lowerHealth.timeToDeathKnown = true;
+    lowerHealth.timeToDeathMs = 900;
+    candidates = {lowerHealth, soonest};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == soonest.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::Emergency);
+
+    // Routine stabilization compares normalized health, not raw missing
+    // points from characters with different max-health pools.
+    HealerSurvivalCandidate twentyFivePercent =
+        makeCandidate(606, 250, 1000, 750);
+    HealerSurvivalCandidate twentyTwoPercent =
+        makeCandidate(707, 44, 200, 156);
+    HealerSurvivalCandidate healthyTank = makeCandidate(808, 800, 1000, 200);
+    healthyTank.isTank = true;
+    candidates = {twentyFivePercent, healthyTank, twentyTwoPercent};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == twentyTwoPercent.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::PartyStability);
+
+    // An incomplete projection must not convert an uninitialized zero value
+    // into a fabricated emergency; the configured tank floor still applies.
+    HealerSurvivalCandidate unknownForecastTank =
+        makeCandidate(909, 400, 1000, 600);
+    unknownForecastTank.isTank = true;
+    unknownForecastTank.projectedHealthAtHealArrival = 0;
+    HealerSurvivalCandidate unknownForecastParty =
+        makeCandidate(1001, 350, 1000, 650);
+    unknownForecastParty.projectedHealthAtHealArrival = 0;
+    candidates = {unknownForecastParty, unknownForecastTank};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == unknownForecastTank.targetGuid);
+    assert(selectedTier == HealerSurvivalPriorityTier::TankSafety);
+
+    HealerSurvivalCandidate tiedHigh = makeCandidate(1202, 300, 1000, 700);
+    HealerSurvivalCandidate tiedLow = makeCandidate(1101, 300, 1000, 700);
+    candidates = {tiedHigh, tiedLow};
+    assert(SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(selected.targetGuid == tiedLow.targetGuid);
+
+    HealerSurvivalPolicyConfig invalidConfig = config;
+    invalidConfig.tankSafetyFloorBasisPoints = 10001;
+    assert(!SelectHealerTargetSurvivalFirst(
+        candidates, invalidConfig, selected, &selectedTier));
+    assert(!selected.IsValid());
+
+    candidates = {tiedLow, tiedLow};
+    assert(!SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(!selected.IsValid());
+
+    HealerSurvivalCandidate malformed = makeCandidate(1303, 300, 1000, 700);
+    malformed.isMainTank = true;
+    malformed.isTank = false;
+    candidates = {malformed};
+    assert(!SelectHealerTargetSurvivalFirst(
+        candidates, config, selected, &selectedTier));
+    assert(!selected.IsValid());
+}
+
 void TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded()
 {
     PartySnapshot snapshot;
@@ -7640,6 +7759,7 @@ int main() {
     TestPriestDirectHealSelectionUsesAffordableClosestRank();
     TestShamanLesserHealingWavePolicyUsesExplicitRankAllowList();
     TestClassNeutralHealerPolicyAcceptsPaladinProfile();
+    TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety();
     TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded();
     TestPriestHealingTargetSelectionAccountsForOtherBotHealReservations();
     TestPriestHealingTargetSelectionAccountsForIncomingHealsHotsAndAbsorbs();

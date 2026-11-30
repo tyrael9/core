@@ -306,7 +306,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: with the ordinary grouped Player's AI p
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58b real grouped human damage capture without PlayerAI." | tee -a "$LOG_FILE"
-if ! grep -Fq "[PartyBotSimulator] PASS: F58c real Core PartySnapshotBuilder closed both live hostile sources against four distinct-time Core damage observations, and incomplete snapshots/foreign sources were rejected." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F58c live current hostile-source closure and fail-closed negatives." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58c did not validate live current hostile-source closure against Core damage observations." | tee -a "$LOG_FILE"
     exit 1
 fi

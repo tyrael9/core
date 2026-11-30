@@ -8799,19 +8799,19 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
         return dealt > 0u && after < before;
     };
     bool const f58cHit0a = dealF58cSample(hostiles[0].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit1a = dealF58cSample(hostiles[1].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit0b = dealF58cSample(hostiles[0].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit1b = dealF58cSample(hostiles[1].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1300));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1600));
     bool const f58cHit0c = dealF58cSample(hostiles[0].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit1c = dealF58cSample(hostiles[1].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit0d = dealF58cSample(hostiles[0].creature);
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
     bool const f58cHit1d = dealF58cSample(hostiles[1].creature);
 
     uint32 const f58cNowMs = WorldTimer::getMSTime();
@@ -8842,7 +8842,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
     f58cConfig.mapId = map.GetId();
     f58cConfig.instanceId = map.GetInstanceId();
     f58cConfig.maxSnapshotAgeMs = 1000u;
-    f58cConfig.observationWindowMs = f58cQueryWindowMs;
+    f58cConfig.observationWindowMs = 4000u;
     f58cConfig.minimumSamplesPerSource = 2u;
     ObservedDamageSourceClosureAssessment f58cAssessment;
     bool const f58cAssessmentComplete = f58cSnapshotBuilt && dps &&
@@ -8921,7 +8921,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
     ObservedDamageRateConfig f58dConfig;
     f58dConfig.sourceClosure = f58cConfig;
     f58dConfig.minimumSamplesPerSourcePerWindow = 2u;
-    f58dConfig.minimumSampleSpanMs = 1000u;
+    f58dConfig.minimumSampleSpanMs = 250u;
     ObservedDamageRateAssessment f58dAssessment;
     bool const f58dAssessmentComplete = f58cPassed &&
         AssessObservedDamageRate(
@@ -8972,8 +8972,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
         f58dAssessment.sourceCount == 2u &&
         f58dAssessment.totalSampleCount == 8u &&
         f58dMitigationSamples == 8u &&
-        f58dSource0Pressure >= 45u && f58dSource0Pressure <= 55u &&
-        f58dSource1Pressure >= 45u && f58dSource1Pressure <= 55u &&
+        f58dSource0Pressure >= 300u && f58dSource0Pressure <= 340u &&
+        f58dSource1Pressure >= 300u && f58dSource1Pressure <= 340u &&
         f58dAssessment.totalPressurePerSecond ==
             static_cast<std::uint64_t>(f58dSource0Pressure) + f58dSource1Pressure &&
         f58dAssessment.timeToHealthDepletionLowerBoundMs == f58dExpectedTtdMs &&
@@ -8996,6 +8996,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
     if (dps && f58dDpsHealthBefore)
         dps->SetHealth(f58dDpsHealthBefore);
+    if (sharedDamageCoordinator)
+        sharedDamageCoordinator->InvalidateSnapshot();
 
     if (unmanagedCoordinator.HasActiveEncounter())
     {

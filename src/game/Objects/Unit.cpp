@@ -790,6 +790,13 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
                     event.healthAfter = healthAfter;
                     event.spellId = spellProto ? spellProto->Id : 0;
                     event.damageType = static_cast<uint8>(damagetype);
+                    if (damagetype == DIRECT_DAMAGE && cleanDamage && cleanDamage->resist >= 0)
+                    {
+                        event.physicalMitigationAmount = cleanDamage->damage;
+                        event.absorbedAmount = cleanDamage->absorb;
+                        event.resistedAmount = cleanDamage->resist;
+                        event.mitigationDetailsKnown = true;
+                    }
                     event.occurredAtMs = WorldTimer::getMSTime();
                     coordinator->RecordObservedDamage(event, event.occurredAtMs);
                 }

@@ -8,6 +8,7 @@
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
+#include "ObservedDamageRatePolicy.h"
 #include "ShamanHealingPolicy.h"
 #include "PriestHealingPolicy.h"
 #include "HealingForecast.h"
@@ -5265,6 +5266,145 @@ void TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet()
     assert(assessment.reason == ObservedDamageSourceClosureReason::InvalidConfig);
 }
 
+void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
+{
+    std::uint32_t const nowMs = 10000;
+    Guid const targetGuid = 32001;
+    ObservedDamageRateConfig config;
+    config.sourceClosure.groupId = 320;
+    config.sourceClosure.mapId = 33;
+    config.sourceClosure.instanceId = 101;
+    config.sourceClosure.maxSnapshotAgeMs = 250;
+    config.sourceClosure.observationWindowMs = 8000;
+    config.sourceClosure.minimumSamplesPerSource = 2;
+    config.minimumSamplesPerSourcePerWindow = 2;
+    config.minimumSampleSpanMs = 1000;
+
+    PartySnapshot snapshot;
+    snapshot.groupId = config.sourceClosure.groupId;
+    snapshot.mapId = config.sourceClosure.mapId;
+    snapshot.instanceId = config.sourceClosure.instanceId;
+    snapshot.epoch = 91;
+    snapshot.capturedAtMs = nowMs - 25;
+    snapshot.hostilesComplete = true;
+    PartyMemberSnapshot target;
+    target.guid = targetGuid;
+    target.mapId = snapshot.mapId;
+    target.instanceId = snapshot.instanceId;
+    target.health = 300;
+    target.maxHealth = 1000;
+    target.online = true;
+    target.alive = true;
+    snapshot.members.push_back(target);
+
+    auto addHostile = [&](Guid guid)
+    {
+        HostileSnapshot hostile;
+        hostile.guid = guid;
+        hostile.victimGuid = targetGuid;
+        hostile.health = 500;
+        hostile.maxHealth = 1000;
+        hostile.positionValid = true;
+        hostile.alive = true;
+        snapshot.hostiles.push_back(hostile);
+    };
+    addHostile(33001);
+    addHostile(33002);
+
+    auto makeEvent = [&](Guid attacker, std::uint32_t ageMs,
+                         std::uint32_t healthLoss, std::uint32_t physicalMitigation)
+    {
+        ObservedDamageEvent event;
+        event.targetGuid = targetGuid;
+        event.attackerGuid = attacker;
+        event.damageAmount = healthLoss;
+        event.healthBefore = 500;
+        event.healthAfter = 500 - healthLoss;
+        event.spellId = 0;
+        event.damageType = 0;
+        event.physicalMitigationAmount = physicalMitigation;
+        event.absorbedAmount = 2;
+        event.resistedAmount = 1;
+        event.mitigationDetailsKnown = true;
+        event.occurredAtMs = nowMs - ageMs;
+        event.groupId = snapshot.groupId;
+        event.mapId = snapshot.mapId;
+        event.instanceId = snapshot.instanceId;
+        return event;
+    };
+    std::vector<ObservedDamageEvent> events = {
+        makeEvent(33001, 7500, 10, 5),
+        makeEvent(33002, 6500, 7, 5),
+        makeEvent(33001, 5500, 10, 5),
+        makeEvent(33002, 4500, 7, 5),
+        makeEvent(33001, 3500, 12, 5),
+        makeEvent(33002, 2500, 8, 5),
+        makeEvent(33001, 1500, 12, 5),
+        makeEvent(33002, 500, 8, 5)
+    };
+
+    ObservedDamageRateAssessment assessment;
+    assert(AssessObservedDamageRate(snapshot, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.IsComplete());
+    assert(assessment.sourceCount == 2 && assessment.totalSampleCount == 8);
+    assert(assessment.sources[0].attackerGuid == 33001);
+    assert(assessment.sources[0].previousWindowPressurePerSecond == 18);
+    assert(assessment.sources[0].recentWindowPressurePerSecond == 20);
+    assert(assessment.sources[0].conservativePressurePerSecond == 20);
+    assert(assessment.sources[1].attackerGuid == 33002);
+    assert(assessment.sources[1].previousWindowPressurePerSecond == 15);
+    assert(assessment.sources[1].recentWindowPressurePerSecond == 16);
+    assert(assessment.sources[1].conservativePressurePerSecond == 16);
+    assert(assessment.totalPressurePerSecond == 36);
+    assert(assessment.timeToHealthDepletionLowerBoundMs == 8333);
+
+    std::vector<ObservedDamageEvent> missingRecent = events;
+    missingRecent.erase(missingRecent.begin() + 6);
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, missingRecent, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::InsufficientWindowSamples);
+
+    std::vector<ObservedDamageEvent> narrowSpan = events;
+    narrowSpan[2].occurredAtMs = nowMs - 7400;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, narrowSpan, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::InsufficientWindowSpan);
+
+    std::vector<ObservedDamageEvent> dotMixed = events;
+    dotMixed[0].damageType = 2;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, dotMixed, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::UnsupportedDamageMechanic);
+
+    std::vector<ObservedDamageEvent> spellMixed = events;
+    spellMixed[0].damageType = 1;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, spellMixed, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::UnsupportedDamageMechanic);
+
+    std::vector<ObservedDamageEvent> missingMitigation = events;
+    missingMitigation[0].mitigationDetailsKnown = false;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, missingMitigation, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::MissingMitigationDetails);
+
+    std::vector<ObservedDamageEvent> spellIdMismatch = events;
+    spellIdMismatch[0].spellId = 999;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, spellIdMismatch, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::UnsupportedDamageMechanic);
+
+    std::vector<ObservedDamageEvent> foreign = events;
+    foreign.push_back(makeEvent(33999, 250, 10, 5));
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, foreign, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::SourceClosureRejected);
+    assert(assessment.sourceClosureReason == ObservedDamageSourceClosureReason::ForeignObservedSource);
+
+    ObservedDamageRateConfig shortWindow = config;
+    shortWindow.sourceClosure.observationWindowMs = 3000;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, events, nowMs, shortWindow, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::InvalidConfig);
+
+    PartySnapshot stale = snapshot;
+    stale.capturedAtMs = nowMs - 1000;
+    assert(!AssessObservedDamageRate(stale, targetGuid, events, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::SourceClosureRejected);
+    assert(assessment.sourceClosureReason == ObservedDamageSourceClosureReason::StaleSnapshot);
+}
 void TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded()
 {
     PartySnapshot snapshot;
@@ -8131,6 +8271,7 @@ int main() {
     TestClassNeutralHealerPolicyAcceptsPaladinProfile();
     TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety();
     TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet();
+    TestObservedDamageRateRequiresTwoCompleteMeleeWindows();
     TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded();
     TestPriestHealingTargetSelectionAccountsForOtherBotHealReservations();
     TestPriestHealingTargetSelectionAccountsForIncomingHealsHotsAndAbsorbs();

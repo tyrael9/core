@@ -2,7 +2,6 @@
 #define MANGOS_PARTYBOT_PERIODIC_DAMAGE_OBSERVATION_POLICY_H
 
 #include "PartyCoordinator.h"
-#include "SharedDefines.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -10,6 +9,10 @@
 
 namespace PartyBotEngine
 {
+// Scalar copy of vMaNGOS SharedDefines.h DamageEffectType::DOT. The pure
+// policy test deliberately does not include Core headers.
+constexpr std::uint8_t PeriodicDamageEffectType = 2u;
+
 enum class PeriodicDamageObservationReason : std::uint8_t
 {
     None,
@@ -213,7 +216,7 @@ inline bool AssessPeriodicDamageObservation(
         if (event.targetGuid != before.targetGuid ||
             event.attackerGuid != before.casterGuid ||
             event.spellId != before.spellId ||
-            event.damageType != static_cast<std::uint8_t>(DOT) ||
+            event.damageType != PeriodicDamageEffectType ||
             event.groupId != before.groupId ||
             event.mapId != before.mapId ||
             event.instanceId != before.instanceId ||

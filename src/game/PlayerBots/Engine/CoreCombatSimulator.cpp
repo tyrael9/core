@@ -15671,10 +15671,11 @@ if (f54mPassed)
     if (f58cSnapshotBuilt)
         f58cSnapshot = *f58cSnapshotView;
     std::vector<ObservedDamageEvent> f58cObservedEvents;
+    // Read the full encounter window: source-closure must see a current
+    // hostile's intervening hits on another party member, even after it returns.
     bool const f58cEventWindowComplete = f58cCoordinatorActive && dps &&
-        f58dCoordinator->CopyRecentObservedDamageEvents(
-            dps->GetObjectGuid().GetRawValue(), f58cNowMs, f58cQueryWindowMs,
-            f58cObservedEvents);
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58cNowMs, f58cQueryWindowMs, f58cObservedEvents);
     ObservedDamageSourceClosureConfig f58cConfig;
     f58cConfig.groupId = group->GetId();
     f58cConfig.mapId = map.GetId();
@@ -15722,6 +15723,9 @@ if (f54mPassed)
     {
         ObservedDamageEvent foreign = f58cForeignEvents.back();
         foreign.attackerGuid = 0xF58C000000000001ULL;
+        // Keep the injected foreign source aimed at the assessed member even
+        // when the encounter-wide history's newest row belongs to another target.
+        foreign.targetGuid = dps ? dps->GetObjectGuid().GetRawValue() : 0u;
         f58cForeignEvents.push_back(foreign);
     }
     ObservedDamageSourceClosureAssessment f58cForeignAssessment;
@@ -15816,6 +15820,133 @@ if (f54mPassed)
             static_cast<std::uint64_t>(f58dSource0Pressure) + f58dSource1Pressure &&
         f58dAssessment.timeToHealthDepletionLowerBoundMs == f58dExpectedTtdMs &&
         f58dDotRejected && f58dMissingMitigationRejected;
+
+    // F58i: a live hostile switches from the assessed DPS member to another
+    // Group member, lands real damage, then returns to DPS. Encounter-wide
+    // observations must invalidate both source closure and the melee-rate view.
+    Creature* f58iSource = f58dHostiles[0].creature;
+    uint32 const f58iHealerHealthBefore = healer ? healer->GetHealth() : 0u;
+    bool f58iSourceSwitchedAway = false;
+    bool f58iOtherTargetHit = false;
+    bool f58iSourceReturned = false;
+    bool f58iReturnHit = false;
+    if (f58dPassed && f58iSource && f58iSource->IsAlive() &&
+        f58iSource->AI() && healer && healer->IsAlive() &&
+        dps && dps->IsAlive())
+    {
+        f58iSource->AI()->AttackStart(healer);
+        f58iSourceSwitchedAway = f58iSource->GetVictim() == healer;
+        if (f58iSourceSwitchedAway)
+        {
+            uint32 const before = healer->GetHealth();
+            CleanDamage mitigation(15u, BASE_ATTACK, MELEE_HIT_NORMAL, 5u, 3);
+            uint32 const dealt = f58iSource->DealDamage(
+                healer, 20u, &mitigation, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            f58iOtherTargetHit = dealt > 0u && healer->GetHealth() < before;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        f58iSource->AI()->AttackStart(dps);
+        f58iSourceReturned = f58iSource->GetVictim() == dps;
+        if (f58iSourceReturned)
+        {
+            uint32 const before = dps->GetHealth();
+            CleanDamage mitigation(15u, BASE_ATTACK, MELEE_HIT_NORMAL, 5u, 3);
+            uint32 const dealt = f58iSource->DealDamage(
+                dps, 20u, &mitigation, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            f58iReturnHit = dealt > 0u && dps->GetHealth() < before;
+        }
+    }
+
+    uint32 const f58iNowMs = WorldTimer::getMSTime();
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58iSnapshotView =
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter() &&
+            dps && dps->IsAlive()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58iNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58iSnapshot;
+    bool const f58iSnapshotBuilt = f58iSnapshotView != nullptr;
+    if (f58iSnapshotBuilt)
+        f58iSnapshot = *f58iSnapshotView;
+
+    uint32 const f58iWindowMs = std::min<uint32>(
+        f58cConfig.observationWindowMs,
+        f58cQueryWindowMs + (f58iNowMs - f58cNowMs) + 1u);
+    std::vector<ObservedDamageEvent> f58iEvents;
+    bool const f58iEventHistoryComplete = f58dCoordinator &&
+        f58dCoordinator->HasActiveEncounter() &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58iNowMs, f58iWindowMs, f58iEvents);
+    Guid const f58iSourceGuid = f58iSource
+        ? f58iSource->GetObjectGuid().GetRawValue() : 0u;
+    Guid const f58iDpsGuid = dps
+        ? dps->GetObjectGuid().GetRawValue() : 0u;
+    Guid const f58iHealerGuid = healer
+        ? healer->GetObjectGuid().GetRawValue() : 0u;
+    bool f58iSwitchedTargetEvent = false;
+    for (ObservedDamageEvent const& event : f58iEvents)
+        if (event.attackerGuid == f58iSourceGuid &&
+            event.targetGuid == f58iHealerGuid)
+            f58iSwitchedTargetEvent = true;
+
+    bool f58iCurrentTargetRestored = false;
+    if (f58iSnapshotBuilt && f58iSnapshot.hostilesComplete)
+        for (HostileSnapshot const& hostile : f58iSnapshot.hostiles)
+            if (hostile.guid == f58iSourceGuid &&
+                hostile.victimGuid == f58iDpsGuid)
+                f58iCurrentTargetRestored = true;
+
+    ObservedDamageSourceClosureAssessment f58iClosureAssessment;
+    bool const f58iClosureRejected = f58iSnapshotBuilt && dps &&
+        f58iEventHistoryComplete &&
+        !AssessObservedDamageSourceClosure(
+            f58iSnapshot, f58iDpsGuid, f58iEvents, f58iNowMs,
+            f58cConfig, f58iClosureAssessment) &&
+        f58iClosureAssessment.reason ==
+            ObservedDamageSourceClosureReason::TargetChangedDuringWindow;
+    ObservedDamageRateAssessment f58iRateAssessment;
+    bool const f58iRateRejected = f58iSnapshotBuilt && dps &&
+        f58iEventHistoryComplete &&
+        !AssessObservedDamageRate(
+            f58iSnapshot, f58iDpsGuid, f58iEvents, f58iNowMs,
+            f58dConfig, f58iRateAssessment) &&
+        f58iRateAssessment.reason ==
+            ObservedDamageRateReason::SourceClosureRejected &&
+        f58iRateAssessment.sourceClosureReason ==
+            ObservedDamageSourceClosureReason::TargetChangedDuringWindow;
+
+    bool const f58iPassed = f58dPassed &&
+        f58iSourceSwitchedAway && f58iOtherTargetHit &&
+        f58iSourceReturned && f58iReturnHit &&
+        f58iEventHistoryComplete && f58iSwitchedTargetEvent &&
+        f58iSnapshotBuilt && f58iSnapshot.hostilesComplete &&
+        f58iCurrentTargetRestored && f58iClosureRejected && f58iRateRejected;
+    sLog.Out(LOG_BASIC, f58iPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58i current hostile target transition invalidation: sourceSwitchedAway=%u otherTargetHit=%u sourceReturned=%u returnHit=%u eventHistoryComplete=%u switchedTargetEvent=%u currentTargetRestored=%u closureRejected=%u rateRejected=%u.",
+        f58iSourceSwitchedAway ? 1u : 0u,
+        f58iOtherTargetHit ? 1u : 0u,
+        f58iSourceReturned ? 1u : 0u,
+        f58iReturnHit ? 1u : 0u,
+        f58iEventHistoryComplete ? 1u : 0u,
+        f58iSwitchedTargetEvent ? 1u : 0u,
+        f58iCurrentTargetRestored ? 1u : 0u,
+        f58iClosureRejected ? 1u : 0u,
+        f58iRateRejected ? 1u : 0u);
+    if (f58iPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58i used real Core damage observations across an actual hostile target switch; after the hostile returned to the assessed member, source closure and melee pressure both rejected the mixed-target window.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58i real Core target-switch invalidation fixture failed.");
+
+    if (healer && f58iHealerHealthBefore)
+        healer->SetHealth(f58iHealerHealthBefore);
+
     if (dps && f58dDpsHealthBefore)
         dps->SetHealth(f58dDpsHealthBefore);
     if (f58dCoordinator && f58dCoordinator->HasActiveEncounter())
@@ -15858,10 +15989,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] Required F54o/F57a/F55c/F54q/F54r/F54s/F54t/F54u Core spell admission lifecycle fixtures failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle or F58i target-transition fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

@@ -258,13 +258,31 @@ The most recent HEAD's documentation-only push/PR checks [#46585643877](https://
 
 **Boundary:** this is one simple, non-scripted periodic-damage spell shape, not a general DoT forecast. It does not admit DOT into F58d, handle periodic leech/percent-health/area/weapon-based/ramping damage, merge overlapping caster sources, infer future ticks through refreshes, or invalidate all attacker/target/mechanism regime changes. Keep unknown mechanics Unknown; F58a remains disconnected, healer actions remain unregistered, and the Core `m_timer > 0` deferred-cast veto remains unchanged.
 
-## F58h — per-source recent-sample freshness guard (CI pending)
+## F58h — per-source recent-sample freshness guard (trusted CI validated; pure-policy scope)
 
 F58h adds `maximumNewestSampleAgeMs=2000` to `ObservedDamageRateConfig`. After source closure and both per-source age-band rate calculations succeed, every current hostile must have a recent-window sample no older than this threshold; otherwise `AssessObservedDamageRate` rejects with `StaleRecentWindow`. A zero threshold or one greater than half the total observation window is invalid configuration and fails closed.
 
 The pure regression intentionally preserves all F58d source-closure, sample-count and minimum-span requirements while placing the two samples in each recent window at ages 4,000ms and 3,000ms. Both windows are structurally valid, but the newest sample is too old and must reject as `StaleRecentWindow`. A separate test sets the configured freshness age above half the window and requires `InvalidConfig`. Implementation [66f6c22](https://github.com/tyrael9/core/commit/66f6c22ba2d030e7dff34db1df03706343188a9) and tests [6725f93](https://github.com/tyrael9/core/commit/6725f9303aada387ed00aa86d535efa4636bd9ae) are committed.
 
-Trusted push [#46589011660](https://github.com/tyrael9/core/actions/runs/46589011660) is queued for the full Linux ARM64 / Vanilla 5875 build and Core-backed simulator. PR-safe CI is expected to run pure tests, report collector, Configure, the full build and harness syntax; F58h remains unaccepted until the relevant runs finish successfully. This guard only rejects stale recent melee-rate evidence. It does not detect why an attacker stopped producing observations, close attacker/target/damage-mechanism transitions, combine spell-direct or periodic events into F58d, or authorize production healing.
+Trusted push [#46589252796](https://github.com/tyrael9/core/actions/runs/46589252796) passed pure tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 build, simulator harness syntax, fixture-secret preflight and the existing Core-backed simulator. PR-safe [#46589258379](https://github.com/tyrael9/core/actions/runs/46589258379) passed its public validation. This confirms the pure policy and build integration; the existing Core run re-exercised F58d, but did not add a separate natural-source stale-sample runtime marker.
+
+**Boundary:** this guard rejects stale recent melee-rate evidence. It does not identify why a source went quiet, detect attacker/target/mechanism transitions, combine spell-direct or periodic events into F58d, or authorize production healing.
+
+## F58i — encounter-wide hostile target-switch invalidation (Core fixture wired; trusted runtime pending)
+
+The target-filtered history API was insufficient for transition detection: after a current hostile hit another Group member and then returned to the assessed member, the earlier off-target event could not be seen by a target-filtered copy. `PartyCoordinator::CopyRecentEncounterObservedDamageEvents` now returns the bounded encounter window across all targets while retaining the same encounter-active, incomplete-history, age-wrap, shard and event-integrity gates.
+
+Pure tests verify:
+- encounter-wide history contains events for multiple targets, while target-filtered copies remain isolated;
+- a currently enumerated hostile that hit another party member during the window makes source closure reject with `TargetChangedDuringWindow`;
+- the F58d rate policy propagates the same source-closure rejection;
+- an unrelated, non-current attacker hitting a different Group member does not contaminate the selected target's estimate.
+
+These tests and the full ARM64 / Vanilla 5875 build passed trusted run [#46594902266](https://github.com/tyrael9/core/actions/runs/46594902266); PR-safe [#46594912849](https://github.com/tyrael9/core/actions/runs/46594912849) also passed. **That trusted run did not yet prove the Core transition path:** its existing simulator still called the target-filtered copy API, so no dedicated F58i runtime marker was emitted.
+
+The simulator now uses encounter-wide event history for F58c/F58d and has a separate mandatory F58i scenario. A real hostile Creature switches from the assessed DPS Player to the healer, deals real Core damage, returns to DPS, and deals another real hit. A freshly rebuilt Core snapshot confirms the source currently targets DPS; the encounter-wide event history must retain the healer hit; both `AssessObservedDamageSourceClosure` and `AssessObservedDamageRate` must reject with `TargetChangedDuringWindow`. The runner checks the exact F58i PASS line and the simulator treats the fixture as an aggregate hard gate.
+
+**Acceptance:** a trusted ARM64 / Vanilla 5875 run must show all F58i flags, clean GDB inferior exit, final simulator `Runtime PASS` and wrapper success. This fixture does not connect the forecast to F58a or production healer selection.
 
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 

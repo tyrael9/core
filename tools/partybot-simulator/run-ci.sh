@@ -319,6 +319,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58d built a conservative two-window me
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58d two-window melee pressure rate and health-depletion lower bound." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F58i used real Core damage observations across an actual hostile target switch; after the hostile returned to the assessed member, source closure and melee pressure both rejected the mixed-target window." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F58i did not validate encounter-wide damage history and target-transition invalidation against real Core damage." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F58i real Core hostile target-switch invalidation." | tee -a "$LOG_FILE"
 engine_action_attempt_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_attempt .*action=core_player_heal([[:space:]]|$)' "$LOG_FILE" || true)"
 engine_action_result_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_result .*action=core_player_heal .*attempted=1 result=success reason=adapter_returned_success([^[:alnum:]_]|$)' "$LOG_FILE" || true)"
 if [[ "$engine_action_attempt_count" != "2" || "$engine_action_result_count" != "2" ]]; then

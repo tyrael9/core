@@ -305,13 +305,19 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
 
             std::vector<PeriodicDamageAuraSnapshot> appliedAuras;
             PeriodicDamageAuraSnapshot applied;
-            if (CapturePeriodicDamageAura(
-                    target, ShadowWordPainRank8SpellId, applied, appliedAuras))
+            bool const capturedUniqueAura = CapturePeriodicDamageAura(
+                target, ShadowWordPainRank8SpellId, applied, appliedAuras);
+            ++spellAttempts;
+            if (capturedUniqueAura)
             {
                 before = applied;
                 dotApplied = true;
             }
-            ++spellAttempts;
+            else if (!appliedAuras.empty())
+            {
+                // An existing/overlapping application is not a retryable miss.
+                break;
+            }
         }
         if (!dotApplied)
             break;

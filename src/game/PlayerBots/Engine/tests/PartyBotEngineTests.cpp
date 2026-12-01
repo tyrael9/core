@@ -4061,9 +4061,9 @@ void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
     assert(copied[0].mapId == snapshot.mapId);
     assert(copied[0].instanceId == snapshot.instanceId);
 
-    // A complete interval with no hits for another member is valid. A later
+    // A complete interval with no hits for a third member is valid. A later
     // estimator must still require its own minimum number of samples.
-    assert(coordinator.CopyRecentObservedDamageEvents(9002, 2000, 1000, copied));
+    assert(coordinator.CopyRecentObservedDamageEvents(9003, 2000, 1000, copied));
     assert(copied.empty());
     assert(!coordinator.CopyRecentObservedDamageEvents(
         9001, 2000, PartyCoordinator::MaxObservedDamageWindowMs + 1, copied));
@@ -5343,6 +5343,9 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     target.online = true;
     target.alive = true;
     snapshot.members.push_back(target);
+    PartyMemberSnapshot otherTarget = target;
+    otherTarget.guid = 32002;
+    snapshot.members.push_back(otherTarget);
 
     auto addHostile = [&](Guid guid)
     {
@@ -5416,6 +5419,16 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     assert(assessment.reason == ObservedDamageRateReason::SourceClosureRejected);
     assert(assessment.sourceClosureReason ==
         ObservedDamageSourceClosureReason::TargetChangedDuringWindow);
+
+    // An unrelated attacker damaging a different member does not contaminate
+    // this target's forecast or the current hostile set.
+    std::vector<ObservedDamageEvent> unrelatedTargetDamage = events;
+    ObservedDamageEvent unrelatedTargetHit = makeEvent(33999, 100, 10, 5);
+    unrelatedTargetHit.targetGuid = otherTarget.guid;
+    unrelatedTargetDamage.push_back(unrelatedTargetHit);
+    assert(AssessObservedDamageRate(
+        snapshot, targetGuid, unrelatedTargetDamage, nowMs, config, assessment));
+    assert(assessment.totalPressurePerSecond == 36);
 
     // Both age bands can satisfy sample-count/span checks while the newest
     // sample is still too old to represent a current pressure regime.

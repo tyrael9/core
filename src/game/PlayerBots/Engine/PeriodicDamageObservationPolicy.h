@@ -2,7 +2,7 @@
 #define MANGOS_PARTYBOT_PERIODIC_DAMAGE_OBSERVATION_POLICY_H
 
 #include "PartyCoordinator.h"
-#include "SpellDefines.h"
+#include "SharedDefines.h"
 
 #include <algorithm>
 #include <cstdint>

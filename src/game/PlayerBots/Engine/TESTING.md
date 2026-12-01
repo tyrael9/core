@@ -258,6 +258,14 @@ The most recent HEAD's documentation-only push/PR checks [#46585643877](https://
 
 **Boundary:** this is one simple, non-scripted periodic-damage spell shape, not a general DoT forecast. It does not admit DOT into F58d, handle periodic leech/percent-health/area/weapon-based/ramping damage, merge overlapping caster sources, infer future ticks through refreshes, or invalidate all attacker/target/mechanism regime changes. Keep unknown mechanics Unknown; F58a remains disconnected, healer actions remain unregistered, and the Core `m_timer > 0` deferred-cast veto remains unchanged.
 
+## F58h — per-source recent-sample freshness guard (CI pending)
+
+F58h adds `maximumNewestSampleAgeMs=2000` to `ObservedDamageRateConfig`. After source closure and both per-source age-band rate calculations succeed, every current hostile must have a recent-window sample no older than this threshold; otherwise `AssessObservedDamageRate` rejects with `StaleRecentWindow`. A zero threshold or one greater than half the total observation window is invalid configuration and fails closed.
+
+The pure regression intentionally preserves all F58d source-closure, sample-count and minimum-span requirements while placing the two samples in each recent window at ages 4,000ms and 3,000ms. Both windows are structurally valid, but the newest sample is too old and must reject as `StaleRecentWindow`. A separate test sets the configured freshness age above half the window and requires `InvalidConfig`. Implementation [66f6c22](https://github.com/tyrael9/core/commit/66f6c22ba2d030e7dff34db1df03706343188a9) and tests [6725f93](https://github.com/tyrael9/core/commit/6725f9303aada387ed00aa86d535efa4636bd9ae) are committed.
+
+Trusted push [#46589011660](https://github.com/tyrael9/core/actions/runs/46589011660) is queued for the full Linux ARM64 / Vanilla 5875 build and Core-backed simulator. PR-safe CI is expected to run pure tests, report collector, Configure, the full build and harness syntax; F58h remains unaccepted until the relevant runs finish successfully. This guard only rejects stale recent melee-rate evidence. It does not detect why an attacker stopped producing observations, close attacker/target/damage-mechanism transitions, combine spell-direct or periodic events into F58d, or authorize production healing.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

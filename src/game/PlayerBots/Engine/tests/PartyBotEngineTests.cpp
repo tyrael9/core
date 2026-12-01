@@ -5423,7 +5423,7 @@ PeriodicDamageAuraSnapshot MakePeriodicDamageAuraSnapshot(
     std::uint32_t completedTicks, std::uint32_t nextTickMs = 3000u)
 {
     PeriodicDamageAuraSnapshot aura;
-    aura.spellId = 25368;
+    aura.spellId = 10894;
     aura.casterGuid = 7001;
     aura.targetGuid = 9001;
     aura.groupId = 812;

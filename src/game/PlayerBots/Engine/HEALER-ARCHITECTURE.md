@@ -1,6 +1,6 @@
 # Cross-class healer architecture
 
-Status: design contract and rollout plan, 2026-11-29. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter.
+Status: design contract and rollout plan, refreshed 2026-12-01. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter.
 
 ## Decision
 

@@ -9,6 +9,7 @@
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
 #include "ObservedDamageRatePolicy.h"
+#include "PeriodicDamageObservationPolicy.h"
 #include "ShamanHealingPolicy.h"
 #include "PriestHealingPolicy.h"
 #include "HealingForecast.h"
@@ -5416,6 +5417,181 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     assert(assessment.reason == ObservedDamageRateReason::SourceClosureRejected);
     assert(assessment.sourceClosureReason == ObservedDamageSourceClosureReason::StaleSnapshot);
 }
+
+PeriodicDamageAuraSnapshot MakePeriodicDamageAuraSnapshot(
+    std::uint32_t capturedAtMs, std::uint32_t remainingDurationMs,
+    std::uint32_t completedTicks, std::uint32_t nextTickMs = 3000u)
+{
+    PeriodicDamageAuraSnapshot aura;
+    aura.spellId = 25368;
+    aura.casterGuid = 7001;
+    aura.targetGuid = 9001;
+    aura.groupId = 812;
+    aura.mapId = 33;
+    aura.instanceId = 101;
+    aura.applyTimeSeconds = 12345;
+    aura.capturedAtMs = capturedAtMs;
+    aura.remainingDurationMs = remainingDurationMs;
+    aura.maxDurationMs = 18000;
+    aura.periodMs = 3000;
+    aura.nextTickMs = nextTickMs;
+    aura.completedTicks = completedTicks;
+    aura.maxTicks = 6;
+    aura.present = true;
+    aura.casterResolved = true;
+    aura.targetAlive = true;
+    aura.periodicDamage = true;
+    return aura;
+}
+
+ObservedDamageEvent MakePeriodicDamageEvent(
+    std::uint32_t occurredAtMs, std::uint32_t healthBefore,
+    std::uint32_t healthAfter, std::uint32_t absorbed = 0)
+{
+    ObservedDamageEvent event;
+    event.targetGuid = 9001;
+    event.attackerGuid = 7001;
+    event.damageAmount = healthBefore - healthAfter;
+    event.healthBefore = healthBefore;
+    event.healthAfter = healthAfter;
+    event.spellId = 25368;
+    event.occurredAtMs = occurredAtMs;
+    event.damageType = static_cast<std::uint8_t>(DOT);
+    event.periodicAbsorbedAmount = absorbed;
+    event.periodicResistedAmount = 0;
+    event.periodicMitigationDetailsKnown = true;
+    event.groupId = 812;
+    event.mapId = 33;
+    event.instanceId = 101;
+    return event;
+}
+
+void TestPeriodicDamageObservationRequiresNaturalStableAuraTicks()
+{
+    PeriodicDamageAuraSnapshot before =
+        MakePeriodicDamageAuraSnapshot(1000, 17000, 0, 1000);
+    PeriodicDamageAuraSnapshot after =
+        MakePeriodicDamageAuraSnapshot(6000, 12000, 2, 3000);
+    std::vector<PeriodicDamageAuraSnapshot> current = {after};
+    std::vector<ObservedDamageEvent> events = {
+        MakePeriodicDamageEvent(2000, 1000, 900, 24),
+        MakePeriodicDamageEvent(5000, 900, 800, 0)
+    };
+
+    PeriodicDamageObservationAssessment assessment;
+    assert(AssessPeriodicDamageObservation(
+        before, after, current, events, true, assessment));
+    assert(assessment.complete);
+    assert(assessment.reason == PeriodicDamageObservationReason::None);
+    assert(assessment.tickCount == 2);
+    assert(assessment.totalHealthLoss == 200);
+    assert(assessment.totalAbsorbed == 24);
+
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, events, false, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::IncompleteHistory);
+
+    PeriodicDamageAuraSnapshot missingCaster = before;
+    missingCaster.casterGuid = 0;
+    missingCaster.casterResolved = false;
+    assert(!AssessPeriodicDamageObservation(
+        missingCaster, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::MissingCaster);
+
+    PeriodicDamageAuraSnapshot scripted = before;
+    scripted.scripted = true;
+    assert(!AssessPeriodicDamageObservation(
+        scripted, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::UnsupportedAura);
+
+    PeriodicDamageAuraSnapshot area = before;
+    area.areaAura = true;
+    assert(!AssessPeriodicDamageObservation(
+        area, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::UnsupportedAura);
+
+    PeriodicDamageAuraSnapshot wrongType = before;
+    wrongType.periodicDamage = false;
+    assert(!AssessPeriodicDamageObservation(
+        wrongType, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::UnsupportedAura);
+
+    PeriodicDamageAuraSnapshot noDuration = before;
+    noDuration.remainingDurationMs = 0;
+    assert(!AssessPeriodicDamageObservation(
+        noDuration, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::InvalidDuration);
+
+    PeriodicDamageAuraSnapshot noPeriod = before;
+    noPeriod.periodMs = 0;
+    assert(!AssessPeriodicDamageObservation(
+        noPeriod, after, current, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::InvalidCadence);
+
+    std::vector<PeriodicDamageAuraSnapshot> overlapping = {after, after};
+    overlapping[1].casterGuid = 8002;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, overlapping, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::OverlappingApplication);
+
+    PeriodicDamageAuraSnapshot refreshed = after;
+    refreshed.applyTimeSeconds += 1;
+    std::vector<PeriodicDamageAuraSnapshot> refreshedCurrent = {refreshed};
+    assert(!AssessPeriodicDamageObservation(
+        before, refreshed, refreshedCurrent, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::RefreshedDuringWindow);
+
+    PeriodicDamageAuraSnapshot durationReset = after;
+    durationReset.remainingDurationMs = before.remainingDurationMs;
+    std::vector<PeriodicDamageAuraSnapshot> durationResetCurrent = {durationReset};
+    assert(!AssessPeriodicDamageObservation(
+        before, durationReset, durationResetCurrent, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::RefreshedDuringWindow);
+
+    PeriodicDamageAuraSnapshot tickReset = after;
+    tickReset.completedTicks = 0;
+    std::vector<PeriodicDamageAuraSnapshot> tickResetCurrent = {tickReset};
+    assert(!AssessPeriodicDamageObservation(
+        before, tickReset, tickResetCurrent, events, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::RefreshedDuringWindow);
+
+    std::vector<ObservedDamageEvent> duplicateTimestamp = events;
+    duplicateTimestamp[1].occurredAtMs = duplicateTimestamp[0].occurredAtMs;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, duplicateTimestamp, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::DuplicateTimestamp);
+
+    std::vector<ObservedDamageEvent> cadenceMismatch = events;
+    cadenceMismatch[1].occurredAtMs = 4000;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, cadenceMismatch, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::CadenceMismatch);
+
+    std::vector<ObservedDamageEvent> sourceChanged = events;
+    sourceChanged[1].attackerGuid = 8002;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, sourceChanged, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::EventIdentityMismatch);
+
+    std::vector<ObservedDamageEvent> wrongShard = events;
+    wrongShard[1].instanceId = 102;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, wrongShard, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::EventIdentityMismatch);
+
+    std::vector<ObservedDamageEvent> missingMitigation = events;
+    missingMitigation[0].periodicMitigationDetailsKnown = false;
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, missingMitigation, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::MissingMitigationDetails);
+
+    std::vector<ObservedDamageEvent> missingTick = events;
+    missingTick.pop_back();
+    assert(!AssessPeriodicDamageObservation(
+        before, after, current, missingTick, true, assessment));
+    assert(assessment.reason == PeriodicDamageObservationReason::EventCountMismatch);
+}
+
 void TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded()
 {
     PartySnapshot snapshot;
@@ -8283,6 +8459,7 @@ int main() {
     TestSurvivalFirstHealerTargetPrioritizesEmergencyAndTankSafety();
     TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet();
     TestObservedDamageRateRequiresTwoCompleteMeleeWindows();
+    TestPeriodicDamageObservationRequiresNaturalStableAuraTicks();
     TestPriestHealingTargetSelectionIsDeterministicAndSnapshotBounded();
     TestPriestHealingTargetSelectionAccountsForOtherBotHealReservations();
     TestPriestHealingTargetSelectionAccountsForIncomingHealsHotsAndAbsorbs();

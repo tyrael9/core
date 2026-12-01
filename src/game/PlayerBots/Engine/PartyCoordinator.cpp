@@ -132,8 +132,27 @@ bool PartyCoordinator::CopyRecentObservedDamageEvents(
     Guid targetGuid, std::uint32_t nowMs, std::uint32_t windowMs,
     std::vector<ObservedDamageEvent>& events) const
 {
+    if (!targetGuid)
+    {
+        events.clear();
+        return false;
+    }
+    return CopyRecentObservedDamageEventsImpl(targetGuid, nowMs, windowMs, events);
+}
+
+bool PartyCoordinator::CopyRecentEncounterObservedDamageEvents(
+    std::uint32_t nowMs, std::uint32_t windowMs,
+    std::vector<ObservedDamageEvent>& events) const
+{
+    return CopyRecentObservedDamageEventsImpl(0, nowMs, windowMs, events);
+}
+
+bool PartyCoordinator::CopyRecentObservedDamageEventsImpl(
+    Guid targetGuid, std::uint32_t nowMs, std::uint32_t windowMs,
+    std::vector<ObservedDamageEvent>& events) const
+{
     events.clear();
-    if (!targetGuid || !windowMs || windowMs > MaxObservedDamageWindowMs ||
+    if (!windowMs || windowMs > MaxObservedDamageWindowMs ||
         !m_encounterActive || !m_encounterId)
         return false;
     std::uint32_t const encounterAge = nowMs - m_encounterStartedAtMs;
@@ -153,7 +172,7 @@ bool PartyCoordinator::CopyRecentObservedDamageEvents(
             events.clear();
             return false;
         }
-        if (age > windowMs || event.targetGuid != targetGuid)
+        if (age > windowMs || (targetGuid && event.targetGuid != targetGuid))
             continue;
         if (event.groupId != m_encounterGroupId ||
             event.mapId != m_encounterMapId ||
@@ -162,7 +181,7 @@ bool PartyCoordinator::CopyRecentObservedDamageEvents(
             events.clear();
             return false;
         }
-        if (!event.attackerGuid)
+        if (!event.targetGuid || !event.attackerGuid)
         {
             events.clear();
             return false;

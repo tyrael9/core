@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <memory>
 #include <thread>
+#include <string>
 #include <vector>
 
 namespace PartyBotEngine
@@ -227,6 +228,11 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
     uint32 stage = 0;
     SpellCastResult shieldResult = SPELL_FAILED_ERROR;
     SpellCastResult castResult = SPELL_FAILED_ERROR;
+    bool shieldImmuneBeforeCast = false;
+    bool shieldAlreadyActiveBeforeCast = false;
+    uint32 targetAuraHolderCountBeforeShield = 0;
+    uint32 targetImmunityEntryCountBeforeShield = 0;
+    std::string targetAuraSpellIdsBeforeShield;
     uint32 spellAttempts = 0;
     bool casterPendingAfterCast = false;
     uint32 firstTickAdvanceMs = 0, secondTickAdvanceMs = 0;
@@ -291,6 +297,19 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
 
         target->SetMaxHealth(FixtureHealth);
         target->SetHealth(FixtureHealth);
+        shieldImmuneBeforeCast = target->IsImmuneToSpell(shieldSpell);
+        shieldAlreadyActiveBeforeCast = target->HasAura(PowerWordShieldRank1SpellId);
+        targetAuraHolderCountBeforeShield = static_cast<uint32>(
+            target->GetSpellAuraHolderMap().size());
+        for (auto const& immunityList : target->m_spellImmune)
+            targetImmunityEntryCountBeforeShield +=
+                static_cast<uint32>(immunityList.size());
+        for (auto const& auraEntry : target->GetSpellAuraHolderMap())
+        {
+            if (!targetAuraSpellIdsBeforeShield.empty())
+                targetAuraSpellIdsBeforeShield += ",";
+            targetAuraSpellIdsBeforeShield += std::to_string(auraEntry.first);
+        }
         shieldResult = target->CastSpell(
             target, shieldSpell, true, nullptr, nullptr,
             target->GetObjectGuid());
@@ -426,7 +445,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         assessment.totalAbsorbed > 0u && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u stage=%u encounter=%u shieldResult=%u castResult=%u attempts=%u casterPending=%u auraCount=%u.",
+        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u stage=%u encounter=%u shieldResult=%u castResult=%u attempts=%u casterPending=%u auraCount=%u shieldImmune=%u shieldAlreadyActive=%u targetAuraHolders=%u immunityEntries=%u targetAuraIds=%s.",
         ShadowWordPainRank8SpellId,
         static_cast<unsigned long long>(before.casterGuid),
         static_cast<unsigned long long>(before.targetGuid),
@@ -439,7 +458,10 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         static_cast<uint32>(assessment.reason), stage, encounterStarted,
         static_cast<uint32>(shieldResult), static_cast<uint32>(castResult),
         spellAttempts, casterPendingAfterCast,
-        static_cast<uint32>(currentAuras.size()));
+        static_cast<uint32>(currentAuras.size()), shieldImmuneBeforeCast,
+        shieldAlreadyActiveBeforeCast, targetAuraHolderCountBeforeShield,
+        targetImmunityEntryCountBeforeShield,
+        targetAuraSpellIdsBeforeShield.c_str());
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

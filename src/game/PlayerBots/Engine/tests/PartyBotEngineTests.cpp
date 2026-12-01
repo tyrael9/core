@@ -5408,6 +5408,27 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     assert(assessment.totalPressurePerSecond == 36);
     assert(assessment.timeToHealthDepletionLowerBoundMs == 8333);
 
+    // A single current hostile with a large adjacent-window jump is not a
+    // stable pressure source. Do not let the other source's stable rate mask it.
+    std::vector<ObservedDamageEvent> unstablePerSourceRate = events;
+    for (std::size_t index : {std::size_t(4), std::size_t(6)})
+    {
+        unstablePerSourceRate[index].damageAmount = 100;
+        unstablePerSourceRate[index].healthAfter = 400;
+    }
+    assert(!AssessObservedDamageRate(
+        snapshot, targetGuid, unstablePerSourceRate, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::UnstableSourceRate);
+    assert(assessment.sourceClosureReason == ObservedDamageSourceClosureReason::None);
+    assert(!assessment.IsComplete());
+    assert(assessment.sources.empty() && assessment.totalPressurePerSecond == 0);
+
+    ObservedDamageRateConfig invalidRateRatio = config;
+    invalidRateRatio.maximumAdjacentWindowRateRatioBasisPoints = 9999;
+    assert(!AssessObservedDamageRate(
+        snapshot, targetGuid, events, nowMs, invalidRateRatio, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::InvalidConfig);
+
     // Encounter-wide history must reject a current source that hit another
     // party member during this target's otherwise complete rate window.
     std::vector<ObservedDamageEvent> targetChangedRates = events;

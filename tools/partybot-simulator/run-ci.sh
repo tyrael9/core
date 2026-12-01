@@ -1558,7 +1558,7 @@ if [[ -z "$f58g_line" ]]; then
     echo "[PartyBotSimulator] F58g periodic-damage observation summary was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-for expected in "spellId=25368" "ticksBefore=0" "ticksAfter=2" "events=2" "historyComplete=1" "cleanup=1"; do
+for expected in "spellId=10894" "ticksBefore=0" "ticksAfter=2" "events=2" "historyComplete=1" "cleanup=1"; do
     if [[ "$f58g_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F58g periodic-damage assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

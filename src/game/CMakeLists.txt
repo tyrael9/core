@@ -200,6 +200,7 @@ set (game_SRCS
     PlayerBots/Engine/AuraScriptProcSimulator.cpp
     PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
     PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
+    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp

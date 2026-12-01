@@ -5454,7 +5454,7 @@ ObservedDamageEvent MakePeriodicDamageEvent(
     event.damageAmount = healthBefore - healthAfter;
     event.healthBefore = healthBefore;
     event.healthAfter = healthAfter;
-    event.spellId = 25368;
+    event.spellId = 10894;
     event.occurredAtMs = occurredAtMs;
     event.damageType = static_cast<std::uint8_t>(DOT);
     event.periodicAbsorbedAmount = absorbed;

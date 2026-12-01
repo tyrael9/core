@@ -224,8 +224,11 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
     bool dotApplied = false;
     bool historyComplete = false;
     bool cleanup = false;
+    uint32 stage = 0;
+    SpellCastResult shieldResult = SPELL_FAILED_ERROR;
     SpellCastResult castResult = SPELL_FAILED_ERROR;
     uint32 spellAttempts = 0;
+    bool casterPendingAfterCast = false;
     uint32 firstTickAdvanceMs = 0, secondTickAdvanceMs = 0;
     uint32 const originalMaxHealth = target->GetMaxHealth();
     uint32 const originalHealth = target->GetHealth();
@@ -244,6 +247,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         if (!caster)
             break;
 
+        stage = 1;
         casterGuidBeforeCleanup = caster->GetObjectGuid();
         caster->SetFactionTemplateId(hostileFaction);
         caster->SetLevel(std::max<uint32>(target->GetLevel(), 63u));
@@ -283,35 +287,47 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
             coordinator->GetEncounterInstanceId() == map.GetInstanceId();
         if (!encounterStarted)
             break;
+        stage = 2;
 
         target->SetMaxHealth(FixtureHealth);
         target->SetHealth(FixtureHealth);
-        SpellCastResult const shieldResult = target->CastSpell(
+        shieldResult = target->CastSpell(
             target, shieldSpell, true, nullptr, nullptr,
             target->GetObjectGuid());
         shieldApplied = shieldResult == SPELL_CAST_OK &&
             target->HasAura(PowerWordShieldRank1SpellId);
         if (!shieldApplied)
             break;
+        stage = 3;
 
+        // Triggered casts can still enter Core's SpellEvent queue. Advance
+        // only the real Unit event processors for a short bounded interval
+        // before taking the baseline Aura snapshot; this is deliberately
+        // shorter than SW:P's periodic cadence, so ticksBefore must remain 0.
         uint32 const maxSpellAttempts = 16u;
         while (spellAttempts < maxSpellAttempts && !dotApplied)
         {
             castResult = caster->CastSpell(
                 target, dotSpell, true, nullptr, nullptr,
                 caster->GetObjectGuid());
+            ++spellAttempts;
             if (castResult != SPELL_CAST_OK)
                 break;
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            caster->Unit::Update(100u, 100u);
+            target->Unit::Update(100u, 100u);
+            casterPendingAfterCast = caster->IsNonMeleeSpellCasted(false);
 
             std::vector<PeriodicDamageAuraSnapshot> appliedAuras;
             PeriodicDamageAuraSnapshot applied;
             bool const capturedUniqueAura = CapturePeriodicDamageAura(
                 target, ShadowWordPainRank8SpellId, applied, appliedAuras);
-            ++spellAttempts;
             if (capturedUniqueAura)
             {
                 before = applied;
                 dotApplied = true;
+                stage = 4;
             }
             else if (!appliedAuras.empty())
             {
@@ -326,6 +342,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
             !before.nextTickMs || before.nextTickMs > before.periodMs)
             break;
 
+        stage = 5;
         firstTickAdvanceMs = before.nextTickMs + 50u;
         std::this_thread::sleep_for(
             std::chrono::milliseconds(firstTickAdvanceMs));
@@ -340,6 +357,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
             !afterFirstTick.nextTickMs ||
             afterFirstTick.nextTickMs > afterFirstTick.periodMs)
             break;
+        stage = 6;
 
         secondTickAdvanceMs = afterFirstTick.nextTickMs + 50u;
         std::this_thread::sleep_for(
@@ -357,8 +375,11 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
                 target->GetObjectGuid().GetRawValue(), nowMs, windowMs, events);
 
         if (historyComplete)
+        {
+            stage = 7;
             dotApplied = AssessPeriodicDamageObservation(
                 before, after, currentAuras, events, historyComplete, assessment);
+        }
     }
     while (false);
 
@@ -405,7 +426,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         assessment.totalAbsorbed > 0u && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u.",
+        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u stage=%u encounter=%u shieldResult=%u castResult=%u attempts=%u casterPending=%u auraCount=%u.",
         ShadowWordPainRank8SpellId,
         static_cast<unsigned long long>(before.casterGuid),
         static_cast<unsigned long long>(before.targetGuid),
@@ -415,7 +436,10 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         static_cast<unsigned long long>(assessment.totalAbsorbed),
         static_cast<unsigned long long>(assessment.totalResisted),
         firstTickAdvanceMs, secondTickAdvanceMs, historyComplete, cleanup,
-        static_cast<uint32>(assessment.reason));
+        static_cast<uint32>(assessment.reason), stage, encounterStarted,
+        static_cast<uint32>(shieldResult), static_cast<uint32>(castResult),
+        spellAttempts, casterPendingAfterCast,
+        static_cast<uint32>(currentAuras.size()));
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

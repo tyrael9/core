@@ -15764,34 +15764,62 @@ if (f54mPassed)
     f58dConfig.sourceClosure = f58cConfig;
     f58dConfig.minimumSamplesPerSourcePerWindow = 2u;
     f58dConfig.minimumSampleSpanMs = 250u;
+    Guid const f58dTargetGuid = dps->GetObjectGuid().GetRawValue();
+    Guid const f58dHostile0Guid =
+        f58dHostiles[0].creature->GetObjectGuid().GetRawValue();
+    Guid const f58dHostile1Guid =
+        f58dHostiles[1].creature->GetObjectGuid().GetRawValue();
     ObservedDamageRateAssessment f58dAssessment;
+    // The primary assessment consumes encounter-wide history so the policy can
+    // invalidate a current source that hit a different party member. Its rate
+    // accumulators ignore unrelated sources/targets by contract.
     bool const f58dAssessmentComplete = f58cPassed &&
         AssessObservedDamageRate(
-            f58cSnapshot, dps->GetObjectGuid().GetRawValue(),
+            f58cSnapshot, f58dTargetGuid,
             f58cObservedEvents, f58cNowMs, f58dConfig, f58dAssessment);
     PartyMemberSnapshot const* f58dTarget = f58cSnapshotBuilt && dps
-        ? f58cSnapshot.FindMember(dps->GetObjectGuid().GetRawValue()) : nullptr;
+        ? f58cSnapshot.FindMember(f58dTargetGuid) : nullptr;
     uint32 f58dMitigationSamples = 0u;
-    for (ObservedDamageEvent const& event : f58cObservedEvents)
+    std::vector<ObservedDamageEvent> f58dDotEvents = f58cObservedEvents;
+    bool f58dDotMutationApplied = false;
+    std::vector<ObservedDamageEvent> f58dMissingMitigationEvents = f58cObservedEvents;
+    bool f58dMissingMitigationMutationApplied = false;
+    // Scope F58d diagnostic counts and synthetic negatives to actual DPS-target
+    // hits from the two current hostiles; encounter-wide off-target rows must
+    // remain visible to closure without becoming DPS-rate fixture samples.
+    for (std::size_t i = 0; i < f58cObservedEvents.size(); ++i)
+    {
+        ObservedDamageEvent const& event = f58cObservedEvents[i];
+        bool const isF58dDpsSample =
+            event.targetGuid == f58dTargetGuid &&
+            (event.attackerGuid == f58dHostile0Guid ||
+             event.attackerGuid == f58dHostile1Guid);
+        if (!isF58dDpsSample)
+            continue;
         if (event.mitigationDetailsKnown)
             ++f58dMitigationSamples;
-    std::vector<ObservedDamageEvent> f58dDotEvents = f58cObservedEvents;
-    if (!f58dDotEvents.empty())
-        f58dDotEvents.back().damageType = DOT;
+        if (!f58dDotMutationApplied)
+        {
+            f58dDotEvents[i].damageType = DOT;
+            f58dDotMutationApplied = true;
+        }
+        if (!f58dMissingMitigationMutationApplied)
+        {
+            f58dMissingMitigationEvents[i].mitigationDetailsKnown = false;
+            f58dMissingMitigationMutationApplied = true;
+        }
+    }
     ObservedDamageRateAssessment f58dDotAssessment;
-    bool const f58dDotRejected = f58cSnapshotBuilt && !f58dDotEvents.empty() &&
+    bool const f58dDotRejected = f58cSnapshotBuilt && f58dDotMutationApplied &&
         !AssessObservedDamageRate(
-            f58cSnapshot, dps->GetObjectGuid().GetRawValue(),
+            f58cSnapshot, f58dTargetGuid,
             f58dDotEvents, f58cNowMs, f58dConfig, f58dDotAssessment) &&
         f58dDotAssessment.reason == ObservedDamageRateReason::UnsupportedDamageMechanic;
-    std::vector<ObservedDamageEvent> f58dMissingMitigationEvents = f58cObservedEvents;
-    if (!f58dMissingMitigationEvents.empty())
-        f58dMissingMitigationEvents[0].mitigationDetailsKnown = false;
     ObservedDamageRateAssessment f58dMissingMitigationAssessment;
     bool const f58dMissingMitigationRejected =
-        f58cSnapshotBuilt && !f58dMissingMitigationEvents.empty() &&
+        f58cSnapshotBuilt && f58dMissingMitigationMutationApplied &&
         !AssessObservedDamageRate(
-            f58cSnapshot, dps->GetObjectGuid().GetRawValue(),
+            f58cSnapshot, f58dTargetGuid,
             f58dMissingMitigationEvents, f58cNowMs,
             f58dConfig, f58dMissingMitigationAssessment) &&
         f58dMissingMitigationAssessment.reason ==

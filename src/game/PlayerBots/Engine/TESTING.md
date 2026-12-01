@@ -268,7 +268,7 @@ Trusted push [#46589252796](https://github.com/tyrael9/core/actions/runs/4658925
 
 **Boundary:** this guard rejects stale recent melee-rate evidence. It does not identify why a source went quiet, detect attacker/target/mechanism transitions, combine spell-direct or periodic events into F58d, or authorize production healing.
 
-## F58i — encounter-wide hostile target-switch invalidation (Core fixture wired; trusted runtime pending)
+## F58i — encounter-wide hostile target-switch invalidation (trusted Core runtime validated)
 
 The target-filtered history API was insufficient for transition detection: after a current hostile hit another Group member and then returned to the assessed member, the earlier off-target event could not be seen by a target-filtered copy. `PartyCoordinator::CopyRecentEncounterObservedDamageEvents` now returns the bounded encounter window across all targets while retaining the same encounter-active, incomplete-history, age-wrap, shard and event-integrity gates.
 
@@ -278,11 +278,11 @@ Pure tests verify:
 - the F58d rate policy propagates the same source-closure rejection;
 - an unrelated, non-current attacker hitting a different Group member does not contaminate the selected target's estimate.
 
-These tests and the full ARM64 / Vanilla 5875 build passed trusted run [#46594902266](https://github.com/tyrael9/core/actions/runs/46594902266); PR-safe [#46594912849](https://github.com/tyrael9/core/actions/runs/46594912849) also passed. **That trusted run did not yet prove the Core transition path:** its existing simulator still called the target-filtered copy API, so no dedicated F58i runtime marker was emitted.
+The pure tests and first full build passed trusted [#46594902266](https://github.com/tyrael9/core/actions/runs/46594902266) and PR-safe [#46594912849](https://github.com/tyrael9/core/actions/runs/46594912849). The new simulator now uses encounter-wide history for F58c/F58d and has a mandatory real Core scenario: a live hostile switches from the assessed DPS Player to the healer, applies real `Unit::DealDamage`, returns to DPS and lands another real hit. A freshly rebuilt Core snapshot confirms the current victim is DPS; encounter-wide history retains the healer hit; both `AssessObservedDamageSourceClosure` and `AssessObservedDamageRate` reject with `TargetChangedDuringWindow`.
 
-The simulator now uses encounter-wide event history for F58c/F58d and has a separate mandatory F58i scenario. A real hostile Creature switches from the assessed DPS Player to the healer, deals real Core damage, returns to DPS, and deals another real hit. A freshly rebuilt Core snapshot confirms the source currently targets DPS; the encounter-wide event history must retain the healer hit; both `AssessObservedDamageSourceClosure` and `AssessObservedDamageRate` must reject with `TargetChangedDuringWindow`. The runner checks the exact F58i PASS line and the simulator treats the fixture as an aggregate hard gate.
+Trusted push [#46601366907](https://github.com/tyrael9/core/actions/runs/46601366907) passed the full ARM64 / Vanilla 5875 pipeline and dedicated Core-backed fixture. F58i reported `sourceSwitchedAway=1`, `otherTargetHit=1`, `sourceReturned=1`, `returnHit=1`, `eventHistoryComplete=1`, `switchedTargetEvent=1`, `currentTargetRestored=1`, `closureRejected=1` and `rateRejected=1`; the same run retained the F58d baseline (`samples=8`, `mitigationSamples=8`, `sources=2`, `320/320`, `640/s`, HP `1517`, lower bound `2370ms`, DoT/missing-mitigation rejects and actor cleanup). GDB inferior and wrapper both exited `0`, the F58i runner marker passed and aggregate `Runtime PASS` followed. PR-safe [#46601373214](https://github.com/tyrael9/core/actions/runs/46601373214) passed pure tests, report collector, Configure, full ARM64 build and harness syntax; secret-backed runtime was skipped by design.
 
-**Acceptance:** a trusted ARM64 / Vanilla 5875 run must show all F58i flags, clean GDB inferior exit, final simulator `Runtime PASS` and wrapper success. This fixture does not connect the forecast to F58a or production healer selection.
+This closes the tested target-switch path only. It does not prove all threat-list transitions, source replacement/despawn, damage-mechanism changes, future damage schedules or production healer selection.
 
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 

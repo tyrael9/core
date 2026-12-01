@@ -16401,6 +16401,278 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58o mixed-rank direct spell rejection fixture failed.");
 
+    // F58p: retain a stable two-source direct-spell window, then add one
+    // natural Shadow Word: Pain tick from a current source. The direct-spell
+    // estimator must reject the mixed direct/periodic history, not combine it.
+    ObservedSpellDamageRateConfig f58pConfig = f58nConfig;
+    f58pConfig.sourceClosure.observationWindowMs = 8000u;
+    f58pConfig.maximumNewestSampleAgeMs = 3500u;
+    SpellEntry const* f58pShadowPain = sSpellMgr.GetSpellEntry(10894u);
+    bool const f58pSpellValid = f58pShadowPain &&
+        f58pShadowPain->Effect[0] == SPELL_EFFECT_APPLY_AURA &&
+        f58pShadowPain->EffectApplyAuraName[0] == SPELL_AURA_PERIODIC_DAMAGE &&
+        !f58pShadowPain->Effect[1] && !f58pShadowPain->Effect[2] &&
+        !f58pShadowPain->HasAttribute(SPELL_ATTR_EX4_NO_HARMFUL_THREAT) &&
+        !f58pShadowPain->HasAttribute(SPELL_ATTR_EX_NO_THREAT);
+    bool f58pOldHit0a = false, f58pOldHit1a = false;
+    bool f58pOldHit0b = false, f58pOldHit1b = false;
+    bool f58pRecentHit0a = false, f58pRecentHit1a = false;
+    bool f58pRecentHit0b = false, f58pRecentHit1b = false;
+    bool f58pAuraApplied = false;
+    bool f58pNaturalTick = false;
+    bool f58pAuraCleaned = false;
+    uint32 f58pCastAttempts = 0u;
+    uint32 f58pTickUpdates = 0u;
+    uint32 f58pTickDamage = 0u;
+    uint32 f58pPeriodicEvents = 0u;
+    uint32 f58pDirectMitigationSamples = 0u;
+    uint32 f58pPeriodicMitigationSamples = 0u;
+    uint32 f58pSource0DirectPrevious = 0u, f58pSource0DirectRecent = 0u;
+    uint32 f58pSource1DirectPrevious = 0u, f58pSource1DirectRecent = 0u;
+    uint32 f58pRelevantEvents = 0u;
+    bool f58pOnlyExpectedEvents = true;
+    uint32 const f58pOriginalShadowResistance = dps
+        ? dps->GetInt32Value(UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW)
+        : 0u;
+    uint32 const f58pOriginalTargetHealth = dps ? dps->GetHealth() : 0u;
+    uint32 f58pOriginalAttackTimer0 = 0u;
+    uint32 f58pOriginalAttackTimer1 = 0u;
+    bool const f58pCanRun = f58oPassed && f58pSpellValid &&
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter() &&
+        dps && dps->IsAlive() &&
+        f58dHostiles[0].creature && f58dHostiles[0].creature->IsAlive() &&
+        f58dHostiles[1].creature && f58dHostiles[1].creature->IsAlive() &&
+        f58dHostiles[0].creature->GetVictim() == dps &&
+        f58dHostiles[1].creature->GetVictim() == dps;
+
+    if (f58pCanRun)
+    {
+        // Isolate from F58o and age out prior encounter events. The 8s
+        // observation window gives the 3s periodic timer room to land while
+        // keeping both direct-spell age bands and the newest-sample fence.
+        std::this_thread::sleep_for(std::chrono::milliseconds(8250u));
+        f58pOldHit0a = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+        f58pOldHit1a = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+        f58pOldHit0b = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+        f58pOldHit1b = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+
+        // The periodic application begins just before the recent age band.
+        // Four more direct hits follow while the aura's natural timer advances.
+        std::this_thread::sleep_for(std::chrono::milliseconds(2200u));
+        dps->SetInt32Value(
+            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW, 0);
+        uint32 const f58pOriginalCasterLevel =
+            f58dHostiles[0].creature->GetLevel();
+        f58dHostiles[0].creature->SetLevel(
+            std::max<uint32>(dps->GetLevel(), 63u));
+        Aura* f58pAura = nullptr;
+        SpellCastResult f58pCastResult = SPELL_FAILED_DONT_REPORT;
+        for (; f58pCastAttempts < 4u && !f58pAura; ++f58pCastAttempts)
+        {
+            f58pCastResult = f58dHostiles[0].creature->CastSpell(
+                dps, f58pShadowPain, true, nullptr, nullptr,
+                f58dHostiles[0].creature->GetObjectGuid());
+            if (f58pCastResult == SPELL_CAST_OK)
+                f58pAura = dps->GetAura(10894u, EFFECT_INDEX_0);
+        }
+        f58dHostiles[0].creature->SetLevel(f58pOriginalCasterLevel);
+        f58pAuraApplied = f58pAura && f58pAura->IsPeriodic() &&
+            !f58pAura->GetAuraScript() && f58pAura->GetAuraPeriodicTimer() > 0;
+
+        if (f58pAuraApplied)
+        {
+            f58pRecentHit0a = castF58oNaturalSample(
+                f58dHostiles[0].creature, f58oShadowBoltRank1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+            f58pRecentHit1a = castF58oNaturalSample(
+                f58dHostiles[1].creature, f58oShadowBoltRank1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+            f58pRecentHit0b = castF58oNaturalSample(
+                f58dHostiles[0].creature, f58oShadowBoltRank1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(300u));
+            f58pRecentHit1b = castF58oNaturalSample(
+                f58dHostiles[1].creature, f58oShadowBoltRank1);
+
+            // Suppress only fixture melee swings while Map::Update advances
+            // the real Aura clock; restore the exact timers immediately after.
+            f58pOriginalAttackTimer0 =
+                f58dHostiles[0].creature->GetAttackTimer(BASE_ATTACK);
+            f58pOriginalAttackTimer1 =
+                f58dHostiles[1].creature->GetAttackTimer(BASE_ATTACK);
+            f58dHostiles[0].creature->SetAttackTimer(BASE_ATTACK, 60000u);
+            f58dHostiles[1].creature->SetAttackTimer(BASE_ATTACK, 60000u);
+            uint32 const ticksBefore = f58pAura->GetAuraTicks();
+            uint32 const healthBeforeTick = dps->GetHealth();
+            for (; f58pTickUpdates < 42u; ++f58pTickUpdates)
+            {
+                map.Update(250u);
+                std::this_thread::sleep_for(std::chrono::milliseconds(100u));
+                f58pAura = dps->GetAura(10894u, EFFECT_INDEX_0);
+                if (!f58pAura || f58pAura->GetAuraTicks() > ticksBefore)
+                    break;
+            }
+            f58pNaturalTick = f58pAura &&
+                f58pAura->GetAuraTicks() == ticksBefore + 1u &&
+                dps->GetHealth() < healthBeforeTick;
+            f58pTickDamage = healthBeforeTick > dps->GetHealth()
+                ? healthBeforeTick - dps->GetHealth() : 0u;
+            f58dHostiles[0].creature->SetAttackTimer(
+                BASE_ATTACK, f58pOriginalAttackTimer0);
+            f58dHostiles[1].creature->SetAttackTimer(
+                BASE_ATTACK, f58pOriginalAttackTimer1);
+        }
+
+        // Remove the live aura after recording the real tick. No fixture state
+        // may leak into the later target-switch/source-membership scenarios.
+        dps->RemoveAurasDueToSpell(10894u);
+        f58pAuraCleaned = dps->GetAura(10894u, EFFECT_INDEX_0) == nullptr;
+        dps->SetInt32Value(
+            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW,
+            f58pOriginalShadowResistance);
+    }
+
+    uint32 const f58pNowMs = WorldTimer::getMSTime();
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58pSnapshotView =
+        f58pCanRun && f58dCoordinator->HasActiveEncounter()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58pNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58pSnapshot;
+    bool const f58pSnapshotBuilt = f58pSnapshotView != nullptr;
+    if (f58pSnapshotBuilt)
+        f58pSnapshot = *f58pSnapshotView;
+
+    std::vector<ObservedDamageEvent> f58pEvents;
+    bool const f58pEventHistoryComplete = f58pSnapshotBuilt &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58pNowMs, f58pConfig.sourceClosure.observationWindowMs, f58pEvents);
+    Guid const f58pTargetGuid = dps
+        ? dps->GetObjectGuid().GetRawValue() : 0u;
+    bool const f58pWindowValid = f58pConfig.IsValid();
+    for (ObservedDamageEvent const& event : f58pEvents)
+    {
+        if (event.targetGuid != f58pTargetGuid ||
+            (event.attackerGuid != f58nSource0Guid &&
+             event.attackerGuid != f58nSource1Guid))
+            continue;
+
+        ++f58pRelevantEvents;
+        uint32 const ageMs = f58pNowMs - event.occurredAtMs;
+        bool const previousWindow = ageMs > f58pConfig.GetWindowMs() / 2u;
+        if (ageMs >= 0x80000000u ||
+            ageMs > f58pConfig.GetWindowMs())
+            f58pOnlyExpectedEvents = false;
+
+        if (event.damageType == 1u && event.spellId == 686u &&
+            event.spellMitigationDetailsKnown &&
+            !event.mitigationDetailsKnown &&
+            !event.periodicMitigationDetailsKnown)
+        {
+            ++f58pDirectMitigationSamples;
+            if (event.attackerGuid == f58nSource0Guid)
+            {
+                if (previousWindow) ++f58pSource0DirectPrevious;
+                else ++f58pSource0DirectRecent;
+            }
+            else
+            {
+                if (previousWindow) ++f58pSource1DirectPrevious;
+                else ++f58pSource1DirectRecent;
+            }
+        }
+        else if (event.spellId == 10894u && event.damageType != 1u &&
+                 event.periodicMitigationDetailsKnown &&
+                 !event.mitigationDetailsKnown &&
+                 !event.spellMitigationDetailsKnown)
+        {
+            ++f58pPeriodicEvents;
+            ++f58pPeriodicMitigationSamples;
+            if (!previousWindow)
+                f58pOnlyExpectedEvents = f58pOnlyExpectedEvents &&
+                    event.damageAmount > 0u &&
+                    event.healthBefore > event.healthAfter;
+            else
+                f58pOnlyExpectedEvents = false;
+        }
+        else
+            f58pOnlyExpectedEvents = false;
+    }
+
+    ObservedDamageSourceClosureAssessment f58pClosure;
+    bool const f58pClosureComplete = f58pSnapshotBuilt &&
+        f58pSnapshot.hostilesComplete && f58pEventHistoryComplete &&
+        AssessObservedDamageSourceClosure(
+            f58pSnapshot, f58pTargetGuid, f58pEvents, f58pNowMs,
+            f58pConfig.sourceClosure, f58pClosure) && f58pClosure.IsComplete();
+
+    ObservedSpellDamageRateAssessment f58pAssessment;
+    bool f58pAssessmentAccepted = false;
+    if (f58pClosureComplete)
+        f58pAssessmentAccepted = AssessObservedSpellDamageRate(
+            f58pSnapshot, f58pTargetGuid, f58pEvents, f58pNowMs,
+            f58pConfig, f58pAssessment);
+    if (dps && f58pOriginalTargetHealth)
+        dps->SetHealth(f58pOriginalTargetHealth);
+    bool const f58pNoPartialEstimate =
+        !f58pAssessment.complete &&
+        f58pAssessment.reason ==
+            ObservedDamageRateReason::UnsupportedDamageMechanic &&
+        f58pAssessment.sourceClosureReason ==
+            ObservedDamageSourceClosureReason::None &&
+        f58pAssessment.sources.empty() &&
+        f58pAssessment.sourceCount == 0u &&
+        f58pAssessment.totalSampleCount == 0u &&
+        f58pAssessment.totalPressurePerSecond == 0u &&
+        f58pAssessment.timeToHealthDepletionLowerBoundMs == 0u;
+    bool const f58pAllNaturalHits = f58pOldHit0a && f58pOldHit1a &&
+        f58pOldHit0b && f58pOldHit1b && f58pRecentHit0a && f58pRecentHit1a &&
+        f58pRecentHit0b && f58pRecentHit1b;
+    bool const f58pPassed = f58pCanRun && f58pWindowValid &&
+        f58pAllNaturalHits && f58pAuraApplied && f58pNaturalTick &&
+        f58pTickDamage > 0u && f58pAuraCleaned &&
+        f58pSnapshotBuilt && f58pSnapshot.hostilesComplete &&
+        f58pEventHistoryComplete && f58pClosureComplete &&
+        f58pRelevantEvents == 9u && f58pDirectMitigationSamples == 8u &&
+        f58pPeriodicEvents == f58pPeriodicMitigationSamples &&
+        f58pPeriodicEvents == 1u && f58pOnlyExpectedEvents &&
+        f58pSource0DirectPrevious == 2u && f58pSource0DirectRecent == 2u &&
+        f58pSource1DirectPrevious == 2u && f58pSource1DirectRecent == 2u &&
+        !f58pAssessmentAccepted && !f58pAssessment.IsComplete() &&
+        f58pNoPartialEstimate;
+    sLog.Out(LOG_BASIC, f58pPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58p mixed direct/periodic spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u aura=%u tick=%u tickDamage=%u updates=%u cleaned=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u closureComplete=%u directMitigation=%u periodic=%u periodicMitigation=%u source0Previous=%u source0Recent=%u source1Previous=%u source1Recent=%u complete=%u reason=%u noPartial=%u.",
+        f58pCanRun ? 1u : 0u, f58pOldHit0a ? 1u : 0u, f58pOldHit1a ? 1u : 0u,
+        f58pOldHit0b ? 1u : 0u, f58pOldHit1b ? 1u : 0u,
+        f58pRecentHit0a ? 1u : 0u, f58pRecentHit1a ? 1u : 0u,
+        f58pRecentHit0b ? 1u : 0u, f58pRecentHit1b ? 1u : 0u,
+        f58pAuraApplied ? 1u : 0u, f58pNaturalTick ? 1u : 0u,
+        f58pTickDamage, f58pTickUpdates, f58pAuraCleaned ? 1u : 0u,
+        f58pSnapshotBuilt ? 1u : 0u,
+        f58pSnapshot.hostilesComplete ? 1u : 0u,
+        static_cast<uint32>(f58pEvents.size()),
+        f58pEventHistoryComplete ? 1u : 0u, f58pClosureComplete ? 1u : 0u,
+        f58pDirectMitigationSamples, f58pPeriodicEvents,
+        f58pPeriodicMitigationSamples, f58pSource0DirectPrevious,
+        f58pSource0DirectRecent, f58pSource1DirectPrevious,
+        f58pSource1DirectRecent, f58pAssessment.IsComplete() ? 1u : 0u,
+        static_cast<uint32>(f58pAssessment.reason),
+        f58pNoPartialEstimate ? 1u : 0u);
+    if (f58pPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58p retained eight natural direct Shadow Bolt impacts across two current hostiles and added one natural Shadow Word: Pain tick; the direct-spell policy rejected the mixed history as UnsupportedDamageMechanic and cleared all partial pressure/TTD output.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58p mixed direct/periodic spell fixture failed.");
+
     // F58i: a live hostile switches from the assessed DPS member to another
     // Group member, lands real damage, then returns to DPS. Encounter-wide
     // observations must invalidate both source closure and the melee-rate view.
@@ -16736,10 +17008,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n direct-spell pressure fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

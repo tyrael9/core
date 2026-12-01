@@ -16425,6 +16425,7 @@ if (f54mPassed)
     uint32 f58pTickUpdates = 0u;
     uint32 f58pTickDamage = 0u;
     uint32 f58pPeriodicEvents = 0u;
+    uint32 f58pPeriodicEventDamage = 0u;
     uint32 f58pDirectMitigationSamples = 0u;
     uint32 f58pPeriodicMitigationSamples = 0u;
     uint32 f58pSource0DirectPrevious = 0u, f58pSource0DirectRecent = 0u;
@@ -16444,6 +16445,39 @@ if (f54mPassed)
         f58dHostiles[1].creature && f58dHostiles[1].creature->IsAlive() &&
         f58dHostiles[0].creature->GetVictim() == dps &&
         f58dHostiles[1].creature->GetVictim() == dps;
+    auto castF58pNaturalDirectSample = [&](Creature* source) -> bool
+    {
+        if (!source || !dps || !dps->IsAlive() || !f58dCoordinator)
+            return false;
+
+        uint32 const castStartMs = WorldTimer::getMSTime();
+        bool const hpDecreased = castF58oNaturalSample(
+            source, f58oShadowBoltRank1);
+        uint32 const nowMs = WorldTimer::getMSTime();
+        std::vector<ObservedDamageEvent> recent;
+        if (!f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+                nowMs, f58pConfig.sourceClosure.observationWindowMs, recent))
+            return false;
+
+        Guid const sourceGuid = source->GetObjectGuid().GetRawValue();
+        Guid const targetGuid = dps->GetObjectGuid().GetRawValue();
+        uint32 const callElapsedMs = nowMs - castStartMs;
+        bool observedDirectImpact = false;
+        for (ObservedDamageEvent const& event : recent)
+        {
+            uint32 const ageMs = nowMs - event.occurredAtMs;
+            if (event.attackerGuid == sourceGuid &&
+                event.targetGuid == targetGuid &&
+                event.damageType == 1u &&
+                event.spellId == 686u &&
+                event.damageAmount &&
+                event.healthBefore > event.healthAfter &&
+                event.spellMitigationDetailsKnown &&
+                ageMs < 0x80000000u && ageMs <= callElapsedMs)
+                observedDirectImpact = true;
+        }
+        return hpDecreased && observedDirectImpact;
+    };
 
     if (f58pCanRun)
     {
@@ -16451,21 +16485,21 @@ if (f54mPassed)
         // observation window gives the 3s periodic timer room to land while
         // keeping both direct-spell age bands and the newest-sample fence.
         std::this_thread::sleep_for(std::chrono::milliseconds(8250u));
-        f58pOldHit0a = castF58oNaturalSample(
+        f58pOldHit0a = castF58pNaturalDirectSample(
             f58dHostiles[0].creature, f58oShadowBoltRank1);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-        f58pOldHit1a = castF58oNaturalSample(
+        f58pOldHit1a = castF58pNaturalDirectSample(
             f58dHostiles[1].creature, f58oShadowBoltRank1);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-        f58pOldHit0b = castF58oNaturalSample(
+        f58pOldHit0b = castF58pNaturalDirectSample(
             f58dHostiles[0].creature, f58oShadowBoltRank1);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-        f58pOldHit1b = castF58oNaturalSample(
+        f58pOldHit1b = castF58pNaturalDirectSample(
             f58dHostiles[1].creature, f58oShadowBoltRank1);
 
         // The periodic application begins just before the recent age band.
         // Four more direct hits follow while the aura's natural timer advances.
-        std::this_thread::sleep_for(std::chrono::milliseconds(2200u));
+        std::this_thread::sleep_for(std::chrono::milliseconds(3500u));
         dps->SetInt32Value(
             UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW, 0);
         uint32 const f58pOriginalCasterLevel =
@@ -16488,16 +16522,16 @@ if (f54mPassed)
 
         if (f58pAuraApplied)
         {
-            f58pRecentHit0a = castF58oNaturalSample(
+            f58pRecentHit0a = castF58pNaturalDirectSample(
                 f58dHostiles[0].creature, f58oShadowBoltRank1);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-            f58pRecentHit1a = castF58oNaturalSample(
+            f58pRecentHit1a = castF58pNaturalDirectSample(
                 f58dHostiles[1].creature, f58oShadowBoltRank1);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-            f58pRecentHit0b = castF58oNaturalSample(
+            f58pRecentHit0b = castF58pNaturalDirectSample(
                 f58dHostiles[0].creature, f58oShadowBoltRank1);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
-            f58pRecentHit1b = castF58oNaturalSample(
+            f58pRecentHit1b = castF58pNaturalDirectSample(
                 f58dHostiles[1].creature, f58oShadowBoltRank1);
 
             // Suppress only fixture melee swings while Map::Update advances
@@ -16508,19 +16542,20 @@ if (f54mPassed)
                 f58dHostiles[1].creature->GetAttackTimer(BASE_ATTACK);
             f58dHostiles[0].creature->SetAttackTimer(BASE_ATTACK, 60000u);
             f58dHostiles[1].creature->SetAttackTimer(BASE_ATTACK, 60000u);
-            uint32 const ticksBefore = f58pAura->GetAuraTicks();
             uint32 const healthBeforeTick = dps->GetHealth();
-            for (; f58pTickUpdates < 42u; ++f58pTickUpdates)
+            uint32 const ticksBefore = f58pAura->GetAuraTicks();
+            while (f58pTickUpdates < 42u)
             {
+                ++f58pTickUpdates;
                 map.Update(250u);
                 std::this_thread::sleep_for(std::chrono::milliseconds(100u));
                 f58pAura = dps->GetAura(10894u, EFFECT_INDEX_0);
                 if (!f58pAura || f58pAura->GetAuraTicks() > ticksBefore)
                     break;
             }
-            f58pNaturalTick = f58pAura &&
-                f58pAura->GetAuraTicks() == ticksBefore + 1u &&
-                dps->GetHealth() < healthBeforeTick;
+            // The Aura may self-remove on its terminal periodic update. The
+            // authoritative impact proof is the Core-observed DOT event below,
+            // cross-checked against this isolated target HP delta.
             f58pTickDamage = healthBeforeTick > dps->GetHealth()
                 ? healthBeforeTick - dps->GetHealth() : 0u;
             f58dHostiles[0].creature->SetAttackTimer(
@@ -16596,6 +16631,7 @@ if (f54mPassed)
         {
             ++f58pPeriodicEvents;
             ++f58pPeriodicMitigationSamples;
+            f58pPeriodicEventDamage = event.damageAmount;
             if (!previousWindow)
                 f58pOnlyExpectedEvents = f58pOnlyExpectedEvents &&
                     event.damageAmount > 0u &&
@@ -16606,6 +16642,10 @@ if (f54mPassed)
         else
             f58pOnlyExpectedEvents = false;
     }
+
+    f58pNaturalTick = f58pTickDamage > 0u &&
+        f58pPeriodicEvents == 1u &&
+        f58pPeriodicEventDamage == f58pTickDamage;
 
     ObservedDamageSourceClosureAssessment f58pClosure;
     bool const f58pClosureComplete = f58pSnapshotBuilt &&
@@ -16649,7 +16689,7 @@ if (f54mPassed)
         !f58pAssessmentAccepted && !f58pAssessment.IsComplete() &&
         f58pNoPartialEstimate;
     sLog.Out(LOG_BASIC, f58pPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58p mixed direct/periodic spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u aura=%u tick=%u tickDamage=%u updates=%u cleaned=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u closureComplete=%u directMitigation=%u periodic=%u periodicMitigation=%u source0Previous=%u source0Recent=%u source1Previous=%u source1Recent=%u complete=%u reason=%u noPartial=%u.",
+        "[PartyBotSimulator] F58p mixed direct/periodic spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u aura=%u tick=%u tickDamage=%u updates=%u cleaned=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u closureComplete=%u directMitigation=%u periodic=%u periodicEventDamage=%u periodicMitigation=%u onlyExpected=%u source0Previous=%u source0Recent=%u source1Previous=%u source1Recent=%u complete=%u reason=%u noPartial=%u.",
         f58pCanRun ? 1u : 0u, f58pOldHit0a ? 1u : 0u, f58pOldHit1a ? 1u : 0u,
         f58pOldHit0b ? 1u : 0u, f58pOldHit1b ? 1u : 0u,
         f58pRecentHit0a ? 1u : 0u, f58pRecentHit1a ? 1u : 0u,
@@ -16661,7 +16701,8 @@ if (f54mPassed)
         static_cast<uint32>(f58pEvents.size()),
         f58pEventHistoryComplete ? 1u : 0u, f58pClosureComplete ? 1u : 0u,
         f58pDirectMitigationSamples, f58pPeriodicEvents,
-        f58pPeriodicMitigationSamples, f58pSource0DirectPrevious,
+        f58pPeriodicEventDamage, f58pPeriodicMitigationSamples,
+        f58pOnlyExpectedEvents ? 1u : 0u, f58pSource0DirectPrevious,
         f58pSource0DirectRecent, f58pSource1DirectPrevious,
         f58pSource1DirectRecent, f58pAssessment.IsComplete() ? 1u : 0u,
         static_cast<uint32>(f58pAssessment.reason),

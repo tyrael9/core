@@ -5564,7 +5564,7 @@ void TestPeriodicDamageObservationRequiresNaturalStableAuraTicks()
     assert(assessment.reason == PeriodicDamageObservationReason::DuplicateTimestamp);
 
     std::vector<ObservedDamageEvent> cadenceMismatch = events;
-    cadenceMismatch[1].occurredAtMs = 4000;
+    cadenceMismatch[1].occurredAtMs = 3000;
     assert(!AssessPeriodicDamageObservation(
         before, after, current, cadenceMismatch, true, assessment));
     assert(assessment.reason == PeriodicDamageObservationReason::CadenceMismatch);

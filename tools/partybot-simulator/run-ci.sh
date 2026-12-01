@@ -339,7 +339,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58n built a two-window direct-spell pr
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58n natural direct-spell two-window pressure estimate." | tee -a "$LOG_FILE"
-if ! grep -Fq "[PartyBotSimulator] PASS: F58o rejected a real per-source Shadow Bolt rank change across adjacent windows as UnsupportedDamageMechanic and cleared every partial pressure/TTD output." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1
 fi

@@ -16283,6 +16283,8 @@ if (f54mPassed)
             f58oNowMs, f58nConfig.sourceClosure.observationWindowMs, f58oEvents);
     uint32 f58oSource0Rank1 = 0u, f58oSource0Rank2 = 0u;
     uint32 f58oSource1Rank1 = 0u, f58oSource1Rank2 = 0u;
+    uint32 f58oSource0Rank1Previous = 0u, f58oSource0Rank2Recent = 0u;
+    uint32 f58oSource1Rank1Previous = 0u, f58oSource1Rank1Recent = 0u;
     uint32 f58oMitigationSamples = 0u;
     bool f58oOnlyDirectSpellDamage = true;
     for (ObservedDamageEvent const& event : f58oEvents)
@@ -16303,19 +16305,39 @@ if (f54mPassed)
         if (event.spellMitigationDetailsKnown)
             ++f58oMitigationSamples;
 
+        uint32 const ageMs = f58oNowMs - event.occurredAtMs;
+        bool const previousWindow = ageMs > f58nConfig.GetWindowMs() / 2u;
+        if (ageMs >= 0x80000000u ||
+            ageMs > f58nConfig.GetWindowMs())
+            f58oOnlyDirectSpellDamage = false;
+
         if (event.attackerGuid == f58nSource0Guid)
         {
             if (event.spellId == 686u)
+            {
                 ++f58oSource0Rank1;
+                if (previousWindow)
+                    ++f58oSource0Rank1Previous;
+            }
             else if (event.spellId == 695u)
+            {
                 ++f58oSource0Rank2;
+                if (!previousWindow)
+                    ++f58oSource0Rank2Recent;
+            }
             else
                 f58oOnlyDirectSpellDamage = false;
         }
         else
         {
             if (event.spellId == 686u)
+            {
                 ++f58oSource1Rank1;
+                if (previousWindow)
+                    ++f58oSource1Rank1Previous;
+                else
+                    ++f58oSource1Rank1Recent;
+            }
             else if (event.spellId == 695u)
                 ++f58oSource1Rank2;
             else
@@ -16349,13 +16371,15 @@ if (f54mPassed)
         f58oSnapshotBuilt && f58oSnapshot.hostilesComplete &&
         f58oEventHistoryComplete && f58oEvents.size() == 8u &&
         f58oOnlyDirectSpellDamage &&
-        f58oSource0Rank1 == 2u && f58oSource0Rank2 == 2u &&
+        f58oSource0Rank1 + f58oSource0Rank2 == 4u &&
+        f58oSource0Rank1Previous >= 2u && f58oSource0Rank2Recent >= 1u &&
         f58oSource1Rank1 == 4u && f58oSource1Rank2 == 0u &&
+        f58oSource1Rank1Previous >= 2u && f58oSource1Rank1Recent >= 2u &&
         f58oMitigationSamples == 8u && f58oAssessmentInputsReady &&
         !f58oAssessmentAccepted && !f58oAssessment.IsComplete() &&
         f58oNoPartialEstimate;
     sLog.Out(LOG_BASIC, f58oPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58o mixed-rank direct spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u attempts=%u accepted=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u directOnly=%u source0Rank1=%u source0Rank2=%u source1Rank1=%u source1Rank2=%u mitigationSamples=%u complete=%u reason=%u noPartial=%u.",
+        "[PartyBotSimulator] F58o mixed-rank direct spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u attempts=%u accepted=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u directOnly=%u source0Rank1=%u source0Rank2=%u source0Rank1Previous=%u source0Rank2Recent=%u source1Rank1=%u source1Rank2=%u source1Rank1Previous=%u source1Rank1Recent=%u mitigationSamples=%u complete=%u reason=%u noPartial=%u.",
         f58oCanRun ? 1u : 0u, f58oHit0a ? 1u : 0u, f58oHit1a ? 1u : 0u,
         f58oHit0b ? 1u : 0u, f58oHit1b ? 1u : 0u, f58oHit0c ? 1u : 0u,
         f58oHit1c ? 1u : 0u, f58oHit0d ? 1u : 0u, f58oHit1d ? 1u : 0u,
@@ -16364,13 +16388,15 @@ if (f54mPassed)
         static_cast<uint32>(f58oEvents.size()),
         f58oEventHistoryComplete ? 1u : 0u,
         f58oOnlyDirectSpellDamage ? 1u : 0u, f58oSource0Rank1,
-        f58oSource0Rank2, f58oSource1Rank1, f58oSource1Rank2,
+        f58oSource0Rank2, f58oSource0Rank1Previous,
+        f58oSource0Rank2Recent, f58oSource1Rank1, f58oSource1Rank2,
+        f58oSource1Rank1Previous, f58oSource1Rank1Recent,
         f58oMitigationSamples, f58oAssessment.IsComplete() ? 1u : 0u,
         static_cast<uint32>(f58oAssessment.reason),
         f58oNoPartialEstimate ? 1u : 0u);
     if (f58oPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F58o rejected a real per-source Shadow Bolt rank change across adjacent windows as UnsupportedDamageMechanic and cleared every partial pressure/TTD output.");
+            "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58o mixed-rank direct spell rejection fixture failed.");

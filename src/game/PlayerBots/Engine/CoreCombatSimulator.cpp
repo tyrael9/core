@@ -15974,6 +15974,203 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58j same-source mixed damage-mechanism fixture failed.");
 
+    // F58n: after the earlier melee/mixed window has naturally aged out,
+    // two current Core hostiles each land the same real Shadow Bolt in both
+    // adjacent windows. The spell-only history is then assessed independently
+    // by the direct-spell policy; no synthetic samples enter the estimator.
+    ObservedSpellDamageRateConfig f58nConfig;
+    f58nConfig.sourceClosure = f58cConfig;
+    f58nConfig.minimumSamplesPerSourcePerWindow = 2u;
+    f58nConfig.minimumSampleSpanMs = 250u;
+    SpellEntry const* f58nShadowBolt = sSpellMgr.GetSpellEntry(686u);
+    Guid const f58nSource0Guid =
+        f58dHostiles[0].creature->GetObjectGuid().GetRawValue();
+    Guid const f58nSource1Guid =
+        f58dHostiles[1].creature->GetObjectGuid().GetRawValue();
+    Guid const f58nTargetGuid = dps ? dps->GetObjectGuid().GetRawValue() : 0u;
+    uint32 f58nSpellAttempts = 0u;
+    uint32 f58nAcceptedCasts = 0u;
+    auto castF58nNaturalSample = [&](Creature* source) -> bool
+    {
+        if (!f58nShadowBolt || !source || !source->IsAlive() ||
+            !dps || !dps->IsAlive() || source->GetVictim() != dps)
+            return false;
+
+        uint32 const originalLevel = source->GetLevel();
+        source->SetLevel(std::max<uint32>(dps->GetLevel(), 63u));
+        uint32 const healthBefore = dps->GetHealth();
+        bool landed = false;
+        for (uint32 attempt = 0; attempt < 16u &&
+             dps->GetHealth() >= healthBefore; ++attempt)
+        {
+            SpellCastResult const result = source->CastSpell(
+                dps, f58nShadowBolt, true, nullptr, nullptr,
+                source->GetObjectGuid());
+            ++f58nSpellAttempts;
+            if (result != SPELL_CAST_OK)
+                break;
+
+            ++f58nAcceptedCasts;
+            // Let Core's own caster event/projectile pipeline reach impact.
+            source->Unit::Update(4000u, 4000u);
+            landed = dps->GetHealth() < healthBefore;
+        }
+        source->SetLevel(originalLevel);
+        return landed;
+    };
+
+    bool f58nHit0a = false, f58nHit1a = false;
+    bool f58nHit0b = false, f58nHit1b = false;
+    bool f58nHit0c = false, f58nHit1c = false;
+    bool f58nHit0d = false, f58nHit1d = false;
+    bool const f58nCanRun = f58jPassed && f58nShadowBolt &&
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter() &&
+        dps && dps->IsAlive() &&
+        f58dHostiles[0].creature && f58dHostiles[1].creature &&
+        f58dHostiles[0].creature->IsAlive() &&
+        f58dHostiles[1].creature->IsAlive();
+
+    if (f58nCanRun)
+    {
+        // Keep the complete previous encounter window out of this spell-only
+        // fixture. The two-window assessment below must see only the new casts.
+        std::this_thread::sleep_for(std::chrono::milliseconds(
+            f58nConfig.sourceClosure.observationWindowMs + 250u));
+        f58nHit0a = castF58nNaturalSample(f58dHostiles[0].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit1a = castF58nNaturalSample(f58dHostiles[1].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit0b = castF58nNaturalSample(f58dHostiles[0].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit1b = castF58nNaturalSample(f58dHostiles[1].creature);
+        // The next four impacts fall into the recent half of the 4s window;
+        // the first four remain in the older half with >=250ms source spans.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1250));
+        f58nHit0c = castF58nNaturalSample(f58dHostiles[0].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit1c = castF58nNaturalSample(f58dHostiles[1].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit0d = castF58nNaturalSample(f58dHostiles[0].creature);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58nHit1d = castF58nNaturalSample(f58dHostiles[1].creature);
+    }
+
+    uint32 const f58nNowMs = WorldTimer::getMSTime();
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58nSnapshotView =
+        f58nCanRun && f58dCoordinator->HasActiveEncounter()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58nNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58nSnapshot;
+    bool const f58nSnapshotBuilt = f58nSnapshotView != nullptr;
+    if (f58nSnapshotBuilt)
+        f58nSnapshot = *f58nSnapshotView;
+
+    std::vector<ObservedDamageEvent> f58nEvents;
+    bool const f58nEventHistoryComplete = f58nSnapshotBuilt &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58nNowMs, f58nConfig.sourceClosure.observationWindowMs, f58nEvents);
+    uint32 f58nSource0Samples = 0u, f58nSource1Samples = 0u;
+    uint32 f58nMitigationSamples = 0u;
+    bool f58nOnlyDirectShadowBolt = true;
+    for (ObservedDamageEvent const& event : f58nEvents)
+    {
+        if (event.targetGuid != f58nTargetGuid ||
+            (event.attackerGuid != f58nSource0Guid &&
+             event.attackerGuid != f58nSource1Guid))
+            continue;
+
+        if (event.damageType != 1u || event.spellId != 686u ||
+            !event.damageAmount || event.healthBefore <= event.healthAfter)
+            f58nOnlyDirectShadowBolt = false;
+        if (event.attackerGuid == f58nSource0Guid)
+            ++f58nSource0Samples;
+        if (event.attackerGuid == f58nSource1Guid)
+            ++f58nSource1Samples;
+        if (event.spellMitigationDetailsKnown &&
+            !event.mitigationDetailsKnown &&
+            !event.periodicMitigationDetailsKnown)
+            ++f58nMitigationSamples;
+    }
+
+    ObservedSpellDamageRateAssessment f58nAssessment;
+    bool const f58nAssessmentComplete = f58nSnapshotBuilt &&
+        f58nSnapshot.hostilesComplete && f58nEventHistoryComplete &&
+        AssessObservedSpellDamageRate(
+            f58nSnapshot, f58nTargetGuid, f58nEvents, f58nNowMs,
+            f58nConfig, f58nAssessment);
+    uint32 f58nSource0Pressure = 0u, f58nSource1Pressure = 0u;
+    bool f58nWindowCountsValid = f58nAssessment.sources.size() == 2u;
+    for (ObservedSpellDamageSourceRateSummary const& source : f58nAssessment.sources)
+    {
+        if (source.attackerGuid == f58nSource0Guid)
+        {
+            f58nSource0Pressure = source.conservativePressurePerSecond;
+            f58nWindowCountsValid = f58nWindowCountsValid &&
+                source.spellId == 686u &&
+                source.previousWindowSamples == 2u &&
+                source.recentWindowSamples == 2u;
+        }
+        else if (source.attackerGuid == f58nSource1Guid)
+        {
+            f58nSource1Pressure = source.conservativePressurePerSecond;
+            f58nWindowCountsValid = f58nWindowCountsValid &&
+                source.spellId == 686u &&
+                source.previousWindowSamples == 2u &&
+                source.recentWindowSamples == 2u;
+        }
+        else
+            f58nWindowCountsValid = false;
+    }
+    PartyMemberSnapshot const* f58nTargetMember = f58nSnapshotBuilt
+        ? f58nSnapshot.FindMember(f58nTargetGuid) : nullptr;
+    std::uint64_t const f58nExpectedTtdMs =
+        f58nTargetMember && f58nAssessment.totalPressurePerSecond
+        ? (static_cast<std::uint64_t>(f58nTargetMember->health) * 1000u) /
+            f58nAssessment.totalPressurePerSecond
+        : 0u;
+    bool const f58nAllNaturalHits = f58nHit0a && f58nHit1a &&
+        f58nHit0b && f58nHit1b && f58nHit0c && f58nHit1c &&
+        f58nHit0d && f58nHit1d;
+    bool const f58nPassed = f58nCanRun && f58nAllNaturalHits &&
+        f58nSnapshotBuilt && f58nSnapshot.hostilesComplete &&
+        f58nEventHistoryComplete && f58nOnlyDirectShadowBolt &&
+        f58nSource0Samples == 4u && f58nSource1Samples == 4u &&
+        f58nMitigationSamples == 8u &&
+        f58nAssessmentComplete && f58nAssessment.IsComplete() &&
+        f58nAssessment.sourceCount == 2u &&
+        f58nAssessment.totalSampleCount == 8u &&
+        f58nWindowCountsValid && f58nSource0Pressure > 0u &&
+        f58nSource1Pressure > 0u &&
+        f58nAssessment.totalPressurePerSecond ==
+            static_cast<std::uint64_t>(f58nSource0Pressure) + f58nSource1Pressure &&
+        f58nAssessment.timeToHealthDepletionLowerBoundMs == f58nExpectedTtdMs;
+    sLog.Out(LOG_BASIC, f58nPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58n natural direct-spell pressure: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u attempts=%u accepted=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u onlySpellDirect=%u source0Samples=%u source1Samples=%u mitigationSamples=%u complete=%u sources=%u samples=%u source0Pressure=%u source1Pressure=%u totalPressure=%llu ttdLowerBoundMs=%llu windowsValid=%u.",
+        f58nCanRun ? 1u : 0u, f58nHit0a ? 1u : 0u, f58nHit1a ? 1u : 0u,
+        f58nHit0b ? 1u : 0u, f58nHit1b ? 1u : 0u, f58nHit0c ? 1u : 0u,
+        f58nHit1c ? 1u : 0u, f58nHit0d ? 1u : 0u, f58nHit1d ? 1u : 0u,
+        f58nSpellAttempts, f58nAcceptedCasts, f58nSnapshotBuilt ? 1u : 0u,
+        f58nSnapshot.hostilesComplete ? 1u : 0u,
+        static_cast<uint32>(f58nEvents.size()),
+        f58nEventHistoryComplete ? 1u : 0u,
+        f58nOnlyDirectShadowBolt ? 1u : 0u, f58nSource0Samples,
+        f58nSource1Samples, f58nMitigationSamples,
+        f58nAssessmentComplete ? 1u : 0u, f58nAssessment.sourceCount,
+        f58nAssessment.totalSampleCount, f58nSource0Pressure, f58nSource1Pressure,
+        static_cast<unsigned long long>(f58nAssessment.totalPressurePerSecond),
+        static_cast<unsigned long long>(
+            f58nAssessment.timeToHealthDepletionLowerBoundMs),
+        f58nWindowCountsValid ? 1u : 0u);
+    if (f58nPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58n built a two-window direct-spell pressure diagnostic from eight real Core Shadow Bolt impacts across two current hostiles, with spell-specific mitigation evidence and no melee/periodic samples.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58n natural direct-spell pressure fixture failed.");
+
     // F58i: a live hostile switches from the assessed DPS member to another
     // Group member, lands real damage, then returns to DPS. Encounter-wide
     // observations must invalidate both source closure and the melee-rate view.
@@ -16309,10 +16506,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition or F58m source-membership fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n direct-spell pressure fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

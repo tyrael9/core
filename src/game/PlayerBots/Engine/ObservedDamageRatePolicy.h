@@ -20,6 +20,7 @@ enum class ObservedDamageRateReason : std::uint8_t
     InsufficientWindowSamples,
     InsufficientWindowSpan,
     StaleRecentWindow,
+    UnstableSourceRate,
     RateOverflow,
     NoPositiveRate
 };
@@ -32,6 +33,9 @@ struct ObservedDamageRateConfig
     // Newest sample for every current hostile must be recent enough to avoid
     // carrying a stale rate into a changed encounter/damage regime.
     std::uint32_t maximumNewestSampleAgeMs = 2000;
+    // Reject a source whose adjacent-window rate changes beyond this ratio.
+    // This is a fail-closed stability fence, not a statistical confidence interval.
+    std::uint32_t maximumAdjacentWindowRateRatioBasisPoints = 30000;
 
     std::uint32_t GetWindowMs() const
     {
@@ -49,7 +53,9 @@ struct ObservedDamageRateConfig
             minimumSampleSpanMs >= 250u &&
             minimumSampleSpanMs <= windowMs / 2u &&
             maximumNewestSampleAgeMs > 0u &&
-            maximumNewestSampleAgeMs <= windowMs / 2u;
+            maximumNewestSampleAgeMs <= windowMs / 2u &&
+            maximumAdjacentWindowRateRatioBasisPoints >= 10000u &&
+            maximumAdjacentWindowRateRatioBasisPoints <= 100000u;
     }
 };
 
@@ -152,8 +158,9 @@ inline bool CalculatePressureRate(WindowAccumulator const& window,
 // detail are accepted. Spell-direct and periodic damage remain Unknown.
 //
 // For each current hostile source, two adjacent windows are assessed separately.
-// Each window needs multiple distinct-time samples. The larger per-source rate
-// is summed across all current sources. The pressure amount reconstructs the
+// Each window needs multiple distinct-time samples; the per-source rates must
+// also remain within a configurable adjacent-window ratio. The larger per-source
+// rate is summed across all current sources. The pressure amount reconstructs the
 // pre-mitigation melee amount from actual HP loss plus Core's physical mitigation,
 // absorb and positive-resist fields. Incoming healing is not credited.
 //
@@ -189,6 +196,8 @@ inline bool AssessObservedDamageRate(
         assessment.sourceClosureReason = closure.reason;
         return reject(ObservedDamageRateReason::SourceClosureRejected);
     }
+
+    assessment.sourceClosureReason = ObservedDamageSourceClosureReason::None;
 
     PartyMemberSnapshot const* target = snapshot.FindMember(targetGuid);
     if (!target || !target->health)
@@ -298,6 +307,13 @@ inline bool AssessObservedDamageRate(
         // disappeared recently. Every current hostile must have a fresh sample.
         if (source.recent.newestAgeMs > config.maximumNewestSampleAgeMs)
             return reject(ObservedDamageRateReason::StaleRecentWindow);
+
+        std::uint32_t const lowerWindowRate = std::min(previousRate, recentRate);
+        std::uint32_t const higherWindowRate = std::max(previousRate, recentRate);
+        if (static_cast<std::uint64_t>(higherWindowRate) * 10000u >
+            static_cast<std::uint64_t>(lowerWindowRate) *
+                config.maximumAdjacentWindowRateRatioBasisPoints)
+            return reject(ObservedDamageRateReason::UnstableSourceRate);
 
         source.summary.previousWindowSamples = source.previous.sampleCount;
         source.summary.recentWindowSamples = source.recent.sampleCount;

@@ -1,0 +1,66 @@
+# Phase 7 — Combat-role and party-coordination architecture
+
+Status: planning and acceptance contract, refreshed 2026-12-01 PT. Phase 7 remains **in progress**. This document separates the Tank, DPS and cross-role coordination tracks; it does not claim that any of them is production-ready.
+
+## Architectural decision
+
+Phase 7 is three role-policy tracks over the existing PartyBotEngine, not three new engines:
+
+- **7A — Tank AI:** establish and maintain threat, recognize and recover aggro loss, use defensive tools deliberately, and handle multiple hostile sources.
+- **7B — DPS AI:** select and retain a safe assist target, contribute damage under an explicit threat policy, and execute class/role-appropriate actions without breaking party control or crowd control.
+- **7C — Party Coordination:** arbitrate shared targets and adds, coordinate CC/interrupt/dispel ownership, and reconcile role intents with healer reservations and party-wide safety.
+
+The shared Engine remains responsible for immutable snapshots, deterministic candidate arbitration, action validation/execution lifecycle, reservations, cache invalidation and terminal results. Tank/DPS/Healer policies produce role-specific intents against those shared contracts. Do not duplicate the scheduler, action lifecycle or Core adapters per role.
+
+The Main Tank designation is the party's assist anchor; it is not proof that the designated member is currently generating sufficient threat, nor does it override a critical survival rescue or a CC veto. The Tank role identifies an actor expected to establish/hold threat; Main Tank is a Group assignment and may be a human Player. Keep those concepts distinct in snapshots and tests.
+
+Phase 6 remains the owner of healer selection, healing spell profiles and heal safety. Phase 7C may coordinate heal reservations and party-wide assignments, but it must not replace or weaken Phase 6's accepted survival-first order: emergency rescue, tank safety, party stabilization, mana efficiency, then threat as a lower-order concern. Unknown/incomplete spell or threat closure continues to fail closed.
+
+## Current evidence and honest status
+
+### 7A — Tank AI: foundation only; role-complete slice not yet accepted
+
+Existing threat references, threat budgets/reservations and Main Tank identity are reusable foundations. Existing F44 work tests a DPS bot assisting the Main Tank; it does **not** prove that a Tank bot can build or maintain threat. No end-to-end Tank role policy is accepted yet.
+
+Acceptance gates:
+
+1. **Role and threat snapshot:** distinguish the acting Tank role, assigned Main Tank, current victim, live hostile references and current Core threat values. Missing, stale, foreign-shard or inaccessible values must remain unknown rather than being inferred from role labels.
+2. **Threat establishment and maintenance:** a Core-backed fixture must execute real Tank actions against a hostile and measure actual Core ThreatManager deltas. It must prove the Tank can establish threat and retain the intended target under competing party damage/healing; target selection alone is insufficient.
+3. **Aggro-loss recovery:** exercise a real hostile switching away from the Tank, the policy's recovery decision, and the resulting Core victim/threat state. Taunt may be proposed only when the spell/action is actually available and the target is eligible; unsupported recovery must fail closed.
+4. **Defensive response:** test each supported defensive action against a configured survival condition and verify the actual Core Aura/cooldown/resource result. No universal fixed health percentage is assumed; thresholds are configuration.
+5. **Multiple-hostile handling:** test a second/add hostile, target ownership and threat recovery without overriding CC protection or causing unsafe target churn. Positioning/pathing behavior needs its own explicit acceptance if added; it is not implied by threat tests.
+
+### 7B — DPS AI: initial assist prototype and tests exist; complete DPS slice remains open
+
+F44 is useful but bounded evidence: pure policy tests and a trusted Core fixture cover Main Tank target priority, healer-peel fallback, CC-candidate exclusion, staged target selection followed by attack, and handoff after the Main Tank changes target. This is simulator/test-only. The current CC protection row is a test-only overlay because the snapshot builder does not yet derive that protection from live auras.
+
+Acceptance gates:
+
+1. **Assist contract:** prefer the current eligible Main Tank target; define and test deterministic fallback when the Main Tank or its target is unavailable. Do not confuse the Main Tank role assignment with the live target/victim.
+2. **Target safety:** reject dead, friendly, inaccessible, stale, out-of-world and CC-protected targets using both snapshot eligibility and final live Core validation. Production CC protection must be derived from real Core state, not a fixture overlay.
+3. **Select-to-attack continuity:** selection and attack are separate actions. Rebuild/invalidate the snapshot after selection and re-resolve the target before attack; a target switch between stages must never cause an attack on the stale target.
+4. **Threat-aware damage:** use an explicit, current threat budget/owner model for damage actions. Test real damage and resulting threat against Core; do not treat a DPS assist decision as proof that executing every damage ability is safe.
+5. **Role/class action policy:** add resource, cooldown, rotation and interrupt behavior only behind named supported-action profiles and their own pure/Core acceptance. No class rotation is implied by generic attack adapters.
+
+### 7C — Party Coordination: shared primitives exist; end-to-end arbitration remains open
+
+Existing snapshots, reservations, action arbitration and F44 assist behavior are building blocks, not a complete encounter coordinator.
+
+Acceptance gates:
+
+1. **Target/add ownership:** assign a clear owner or explicit split policy for each hostile. Reject conflicting Tank/DPS claims, duplicate assignments and stale ownership after death, despawn, replacement or target switch.
+2. **CC/interrupt/dispel ownership:** make assignments deterministic and exclusive where the mechanic requires one owner. Verify actual Core aura/cast state and release/reassign ownership on success, failure, interruption, immunity or target removal.
+3. **Healer integration:** consume and respect Phase 6 HealReservation/terminal outcomes; do not implement a second healer picker or reorder the survival-first contract. A reservation is not proof that a heal cast is authorized or will land.
+4. **Party arbitration:** combine role intents against one fresh party/encounter view, apply deterministic priority and dependencies, invalidate the view after successful mutations, and preserve exact action terminal/cleanup semantics.
+5. **Cross-role regression:** in one five-Player Core fixture, exercise Tank target/threat, DPS assist/damage, a healer reservation, and at least one CC/interrupt conflict. Assert the final Core state, not only the proposed candidates.
+
+## Completion and rollout rules
+
+A sub-track is not complete because a pure policy test, generic adapter, or another role's fixture passes. Mark each gate complete only with its named evidence:
+
+- **Pure policy:** deterministic positive/negative inputs, malformed/incomplete input rejection and stable tie-breaking.
+- **Core-backed simulator:** real five-Player Group/hostile actors and actual Core state transitions; assert exact target GUIDs, victim changes, threat deltas, Aura/cooldown/resource outcomes and cleanup as relevant.
+- **CI:** PR-safe tests/build/syntax and trusted Core runtime are separate evidence levels. A skipped private runtime is not a runtime pass.
+- **Gameplay/deployment:** simulator success is not in-game validation and does not authorize production registration or deployment.
+
+Keep Legacy as the default runtime path. When NewEngine is explicitly selected it remains exclusive; unsupported actions are no-ops/fail-closed and must never fall through to Legacy decisions. No Tank, DPS, CC, interrupt or dispel production registration is implied by this roadmap.

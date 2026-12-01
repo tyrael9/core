@@ -16172,6 +16172,209 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58n natural direct-spell pressure fixture failed.");
 
+    // F58o: a current hostile changes its direct-spell identity between
+    // adjacent windows. Natural Core impacts must make the spell estimator
+    // reject the entire assessment rather than average different spell ranks.
+    SpellEntry const* f58oShadowBoltRank1 = sSpellMgr.GetSpellEntry(686u);
+    SpellEntry const* f58oShadowBoltRank2 = sSpellMgr.GetSpellEntry(695u);
+    auto isF58oDirectDamageSpell = [](SpellEntry const* spell) -> bool
+    {
+        return spell &&
+            spell->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
+            !spell->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC);
+    };
+    uint32 f58oSpellAttempts = 0u;
+    uint32 f58oAcceptedCasts = 0u;
+    auto castF58oNaturalSample =
+        [&](Creature* source, SpellEntry const* spell) -> bool
+    {
+        if (!isF58oDirectDamageSpell(spell) || !source ||
+            !source->IsAlive() || !dps || !dps->IsAlive() ||
+            source->GetVictim() != dps)
+            return false;
+
+        uint32 const originalLevel = source->GetLevel();
+        source->SetLevel(std::max<uint32>(dps->GetLevel(), 63u));
+        uint32 const healthBefore = dps->GetHealth();
+        bool landed = false;
+        for (uint32 attempt = 0; attempt < 16u &&
+             dps->GetHealth() >= healthBefore; ++attempt)
+        {
+            SpellCastResult const result = source->CastSpell(
+                dps, spell, true, nullptr, nullptr, source->GetObjectGuid());
+            ++f58oSpellAttempts;
+            if (result != SPELL_CAST_OK)
+                break;
+
+            ++f58oAcceptedCasts;
+            // Advance only the Core spell/projectile event processor.
+            source->Unit::Update(4000u, 4000u);
+            landed = dps->GetHealth() < healthBefore;
+        }
+        source->SetLevel(originalLevel);
+        return landed;
+    };
+
+    bool f58oHit0a = false, f58oHit1a = false;
+    bool f58oHit0b = false, f58oHit1b = false;
+    bool f58oHit0c = false, f58oHit1c = false;
+    bool f58oHit0d = false, f58oHit1d = false;
+    bool const f58oCanRun = f58nPassed &&
+        isF58oDirectDamageSpell(f58oShadowBoltRank1) &&
+        isF58oDirectDamageSpell(f58oShadowBoltRank2) &&
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter() &&
+        dps && dps->IsAlive() &&
+        f58dHostiles[0].creature && f58dHostiles[1].creature &&
+        f58dHostiles[0].creature->IsAlive() &&
+        f58dHostiles[1].creature->IsAlive() &&
+        f58dHostiles[0].creature->GetVictim() == dps &&
+        f58dHostiles[1].creature->GetVictim() == dps;
+
+    if (f58oCanRun)
+    {
+        // Isolate this experiment from F58n and the earlier mixed/melee
+        // samples, then create two complete, distinct-time windows.
+        std::this_thread::sleep_for(std::chrono::milliseconds(
+            f58nConfig.sourceClosure.observationWindowMs + 250u));
+        f58oHit0a = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit1a = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit0b = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit1b = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+
+        // Source 0 changes from rank 1 / spell 686 to rank 2 / spell 695.
+        // Source 1 deliberately remains on rank 1 as a stable control.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1250));
+        f58oHit0c = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit1c = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit0d = castF58oNaturalSample(
+            f58dHostiles[0].creature, f58oShadowBoltRank2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        f58oHit1d = castF58oNaturalSample(
+            f58dHostiles[1].creature, f58oShadowBoltRank1);
+    }
+
+    uint32 const f58oNowMs = WorldTimer::getMSTime();
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58oSnapshotView =
+        f58oCanRun && f58dCoordinator->HasActiveEncounter()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58oNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58oSnapshot;
+    bool const f58oSnapshotBuilt = f58oSnapshotView != nullptr;
+    if (f58oSnapshotBuilt)
+        f58oSnapshot = *f58oSnapshotView;
+
+    std::vector<ObservedDamageEvent> f58oEvents;
+    bool const f58oEventHistoryComplete = f58oSnapshotBuilt &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58oNowMs, f58nConfig.sourceClosure.observationWindowMs, f58oEvents);
+    uint32 f58oSource0Rank1 = 0u, f58oSource0Rank2 = 0u;
+    uint32 f58oSource1Rank1 = 0u, f58oSource1Rank2 = 0u;
+    uint32 f58oMitigationSamples = 0u;
+    bool f58oOnlyDirectSpellDamage = true;
+    for (ObservedDamageEvent const& event : f58oEvents)
+    {
+        if (event.targetGuid != f58nTargetGuid ||
+            (event.attackerGuid != f58nSource0Guid &&
+             event.attackerGuid != f58nSource1Guid))
+        {
+            f58oOnlyDirectSpellDamage = false;
+            continue;
+        }
+
+        if (event.damageType != 1u || !event.damageAmount ||
+            event.healthBefore <= event.healthAfter ||
+            event.mitigationDetailsKnown ||
+            event.periodicMitigationDetailsKnown)
+            f58oOnlyDirectSpellDamage = false;
+        if (event.spellMitigationDetailsKnown)
+            ++f58oMitigationSamples;
+
+        if (event.attackerGuid == f58nSource0Guid)
+        {
+            if (event.spellId == 686u)
+                ++f58oSource0Rank1;
+            else if (event.spellId == 695u)
+                ++f58oSource0Rank2;
+            else
+                f58oOnlyDirectSpellDamage = false;
+        }
+        else
+        {
+            if (event.spellId == 686u)
+                ++f58oSource1Rank1;
+            else if (event.spellId == 695u)
+                ++f58oSource1Rank2;
+            else
+                f58oOnlyDirectSpellDamage = false;
+        }
+    }
+
+    ObservedSpellDamageRateAssessment f58oAssessment;
+    bool const f58oAssessmentInputsReady = f58oSnapshotBuilt &&
+        f58oSnapshot.hostilesComplete && f58oEventHistoryComplete;
+    bool f58oAssessmentAccepted = false;
+    if (f58oAssessmentInputsReady)
+        f58oAssessmentAccepted = AssessObservedSpellDamageRate(
+            f58oSnapshot, f58nTargetGuid, f58oEvents, f58oNowMs,
+            f58nConfig, f58oAssessment);
+    bool const f58oNoPartialEstimate =
+        !f58oAssessment.complete &&
+        f58oAssessment.reason ==
+            ObservedDamageRateReason::UnsupportedDamageMechanic &&
+        f58oAssessment.sourceClosureReason ==
+            ObservedDamageSourceClosureReason::None &&
+        f58oAssessment.sources.empty() &&
+        f58oAssessment.sourceCount == 0u &&
+        f58oAssessment.totalSampleCount == 0u &&
+        f58oAssessment.totalPressurePerSecond == 0u &&
+        f58oAssessment.timeToHealthDepletionLowerBoundMs == 0u;
+    bool const f58oAllNaturalHits = f58oHit0a && f58oHit1a &&
+        f58oHit0b && f58oHit1b && f58oHit0c && f58oHit1c &&
+        f58oHit0d && f58oHit1d;
+    bool const f58oPassed = f58oCanRun && f58oAllNaturalHits &&
+        f58oSnapshotBuilt && f58oSnapshot.hostilesComplete &&
+        f58oEventHistoryComplete && f58oEvents.size() == 8u &&
+        f58oOnlyDirectSpellDamage &&
+        f58oSource0Rank1 == 2u && f58oSource0Rank2 == 2u &&
+        f58oSource1Rank1 == 4u && f58oSource1Rank2 == 0u &&
+        f58oMitigationSamples == 8u && f58oAssessmentInputsReady &&
+        !f58oAssessmentAccepted && !f58oAssessment.IsComplete() &&
+        f58oNoPartialEstimate;
+    sLog.Out(LOG_BASIC, f58oPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58o mixed-rank direct spell rejection: canRun=%u hits=%u/%u/%u/%u/%u/%u/%u/%u attempts=%u accepted=%u snapshot=%u hostilesComplete=%u events=%u historyComplete=%u directOnly=%u source0Rank1=%u source0Rank2=%u source1Rank1=%u source1Rank2=%u mitigationSamples=%u complete=%u reason=%u noPartial=%u.",
+        f58oCanRun ? 1u : 0u, f58oHit0a ? 1u : 0u, f58oHit1a ? 1u : 0u,
+        f58oHit0b ? 1u : 0u, f58oHit1b ? 1u : 0u, f58oHit0c ? 1u : 0u,
+        f58oHit1c ? 1u : 0u, f58oHit0d ? 1u : 0u, f58oHit1d ? 1u : 0u,
+        f58oSpellAttempts, f58oAcceptedCasts, f58oSnapshotBuilt ? 1u : 0u,
+        f58oSnapshot.hostilesComplete ? 1u : 0u,
+        static_cast<uint32>(f58oEvents.size()),
+        f58oEventHistoryComplete ? 1u : 0u,
+        f58oOnlyDirectSpellDamage ? 1u : 0u, f58oSource0Rank1,
+        f58oSource0Rank2, f58oSource1Rank1, f58oSource1Rank2,
+        f58oMitigationSamples, f58oAssessment.IsComplete() ? 1u : 0u,
+        static_cast<uint32>(f58oAssessment.reason),
+        f58oNoPartialEstimate ? 1u : 0u);
+    if (f58oPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58o rejected a real per-source Shadow Bolt rank change across adjacent windows as UnsupportedDamageMechanic and cleared every partial pressure/TTD output.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58o mixed-rank direct spell rejection fixture failed.");
+
     // F58i: a live hostile switches from the assessed DPS member to another
     // Group member, lands real damage, then returns to DPS. Encounter-wide
     // observations must invalidate both source closure and the melee-rate view.

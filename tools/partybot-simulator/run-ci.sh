@@ -339,6 +339,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58n built a two-window direct-spell pr
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58n natural direct-spell two-window pressure estimate." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F58o rejected a real per-source Shadow Bolt rank change across adjacent windows as UnsupportedDamageMechanic and cleared every partial pressure/TTD output." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F58o natural spell-rank identity change rejected with no partial estimate." | tee -a "$LOG_FILE"
 engine_action_attempt_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_attempt .*action=core_player_heal([[:space:]]|$)' "$LOG_FILE" || true)"
 engine_action_result_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_result .*action=core_player_heal .*attempted=1 result=success reason=adapter_returned_success([^[:alnum:]_]|$)' "$LOG_FILE" || true)"
 if [[ "$engine_action_attempt_count" != "2" || "$engine_action_result_count" != "2" ]]; then

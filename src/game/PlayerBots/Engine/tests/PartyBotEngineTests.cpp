@@ -5366,6 +5366,22 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     assert(assessment.totalPressurePerSecond == 36);
     assert(assessment.timeToHealthDepletionLowerBoundMs == 8333);
 
+    // Both age bands can satisfy sample-count/span checks while the newest
+    // sample is still too old to represent a current pressure regime.
+    std::vector<ObservedDamageEvent> staleRecent = events;
+    staleRecent[4].occurredAtMs = nowMs - 4000;
+    staleRecent[6].occurredAtMs = nowMs - 3000;
+    staleRecent[5].occurredAtMs = nowMs - 4000;
+    staleRecent[7].occurredAtMs = nowMs - 3000;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, staleRecent, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::StaleRecentWindow);
+
+    ObservedDamageRateConfig invalidFreshness = config;
+    invalidFreshness.maximumNewestSampleAgeMs =
+        config.GetWindowMs() / 2u + 1u;
+    assert(!AssessObservedDamageRate(snapshot, targetGuid, events, nowMs, invalidFreshness, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::InvalidConfig);
+
     std::vector<ObservedDamageEvent> missingRecent = events;
     missingRecent.erase(missingRecent.begin() + 6);
     assert(!AssessObservedDamageRate(snapshot, targetGuid, missingRecent, nowMs, config, assessment));

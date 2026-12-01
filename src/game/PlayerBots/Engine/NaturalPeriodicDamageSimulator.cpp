@@ -32,7 +32,7 @@ namespace PartyBotEngine
 {
 namespace
 {
-constexpr uint32 ShadowWordPainRank8SpellId = 25368;
+constexpr uint32 ShadowWordPainRank8SpellId = 10894;
 constexpr uint32 PowerWordShieldRank1SpellId = 17;
 constexpr uint32 FixtureHealth = 100000;
 

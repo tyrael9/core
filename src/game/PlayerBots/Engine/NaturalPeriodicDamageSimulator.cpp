@@ -297,7 +297,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
 
         target->SetMaxHealth(FixtureHealth);
         target->SetHealth(FixtureHealth);
-        shieldImmuneBeforeCast = target->IsImmuneToSpell(shieldSpell);
+        shieldImmuneBeforeCast = target->IsImmuneToSpell(shieldSpell, true);
         shieldAlreadyActiveBeforeCast = target->HasAura(PowerWordShieldRank1SpellId);
         targetAuraHolderCountBeforeShield = static_cast<uint32>(
             target->GetSpellAuraHolderMap().size());

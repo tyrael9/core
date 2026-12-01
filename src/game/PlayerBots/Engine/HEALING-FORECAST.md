@@ -93,13 +93,21 @@ Trusted push [#46601366907](https://github.com/tyrael9/core/actions/runs/4660136
 
 This proves one live target-switch shape only; it does not validate every source replacement, threat-list drift or damage-mechanism transition.
 
-### F58j — same-source mixed melee / spell-direct regime rejection (Core fixture wired; trusted runtime pending)
+### F58j — same-source mixed melee / spell-direct regime rejection (trusted Core runtime validated)
 
-F58j tests a source/mechanism regime transition that F58d must not average together. After the same current hostile has contributed ordinary melee samples to the DPS target, the fixture asks that live Creature to cast real Shadow Bolt (spell 686) at that same target. Both source-closure and rate assessments consume the same complete encounter-wide event vector; the fixture separately proves that this vector contains ordinary melee observations from this exact hostile as well as its real Shadow Bolt damage event. Source closure must still pass, proving source identity and target attribution remain complete, while `AssessObservedDamageRate` must reject the mixed melee/spell-direct window with `UnsupportedDamageMechanic`. F58c/F58d and F58i therefore retain the full observation history, with no test-only target filter.
+F58j verifies that one live current hostile can contribute ordinary melee observations and then land real Shadow Bolt (spell 686) on the same DPS target inside one encounter window. The complete encounter-wide event vector is passed unchanged to source closure and the melee-only rate policy. Source closure remains complete, while the rate policy rejects the mixed mechanism with `UnsupportedDamageMechanic`.
 
-The fixture records cast acceptance, actual HP loss, same-source melee sample count, complete encounter history, the real spell-ID/attacker/target-attributed event, source-closure completion and the expected rate rejection. The mandatory runner marker and aggregate simulator hard gate require the F58j result. Trusted ARM64 / Vanilla 5875 runtime acceptance is pending.
+Trusted push [#46604626595](https://github.com/tyrael9/core/actions/runs/46604626595) passed the full Linux ARM64 / Vanilla 5875 build and Core-backed simulator. The exact marker recorded `castAccepted=1 hpLoss=16 sameSourceMeleeSamples=4 eventHistoryComplete=1 directSpellEvent=1 sourceClosureComplete=1 mixedMechanismRejected=1`; the F58j runner gate passed, GDB inferior and wrapper exited 0, and aggregate Runtime PASS followed. Artifact [#15466325299](https://github.com/tyrael9/core/actions/runs/46604626595/artifacts/15466325299). PR-safe [#46604634921](https://github.com/tyrael9/core/actions/runs/46604634921) passed pure tests, report collector, Configure, full ARM64 build and harness syntax; secret-backed runtime was skipped by design.
 
-Both source closure and the rate estimator receive the exact same complete encounter-wide event vector in this Core fixture. The source-closure result must be complete before the melee-only estimator rejects the real Shadow Bolt event; no test-only target filter or synthetic spell annotation is used.
+This closes only the tested same-source melee-to-Shadow-Bolt transition. It does not add spell-direct events to F58d's melee rate, create a general spell-pressure model, or validate every source/mechanism transition. Unsupported/mixed regimes remain Unknown.
+
+### F58k — per-source adjacent-window rate stability fence (pure policy)
+
+F58k adds a configurable maximum ratio between each current hostile's previous-window and recent-window pressure rates. The default cap is 3:1 (`maximumAdjacentWindowRateRatioBasisPoints=30000`), with valid configuration bounded from 1:1 to 10:1. The cap is applied independently per hostile. If one source exceeds its own ratio, the complete assessment rejects with `UnstableSourceRate`, even when another source remains stable.
+
+The pure regression starts from the two-source/eight-observation F58d baseline and increases only one source's recent-window damage so that its adjacent-window rate exceeds the default cap. It requires source closure to remain complete, the rate policy to return `UnstableSourceRate`, no partial per-source rates or TTD lower bound to escape, and an invalid ratio below 1:1 to fail configuration validation.
+
+This is a deterministic policy stability fence, not a statistical confidence interval or a natural Core burst/quieting fixture. It does not establish confidence for future damage, heal-arrival timing, or any new damage mechanic, and it remains disconnected from F58a and production healer selection.
 
 ## F54d time-aware foundation — timer/schedule, effective-healing/concurrency, SELF_DAMAGE and hostile Creature interleaving trusted-runtime validated
 

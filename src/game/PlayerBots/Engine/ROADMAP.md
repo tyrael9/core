@@ -11,7 +11,7 @@ Legacy PartyBot fixes are maintenance work and do not count as NewEngine milesto
 - **[ ] Not started:** no substantive implementation for that phase yet.
 - Compile CI, trusted Core simulator, in-game testing and deployment are separate evidence levels.
 
-## Current overall position — 2026-11-30 PT
+## Current overall position — 2026-12-01 PT
 
 **Project status:** Phase 6 / Healer remains in progress. H1/H2 are complete only at pure policy/profile scope; H3 retains narrow trusted Core-runtime gates and the existing fail-closed cast boundary. F58a remains pure-policy validated and is not wired into production. F58b actual damage capture, F58c current hostile-source closure, F58d's narrow observed-melee pressure/conditional-TTD diagnostic, F58e natural melee attack-table/armor validation and F58f spell-direct absorb/resist observation now have trusted-runtime evidence. F58f uses a real grouped Player, Power Word: Shield and Core Shadow Bolt; its accepted event recorded positive HP loss and absorb while physical mitigation remained unknown. The full latest trusted run passed F56f, the Player-heal LOS regression, all Test-map stages and final Runtime PASS. F58g has a first narrow Shadow Word: Pain rank-8 (10894) natural-tick observation implementation; its corrected trusted build/runtime and PR-safe validation are pending after the first attempt exposed a pure-test include-path error. General DoT composition, source/regime transitions, heal-arrival timing, F58a integration, healer action registration, broader effect closure, positive cast-time admission and end-to-end resource lifecycle remain open.
 

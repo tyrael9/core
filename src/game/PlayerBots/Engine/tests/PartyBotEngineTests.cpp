@@ -4028,9 +4028,25 @@ void TestObservedDamageWindowIsBoundedAttributedAndShardScoped()
         EncounterTransitionKind::Started);
     assert(coordinator.RecordObservedDamage(event, 1500));
 
+    // The encounter-wide history retains a source's hits on other party
+    // members so a target switch cannot be hidden by target-specific filtering.
+    ObservedDamageEvent switchedTarget = event;
+    switchedTarget.targetGuid = 9002;
+    switchedTarget.healthBefore = 900;
+    switchedTarget.healthAfter = 880;
+    switchedTarget.damageAmount = 20;
+    switchedTarget.occurredAtMs = 1600;
+    assert(coordinator.RecordObservedDamage(switchedTarget, 1600));
+
     std::vector<ObservedDamageEvent> copied;
     assert(coordinator.CopyRecentObservedDamageEvents(9001, 2000, 1000, copied));
     assert(copied.size() == 1);
+    assert(copied[0].targetGuid == 9001);
+    assert(coordinator.CopyRecentObservedDamageEvents(9002, 2000, 1000, copied));
+    assert(copied.size() == 1 && copied[0].targetGuid == 9002);
+    assert(coordinator.CopyRecentEncounterObservedDamageEvents(2000, 1000, copied));
+    assert(copied.size() == 2);
+    assert(copied[0].targetGuid == 9001 && copied[1].targetGuid == 9002);
     assert(copied[0].targetGuid == event.targetGuid);
     assert(copied[0].attackerGuid == event.attackerGuid);
     assert(copied[0].damageAmount == 40);
@@ -5115,6 +5131,9 @@ void TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet()
     target.online = true;
     target.alive = true;
     snapshot.members.push_back(target);
+    PartyMemberSnapshot otherTarget = target;
+    otherTarget.guid = 22002;
+    snapshot.members.push_back(otherTarget);
 
     auto addHostile = [&](Guid guid)
     {
@@ -5166,6 +5185,26 @@ void TestObservedDamageSourceClosureRequiresCompleteCurrentHostileSet()
     assert(assessment.sources[0].newestSampleAgeMs == 300);
     assert(assessment.sources[1].attackerGuid == 23002);
     assert(assessment.sources[1].sampleCount == 2);
+
+    // A current hostile's hit on another party member inside the encounter
+    // window proves it changed targets; its earlier samples cannot be reused.
+    std::vector<ObservedDamageEvent> targetSwitched = events;
+    ObservedDamageEvent switchedHit = makeEvent(23001, nowMs - 100);
+    switchedHit.targetGuid = otherTarget.guid;
+    targetSwitched.push_back(switchedHit);
+    assert(!AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, targetSwitched, nowMs, config, assessment));
+    assert(assessment.reason ==
+        ObservedDamageSourceClosureReason::TargetChangedDuringWindow);
+
+    // Damage to an unrelated party member from an attacker outside this
+    // target's current hostile set does not invalidate this target's sources.
+    std::vector<ObservedDamageEvent> unrelatedPartyDamage = events;
+    ObservedDamageEvent unrelatedHit = makeEvent(23998, nowMs - 100);
+    unrelatedHit.targetGuid = otherTarget.guid;
+    unrelatedPartyDamage.push_back(unrelatedHit);
+    assert(AssessObservedDamageSourceClosure(
+        snapshot, targetGuid, unrelatedPartyDamage, nowMs, config, assessment));
 
     PartySnapshot incomplete = snapshot;
     incomplete.hostilesComplete = false;
@@ -5365,6 +5404,18 @@ void TestObservedDamageRateRequiresTwoCompleteMeleeWindows()
     assert(assessment.sources[1].conservativePressurePerSecond == 16);
     assert(assessment.totalPressurePerSecond == 36);
     assert(assessment.timeToHealthDepletionLowerBoundMs == 8333);
+
+    // Encounter-wide history must reject a current source that hit another
+    // party member during this target's otherwise complete rate window.
+    std::vector<ObservedDamageEvent> targetChangedRates = events;
+    ObservedDamageEvent switchedTargetEvent = makeEvent(33001, 100, 10, 5);
+    switchedTargetEvent.targetGuid = 32002;
+    targetChangedRates.push_back(switchedTargetEvent);
+    assert(!AssessObservedDamageRate(
+        snapshot, targetGuid, targetChangedRates, nowMs, config, assessment));
+    assert(assessment.reason == ObservedDamageRateReason::SourceClosureRejected);
+    assert(assessment.sourceClosureReason ==
+        ObservedDamageSourceClosureReason::TargetChangedDuringWindow);
 
     // Both age bands can satisfy sample-count/span checks while the newest
     // sample is still too old to represent a current pressure regime.

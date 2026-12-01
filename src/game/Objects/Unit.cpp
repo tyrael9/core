@@ -806,6 +806,15 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
                         event.spellResistedAmount = cleanDamage->resist;
                         event.spellMitigationDetailsKnown = true;
                     }
+                    else if (damagetype == DOT && cleanDamage &&
+                             cleanDamage->resist >= 0 && spellProto)
+                    {
+                        // Aura::PeriodicTick passes post-school-absorb CleanDamage.
+                        // Keep it separate from spell-direct and physical-melee fields.
+                        event.periodicAbsorbedAmount = cleanDamage->absorb;
+                        event.periodicResistedAmount = cleanDamage->resist;
+                        event.periodicMitigationDetailsKnown = true;
+                    }
                     event.occurredAtMs = WorldTimer::getMSTime();
                     coordinator->RecordObservedDamage(event, event.occurredAtMs);
                 }

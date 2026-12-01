@@ -5548,11 +5548,13 @@ void TestPeriodicDamageObservationRequiresNaturalStableAuraTicks()
         before, durationReset, durationResetCurrent, events, true, assessment));
     assert(assessment.reason == PeriodicDamageObservationReason::RefreshedDuringWindow);
 
+    PeriodicDamageAuraSnapshot tickResetBefore = before;
+    tickResetBefore.completedTicks = 1;
     PeriodicDamageAuraSnapshot tickReset = after;
     tickReset.completedTicks = 0;
     std::vector<PeriodicDamageAuraSnapshot> tickResetCurrent = {tickReset};
     assert(!AssessPeriodicDamageObservation(
-        before, tickReset, tickResetCurrent, events, true, assessment));
+        tickResetBefore, tickReset, tickResetCurrent, events, true, assessment));
     assert(assessment.reason == PeriodicDamageObservationReason::RefreshedDuringWindow);
 
     std::vector<ObservedDamageEvent> duplicateTimestamp = events;

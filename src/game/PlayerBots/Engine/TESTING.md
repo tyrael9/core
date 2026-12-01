@@ -895,3 +895,20 @@ Implementation follow-up `2db0af075dc5ccb66ef561f927e6cf559befaa34` also extends
 The simulator-only `CoreAction` adds stable value-only item identity to `ActionCandidate`: item GUID, item entry, encoded inventory position and requested ON_USE slot. Evaluation resolves the current Player-owned item and requires the exact inventory identity, Core `CanUseItem`, a fully bounded ON_USE fan-out, no current combat/cast and current Core spell readiness. The `NoThreat` estimate is available only for the F47 positive item-cast path; ordinary positive non-triggered spells remain excluded by F46. The final CoreAction preflight repeats item identity, ownership, position, slot, fan-out and cooldown checks on the map thread before calling `Player::CastItemUseSpell`.
 
 The fixture first selects a valid item then destroys it before dispatch, requiring side-effect-free rejection with no ItemUse root or mutation. It then executes a fresh item through the real Engine selection/executor, checks the Engine action ID in the resulting ItemUseTerminal, Core aura/stat/count effects, and a cooldown-blocked repeat rejected during evaluation. The simulator-only class is not registered in production NewEngine. Await trusted CI/runtime results before closing F49.
+
+
+## Phase 7 role acceptance status — 2026-12-01
+
+The role-specific scope and acceptance matrix are maintained in [COMBAT-COORDINATION.md](COMBAT-COORDINATION.md). This section records what existing tests actually prove; it does not upgrade test-only work to production behavior.
+
+| Track | Existing evidence | Still required before scoped completion |
+|---|---|---|
+| **7A Tank AI** | Shared hostile/threat references, threat budget/reservation primitives and Main Tank identity are available to policies. F44 tests a DPS bot assisting a Main Tank; that is not a Tank bot building or holding threat. | A real Core-backed Tank action must establish and maintain threat, measure exact ThreatManager deltas, exercise aggro loss/recovery and supported taunt/defensive outcomes, and verify add/CC boundaries plus cleanup. |
+| **7B DPS AI** | F44 pure tests and trusted Core fixtures cover Main Tank target priority over healer-peel candidates, CC-candidate exclusion, staged SelectHostileTargetAction → AttackTargetAction, and retarget/handoff after a Main Tank change. | Replace the test-only CC row overlay with live Core CC-state collection; cover missing-Main-Tank fallback, stale/dead/friendly/inaccessible targets, select→attack target drift, actual damage/threat-budget outcomes and supported class/resource action policies. |
+| **7C Party Coordination** | Shared snapshot/cache invalidation, deterministic arbitration, action lifecycle and reservations exist as reusable primitives. | Add explicit target/add ownership, exclusive CC/interrupt/dispel assignment and lease release/reassignment, Phase 6 HealReservation integration, and a five-Player Core fixture proving cross-role conflict resolution against final Core state. |
+
+### F44 scope fence
+
+F44 is a **DPS assist prototype**, not a complete Tank or DPS implementation and not a party-wide coordinator. Its trusted fixture uses five real Group Players and Main Tank assignment to prove target-selection/attack handoff. The CC-protected target is supplied through a test-only overlay because live CC inference is not yet in the snapshot builder. DpsAssistTrigger and the related actions remain unregistered in production NewEngine.
+
+For every Phase 7 gate, retain separate evidence for pure policy, PR-safe build/test/syntax, trusted Core runtime, and in-game validation. A skipped secret-backed runtime is not a runtime pass. Generic adapters and simulator-only policy tests do not authorize production registration.

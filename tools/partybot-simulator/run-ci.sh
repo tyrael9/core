@@ -173,10 +173,12 @@ timeout --signal=TERM --kill-after=15s 10m gdb --batch --return-child-result \
     -ex "set print thread-events off" \
     -ex "handle SIGPIPE nostop noprint pass" \
     -ex run \
+    -ex 'printf "[PartyBotSimulator] GDB inferior exit code: %d\\n", $_exitcode' \
     -ex "thread apply all bt full" \
     --args "$MANGOSD_BIN" -c "$CONFIG_FILE" 2>&1 | tee -a "$LOG_FILE"
 simulator_status=${PIPESTATUS[0]}
 set -e
+echo "[PartyBotSimulator] GDB/timeout wrapper exit status: $simulator_status" | tee -a "$LOG_FILE"
 
 if [[ "$simulator_status" != "0" ]]; then
     echo "[PartyBotSimulator] mangosd exited with status $simulator_status." | tee -a "$LOG_FILE"

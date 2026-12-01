@@ -107,6 +107,11 @@ public:
     bool CopyRecentObservedDamageEvents(Guid targetGuid, std::uint32_t nowMs,
                                         std::uint32_t windowMs,
                                         std::vector<ObservedDamageEvent>& events) const;
+    // Encounter-wide view used to detect when a current hostile source
+    // recently changed targets; target-filtered history alone cannot see that transition.
+    bool CopyRecentEncounterObservedDamageEvents(
+        std::uint32_t nowMs, std::uint32_t windowMs,
+        std::vector<ObservedDamageEvent>& events) const;
     void ReleaseOwner(Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
@@ -168,6 +173,9 @@ public:
     PartySnapshot const* GetSnapshotIfFresh(std::uint32_t nowMs, std::uint32_t maxAgeMs) const;
 
 private:
+    bool CopyRecentObservedDamageEventsImpl(
+        Guid targetGuid, std::uint32_t nowMs, std::uint32_t windowMs,
+        std::vector<ObservedDamageEvent>& events) const;
     static bool IsExpired(std::uint32_t nowMs, std::uint32_t expiresAtMs);
     std::vector<Reservation> m_reservations;
     std::vector<ThreatReservation> m_threatReservations;

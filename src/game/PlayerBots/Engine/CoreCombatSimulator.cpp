@@ -41,6 +41,7 @@
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/HostileDamageSourcePolicy.h"
 #include "PlayerBots/Engine/ObservedDamageRatePolicy.h"
+#include "PlayerBots/Engine/ObservedSpellDamageRatePolicy.h"
 #include "PlayerBots/Engine/PriestHealingPolicy.h"
 #include "PlayerBots/Engine/HealingForecast.h"
 #include "PlayerBots/Engine/PriestDirectHealAction.h"

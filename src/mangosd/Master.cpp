@@ -247,14 +247,58 @@ int Master::Run()
     {
         uint32 const mapId = sConfig.GetIntDefault("PartyBot.Simulator.MapId", 33);
         bool passed = PartyBotEngine::RunCoreMapLifecycleSmokeTest(mapId);
+        sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Top-level simulator result: CoreMapLifecycle=%u.",
+                 passed ? 1u : 0u);
+
         if (passed)
+        {
             passed = PartyBotEngine::RunAuraScriptProcSimulatorSmokeTest(mapId);
+            sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator result: AuraScriptProc=%u.",
+                     passed ? 1u : 0u);
+        }
+        else
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator skipped: AuraScriptProc (prior stage failed).");
+
         if (passed)
+        {
             passed = PartyBotEngine::RunSpellScriptSimulatorSmokeTest(mapId);
+            sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator result: SpellScript=%u.",
+                     passed ? 1u : 0u);
+        }
+        else
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator skipped: SpellScript (prior stage failed).");
+
         if (passed)
+        {
             passed = PartyBotEngine::RunFlashOfLightScriptEffectSimulatorSmokeTest(mapId);
+            sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator result: FlashOfLightScriptEffect=%u.",
+                     passed ? 1u : 0u);
+        }
+        else
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator skipped: FlashOfLightScriptEffect (prior stage failed).");
+
         if (passed)
+        {
             passed = PartyBotEngine::RunNaturalMeleeDamageSimulatorSmokeTest(mapId);
+            sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator result: NaturalMeleeDamage=%u.",
+                     passed ? 1u : 0u);
+        }
+        else
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] Top-level simulator skipped: NaturalMeleeDamage (prior stage failed).");
+
+        sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Top-level simulator final result: passed=%u exitCode=%u.",
+                 passed ? 1u : 0u,
+                 passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
         World::StopNow(passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
     }
 

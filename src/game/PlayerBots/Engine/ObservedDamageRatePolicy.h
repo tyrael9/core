@@ -28,6 +28,9 @@ struct ObservedDamageRateConfig
     ObservedDamageSourceClosureConfig sourceClosure;
     std::uint32_t minimumSamplesPerSourcePerWindow = 2;
     std::uint32_t minimumSampleSpanMs = 1000;
+    // Newest sample for every current hostile must be recent enough to avoid
+    // carrying a stale rate into a changed encounter/damage regime.
+    std::uint32_t maximumNewestSampleAgeMs = 2000;
 
     std::uint32_t GetWindowMs() const
     {
@@ -43,7 +46,9 @@ struct ObservedDamageRateConfig
             minimumSamplesPerSourcePerWindow >= 2u &&
             minimumSamplesPerSourcePerWindow <= 64u &&
             minimumSampleSpanMs >= 250u &&
-            minimumSampleSpanMs <= windowMs / 2u;
+            minimumSampleSpanMs <= windowMs / 2u &&
+            maximumNewestSampleAgeMs > 0u &&
+            maximumNewestSampleAgeMs <= windowMs / 2u;
     }
 };
 
@@ -277,6 +282,11 @@ inline bool AssessObservedDamageRate(
                 config.minimumSampleSpanMs, recentSpanMs, recentRate,
                 assessment.reason))
             return reject(assessment.reason);
+
+        // Two valid age bands are not enough if a source has gone quiet or
+        // disappeared recently. Every current hostile must have a fresh sample.
+        if (source.recent.newestAgeMs > config.maximumNewestSampleAgeMs)
+            return reject(ObservedDamageRateReason::StaleRecentWindow);
 
         source.summary.previousWindowSamples = source.previous.sampleCount;
         source.summary.recentWindowSamples = source.recent.sampleCount;

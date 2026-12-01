@@ -31,6 +31,7 @@ namespace
 {
 constexpr uint32 ShadowBoltRank10SpellId = 25307;
 constexpr uint32 PowerWordShieldRank1SpellId = 17;
+constexpr uint32 WeakenedSoulSpellId = 6788;
 constexpr uint32 FixtureHealth = 100000;
 
 uint32 FindSpellDamageFixtureCreatureEntry()
@@ -172,6 +173,7 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     SpellCastResult castResult = SPELL_FAILED_ERROR;
     uint32 const originalMaxHealth = target->GetMaxHealth();
     uint32 const originalHealth = target->GetHealth();
+    bool const hadWeakenedSoulBefore = target->HasAura(WeakenedSoulSpellId);
     uint32 hpLoss = 0;
     uint32 absorbed = 0;
     int32 resisted = 0;
@@ -184,7 +186,10 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
 
     do
     {
-        if (target->HasAura(PowerWordShieldRank1SpellId))
+        // Power Word: Shield cannot be reapplied while Weakened Soul is active.
+        // Treat a pre-existing debuff as an unsupported fixture precondition;
+        // the aura added by this fixture is removed during cleanup below.
+        if (target->HasAura(PowerWordShieldRank1SpellId) || hadWeakenedSoulBefore)
             break;
 
         attacker = map.SummonCreature(
@@ -333,6 +338,10 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
 
     if (target->HasAura(PowerWordShieldRank1SpellId))
         target->RemoveAurasDueToSpell(PowerWordShieldRank1SpellId);
+    // PWS applies Weakened Soul (6788) as a real secondary effect. Remove only
+    // the debuff introduced by this fixture, preserving any pre-existing one.
+    if (!hadWeakenedSoulBefore && target->HasAura(WeakenedSoulSpellId))
+        target->RemoveAurasDueToSpell(WeakenedSoulSpellId);
     target->SetMaxHealth(originalMaxHealth);
     target->SetHealth(std::min(originalHealth, originalMaxHealth));
     if (attacker)
@@ -356,8 +365,10 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     }
     bool const instanceValidityRestored =
         target->m_instanceValid == originalInstanceValid;
+    bool const weakenedSoulRestored =
+        target->HasAura(WeakenedSoulSpellId) == hadWeakenedSoulBefore;
     bool const cleanup =
-        !target->HasAura(PowerWordShieldRank1SpellId) &&
+        !target->HasAura(PowerWordShieldRank1SpellId) && weakenedSoulRestored &&
         (!attackerGuidBeforeCleanup ||
          map.GetCreature(attackerGuidBeforeCleanup) == nullptr) &&
         (!ownsTemporaryGroup || target->GetGroup() == nullptr) &&
@@ -366,13 +377,14 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     passed = passed && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u spellAttempts=%u pendingBeforeUpdate=%u groupBindingsRestored=%u instanceBindingsRestored=%u instanceValidityRestored=%u.",
+        "[PartyBotSimulator] F58f spell-direct observation: castResult=%u spellId=%u damageType=%u hpLoss=%u absorbed=%u resisted=%d matched=%u spellMitigationKnown=%u physicalMitigationKnown=%u coordinator=%u eventCount=%u cleanup=%u spellAttempts=%u pendingBeforeUpdate=%u groupBindingsRestored=%u instanceBindingsRestored=%u instanceValidityRestored=%u weakenedSoulBefore=%u weakenedSoulRestored=%u.",
         static_cast<uint32>(castResult), ShadowBoltRank10SpellId,
         observedDamageType, hpLoss, absorbed, resisted, matchedEvent,
         spellMitigationKnown, physicalMitigationKnown,
         encounterStarted, static_cast<uint32>(events.size()), cleanup,
         spellAttempts, spellPendingBeforeUpdate, groupBindingsRestored,
-        instanceBindingsRestored, instanceValidityRestored);
+        instanceBindingsRestored, instanceValidityRestored,
+        hadWeakenedSoulBefore, weakenedSoulRestored);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

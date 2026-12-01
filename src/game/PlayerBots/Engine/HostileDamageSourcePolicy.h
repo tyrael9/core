@@ -22,6 +22,7 @@ enum class ObservedDamageSourceClosureReason : std::uint8_t
     NoCurrentHostileSources,
     MalformedObservedEvent,
     ForeignObservedSource,
+    TargetChangedDuringWindow,
     InsufficientSamples
 };
 
@@ -143,7 +144,7 @@ inline bool AssessObservedDamageSourceClosure(
 
     for (ObservedDamageEvent const& event : events)
     {
-        if (event.targetGuid != targetGuid ||
+        if (!event.targetGuid ||
             event.groupId != config.groupId ||
             event.mapId != config.mapId ||
             event.instanceId != config.instanceId ||
@@ -165,7 +166,15 @@ inline bool AssessObservedDamageSourceClosure(
                 return value.attackerGuid == event.attackerGuid;
             });
         if (source == assessment.sources.end())
-            return reject(ObservedDamageSourceClosureReason::ForeignObservedSource);
+        {
+            // A foreign attacker damaging this target means the live hostile
+            // snapshot omitted a source. Other party damage is unrelated here.
+            if (event.targetGuid == targetGuid)
+                return reject(ObservedDamageSourceClosureReason::ForeignObservedSource);
+            continue;
+        }
+        if (event.targetGuid != targetGuid)
+            return reject(ObservedDamageSourceClosureReason::TargetChangedDuringWindow);
 
         if (!source->sampleCount)
         {

@@ -21,9 +21,12 @@ enum class ObservedDamageSourceClosureReason : std::uint8_t
     InvalidCurrentHostile,
     NoCurrentHostileSources,
     MalformedObservedEvent,
-    ForeignObservedSource,
+    SourceSetChangedDuringWindow,
     TargetChangedDuringWindow,
-    InsufficientSamples
+    UnprovenCurrentHostileSource,
+    // Compatibility aliases for callers using the original F58c/F58i names.
+    ForeignObservedSource = SourceSetChangedDuringWindow,
+    InsufficientSamples = UnprovenCurrentHostileSource
 };
 
 struct ObservedDamageSourceClosureConfig
@@ -167,10 +170,12 @@ inline bool AssessObservedDamageSourceClosure(
             });
         if (source == assessment.sources.end())
         {
-            // A foreign attacker damaging this target means the live hostile
-            // snapshot omitted a source. Other party damage is unrelated here.
+            // Retained target-facing damage from a GUID absent in the current
+            // hostile set proves source-set churn (for example, despawn or
+            // replacement). A new GUID must never inherit the old source's samples.
+            // Other party damage is unrelated here.
             if (event.targetGuid == targetGuid)
-                return reject(ObservedDamageSourceClosureReason::ForeignObservedSource);
+                return reject(ObservedDamageSourceClosureReason::SourceSetChangedDuringWindow);
             continue;
         }
         if (event.targetGuid != targetGuid)
@@ -195,7 +200,7 @@ inline bool AssessObservedDamageSourceClosure(
     for (ObservedDamageSourceSampleSummary const& source : assessment.sources)
         if (source.sampleCount < config.minimumSamplesPerSource ||
             source.oldestSampleAgeMs == source.newestSampleAgeMs)
-            return reject(ObservedDamageSourceClosureReason::InsufficientSamples);
+            return reject(ObservedDamageSourceClosureReason::UnprovenCurrentHostileSource);
 
     assessment.complete = true;
     assessment.reason = ObservedDamageSourceClosureReason::None;

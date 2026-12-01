@@ -302,6 +302,16 @@ The regression extends `TestObservedDamageRateRequiresTwoCompleteMeleeWindows`: 
 
 This is a pure-policy gate only. It is not a natural Core burst/quieting fixture, statistical confidence interval or future-damage schedule, and is not connected to production healer selection. Trusted push [#46608893818](https://github.com/tyrael9/core/actions/runs/46608893818) passed `PartyBotEngine tests passed`, the read-only report collector, Configure, full ARM64 / Vanilla 5875 build, harness syntax, fixture-secret preflight and the Core-backed simulator. The simulator revalidated F58d's `samples=8 mitigationSamples=8 sources=2 source0PerSecond=320 source1PerSecond=320 totalPerSecond=640 health=1517 ttdLowerBoundMs=2370` baseline, the F58i target-switch marker and the F58j mixed-mechanism marker; `World::GetExitCode()=0`, GDB inferior/wrapper exit 0 and aggregate `Runtime PASS` followed. Artifact [#15466878916](https://github.com/tyrael9/core/actions/runs/46608893818/artifacts/15466878916). PR-safe [#46608901968](https://github.com/tyrael9/core/actions/runs/46608901968) passed pure tests, report collector, Configure, full build and harness syntax; its secret-backed runtime was skipped by design. The runtime run does not claim a new F58k-specific natural-burst marker.
 
+## F58l — source-set churn rejection contract (pure policy)
+
+The source-closure policy now names two failure classes explicitly while retaining the original enum spellings as compatibility aliases:
+
+- SourceSetChangedDuringWindow: target-facing samples in the retained window belong to a GUID missing from the current hostile set. This covers the policy response when an observed hostile has despawned, stopped targeting the assessed member, or been replaced.
+- UnprovenCurrentHostileSource: a currently enumerated hostile lacks enough distinct-time samples of its own; samples from a prior GUID or same-template Creature cannot be inherited.
+
+ObservedDamageSourceSetTests.cpp is compiled and run as a second standalone suite by tests/run_tests.sh. It covers despawn with retained samples, same-template replacement under a new GUID, a newly current source without its own samples, and propagation into AssessObservedDamageRate. Rejected rate assessments must clear source summaries, aggregate pressure and the conditional TTD lower bound.
+
+This is pure-policy evidence, not a Core runtime membership-transition test. The current snapshot still describes only the current source set; a separate trusted fixture must prove how actual Core spawn/despawn/replacement is represented across the observation interval. No forecast is connected to F58a or production healer selection. CI validation for the implementation commit is pending.
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

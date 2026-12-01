@@ -1565,7 +1565,7 @@ for expected in "spellId=25368" "ticksBefore=0" "ticksAfter=2" "events=2" "histo
     fi
 done
 for field in hpLoss absorbed periodMs; do
-    value="$(printf '%s\\n' "$f58g_line" | grep -Eo "(^|[[:space:]])${field}=[0-9]+" | tail -n 1 | cut -d= -f2)"
+    value="$(printf '%s\n' "$f58g_line" | grep -Eo "(^|[[:space:]])${field}=[0-9]+" | tail -n 1 | cut -d= -f2)"
     if [[ ! "$value" =~ ^[0-9]+$ ]] || (( value <= 0 )); then
         echo "[PartyBotSimulator] F58g did not report a positive ${field}." | tee -a "$LOG_FILE"
         exit 1

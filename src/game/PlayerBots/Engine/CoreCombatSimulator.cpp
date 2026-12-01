@@ -15849,6 +15849,109 @@ if (f54mPassed)
         f58dAssessment.timeToHealthDepletionLowerBoundMs == f58dExpectedTtdMs &&
         f58dDotRejected && f58dMissingMitigationRejected;
 
+    // F58j: the same current hostile first contributes ordinary melee
+    // observations, then lands a real spell-direct hit on the same DPS target.
+    // Source closure should still pass, but the mixed mechanism window must
+    // never be interpreted as a melee-only pressure rate.
+    Creature* f58jSource = f58dHostiles[0].creature;
+    SpellEntry const* f58jShadowBolt = sSpellMgr.GetSpellEntry(686);
+    uint32 const f58jDpsHealthBefore = dps ? dps->GetHealth() : 0u;
+    bool f58jCastAccepted = false;
+    if (f58dPassed && f58jSource && f58jSource->IsAlive() &&
+        dps && dps->IsAlive() && f58jShadowBolt)
+    {
+        f58jCastAccepted =
+            f58jSource->CastSpell(dps, f58jShadowBolt, true) == SPELL_CAST_OK;
+        if (f58jCastAccepted)
+        {
+            // Advance the actual Core caster event clock so the projectile and
+            // its normal Unit::DealDamage callback complete inside this fixture.
+            for (uint32 tick = 0; tick < 80u &&
+                 dps->GetHealth() >= f58jDpsHealthBefore; ++tick)
+                f58jSource->Unit::Update(50u, 50u);
+        }
+    }
+    uint32 const f58jDpsHealthAfter = dps ? dps->GetHealth() : 0u;
+    uint32 const f58jHpLoss = f58jDpsHealthBefore > f58jDpsHealthAfter
+        ? f58jDpsHealthBefore - f58jDpsHealthAfter : 0u;
+    uint32 const f58jNowMs = WorldTimer::getMSTime();
+    uint32 const f58jWindowMs = std::min<uint32>(
+        f58cConfig.observationWindowMs,
+        f58cQueryWindowMs + (f58jNowMs - f58cNowMs) + 1u);
+    std::vector<ObservedDamageEvent> f58jEncounterEvents;
+    bool const f58jEventHistoryComplete = f58dCoordinator &&
+        f58dCoordinator->HasActiveEncounter() &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58jNowMs, f58jWindowMs, f58jEncounterEvents);
+    Guid const f58jTargetGuid =
+        dps ? dps->GetObjectGuid().GetRawValue() : 0u;
+    Guid const f58jSourceGuid = f58jSource
+        ? f58jSource->GetObjectGuid().GetRawValue() : 0u;
+    uint32 f58jSameSourceMeleeSamples = 0u;
+    bool f58jDirectSpellEvent = false;
+    for (ObservedDamageEvent const& event : f58jEncounterEvents)
+    {
+        if (event.targetGuid != f58jTargetGuid ||
+            event.attackerGuid != f58jSourceGuid)
+            continue;
+        if (!event.spellId && event.damageType == 0u)
+            ++f58jSameSourceMeleeSamples;
+        if (event.spellId == 686u && event.damageAmount > 0u &&
+            event.healthBefore > event.healthAfter)
+            f58jDirectSpellEvent = true;
+    }
+
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58jSnapshotView =
+        f58dCoordinator && f58dCoordinator->HasActiveEncounter() &&
+            dps && dps->IsAlive()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58jNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58jSnapshot;
+    bool const f58jSnapshotBuilt = f58jSnapshotView != nullptr;
+    if (f58jSnapshotBuilt)
+        f58jSnapshot = *f58jSnapshotView;
+
+    // Both policies see the same complete encounter-wide input. Source closure
+    // proves the source set is still complete, and the melee-only estimator
+    // must reject the same source's real spell-direct event.
+    ObservedDamageSourceClosureAssessment f58jClosureAssessment;
+    bool const f58jSourceClosureComplete = f58jSnapshotBuilt &&
+        f58jEventHistoryComplete &&
+        AssessObservedDamageSourceClosure(
+            f58jSnapshot, f58jTargetGuid, f58jEncounterEvents, f58jNowMs,
+            f58cConfig, f58jClosureAssessment);
+    ObservedDamageRateAssessment f58jRateAssessment;
+    bool const f58jMixedMechanismRejected = f58jSnapshotBuilt &&
+        f58jEventHistoryComplete && f58jDirectSpellEvent &&
+        f58jSourceClosureComplete &&
+        !AssessObservedDamageRate(
+            f58jSnapshot, f58jTargetGuid, f58jEncounterEvents, f58jNowMs,
+            f58dConfig, f58jRateAssessment) &&
+        f58jRateAssessment.reason ==
+            ObservedDamageRateReason::UnsupportedDamageMechanic;
+
+    bool const f58jPassed = f58dPassed && f58jCastAccepted &&
+        f58jHpLoss > 0u && f58jSameSourceMeleeSamples > 0u &&
+        f58jEventHistoryComplete && f58jDirectSpellEvent &&
+        f58jSourceClosureComplete && f58jMixedMechanismRejected;
+    sLog.Out(LOG_BASIC, f58jPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58j same-source mixed melee/spell-direct regime: castAccepted=%u hpLoss=%u sameSourceMeleeSamples=%u eventHistoryComplete=%u directSpellEvent=%u sourceClosureComplete=%u mixedMechanismRejected=%u.",
+        f58jCastAccepted ? 1u : 0u, f58jHpLoss,
+        f58jSameSourceMeleeSamples,
+        f58jEventHistoryComplete ? 1u : 0u,
+        f58jDirectSpellEvent ? 1u : 0u,
+        f58jSourceClosureComplete ? 1u : 0u,
+        f58jMixedMechanismRejected ? 1u : 0u);
+    if (f58jPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58j observed real melee and Shadow Bolt damage from the same current hostile in one encounter window; source closure stayed complete while the melee-rate estimator rejected the mixed mechanism.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58j same-source mixed damage-mechanism fixture failed.");
+
     // F58i: a live hostile switches from the assessed DPS member to another
     // Group member, lands real damage, then returns to DPS. Encounter-wide
     // observations must invalidate both source closure and the melee-rate view.
@@ -16017,7 +16120,7 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] A required Core spell-admission lifecycle or F58i target-transition fixture failed; refusing aggregate runtime success.");

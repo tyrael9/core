@@ -284,6 +284,16 @@ Trusted push [#46601366907](https://github.com/tyrael9/core/actions/runs/4660136
 
 This closes the tested target-switch path only. It does not prove all threat-list transitions, source replacement/despawn, damage-mechanism changes, future damage schedules or production healer selection.
 
+## F58j — same-source mixed melee / spell-direct regime rejection (Core fixture wired; trusted runtime pending)
+
+F58j tests a source/mechanism regime transition that F58d must not average together. After the same current hostile has contributed ordinary melee samples to the DPS target, the fixture asks that live Creature to cast real Shadow Bolt (spell 686) at that same target. Both source-closure and rate assessments consume the same complete encounter-wide event vector; the fixture separately proves that this vector contains ordinary melee observations from this exact hostile as well as its real Shadow Bolt damage event. Source closure must still pass, proving source identity and target attribution remain complete, while `AssessObservedDamageRate` must reject the mixed melee/spell-direct window with `UnsupportedDamageMechanic`. F58c/F58d and F58i therefore retain the full observation history, with no test-only target filter.
+
+The scenario runs after the F58d melee baseline and before F58i's target-switch fixture. It calls real Core `Creature::CastSpell` with Shadow Bolt spell 686 and advances the caster's `Unit::Update` event clock so the normal projectile/damage path completes. `PartyCoordinator::CopyRecentEncounterObservedDamageEvents` must return the real attributed spell-damage observation. The complete encounter-wide vector is passed unchanged to both source closure and rate policy; the fixture counts same-source ordinary melee records separately to prove this is a mixed window, not a spell-only one.
+
+The required result is deliberately asymmetric: `AssessObservedDamageSourceClosure` must still succeed, while `AssessObservedDamageRate` must fail with `UnsupportedDamageMechanic`. This proves the hostile/source set remains closed but a mixed melee/spell-direct window is not silently reduced to a melee-only rate. The normal primary F58c/F58d paths and F58i target-switch fixture continue to consume encounter-wide history.
+
+The fixture records cast acceptance, actual HP loss, same-source melee sample count, complete encounter history, the real spell-ID/attacker/target-attributed event, source-closure completion and the expected rate rejection. The mandatory runner marker and aggregate simulator hard gate require the F58j result. Trusted ARM64 / Vanilla 5875 runtime acceptance is pending.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

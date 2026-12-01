@@ -329,6 +329,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58j observed real melee and Shadow Bol
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58j same-source mixed damage-mechanism rejection." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F58m removed a live hostile with retained Core damage samples, verified a same-template replacement under a new GUID, and rejected both stale source history and the unsampled newcomer." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F58m did not validate live Core hostile despawn/replacement and newcomer-without-history rejection." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F58m Core hostile source-set transition and fail-closed history rejection." | tee -a "$LOG_FILE"
 engine_action_attempt_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_attempt .*action=core_player_heal([[:space:]]|$)' "$LOG_FILE" || true)"
 engine_action_result_count="$(grep -Ec '\[PartyBotEngineTrace\].*event=engine_action_result .*action=core_player_heal .*attempted=1 result=success reason=adapter_returned_success([^[:alnum:]_]|$)' "$LOG_FILE" || true)"
 if [[ "$engine_action_attempt_count" != "2" || "$engine_action_result_count" != "2" ]]; then

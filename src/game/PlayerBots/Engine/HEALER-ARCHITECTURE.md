@@ -245,6 +245,8 @@ Remaining work includes broader validation of source-set churn and replacement/d
 
 
 F58l adds pure-policy coverage and clearer closure diagnostics for source-set changes. Retained damage from a despawned/removed hostile or an old runtime GUID after same-template replacement returns SourceSetChangedDuringWindow; a newly current hostile without its own distinct-time samples returns UnprovenCurrentHostileSource. The previous enum names remain aliases for compatibility. The rate estimator must expose no partial rate or TTD after these closure failures. This is not a trusted Core membership-timeline fixture; that evidence remains open, and F58a/healer production behavior remain unchanged.
+F58m implements a real Core despawn/replacement regression over retained encounter damage history. It requires the removed old GUID to be absent from the current snapshot, rejects the retained history, replaces it with the same template under a different GUID, and checks that the newcomer cannot inherit old samples. The fixture is wired into the aggregate trusted runtime gate and has an exact runner marker; trusted validation is pending. F58j's natural Shadow Bolt probe also now uses a bounded retry rather than treating SPELL_CAST_OK as proof of a landed hit. These remain diagnostics only; F58a is disconnected and healer actions stay unregistered.
+
 ## Production rule
 
 Until a class adapter has a complete spell-shape profile, live Core preflight, complete threat envelope, terminal reconciliation and trusted Core-backed acceptance, it stays unregistered. Missing NewEngine healer behavior remains a safe no-op; it must never fall through to Legacy healer decisions.

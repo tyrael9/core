@@ -312,6 +312,23 @@ The source-closure policy now names two failure classes explicitly while retaini
 ObservedDamageSourceSetTests.cpp is compiled and run as a second standalone suite by tests/run_tests.sh. It covers despawn with retained samples, same-template replacement under a new GUID, a newly current source without its own samples, and propagation into AssessObservedDamageRate. Rejected rate assessments must clear source summaries, aggregate pressure and the conditional TTD lower bound.
 
 This is pure-policy evidence, not a Core runtime membership-transition test. The current snapshot still describes only the current source set; a separate trusted fixture must prove how actual Core spawn/despawn/replacement is represented across the observation interval. No forecast is connected to F58a or production healer selection. CI validation for the implementation commit is pending.
+## F58m — Core hostile source despawn and same-template replacement (trusted runtime pending)
+
+The fixture runs inside the existing F58c/F58d live encounter so it can inspect actual source-attributed damage rows after a source disappears:
+
+1. Save the original hostile GUID/template entry and require a real retained damage sample from that GUID against the assessed DPS member.
+2. Destroy the hostile through the existing Core Map actor-removal helper; require Map::GetCreature(oldGuid) to be null and a newly built complete snapshot to omit the old hostile.
+3. Assess the retained encounter history and require SourceSetChangedDuringWindow.
+4. Create a Creature from the same loaded template; require the replacement GUID to differ and the live snapshot to include it as a current hostile.
+5. Reassess the full history and require source-set rejection again. Then filter only the obsolete GUID's rows and require UnprovenCurrentHostileSource for the new current GUID, with no partial summaries or TTD.
+6. Let the existing F58d teardown remove the replacement and stable hostile; both are covered by the final actor-cleanup gate.
+
+tools/partybot-simulator/run-ci.sh now requires the exact F58m PASS marker, and F58m is part of the simulator's aggregate success condition. The fixture covers the tested despawn/replacement/new-source path only. Trusted Core runtime validation is pending.
+
+### F58j natural Shadow Bolt fixture hardening
+
+The previous one-shot cast incorrectly treated SPELL_CAST_OK as a landed hit; one trusted run accepted the cast but observed hpLoss=0 and no Spell 686 damage event. The fixture now raises the temporary caster to at least level 63, permits at most 16 real Core cast attempts for miss/resist outcomes, processes the actual Unit event queue after each attempt, restores the original level, and still requires exact same-source/same-target Spell 686 event damage to equal the target HP loss. This is a bounded natural retry, not injected or synthetic damage.
+
 ## H2 — Shaman Lesser Healing Wave profile adapter (pure policy)
 
 This adapter is deliberately limited to Shaman Lesser Healing Wave ranks 8004, 8008, 8010, 10469, 10470 and 10471. It calls the shared healer rank selector through an explicit spell-ID allow-list and retains the snapshot's Core-calculated mana cost and cast time. It rejects Chain Heal and unrelated direct-heal spell IDs even when their synthetic profile row has a larger base amount.

@@ -15856,20 +15856,36 @@ if (f54mPassed)
     Creature* f58jSource = f58dHostiles[0].creature;
     SpellEntry const* f58jShadowBolt = sSpellMgr.GetSpellEntry(686);
     uint32 const f58jDpsHealthBefore = dps ? dps->GetHealth() : 0u;
+    uint32 const f58jOriginalSourceLevel =
+        f58jSource ? f58jSource->GetLevel() : 0u;
+    uint32 f58jSpellAttempts = 0u;
     bool f58jCastAccepted = false;
     if (f58dPassed && f58jSource && f58jSource->IsAlive() &&
         dps && dps->IsAlive() && f58jShadowBolt)
     {
-        f58jCastAccepted =
-            f58jSource->CastSpell(dps, f58jShadowBolt, true) == SPELL_CAST_OK;
-        if (f58jCastAccepted)
+        // Match the established F58f fixture's level-63-or-target-level caster
+        // setup to reduce level-based spell misses/resists without synthesizing
+        // damage or changing the lasting actor state used by F58i.
+        f58jSource->SetLevel(std::max<uint32>(dps->GetLevel(), 63u));
+        // SPELL_CAST_OK is acceptance, not a successful hit. Retry only this
+        // natural miss/resist outcome, with a strict bound, and require the
+        // actual projectile/DealDamage path to change target health.
+        while (f58jSpellAttempts < 16u &&
+               dps->GetHealth() >= f58jDpsHealthBefore)
         {
-            // Advance the actual Core caster event clock so the projectile and
-            // its normal Unit::DealDamage callback complete inside this fixture.
-            for (uint32 tick = 0; tick < 80u &&
-                 dps->GetHealth() >= f58jDpsHealthBefore; ++tick)
-                f58jSource->Unit::Update(50u, 50u);
+            SpellCastResult const castResult = f58jSource->CastSpell(
+                dps, f58jShadowBolt, true, nullptr, nullptr,
+                f58jSource->GetObjectGuid());
+            ++f58jSpellAttempts;
+            if (castResult != SPELL_CAST_OK)
+                break;
+
+            f58jCastAccepted = true;
+            // Process the actual Core caster event queue, including the
+            // projectile's delayed impact and ordinary damage observer.
+            f58jSource->Unit::Update(4000u, 4000u);
         }
+        f58jSource->SetLevel(f58jOriginalSourceLevel);
     }
     uint32 const f58jDpsHealthAfter = dps ? dps->GetHealth() : 0u;
     uint32 const f58jHpLoss = f58jDpsHealthBefore > f58jDpsHealthAfter
@@ -15889,6 +15905,7 @@ if (f54mPassed)
         ? f58jSource->GetObjectGuid().GetRawValue() : 0u;
     uint32 f58jSameSourceMeleeSamples = 0u;
     bool f58jDirectSpellEvent = false;
+    uint32 f58jDirectSpellDamage = 0u;
     for (ObservedDamageEvent const& event : f58jEncounterEvents)
     {
         if (event.targetGuid != f58jTargetGuid ||
@@ -15898,7 +15915,10 @@ if (f54mPassed)
             ++f58jSameSourceMeleeSamples;
         if (event.spellId == 686u && event.damageAmount > 0u &&
             event.healthBefore > event.healthAfter)
+        {
             f58jDirectSpellEvent = true;
+            f58jDirectSpellDamage += event.damageAmount;
+        }
     }
 
     if (f58dCoordinator)
@@ -15934,13 +15954,15 @@ if (f54mPassed)
             ObservedDamageRateReason::UnsupportedDamageMechanic;
 
     bool const f58jPassed = f58dPassed && f58jCastAccepted &&
-        f58jHpLoss > 0u && f58jSameSourceMeleeSamples > 0u &&
+        f58jSpellAttempts > 0u && f58jHpLoss > 0u &&
+        f58jDirectSpellDamage == f58jHpLoss &&
+        f58jSameSourceMeleeSamples > 0u &&
         f58jEventHistoryComplete && f58jDirectSpellEvent &&
         f58jSourceClosureComplete && f58jMixedMechanismRejected;
     sLog.Out(LOG_BASIC, f58jPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58j same-source mixed melee/spell-direct regime: castAccepted=%u hpLoss=%u sameSourceMeleeSamples=%u eventHistoryComplete=%u directSpellEvent=%u sourceClosureComplete=%u mixedMechanismRejected=%u.",
-        f58jCastAccepted ? 1u : 0u, f58jHpLoss,
-        f58jSameSourceMeleeSamples,
+        "[PartyBotSimulator] F58j same-source mixed melee/spell-direct regime: castAccepted=%u attempts=%u hpLoss=%u spellEventDamage=%u sameSourceMeleeSamples=%u eventHistoryComplete=%u directSpellEvent=%u sourceClosureComplete=%u mixedMechanismRejected=%u.",
+        f58jCastAccepted ? 1u : 0u, f58jSpellAttempts, f58jHpLoss,
+        f58jDirectSpellDamage, f58jSameSourceMeleeSamples,
         f58jEventHistoryComplete ? 1u : 0u,
         f58jDirectSpellEvent ? 1u : 0u,
         f58jSourceClosureComplete ? 1u : 0u,
@@ -16075,6 +16097,172 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58i real Core target-switch invalidation fixture failed.");
 
+    // F58m: exercise a real hostile source-set transition while its
+    // source-attributed damage records remain inside the same encounter window.
+    Creature* f58mOldSource = f58dHostiles[0].creature;
+    ObjectGuid f58mOldObjectGuid =
+        f58mOldSource ? f58mOldSource->GetObjectGuid() : ObjectGuid();
+    Guid const f58mOldGuid = f58mOldObjectGuid.GetRawValue();
+    uint32 const f58mOldEntry =
+        f58mOldSource && f58mOldSource->GetCreatureInfo()
+            ? f58mOldSource->GetCreatureInfo()->entry : 0u;
+    Guid const f58mTargetGuid = dps ? dps->GetObjectGuid().GetRawValue() : 0u;
+    bool const f58mOldActorRemoved =
+        f58mOldSource && DestroySimulatorActor(map, f58dHostiles[0]);
+    bool const f58mOldActorGone = f58mOldActorRemoved &&
+        map.GetCreature(f58mOldObjectGuid) == nullptr;
+
+    uint32 const f58mDespawnNowMs = WorldTimer::getMSTime();
+    uint32 const f58mDespawnWindowMs = std::min<uint32>(
+        f58cConfig.observationWindowMs,
+        f58cQueryWindowMs + (f58mDespawnNowMs - f58cNowMs) + 1u);
+    std::vector<ObservedDamageEvent> f58mDespawnEvents;
+    bool const f58mDespawnHistoryComplete = f58dCoordinator &&
+        f58dCoordinator->HasActiveEncounter() &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58mDespawnNowMs, f58mDespawnWindowMs, f58mDespawnEvents);
+    bool f58mRetainedOldSourceEvent = false;
+    for (ObservedDamageEvent const& event : f58mDespawnEvents)
+        if (event.attackerGuid == f58mOldGuid &&
+            event.targetGuid == f58mTargetGuid &&
+            event.damageAmount > 0u)
+            f58mRetainedOldSourceEvent = true;
+
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58mDespawnSnapshotView =
+        f58mOldActorGone && f58mDespawnHistoryComplete && dps && dps->IsAlive()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58mDespawnNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58mDespawnSnapshot;
+    bool const f58mDespawnSnapshotBuilt = f58mDespawnSnapshotView != nullptr;
+    if (f58mDespawnSnapshotBuilt)
+        f58mDespawnSnapshot = *f58mDespawnSnapshotView;
+    bool const f58mDespawnAbsentFromSnapshot =
+        f58mDespawnSnapshotBuilt &&
+        f58mDespawnSnapshot.hostilesComplete &&
+        f58mDespawnSnapshot.FindHostile(f58mOldGuid) == nullptr;
+    ObservedDamageSourceClosureAssessment f58mDespawnAssessment;
+    bool const f58mDespawnRejected = f58mDespawnAbsentFromSnapshot &&
+        f58mRetainedOldSourceEvent &&
+        !AssessObservedDamageSourceClosure(
+            f58mDespawnSnapshot, f58mTargetGuid, f58mDespawnEvents,
+            f58mDespawnNowMs, f58cConfig, f58mDespawnAssessment) &&
+        f58mDespawnAssessment.reason ==
+            ObservedDamageSourceClosureReason::SourceSetChangedDuringWindow;
+
+    // Recreate the same loaded Creature template. The runtime GUID, not the
+    // template entry, must distinguish the replacement from its predecessor.
+    CreatureInfo const* f58mReplacementInfo =
+        f58dHostiles[1].creature
+            ? f58dHostiles[1].creature->GetCreatureInfo() : nullptr;
+    bool f58mReplacementCreated = false;
+    if (f58mDespawnRejected && f58mReplacementInfo &&
+        f58mReplacementInfo->entry == f58mOldEntry)
+    {
+        f58mReplacementCreated = CreateSimulatorActor(
+            map, *f58mReplacementInfo, hostileFaction,
+            20.0f, 10.0f, f58dHostiles[0]);
+        if (f58mReplacementCreated && f58dHostiles[0].creature &&
+            f58dHostiles[0].creature->AI() && dps && dps->IsAlive())
+            f58dHostiles[0].creature->AI()->AttackStart(dps);
+    }
+    Creature* f58mReplacement = f58dHostiles[0].creature;
+    Guid const f58mReplacementGuid = f58mReplacement
+        ? f58mReplacement->GetObjectGuid().GetRawValue() : 0u;
+    bool const f58mSameTemplateNewGuid = f58mReplacement &&
+        f58mReplacement->GetCreatureInfo() &&
+        f58mReplacement->GetCreatureInfo()->entry == f58mOldEntry &&
+        f58mReplacementGuid && f58mReplacementGuid != f58mOldGuid;
+
+    uint32 const f58mReplacementNowMs = WorldTimer::getMSTime();
+    uint32 const f58mReplacementWindowMs = std::min<uint32>(
+        f58cConfig.observationWindowMs,
+        f58cQueryWindowMs + (f58mReplacementNowMs - f58cNowMs) + 1u);
+    std::vector<ObservedDamageEvent> f58mReplacementEvents;
+    bool const f58mReplacementHistoryComplete = f58dCoordinator &&
+        f58dCoordinator->HasActiveEncounter() &&
+        f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+            f58mReplacementNowMs, f58mReplacementWindowMs,
+            f58mReplacementEvents);
+    if (f58dCoordinator)
+        f58dCoordinator->InvalidateSnapshot();
+    PartySnapshot const* f58mReplacementSnapshotView =
+        f58mReplacementCreated && f58mReplacementHistoryComplete &&
+            dps && dps->IsAlive()
+        ? PartySnapshotBuilder::GetOrBuild(
+            dps, *f58dCoordinator, f58mReplacementNowMs, 0u)
+        : nullptr;
+    PartySnapshot f58mReplacementSnapshot;
+    bool const f58mReplacementSnapshotBuilt =
+        f58mReplacementSnapshotView != nullptr;
+    if (f58mReplacementSnapshotBuilt)
+        f58mReplacementSnapshot = *f58mReplacementSnapshotView;
+    HostileSnapshot const* f58mReplacementHostile =
+        f58mReplacementSnapshotBuilt
+            ? f58mReplacementSnapshot.FindHostile(f58mReplacementGuid)
+            : nullptr;
+    bool const f58mReplacementCurrent =
+        f58mReplacementSnapshotBuilt &&
+        f58mReplacementSnapshot.hostilesComplete &&
+        f58mReplacementSnapshot.FindHostile(f58mOldGuid) == nullptr &&
+        f58mReplacementHostile &&
+        f58mReplacementHostile->victimGuid == f58mTargetGuid;
+
+    ObservedDamageSourceClosureAssessment f58mReplacementAssessment;
+    bool const f58mReplacementRejected = f58mReplacementCurrent &&
+        f58mRetainedOldSourceEvent &&
+        !AssessObservedDamageSourceClosure(
+            f58mReplacementSnapshot, f58mTargetGuid,
+            f58mReplacementEvents, f58mReplacementNowMs,
+            f58cConfig, f58mReplacementAssessment) &&
+        f58mReplacementAssessment.reason ==
+            ObservedDamageSourceClosureReason::SourceSetChangedDuringWindow;
+
+    // Remove the obsolete GUID's rows to isolate the independent requirement
+    // that a newly current source must contribute its own samples.
+    std::vector<ObservedDamageEvent> f58mWithoutOldSourceEvents;
+    for (ObservedDamageEvent const& event : f58mReplacementEvents)
+        if (event.attackerGuid != f58mOldGuid)
+            f58mWithoutOldSourceEvents.push_back(event);
+    ObservedDamageSourceClosureAssessment f58mNewSourceAssessment;
+    bool const f58mNewSourceNoHistoryRejected = f58mReplacementCurrent &&
+        !AssessObservedDamageSourceClosure(
+            f58mReplacementSnapshot, f58mTargetGuid,
+            f58mWithoutOldSourceEvents, f58mReplacementNowMs,
+            f58cConfig, f58mNewSourceAssessment) &&
+        f58mNewSourceAssessment.reason ==
+            ObservedDamageSourceClosureReason::UnprovenCurrentHostileSource &&
+        f58mNewSourceAssessment.sources.empty() &&
+        f58mNewSourceAssessment.totalSampleCount == 0u;
+
+    bool const f58mPassed =
+        f58mOldActorGone && f58mDespawnHistoryComplete &&
+        f58mRetainedOldSourceEvent && f58mDespawnSnapshotBuilt &&
+        f58mDespawnAbsentFromSnapshot && f58mDespawnRejected &&
+        f58mReplacementCreated && f58mSameTemplateNewGuid &&
+        f58mReplacementHistoryComplete && f58mReplacementCurrent &&
+        f58mReplacementRejected && f58mNewSourceNoHistoryRejected;
+    sLog.Out(LOG_BASIC, f58mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58m Core hostile source membership transition: oldRemoved=%u oldGone=%u retainedOldEvent=%u despawnSnapshot=%u despawnRejected=%u replacementCreated=%u sameTemplateNewGuid=%u replacementCurrent=%u replacementRejected=%u newcomerNoHistoryRejected=%u.",
+        f58mOldActorRemoved ? 1u : 0u,
+        f58mOldActorGone ? 1u : 0u,
+        f58mRetainedOldSourceEvent ? 1u : 0u,
+        f58mDespawnSnapshotBuilt ? 1u : 0u,
+        f58mDespawnRejected ? 1u : 0u,
+        f58mReplacementCreated ? 1u : 0u,
+        f58mSameTemplateNewGuid ? 1u : 0u,
+        f58mReplacementCurrent ? 1u : 0u,
+        f58mReplacementRejected ? 1u : 0u,
+        f58mNewSourceNoHistoryRejected ? 1u : 0u);
+    if (f58mPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58m removed a live hostile with retained Core damage samples, verified a same-template replacement under a new GUID, and rejected both stale source history and the unsampled newcomer.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58m Core hostile source membership fixture failed.");
+
     if (healer && f58iHealerHealthBefore)
         healer->SetHealth(f58iHealerHealthBefore);
 
@@ -16092,6 +16280,7 @@ if (f54mPassed)
     bool const f58dHostilesCleaned =
         f58dHostile0Cleaned && f58dHostile1Cleaned;
     f58dPassed = f58dPassed && f58dHostilesCreated && f58dHostilesCleaned;
+    bool const f58mCleanupPassed = f58dHostilesCleaned;
 
     sLog.Out(LOG_BASIC, f58dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F58d two-window melee pressure rate: complete=%u samples=%u mitigationSamples=%u sources=%u source0PerSecond=%u source1PerSecond=%u totalPerSecond=%llu health=%u ttdLowerBoundMs=%llu dotRejected=%u missingMitigationRejected=%u actorsCreated=%u actorsCleaned=%u.",
@@ -16120,10 +16309,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed)
+    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle or F58i target-transition fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition or F58m source-membership fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

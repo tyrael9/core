@@ -19,6 +19,7 @@ enum class ObservedDamageRateReason : std::uint8_t
     MalformedObservedEvent,
     InsufficientWindowSamples,
     InsufficientWindowSpan,
+    StaleRecentWindow,
     RateOverflow,
     NoPositiveRate
 };

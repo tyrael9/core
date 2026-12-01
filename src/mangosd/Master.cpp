@@ -531,8 +531,14 @@ int Master::Run()
             cliThread->join();
     }
 
-    // Exit the process with specified return value
-    return World::GetExitCode();
+    // Exit the process with specified return value. Log the value after
+    // World::Shutdown and thread joins so the runtime harness can distinguish
+    // a Core shutdown-code mutation from a debugger/runner status mismatch.
+    uint8 const finalExitCode = World::GetExitCode();
+    sLog.Out(LOG_BASIC, finalExitCode == SHUTDOWN_EXIT_CODE ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Master final World::GetExitCode()=%u.",
+             finalExitCode);
+    return finalExitCode;
 }
 
 bool StartDB(const std::string& name, DatabaseType& database, char const** migrations)

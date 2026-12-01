@@ -35,6 +35,7 @@ namespace
 {
 constexpr uint32 ShadowWordPainRank8SpellId = 10894;
 constexpr uint32 PowerWordShieldRank1SpellId = 17;
+constexpr uint32 WeakenedSoulSpellId = 6788;
 constexpr uint32 FixtureHealth = 100000;
 
 uint32 FindPeriodicDamageFixtureCreatureEntry()
@@ -238,6 +239,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
     uint32 firstTickAdvanceMs = 0, secondTickAdvanceMs = 0;
     uint32 const originalMaxHealth = target->GetMaxHealth();
     uint32 const originalHealth = target->GetHealth();
+    bool const hadWeakenedSoulBefore = target->HasAura(WeakenedSoulSpellId);
     std::vector<ObservedDamageEvent> events;
     std::vector<PeriodicDamageAuraSnapshot> currentAuras;
     PeriodicDamageAuraSnapshot before;
@@ -294,6 +296,11 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         if (!encounterStarted)
             break;
         stage = 2;
+        // This fixture needs to apply a real PWS absorb. If Weakened Soul
+        // already exists, Core must reject the cast; preserve that state and
+        // fail closed rather than removing a pre-existing debuff.
+        if (hadWeakenedSoulBefore)
+            break;
 
         target->SetMaxHealth(FixtureHealth);
         target->SetHealth(FixtureHealth);
@@ -406,6 +413,10 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         target->RemoveAurasDueToSpell(ShadowWordPainRank8SpellId);
     if (target->HasAura(PowerWordShieldRank1SpellId))
         target->RemoveAurasDueToSpell(PowerWordShieldRank1SpellId);
+    // PWS applies Weakened Soul (6788) as a real secondary Aura. Remove only
+    // the debuff introduced by this fixture; keep a pre-existing aura intact.
+    if (!hadWeakenedSoulBefore && target->HasAura(WeakenedSoulSpellId))
+        target->RemoveAurasDueToSpell(WeakenedSoulSpellId);
     target->SetMaxHealth(originalMaxHealth);
     target->SetHealth(std::min(originalHealth, originalMaxHealth));
 
@@ -430,9 +441,11 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
     }
     bool const instanceValidityRestored =
         target->m_instanceValid == originalInstanceValid;
+    bool const weakenedSoulRestored =
+        target->HasAura(WeakenedSoulSpellId) == hadWeakenedSoulBefore;
     cleanup =
         !target->HasAura(ShadowWordPainRank8SpellId) &&
-        !target->HasAura(PowerWordShieldRank1SpellId) &&
+        !target->HasAura(PowerWordShieldRank1SpellId) && weakenedSoulRestored &&
         (!casterGuidBeforeCleanup ||
             map.GetCreature(casterGuidBeforeCleanup) == nullptr) &&
         (!ownsTemporaryGroup || target->GetGroup() == nullptr) &&
@@ -445,7 +458,7 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         assessment.totalAbsorbed > 0u && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u stage=%u encounter=%u shieldResult=%u castResult=%u attempts=%u casterPending=%u auraCount=%u shieldImmune=%u shieldAlreadyActive=%u targetAuraHolders=%u immunityEntries=%u targetAuraIds=%s.",
+        "[PartyBotSimulator] F58g periodic damage observation: spellId=%u caster=%llu target=%llu periodMs=%u ticksBefore=%u ticksAfter=%u events=%u hpLoss=%llu absorbed=%llu resisted=%llu firstTickAdvanceMs=%u secondTickAdvanceMs=%u historyComplete=%u cleanup=%u reason=%u stage=%u encounter=%u shieldResult=%u castResult=%u attempts=%u casterPending=%u auraCount=%u shieldImmune=%u shieldAlreadyActive=%u targetAuraHolders=%u immunityEntries=%u targetAuraIds=%s weakenedSoulBefore=%u weakenedSoulRestored=%u.",
         ShadowWordPainRank8SpellId,
         static_cast<unsigned long long>(before.casterGuid),
         static_cast<unsigned long long>(before.targetGuid),
@@ -461,7 +474,8 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
         static_cast<uint32>(currentAuras.size()), shieldImmuneBeforeCast,
         shieldAlreadyActiveBeforeCast, targetAuraHolderCountBeforeShield,
         targetImmunityEntryCountBeforeShield,
-        targetAuraSpellIdsBeforeShield.c_str());
+        targetAuraSpellIdsBeforeShield.c_str(),
+        hadWeakenedSoulBefore, weakenedSoulRestored);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

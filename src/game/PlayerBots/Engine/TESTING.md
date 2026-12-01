@@ -311,8 +311,8 @@ The source-closure policy now names two failure classes explicitly while retaini
 
 ObservedDamageSourceSetTests.cpp is compiled and run as a second standalone suite by tests/run_tests.sh. It covers despawn with retained samples, same-template replacement under a new GUID, a newly current source without its own samples, and propagation into AssessObservedDamageRate. Rejected rate assessments must clear source summaries, aggregate pressure and the conditional TTD lower bound.
 
-This is pure-policy evidence, not a Core runtime membership-transition test. The current snapshot still describes only the current source set; a separate trusted fixture must prove how actual Core spawn/despawn/replacement is represented across the observation interval. No forecast is connected to F58a or production healer selection. CI validation for the implementation commit is pending.
-## F58m — Core hostile source despawn and same-template replacement (trusted runtime pending)
+This is pure-policy evidence. The complementary live Core spawn/despawn/replacement path is now validated by F58m in trusted push [#46744448750](https://github.com/tyrael9/core/actions/runs/46744448750). No forecast is connected to F58a or production healer selection.
+## F58m — Core hostile source despawn and same-template replacement (trusted runtime validated)
 
 The fixture runs inside the existing F58c/F58d live encounter so it can inspect actual source-attributed damage rows after a source disappears:
 
@@ -323,7 +323,7 @@ The fixture runs inside the existing F58c/F58d live encounter so it can inspect 
 5. Reassess the full history and require source-set rejection again. Then filter only the obsolete GUID's rows and require UnprovenCurrentHostileSource for the new current GUID, with no partial summaries or TTD.
 6. Let the existing F58d teardown remove the replacement and stable hostile; both are covered by the final actor-cleanup gate.
 
-tools/partybot-simulator/run-ci.sh now requires the exact F58m PASS marker, and F58m is part of the simulator's aggregate success condition. The fixture covers the tested despawn/replacement/new-source path only. Trusted Core runtime validation is pending.
+tools/partybot-simulator/run-ci.sh requires the exact F58m PASS marker, and F58m is part of the simulator's aggregate success condition. Trusted push [#46744448750](https://github.com/tyrael9/core/actions/runs/46744448750) passed all ten transition flags (old removal, retained event, despawn snapshot/rejection, same-template new GUID, live replacement, replacement rejection and newcomer-without-history rejection), followed by actor cleanup, an all-one Test-map stage matrix and aggregate Runtime PASS. The fixture covers the tested despawn/replacement/new-source path only.
 
 ### F58j natural Shadow Bolt fixture hardening
 
@@ -939,3 +939,10 @@ The role-specific scope and acceptance matrix are maintained in [COMBAT-COORDINA
 F44 is a **DPS assist prototype**, not a complete Tank or DPS implementation and not a party-wide coordinator. Its trusted fixture uses five real Group Players and Main Tank assignment to prove target-selection/attack handoff. The CC-protected target is supplied through a test-only overlay because live CC inference is not yet in the snapshot builder. DpsAssistTrigger and the related actions remain unregistered in production NewEngine.
 
 For every Phase 7 gate, retain separate evidence for pure policy, PR-safe build/test/syntax, trusted Core runtime, and in-game validation. A skipped secret-backed runtime is not a runtime pass. Generic adapters and simulator-only policy tests do not authorize production registration.
+
+
+## F58n — separate direct-spell pressure policy (pure-policy scope)
+
+`ObservedSpellDamageRatePolicy.h` accepts only `SPELL_DIRECT_DAMAGE` records (`damageType=1`) with nonzero spell IDs and complete spell-specific absorb/resist evidence. Each current hostile must retain one spell ID throughout the two adjacent windows. Each source is checked for minimum sample count/span, recent sample age and the existing 3:1 stability ratio. Pressure uses actual HP loss plus spell absorb and positive resist. The F58d melee policy is unchanged; direct-spell estimation remains a separate pure policy.
+
+`ObservedSpellDamageRateTests.cpp` covers a stable two-hostile/single-spell baseline and exact pressure/TTD arithmetic, plus missing mitigation, changed spell ID, melee/periodic/mixed damage, source rate instability and stale-window rejection. Every rejection must clear partial rate and TTD output. Repeated natural same-spell casts across both adjacent runtime windows are still required before any runtime claim. No production healer registration or F58a integration is implied.

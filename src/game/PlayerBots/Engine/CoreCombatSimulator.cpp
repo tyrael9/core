@@ -16486,16 +16486,16 @@ if (f54mPassed)
         // keeping both direct-spell age bands and the newest-sample fence.
         std::this_thread::sleep_for(std::chrono::milliseconds(8250u));
         f58pOldHit0a = castF58pNaturalDirectSample(
-            f58dHostiles[0].creature, f58oShadowBoltRank1);
+            f58dHostiles[0].creature);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
         f58pOldHit1a = castF58pNaturalDirectSample(
-            f58dHostiles[1].creature, f58oShadowBoltRank1);
+            f58dHostiles[1].creature);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
         f58pOldHit0b = castF58pNaturalDirectSample(
-            f58dHostiles[0].creature, f58oShadowBoltRank1);
+            f58dHostiles[0].creature);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
         f58pOldHit1b = castF58pNaturalDirectSample(
-            f58dHostiles[1].creature, f58oShadowBoltRank1);
+            f58dHostiles[1].creature);
 
         // The periodic application begins just before the recent age band.
         // Four more direct hits follow while the aura's natural timer advances.
@@ -16523,16 +16523,16 @@ if (f54mPassed)
         if (f58pAuraApplied)
         {
             f58pRecentHit0a = castF58pNaturalDirectSample(
-                f58dHostiles[0].creature, f58oShadowBoltRank1);
+                f58dHostiles[0].creature);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
             f58pRecentHit1a = castF58pNaturalDirectSample(
-                f58dHostiles[1].creature, f58oShadowBoltRank1);
+                f58dHostiles[1].creature);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
             f58pRecentHit0b = castF58pNaturalDirectSample(
-                f58dHostiles[0].creature, f58oShadowBoltRank1);
+                f58dHostiles[0].creature);
             std::this_thread::sleep_for(std::chrono::milliseconds(300u));
             f58pRecentHit1b = castF58pNaturalDirectSample(
-                f58dHostiles[1].creature, f58oShadowBoltRank1);
+                f58dHostiles[1].creature);
 
             // Suppress only fixture melee swings while Map::Update advances
             // the real Aura clock; restore the exact timers immediately after.

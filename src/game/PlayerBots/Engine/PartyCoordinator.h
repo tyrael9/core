@@ -54,6 +54,10 @@ struct ObservedDamageEvent
     std::uint32_t spellAbsorbedAmount = 0;
     std::int32_t spellResistedAmount = 0;
     bool spellMitigationDetailsKnown = false;
+    // Real Aura::PeriodicTick CleanDamage absorb/resist, separate from direct spells.
+    std::uint32_t periodicAbsorbedAmount = 0;
+    std::int32_t periodicResistedAmount = 0;
+    bool periodicMitigationDetailsKnown = false;
     std::uint32_t groupId = 0, mapId = 0, instanceId = 0;
 };
 

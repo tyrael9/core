@@ -211,8 +211,7 @@ inline bool AssessObservedDamageRate(
     std::uint32_t const halfWindowMs = windowMs / 2u;
     for (ObservedDamageEvent const& event : events)
     {
-        if (event.targetGuid != targetGuid ||
-            !event.attackerGuid ||
+        if (!event.targetGuid || !event.attackerGuid ||
             event.groupId != config.sourceClosure.groupId ||
             event.mapId != config.sourceClosure.mapId ||
             event.instanceId != config.sourceClosure.instanceId ||
@@ -227,13 +226,6 @@ inline bool AssessObservedDamageRate(
         if (age > windowMs)
             continue;
 
-        // DamageEffectType: DIRECT_DAMAGE == 0. Spell-direct, DoT,
-        // environmental and other damage kinds need their own audited model.
-        if (event.damageType != 0u || event.spellId != 0u)
-            return reject(ObservedDamageRateReason::UnsupportedDamageMechanic);
-        if (!event.mitigationDetailsKnown)
-            return reject(ObservedDamageRateReason::MissingMitigationDetails);
-
         auto source = std::find_if(
             accumulators.begin(), accumulators.end(),
             [&event](ObservedDamageRatePolicyDetail::SourceAccumulator const& value)
@@ -242,10 +234,28 @@ inline bool AssessObservedDamageRate(
             });
         if (source == accumulators.end())
         {
+            // Ignore damage to another party member from a source that is not
+            // currently attacking this target. Its events cannot contribute to
+            // this target's pressure estimate.
+            if (event.targetGuid != targetGuid)
+                continue;
             assessment.sourceClosureReason =
                 ObservedDamageSourceClosureReason::ForeignObservedSource;
             return reject(ObservedDamageRateReason::SourceClosureRejected);
         }
+        if (event.targetGuid != targetGuid)
+        {
+            assessment.sourceClosureReason =
+                ObservedDamageSourceClosureReason::TargetChangedDuringWindow;
+            return reject(ObservedDamageRateReason::SourceClosureRejected);
+        }
+
+        // DamageEffectType: DIRECT_DAMAGE == 0. Spell-direct, DoT,
+        // environmental and other damage kinds need their own audited model.
+        if (event.damageType != 0u || event.spellId != 0u)
+            return reject(ObservedDamageRateReason::UnsupportedDamageMechanic);
+        if (!event.mitigationDetailsKnown)
+            return reject(ObservedDamageRateReason::MissingMitigationDetails);
 
         std::uint64_t const positiveResist =
             event.resistedAmount > 0

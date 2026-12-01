@@ -456,6 +456,7 @@ set (game_SRCS
     PlayerBots/CombatBotBaseAI.h
     PlayerBots/PartyBotAI.h
     PlayerBots/Engine/DecisionTrace.h
+    PlayerBots/Engine/PeriodicDamageObservationPolicy.h
     PlayerBots/BattleBotAI.h
     PlayerBots/BattleBotWaypoints.h
     PlayerBots/PlayerBotAI.h

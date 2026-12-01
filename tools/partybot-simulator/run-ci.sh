@@ -1537,7 +1537,7 @@ if [[ -z "$f58f_line" ]]; then
     echo "[PartyBotSimulator] F58f spell-direct observation summary was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-for expected in "castResult=255" "spellId=25307" "damageType=1" "matched=1" "spellMitigationKnown=1" "physicalMitigationKnown=0" "coordinator=1" "cleanup=1"; do
+for expected in "castResult=255" "spellId=25307" "damageType=1" "matched=1" "spellMitigationKnown=1" "physicalMitigationKnown=0" "coordinator=1" "cleanup=1" "weakenedSoulBefore=0" "weakenedSoulRestored=1"; do
     if [[ "$f58f_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F58f spell-direct observation assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

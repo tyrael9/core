@@ -137,7 +137,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
+          # Package descriptions are not needed by CI; skip Translation-* indexes,
+          # which can be briefly out of sync with Ubuntu's security mirror metadata.
+          sudo apt-get -o Acquire::Languages=none update
           sudo apt-get install --no-install-recommends -y \
             build-essential \
             cmake \

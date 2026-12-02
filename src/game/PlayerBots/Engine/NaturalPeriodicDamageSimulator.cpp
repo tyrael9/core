@@ -486,4 +486,410 @@ bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
 
     return passed;
 }
+
+bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
+    Map& map, Player* target, uint32 hostileFaction)
+{
+    SpellEntry const* dotSpell =
+        sSpellMgr.GetSpellEntry(ShadowWordPainRank8SpellId);
+    uint32 const creatureEntry = FindPeriodicDamageFixtureCreatureEntry();
+    if (!target || !target->IsInWorld() || target->HasAura(ShadowWordPainRank8SpellId) ||
+        !dotSpell || dotSpell->ScriptId != 0 ||
+        dotSpell->Effect[EFFECT_INDEX_0] != SPELL_EFFECT_APPLY_AURA ||
+        dotSpell->EffectApplyAuraName[EFFECT_INDEX_0] != SPELL_AURA_PERIODIC_DAMAGE ||
+        !creatureEntry)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58q fixture preflight failed: target=%u cleanAura=%u spell=%u creature=%u.",
+            target && target->IsInWorld(),
+            target && !target->HasAura(ShadowWordPainRank8SpellId),
+            dotSpell != nullptr, creatureEntry != 0u);
+        return false;
+    }
+
+    struct InstanceBindingSnapshot
+    {
+        uint32 mapId;
+        DungeonPersistentState* state;
+        bool permanent;
+    };
+    std::vector<InstanceBindingSnapshot> originalInstanceBindings;
+    bool const originalInstanceValid = target->m_instanceValid;
+    for (auto const& entry : target->GetBoundInstances())
+        originalInstanceBindings.push_back(
+            {entry.first, entry.second.state, entry.second.perm});
+
+    std::unique_ptr<Group> temporaryGroup;
+    bool groupRegistered = false;
+    bool groupBindingsRestored = true;
+    auto cleanupTemporaryGroup = [&]()
+    {
+        if (!temporaryGroup)
+            return;
+
+        if (temporaryGroup->GetId())
+        {
+            std::vector<InstanceBindingSnapshot> groupBindings;
+            for (auto const& entry : temporaryGroup->GetBoundInstances())
+                groupBindings.push_back(
+                    {entry.first, entry.second.state, entry.second.perm});
+            for (auto const& binding : groupBindings)
+            {
+                if (binding.state)
+                    target->BindToInstance(binding.state, binding.permanent);
+                temporaryGroup->UnbindInstance(binding.mapId, false);
+            }
+            groupBindingsRestored =
+                groupBindingsRestored && temporaryGroup->GetBoundInstances().empty();
+            temporaryGroup->Disband(true, target->GetObjectGuid());
+        }
+
+        if (groupRegistered)
+        {
+            sObjectMgr.RemoveGroup(temporaryGroup.get());
+            groupRegistered = false;
+        }
+        temporaryGroup.reset();
+        target->m_instanceValid = originalInstanceValid;
+    };
+
+    if (!target->GetGroup())
+    {
+        temporaryGroup.reset(new Group());
+        if (!temporaryGroup->Create(target->GetObjectGuid(), target->GetName()))
+        {
+            cleanupTemporaryGroup();
+            return false;
+        }
+        sObjectMgr.AddGroup(temporaryGroup.get());
+        groupRegistered = true;
+    }
+
+    bool const ownsTemporaryGroup = temporaryGroup != nullptr;
+    Group* group = target->GetGroup();
+    if (!group || !group->GetId() || group->isBGGroup())
+    {
+        cleanupTemporaryGroup();
+        return false;
+    }
+
+    std::shared_ptr<PartyCoordinator> coordinator =
+        PartyCoordinatorRegistry::GetOrCreate(
+            group->GetId(), map.GetId(), map.GetInstanceId());
+    if (!coordinator)
+    {
+        cleanupTemporaryGroup();
+        return false;
+    }
+
+    uint32 const originalMaxHealth = target->GetMaxHealth();
+    uint32 const originalHealth = target->GetHealth();
+    int32 const originalShadowResistance =
+        target->GetInt32Value(UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW);
+    Creature* caster = nullptr;
+    ObjectGuid casterGuid;
+    bool encounterStarted = false;
+    bool initialCastAccepted = false;
+    bool initialAuraApplied = false;
+    bool naturalTickObserved = false;
+    bool refreshCastAccepted = false;
+    bool sameAuraIdentity = false;
+    bool applyTimeAdvanced = false;
+    bool tickCounterReset = false;
+    bool periodicTimerReset = false;
+    bool durationExtended = false;
+    bool eventHistoryComplete = false;
+    bool oneNaturalTickEvent = false;
+    bool refreshRejected = false;
+    bool noPartialOutput = false;
+    bool cleanup = false;
+    uint32 initialCastAttempts = 0u;
+    SpellCastResult initialCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult refreshCastResult = SPELL_FAILED_ERROR;
+    uint32 firstTickAdvanceMs = 0u;
+    uint32 eventCount = 0u;
+    uint32 tickHpLoss = 0u;
+    uint32 tickEventDamage = 0u;
+    PeriodicDamageAuraSnapshot initialAuraSnapshot;
+    PeriodicDamageAuraSnapshot afterTickSnapshot;
+    PeriodicDamageAuraSnapshot beforeRefresh;
+    PeriodicDamageAuraSnapshot afterRefresh;
+    std::vector<PeriodicDamageAuraSnapshot> currentAuras;
+    std::vector<ObservedDamageEvent> events;
+    PeriodicDamageObservationAssessment assessment;
+
+    target->SetMaxHealth(FixtureHealth);
+    target->SetHealth(FixtureHealth);
+    target->SetInt32Value(
+        UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW, 0);
+
+    do
+    {
+        caster = map.SummonCreature(
+            creatureEntry, target->GetPositionX() + 2.0f,
+            target->GetPositionY(), target->GetPositionZ(),
+            target->GetOrientation());
+        if (!caster)
+            break;
+
+        casterGuid = caster->GetObjectGuid();
+        caster->SetFactionTemplateId(hostileFaction);
+        caster->SetLevel(std::max<uint32>(target->GetLevel(), 63u));
+        caster->SetMaxHealth(FixtureHealth);
+        caster->SetHealth(FixtureHealth);
+        caster->SetInCombatWith(target);
+        target->SetInCombatWith(caster);
+
+        if (coordinator->HasActiveEncounter())
+            coordinator->CloseEncounter(
+                WorldTimer::getMSTime(), "simulator_f58q_reset");
+        coordinator->InvalidateSnapshot();
+
+        PartySnapshot encounterSnapshot;
+        encounterSnapshot.groupId = group->GetId();
+        encounterSnapshot.mapId = map.GetId();
+        encounterSnapshot.instanceId = map.GetInstanceId();
+        encounterSnapshot.epoch = coordinator->NextSnapshotEpoch();
+        encounterSnapshot.capturedAtMs = WorldTimer::getMSTime();
+        PartyMemberSnapshot member;
+        member.guid = target->GetObjectGuid().GetRawValue();
+        member.mapId = map.GetId();
+        member.instanceId = map.GetInstanceId();
+        member.health = target->GetHealth();
+        member.maxHealth = target->GetMaxHealth();
+        member.online = true;
+        member.alive = target->IsAlive();
+        member.inCombat = true;
+        encounterSnapshot.members.push_back(member);
+
+        EncounterTransition const transition = coordinator->ObserveEncounter(
+            encounterSnapshot, encounterSnapshot.capturedAtMs, 30000u);
+        encounterStarted =
+            transition.kind == EncounterTransitionKind::Started &&
+            coordinator->HasActiveEncounter() &&
+            coordinator->GetEncounterGroupId() == group->GetId() &&
+            coordinator->GetEncounterMapId() == map.GetId() &&
+            coordinator->GetEncounterInstanceId() == map.GetInstanceId();
+        if (!encounterStarted)
+            break;
+
+        // Apply a real SW:P Aura. Triggered casts still flow through Core
+        // Spell/Aura application; process the caster event queue before
+        // capturing the existing live Aura object.
+        for (; initialCastAttempts < 16u && !initialAuraApplied;
+             ++initialCastAttempts)
+        {
+            initialCastResult = caster->CastSpell(
+                target, dotSpell, true, nullptr, nullptr, caster->GetObjectGuid());
+            if (initialCastResult != SPELL_CAST_OK)
+                break;
+
+            initialCastAccepted = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100u));
+            caster->Unit::Update(100u, 100u);
+            target->Unit::Update(100u, 100u);
+
+            std::vector<PeriodicDamageAuraSnapshot> appliedAuras;
+            initialAuraApplied = CapturePeriodicDamageAura(
+                target, ShadowWordPainRank8SpellId,
+                initialAuraSnapshot, appliedAuras);
+            if (!initialAuraApplied && !appliedAuras.empty())
+                break;
+        }
+        if (!initialAuraApplied || !initialAuraSnapshot.nextTickMs ||
+            initialAuraSnapshot.periodMs < 1000u ||
+            initialAuraSnapshot.periodMs > 4000u)
+            break;
+
+        Aura* originalAura = target->GetAura(
+            ShadowWordPainRank8SpellId, EFFECT_INDEX_0);
+        if (!originalAura)
+            break;
+
+        // Advance the actual target Unit so Core's Aura::Update executes one
+        // natural PeriodicTick and records its real DOT damage event.
+        uint32 const healthBeforeTick = target->GetHealth();
+        firstTickAdvanceMs = initialAuraSnapshot.nextTickMs + 50u;
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(firstTickAdvanceMs));
+        target->Unit::Update(firstTickAdvanceMs, firstTickAdvanceMs);
+        tickHpLoss = healthBeforeTick > target->GetHealth()
+            ? healthBeforeTick - target->GetHealth() : 0u;
+
+        std::vector<PeriodicDamageAuraSnapshot> afterTickAuras;
+        naturalTickObserved = CapturePeriodicDamageAura(
+            target, ShadowWordPainRank8SpellId,
+            afterTickSnapshot, afterTickAuras) &&
+            afterTickSnapshot.completedTicks ==
+                initialAuraSnapshot.completedTicks + 1u &&
+            afterTickSnapshot.casterGuid == initialAuraSnapshot.casterGuid &&
+            afterTickSnapshot.targetGuid == initialAuraSnapshot.targetGuid &&
+            afterTickSnapshot.applyTimeSeconds ==
+                initialAuraSnapshot.applyTimeSeconds &&
+            target->GetAura(ShadowWordPainRank8SpellId, EFFECT_INDEX_0) ==
+                originalAura &&
+            tickHpLoss > 0u;
+        if (!naturalTickObserved)
+            break;
+
+        // Leave enough time for time_t apply-time to advance on reapplication,
+        // but remain well inside the next 3-second periodic interval.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100u));
+        std::vector<PeriodicDamageAuraSnapshot> beforeRefreshAuras;
+        if (!CapturePeriodicDamageAura(
+                target, ShadowWordPainRank8SpellId,
+                beforeRefresh, beforeRefreshAuras) ||
+            beforeRefresh.completedTicks < 1u ||
+            beforeRefresh.applyTimeSeconds !=
+                initialAuraSnapshot.applyTimeSeconds ||
+            beforeRefresh.nextTickMs == 0u)
+            break;
+        Aura* auraBeforeRefresh = target->GetAura(
+            ShadowWordPainRank8SpellId, EFFECT_INDEX_0);
+        if (auraBeforeRefresh != originalAura)
+            break;
+
+        // Same caster + same spell: Unit::AddSpellAuraHolder should refresh
+        // the existing holder instead of replacing the Aura object.
+        refreshCastResult = caster->CastSpell(
+            target, dotSpell, true, nullptr, nullptr, caster->GetObjectGuid());
+        refreshCastAccepted = refreshCastResult == SPELL_CAST_OK;
+        if (!refreshCastAccepted)
+            break;
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(100u));
+        caster->Unit::Update(100u, 100u);
+        target->Unit::Update(100u, 100u);
+
+        Aura* auraAfterRefresh = target->GetAura(
+            ShadowWordPainRank8SpellId, EFFECT_INDEX_0);
+        sameAuraIdentity = auraBeforeRefresh &&
+            auraAfterRefresh == auraBeforeRefresh;
+        if (!CapturePeriodicDamageAura(
+                target, ShadowWordPainRank8SpellId,
+                afterRefresh, currentAuras))
+            break;
+
+        applyTimeAdvanced =
+            afterRefresh.applyTimeSeconds > beforeRefresh.applyTimeSeconds;
+        tickCounterReset = beforeRefresh.completedTicks >= 1u &&
+            afterRefresh.completedTicks == 0u;
+        periodicTimerReset = afterRefresh.nextTickMs >
+                beforeRefresh.nextTickMs &&
+            afterRefresh.nextTickMs <= afterRefresh.periodMs;
+        durationExtended =
+            afterRefresh.remainingDurationMs >
+                beforeRefresh.remainingDurationMs &&
+            afterRefresh.remainingDurationMs <= afterRefresh.maxDurationMs;
+
+        uint32 const nowMs = WorldTimer::getMSTime();
+        uint32 const windowMs = std::min<uint32>(
+            8000u, PartyCoordinator::MaxObservedDamageWindowMs);
+        eventHistoryComplete = coordinator->CopyRecentObservedDamageEvents(
+            target->GetObjectGuid().GetRawValue(), nowMs, windowMs, events);
+        for (ObservedDamageEvent const& event : events)
+        {
+            if (event.attackerGuid != casterGuid.GetRawValue() ||
+                event.targetGuid != target->GetObjectGuid().GetRawValue() ||
+                event.spellId != ShadowWordPainRank8SpellId)
+                continue;
+
+            ++eventCount;
+            if (event.damageType == PeriodicDamageEffectType &&
+                event.damageAmount > 0u &&
+                event.healthBefore > event.healthAfter &&
+                event.damageAmount == event.healthBefore - event.healthAfter &&
+                event.periodicMitigationDetailsKnown &&
+                !event.mitigationDetailsKnown &&
+                !event.spellMitigationDetailsKnown)
+                tickEventDamage = event.damageAmount;
+        }
+        oneNaturalTickEvent = eventCount == 1u &&
+            tickEventDamage == tickHpLoss;
+
+        bool const accepted = eventHistoryComplete &&
+            AssessPeriodicDamageObservation(
+                beforeRefresh, afterRefresh, currentAuras,
+                events, eventHistoryComplete, assessment);
+        refreshRejected = !accepted &&
+            assessment.reason ==
+                PeriodicDamageObservationReason::RefreshedDuringWindow;
+        noPartialOutput = !assessment.complete &&
+            assessment.tickCount == 0u &&
+            assessment.totalHealthLoss == 0u &&
+            assessment.totalAbsorbed == 0u &&
+            assessment.totalResisted == 0u &&
+            assessment.firstTickAtMs == 0u &&
+            assessment.lastTickAtMs == 0u;
+    }
+    while (false);
+
+    if (target->HasAura(ShadowWordPainRank8SpellId))
+        target->RemoveAurasDueToSpell(ShadowWordPainRank8SpellId);
+    target->SetInt32Value(
+        UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW,
+        originalShadowResistance);
+    target->SetMaxHealth(originalMaxHealth);
+    target->SetHealth(std::min(originalHealth, originalMaxHealth));
+
+    if (caster)
+    {
+        map.AddObjectToRemoveList(caster);
+        map.Update(1u);
+    }
+    if (encounterStarted && coordinator->HasActiveEncounter())
+        coordinator->CloseEncounter(
+            WorldTimer::getMSTime(), "simulator_f58q_complete");
+    coordinator->InvalidateSnapshot();
+
+    cleanupTemporaryGroup();
+    bool instanceBindingsRestored =
+        target->GetBoundInstances().size() == originalInstanceBindings.size();
+    for (auto const& binding : originalInstanceBindings)
+    {
+        InstancePlayerBind* restored = target->GetBoundInstance(binding.mapId);
+        if (!restored || restored->state != binding.state ||
+            restored->perm != binding.permanent)
+            instanceBindingsRestored = false;
+    }
+    bool const instanceValidityRestored =
+        target->m_instanceValid == originalInstanceValid;
+    cleanup = !target->HasAura(ShadowWordPainRank8SpellId) &&
+        (!casterGuid || map.GetCreature(casterGuid) == nullptr) &&
+        (!ownsTemporaryGroup || target->GetGroup() == nullptr) &&
+        groupBindingsRestored && instanceBindingsRestored &&
+        instanceValidityRestored &&
+        target->GetMaxHealth() == originalMaxHealth &&
+        target->GetHealth() == std::min(originalHealth, originalMaxHealth) &&
+        target->GetInt32Value(
+            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW) ==
+            originalShadowResistance;
+
+    bool const passed = encounterStarted && initialCastAccepted &&
+        initialAuraApplied && naturalTickObserved && refreshCastAccepted &&
+        sameAuraIdentity && applyTimeAdvanced && tickCounterReset &&
+        periodicTimerReset && durationExtended && eventHistoryComplete &&
+        oneNaturalTickEvent && refreshRejected && noPartialOutput && cleanup;
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F58q natural SW:P refresh: encounter=%u initialCast=%u attempts=%u initialAura=%u naturalTick=%u tickHpLoss=%u refreshCast=%u sameAura=%u applyTimeAdvanced=%u tickReset=%u timerReset=%u durationExtended=%u eventHistoryComplete=%u events=%u tickEventDamage=%u refreshRejected=%u rejectionReason=%u noPartial=%u cleanup=%u.",
+        encounterStarted ? 1u : 0u, initialCastAccepted ? 1u : 0u,
+        initialCastAttempts, initialAuraApplied ? 1u : 0u,
+        naturalTickObserved ? 1u : 0u, tickHpLoss,
+        refreshCastAccepted ? 1u : 0u, sameAuraIdentity ? 1u : 0u,
+        applyTimeAdvanced ? 1u : 0u, tickCounterReset ? 1u : 0u,
+        periodicTimerReset ? 1u : 0u, durationExtended ? 1u : 0u,
+        eventHistoryComplete ? 1u : 0u, eventCount, tickEventDamage,
+        refreshRejected ? 1u : 0u, static_cast<uint32>(assessment.reason),
+        noPartialOutput ? 1u : 0u, cleanup ? 1u : 0u);
+
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F58q observed a same-caster SW:P reapplication refreshing the existing Core Aura, resetting its periodic tick/timer and duration, and rejecting the mixed window as RefreshedDuringWindow with no partial observation output.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F58q Core SW:P refresh/reapplication fixture failed.");
+
+    return passed;
+}
 } // namespace PartyBotEngine

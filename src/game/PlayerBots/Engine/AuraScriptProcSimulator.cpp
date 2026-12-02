@@ -1316,6 +1316,10 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         passed = RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
             map, caster, hostileFaction);
 
+    if (passed)
+        passed = RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
+            map, caster, hostileFaction);
+
     return passed;
 }
 

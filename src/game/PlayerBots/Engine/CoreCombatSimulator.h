@@ -17,6 +17,8 @@ bool RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
     Map& map, Player* target, std::uint32_t hostileFaction);
 bool RunNaturalPeriodicDamageObservationSimulatorSmokeTest(
     Map& map, Player* target, std::uint32_t hostileFaction);
+bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
+    Map& map, Player* target, std::uint32_t hostileFaction);
 bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Map& map, Player* caster, std::uint32_t hostileFaction);
 }

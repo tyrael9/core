@@ -786,8 +786,10 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
             afterRefresh.remainingDurationMs <= afterRefresh.maxDurationMs;
 
         uint32 const nowMs = WorldTimer::getMSTime();
-        uint32 const windowMs = std::min<uint32>(
-            8000u, PartyCoordinator::MaxObservedDamageWindowMs);
+        // The encounter began only a few seconds ago. The one natural tick is
+        // roughly 1.2s old at this point, so use a 2s window that both contains
+        // it and stays below the coordinator's encounter-age completeness fence.
+        uint32 const windowMs = 2000u;
         eventHistoryComplete = coordinator->CopyRecentObservedDamageEvents(
             target->GetObjectGuid().GetRawValue(), nowMs, windowMs, events);
         for (ObservedDamageEvent const& event : events)

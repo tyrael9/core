@@ -16508,9 +16508,19 @@ if (f54mPassed)
 
     if (f58pCanRun)
     {
-        // Isolate from F58o and age out prior encounter events. The 8s
-        // observation window gives the 3s periodic timer room to land while
-        // keeping both direct-spell age bands and the newest-sample fence.
+        // F58o's final rank-2 sample can leave a delayed Core SpellEvent queued
+        // after its first observed impact. Drain both hostile Unit event queues
+        // before opening F58p's measurement window; otherwise that spell-695
+        // impact can be recorded beside the first rank-1 sample below.
+        for (uint32 drainPass = 0u; drainPass < 2u; ++drainPass)
+        {
+            if (f58dHostiles[0].creature)
+                f58dHostiles[0].creature->Unit::Update(4000u, 4000u);
+            if (f58dHostiles[1].creature)
+                f58dHostiles[1].creature->Unit::Update(4000u, 4000u);
+        }
+        // Age every impact emitted by the drain out of the eight-second window.
+        // The window still retains both direct-spell age bands and the SW:P tick.
         std::this_thread::sleep_for(std::chrono::milliseconds(8250u));
         // Clear shadow resistance before both direct-damage windows so
         // random full resists cannot make one source's sample set incomplete.

@@ -16447,36 +16447,21 @@ if (f54mPassed)
         f58dHostiles[1].creature->GetVictim() == dps;
     auto castF58pNaturalDirectSample = [&](Creature* source) -> bool
     {
-        if (!source || !dps || !dps->IsAlive() || !f58dCoordinator)
+        if (!source || !dps || !dps->IsAlive())
             return false;
 
-        uint32 const castStartMs = WorldTimer::getMSTime();
-        bool const hpDecreased = castF58oNaturalSample(
-            source, f58oShadowBoltRank1);
-        uint32 const nowMs = WorldTimer::getMSTime();
-        std::vector<ObservedDamageEvent> recent;
-        if (!f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
-                nowMs, f58pConfig.sourceClosure.observationWindowMs, recent))
-            return false;
-
-        Guid const sourceGuid = source->GetObjectGuid().GetRawValue();
-        Guid const targetGuid = dps->GetObjectGuid().GetRawValue();
-        uint32 const callElapsedMs = nowMs - castStartMs;
-        bool observedDirectImpact = false;
-        for (ObservedDamageEvent const& event : recent)
+        // Unit::Update processes the accepted spell/projectile using Core's
+        // simulation diff; do not correlate its event timestamp with a narrow
+        // WorldTimer read around that call. Confirm the real HP change here,
+        // then reconcile every observed event by source GUID, spell ID,
+        // mitigation evidence and age window in the complete fixture below.
+        // A failed/evaded first cast can be retried, but every retry is bounded.
+        for (uint32 retry = 0u; retry < 3u; ++retry)
         {
-            uint32 const ageMs = nowMs - event.occurredAtMs;
-            if (event.attackerGuid == sourceGuid &&
-                event.targetGuid == targetGuid &&
-                event.damageType == 1u &&
-                event.spellId == 686u &&
-                event.damageAmount &&
-                event.healthBefore > event.healthAfter &&
-                event.spellMitigationDetailsKnown &&
-                ageMs < 0x80000000u && ageMs <= callElapsedMs)
-                observedDirectImpact = true;
+            if (castF58oNaturalSample(source, f58oShadowBoltRank1))
+                return true;
         }
-        return hpDecreased && observedDirectImpact;
+        return false;
     };
 
     if (f58pCanRun)
@@ -16485,6 +16470,11 @@ if (f54mPassed)
         // observation window gives the 3s periodic timer room to land while
         // keeping both direct-spell age bands and the newest-sample fence.
         std::this_thread::sleep_for(std::chrono::milliseconds(8250u));
+        // Clear shadow resistance before both direct-damage windows so
+        // random full resists cannot make one source's sample set incomplete.
+        // The original value is restored after the periodic fixture is removed.
+        dps->SetInt32Value(
+            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW, 0);
         f58pOldHit0a = castF58pNaturalDirectSample(
             f58dHostiles[0].creature);
         std::this_thread::sleep_for(std::chrono::milliseconds(300u));
@@ -16500,8 +16490,6 @@ if (f54mPassed)
         // The periodic application begins just before the recent age band.
         // Four more direct hits follow while the aura's natural timer advances.
         std::this_thread::sleep_for(std::chrono::milliseconds(3500u));
-        dps->SetInt32Value(
-            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_SHADOW, 0);
         uint32 const f58pOriginalCasterLevel =
             f58dHostiles[0].creature->GetLevel();
         f58dHostiles[0].creature->SetLevel(

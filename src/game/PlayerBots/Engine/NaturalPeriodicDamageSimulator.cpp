@@ -732,9 +732,12 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
         if (!naturalTickObserved)
             break;
 
-        // Leave enough time for time_t apply-time to advance on reapplication,
-        // but remain well inside the next 3-second periodic interval.
+        // Advance real Core Aura time while waiting: duration must elapse and
+        // the old periodic timer must shrink before the refresh resets both.
+        // 1,100ms stays safely inside the next 3,000ms SW:P tick interval while
+        // also allowing the second-resolution apply-time to advance.
         std::this_thread::sleep_for(std::chrono::milliseconds(1100u));
+        target->Unit::Update(1100u, 1100u);
         std::vector<PeriodicDamageAuraSnapshot> beforeRefreshAuras;
         if (!CapturePeriodicDamageAura(
                 target, ShadowWordPainRank8SpellId,

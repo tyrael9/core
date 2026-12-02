@@ -16445,23 +16445,65 @@ if (f54mPassed)
         f58dHostiles[1].creature && f58dHostiles[1].creature->IsAlive() &&
         f58dHostiles[0].creature->GetVictim() == dps &&
         f58dHostiles[1].creature->GetVictim() == dps;
+    auto countF58pNaturalDirectEvents = [&](Creature* source,
+                                               uint32 nowMs) -> uint32
+    {
+        if (!source || !f58dCoordinator || !dps)
+            return 0u;
+        std::vector<ObservedDamageEvent> observed;
+        if (!f58dCoordinator->CopyRecentEncounterObservedDamageEvents(
+                nowMs, f58pConfig.sourceClosure.observationWindowMs, observed))
+            return 0u;
+        Guid const sourceGuid = source->GetObjectGuid().GetRawValue();
+        Guid const targetGuid = dps->GetObjectGuid().GetRawValue();
+        return static_cast<uint32>(std::count_if(
+            observed.begin(), observed.end(),
+            [sourceGuid, targetGuid](ObservedDamageEvent const& event)
+            {
+                return event.attackerGuid == sourceGuid &&
+                    event.targetGuid == targetGuid &&
+                    event.damageType == 1u && event.spellId == 686u &&
+                    event.damageAmount && event.healthBefore > event.healthAfter;
+            }));
+    };
     auto castF58pNaturalDirectSample = [&](Creature* source) -> bool
     {
-        if (!source || !dps || !dps->IsAlive())
+        if (!source || !source->IsAlive() || !dps || !dps->IsAlive() ||
+            source->GetVictim() != dps || !f58dCoordinator)
             return false;
 
-        // Unit::Update processes the accepted spell/projectile using Core's
-        // simulation diff; do not correlate its event timestamp with a narrow
-        // WorldTimer read around that call. Confirm the real HP change here,
-        // then reconcile every observed event by source GUID, spell ID,
-        // mitigation evidence and age window in the complete fixture below.
-        // A failed/evaded first cast can be retried, but every retry is bounded.
-        for (uint32 retry = 0u; retry < 3u; ++retry)
+        uint32 const originalLevel = source->GetLevel();
+        source->SetLevel(std::max<uint32>(dps->GetLevel(), 63u));
+        bool observedOneNewImpact = false;
+        // One invocation owns one accepted cast and waits for that cast's
+        // own Core-observed event. A target HP delta alone is insufficient:
+        // a delayed prior projectile or the periodic aura can otherwise make
+        // this call report a hit that was not a new Shadow Bolt event.
+        for (uint32 retry = 0u; retry < 8u && !observedOneNewImpact; ++retry)
         {
-            if (castF58oNaturalSample(source, f58oShadowBoltRank1))
-                return true;
+            uint32 const beforeMs = WorldTimer::getMSTime();
+            uint32 const directEventsBefore =
+                countF58pNaturalDirectEvents(source, beforeMs);
+            uint32 const healthBefore = dps->GetHealth();
+            SpellCastResult const castResult = source->CastSpell(
+                dps, f58oShadowBoltRank1, true, nullptr, nullptr,
+                source->GetObjectGuid());
+            if (castResult != SPELL_CAST_OK)
+                break;
+
+            // Process the accepted spell/projectile, then compare the count
+            // of exact source/target/spell impacts rather than timestamp
+            // ordering or an unrelated health change.
+            source->Unit::Update(4000u, 4000u);
+            uint32 const afterMs = WorldTimer::getMSTime();
+            uint32 const directEventsAfter =
+                countF58pNaturalDirectEvents(source, afterMs);
+            observedOneNewImpact =
+                directEventsAfter == directEventsBefore + 1u &&
+                dps->GetHealth() < healthBefore;
         }
-        return false;
+        source->SetLevel(originalLevel);
+        return observedOneNewImpact;
     };
 
     if (f58pCanRun)
@@ -16591,6 +16633,16 @@ if (f54mPassed)
         ++f58pRelevantEvents;
         uint32 const ageMs = f58pNowMs - event.occurredAtMs;
         bool const previousWindow = ageMs > f58pConfig.GetWindowMs() / 2u;
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F58p observed event: source=%llu spell=%u type=%u damage=%u hp=%u>%u ageMs=%u meleeMitigation=%u spellMitigation=%u periodicMitigation=%u spellAbsorb=%u spellResist=%d periodicAbsorb=%u periodicResist=%d.",
+            static_cast<unsigned long long>(event.attackerGuid), event.spellId,
+            event.damageType, event.damageAmount, event.healthBefore,
+            event.healthAfter, ageMs,
+            event.mitigationDetailsKnown ? 1u : 0u,
+            event.spellMitigationDetailsKnown ? 1u : 0u,
+            event.periodicMitigationDetailsKnown ? 1u : 0u,
+            event.spellAbsorbedAmount, event.spellResistedAmount,
+            event.periodicAbsorbedAmount, event.periodicResistedAmount);
         if (ageMs >= 0x80000000u ||
             ageMs > f58pConfig.GetWindowMs())
             f58pOnlyExpectedEvents = false;

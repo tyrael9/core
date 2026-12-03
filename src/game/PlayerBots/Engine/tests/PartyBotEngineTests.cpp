@@ -3181,6 +3181,78 @@ void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
     assert(!coordinator.ReleaseReservationsForTarget(0));
 }
 
+void TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap()
+{
+    PartyCoordinator coordinator;
+    Guid const targetGuid = 790;
+    Guid const unrelatedTargetGuid = 791;
+
+    Reservation first;
+    first.type = ReservationType::Heal;
+    first.targetGuid = targetGuid;
+    first.ownerGuid = 901;
+    first.expiresAtMs = 1500;
+    first.amount = 35;
+    first.spellId = 2050;
+    first.actionId = coordinator.NextActionId();
+    Reservation second = first;
+    second.ownerGuid = 902;
+    second.expiresAtMs = 2500;
+    second.amount = 45;
+    second.actionId = coordinator.NextActionId();
+    Reservation unrelated = first;
+    unrelated.targetGuid = unrelatedTargetGuid;
+    unrelated.ownerGuid = 901;
+    unrelated.expiresAtMs = 5000;
+    unrelated.amount = 21;
+    unrelated.actionId = coordinator.NextActionId();
+
+    assert(first.actionId && second.actionId && unrelated.actionId);
+    assert(coordinator.TryReserve(first, 1000));
+    assert(coordinator.TryReserve(second, 1000));
+    assert(coordinator.TryReserve(unrelated, 1000));
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1499) == 80);
+
+    // Reservations expire independently per owner: the earlier deadline
+    // drops only the first healer's amount, not its peer or another target.
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1500) == 45);
+    assert(coordinator.GetReservations().size() == 2);
+    assert(coordinator.GetReservedAmount(
+        ReservationType::Heal, unrelatedTargetGuid, 0, 1500) == 21);
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, targetGuid, 0, 2499) == 45);
+
+    // The final owner expires inclusively at its deadline and a successor can
+    // claim the now-unreserved target without touching the unrelated target.
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, targetGuid, 0, 2500) == 0);
+    assert(coordinator.GetReservations().size() == 1);
+    Reservation successor = first;
+    successor.ownerGuid = 903;
+    successor.expiresAtMs = 5000;
+    successor.amount = 17;
+    successor.actionId = coordinator.NextActionId();
+    assert(coordinator.TryReserve(successor, 2500));
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, targetGuid, 0, 2500) == 17);
+    assert(coordinator.GetReservedAmount(
+        ReservationType::Heal, unrelatedTargetGuid, 0, 2500) == 21);
+
+    // Core's uint32 millisecond clock wraps. A short future deadline across
+    // UINT32_MAX remains live before wrap and expires exactly at the deadline.
+    PartyCoordinator wrapped;
+    std::uint32_t const beforeWrap = 0xfffffff0u;
+    Reservation wrapHeal = first;
+    wrapHeal.targetGuid = targetGuid + 1;
+    wrapHeal.ownerGuid = 904;
+    wrapHeal.expiresAtMs = 0x00000010u;
+    wrapHeal.amount = 11;
+    wrapHeal.actionId = wrapped.NextActionId();
+    assert(wrapped.TryReserve(wrapHeal, beforeWrap));
+    assert(wrapped.GetReservedAmount(
+        ReservationType::Heal, wrapHeal.targetGuid, 0, 0xffffffffu) == 11);
+    assert(wrapped.GetReservedAmount(
+        ReservationType::Heal, wrapHeal.targetGuid, 0, 0x00000010u) == 0);
+    assert(wrapped.GetReservations().empty());
+}
+
 void TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast()
 {
     auto coordinator = std::make_shared<PartyCoordinator>();
@@ -8584,6 +8656,7 @@ int main() {
     TestThreatReservationTerminalListenerReleasesOnlyMatchingOwnerAndEncounter();
     TestThreatReservationTerminalListenerReleasesNoEncounterTerminalWithoutCrossShardCollision();
     TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast();
+    TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightThreatReservations();

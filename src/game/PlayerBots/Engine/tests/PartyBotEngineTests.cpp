@@ -3598,8 +3598,9 @@ void TestClosingEncounterClearsInFlightHealAndThreatReservations()
     assert(ended.kind == EncounterTransitionKind::Ended);
     assert(ended.encounterId == closedEncounterId);
     assert(coordinator->GetThreatReservationCount() == 0);
-    assert(std::none_of(coordinator->GetReservations().begin(),
-        coordinator->GetReservations().end(), [](Reservation const& row)
+    auto const reservationsAfterTeardown = coordinator->GetReservations();
+    assert(std::none_of(reservationsAfterTeardown.begin(),
+        reservationsAfterTeardown.end(), [](Reservation const& row)
         {
             return row.type == ReservationType::Heal;
         }));

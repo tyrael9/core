@@ -19124,8 +19124,36 @@ void Player::ClearComboPoints()
     m_comboTargetGuid.Clear();
 }
 
+static void NotifyPartyBotsOfGroupMemberRemoval(Player* removedMember, Group* oldGroup)
+{
+    if (!removedMember || !oldGroup || !removedMember->GetMap())
+        return;
+
+    Map* const sourceMap = removedMember->GetMap();
+    uint32 const oldGroupId = oldGroup->GetId();
+    uint64 const removedGuid = removedMember->GetObjectGuid().GetRawValue();
+
+    // Group membership can change while a Player remains alive and on the same
+    // Map. Notify only Bots on this exact Map: their shared Coordinator is
+    // Map-thread confined, and a different Map/instance owns a different shard.
+    for (Group::MemberSlotList::const_iterator itr = oldGroup->GetMemberSlots().begin();
+         itr != oldGroup->GetMemberSlots().end(); ++itr)
+    {
+        Player* const member = sObjectMgr.GetPlayer(itr->guid);
+        if (!member || member->GetMap() != sourceMap)
+            continue;
+
+        if (PlayerAI* const ai = member->AI())
+            ai->OnPartyMemberRemoved(oldGroupId, removedGuid);
+    }
+}
+
 void Player::SetGroup(Group* group, int8 subgroup)
 {
+    Group* const oldGroup = GetGroup();
+    if (oldGroup && oldGroup != group)
+        NotifyPartyBotsOfGroupMemberRemoval(this, oldGroup);
+
     if (group == nullptr)
         m_group.unlink();
     else
@@ -20349,6 +20377,8 @@ void Player::UpdateGroupLeaderFlag(bool const remove /*= false*/)
 
 void Player::SetBattleGroundRaid(Group* group, int8 subgroup)
 {
+    // Leaving the original party invalidates same-Map Bot healing reservations.
+    NotifyPartyBotsOfGroupMemberRemoval(this, GetGroup());
     //we must move references from m_group to m_originalGroup
     SetOriginalGroup(GetGroup(), GetSubGroup());
 

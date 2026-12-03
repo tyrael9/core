@@ -478,9 +478,17 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a li
 fi
 
 f59a_tank_line="$(grep -F '[PartyBotSimulator] F59a Tank threat acquisition:' "$LOG_FILE" | tail -n 1)"
-for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
+for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
     if [[ "$f59a_tank_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F59a Tank threat-acquisition assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
+test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
+for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1"; do
+    if [[ "$test_map_stage_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done

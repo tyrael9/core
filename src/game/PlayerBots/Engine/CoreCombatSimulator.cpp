@@ -27679,8 +27679,10 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
 }
 
 
-bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
+bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
+    Map& map, bool& tankThreatAcquisitionPassed)
 {
+    tankThreatAcquisitionPassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -27915,6 +27917,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
     bool tankBotRoleCaptured = false;
     bool tankHealerPeelSnapshotValid = false;
     bool tankMainTankTargetSnapshotValid = false;
+    bool tankMainTankThreatSeeded = false;
     bool tankMainTankAssignmentPreserved = false;
     bool tankHealerThreatSeeded = false;
     bool tankVictimSkipped = false;
@@ -28233,11 +28236,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
             tankRoleInstalled =
                 dynamic_cast<CombatBotBaseAI*>(bot->AI()) == tankActionRuntime.get();
 
-            // Keep a distinct hostile actively owned by the assigned human
-            // Main Tank. The prior DPS handoff deliberately left the old
-            // target with the DPS bot, so re-establish this real ownership
-            // before testing the Tank trigger's no-steal rule.
-            mainTank->Attack(mainTankTarget.creature, true);
+            // HostileSnapshot::victimGuid is the hostile Creature's current
+            // victim, not the Player's outgoing attack target. Seed a real
+            // inbound Core threat reference from this hostile to the assigned
+            // human Main Tank, matching the healer-peel fixture below.
+            mainTankTarget.creature->AI()->AttackStart(mainTank);
+            tankMainTankThreatSeeded =
+                mainTankTarget.creature->GetVictim() == mainTank;
 
             // Seed a real competing party threat source before building the
             // Tank snapshot. The healer is currently the hostile's victim.
@@ -28277,8 +28282,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
             tankHealerPeelSnapshotValid = tankHealerPeel &&
                 tankHealerPeel->alive &&
                 tankHealerPeel->victimGuid == healerGuid.GetRawValue();
-            tankMainTankTargetSnapshotValid = tankMainTankTarget &&
-                tankMainTankTarget->alive &&
+            tankMainTankTargetSnapshotValid = tankMainTankThreatSeeded &&
+                tankMainTankTarget && tankMainTankTarget->alive &&
                 tankMainTankTarget->victimGuid == mainTankGuid.GetRawValue();
             tankVictimSkipped = tankMainTankTargetSnapshotValid;
 
@@ -28394,7 +28399,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
         tankSelectionExecuted && tankSelectionInvalidatedCache &&
         tankFreshSnapshotValid && tankAttackExecuted &&
         tankThreatIncreased && tankAggroEstablished && cleaned;
-    bool const passed = dpsPassed && tankPassed;
+    tankThreatAcquisitionPassed = tankPassed;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
@@ -28416,7 +28421,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder drove DPS Main Tank assist, healer peel priority and CC veto; Core selection and attack invalidated the shared cache, and a Main Tank target handoff refreshed the five-member snapshot and retargeted the DPS bot from its old victim to the new target with complete Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
+        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,
         tankHostilesComplete ? 1u : 0u,
         tankSnapshotGroupIdentity ? 1u : 0u,
@@ -28424,6 +28429,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
         tankBotRoleCaptured ? 1u : 0u,
         tankHealerPeelSnapshotValid ? 1u : 0u,
         tankMainTankTargetSnapshotValid ? 1u : 0u,
+        tankMainTankThreatSeeded ? 1u : 0u,
         tankMainTankAssignmentPreserved ? 1u : 0u,
         tankHealerThreatSeeded ? 1u : 0u, tankVictimSkipped ? 1u : 0u,
         tankSelectionExecuted ? 1u : 0u,
@@ -28435,7 +28441,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
     if (tankPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank assignment, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro.");
-    return passed;
+    return dpsPassed;
 }
 
 
@@ -31180,7 +31186,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const stopStaleChasePassed = RunEngineCoreStopStaleChaseActionSmokeTest(*map);
     bool const stopChasePassed = RunEngineCoreStopChaseSmokeTest(*map);
     bool const dpsAssistPassed = RunEngineCoreDpsAssistSmokeTest(*map);
-    bool const dpsAssistGroupSnapshotPassed = RunEngineCoreDpsAssistGroupSnapshotSmokeTest(*map);
+    bool tankThreatAcquisitionPassed = false;
+    bool const dpsAssistGroupSnapshotPassed =
+        RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
+            *map, tankThreatAcquisitionPassed);
     bool const followPartyMemberPassed = RunEngineCoreFollowPartyMemberActionSmokeTest(*map);
     bool const fiveBotFormationPassed = RunEngineCoreFiveBotFormationSmokeTest(*map);
     bool const itemUsePassed = RunEngineCoreItemUseSmokeTest(*map);
@@ -31215,6 +31224,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               selectHostileTargetPassed && chaseTargetPassed &&
                               moveDistancePassed && stopStaleChasePassed && stopChasePassed &&
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
+                              tankThreatAcquisitionPassed &&
                               followPartyMemberPassed && fiveBotFormationPassed && itemUsePassed &&
                               countBasedItemMutationPassed && utilitySpellAuditPassed &&
                               itemUtilityAuditPassed &&
@@ -31226,7 +31236,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -31243,6 +31253,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              stopStaleChasePassed ? 1u : 0u, stopChasePassed ? 1u : 0u,
              dpsAssistPassed ? 1u : 0u,
              dpsAssistGroupSnapshotPassed ? 1u : 0u,
+             tankThreatAcquisitionPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

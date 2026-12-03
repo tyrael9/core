@@ -105,9 +105,6 @@ class PlayerAI
             uint64 /*itemGuid*/, uint32 /*itemEntry*/, uint8 /*kind*/, uint8 /*phase*/,
             uint8 /*slotIndex*/, uint32 /*beforeCount*/, uint32 /*afterCount*/,
             int32 /*beforeCharges*/, int32 /*afterCharges*/, bool /*itemExistsAfter*/) {}
-        // Notify same-Map party Bots when a member leaves a Group; callbacks are
-        // delivered on the changing Player's Map thread before its Group link is removed.
-        virtual void OnPartyMemberRemoved(uint32 /*groupId*/, uint64 /*memberGuid*/) {}
         // Notify observers only when the Core changes a Player between alive and dead.
         virtual void OnAliveStateChanged(bool /*wasAlive*/, bool /*isAlive*/) {}
         // Called after Core applies one hit to a Player; values are actual health before/after.

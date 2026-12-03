@@ -1119,6 +1119,27 @@ void PartyBotAI::OnEngineActionEvent(
     m_activeEngineActionSpellBound = false;
 }
 
+void PartyBotAI::OnPartyMemberRemoved(uint32 groupId, uint64 memberGuid)
+{
+    if (!me || !groupId || !memberGuid || !m_partyCoordinator ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterGroupId() != groupId ||
+        m_partyCoordinator->GetEncounterMapId() != me->GetMapId() ||
+        m_partyCoordinator->GetEncounterInstanceId() != me->GetInstanceId())
+        return;
+
+    // A member can leave the Group while remaining alive and on this Map.
+    // Release target rows across all healer owners, plus rows owned by a Bot
+    // that is itself leaving. The notification is delivered to every
+    // same-Map PartyBotAI before the Group reference is detached.
+    m_partyBotEngine.ResetDecisionState();
+    m_partyCoordinator->ReleaseReservationsForTarget(memberGuid);
+    m_partyCoordinator->ReleaseOwner(memberGuid);
+    m_partyCoordinator->InvalidateSnapshot();
+}
+
 void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
 {
     if (!me || wasAlive == isAlive)

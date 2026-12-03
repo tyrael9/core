@@ -7525,6 +7525,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
             bool f55pRowsSeeded = false;
             bool f55pRemoveSucceeded = false;
             bool f55pMemberStillLive = false;
+            bool f55pRosterRebuilt = false;
             bool f55pTargetRowsReleased = false;
             bool f55pLeavingOwnerRowsReleased = false;
             bool f55pUnrelatedTargetPreserved = false;
@@ -7598,6 +7599,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                     f55pLeavingOwnerSeeded && f55pUnrelatedSeeded;
                 if (f55pRowsSeeded)
                 {
+                    // Make the cached snapshot deliberately fresh: GetOrBuild
+                    // must reconcile the live Group roster before reusing it.
+                    PartySnapshot f55pCachedSnapshot = f53bSnapshot;
+                    f55pCachedSnapshot.capturedAtMs = f55pNowMs;
+                    f53bCoordinator->SetSnapshot(f55pCachedSnapshot);
+
                     uint32 const removeResult = group->RemoveMember(
                         tank->GetObjectGuid(), GROUP_LEAVE);
                     f55pRemoveSucceeded =
@@ -7610,6 +7617,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         tank->GetMap() == &map &&
                         tank->GetMapId() == map.GetId() &&
                         tank->GetInstanceId() == map.GetInstanceId();
+
+                    PartySnapshot const* const f55pSnapshotAfterRemoval =
+                        PartySnapshotBuilder::GetOrBuild(
+                            priest, *f53bCoordinator,
+                            WorldTimer::getMSTime(), 250u);
+                    f55pRosterRebuilt =
+                        f55pSnapshotAfterRemoval &&
+                        f55pSnapshotAfterRemoval->groupId == group->GetId() &&
+                        !f55pSnapshotAfterRemoval->FindMember(f55pLeavingGuid) &&
+                        f55pSnapshotAfterRemoval->FindMember(f55gPriestGuid) &&
+                        f55pSnapshotAfterRemoval->FindMember(f55gOtherBotGuid);
 
                     auto const reservationsAfterLeave =
                         f53bCoordinator->GetReservations();
@@ -7631,6 +7649,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             });
                     };
                     f55pTargetRowsReleased = f55pRemoveSucceeded &&
+                        f55pRosterRebuilt &&
                         !hasReservation(f55pPriestTargetActionId,
                             f55pLeavingGuid, f55gPriestGuid) &&
                         !hasReservation(f55pOtherBotTargetActionId,
@@ -7654,8 +7673,18 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         group->GetLeaderGuid() != f55pLeaderBefore &&
                         group->IsMember(f55pLeaderBefore))
                         group->ChangeLeader(f55pLeaderBefore);
-                    f55pGroupRestored = addedBack &&
-                        group->GetLeaderGuid() == f55pLeaderBefore;
+                    if (addedBack)
+                    {
+                        f53bCoordinator->InvalidateSnapshot();
+                        PartySnapshot const* const restoredSnapshot =
+                            PartySnapshotBuilder::GetOrBuild(
+                                priest, *f53bCoordinator,
+                                WorldTimer::getMSTime(), 0u);
+                        f55pGroupRestored =
+                            group->GetLeaderGuid() == f55pLeaderBefore &&
+                            restoredSnapshot &&
+                            restoredSnapshot->FindMember(f55pLeavingGuid);
+                    }
 
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pLeavingGuid,
@@ -7722,10 +7751,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 f55pGroupRestored && f55pCleanup;
             sLog.Out(LOG_BASIC,
                 f55pPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                "[PartyBotSimulator] F55p live Group-member removal HealReservation cleanup: rowsSeeded=%u removeSucceeded=%u memberStillLive=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u groupRestored=%u cleanup=%u priestActionId=%llu otherBotActionId=%llu departingOwnerActionId=%llu unrelatedActionId=%llu.",
+                "[PartyBotSimulator] F55p live Group-member removal HealReservation cleanup: rowsSeeded=%u removeSucceeded=%u memberStillLive=%u rosterRebuilt=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u groupRestored=%u cleanup=%u priestActionId=%llu otherBotActionId=%llu departingOwnerActionId=%llu unrelatedActionId=%llu.",
                 f55pRowsSeeded ? 1u : 0u,
                 f55pRemoveSucceeded ? 1u : 0u,
                 f55pMemberStillLive ? 1u : 0u,
+                f55pRosterRebuilt ? 1u : 0u,
                 f55pTargetRowsReleased ? 1u : 0u,
                 f55pLeavingOwnerRowsReleased ? 1u : 0u,
                 f55pUnrelatedTargetPreserved ? 1u : 0u,
@@ -7737,7 +7767,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 static_cast<unsigned long long>(f55pUnrelatedActionId));
             if (f55pPassed)
                 sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                    "[PartyBotSimulator] PASS: F55p a real live same-Map Group::RemoveMember released all HealReservations targeting the departing member and rows owned by that member, preserved an unrelated target reservation, and restored the Group roster.");
+                    "[PartyBotSimulator] PASS: F55p after a real live same-Map Group::RemoveMember, PartySnapshotBuilder reconciled the live roster before reusing its fresh cache, released target/owner HealReservations, preserved an unrelated target, and restored the Group roster.");
 
             tank->SetHealth(tankHealthBeforeRestore);
             priest->SetPower(POWER_MANA, priestManaBeforeRestore);

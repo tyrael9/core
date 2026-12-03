@@ -130,8 +130,16 @@ F55l adds `TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap`. It seed
 
 Pure PartyBotEngine tests passed in trusted push [#47078222169](https://github.com/tyrael9/core/actions/runs/47078222169) and PR-safe [#47078231923](https://github.com/tyrael9/core/actions/runs/47078231923). Trusted push also completed the full Linux ARM64 / Vanilla 5875 build and the Core-backed regression simulator; GDB inferior/wrapper both exited 0 and aggregate Runtime PASS. Artifact [#15706221288](https://github.com/tyrael9/core/actions/runs/47078222169/artifacts/15706221288). PR-safe passed the full ARM64 build and harness syntax; secret-backed runtime was skipped by design.
 
-F55l proves pure Coordinator timeout/expiry semantics, including staggered owners and clock wrap. It does not prove a missing Core spell-terminal timeout callback or encounter-teardown cleanup, and it does not change production behavior.
+F55l proves pure Coordinator timeout/expiry semantics, including staggered owners and clock wrap. It does not prove a missing Core spell-terminal timeout callback. F55m below adds pure Coordinator encounter-teardown coverage, but neither milestone proves a Core-backed timeout/teardown callback path or changes production behavior.
 
+
+## F55m — explicit encounter teardown releases in-flight HealReservations (pure Engine regression)
+
+F55m adds `TestClosingEncounterClearsInFlightHealAndThreatReservations`. It seeds additive Heal reservations across multiple owners and targets plus a ThreatReservation, calls `CloseEncounter()`, and verifies that all in-flight Heal rows and the threat row are cleared. It then opens a successor encounter, seeds a new Heal reservation, and delivers a late terminal carrying the old encounter ID; the successor reservation must remain untouched. The test uses a stable local copy of `GetReservations()` for iterator pairing.
+
+Trusted push [#47156412805](https://github.com/tyrael9/core/actions/runs/47156412805) passed pure PartyBotEngine tests, the read-only report collector, Configure, the full Linux ARM64 / Vanilla 5875 build, simulator harness syntax, fixture-secret preflight and the existing Core-backed simulator through aggregate Runtime PASS. Matching PR-safe [#47156426606](https://github.com/tyrael9/core/actions/runs/47156426606) passed pure tests, report collector, Configure, full build and harness syntax; private simulator runtime was skipped by design.
+
+F55m proves `PartyCoordinator::CloseEncounter()` teardown semantics at the pure Engine layer. It is not a Core-backed encounter-teardown integration fixture and does not prove a missing Core spell-terminal timeout callback. Production behavior remains unchanged.
 
 ## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
 

@@ -326,8 +326,9 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
                 currentMemberGuids.push_back(
                     member->GetObjectGuid().GetRawValue());
             }
-            coordinator.ReconcileHealReservationsForMembers(
-                currentMemberGuids);
+            if (coordinator.ReconcileHealReservationsForMembers(
+                    currentMemberGuids))
+                coordinator.InvalidateSnapshot();
         }
     }
 

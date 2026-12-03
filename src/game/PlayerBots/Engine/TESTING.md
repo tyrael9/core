@@ -130,7 +130,7 @@ F55l adds `TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap`. It seed
 
 Pure PartyBotEngine tests passed in trusted push [#47078222169](https://github.com/tyrael9/core/actions/runs/47078222169) and PR-safe [#47078231923](https://github.com/tyrael9/core/actions/runs/47078231923). Trusted push also completed the full Linux ARM64 / Vanilla 5875 build and the Core-backed regression simulator; GDB inferior/wrapper both exited 0 and aggregate Runtime PASS. Artifact [#15706221288](https://github.com/tyrael9/core/actions/runs/47078222169/artifacts/15706221288). PR-safe passed the full ARM64 build and harness syntax; secret-backed runtime was skipped by design.
 
-F55l proves pure Coordinator timeout/expiry semantics, including staggered owners and clock wrap. It does not prove a missing Core spell-terminal timeout callback. F55m below adds pure Coordinator encounter-teardown coverage, but neither milestone proves a Core-backed timeout/teardown callback path or changes production behavior.
+F55l proves pure Coordinator timeout/expiry semantics, including staggered owners and clock wrap. F55m below adds pure Coordinator encounter-teardown coverage. F55n then supplies a trusted Core no-terminal timeout/recovery fixture for one Priest Lesser Heal path; Core-backed encounter-teardown integration and broader timeout edges remain separate gaps.
 
 
 ## F55m — explicit encounter teardown releases in-flight HealReservations (pure Engine regression)
@@ -140,6 +140,14 @@ F55m adds `TestClosingEncounterClearsInFlightHealAndThreatReservations`. It seed
 Trusted push [#47156412805](https://github.com/tyrael9/core/actions/runs/47156412805) passed pure PartyBotEngine tests, the read-only report collector, Configure, the full Linux ARM64 / Vanilla 5875 build, simulator harness syntax, fixture-secret preflight and the existing Core-backed simulator through aggregate Runtime PASS. Matching PR-safe [#47156426606](https://github.com/tyrael9/core/actions/runs/47156426606) passed pure tests, report collector, Configure, full build and harness syntax; private simulator runtime was skipped by design.
 
 F55m proves `PartyCoordinator::CloseEncounter()` teardown semantics at the pure Engine layer. It is not a Core-backed encounter-teardown integration fixture and does not prove a missing Core spell-terminal timeout callback. Production behavior remains unchanged.
+
+## F55n — Core pending-heal timeout and late terminal (trusted Core runtime validated)
+
+F55n holds a real non-triggered Priest Lesser Heal rank 1 (2050) SpellEvent in PREPARING with its action-correlated HealReservation. The fixture advances only the Coordinator's reservation clock to the reservation deadline and verifies that no Core terminal has arrived while the real SpellEvent remains queued and PREPARING. After the old reservation expires, a different Bot successfully reserves the same recipient. The fixture then interrupts the original Core spell through `Player::InterruptSpell` and requires exactly one matching Interrupted terminal, preservation of the successor owner's HealReservation, unchanged recipient health/Mana, and normal SpellEvent reaping.
+
+Trusted push [#47160527019](https://github.com/tyrael9/core/actions/runs/47160527019) passed pure PartyBotEngine tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 build, simulator harness syntax and fixture-secret preflight. The Core-backed simulator emitted the F55n marker with `castAccepted=1`, `traceBound=1`, `noTerminalBeforeExpiry=1`, `reservationExpiredBeforeTerminal=1`, `spellStillPendingAfterExpiry=1`, `successorReservationCreated=1`, `lateTerminalMatched=1`, `successorReservationPreserved=1`, `noHealOrManaSpend=1`, `spellEventReaped=1` and `cleanup=1`; aggregate Runtime PASS followed, GDB inferior exit code and wrapper status were both 0. Artifact [#15753539970](https://github.com/tyrael9/core/actions/runs/47160527019/artifacts/15753539970). Matching PR-safe [#47160545671](https://github.com/tyrael9/core/actions/runs/47160545671) passed pure tests, report collector, Configure, full build and harness syntax; private runtime was skipped by design.
+
+F55n is a trusted Core no-terminal timeout/recovery fixture for this named Priest direct-heal path. Its clock advancement is Coordinator-only and is not evidence that real-time server scheduling stalled or that arbitrary spell shapes are safe. It does not register production healer actions or relax the `m_timer > 0` veto.
 
 ## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
 

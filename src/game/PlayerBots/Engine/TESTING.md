@@ -100,6 +100,13 @@ Trusted push [#47067165024](https://github.com/tyrael9/core/actions/runs/4706716
 This is owner-lifecycle evidence only. It does not authorize positive timed-cast admission, party-target healing or production healer registration.
 
 
+## F55i — party wipe clears additive HealReservations (pure Engine regression)
+
+`TestEncounterWipeClosesImmediatelyAndClearsReservations` now seeds two additive Heal reservations for target 78, owned by different healer GUIDs, with 35 and 45 points respectively. A partial online-party death must leave all three rows (the existing Target row plus both Heal rows) intact and preserve the 80-point Heal total. When every online roster member is dead, `ObserveEncounter` closes with `party_wipe`, clears all reservations and returns zero reserved Heal amount. Repeated wipe remains idempotent; a resurrected member alone does not reopen an encounter.
+
+Pure PartyBotEngine tests passed in trusted push [#47070111820](https://github.com/tyrael9/core/actions/runs/47070111820) and PR-safe [#47070121288](https://github.com/tyrael9/core/actions/runs/47070121288). PR-safe CI completed the full ARM64 / Vanilla 5875 build and harness syntax checks. This is pure Coordinator/Engine coverage, not a new trusted Core-runtime fixture; the trusted push's separate Core simulator run was still in progress when recorded.
+
+
 ## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
 
 Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834cc096f65727b9d9cad30) and [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) added `DirectHealEffectClosureRisk` categories for active AuraScript, hard-coded helpful proc, helpful-proc flags, configured SpellScript, TriggerSpell, TriggerMissile, Dummy and ScriptEffect. The existing estimator helpers retain their boolean fail-closed contract but derive it from the typed classifiers.

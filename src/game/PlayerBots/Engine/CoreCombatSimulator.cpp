@@ -13068,8 +13068,6 @@ if (f54mPassed)
             f54vActualHeal = f54vImpactCompleted &&
                 f54vActualHealAmount > 0 &&
                 f54vHealthAfter <= healer->GetMaxHealth();
-            f54vSpellEventReaped =
-                f54vQueuedSpell && countF54vQueuedEvents() == 0;
 
             if (healer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
                 healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
@@ -13079,12 +13077,18 @@ if (f54mPassed)
             {
                 std::this_thread::sleep_for(
                     std::chrono::milliseconds(10));
-                // The Player owns the queued SpellEvent. Advance that
-                // EventProcessor explicitly; Map::Update alone does not
-                // guarantee this detached simulator Player's spell queue runs.
+                // Unit::Update processes EventProcessor before _UpdateSpells.
+                // The update that finishes an instant cast can therefore still
+                // see the current-slot reference and defer SpellEvent deletion.
+                // Advance the owning Player again until that reference is
+                // cleared and the finished event is actually removed.
                 healer->Unit::Update(10u, 10u);
                 ++f54vEventUpdates;
             }
+            // Sample reaping after the follow-up EventProcessor pass, not at
+            // the instant the current-spell slot first clears.
+            f54vSpellEventReaped =
+                f54vQueuedSpell && countF54vQueuedEvents() == 0;
 
             healer->SetHealth(savedHealth);
             healer->SetPower(POWER_MANA, savedMana);

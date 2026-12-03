@@ -629,6 +629,20 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55o closed an encounter while a real C
     exit 1
 fi
 
+
+f55p_line="$(grep -F '[PartyBotSimulator] F55p live Group-member removal HealReservation cleanup:' "$LOG_FILE" | tail -n 1)"
+for expected in "rowsSeeded=1" "removeSucceeded=1" "memberStillLive=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "groupRestored=1" "cleanup=1"; do
+    if [[ "$f55p_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55p live Group-member removal assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55p a real live same-Map Group::RemoveMember released all HealReservations targeting the departing member and rows owned by that member, preserved an unrelated target reservation, and restored the Group roster." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55p live Group-member removal PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
+
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do
     if [[ "$f54k_line" != *"$expected"* ]]; then

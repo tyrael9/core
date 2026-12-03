@@ -7228,6 +7228,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
 
  
+                        CoreSpellTerminalEvent staleTerminal;
+                        staleTerminal.actionId = f53fStaleActionId;
+                        staleTerminal.encounterId = f53bCoordinator->GetEncounterId() + 1;
+                        staleTerminal.status = CoreSpellTerminalStatus::Succeeded;
+                        f53fThreatListener->OnCoreSpellTerminal(staleTerminal);
+                        f53fPriestStaleEncounterIgnored =
+                            std::fabs(f53bCoordinator->GetReservedThreatImpact(
+                                0xF53F1005ull, f53fPriestGuid, 0, f53fTerminalNow) - 43.0f) <= 0.001f;
+
                         // F55o: Core encounter teardown while a real direct
                         // heal is still PREPARING. CloseEncounter must release
                         // the old forecast immediately; a successor encounter
@@ -7504,15 +7513,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         if (f55oPassed)
                             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                                 "[PartyBotSimulator] PASS: F55o closed an encounter while a real Core Priest Lesser Heal remained pending, opened a successor encounter, and verified the old Interrupted terminal could not remove the successor encounter's HealReservation.");
- 
-                        CoreSpellTerminalEvent staleTerminal;
-                        staleTerminal.actionId = f53fStaleActionId;
-                        staleTerminal.encounterId = f53bCoordinator->GetEncounterId() + 1;
-                        staleTerminal.status = CoreSpellTerminalStatus::Succeeded;
-                        f53fThreatListener->OnCoreSpellTerminal(staleTerminal);
-                        f53fPriestStaleEncounterIgnored =
-                            std::fabs(f53bCoordinator->GetReservedThreatImpact(
-                                0xF53F1005ull, f53fPriestGuid, 0, f53fTerminalNow) - 43.0f) <= 0.001f;
+
+
                     }
                 }
             }

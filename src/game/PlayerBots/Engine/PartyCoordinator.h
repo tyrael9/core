@@ -115,6 +115,8 @@ public:
     void ReleaseOwner(Guid ownerGuid);
     // A target leaving its map shard invalidates reservations held by any owner.
     bool ReleaseReservationsForTarget(Guid targetGuid);
+    // Reconcile Heal rows against the live same-Map Group roster on the Map thread.
+    bool ReconcileHealReservationsForMembers(std::vector<Guid> const& memberGuids);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
                             ActionId actionId, std::uint32_t spellId);

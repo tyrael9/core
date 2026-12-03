@@ -6537,6 +6537,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         // notify the exact terminal and release only their own row.
                         SpellEntry const* const f55gSpell =
                             sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
+                        SpellEntry* const f55gMutableSpell =
+                            const_cast<SpellEntry*>(f55gSpell);
                         Guid const f55gPriestGuid =
                             priest->GetObjectGuid().GetRawValue();
                         Guid const f55gTankGuid = tankGuid.GetRawValue();
@@ -6685,7 +6687,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             // Test-only in-memory adjustment: keep GCD alive
                             // beyond the 1.5s cast so CheckPower failure cannot
                             // pass/fail merely because the native GCD expired.
-                            f55gSpell->StartRecoveryTime = f55gTestStartRecoveryTime;
+                            f55gMutableSpell->StartRecoveryTime =
+                                f55gTestStartRecoveryTime;
                             // Failed at impact: accepted with sufficient mana,
                             // then lose exactly enough mana for Core CheckPower
                             // to reject. TakePower must not run on this path.
@@ -6912,8 +6915,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             priest->SetPower(POWER_MANA, f55gPriestManaBeforeRestore);
                         }
 
-                        if (f55gSpell)
-                            f55gSpell->StartRecoveryTime =
+                        if (f55gMutableSpell)
+                            f55gMutableSpell->StartRecoveryTime =
                                 f55gOriginalStartRecoveryTime;
                         f55gRecoveryTimeRestored =
                             !f55gSpell || f55gSpell->StartRecoveryTime ==

@@ -642,6 +642,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55p after a real live same-Map Group::
     exit 1
 fi
 
+f55q_line="$(grep -F '[PartyBotSimulator] F55q off-Map Group member HealReservation cleanup:' "$LOG_FILE" | tail -n 1)"
+for expected in "rowsSeeded=1" "freshSnapshotBefore=1" "mapRemoveSucceeded=1" "memberStillGrouped=1" "noPartyBotAI=1" "rosterRebuilt=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "mapRestored=1" "groupPreserved=1" "cleanup=1"; do
+    if [[ "$f55q_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55q off-Map Group-member assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55q Map::Remove took a non-PartyBot human member out of the source Map without clearing its Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations, preserved an unrelated target, and restored the member to the same Map and Group." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55q off-Map Group-member PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do

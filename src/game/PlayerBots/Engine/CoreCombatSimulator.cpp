@@ -7519,6 +7519,194 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 }
             }
 
+            // F55p: removing a live same-Map Group member must invalidate
+            // every owner's HealReservation for that target, and reservations
+            // owned by the departing member, without disturbing other targets.
+            bool f55pRowsSeeded = false;
+            bool f55pRemoveSucceeded = false;
+            bool f55pMemberStillLive = false;
+            bool f55pTargetRowsReleased = false;
+            bool f55pLeavingOwnerRowsReleased = false;
+            bool f55pUnrelatedTargetPreserved = false;
+            bool f55pGroupRestored = false;
+            bool f55pCleanup = false;
+            ActionId f55pPriestTargetActionId = 0;
+            ActionId f55pOtherBotTargetActionId = 0;
+            ActionId f55pLeavingOwnerActionId = 0;
+            ActionId f55pUnrelatedActionId = 0;
+            if (f53bCoordinator && f53bCoordinator->HasActiveEncounter() &&
+                group && tank && priest && f55gOtherBotGuid &&
+                tank->GetGroup() == group.get() &&
+                tank->GetMap() == &map && tank->IsAlive())
+            {
+                Guid const f55pLeavingGuid =
+                    tank->GetObjectGuid().GetRawValue();
+                Guid const f55pUnrelatedTargetGuid = f55gOtherBotGuid;
+                uint32 const f55pNowMs = WorldTimer::getMSTime();
+                uint32 const f55pMembersBefore = group->GetMembersCount();
+                ObjectGuid const f55pLeaderBefore = group->GetLeaderGuid();
+
+                Reservation f55pPriestTarget;
+                f55pPriestTarget.type = ReservationType::Heal;
+                f55pPriestTarget.targetGuid = f55pLeavingGuid;
+                f55pPriestTarget.ownerGuid = f55gPriestGuid;
+                f55pPriestTarget.expiresAtMs = f55pNowMs + 60000u;
+                f55pPriestTarget.amount = 51u;
+                f55pPriestTarget.spellId = f55gSpell ? f55gSpell->Id : 0u;
+                f55pPriestTargetActionId = f53bCoordinator->NextActionId();
+                f55pPriestTarget.actionId = f55pPriestTargetActionId;
+
+                Reservation f55pOtherBotTarget = f55pPriestTarget;
+                f55pOtherBotTarget.ownerGuid = f55gOtherBotGuid;
+                f55pOtherBotTarget.amount = 32u;
+                f55pOtherBotTargetActionId = f53bCoordinator->NextActionId();
+                f55pOtherBotTarget.actionId = f55pOtherBotTargetActionId;
+
+                Reservation f55pLeavingOwner = f55pPriestTarget;
+                f55pLeavingOwner.targetGuid = f55gPriestGuid;
+                f55pLeavingOwner.ownerGuid = f55pLeavingGuid;
+                f55pLeavingOwner.amount = 13u;
+                f55pLeavingOwnerActionId = f53bCoordinator->NextActionId();
+                f55pLeavingOwner.actionId = f55pLeavingOwnerActionId;
+
+                Reservation f55pUnrelated = f55pPriestTarget;
+                f55pUnrelated.targetGuid = f55pUnrelatedTargetGuid;
+                f55pUnrelated.ownerGuid = f55gPriestGuid;
+                f55pUnrelated.amount = 19u;
+                f55pUnrelatedActionId = f53bCoordinator->NextActionId();
+                f55pUnrelated.actionId = f55pUnrelatedActionId;
+
+                f55pRowsSeeded =
+                    f55pLeavingGuid && f55pLeavingGuid != f55gPriestGuid &&
+                    f55pUnrelatedTargetGuid &&
+                    f55pUnrelatedTargetGuid != f55pLeavingGuid &&
+                    f55gPriestGuid != f55gOtherBotGuid &&
+                    f55pPriestTargetActionId &&
+                    f55pOtherBotTargetActionId &&
+                    f55pLeavingOwnerActionId && f55pUnrelatedActionId &&
+                    f53bCoordinator->TryReserve(f55pPriestTarget, f55pNowMs) &&
+                    f53bCoordinator->TryReserve(f55pOtherBotTarget, f55pNowMs) &&
+                    f53bCoordinator->TryReserve(f55pLeavingOwner, f55pNowMs) &&
+                    f53bCoordinator->TryReserve(f55pUnrelated, f55pNowMs);
+                if (f55pRowsSeeded)
+                {
+                    uint32 const removeResult = group->RemoveMember(
+                        tank->GetObjectGuid(), GROUP_LEAVE);
+                    f55pRemoveSucceeded =
+                        removeResult + 1u == f55pMembersBefore &&
+                        group->GetMembersCount() + 1u == f55pMembersBefore &&
+                        !group->IsMember(tank->GetObjectGuid()) &&
+                        tank->GetGroup() == nullptr;
+                    f55pMemberStillLive =
+                        tank->IsInWorld() && tank->IsAlive() &&
+                        tank->GetMap() == &map &&
+                        tank->GetMapId() == map.GetId() &&
+                        tank->GetInstanceId() == map.GetInstanceId();
+
+                    auto const reservationsAfterLeave =
+                        f53bCoordinator->GetReservations();
+                    auto const hasReservation =
+                        [&](ActionId actionId, Guid targetGuid,
+                            Guid ownerGuid) -> bool
+                    {
+                        return std::any_of(
+                            reservationsAfterLeave.begin(),
+                            reservationsAfterLeave.end(),
+                            [actionId, targetGuid, ownerGuid,
+                             f55gSpell](Reservation const& row)
+                            {
+                                return row.type == ReservationType::Heal &&
+                                    row.actionId == actionId &&
+                                    row.targetGuid == targetGuid &&
+                                    row.ownerGuid == ownerGuid &&
+                                    f55gSpell && row.spellId == f55gSpell->Id;
+                            });
+                    };
+                    f55pTargetRowsReleased = f55pRemoveSucceeded &&
+                        !hasReservation(f55pPriestTargetActionId,
+                            f55pLeavingGuid, f55gPriestGuid) &&
+                        !hasReservation(f55pOtherBotTargetActionId,
+                            f55pLeavingGuid, f55gOtherBotGuid);
+                    f55pLeavingOwnerRowsReleased = f55pRemoveSucceeded &&
+                        !hasReservation(f55pLeavingOwnerActionId,
+                            f55gPriestGuid, f55pLeavingGuid);
+                    f55pUnrelatedTargetPreserved =
+                        hasReservation(f55pUnrelatedActionId,
+                            f55pUnrelatedTargetGuid, f55gPriestGuid);
+
+                    bool const addedBack =
+                        group->AddMember(tank->GetObjectGuid(), tank->GetName()) &&
+                        tank->GetGroup() == group.get() &&
+                        group->IsMember(tank->GetObjectGuid()) &&
+                        group->GetMembersCount() == f55pMembersBefore;
+                    if (addedBack && !f55pLeaderBefore.IsEmpty() &&
+                        group->GetLeaderGuid() != f55pLeaderBefore &&
+                        group->IsMember(f55pLeaderBefore))
+                        group->ChangeLeader(f55pLeaderBefore);
+                    f55pGroupRestored = addedBack &&
+                        group->GetLeaderGuid() == f55pLeaderBefore;
+
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pLeavingGuid,
+                        f55gPriestGuid, f55pPriestTargetActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pLeavingGuid,
+                        f55gOtherBotGuid, f55pOtherBotTargetActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55gPriestGuid,
+                        f55pLeavingGuid, f55pLeavingOwnerActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pUnrelatedTargetGuid,
+                        f55gPriestGuid, f55pUnrelatedActionId,
+                        f55gSpell->Id);
+                    auto const reservationsAfterCleanup =
+                        f53bCoordinator->GetReservations();
+                    f55pCleanup =
+                        std::none_of(
+                            reservationsAfterCleanup.begin(),
+                            reservationsAfterCleanup.end(),
+                            [f55pPriestTargetActionId,
+                             f55pOtherBotTargetActionId,
+                             f55pLeavingOwnerActionId,
+                             f55pUnrelatedActionId](Reservation const& row)
+                            {
+                                return row.type == ReservationType::Heal &&
+                                    (row.actionId == f55pPriestTargetActionId ||
+                                     row.actionId == f55pOtherBotTargetActionId ||
+                                     row.actionId == f55pLeavingOwnerActionId ||
+                                     row.actionId == f55pUnrelatedActionId);
+                            }) &&
+                        f55pGroupRestored;
+                }
+            }
+            bool const f55pPassed =
+                f55pRowsSeeded && f55pRemoveSucceeded &&
+                f55pMemberStillLive && f55pTargetRowsReleased &&
+                f55pLeavingOwnerRowsReleased &&
+                f55pUnrelatedTargetPreserved &&
+                f55pGroupRestored && f55pCleanup;
+            sLog.Out(LOG_BASIC,
+                f55pPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                "[PartyBotSimulator] F55p live Group-member removal HealReservation cleanup: rowsSeeded=%u removeSucceeded=%u memberStillLive=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u groupRestored=%u cleanup=%u priestActionId=%llu otherBotActionId=%llu departingOwnerActionId=%llu unrelatedActionId=%llu.",
+                f55pRowsSeeded ? 1u : 0u,
+                f55pRemoveSucceeded ? 1u : 0u,
+                f55pMemberStillLive ? 1u : 0u,
+                f55pTargetRowsReleased ? 1u : 0u,
+                f55pLeavingOwnerRowsReleased ? 1u : 0u,
+                f55pUnrelatedTargetPreserved ? 1u : 0u,
+                f55pGroupRestored ? 1u : 0u,
+                f55pCleanup ? 1u : 0u,
+                static_cast<unsigned long long>(f55pPriestTargetActionId),
+                static_cast<unsigned long long>(f55pOtherBotTargetActionId),
+                static_cast<unsigned long long>(f55pLeavingOwnerActionId),
+                static_cast<unsigned long long>(f55pUnrelatedActionId));
+            if (f55pPassed)
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                    "[PartyBotSimulator] PASS: F55p a real live same-Map Group::RemoveMember released all HealReservations targeting the departing member and rows owned by that member, preserved an unrelated target reservation, and restored the Group roster.");
+
             tank->SetHealth(tankHealthBeforeRestore);
             priest->SetPower(POWER_MANA, priestManaBeforeRestore);
             priestHealerAI->m_partyCoordinator.reset();

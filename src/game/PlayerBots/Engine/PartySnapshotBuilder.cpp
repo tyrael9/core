@@ -299,6 +299,38 @@ void CaptureHealingForecast(Player* member, Map* map,
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordinator& coordinator,
                                                        std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
+    // Reservation state must follow live Group membership even while the
+    // value-only snapshot itself is still within its short cache window.
+    // GetOrBuild runs on the owning Map thread, so Coordinator mutation stays
+    // shard-confined and no Group/Player callback crosses into this state.
+    if (bot && bot->IsInWorld())
+    {
+        Group* const group = bot->GetGroup();
+        Map* const map = bot->GetMap();
+        if (group && map && !group->isBGGroup() && group->GetId())
+        {
+            std::vector<Guid> currentMemberGuids;
+            currentMemberGuids.reserve(group->GetMembersCount());
+            for (Group::MemberSlotList::const_iterator itr =
+                     group->GetMemberSlots().begin();
+                 itr != group->GetMemberSlots().end(); ++itr)
+            {
+                Unit* const unit = map->GetUnit(itr->guid);
+                if (!unit || unit->GetTypeId() != TYPEID_PLAYER)
+                    continue;
+                Player* const member = static_cast<Player*>(unit);
+                if (!member->IsInWorld() || member->GetMap() != map ||
+                    member->GetMapId() != map->GetId() ||
+                    member->GetInstanceId() != map->GetInstanceId())
+                    continue;
+                currentMemberGuids.push_back(
+                    member->GetObjectGuid().GetRawValue());
+            }
+            coordinator.ReconcileHealReservationsForMembers(
+                currentMemberGuids);
+        }
+    }
+
     if (PartySnapshot const* cached = coordinator.GetSnapshotIfFresh(nowMs, maxAgeMs))
         return cached;
     PartySnapshot snapshot;

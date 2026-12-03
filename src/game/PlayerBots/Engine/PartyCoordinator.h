@@ -113,6 +113,8 @@ public:
         std::uint32_t nowMs, std::uint32_t windowMs,
         std::vector<ObservedDamageEvent>& events) const;
     void ReleaseOwner(Guid ownerGuid);
+    // A target leaving its map shard invalidates reservations held by any owner.
+    bool ReleaseReservationsForTarget(Guid targetGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid);
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
                             ActionId actionId, std::uint32_t spellId);

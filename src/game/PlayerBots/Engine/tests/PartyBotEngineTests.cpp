@@ -3115,6 +3115,72 @@ void TestThreatReservationTerminalListenerReleasesNoEncounterTerminalWithoutCros
         9102, ownerGuid, 0, 1000) == 19.0f);
 }
 
+void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
+{
+    PartyCoordinator coordinator;
+    Guid const departingTarget = 780;
+    Guid const retainedTarget = 781;
+
+    Reservation firstHeal;
+    firstHeal.type = ReservationType::Heal;
+    firstHeal.targetGuid = departingTarget;
+    firstHeal.ownerGuid = 901;
+    firstHeal.expiresAtMs = 5000;
+    firstHeal.amount = 35;
+    firstHeal.spellId = 2050;
+    firstHeal.actionId = coordinator.NextActionId();
+    Reservation otherHeal = firstHeal;
+    otherHeal.ownerGuid = 902;
+    otherHeal.amount = 45;
+    otherHeal.actionId = coordinator.NextActionId();
+    assert(firstHeal.actionId && otherHeal.actionId);
+    assert(coordinator.TryReserve(firstHeal, 1000));
+    assert(coordinator.TryReserve(otherHeal, 1000));
+
+    Reservation crowdControl;
+    crowdControl.type = ReservationType::CrowdControl;
+    crowdControl.targetGuid = departingTarget;
+    crowdControl.ownerGuid = 903;
+    crowdControl.expiresAtMs = 5000;
+    assert(coordinator.TryReserve(crowdControl, 1000));
+
+    Reservation exclusiveTarget;
+    exclusiveTarget.type = ReservationType::Target;
+    exclusiveTarget.targetGuid = departingTarget;
+    exclusiveTarget.ownerGuid = 904;
+    exclusiveTarget.expiresAtMs = 5000;
+    assert(coordinator.TryReserve(exclusiveTarget, 1000));
+
+    Reservation retainedHeal = firstHeal;
+    retainedHeal.targetGuid = retainedTarget;
+    retainedHeal.ownerGuid = 901;
+    retainedHeal.amount = 21;
+    retainedHeal.actionId = coordinator.NextActionId();
+    assert(coordinator.TryReserve(retainedHeal, 1000));
+    Reservation retainedTargetReservation = exclusiveTarget;
+    retainedTargetReservation.targetGuid = retainedTarget;
+    retainedTargetReservation.ownerGuid = 902;
+    assert(coordinator.TryReserve(retainedTargetReservation, 1000));
+
+    assert(coordinator.GetReservations().size() == 6);
+    assert(coordinator.GetReservedAmount(
+        ReservationType::Heal, departingTarget, 0, 1100) == 80);
+
+    assert(coordinator.ReleaseReservationsForTarget(departingTarget));
+    assert(std::none_of(
+        coordinator.GetReservations().begin(), coordinator.GetReservations().end(),
+        [departingTarget](Reservation const& row) {
+            return row.targetGuid == departingTarget;
+        }));
+    assert(coordinator.GetReservations().size() == 2);
+    assert(coordinator.GetReservedAmount(
+        ReservationType::Heal, retainedTarget, 0, 1100) == 21);
+    assert(coordinator.HasReservation(
+        ReservationType::Target, retainedTarget, 0, 1100));
+    assert(!coordinator.ReleaseReservationsForTarget(departingTarget));
+    assert(!coordinator.ReleaseReservationsForTarget(0));
+}
+
 void TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast()
 {
     auto coordinator = std::make_shared<PartyCoordinator>();
@@ -8518,6 +8584,7 @@ int main() {
     TestThreatReservationTerminalListenerReleasesOnlyMatchingOwnerAndEncounter();
     TestThreatReservationTerminalListenerReleasesNoEncounterTerminalWithoutCrossShardCollision();
     TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast();
+    TestReleaseReservationsForTargetClearsEveryOwnerAndType();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightThreatReservations();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();

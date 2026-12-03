@@ -21604,6 +21604,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
     bool f52gC7CastStarted = false;
     bool f52gC7AuxiliaryReservationCreated = false;
     bool f52gC7UnrelatedReservationCreated = false;
+    bool f52gC7TargetCoordinatorShared = false;
+    bool f52gC7HealReservationsCreated = false;
+    bool f52gC7TargetHealReservationsReleased = false;
+    bool f52gC7UnrelatedHealReservationPreserved = false;
     bool f52gC7TargetRemoved = false;
     bool f52gC7InterruptedTerminalMatched = false;
     bool f52gC7ReservationReleased = false;
@@ -22917,11 +22921,43 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 f52gC7AuxiliaryReservationCreated && wipeCoordinator->TryReserve(
                     c7OtherOwnerReservation, c7ReservationNow);
 
+            PartyBotAI& c7TargetAI = *botAIs[1];
+            f52gC7TargetCoordinatorShared =
+                c7TargetAI.m_partyCoordinator == wipeCoordinator &&
+                c7TargetAI.m_partyCoordinatorMapId == map.GetId() &&
+                c7TargetAI.m_partyCoordinatorInstanceId == map.GetInstanceId();
+
+            Reservation c7OwnerHealReservation;
+            c7OwnerHealReservation.type = ReservationType::Heal;
+            c7OwnerHealReservation.targetGuid = corpseTargetGuid;
+            c7OwnerHealReservation.ownerGuid = casterGuid;
+            c7OwnerHealReservation.expiresAtMs = c7ReservationNow + 60000u;
+            c7OwnerHealReservation.amount = 41u;
+            c7OwnerHealReservation.spellId = 2050u;
+            c7OwnerHealReservation.actionId = wipeCoordinator->NextActionId();
+            Reservation c7OtherOwnerHealReservation = c7OwnerHealReservation;
+            c7OtherOwnerHealReservation.ownerGuid = c7OtherOwnerGuid;
+            c7OtherOwnerHealReservation.amount = 29u;
+            c7OtherOwnerHealReservation.actionId = wipeCoordinator->NextActionId();
+            Reservation c7UnrelatedHealReservation = c7OwnerHealReservation;
+            c7UnrelatedHealReservation.targetGuid = c7AuxiliaryTargetGuid;
+            c7UnrelatedHealReservation.amount = 17u;
+            c7UnrelatedHealReservation.actionId = wipeCoordinator->NextActionId();
+            f52gC7HealReservationsCreated =
+                f52gC7TargetCoordinatorShared &&
+                c7OwnerHealReservation.actionId &&
+                c7OtherOwnerHealReservation.actionId &&
+                c7UnrelatedHealReservation.actionId &&
+                wipeCoordinator->TryReserve(c7OwnerHealReservation, c7ReservationNow) &&
+                wipeCoordinator->TryReserve(c7OtherOwnerHealReservation, c7ReservationNow) &&
+                wipeCoordinator->TryReserve(c7UnrelatedHealReservation, c7ReservationNow);
+
             PartySnapshot targetMapLeaveSnapshot;
             DecisionReport targetMapLeaveReport;
             std::size_t targetMapLeaveIndex = 0;
             bool const targetMapLeaveSelected =
                 f52gC7UnrelatedReservationCreated &&
+                f52gC7HealReservationsCreated &&
                 corpseTarget->GetDeathState() == CORPSE &&
                 captureGroupResurrectionDecision(
                     corpseTarget, targetMapLeaveSnapshot, targetMapLeaveReport,
@@ -22964,6 +23000,27 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 // invokes the target AI's OnMapLeave before detaching it.
                 targetSourceMap->Remove(corpseTarget, false);
                 f52gC7TargetRemoved = !corpseTarget->IsInWorld();
+                f52gC7TargetHealReservationsReleased =
+                    f52gC7TargetRemoved &&
+                    std::none_of(
+                        wipeCoordinator->GetReservations().begin(),
+                        wipeCoordinator->GetReservations().end(),
+                        [corpseTargetGuid](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.targetGuid == corpseTargetGuid;
+                        });
+                f52gC7UnrelatedHealReservationPreserved =
+                    f52gC7TargetHealReservationsReleased &&
+                    std::any_of(
+                        wipeCoordinator->GetReservations().begin(),
+                        wipeCoordinator->GetReservations().end(),
+                        [casterGuid, c7AuxiliaryTargetGuid](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.targetGuid == c7AuxiliaryTargetGuid &&
+                                row.ownerGuid == casterGuid;
+                        });
 
                 // Spell::update -> UpdatePointers -> SpellCastTargets::Update
                 // must fail to resolve the recipient GUID and cancel the cast.
@@ -23396,7 +23453,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             f52gC7ListenerAdded && f52gC7ActionSelected && f52gC7CastStarted &&
             f52gC7AuxiliaryReservationCreated &&
             f52gC7UnrelatedReservationCreated &&
-            f52gC7TargetRemoved && f52gC7InterruptedTerminalMatched &&
+            f52gC7TargetCoordinatorShared && f52gC7HealReservationsCreated &&
+            f52gC7TargetRemoved && f52gC7TargetHealReservationsReleased &&
+            f52gC7UnrelatedHealReservationPreserved &&
+            f52gC7InterruptedTerminalMatched &&
             f52gC7ReservationReleased && f52gC7AuxiliaryReservationPreserved &&
             f52gC7UnrelatedReservationPreserved && f52gC7TargetRestored &&
             f52gC7TargetCoordinatorReacquired && f52gC7NoOfferCreated;
@@ -23551,13 +23611,17 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                 "[PartyBotSimulator] PASS: F55h proved that Core death and source-Map departure release only the departing Bot's HealReservation while preserving another Bot's additive reservation for the same target.");
         sLog.Out(LOG_BASIC, f52gC7Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F52g-C7 resurrection target left source Map during group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu auxiliaryReservation=%u unrelatedReservation=%u targetRemoved=%u interruptedTerminal=%u resurrectionReservationReleased=%u auxiliaryPreserved=%u unrelatedPreserved=%u targetRestored=%u targetCoordinatorReacquired=%u noOffer=%u.",
+            "[PartyBotSimulator] F52g-C7 resurrection target left source Map during group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu auxiliaryReservation=%u unrelatedReservation=%u targetCoordinatorShared=%u healReservations=%u targetRemoved=%u targetHealRowsReleased=%u unrelatedHealPreserved=%u interruptedTerminal=%u resurrectionReservationReleased=%u auxiliaryPreserved=%u unrelatedPreserved=%u targetRestored=%u targetCoordinatorReacquired=%u noOffer=%u.",
             f52gC7ListenerAdded ? 1u : 0u, f52gC7ActionSelected ? 1u : 0u,
             f52gC7CastStarted ? 1u : 0u,
             static_cast<unsigned long long>(f52gC7ActionId),
             f52gC7AuxiliaryReservationCreated ? 1u : 0u,
             f52gC7UnrelatedReservationCreated ? 1u : 0u,
+            f52gC7TargetCoordinatorShared ? 1u : 0u,
+            f52gC7HealReservationsCreated ? 1u : 0u,
             f52gC7TargetRemoved ? 1u : 0u,
+            f52gC7TargetHealReservationsReleased ? 1u : 0u,
+            f52gC7UnrelatedHealReservationPreserved ? 1u : 0u,
             f52gC7InterruptedTerminalMatched ? 1u : 0u,
             f52gC7ReservationReleased ? 1u : 0u,
             f52gC7AuxiliaryReservationPreserved ? 1u : 0u,
@@ -23567,7 +23631,21 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             f52gC7NoOfferCreated ? 1u : 0u);
         if (f52gC7Passed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                "[PartyBotSimulator] PASS: F52g-C7 Core Spell::update re-resolved the departed corpse GUID, cancelled the pending resurrection cast, released only its exact Resurrection reservation, preserved unrelated reservations and restored the target Player to the source Map.");
+                "[PartyBotSimulator] PASS: F52g-C7 Core Spell::update re-resolved the departed corpse GUID, cancelled the pending resurrection cast, released its exact Resurrection reservation, and PartyBotAI::OnMapLeave removed every owner's HealReservation targeting the departed Player while preserving an unrelated target row; the Player was restored to the source Map.");
+        bool const f55jHealReservationTargetCleanupPassed =
+            f52gC7TargetCoordinatorShared && f52gC7HealReservationsCreated &&
+            f52gC7TargetRemoved && f52gC7TargetHealReservationsReleased &&
+            f52gC7UnrelatedHealReservationPreserved;
+        sLog.Out(LOG_BASIC,
+            f55jHealReservationTargetCleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] F55j HealReservation target-removal lifecycle: targetCoordinatorShared=%u rowsSeeded=%u targetRowsReleased=%u unrelatedOwnerTargetRowPreserved=%u.",
+            f52gC7TargetCoordinatorShared ? 1u : 0u,
+            f52gC7HealReservationsCreated ? 1u : 0u,
+            f52gC7TargetHealReservationsReleased ? 1u : 0u,
+            f52gC7UnrelatedHealReservationPreserved ? 1u : 0u);
+        if (f55jHealReservationTargetCleanupPassed)
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] PASS: F55j real Core Map::Remove reached the departing target Bot's PartyBotAI::OnMapLeave, cleared additive HealReservations for that target across owners, and preserved the same healer's reservation for another target.");
         if (f52gC8Passed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                 "[PartyBotSimulator] PASS: F52g-C8 transferred the resurrection caster through real Core Map::Remove/Map::Add into a distinct dungeon instance; OnMapLeave released only its source-shard reservations, preserved another Bot's source shard/row, acquired a destination coordinator and fresh snapshot, and safely restored the caster to the original coordinator without a resurrection offer.");

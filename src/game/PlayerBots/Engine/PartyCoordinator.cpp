@@ -308,6 +308,17 @@ void PartyCoordinator::ReleaseOwner(Guid ownerGuid) {
         m_threatReservations.end());
 }
 
+bool PartyCoordinator::ReleaseReservationsForTarget(Guid targetGuid) {
+    if (!targetGuid)
+        return false;
+    std::size_t const originalSize = m_reservations.size();
+    m_reservations.erase(std::remove_if(m_reservations.begin(), m_reservations.end(),
+        [targetGuid](Reservation const& reservation) {
+            return reservation.targetGuid == targetGuid;
+        }), m_reservations.end());
+    return m_reservations.size() != originalSize;
+}
+
 ActionId PartyCoordinator::NextActionId() {
     // Action IDs outlive an encounter and may be delivered after a Bot changes
     // map shards. A process-wide namespace prevents cross-coordinator reuse.

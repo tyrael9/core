@@ -1555,7 +1555,12 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     }
 
     m_partyBotEngine.ResetDecisionState();
-    m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+    PartyBotEngine::Guid const leavingGuid = me->GetObjectGuid().GetRawValue();
+    // Reservations targeting this member are stale for every owner once the
+    // target leaves the source shard. Heal rows are additive across Bots, so
+    // ReleaseOwner alone cannot remove another healer's pending reservation.
+    m_partyCoordinator->ReleaseReservationsForTarget(leavingGuid);
+    m_partyCoordinator->ReleaseOwner(leavingGuid);
     if (!anotherPartyBotRemains && m_partyCoordinator->HasActiveEncounter())
     {
         uint32 const nowMs = WorldTimer::getMSTime();

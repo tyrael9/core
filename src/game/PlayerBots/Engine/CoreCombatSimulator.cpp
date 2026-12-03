@@ -7576,18 +7576,25 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 f55pUnrelatedActionId = f53bCoordinator->NextActionId();
                 f55pUnrelated.actionId = f55pUnrelatedActionId;
 
-                f55pRowsSeeded =
+                bool const f55pRowsValid =
                     f55pLeavingGuid && f55pLeavingGuid != f55gPriestGuid &&
                     f55pUnrelatedTargetGuid &&
                     f55pUnrelatedTargetGuid != f55pLeavingGuid &&
                     f55gPriestGuid != f55gOtherBotGuid &&
                     f55pPriestTargetActionId &&
                     f55pOtherBotTargetActionId &&
-                    f55pLeavingOwnerActionId && f55pUnrelatedActionId &&
-                    f53bCoordinator->TryReserve(f55pPriestTarget, f55pNowMs) &&
-                    f53bCoordinator->TryReserve(f55pOtherBotTarget, f55pNowMs) &&
-                    f53bCoordinator->TryReserve(f55pLeavingOwner, f55pNowMs) &&
+                    f55pLeavingOwnerActionId && f55pUnrelatedActionId;
+                bool const f55pPriestTargetSeeded = f55pRowsValid &&
+                    f53bCoordinator->TryReserve(f55pPriestTarget, f55pNowMs);
+                bool const f55pOtherBotTargetSeeded = f55pRowsValid &&
+                    f53bCoordinator->TryReserve(f55pOtherBotTarget, f55pNowMs);
+                bool const f55pLeavingOwnerSeeded = f55pRowsValid &&
+                    f53bCoordinator->TryReserve(f55pLeavingOwner, f55pNowMs);
+                bool const f55pUnrelatedSeeded = f55pRowsValid &&
                     f53bCoordinator->TryReserve(f55pUnrelated, f55pNowMs);
+                f55pRowsSeeded =
+                    f55pPriestTargetSeeded && f55pOtherBotTargetSeeded &&
+                    f55pLeavingOwnerSeeded && f55pUnrelatedSeeded;
                 if (f55pRowsSeeded)
                 {
                     uint32 const removeResult = group->RemoveMember(
@@ -7634,8 +7641,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         hasReservation(f55pUnrelatedActionId,
                             f55pUnrelatedTargetGuid, f55gPriestGuid);
 
-                    bool const addedBack =
-                        group->AddMember(tank->GetObjectGuid(), tank->GetName()) &&
+                    bool addedBack = group->IsMember(tank->GetObjectGuid());
+                    if (!addedBack)
+                        addedBack = group->AddMember(
+                            tank->GetObjectGuid(), tank->GetName());
+                    addedBack = addedBack &&
                         tank->GetGroup() == group.get() &&
                         group->IsMember(tank->GetObjectGuid()) &&
                         group->GetMembersCount() == f55pMembersBefore;
@@ -7680,6 +7690,27 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                      row.actionId == f55pUnrelatedActionId);
                             }) &&
                         f55pGroupRestored;
+                }
+                else
+                {
+                    // A partial reservation seed is still a failed fixture;
+                    // explicitly release every attempted row before exiting.
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pLeavingGuid,
+                        f55gPriestGuid, f55pPriestTargetActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pLeavingGuid,
+                        f55gOtherBotGuid, f55pOtherBotTargetActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55gPriestGuid,
+                        f55pLeavingGuid, f55pLeavingOwnerActionId,
+                        f55gSpell->Id);
+                    f53bCoordinator->ReleaseReservation(
+                        ReservationType::Heal, f55pUnrelatedTargetGuid,
+                        f55gPriestGuid, f55pUnrelatedActionId,
+                        f55gSpell->Id);
                 }
             }
             bool const f55pPassed =

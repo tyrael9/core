@@ -6246,7 +6246,20 @@ void TestHealingTimelineProjectionOrdersHoTsAndCapsOverheal()
     directCaster.currentSpellEngineAction = false;
     assert(!AppendInFlightDirectHealForecastEvent(directCaster, 100, events));
     directCaster.currentSpellRemainingCastMs = 0;
-    assert(!AppendInFlightDirectHealForecastEvent(directCaster, 99, events));
+    std::vector<HealingTimelineEvent> instantDirectEvents;
+    assert(AppendInFlightDirectHealForecastEvent(
+        directCaster, 99, instantDirectEvents));
+    assert(instantDirectEvents.size() == 1);
+    assert(instantDirectEvents[0].arrivalMs == 0);
+    assert(instantDirectEvents[0].amount == 20);
+    assert(ProjectHealingTimeline(50, 100, instantDirectEvents, projection));
+    assert(projection.finalHealth == 70 && projection.effectiveHealing == 20);
+
+    // A timer of zero does not make an absent/invalid heal eligible.
+    directCaster.currentSpellHealingAmount = 0;
+    assert(!AppendInFlightDirectHealForecastEvent(
+        directCaster, 99, instantDirectEvents));
+    assert(instantDirectEvents.size() == 1);
 
     std::vector<HealingTimelineEvent> malformed(1);
     assert(!ProjectHealingTimeline(10, 100, malformed, projection));

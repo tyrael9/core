@@ -156,10 +156,13 @@ inline bool AppendInFlightDirectHealForecastEvent(
     if (!caster.guid || !targetGuid || caster.currentSpellEngineAction ||
         !caster.currentSpellId || !caster.currentSpellState ||
         caster.currentSpellTargetGuid != targetGuid ||
-        !caster.currentSpellHealingAmount ||
-        !caster.currentSpellRemainingCastMs)
+        !caster.currentSpellHealingAmount)
         return false;
 
+    // A zero timer is a valid arrival: a non-triggered instant Core Spell can
+    // remain PREPARING with its SpellEvent queued until the next update. The
+    // snapshot builder sets the positive heal amount only for an eligible live
+    // PREPARING/CASTING direct heal; absence is represented by amount == 0.
     return AppendDirectHealForecastEvent(
         caster.guid, caster.currentSpellId,
         caster.currentSpellRemainingCastMs,

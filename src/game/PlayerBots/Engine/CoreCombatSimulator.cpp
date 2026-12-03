@@ -27909,6 +27909,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
     bool handoffAttackInvalidatedCache = false;
     bool tankRoleInstalled = false;
     bool tankSnapshotValid = false;
+    bool tankHostilesComplete = false;
+    bool tankSnapshotGroupIdentity = false;
+    bool tankSnapshotMemberCountValid = false;
+    bool tankBotRoleCaptured = false;
+    bool tankHealerPeelSnapshotValid = false;
+    bool tankMainTankTargetSnapshotValid = false;
     bool tankMainTankAssignmentPreserved = false;
     bool tankHealerThreatSeeded = false;
     bool tankVictimSkipped = false;
@@ -28227,6 +28233,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
             tankRoleInstalled =
                 dynamic_cast<CombatBotBaseAI*>(bot->AI()) == tankActionRuntime.get();
 
+            // Keep a distinct hostile actively owned by the assigned human
+            // Main Tank. The prior DPS handoff deliberately left the old
+            // target with the DPS bot, so re-establish this real ownership
+            // before testing the Tank trigger's no-steal rule.
+            mainTank->Attack(mainTankTarget.creature, true);
+
             // Seed a real competing party threat source before building the
             // Tank snapshot. The healer is currently the hostile's victim.
             float const healerThreatBefore =
@@ -28253,21 +28265,28 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
             tankMainTankAssignmentPreserved = group->GetMainTankGuid() == mainTankGuid &&
                 assignedTankMember && assignedTankMember->isMainTank &&
                 tankMember && !tankMember->isMainTank;
-            tankVictimSkipped = tankMainTankTarget &&
+            tankHostilesComplete = tankSnapshot.hostilesComplete;
+            tankSnapshotGroupIdentity = tankSnapshot.groupId == group->GetId() &&
+                tankSnapshot.mapId == map.GetId() &&
+                tankSnapshot.instanceId == map.GetInstanceId();
+            tankSnapshotMemberCountValid =
+                tankSnapshot.members.size() == MAX_GROUP_SIZE;
+            tankBotRoleCaptured = tankMember &&
+                tankMember->roleId == static_cast<uint8>(PartyRole::Tank) &&
+                tankMember->online && tankMember->alive;
+            tankHealerPeelSnapshotValid = tankHealerPeel &&
+                tankHealerPeel->alive &&
+                tankHealerPeel->victimGuid == healerGuid.GetRawValue();
+            tankMainTankTargetSnapshotValid = tankMainTankTarget &&
+                tankMainTankTarget->alive &&
                 tankMainTankTarget->victimGuid == mainTankGuid.GetRawValue();
+            tankVictimSkipped = tankMainTankTargetSnapshotValid;
 
             tankSnapshotValid = tankRoleInstalled && tankHealerThreatSeeded &&
-                tankSnapshot.hostilesComplete &&
-                tankSnapshot.groupId == group->GetId() &&
-                tankSnapshot.mapId == map.GetId() &&
-                tankSnapshot.instanceId == map.GetInstanceId() &&
-                tankSnapshot.members.size() == MAX_GROUP_SIZE &&
-                tankMember &&
-                tankMember->roleId == static_cast<uint8>(PartyRole::Tank) &&
-                tankMember->online && tankMember->alive &&
+                tankHostilesComplete && tankSnapshotGroupIdentity &&
+                tankSnapshotMemberCountValid && tankBotRoleCaptured &&
                 assignedTankMember && assignedTankMember->isMainTank &&
-                tankHealerPeel && tankHealerPeel->alive &&
-                tankHealerPeel->victimGuid == healerGuid.GetRawValue() &&
+                tankHealerPeelSnapshotValid &&
                 tankMainTankAssignmentPreserved && tankVictimSkipped;
 
             if (tankSnapshotValid)
@@ -28350,7 +28369,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
                                 tankThreatAfter > tankThreatBefore;
                             tankAggroEstablished = tankThreatAfter >
                                 1.1f * healerThreatAfter &&
-                                healerPeelTarget.creature->GetVictim() == bot;
+                                healerPeelTarget.creature->GetThreatManager().getHostileTarget() == bot;
                         }
                     }
                 }
@@ -28397,8 +28416,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(Map& map)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder drove DPS Main Tank assist, healer peel priority and CC veto; Core selection and attack invalidated the shared cache, and a Main Tank target handoff refreshed the five-member snapshot and retargeted the DPS bot from its old victim to the new target with complete Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
+        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,
+        tankHostilesComplete ? 1u : 0u,
+        tankSnapshotGroupIdentity ? 1u : 0u,
+        tankSnapshotMemberCountValid ? 1u : 0u,
+        tankBotRoleCaptured ? 1u : 0u,
+        tankHealerPeelSnapshotValid ? 1u : 0u,
+        tankMainTankTargetSnapshotValid ? 1u : 0u,
         tankMainTankAssignmentPreserved ? 1u : 0u,
         tankHealerThreatSeeded ? 1u : 0u, tankVictimSkipped ? 1u : 0u,
         tankSelectionExecuted ? 1u : 0u,

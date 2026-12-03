@@ -7535,15 +7535,21 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
             ActionId f55pOtherBotTargetActionId = 0;
             ActionId f55pLeavingOwnerActionId = 0;
             ActionId f55pUnrelatedActionId = 0;
-            if (f55gSpellRowReady && f55gSpell && f53bCoordinator &&
-                f53bCoordinator->HasActiveEncounter() &&
-                group && tank && priest && f55gOtherBotGuid &&
+            SpellEntry const* const f55pSpell =
+                sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
+            Guid const f55pPriestGuid = priest
+                ? priest->GetObjectGuid().GetRawValue() : 0;
+            Guid const f55pOtherBotGuid = players.size() > 4 && players[4]
+                ? players[4]->GetObjectGuid().GetRawValue() : 0;
+            if (f55pSpell && priest && priest->HasSpell(f55pSpell->Id) &&
+                f53bCoordinator && f53bCoordinator->HasActiveEncounter() &&
+                group && tank && f55pOtherBotGuid &&
                 tank->GetGroup() == group.get() &&
                 tank->GetMap() == &map && tank->IsAlive())
             {
                 Guid const f55pLeavingGuid =
                     tank->GetObjectGuid().GetRawValue();
-                Guid const f55pUnrelatedTargetGuid = f55gOtherBotGuid;
+                Guid const f55pUnrelatedTargetGuid = f55pOtherBotGuid;
                 uint32 const f55pNowMs = WorldTimer::getMSTime();
                 uint32 const f55pMembersBefore = group->GetMembersCount();
                 ObjectGuid const f55pLeaderBefore = group->GetLeaderGuid();
@@ -7551,21 +7557,21 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 Reservation f55pPriestTarget;
                 f55pPriestTarget.type = ReservationType::Heal;
                 f55pPriestTarget.targetGuid = f55pLeavingGuid;
-                f55pPriestTarget.ownerGuid = f55gPriestGuid;
+                f55pPriestTarget.ownerGuid = f55pPriestGuid;
                 f55pPriestTarget.expiresAtMs = f55pNowMs + 60000u;
                 f55pPriestTarget.amount = 51u;
-                f55pPriestTarget.spellId = f55gSpell ? f55gSpell->Id : 0u;
+                f55pPriestTarget.spellId = f55pSpell->Id;
                 f55pPriestTargetActionId = f53bCoordinator->NextActionId();
                 f55pPriestTarget.actionId = f55pPriestTargetActionId;
 
                 Reservation f55pOtherBotTarget = f55pPriestTarget;
-                f55pOtherBotTarget.ownerGuid = f55gOtherBotGuid;
+                f55pOtherBotTarget.ownerGuid = f55pOtherBotGuid;
                 f55pOtherBotTarget.amount = 32u;
                 f55pOtherBotTargetActionId = f53bCoordinator->NextActionId();
                 f55pOtherBotTarget.actionId = f55pOtherBotTargetActionId;
 
                 Reservation f55pLeavingOwner = f55pPriestTarget;
-                f55pLeavingOwner.targetGuid = f55gPriestGuid;
+                f55pLeavingOwner.targetGuid = f55pPriestGuid;
                 f55pLeavingOwner.ownerGuid = f55pLeavingGuid;
                 f55pLeavingOwner.amount = 13u;
                 f55pLeavingOwnerActionId = f53bCoordinator->NextActionId();
@@ -7573,16 +7579,16 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
                 Reservation f55pUnrelated = f55pPriestTarget;
                 f55pUnrelated.targetGuid = f55pUnrelatedTargetGuid;
-                f55pUnrelated.ownerGuid = f55gPriestGuid;
+                f55pUnrelated.ownerGuid = f55pPriestGuid;
                 f55pUnrelated.amount = 19u;
                 f55pUnrelatedActionId = f53bCoordinator->NextActionId();
                 f55pUnrelated.actionId = f55pUnrelatedActionId;
 
                 bool const f55pRowsValid =
-                    f55pLeavingGuid && f55pLeavingGuid != f55gPriestGuid &&
+                    f55pLeavingGuid && f55pLeavingGuid != f55pPriestGuid &&
                     f55pUnrelatedTargetGuid &&
                     f55pUnrelatedTargetGuid != f55pLeavingGuid &&
-                    f55gPriestGuid != f55gOtherBotGuid &&
+                    f55pPriestGuid != f55pOtherBotGuid &&
                     f55pPriestTargetActionId &&
                     f55pOtherBotTargetActionId &&
                     f55pLeavingOwnerActionId && f55pUnrelatedActionId;
@@ -7597,13 +7603,21 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                 f55pRowsSeeded =
                     f55pPriestTargetSeeded && f55pOtherBotTargetSeeded &&
                     f55pLeavingOwnerSeeded && f55pUnrelatedSeeded;
+
                 if (f55pRowsSeeded)
                 {
                     // Make the cached snapshot deliberately fresh: GetOrBuild
                     // must reconcile the live Group roster before reusing it.
-                    PartySnapshot f55pCachedSnapshot = f53bSnapshot;
-                    f55pCachedSnapshot.capturedAtMs = f55pNowMs;
-                    f53bCoordinator->SetSnapshot(f55pCachedSnapshot);
+                    PartySnapshot const* const beforeRemovalSnapshot =
+                        PartySnapshotBuilder::GetOrBuild(
+                            priest, *f53bCoordinator, f55pNowMs, 250u);
+                    if (beforeRemovalSnapshot)
+                    {
+                        PartySnapshot f55pCachedSnapshot =
+                            *beforeRemovalSnapshot;
+                        f55pCachedSnapshot.capturedAtMs = f55pNowMs;
+                        f53bCoordinator->SetSnapshot(f55pCachedSnapshot);
+                    }
 
                     uint32 const removeResult = group->RemoveMember(
                         tank->GetObjectGuid(), GROUP_LEAVE);
@@ -7626,8 +7640,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         f55pSnapshotAfterRemoval &&
                         f55pSnapshotAfterRemoval->groupId == group->GetId() &&
                         !f55pSnapshotAfterRemoval->FindMember(f55pLeavingGuid) &&
-                        f55pSnapshotAfterRemoval->FindMember(f55gPriestGuid) &&
-                        f55pSnapshotAfterRemoval->FindMember(f55gOtherBotGuid);
+                        f55pSnapshotAfterRemoval->FindMember(f55pPriestGuid) &&
+                        f55pSnapshotAfterRemoval->FindMember(f55pOtherBotGuid);
 
                     auto const reservationsAfterLeave =
                         f53bCoordinator->GetReservations();
@@ -7639,27 +7653,27 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             reservationsAfterLeave.begin(),
                             reservationsAfterLeave.end(),
                             [actionId, targetGuid, ownerGuid,
-                             f55gSpell](Reservation const& row)
+                             f55pSpell](Reservation const& row)
                             {
                                 return row.type == ReservationType::Heal &&
                                     row.actionId == actionId &&
                                     row.targetGuid == targetGuid &&
                                     row.ownerGuid == ownerGuid &&
-                                    f55gSpell && row.spellId == f55gSpell->Id;
+                                    row.spellId == f55pSpell->Id;
                             });
                     };
                     f55pTargetRowsReleased = f55pRemoveSucceeded &&
                         f55pRosterRebuilt &&
                         !hasReservation(f55pPriestTargetActionId,
-                            f55pLeavingGuid, f55gPriestGuid) &&
+                            f55pLeavingGuid, f55pPriestGuid) &&
                         !hasReservation(f55pOtherBotTargetActionId,
-                            f55pLeavingGuid, f55gOtherBotGuid);
+                            f55pLeavingGuid, f55pOtherBotGuid);
                     f55pLeavingOwnerRowsReleased = f55pRemoveSucceeded &&
                         !hasReservation(f55pLeavingOwnerActionId,
-                            f55gPriestGuid, f55pLeavingGuid);
+                            f55pPriestGuid, f55pLeavingGuid);
                     f55pUnrelatedTargetPreserved =
                         hasReservation(f55pUnrelatedActionId,
-                            f55pUnrelatedTargetGuid, f55gPriestGuid);
+                            f55pUnrelatedTargetGuid, f55pPriestGuid);
 
                     bool addedBack = group->IsMember(tank->GetObjectGuid());
                     if (!addedBack)
@@ -7688,20 +7702,20 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pLeavingGuid,
-                        f55gPriestGuid, f55pPriestTargetActionId,
-                        f55gSpell->Id);
+                        f55pPriestGuid, f55pPriestTargetActionId,
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pLeavingGuid,
-                        f55gOtherBotGuid, f55pOtherBotTargetActionId,
-                        f55gSpell->Id);
+                        f55pOtherBotGuid, f55pOtherBotTargetActionId,
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
-                        ReservationType::Heal, f55gPriestGuid,
+                        ReservationType::Heal, f55pPriestGuid,
                         f55pLeavingGuid, f55pLeavingOwnerActionId,
-                        f55gSpell->Id);
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pUnrelatedTargetGuid,
-                        f55gPriestGuid, f55pUnrelatedActionId,
-                        f55gSpell->Id);
+                        f55pPriestGuid, f55pUnrelatedActionId,
+                        f55pSpell->Id);
                     auto const reservationsAfterCleanup =
                         f53bCoordinator->GetReservations();
                     f55pCleanup =
@@ -7727,20 +7741,20 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                     // explicitly release every attempted row before exiting.
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pLeavingGuid,
-                        f55gPriestGuid, f55pPriestTargetActionId,
-                        f55gSpell->Id);
+                        f55pPriestGuid, f55pPriestTargetActionId,
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pLeavingGuid,
-                        f55gOtherBotGuid, f55pOtherBotTargetActionId,
-                        f55gSpell->Id);
+                        f55pOtherBotGuid, f55pOtherBotTargetActionId,
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
-                        ReservationType::Heal, f55gPriestGuid,
+                        ReservationType::Heal, f55pPriestGuid,
                         f55pLeavingGuid, f55pLeavingOwnerActionId,
-                        f55gSpell->Id);
+                        f55pSpell->Id);
                     f53bCoordinator->ReleaseReservation(
                         ReservationType::Heal, f55pUnrelatedTargetGuid,
-                        f55gPriestGuid, f55pUnrelatedActionId,
-                        f55gSpell->Id);
+                        f55pPriestGuid, f55pUnrelatedActionId,
+                        f55pSpell->Id);
                 }
             }
             bool const f55pPassed =

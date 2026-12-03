@@ -631,13 +631,13 @@ fi
 
 
 f55p_line="$(grep -F '[PartyBotSimulator] F55p live Group-member removal HealReservation cleanup:' "$LOG_FILE" | tail -n 1)"
-for expected in "rowsSeeded=1" "removeSucceeded=1" "memberStillLive=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "groupRestored=1" "cleanup=1"; do
+for expected in "rowsSeeded=1" "removeSucceeded=1" "memberStillLive=1" "rosterRebuilt=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "groupRestored=1" "cleanup=1"; do
     if [[ "$f55p_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55p live Group-member removal assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F55p a real live same-Map Group::RemoveMember released all HealReservations targeting the departing member and rows owned by that member, preserved an unrelated target reservation, and restored the Group roster." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F55p after a real live same-Map Group::RemoveMember, PartySnapshotBuilder reconciled the live roster before reusing its fresh cache, released target/owner HealReservations, preserved an unrelated target, and restored the Group roster." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F55p live Group-member removal PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

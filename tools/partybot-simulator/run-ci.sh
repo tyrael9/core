@@ -616,6 +616,19 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55n held a real Core Priest Lesser Hea
     exit 1
 fi
 
+
+f55o_line="$(grep -F '[PartyBotSimulator] F55o Core encounter teardown with pending HealReservation:' "$LOG_FILE" | tail -n 1)"
+for expected in "castAccepted=1" "traceBound=1" "oldReservationSeeded=1" "encounterClosed=1" "oldReservationReleased=1" "spellStillPendingAfterTeardown=1" "successorEncounterStarted=1" "successorReservationCreated=1" "lateTerminalMatched=1" "successorReservationPreserved=1" "noHealOrManaSpend=1" "spellEventReaped=1" "cleanup=1"; do
+    if [[ "$f55o_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55o Core encounter-teardown assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55o closed an encounter while a real Core Priest Lesser Heal remained pending, opened a successor encounter, and verified the old Interrupted terminal could not remove the successor encounter's HealReservation." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55o Core encounter-teardown PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do
     if [[ "$f54k_line" != *"$expected"* ]]; then

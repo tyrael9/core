@@ -21682,6 +21682,12 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             [&](Player* expectedTarget, PartySnapshot& capturedSnapshot,
                 DecisionReport& report, std::size_t& selectedIndex) -> bool
         {
+            // Each invocation starts an independent reservation/terminal
+            // scenario. A previous successful or failed resurrection may
+            // leave a real Map-clock GCD active; GCD is not under test in
+            // F52g-C, so clear it at this fixture boundary. F55g owns
+            // the GCD lifecycle assertions.
+            caster->ResetGCD();
             if (!wipeCoordinator || !expectedTarget)
                 return false;
             wipeCoordinator->InvalidateSnapshot();

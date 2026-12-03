@@ -6542,6 +6542,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         Guid const f55gTankGuid = tankGuid.GetRawValue();
                         Guid const f55gOtherBotGuid =
                             players[4]->GetObjectGuid().GetRawValue();
+                        uint32 const f55gPriestHealthBeforeRestore =
+                            priest->GetHealth();
+                        uint32 const f55gPriestManaBeforeRestore =
+                            priest->GetPower(POWER_MANA);
                         f55gSpellRowReady =
                             f54bHealListenerRegistered && listenerRegistered &&
                             f55gSpell && f55gSpell->Id == 19236 &&
@@ -6767,8 +6771,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             if (priest->GetCurrentSpell(CURRENT_GENERIC_SPELL))
                                 priest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
                             f55gClearResources();
-                            priest->SetHealth(tankHealthBeforeRestore);
-                            priest->SetPower(POWER_MANA, priestManaBeforeRestore);
+                            priest->SetHealth(f55gPriestHealthBeforeRestore);
+                            priest->SetPower(POWER_MANA, f55gPriestManaBeforeRestore);
                         }
 
                         if (f55gSpellRowReady && f55gDecoyReservationsSeeded)
@@ -6884,14 +6888,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                 !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                                 f55gCountSpellEvents(interruptedSpell) == 0u;
                             f55gClearResources();
-                            priest->SetHealth(tankHealthBeforeRestore);
-                            priest->SetPower(POWER_MANA, priestManaBeforeRestore);
+                            priest->SetHealth(f55gPriestHealthBeforeRestore);
+                            priest->SetPower(POWER_MANA, f55gPriestManaBeforeRestore);
                         }
 
                         f55gCleanup =
                             !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
-                            priest->GetHealth() == tankHealthBeforeRestore &&
-                            priest->GetPower(POWER_MANA) == priestManaBeforeRestore &&
+                            priest->GetHealth() == f55gPriestHealthBeforeRestore &&
+                            priest->GetPower(POWER_MANA) == f55gPriestManaBeforeRestore &&
                             priest->IsSpellReady(f55gSpell) &&
                             !priest->HasGCD(f55gSpell);
                         f55gPassed =

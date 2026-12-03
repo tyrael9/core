@@ -591,6 +591,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54v captured Vanilla Desperate Prayer 
     exit 1
 fi
 
+f55g_line="$(grep -F '[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix:' "$LOG_FILE" | tail -n 1)"
+for expected in "rowReady=1" "decoyRowsSeeded=1" "failedCastAccepted=1" "failedTraceBound=1" "failedGcdAdded=1" "failedTerminalFailed=1" "failedReservationReleased=1" "failedOtherRowsPreserved=1" "failedNoHeal=1" "failedManaPreserved=1" "failedCooldownReady=1" "failedGcdRetained=1" "failedEventReaped=1" "interruptedCastAccepted=1" "interruptedTraceBound=1" "interruptedTerminalInterrupted=1" "interruptedReservationReleased=1" "interruptedOtherRowsPreserved=1" "interruptedNoHeal=1" "interruptedManaUnchanged=1" "interruptedCooldownReady=1" "interruptedGcdReset=1" "interruptedEventReaped=1" "cleanup=1"; do
+    if [[ "$f55g_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55g HealReservation/resource assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Priest heal terminals released only their exact HealReservation, preserved decoy reservations, and exhibited the Core mana/GCD/cooldown outcomes without applying a heal." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55g Core HealReservation terminal/resource PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do
     if [[ "$f54k_line" != *"$expected"* ]]; then

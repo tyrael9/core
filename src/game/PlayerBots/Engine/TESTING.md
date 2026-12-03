@@ -80,6 +80,16 @@ The F56a regression trusted push [#2433](https://github.com/tyrael9/core/actions
 
 F55f closes the actual assist-threat fan-out for one successful heal target and the hostile references attached to that target. It does not prove every target selector, multi-target spell, scripted effect or child graph.
 
+## F55g — real Core HealReservation Failed/Interrupted resource lifecycle (trusted runtime pending)
+
+The fixture runs inside the existing five-Player `RunEngineCoreRealGroupThreatSnapshotSmokeTest` group and reuses the live Priest `PartyBotAI`, `PartyCoordinator`, `CaptureCoreSpellTerminalListener` and registered `HealReservationTerminalListener`. Each test spell is a real, non-triggered Desperate Prayer (19236) PREPARING Spell with a queued Core SpellEvent and a matching Engine action trace. No `Spell::cast` bypass or synthetic terminal is used.
+
+- **Failed at impact:** after Core accepts the instant cast with sufficient Mana, the test changes current Mana to `manaCost - 1` and lets the owning Player EventProcessor execute it. Core's `CheckPower` must fail before cooldown/power/effects commit. Require one exact Failed terminal, no health gain, no additional Mana spent, the exact Heal reservation removed, other-owner/action rows preserved, prepared GCD still present, spell cooldown still ready, current-spell slot cleared and SpellEvent reaped.
+- **Interrupted before impact:** accept the same PREPARING Spell with full Mana, call Core `InterruptSpell`, and let the Player EventProcessor reap it. Require one exact Interrupted terminal (not Failed), no heal, unchanged Mana, exact Heal reservation removal, preserved decoy rows, GCD reset by Core cancellation, spell cooldown still ready and SpellEvent reaped.
+- Restore exact pre-fixture Player health/Mana and clear any fixture GCD/cooldown state. The F55g marker is included in the F53b aggregate Core simulator hard gate and `run-ci.sh` requires each individual flag.
+
+This complements F54b's trusted real Succeeded HealReservation path and F55d's pure three-status listener matrix. F55g remains **pending trusted Core-runtime validation** and is limited to this instant self-heal path; it does not grant cast-time admission or production registration.
+
 ## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
 
 Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834cc096f65727b9d9cad30) and [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) added `DirectHealEffectClosureRisk` categories for active AuraScript, hard-coded helpful proc, helpful-proc flags, configured SpellScript, TriggerSpell, TriggerMissile, Dummy and ScriptEffect. The existing estimator helpers retain their boolean fail-closed contract but derive it from the typed classifiers.

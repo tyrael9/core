@@ -21576,6 +21576,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
     bool f52gC5HealReservationsCreated = false;
     bool f52gC5OwnerHealReservationReleased = false;
     bool f52gC5OtherHealReservationPreserved = false;
+    bool f55kTargetHealReservationCreated = false;
+    bool f55kTargetHealReservationReleased = false;
+    bool f55kUnrelatedTargetHealReservationPreserved = false;
+    bool f55kHealReservationTargetDeathPassed = false;
     bool f52gC5OwnerDied = false;
     bool f52gC5InterruptedTerminalMatched = false;
     bool f52gC5OwnerReservationsReleased = false;
@@ -22552,9 +22556,18 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             otherOwnerHealReservation.ownerGuid = otherOwnerGuid;
             otherOwnerHealReservation.amount = 31u;
             otherOwnerHealReservation.actionId = wipeCoordinator->NextActionId();
+            Reservation otherOwnerDeadTargetHealReservation = otherOwnerHealReservation;
+            otherOwnerDeadTargetHealReservation.targetGuid = casterGuid;
+            otherOwnerDeadTargetHealReservation.amount = 23u;
+            otherOwnerDeadTargetHealReservation.actionId = wipeCoordinator->NextActionId();
+            f55kTargetHealReservationCreated =
+                otherOwnerDeadTargetHealReservation.actionId &&
+                wipeCoordinator->TryReserve(
+                    otherOwnerDeadTargetHealReservation, reservationNow);
             f52gC5HealReservationsCreated =
                 f52gC5UnrelatedReservationCreated &&
                 ownerHealReservation.actionId && otherOwnerHealReservation.actionId &&
+                f55kTargetHealReservationCreated &&
                 wipeCoordinator->TryReserve(ownerHealReservation, reservationNow) &&
                 wipeCoordinator->TryReserve(otherOwnerHealReservation, reservationNow);
 
@@ -22645,6 +22658,31 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                                 row.targetGuid == auxiliaryTargetGuid &&
                                 row.ownerGuid == otherOwnerGuid;
                         });
+                f55kTargetHealReservationReleased =
+                    f55kTargetHealReservationCreated && f52gC5OwnerDied &&
+                    std::none_of(
+                        wipeCoordinator->GetReservations().begin(),
+                        wipeCoordinator->GetReservations().end(),
+                        [casterGuid](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.targetGuid == casterGuid;
+                        });
+                f55kUnrelatedTargetHealReservationPreserved =
+                    f55kTargetHealReservationReleased &&
+                    std::any_of(
+                        wipeCoordinator->GetReservations().begin(),
+                        wipeCoordinator->GetReservations().end(),
+                        [otherOwnerGuid, auxiliaryTargetGuid](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.targetGuid == auxiliaryTargetGuid &&
+                                row.ownerGuid == otherOwnerGuid;
+                        });
+                f55kHealReservationTargetDeathPassed =
+                    f55kTargetHealReservationCreated &&
+                    f55kTargetHealReservationReleased &&
+                    f55kUnrelatedTargetHealReservationPreserved;
                 f52gC5UnrelatedReservationPreserved =
                     f52gC5OwnerReservationsReleased &&
                     std::any_of(
@@ -23433,6 +23471,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             f52gC5OwnerDied && f52gC5InterruptedTerminalMatched &&
             f52gC5OwnerReservationsReleased && f52gC5OwnerHealReservationReleased &&
             f52gC5OtherHealReservationPreserved &&
+            f55kHealReservationTargetDeathPassed &&
             f52gC5UnrelatedReservationPreserved && f52gC5NoOfferCreated;
         bool const f52gC6Passed =
             f52gC6ListenerAdded && f52gC6ActionSelected && f52gC6CastStarted &&
@@ -23560,7 +23599,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                 "[PartyBotSimulator] PASS: F52g-C4 target Player::BuildPlayerRepop interrupted a real incoming Core resurrection cast, emitted the matching Engine terminal, released its exact reservation and created no resurrection offer.");
         sLog.Out(LOG_BASIC, f52gC5Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F52g-C5 resurrection caster died during group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu auxiliaryReservation=%u unrelatedReservation=%u healReservations=%u ownerDied=%u interruptedTerminal=%u ownerRowsReleased=%u ownerHealReleased=%u unrelatedPreserved=%u otherHealPreserved=%u noOffer=%u.",
+            "[PartyBotSimulator] F52g-C5 resurrection caster died during group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu auxiliaryReservation=%u unrelatedReservation=%u healReservations=%u ownerDied=%u interruptedTerminal=%u ownerRowsReleased=%u ownerHealReleased=%u targetHealReservation=%u targetHealReleased=%u unrelatedTargetHealPreserved=%u unrelatedPreserved=%u otherHealPreserved=%u noOffer=%u.",
             f52gC5ListenerAdded ? 1u : 0u, f52gC5ActionSelected ? 1u : 0u,
             f52gC5CastStarted ? 1u : 0u,
             static_cast<unsigned long long>(f52gC5ActionId),
@@ -23571,12 +23610,24 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             f52gC5InterruptedTerminalMatched ? 1u : 0u,
             f52gC5OwnerReservationsReleased ? 1u : 0u,
             f52gC5OwnerHealReservationReleased ? 1u : 0u,
+            f55kTargetHealReservationCreated ? 1u : 0u,
+            f55kTargetHealReservationReleased ? 1u : 0u,
+            f55kUnrelatedTargetHealReservationPreserved ? 1u : 0u,
             f52gC5UnrelatedReservationPreserved ? 1u : 0u,
             f52gC5OtherHealReservationPreserved ? 1u : 0u,
             f52gC5NoOfferCreated ? 1u : 0u);
         if (f52gC5Passed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                 "[PartyBotSimulator] PASS: F52g-C5 Core interrupted the dead resurrection caster's pending spell and PartyBotAI::OnAliveStateChanged released all owner rows, including its Heal reservation, while preserving another Bot's same-target Heal reservation.");
+        sLog.Out(LOG_BASIC,
+            f55kHealReservationTargetDeathPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] F55k HealReservation target-death lifecycle: targetHealReservation=%u targetHealReleased=%u unrelatedTargetHealPreserved=%u.",
+            f55kTargetHealReservationCreated ? 1u : 0u,
+            f55kTargetHealReservationReleased ? 1u : 0u,
+            f55kUnrelatedTargetHealReservationPreserved ? 1u : 0u);
+        if (f55kHealReservationTargetDeathPassed)
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] PASS: F55k real Core OnAliveStateChanged cleared HealReservations targeting the dead Bot across owners while preserving another healer's reservation for a different target.");
         sLog.Out(LOG_BASIC, f52gC6Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
             "[PartyBotSimulator] F52g-C6 resurrection caster left source Map during group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu auxiliaryReservation=%u unrelatedReservation=%u healReservations=%u interruptedTerminal=%u auxiliaryPreservedUntilLeave=%u mapLeaveProcessed=%u ownerRowsReleased=%u ownerHealReleased=%u unrelatedPreserved=%u otherHealPreserved=%u playerRestored=%u coordinatorReacquired=%u noOffer=%u.",
             f52gC6ListenerAdded ? 1u : 0u, f52gC6ActionSelected ? 1u : 0u,

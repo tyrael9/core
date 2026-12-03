@@ -1254,7 +1254,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C5 Core interrupted the dead resur
     exit 1
 fi
 f52g_c5_state_line="$(grep -F '[PartyBotSimulator] F52g-C5 resurrection caster died during group resurrection:' "$LOG_FILE" | tail -n 1)"
-for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 healReservations=1 ownerDied=1 interruptedTerminal=1 ownerRowsReleased=1 ownerHealReleased=1 unrelatedPreserved=1 otherHealPreserved=1 noOffer=1; do
+for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 healReservations=1 ownerDied=1 interruptedTerminal=1 ownerRowsReleased=1 ownerHealReleased=1 targetHealReservation=1 targetHealReleased=1 unrelatedTargetHealPreserved=1 unrelatedPreserved=1 otherHealPreserved=1 noOffer=1; do
     if [[ "$f52g_c5_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F52g-C5 owner-death assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -1269,6 +1269,18 @@ f52g_c6_state_line="$(grep -F '[PartyBotSimulator] F52g-C6 resurrection caster l
 for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 healReservations=1 interruptedTerminal=1 auxiliaryPreservedUntilLeave=1 mapLeaveProcessed=1 ownerRowsReleased=1 ownerHealReleased=1 unrelatedPreserved=1 otherHealPreserved=1 playerRestored=1 coordinatorReacquired=1 noOffer=1; do
     if [[ "$f52g_c6_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F52g-C6 owner-map-leave assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
+if ! grep -Fq "[PartyBotSimulator] PASS: F55k real Core OnAliveStateChanged cleared HealReservations targeting the dead Bot across owners while preserving another healer's reservation for a different target." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55k HealReservation target-death Core PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+f55k_state_line="$(grep -F '[PartyBotSimulator] F55k HealReservation target-death lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in targetHealReservation=1 targetHealReleased=1 unrelatedTargetHealPreserved=1; do
+    if [[ "$f55k_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55k target-death assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done

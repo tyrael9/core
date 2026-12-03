@@ -1138,7 +1138,14 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
         if (m_partyCoordinator &&
             m_partyCoordinatorMapId == me->GetMapId() &&
             m_partyCoordinatorInstanceId == me->GetInstanceId())
-            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+        {
+            PartyBotEngine::Guid const deceasedGuid = me->GetObjectGuid().GetRawValue();
+            // A dead member cannot receive a pending heal. Clear reservations
+            // targeting it across all healer owners before releasing this Bot's
+            // own rows; another healer may have reserved the same target.
+            m_partyCoordinator->ReleaseReservationsForTarget(deceasedGuid);
+            m_partyCoordinator->ReleaseOwner(deceasedGuid);
+        }
     }
 
     if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||

@@ -7534,7 +7534,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
             ActionId f55pOtherBotTargetActionId = 0;
             ActionId f55pLeavingOwnerActionId = 0;
             ActionId f55pUnrelatedActionId = 0;
-            if (f53bCoordinator && f53bCoordinator->HasActiveEncounter() &&
+            if (f55gSpellRowReady && f55gSpell && f53bCoordinator &&
+                f53bCoordinator->HasActiveEncounter() &&
                 group && tank && priest && f55gOtherBotGuid &&
                 tank->GetGroup() == group.get() &&
                 tank->GetMap() == &map && tank->IsAlive())

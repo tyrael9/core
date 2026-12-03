@@ -579,6 +579,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54j observed Core DAMAGE_PUSHBACK exte
     echo "[PartyBotSimulator] The F54j snapshot-after-pushback/interruption PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+f54v_line="$(grep -F '[PartyBotSimulator] F54v queued instant direct-heal timeline:' "$LOG_FILE" | tail -n 1)"
+for expected in "rowReady=1" "castAccepted=1" "queuedPreparing=1" "zeroTimer=1" "snapshotCaptured=1" "timelineCaptured=1" "zeroArrival=1" "spellEventQueued=1" "impactCompleted=1" "actualHeal=1" "spellEventReaped=1" "cleanup=1"; do
+    if [[ "$f54v_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F54v queued instant direct-heal assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F54v captured Vanilla Desperate Prayer (19236) as a real non-Engine PREPARING spell with a zero timer, retained its direct-heal event at arrivalMs=0, then let Core's queued SpellEvent apply the heal and reap normally." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F54v Core-backed instant-heal timeline PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do
     if [[ "$f54k_line" != *"$expected"* ]]; then

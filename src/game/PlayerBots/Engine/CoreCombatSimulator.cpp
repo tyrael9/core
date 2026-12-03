@@ -12906,6 +12906,220 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F57a applied Vanilla's real 1.5-second Lesser Healing Wave cast-time row to an otherwise admitted self-heal shape; Core rejected before starting the cast or authorizing deferred effects, preserved health/mana/threat/cooldown/GCD, emitted one failed terminal, reaped its SpellEvent and restored the SpellEntry.");
 
+    // F54v: observe a real non-triggered instant direct heal while its
+    // Core Spell is still PREPARING with a zero timer and queued SpellEvent.
+    // The value-only timeline must retain it at arrivalMs=0 before Core applies
+    // the heal on the next SpellEvent update.
+    bool f54vRowReady = false;
+    bool f54vCastAccepted = false;
+    bool f54vQueuedPreparing = false;
+    bool f54vZeroTimer = false;
+    bool f54vSnapshotCaptured = false;
+    bool f54vTimelineCaptured = false;
+    bool f54vZeroArrival = false;
+    bool f54vSpellEventQueued = false;
+    bool f54vImpactCompleted = false;
+    bool f54vActualHeal = false;
+    bool f54vSpellEventReaped = false;
+    bool f54vCleanup = false;
+    uint32 f54vHealthBefore = 0;
+    uint32 f54vHealthAfter = 0;
+    uint32 f54vManaBefore = 0;
+    uint32 f54vManaAfter = 0;
+    uint32 f54vPredictedHeal = 0;
+    uint32 f54vActualHealAmount = 0;
+    uint32 f54vEventUpdates = 0;
+    uint64 f54vSnapshotEpoch = 0;
+    Spell* f54vQueuedSpell = nullptr;
+    auto countF54vQueuedEvents = [&]() -> uint32
+    {
+        if (!healer)
+            return 0;
+        uint32 count = 0;
+        for (auto const& event : healer->m_Events.GetEvents())
+        {
+            SpellEvent* spellEvent =
+                dynamic_cast<SpellEvent*>(event.second);
+            Spell* pendingSpell = spellEvent
+                ? spellEvent->GetSpell() : nullptr;
+            if (f54vQueuedSpell && pendingSpell == f54vQueuedSpell)
+                ++count;
+        }
+        return count;
+    };
+    if (f57aPassed && healer && healer->IsAlive() &&
+        f54nDesperatePrayer && f53bCoordinator &&
+        !healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+        !healer->GetCurrentSpell(CURRENT_CHANNELED_SPELL) &&
+        !healer->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+    {
+        f54vRowReady =
+            f54nDesperatePrayer->Id == 19236 &&
+            f54nDesperatePrayer->ScriptId == 0 &&
+            f54nDesperatePrayer->speed == 0.0f &&
+            f54nDesperatePrayer->GetCastTime(healer) == 0 &&
+            IsSupportedSingleTargetDirectHealSpellShape(
+                f54nDesperatePrayer) &&
+            f54nDesperatePrayer->Effect[0] == SPELL_EFFECT_HEAL &&
+            f54nDesperatePrayer->Effect[1] == 0 &&
+            f54nDesperatePrayer->EffectImplicitTargetA[0] ==
+                TARGET_UNIT_CASTER &&
+            f54nDesperatePrayer->EffectImplicitTargetB[0] == TARGET_NONE;
+        if (f54vRowReady)
+        {
+            uint32 const savedHealth = healer->GetHealth();
+            uint32 const savedMana = healer->GetPower(POWER_MANA);
+            healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+            if (f54nDesperatePrayer->Category)
+                healer->RemoveSpellCategoryCooldown(
+                    f54nDesperatePrayer->Category, false);
+            healer->ResetGCD(f54nDesperatePrayer);
+            healer->SetHealth(std::max<uint32>(
+                1u, healer->GetMaxHealth() / 2u));
+            healer->SetPower(
+                POWER_MANA, healer->GetMaxPower(POWER_MANA));
+            f54vHealthBefore = healer->GetHealth();
+            f54vManaBefore = healer->GetPower(POWER_MANA);
+
+            SpellCastResult const result = healer->CastSpell(
+                healer, f54nDesperatePrayer, false);
+            f54vCastAccepted = result == SPELL_CAST_OK;
+            f54vQueuedSpell =
+                healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            f54vQueuedPreparing =
+                f54vCastAccepted && f54vQueuedSpell &&
+                f54vQueuedSpell->m_spellInfo &&
+                f54vQueuedSpell->m_spellInfo->Id ==
+                    f54nDesperatePrayer->Id &&
+                f54vQueuedSpell->getState() == SPELL_STATE_PREPARING &&
+                f54vQueuedSpell->m_targets.getUnitTargetGuid() ==
+                    healer->GetObjectGuid();
+            f54vZeroTimer =
+                f54vQueuedPreparing &&
+                f54vQueuedSpell->GetCastTime() == 0 &&
+                f54vQueuedSpell->GetCastedTime() == 0;
+
+            if (f54vZeroTimer)
+            {
+                f53bCoordinator->InvalidateSnapshot();
+                PartySnapshot const* const snapshot =
+                    PartySnapshotBuilder::GetOrBuild(
+                        healer, *f53bCoordinator,
+                        WorldTimer::getMSTime(), 0);
+                PartyMemberSnapshot const* const caster =
+                    snapshot ? snapshot->FindMember(
+                        healer->GetObjectGuid().GetRawValue()) : nullptr;
+                f54vSnapshotCaptured =
+                    snapshot && caster &&
+                    caster->currentSpellId == f54nDesperatePrayer->Id &&
+                    caster->currentSpellState == SPELL_STATE_PREPARING &&
+                    caster->currentSpellTargetGuid ==
+                        healer->GetObjectGuid().GetRawValue() &&
+                    !caster->currentSpellEngineAction &&
+                    caster->currentSpellRemainingCastMs == 0 &&
+                    caster->currentSpellHealingAmount > 0;
+                f54vSnapshotEpoch = snapshot ? snapshot->epoch : 0;
+                f54vPredictedHeal = caster
+                    ? caster->currentSpellHealingAmount : 0;
+                if (caster)
+                {
+                    std::vector<HealingTimelineEvent> events;
+                    f54vTimelineCaptured =
+                        AppendInFlightDirectHealForecastEvent(
+                            *caster, healer->GetObjectGuid().GetRawValue(),
+                            events) &&
+                        events.size() == 1;
+                    f54vZeroArrival =
+                        f54vTimelineCaptured &&
+                        events[0].arrivalMs == 0 &&
+                        events[0].sourceGuid ==
+                            healer->GetObjectGuid().GetRawValue() &&
+                        events[0].spellId == f54nDesperatePrayer->Id &&
+                        events[0].amount == f54vPredictedHeal;
+                }
+                f54vSpellEventQueued =
+                    f54vQueuedSpell && countF54vQueuedEvents() == 1;
+            }
+
+            // Do not call Spell::cast directly: let Core's owning EventProcessor
+            // advance the queued SpellEvent and execute the ordinary cast path.
+            for (uint32 tick = 0;
+                 f54vCastAccepted &&
+                 healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                 tick < 10u;
+                 ++tick)
+            {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(5));
+                map.Update(5);
+                ++f54vEventUpdates;
+            }
+            f54vHealthAfter = healer->GetHealth();
+            f54vManaAfter = healer->GetPower(POWER_MANA);
+            f54vActualHealAmount =
+                f54vHealthAfter > f54vHealthBefore
+                    ? f54vHealthAfter - f54vHealthBefore : 0u;
+            f54vImpactCompleted =
+                f54vCastAccepted &&
+                !healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            f54vActualHeal = f54vImpactCompleted &&
+                f54vActualHealAmount > 0 &&
+                f54vHealthAfter <= healer->GetMaxHealth();
+            f54vSpellEventReaped =
+                f54vQueuedSpell && countF54vQueuedEvents() == 0;
+
+            if (healer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+            for (uint32 tick = 0;
+                 countF54vQueuedEvents() != 0 && tick < 10u;
+                 ++tick)
+            {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(5));
+                map.Update(5);
+                ++f54vEventUpdates;
+            }
+
+            healer->SetHealth(savedHealth);
+            healer->SetPower(POWER_MANA, savedMana);
+            healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+            if (f54nDesperatePrayer->Category)
+                healer->RemoveSpellCategoryCooldown(
+                    f54nDesperatePrayer->Category, false);
+            healer->ResetGCD(f54nDesperatePrayer);
+            f53bCoordinator->InvalidateSnapshot();
+            f54vCleanup =
+                !healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                countF54vQueuedEvents() == 0 &&
+                healer->GetHealth() == savedHealth &&
+                healer->GetPower(POWER_MANA) == savedMana &&
+                healer->IsSpellReady(f54nDesperatePrayer) &&
+                !healer->HasGCD(f54nDesperatePrayer);
+        }
+    }
+    bool const f54vPassed =
+        f54vRowReady && f54vCastAccepted && f54vQueuedPreparing &&
+        f54vZeroTimer && f54vSnapshotCaptured && f54vTimelineCaptured &&
+        f54vZeroArrival && f54vSpellEventQueued && f54vImpactCompleted &&
+        f54vActualHeal && f54vSpellEventReaped && f54vCleanup;
+    sLog.Out(LOG_BASIC, f54vPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F54v queued instant direct-heal timeline: rowReady=%u castAccepted=%u queuedPreparing=%u zeroTimer=%u snapshotCaptured=%u timelineCaptured=%u zeroArrival=%u spellEventQueued=%u impactCompleted=%u actualHeal=%u predictedHeal=%u actualHealAmount=%u eventUpdates=%u snapshotEpoch=%llu spellEventReaped=%u cleanup=%u.",
+        f54vRowReady ? 1u : 0u, f54vCastAccepted ? 1u : 0u,
+        f54vQueuedPreparing ? 1u : 0u, f54vZeroTimer ? 1u : 0u,
+        f54vSnapshotCaptured ? 1u : 0u,
+        f54vTimelineCaptured ? 1u : 0u,
+        f54vZeroArrival ? 1u : 0u,
+        f54vSpellEventQueued ? 1u : 0u,
+        f54vImpactCompleted ? 1u : 0u,
+        f54vActualHeal ? 1u : 0u,
+        f54vPredictedHeal, f54vActualHealAmount, f54vEventUpdates,
+        static_cast<unsigned long long>(f54vSnapshotEpoch),
+        f54vSpellEventReaped ? 1u : 0u,
+        f54vCleanup ? 1u : 0u);
+    if (f54vPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F54v captured Vanilla Desperate Prayer (19236) as a real non-Engine PREPARING spell with a zero timer, retained its direct-heal event at arrivalMs=0, then let Core's queued SpellEvent apply the heal and reap normally.");
+
     // F55b: keep the queued cast strictly self-targeted, then remove its
     // caster from the live Group before the impact-time context validator runs.
     // This must reach the new Group-context rejection branch rather than the
@@ -17099,7 +17313,7 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f57aPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");

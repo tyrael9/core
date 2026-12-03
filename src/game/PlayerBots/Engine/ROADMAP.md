@@ -266,7 +266,7 @@ F54u is trusted-runtime validated on commit `ae1f3f9` (included in current HEAD)
 
 F54u is a **negative safety proof**, not successful cross-Map healing and not broader cast permission. F54o remains the narrow instant self-heal admission proof. All healer actions remain unregistered.
 
-F54v fixes a value-only timeline omission: a non-Engine direct heal can be present in Core's `PREPARING` state with `GetCastedTime()==0` while its queued `SpellEvent` has not yet executed. The snapshot builder already captures its eligible amount and zero timer, but the timeline helper previously discarded it. The helper now records that valid event at `arrivalMs=0`; pure regressions verify the event/projection and continue to reject Engine-owned casts and snapshots with no positive heal amount. This is **pure-policy validation only**; it does not claim a dedicated live Core instant-heal fixture or alter `m_timer > 0` deferred-cast admission. All healer actions remain unregistered.
+F54v fixes a value-only timeline omission: a non-Engine direct heal can be present in Core `PREPARING` with `GetCastedTime()==0` while its queued `SpellEvent` has not yet executed. The helper now records that event at `arrivalMs=0`. Pure regressions passed, and a Core-backed simulator fixture now casts Vanilla Desperate Prayer (19236) through the normal non-triggered path, captures the live PREPARING/zero-timer snapshot and timeline event, then lets Core's own SpellEvent apply the heal and reap. The fixture is mandatory in the trusted runtime runner; it does not broaden Engine admission, remove `m_timer > 0`, or register healer actions.
 
 ## F55a — exact resolved single-recipient impact contract
 

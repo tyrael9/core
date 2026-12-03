@@ -24,11 +24,11 @@ F54b Heal reservations remain the authority for Engine-owned direct casts. The s
 
 The direct-cast, HoT and all-school absorb amounts are added to the shared reservation amount using 64-bit intermediate arithmetic. The result is capped at the target's current raw health deficit before projected health is ranked. This prevents integer wrap and prevents the forecast from assigning more than full health.
 
-## F54v — queued instant direct-heal timeline arrival at zero milliseconds (pure-policy validated)
+## F54v — queued instant direct-heal timeline arrival at zero milliseconds (Core runtime fixture added; CI pending)
 
-Core source keeps a non-triggered cast in `PREPARING` and registers a `SpellEvent` even when its resolved timer is zero; the event's next update calls `Spell::update`, which executes the zero-timer cast. `PartySnapshotBuilder` can therefore capture an eligible non-Engine direct heal with a positive calculated heal amount and `currentSpellRemainingCastMs == 0` before impact. `AppendInFlightDirectHealForecastEvent` now preserves it as an event at `arrivalMs == 0` rather than dropping it. The pure regression projects that event and confirms a 20-point heal arrives at time zero; Engine-owned casts, target mismatches and rows without a positive heal amount remain rejected.
+Core keeps a non-triggered instant cast in `PREPARING` and registers its `SpellEvent` even when the resolved timer is zero. The snapshot builder copies the positive direct-heal amount with `currentSpellRemainingCastMs == 0`, and `AppendInFlightDirectHealForecastEvent` now preserves the event at `arrivalMs == 0`. Pure tests validate the event and a 20-point timeline projection, while Engine-owned casts, target mismatches and rows without a positive heal amount remain rejected.
 
-This closes only the value-policy omission. A dedicated live Core fixture that samples the queued instant Player Spell before its next `SpellEvent` update is still required before calling the Core path runtime-validated. It does not broaden Engine admission, remove `m_timer > 0`, or register healer actions.
+A new Core-backed simulator fixture uses non-triggered Vanilla Desperate Prayer (19236): it observes the actual queued `PREPARING` Spell and zero timer, captures the value-only snapshot and `arrivalMs=0` event, then lets Core's queued SpellEvent execute and verifies actual healing and clean event reap. The mandatory runner marker and trusted CI result are pending. This remains diagnostic timeline work; it does not remove `m_timer > 0`, broaden Engine admission, or register healer actions.
 
 ## Deliberate non-goals and next milestone
 

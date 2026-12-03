@@ -83,6 +83,7 @@ public:
     void OnPointMovementResult(uint64 actionId, uint64 encounterId,
                                uint32 pointId, PlayerPointMovementResult result,
                                float finalDistance) final;
+    void OnPartyMemberRemoved(std::uint32_t groupId, std::uint64_t memberGuid) final;
     void OnAliveStateChanged(bool wasAlive, bool isAlive) final;
     void OnDamageTaken(uint64 attackerGuid, uint32 damage,
                        uint32 healthBefore, uint32 healthAfter,

@@ -1249,26 +1249,38 @@ for expected in listener=1 selected=1 castStarted=1 reservationCreated=1 targetR
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C5 Core interrupted the dead resurrection caster's pending spell and PartyBotAI::OnAliveStateChanged released all of that Bot's reservations" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C5 Core interrupted the dead resurrection caster's pending spell and PartyBotAI::OnAliveStateChanged released all owner rows, including its Heal reservation, while preserving another Bot's same-target Heal reservation." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F52g-C5 owner-death cleanup Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 f52g_c5_state_line="$(grep -F '[PartyBotSimulator] F52g-C5 resurrection caster died during group resurrection:' "$LOG_FILE" | tail -n 1)"
-for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 ownerDied=1 interruptedTerminal=1 ownerRowsReleased=1 unrelatedPreserved=1 noOffer=1; do
+for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 healReservations=1 ownerDied=1 interruptedTerminal=1 ownerRowsReleased=1 ownerHealReleased=1 unrelatedPreserved=1 otherHealPreserved=1 noOffer=1; do
     if [[ "$f52g_c5_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F52g-C5 owner-death assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C6 Core interrupted the departing Bot's pending resurrection cast before source Map::Remove;" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C6 Core interrupted the departing Bot's pending resurrection cast before source Map::Remove; PartyBotAI::OnMapLeave released the owner's Heal row while preserving another Bot's same-target Heal reservation, and the Player was restored to the source Map." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F52g-C6 owner map-leave Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 f52g_c6_state_line="$(grep -F '[PartyBotSimulator] F52g-C6 resurrection caster left source Map during group resurrection:' "$LOG_FILE" | tail -n 1)"
-for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 interruptedTerminal=1 auxiliaryPreservedUntilLeave=1 mapLeaveProcessed=1 ownerRowsReleased=1 unrelatedPreserved=1 playerRestored=1 coordinatorReacquired=1 noOffer=1; do
+for expected in listener=1 selected=1 castStarted=1 auxiliaryReservation=1 unrelatedReservation=1 healReservations=1 interruptedTerminal=1 auxiliaryPreservedUntilLeave=1 mapLeaveProcessed=1 ownerRowsReleased=1 ownerHealReleased=1 unrelatedPreserved=1 otherHealPreserved=1 playerRestored=1 coordinatorReacquired=1 noOffer=1; do
     if [[ "$f52g_c6_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F52g-C6 owner-map-leave assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
+if ! grep -Fq "[PartyBotSimulator] PASS: F55h proved that Core death and source-Map departure release only the departing Bot's HealReservation while preserving another Bot's additive reservation for the same target." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55h HealReservation owner-lifecycle Core PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+f55h_state_line="$(grep -F '[PartyBotSimulator] F55h HealReservation owner lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in deathRowsSeeded=1 deathOwnerReleased=1 deathOtherPreserved=1 mapLeaveRowsSeeded=1 mapLeaveOwnerReleased=1 mapLeaveOtherPreserved=1; do
+    if [[ "$f55h_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55h owner-lifecycle assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done

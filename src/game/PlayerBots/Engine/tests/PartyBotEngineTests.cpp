@@ -3537,9 +3537,9 @@ void TestPriestDirectHealReservationSubtractsIncomingForecasts()
     assert(!action.IsUseful(context, candidate, reason));
 }
 
-void TestClosingEncounterClearsInFlightThreatReservations()
+void TestClosingEncounterClearsInFlightHealAndThreatReservations()
 {
-    PartyCoordinator coordinator;
+    auto coordinator = std::make_shared<PartyCoordinator>();
     PartySnapshot snapshot;
     snapshot.groupId = 72;
     snapshot.mapId = 33;
@@ -3551,22 +3551,83 @@ void TestClosingEncounterClearsInFlightThreatReservations()
     member.alive = true;
     member.inCombat = true;
     snapshot.members.push_back(member);
-    EncounterTransition started = coordinator.ObserveEncounter(snapshot, 1000, 30000);
+    EncounterTransition started = coordinator->ObserveEncounter(snapshot, 1000, 30000);
     assert(started.kind == EncounterTransitionKind::Started);
+    std::uint64_t const closedEncounterId = started.encounterId;
 
-    ThreatReservation reservation;
-    reservation.ownerGuid = 52;
-    reservation.threatOwnerGuid = 52;
-    reservation.hostileGuid = 9002;
-    reservation.actionId = coordinator.NextActionId();
-    reservation.threatPoints = 12.0f;
-    reservation.expiresAtMs = 10000;
-    assert(coordinator.TryReserveThreatImpact(reservation, 1000));
-    assert(coordinator.GetThreatReservationCount() == 1);
+    Guid const targetGuid = 700;
+    Guid const otherTargetGuid = 701;
+    Reservation firstHeal;
+    firstHeal.type = ReservationType::Heal;
+    firstHeal.targetGuid = targetGuid;
+    firstHeal.ownerGuid = 52;
+    firstHeal.expiresAtMs = 10000;
+    firstHeal.amount = 35;
+    firstHeal.spellId = 2050;
+    firstHeal.actionId = coordinator->NextActionId();
 
-    EncounterTransition ended = coordinator.CloseEncounter(1500, "test_terminal");
+    Reservation secondHeal = firstHeal;
+    secondHeal.ownerGuid = 53;
+    secondHeal.amount = 45;
+    secondHeal.actionId = coordinator->NextActionId();
+
+    Reservation otherTargetHeal = firstHeal;
+    otherTargetHeal.targetGuid = otherTargetGuid;
+    otherTargetHeal.ownerGuid = 53;
+    otherTargetHeal.amount = 21;
+    otherTargetHeal.actionId = coordinator->NextActionId();
+
+    assert(firstHeal.actionId && secondHeal.actionId && otherTargetHeal.actionId);
+    assert(coordinator->TryReserve(firstHeal, 1000));
+    assert(coordinator->TryReserve(secondHeal, 1000));
+    assert(coordinator->TryReserve(otherTargetHeal, 1000));
+    assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1000) == 80);
+    assert(coordinator->GetReservedAmount(ReservationType::Heal, otherTargetGuid, 0, 1000) == 21);
+
+    ThreatReservation threatReservation;
+    threatReservation.ownerGuid = 52;
+    threatReservation.threatOwnerGuid = 52;
+    threatReservation.hostileGuid = 9002;
+    threatReservation.actionId = coordinator->NextActionId();
+    threatReservation.threatPoints = 12.0f;
+    threatReservation.expiresAtMs = 10000;
+    assert(coordinator->TryReserveThreatImpact(threatReservation, 1000));
+    assert(coordinator->GetThreatReservationCount() == 1);
+
+    EncounterTransition ended = coordinator->CloseEncounter(1500, "test_terminal");
     assert(ended.kind == EncounterTransitionKind::Ended);
-    assert(coordinator.GetThreatReservationCount() == 0);
+    assert(ended.encounterId == closedEncounterId);
+    assert(coordinator->GetThreatReservationCount() == 0);
+    assert(std::none_of(coordinator->GetReservations().begin(),
+        coordinator->GetReservations().end(), [](Reservation const& row)
+        {
+            return row.type == ReservationType::Heal;
+        }));
+    assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1500) == 0);
+    assert(coordinator->GetReservedAmount(ReservationType::Heal, otherTargetGuid, 0, 1500) == 0);
+
+    // A terminal from the closed encounter must not release a successor's row.
+    snapshot.epoch = 2;
+    EncounterTransition successorEncounter =
+        coordinator->ObserveEncounter(snapshot, 1600, 30000);
+    assert(successorEncounter.kind == EncounterTransitionKind::Started);
+    assert(successorEncounter.encounterId != closedEncounterId);
+
+    Reservation successorHeal = secondHeal;
+    successorHeal.amount = 17;
+    successorHeal.expiresAtMs = 10000;
+    successorHeal.actionId = coordinator->NextActionId();
+    assert(successorHeal.actionId && coordinator->TryReserve(successorHeal, 1600));
+
+    HealReservationTerminalListener listener(53, coordinator);
+    CoreSpellTerminalEvent lateTerminal;
+    lateTerminal.actionId = secondHeal.actionId;
+    lateTerminal.encounterId = closedEncounterId;
+    lateTerminal.targetGuid = targetGuid;
+    lateTerminal.spellId = secondHeal.spellId;
+    lateTerminal.status = CoreSpellTerminalStatus::Succeeded;
+    listener.OnCoreSpellTerminal(lateTerminal);
+    assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1600) == 17);
 }
 
 void TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded()
@@ -8659,7 +8720,7 @@ int main() {
     TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
-    TestClosingEncounterClearsInFlightThreatReservations();
+    TestClosingEncounterClearsInFlightHealAndThreatReservations();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();
     TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation();
     TestRejectedContinuationIsTombstonedUntilQueueReset();

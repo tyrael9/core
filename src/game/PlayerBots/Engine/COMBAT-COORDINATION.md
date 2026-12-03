@@ -18,14 +18,14 @@ Phase 6 remains the owner of healer selection, healing spell profiles and heal s
 
 ## Current evidence and honest status
 
-### 7A — Tank AI: foundation only; role-complete slice not yet accepted
+### 7A — Tank AI: F59a implementation present; trusted runtime pending
 
-Existing threat references, threat budgets/reservations and Main Tank identity are reusable foundations. Existing F44 work tests a DPS bot assisting the Main Tank; it does **not** prove that a Tank bot can build or maintain threat. No end-to-end Tank role policy is accepted yet.
+Existing threat references, threat budgets/reservations and Main Tank identity remain the shared foundations. F59a adds a test-only TankThreatTrigger, pure-policy regressions and a five-Player Core simulator fixture for a Tank-role off-tank. The policy prioritizes live hostiles attacking non-Tank party members, preserves a distinct human Main Tank's target, and fails closed for incomplete/foreign/inaccessible hostile evidence. The fixture's trusted runtime has not yet completed on current HEAD [4a1687e](https://github.com/tyrael9/core/commit/4a1687e1a15bd9ec866e860c70461ac5d7870ff5); F59a must not be treated as accepted until the trusted Core-backed marker, aggregate Runtime PASS and cleanup are verified. F44 remains DPS-assist evidence, not Tank evidence.
 
 Acceptance gates:
 
 1. **Role and threat snapshot:** distinguish the acting Tank role, assigned Main Tank, current victim, live hostile references and current Core threat values. Missing, stale, foreign-shard or inaccessible values must remain unknown rather than being inferred from role labels.
-2. **Threat establishment and maintenance:** a Core-backed fixture must execute real Tank actions against a hostile and measure actual Core ThreatManager deltas. It must prove the Tank can establish threat and retain the intended target under competing party damage/healing; target selection alone is insufficient.
+2. **Threat establishment and maintenance:** F59a is the first bounded acquisition probe: it selects an off-tank target, executes Core select/attack actions, then measures a real Unit::DealDamage / ThreatManager delta against competing healer threat. Its trusted runtime is pending. Sustained maintenance across repeated party damage/healing, normal auto-attack timing and target changes remains required; target selection alone is insufficient.
 3. **Aggro-loss recovery:** exercise a real hostile switching away from the Tank, the policy's recovery decision, and the resulting Core victim/threat state. Taunt may be proposed only when the spell/action is actually available and the target is eligible; unsupported recovery must fail closed.
 4. **Defensive response:** test each supported defensive action against a configured survival condition and verify the actual Core Aura/cooldown/resource result. No universal fixed health percentage is assumed; thresholds are configuration.
 5. **Multiple-hostile handling:** test a second/add hostile, target ownership and threat recovery without overriding CC protection or causing unsafe target churn. Positioning/pathing behavior needs its own explicit acceptance if added; it is not implied by threat tests.

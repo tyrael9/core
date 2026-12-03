@@ -598,7 +598,7 @@ for expected in "rowReady=1" "decoyRowsSeeded=1" "failedCastAccepted=1" "failedT
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Priest heal terminals released only their exact HealReservation, preserved decoy reservations, and exhibited the Core mana/GCD/cooldown outcomes without applying a heal." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Lesser Heal (2050) terminals released only their exact HealReservation, preserved decoy reservations, and exhibited Core Mana/GCD/cooldown outcomes without healing." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F55g Core HealReservation terminal/resource PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

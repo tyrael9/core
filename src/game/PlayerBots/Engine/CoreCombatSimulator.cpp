@@ -6536,7 +6536,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         // explicitly interrupted while PREPARING. Both paths must
                         // notify the exact terminal and release only their own row.
                         SpellEntry const* const f55gSpell =
-                            sSpellMgr.GetSpellEntry(19236); // Desperate Prayer.
+                            sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
                         Guid const f55gPriestGuid =
                             priest->GetObjectGuid().GetRawValue();
                         Guid const f55gTankGuid = tankGuid.GetRawValue();
@@ -6548,15 +6548,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             priest->GetPower(POWER_MANA);
                         f55gSpellRowReady =
                             f54bHealListenerRegistered && listenerRegistered &&
-                            f55gSpell && f55gSpell->Id == 19236 &&
+                            f55gSpell && f55gSpell->Id == 2050 &&
                             f55gSpell->ScriptId == 0 &&
                             f55gSpell->speed == 0.0f &&
-                            f55gSpell->GetCastTime(priest) == 0 &&
+                            f55gSpell->GetCastTime(priest) > 0 &&
                             IsSupportedSingleTargetDirectHealSpellShape(f55gSpell) &&
                             f55gSpell->Effect[0] == SPELL_EFFECT_HEAL &&
                             f55gSpell->Effect[1] == 0 &&
                             f55gSpell->EffectImplicitTargetA[0] ==
-                                TARGET_UNIT_CASTER &&
+                                TARGET_UNIT_FRIEND &&
                             f55gSpell->EffectImplicitTargetB[0] == TARGET_NONE;
                         if (f55gSpellRowReady && !priest->HasSpell(f55gSpell->Id))
                             priest->LearnSpell(f55gSpell->Id, false);
@@ -6703,7 +6703,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gFailedTraceBound =
                                 f55gFailedCastAccepted &&
                                 failedSpell->getState() == SPELL_STATE_PREPARING &&
-                                failedSpell->GetCastedTime() == 0 &&
+                                failedSpell->GetCastTime() > 0 &&
+                                failedSpell->GetCastedTime() ==
+                                    static_cast<uint32>(failedSpell->GetCastTime()) &&
                                 failedSpell->GetPartyBotTraceActionId() ==
                                     f55gFailedActionId &&
                                 failedSpell->IsPartyBotTraceEngineAction() &&
@@ -6725,12 +6727,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                  f55gFailedCastAccepted &&
                                  (priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
                                   f55gCountSpellEvents(failedSpell) != 0u) &&
-                                 tick < 10u;
+                                 tick < 30u;
                                  ++tick)
                             {
                                 std::this_thread::sleep_for(
                                     std::chrono::milliseconds(10));
-                                priest->Unit::Update(10u, 10u);
+                                priest->Unit::Update(100u, 100u);
                             }
                             f55gFailedHealthAfter = priest->GetHealth();
                             f55gFailedManaAfter = priest->GetPower(POWER_MANA);
@@ -6818,7 +6820,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                 f55gInterruptedCastAccepted &&
                                 interruptedSpell->getState() ==
                                     SPELL_STATE_PREPARING &&
-                                interruptedSpell->GetCastedTime() == 0 &&
+                                interruptedSpell->GetCastTime() > 0 &&
+                                interruptedSpell->GetCastedTime() ==
+                                    static_cast<uint32>(interruptedSpell->GetCastTime()) &&
                                 interruptedSpell->GetPartyBotTraceActionId() ==
                                     f55gInterruptedActionId &&
                                 interruptedSpell->IsPartyBotTraceEngineAction() &&

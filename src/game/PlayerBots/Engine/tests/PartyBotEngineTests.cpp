@@ -7508,6 +7508,26 @@ void TestEncounterWipeClosesImmediatelyAndClearsReservations()
     reservation.ownerGuid = 2;
     reservation.expiresAtMs = 60000;
     assert(coordinator.TryReserve(reservation, 1000));
+
+    // A party wipe must clear additive Heal reservations too, not only
+    // exclusive Target rows and in-flight threat-impact reservations.
+    Reservation firstHeal;
+    firstHeal.type = ReservationType::Heal;
+    firstHeal.targetGuid = 78;
+    firstHeal.ownerGuid = 2;
+    firstHeal.expiresAtMs = 60000;
+    firstHeal.amount = 35;
+    firstHeal.spellId = 2050;
+    firstHeal.actionId = coordinator.NextActionId();
+    Reservation secondHeal = firstHeal;
+    secondHeal.ownerGuid = 3;
+    secondHeal.amount = 45;
+    secondHeal.actionId = coordinator.NextActionId();
+    assert(firstHeal.actionId && secondHeal.actionId);
+    assert(coordinator.TryReserve(firstHeal, 1000));
+    assert(coordinator.TryReserve(secondHeal, 1000));
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, 78, 0, 1000) == 80);
+
     ThreatReservation threat;
     threat.ownerGuid = 2;
     threat.threatOwnerGuid = 2;
@@ -7516,7 +7536,7 @@ void TestEncounterWipeClosesImmediatelyAndClearsReservations()
     threat.threatPoints = 25.0f;
     threat.expiresAtMs = 60000;
     assert(coordinator.TryReserveThreatImpact(threat, 1000));
-    assert(coordinator.GetReservations().size() == 1);
+    assert(coordinator.GetReservations().size() == 3);
     assert(coordinator.GetThreatReservationCount() == 1);
 
     // One death is not a wipe while any online party member remains alive.
@@ -7526,7 +7546,8 @@ void TestEncounterWipeClosesImmediatelyAndClearsReservations()
     EncounterTransition partialDeath = coordinator.ObserveEncounter(snapshot, 2000, 30000);
     assert(partialDeath.kind == EncounterTransitionKind::None);
     assert(coordinator.HasActiveEncounter());
-    assert(coordinator.GetReservations().size() == 1);
+    assert(coordinator.GetReservations().size() == 3);
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, 78, 0, 2000) == 80);
     assert(coordinator.GetThreatReservationCount() == 1);
 
     // A complete online-roster wipe closes immediately, not after quiet-settle.
@@ -7538,6 +7559,7 @@ void TestEncounterWipeClosesImmediatelyAndClearsReservations()
     assert(wiped.reason && std::string(wiped.reason) == "party_wipe");
     assert(!coordinator.HasActiveEncounter());
     assert(coordinator.GetReservations().empty());
+    assert(coordinator.GetReservedAmount(ReservationType::Heal, 78, 0, 2500) == 0);
     assert(coordinator.GetThreatReservationCount() == 0);
 
     // Repeated dead snapshots cannot emit a second terminal or mutate state.

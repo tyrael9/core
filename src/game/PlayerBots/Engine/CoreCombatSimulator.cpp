@@ -6573,34 +6573,20 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                         }
                         // Preserve Lesser Heal's real cast time and mana cost.
                         // Player::AddGCD subtracts one MapUpdateInterval before
-                        // storing the deadline. Use a generous test-only window
-                        // so event scheduling cannot make this Failed assertion
-                        // pass/fail because the GCD expired naturally.
+                        // storing the deadline. The GCD is now anchored to the
+                        // owning Map clock, the same clock used by Unit::Update.
                         uint32 const f55gOriginalStartRecoveryTime =
                             f55gSpell ? f55gSpell->StartRecoveryTime : 0u;
                         uint32 const f55gMapUpdateInterval =
                             sWorld.getConfig(CONFIG_UINT32_INTERVAL_MAPUPDATE);
-                        // AddGCD anchors its deadline to World::GetCurrentClockTime,
-                        // while Unit::Update prunes it with Map::GetCurrentClockTime.
-                        // Earlier simulator fixtures advance this Map repeatedly
-                        // without advancing the enclosing World tick. Preserve the
-                        // GCD beyond that positive clock lead as well as the cast.
                         auto const f55gMapWorldClockDeltaMs =
                             std::chrono::duration_cast<std::chrono::milliseconds>(
                                 map.GetCurrentClockTime() - sWorld.GetCurrentClockTime()).count();
-                        uint64 const f55gMapWorldClockLeadMs =
-                            f55gMapWorldClockDeltaMs > 0
-                                ? static_cast<uint64>(f55gMapWorldClockDeltaMs) : 0u;
-                        uint64 const f55gRequiredRecoveryTime =
-                            static_cast<uint64>(f55gSpell
-                                ? f55gSpell->GetCastTime(priest) : 0u) +
-                            f55gMapUpdateInterval + f55gMapWorldClockLeadMs + 30000u;
                         uint32 const f55gTestStartRecoveryTime = f55gSpell
                             ? std::max<uint32>(
                                 f55gOriginalStartRecoveryTime,
-                                static_cast<uint32>(std::min<uint64>(
-                                    f55gRequiredRecoveryTime,
-                                    static_cast<uint64>(std::numeric_limits<int32>::max()))))
+                                static_cast<uint32>(f55gSpell->GetCastTime(priest)) +
+                                    f55gMapUpdateInterval + 1500u)
                             : 0u;
                         bool f55gRecoveryTimeRestored = false;
 

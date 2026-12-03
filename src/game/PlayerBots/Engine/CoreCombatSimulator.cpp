@@ -7227,6 +7227,284 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                 "[PartyBotSimulator] PASS: F55n held a real Core Priest Lesser Heal SpellEvent pending without a terminal, expired its HealReservation first, allowed another owner to reserve the target, and proved the late Interrupted terminal preserved that successor reservation before normal Core event cleanup.");
 
 
+ 
+                        // F55o: Core encounter teardown while a real direct
+                        // heal is still PREPARING. CloseEncounter must release
+                        // the old forecast immediately; a successor encounter
+                        // may then reserve the recipient before the original
+                        // Core spell eventually emits its late terminal.
+                        bool f55oCastAccepted = false;
+                        bool f55oTraceBound = false;
+                        bool f55oOldReservationSeeded = false;
+                        bool f55oEncounterClosed = false;
+                        bool f55oOldReservationReleased = false;
+                        bool f55oSpellStillPendingAfterTeardown = false;
+                        bool f55oSuccessorEncounterStarted = false;
+                        bool f55oSuccessorReservationCreated = false;
+                        bool f55oLateTerminalMatched = false;
+                        bool f55oSuccessorReservationPreserved = false;
+                        bool f55oNoHealOrManaSpend = false;
+                        bool f55oSpellEventReaped = false;
+                        bool f55oCleanup = false;
+                        std::uint64_t f55oOldEncounterId = 0;
+                        std::uint64_t f55oSuccessorEncounterId = 0;
+                        ActionId f55oActionId = 0;
+                        ActionId f55oSuccessorActionId = 0;
+                        if (f55gSpellRowReady && f54bHealListenerRegistered &&
+                            f55gMutableSpell && f53bCoordinator &&
+                            f53bCoordinator->HasActiveEncounter() &&
+                            priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr)
+                        {
+                            f55gClearResources();
+                            priest->SetPower(
+                                POWER_MANA, priest->GetMaxPower(POWER_MANA));
+                            priest->SetHealth(std::max<uint32>(
+                                1u, priest->GetMaxHealth() / 2u));
+                            uint32 const f55oHealthBefore = priest->GetHealth();
+                            uint32 const f55oManaBefore =
+                                priest->GetPower(POWER_MANA);
+                            uint32 const f55oStartMs = WorldTimer::getMSTime();
+                            f55oOldEncounterId = f53bCoordinator->GetEncounterId();
+                            f55oActionId = f53bCoordinator->NextActionId();
+
+                            Reservation f55oOldReservation;
+                            f55oOldReservation.type = ReservationType::Heal;
+                            f55oOldReservation.targetGuid = f55gPriestGuid;
+                            f55oOldReservation.ownerGuid = f55gPriestGuid;
+                            f55oOldReservation.expiresAtMs =
+                                f55oStartMs + 60000u;
+                            f55oOldReservation.amount = 97u;
+                            f55oOldReservation.spellId = f55gSpell->Id;
+                            f55oOldReservation.actionId = f55oActionId;
+                            f55oOldReservationSeeded =
+                                f53bCoordinator->TryReserve(
+                                    f55oOldReservation, f55oStartMs);
+
+                            std::size_t const f55oTerminalCountBefore =
+                                listener->events.size();
+                            if (f55oOldReservationSeeded)
+                            {
+                                f55gAttempt(f55oActionId,
+                                    "F55o_Heal_EncounterTeardown");
+                                SpellCastResult const f55oCastResult =
+                                    priest->CastSpell(priest, f55gSpell, false);
+                                Spell* const f55oSpell =
+                                    priest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                f55oCastAccepted =
+                                    f55oCastResult == SPELL_CAST_OK && f55oSpell;
+                                f55oTraceBound = f55oCastAccepted &&
+                                    f55oSpell->getState() == SPELL_STATE_PREPARING &&
+                                    f55oSpell->GetCastTime() > 0 &&
+                                    f55oSpell->GetPartyBotTraceActionId() ==
+                                        f55oActionId &&
+                                    f55oSpell->GetPartyBotTraceEncounterId() ==
+                                        f55oOldEncounterId &&
+                                    f55oSpell->IsPartyBotTraceEngineAction() &&
+                                    f55gHasReservation(f55oActionId,
+                                        f55gPriestGuid, f55gPriestGuid,
+                                        f55gSpell->Id) &&
+                                    f55gCountSpellEvents(f55oSpell) == 1u;
+                                if (f55oCastAccepted)
+                                    f55gResult(f55oActionId,
+                                        "f55o_core_cast_started");
+
+                                f55oEncounterClosed = f55oCastAccepted &&
+                                    f53bCoordinator->CloseEncounter(
+                                        WorldTimer::getMSTime(),
+                                        "f55o_core_teardown_fixture").kind ==
+                                            EncounterTransitionKind::Ended &&
+                                    !f53bCoordinator->HasActiveEncounter() &&
+                                    f53bCoordinator->GetEncounterId() == 0;
+                                f55oOldReservationReleased =
+                                    f55oEncounterClosed &&
+                                    !f55gHasReservation(f55oActionId,
+                                        f55gPriestGuid, f55gPriestGuid,
+                                        f55gSpell->Id);
+                                f55oSpellStillPendingAfterTeardown =
+                                    f55oOldReservationReleased &&
+                                    priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) ==
+                                        f55oSpell &&
+                                    f55oSpell->getState() == SPELL_STATE_PREPARING &&
+                                    f55gCountSpellEvents(f55oSpell) == 1u &&
+                                    listener->events.size() ==
+                                        f55oTerminalCountBefore;
+
+                                PartySnapshot f55oSuccessorSnapshot = f53bSnapshot;
+                                std::uint32_t const f55oSuccessorStartMs =
+                                    WorldTimer::getMSTime();
+                                f55oSuccessorSnapshot.capturedAtMs =
+                                    f55oSuccessorStartMs;
+                                EncounterTransition const f55oSuccessorTransition =
+                                    f53bCoordinator->ObserveEncounter(
+                                        f55oSuccessorSnapshot,
+                                        f55oSuccessorStartMs, 30000u);
+                                f55oSuccessorEncounterStarted =
+                                    f55oSpellStillPendingAfterTeardown &&
+                                    f55oSuccessorTransition.kind ==
+                                        EncounterTransitionKind::Started &&
+                                    f55oSuccessorTransition.encounterId &&
+                                    f55oSuccessorTransition.encounterId !=
+                                        f55oOldEncounterId &&
+                                    f53bCoordinator->HasActiveEncounter();
+                                f55oSuccessorEncounterId =
+                                    f53bCoordinator->GetEncounterId();
+
+                                Reservation f55oSuccessorReservation;
+                                f55oSuccessorReservation.type =
+                                    ReservationType::Heal;
+                                f55oSuccessorReservation.targetGuid =
+                                    f55gPriestGuid;
+                                f55oSuccessorReservation.ownerGuid =
+                                    f55gOtherBotGuid;
+                                f55oSuccessorReservation.expiresAtMs =
+                                    f55oSuccessorStartMs + 60000u;
+                                f55oSuccessorReservation.amount = 41u;
+                                f55oSuccessorReservation.spellId = f55gSpell->Id;
+                                f55oSuccessorActionId =
+                                    f53bCoordinator->NextActionId();
+                                f55oSuccessorReservation.actionId =
+                                    f55oSuccessorActionId;
+                                f55oSuccessorReservationCreated =
+                                    f55oSuccessorEncounterStarted &&
+                                    f55gOtherBotGuid &&
+                                    f53bCoordinator->TryReserve(
+                                        f55oSuccessorReservation,
+                                        f55oSuccessorStartMs);
+
+                                if (f55oSuccessorReservationCreated)
+                                {
+                                    // The Spell retained its old encounter ID.
+                                    // Core still publishes the terminal; the
+                                    // listener must reject it against the new
+                                    // coordinator encounter before row cleanup.
+                                    priest->InterruptSpell(
+                                        CURRENT_GENERIC_SPELL, true);
+                                    for (uint32 tick = 0;
+                                         f55gCountSpellEvents(f55oSpell) != 0u &&
+                                         tick < 10u;
+                                         ++tick)
+                                    {
+                                        std::this_thread::sleep_for(
+                                            std::chrono::milliseconds(10));
+                                        priest->Unit::Update(10u, 10u);
+                                    }
+
+                                    if (listener->events.size() ==
+                                        f55oTerminalCountBefore + 1u)
+                                    {
+                                        CoreSpellTerminalEvent const& terminal =
+                                            listener->events.back();
+                                        f55oLateTerminalMatched =
+                                            terminal.actionId == f55oActionId &&
+                                            terminal.encounterId ==
+                                                f55oOldEncounterId &&
+                                            terminal.encounterId !=
+                                                f55oSuccessorEncounterId &&
+                                            terminal.targetGuid == f55gPriestGuid &&
+                                            terminal.spellId == f55gSpell->Id &&
+                                            terminal.status ==
+                                                CoreSpellTerminalStatus::Interrupted;
+                                    }
+                                    f55oSuccessorReservationPreserved =
+                                        f55oLateTerminalMatched &&
+                                        f53bCoordinator->GetEncounterId() ==
+                                            f55oSuccessorEncounterId &&
+                                        f55gHasReservation(f55oSuccessorActionId,
+                                            f55gPriestGuid, f55gOtherBotGuid,
+                                            f55gSpell->Id);
+                                    f55oNoHealOrManaSpend =
+                                        priest->GetHealth() == f55oHealthBefore &&
+                                        priest->GetPower(POWER_MANA) == f55oManaBefore;
+                                    f55oSpellEventReaped =
+                                        !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                        f55gCountSpellEvents(f55oSpell) == 0u;
+                                    f53bCoordinator->ReleaseReservation(
+                                        ReservationType::Heal, f55gPriestGuid,
+                                        f55gOtherBotGuid, f55oSuccessorActionId,
+                                        f55gSpell->Id);
+                                    f55gClearResources();
+                                    priest->SetHealth(f55gPriestHealthBeforeRestore);
+                                    priest->SetPower(
+                                        POWER_MANA, f55gPriestManaBeforeRestore);
+                                    f55oCleanup =
+                                        !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                        f55gCountSpellEvents(f55oSpell) == 0u &&
+                                        !f55gHasReservation(f55oSuccessorActionId,
+                                            f55gPriestGuid, f55gOtherBotGuid,
+                                            f55gSpell->Id) &&
+                                        priest->GetHealth() ==
+                                            f55gPriestHealthBeforeRestore &&
+                                        priest->GetPower(POWER_MANA) ==
+                                            f55gPriestManaBeforeRestore &&
+                                        f53bCoordinator->HasActiveEncounter() &&
+                                        f53bCoordinator->GetEncounterId() ==
+                                            f55oSuccessorEncounterId;
+                                }
+                                else
+                                {
+                                    // Always restore a pending Core Spell and
+                                    // keep the shared Coordinator fixture usable.
+                                    if (priest->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                                        priest->InterruptSpell(
+                                            CURRENT_GENERIC_SPELL, true);
+                                    for (uint32 tick = 0;
+                                         f55gCountSpellEvents(f55oSpell) != 0u &&
+                                         tick < 10u;
+                                         ++tick)
+                                    {
+                                        std::this_thread::sleep_for(
+                                            std::chrono::milliseconds(10));
+                                        priest->Unit::Update(10u, 10u);
+                                    }
+                                    f53bCoordinator->ReleaseReservation(
+                                        ReservationType::Heal, f55gPriestGuid,
+                                        f55gPriestGuid, f55oActionId, f55gSpell->Id);
+                                    f53bCoordinator->ReleaseReservation(
+                                        ReservationType::Heal, f55gPriestGuid,
+                                        f55gOtherBotGuid, f55oSuccessorActionId,
+                                        f55gSpell->Id);
+                                    f55gClearResources();
+                                    priest->SetHealth(f55gPriestHealthBeforeRestore);
+                                    priest->SetPower(
+                                        POWER_MANA, f55gPriestManaBeforeRestore);
+                                }
+                            }
+                        }
+                        bool const f55oPassed =
+                            f55oCastAccepted && f55oTraceBound &&
+                            f55oOldReservationSeeded && f55oEncounterClosed &&
+                            f55oOldReservationReleased &&
+                            f55oSpellStillPendingAfterTeardown &&
+                            f55oSuccessorEncounterStarted &&
+                            f55oSuccessorReservationCreated &&
+                            f55oLateTerminalMatched &&
+                            f55oSuccessorReservationPreserved &&
+                            f55oNoHealOrManaSpend &&
+                            f55oSpellEventReaped && f55oCleanup;
+                        sLog.Out(LOG_BASIC,
+                            f55oPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                            "[PartyBotSimulator] F55o Core encounter teardown with pending HealReservation: castAccepted=%u traceBound=%u oldReservationSeeded=%u encounterClosed=%u oldReservationReleased=%u spellStillPendingAfterTeardown=%u successorEncounterStarted=%u successorReservationCreated=%u lateTerminalMatched=%u successorReservationPreserved=%u noHealOrManaSpend=%u spellEventReaped=%u cleanup=%u oldEncounter=%llu successorEncounter=%llu actionId=%llu successorActionId=%llu.",
+                            f55oCastAccepted ? 1u : 0u,
+                            f55oTraceBound ? 1u : 0u,
+                            f55oOldReservationSeeded ? 1u : 0u,
+                            f55oEncounterClosed ? 1u : 0u,
+                            f55oOldReservationReleased ? 1u : 0u,
+                            f55oSpellStillPendingAfterTeardown ? 1u : 0u,
+                            f55oSuccessorEncounterStarted ? 1u : 0u,
+                            f55oSuccessorReservationCreated ? 1u : 0u,
+                            f55oLateTerminalMatched ? 1u : 0u,
+                            f55oSuccessorReservationPreserved ? 1u : 0u,
+                            f55oNoHealOrManaSpend ? 1u : 0u,
+                            f55oSpellEventReaped ? 1u : 0u,
+                            f55oCleanup ? 1u : 0u,
+                            static_cast<unsigned long long>(f55oOldEncounterId),
+                            static_cast<unsigned long long>(f55oSuccessorEncounterId),
+                            static_cast<unsigned long long>(f55oActionId),
+                            static_cast<unsigned long long>(f55oSuccessorActionId));
+                        if (f55oPassed)
+                            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                                "[PartyBotSimulator] PASS: F55o closed an encounter while a real Core Priest Lesser Heal remained pending, opened a successor encounter, and verified the old Interrupted terminal could not remove the successor encounter's HealReservation.");
+ 
                         CoreSpellTerminalEvent staleTerminal;
                         staleTerminal.actionId = f53fStaleActionId;
                         staleTerminal.encounterId = f53bCoordinator->GetEncounterId() + 1;

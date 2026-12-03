@@ -19134,8 +19134,8 @@ static void NotifyPartyBotsOfGroupMemberRemoval(Player* removedMember, Group* ol
     uint64 const removedGuid = removedMember->GetObjectGuid().GetRawValue();
 
     // Group membership can change while a Player remains alive and on the same
-    // Map. Notify only Bots on this exact Map: their shared Coordinator is
-    // Map-thread confined, and a different Map/instance owns a different shard.
+    // Map. Notify AIs on this exact Map; ordinary PlayerAIs inherit a no-op.
+    // PartyBot coordinators are Map-thread confined and each Map owns its shard.
     for (Group::MemberSlotList::const_iterator itr = oldGroup->GetMemberSlots().begin();
          itr != oldGroup->GetMemberSlots().end(); ++itr)
     {

@@ -539,8 +539,16 @@ EncounterTransition PartyCoordinator::CloseEncounter(std::uint32_t nowMs, char c
     transition.elapsedMs = nowMs - m_encounterStartedAtMs;
     transition.reason = reason ? reason : "explicit_end";
 
-    // In-flight threat reservations are scoped to this encounter. Once the
-    // encounter closes, retaining them would veto actions in a later fight.
+    // Heal reservations are encounter-scoped. A pending cast may never deliver
+    // a terminal after teardown, so do not retain its forecast against the next
+    // encounter. Other reservation types keep their existing lifecycle.
+    m_reservations.erase(std::remove_if(m_reservations.begin(), m_reservations.end(),
+        [](Reservation const& reservation)
+        {
+            return reservation.type == ReservationType::Heal;
+        }), m_reservations.end());
+
+    // In-flight threat reservations are scoped to this encounter as well.
     m_threatReservations.clear();
     m_encounterActive = false;
     m_encounterId = 0;

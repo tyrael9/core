@@ -319,6 +319,32 @@ bool PartyCoordinator::ReleaseReservationsForTarget(Guid targetGuid) {
     return m_reservations.size() != originalSize;
 }
 
+bool PartyCoordinator::ReconcileHealReservationsForMembers(
+    std::vector<Guid> const& memberGuids)
+{
+    // An empty or malformed roster is not authoritative; retain reservations
+    // rather than clearing a shard because its snapshot could not be built.
+    if (memberGuids.empty())
+        return false;
+
+    auto isCurrentMember = [&memberGuids](Guid guid)
+    {
+        return guid && std::find(
+            memberGuids.begin(), memberGuids.end(), guid) != memberGuids.end();
+    };
+
+    std::size_t const originalSize = m_reservations.size();
+    m_reservations.erase(std::remove_if(
+        m_reservations.begin(), m_reservations.end(),
+        [&isCurrentMember](Reservation const& reservation)
+        {
+            return reservation.type == ReservationType::Heal &&
+                (!isCurrentMember(reservation.targetGuid) ||
+                 !isCurrentMember(reservation.ownerGuid));
+        }), m_reservations.end());
+    return m_reservations.size() != originalSize;
+}
+
 ActionId PartyCoordinator::NextActionId() {
     // Action IDs outlive an encounter and may be delivered after a Bot changes
     // map shards. A process-wide namespace prevents cross-coordinator reuse.

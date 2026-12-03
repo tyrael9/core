@@ -5,6 +5,7 @@
 #include "Value.h"
 #include "ShadowStrategies.h"
 #include "DpsAssistTrigger.h"
+#include "TankThreatTrigger.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -6807,6 +6808,186 @@ void TestDpsAssistPolicyComposition()
     assert(!trigger.IsActive(nonDpsContext));
 }
 
+ActionCandidate const* FindTankThreatCandidate(
+    std::vector<ActionCandidate> const& candidates, Guid targetGuid)
+{
+    for (ActionCandidate const& candidate : candidates)
+        if (candidate.targetGuid == targetGuid)
+            return &candidate;
+    return nullptr;
+}
+
+void TestTankThreatPolicyComposition()
+{
+    TankThreatTrigger trigger;
+    assert(trigger.GetName() == "tank_threat");
+
+    PartySnapshot snapshot;
+    snapshot.groupId = 900;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9001;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tankBot, assignedMainTank, healer, damage, support;
+    ConfigureMember(tankBot, 11, PartyRole::Tank, 100, 100, false);
+    ConfigureMember(assignedMainTank, 22, PartyRole::Unknown, 100, 100, true);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    ConfigureMember(damage, 44, PartyRole::RangedDamage, 100, 100);
+    ConfigureMember(support, 55, PartyRole::Support, 100, 100);
+    for (PartyMemberSnapshot* member :
+         {&tankBot, &assignedMainTank, &healer, &damage, &support})
+    {
+        member->mapId = snapshot.mapId;
+        member->instanceId = snapshot.instanceId;
+    }
+    tankBot.victimGuid = 5005;
+    tankBot.selectionGuid = 5005;
+    snapshot.members = {tankBot, assignedMainTank, healer, damage, support};
+
+    HostileSnapshot healerPeel;
+    healerPeel.guid = 5001;
+    healerPeel.victimGuid = healer.guid;
+    healerPeel.alive = true;
+
+    HostileSnapshot damagePeel;
+    damagePeel.guid = 5002;
+    damagePeel.victimGuid = damage.guid;
+    damagePeel.alive = true;
+
+    HostileSnapshot assignedMainTankTarget;
+    assignedMainTankTarget.guid = 5003;
+    assignedMainTankTarget.victimGuid = assignedMainTank.guid;
+    assignedMainTankTarget.alive = true;
+
+    HostileSnapshot crowdControl;
+    crowdControl.guid = 5004;
+    crowdControl.victimGuid = healer.guid;
+    crowdControl.alive = true;
+    crowdControl.crowdControlProtected = true;
+
+    HostileSnapshot currentTankVictim;
+    currentTankVictim.guid = 5005;
+    currentTankVictim.victimGuid = tankBot.guid;
+    currentTankVictim.alive = true;
+
+    HostileSnapshot deadHostile;
+    deadHostile.guid = 5006;
+    deadHostile.victimGuid = healer.guid;
+    deadHostile.alive = false;
+
+    HostileSnapshot fallbackHealerPeel;
+    fallbackHealerPeel.guid = 5007;
+    fallbackHealerPeel.victimGuid = 9999; // current victim is outside the party
+
+    ThreatEntrySnapshot inaccessibleDamage;
+    inaccessibleDamage.unitGuid = damage.guid;
+    inaccessibleDamage.threat = 900.0f;
+    inaccessibleDamage.online = true;
+    inaccessibleDamage.accessible = false;
+
+    ThreatEntrySnapshot offlineDamage;
+    offlineDamage.unitGuid = damage.guid;
+    offlineDamage.threat = 800.0f;
+    offlineDamage.online = false;
+    offlineDamage.accessible = true;
+
+    ThreatEntrySnapshot nonFiniteDamage;
+    nonFiniteDamage.unitGuid = damage.guid;
+    nonFiniteDamage.threat = std::numeric_limits<float>::infinity();
+    nonFiniteDamage.online = true;
+    nonFiniteDamage.accessible = true;
+
+    ThreatEntrySnapshot tankThreat;
+    tankThreat.unitGuid = tankBot.guid;
+    tankThreat.threat = 1.0f;
+    tankThreat.online = true;
+    tankThreat.accessible = true;
+
+    ThreatEntrySnapshot validHealerThreat;
+    validHealerThreat.unitGuid = healer.guid;
+    validHealerThreat.threat = 5.0f;
+    validHealerThreat.online = true;
+    validHealerThreat.accessible = true;
+    fallbackHealerPeel.alive = true;
+    fallbackHealerPeel.threat = {
+        inaccessibleDamage, offlineDamage, nonFiniteDamage,
+        tankThreat, validHealerThreat
+    };
+
+    snapshot.hostiles = {
+        healerPeel, damagePeel, assignedMainTankTarget, crowdControl,
+        currentTankVictim, deadHostile, fallbackHealerPeel
+    };
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, tankBot, coordinator, 1000);
+    assert(trigger.IsActive(context));
+
+    std::vector<ActionCandidate> candidates;
+    trigger.CollectCandidates(context, candidates);
+    assert(candidates.size() == 3);
+
+    ActionCandidate const* healerCandidate =
+        FindTankThreatCandidate(candidates, healerPeel.guid);
+    ActionCandidate const* damageCandidate =
+        FindTankThreatCandidate(candidates, damagePeel.guid);
+    ActionCandidate const* fallbackCandidate =
+        FindTankThreatCandidate(candidates, fallbackHealerPeel.guid);
+    assert(healerCandidate && damageCandidate && fallbackCandidate);
+    assert(healerCandidate->actionName == "core_select_hostile_target");
+    assert(damageCandidate->actionName == "core_select_hostile_target");
+    assert(fallbackCandidate->actionName == "core_select_hostile_target");
+    assert(healerCandidate->basePriority == 320.0f);
+    assert(damageCandidate->basePriority == 260.0f);
+    assert(fallbackCandidate->basePriority == 320.0f);
+    assert(healerCandidate->channel == ActionChannel::Targeting);
+    assert(!FindTankThreatCandidate(candidates, assignedMainTankTarget.guid));
+    assert(!FindTankThreatCandidate(candidates, currentTankVictim.guid));
+    assert(!FindTankThreatCandidate(candidates, crowdControl.guid));
+    assert(!FindTankThreatCandidate(candidates, deadHostile.guid));
+
+    tankBot.selectionGuid = healerPeel.guid;
+    PartySnapshot selectedSnapshot = snapshot;
+    selectedSnapshot.members[0] = tankBot;
+    DecisionContext selectedContext(
+        selectedSnapshot, tankBot, coordinator, 1100);
+    candidates.clear();
+    trigger.CollectCandidates(selectedContext, candidates);
+    healerCandidate = FindTankThreatCandidate(candidates, healerPeel.guid);
+    assert(healerCandidate);
+    assert(healerCandidate->actionName == "core_attack_target");
+
+    // A Main Tank assignment is not a substitute for an acting Tank role.
+    PartyMemberSnapshot damageMainTank = tankBot;
+    damageMainTank.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
+    damageMainTank.isMainTank = true;
+    DecisionContext assignedOnlyContext(
+        snapshot, damageMainTank, coordinator, 1200);
+    assert(!trigger.IsActive(assignedOnlyContext));
+
+    // Incomplete hostile-source closure must never produce a Tank target.
+    PartySnapshot incomplete = snapshot;
+    incomplete.hostilesComplete = false;
+    DecisionContext incompleteContext(
+        incomplete, tankBot, coordinator, 1300);
+    candidates.clear();
+    trigger.CollectCandidates(incompleteContext, candidates);
+    assert(candidates.empty());
+
+    // A same-GUID party member from a different map/instance is not a victim
+    // candidate for this snapshot.
+    PartySnapshot foreignVictim = snapshot;
+    foreignVictim.members[2].instanceId += 1;
+    foreignVictim.hostiles.resize(1);
+    foreignVictim.hostiles[0].victimGuid = healer.guid;
+    DecisionContext foreignContext(
+        foreignVictim, tankBot, coordinator, 1400);
+    candidates.clear();
+    trigger.CollectCandidates(foreignContext, candidates);
+    assert(candidates.empty());
+}
+
 void ConfigureThreat(HostileSnapshot& hostile, Guid victimGuid, float victimThreat,
                      Guid memberGuid, float memberThreat, bool meleeReachable) {
     hostile.guid = 9001;
@@ -8894,6 +9075,7 @@ int main() {
     TestTankPeelTargetShadowStrategy();
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
+    TestTankThreatPolicyComposition();
     TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness();
     TestThreatImpactBudgetUsesFanoutAndReservations();
     TestThreatImpactBudgetUnknownAndCurrentVictimCases();

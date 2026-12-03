@@ -4724,6 +4724,43 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
         bool f54bOwnReservationReleased = false;
         bool f54bOtherHealerReservationPreserved = false;
         uint32 f54bExpectedOwnReservationAmount = 0;
+        // F55g: real Core Failed/Interrupted heal terminal and resource outcomes.
+        bool f55gPassed = false;
+        bool f55gSpellRowReady = false;
+        bool f55gDecoyReservationsSeeded = false;
+        bool f55gFailedCastAccepted = false;
+        bool f55gFailedTraceBound = false;
+        bool f55gFailedGcdAdded = false;
+        bool f55gFailedTerminalFailed = false;
+        bool f55gFailedReservationReleased = false;
+        bool f55gFailedOtherRowsPreserved = false;
+        bool f55gFailedNoHeal = false;
+        bool f55gFailedManaPreserved = false;
+        bool f55gFailedCooldownReady = false;
+        bool f55gFailedGcdRetained = false;
+        bool f55gFailedEventReaped = false;
+        bool f55gInterruptedCastAccepted = false;
+        bool f55gInterruptedTraceBound = false;
+        bool f55gInterruptedTerminalInterrupted = false;
+        bool f55gInterruptedReservationReleased = false;
+        bool f55gInterruptedOtherRowsPreserved = false;
+        bool f55gInterruptedNoHeal = false;
+        bool f55gInterruptedManaUnchanged = false;
+        bool f55gInterruptedCooldownReady = false;
+        bool f55gInterruptedGcdReset = false;
+        bool f55gInterruptedEventReaped = false;
+        bool f55gCleanup = false;
+        uint32 f55gManaCost = 0;
+        uint32 f55gFailedManaAtImpact = 0;
+        uint32 f55gFailedManaAfter = 0;
+        uint32 f55gFailedHealthBefore = 0;
+        uint32 f55gFailedHealthAfter = 0;
+        uint32 f55gInterruptedManaBefore = 0;
+        uint32 f55gInterruptedManaAfter = 0;
+        uint32 f55gInterruptedHealthBefore = 0;
+        uint32 f55gInterruptedHealthAfter = 0;
+        ActionId f55gFailedActionId = 0;
+        ActionId f55gInterruptedActionId = 0;
         bool f54cEngineCastSkipped = false;
         bool f54cExternalDirectCaptured = false;
         bool f54cHotCaptured = false;
@@ -6493,6 +6530,421 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                                 "[PartyBotSimulator] F54i same-timestamp Heal/Damage fail-closed fixture failed.");
 
+                        // F55g: real Core HealReservation terminal/resource matrix.
+                        // Successful completion is already covered by F54b. Here
+                        // accepted instant heals fail at Core CheckPower or are
+                        // explicitly interrupted while PREPARING. Both paths must
+                        // notify the exact terminal and release only their own row.
+                        SpellEntry const* const f55gSpell =
+                            sSpellMgr.GetSpellEntry(19236); // Desperate Prayer.
+                        Guid const f55gPriestGuid =
+                            priest->GetObjectGuid().GetRawValue();
+                        Guid const f55gTankGuid = tankGuid.GetRawValue();
+                        Guid const f55gOtherBotGuid =
+                            players[4]->GetObjectGuid().GetRawValue();
+                        f55gSpellRowReady =
+                            f54bHealListenerRegistered && listenerRegistered &&
+                            f55gSpell && f55gSpell->Id == 19236 &&
+                            f55gSpell->ScriptId == 0 &&
+                            f55gSpell->speed == 0.0f &&
+                            f55gSpell->GetCastTime(priest) == 0 &&
+                            IsSupportedSingleTargetDirectHealSpellShape(f55gSpell) &&
+                            f55gSpell->Effect[0] == SPELL_EFFECT_HEAL &&
+                            f55gSpell->Effect[1] == 0 &&
+                            f55gSpell->EffectImplicitTargetA[0] ==
+                                TARGET_UNIT_CASTER &&
+                            f55gSpell->EffectImplicitTargetB[0] == TARGET_NONE;
+                        if (f55gSpellRowReady && !priest->HasSpell(f55gSpell->Id))
+                            priest->LearnSpell(f55gSpell->Id, false);
+                        f55gSpellRowReady =
+                            f55gSpellRowReady && priest->HasSpell(f55gSpell->Id);
+                        if (f55gSpellRowReady)
+                        {
+                            f55gManaCost = Spell::CalculatePowerCost(
+                                f55gSpell, priest, nullptr, nullptr, false);
+                            f55gSpellRowReady = f55gManaCost > 0;
+                        }
+
+                        auto f55gHasReservation =
+                            [&](ActionId actionId, Guid targetGuid,
+                                Guid ownerGuid, uint32 spellId) -> bool
+                        {
+                            for (Reservation const& row :
+                                 f53bCoordinator->GetReservations())
+                            {
+                                if (row.type == ReservationType::Heal &&
+                                    row.actionId == actionId &&
+                                    row.targetGuid == targetGuid &&
+                                    row.ownerGuid == ownerGuid &&
+                                    row.spellId == spellId)
+                                    return true;
+                            }
+                            return false;
+                        };
+                        auto f55gCountSpellEvents =
+                            [&](Spell* const spell) -> uint32
+                        {
+                            if (!spell)
+                                return 0;
+                            uint32 count = 0;
+                            for (auto const& event : priest->m_Events.GetEvents())
+                            {
+                                SpellEvent* spellEvent =
+                                    dynamic_cast<SpellEvent*>(event.second);
+                                if (spellEvent && spellEvent->GetSpell() == spell)
+                                    ++count;
+                            }
+                            return count;
+                        };
+                        Reservation f55gSameBotOtherTarget;
+                        f55gSameBotOtherTarget.type = ReservationType::Heal;
+                        f55gSameBotOtherTarget.targetGuid = f55gTankGuid;
+                        f55gSameBotOtherTarget.ownerGuid = f55gPriestGuid;
+                        f55gSameBotOtherTarget.expiresAtMs =
+                            WorldTimer::getMSTime() + 60000u;
+                        f55gSameBotOtherTarget.amount = 47u;
+                        f55gSameBotOtherTarget.spellId = lesserHealRankOne->Id;
+                        f55gSameBotOtherTarget.actionId =
+                            f53bCoordinator->NextActionId();
+                        Reservation f55gOtherBotSameTarget;
+                        f55gOtherBotSameTarget.type = ReservationType::Heal;
+                        f55gOtherBotSameTarget.targetGuid = f55gPriestGuid;
+                        f55gOtherBotSameTarget.ownerGuid = f55gOtherBotGuid;
+                        f55gOtherBotSameTarget.expiresAtMs =
+                            WorldTimer::getMSTime() + 60000u;
+                        f55gOtherBotSameTarget.amount = 31u;
+                        f55gOtherBotSameTarget.spellId = f55gSpell
+                            ? f55gSpell->Id : 0u;
+                        f55gOtherBotSameTarget.actionId =
+                            f53bCoordinator->NextActionId();
+                        bool const f55gSameBotSeeded =
+                            f55gSpellRowReady && f53bCoordinator->TryReserve(
+                                f55gSameBotOtherTarget, WorldTimer::getMSTime());
+                        bool const f55gOtherBotSeeded =
+                            f55gSpellRowReady && f53bCoordinator->TryReserve(
+                                f55gOtherBotSameTarget, WorldTimer::getMSTime());
+                        f55gDecoyReservationsSeeded =
+                            f55gSameBotSeeded && f55gOtherBotSeeded;
+
+                        auto f55gAttempt =
+                            [&](ActionId actionId, char const* actionName)
+                        {
+                            EngineActionTraceEvent event;
+                            event.stage = EngineActionTraceStage::Attempt;
+                            event.actionId = actionId;
+                            event.actionName = actionName;
+                            event.targetGuid = f55gPriestGuid;
+                            event.spellId = f55gSpell->Id;
+                            event.channel = ActionChannel::GlobalCooldown;
+                            event.priority = 100.0f;
+                            event.attempted = true;
+                            priestHealerAI->OnEngineActionEvent(f53bContext, event);
+                        };
+                        auto f55gResult =
+                            [&](ActionId actionId, char const* reason)
+                        {
+                            EngineActionTraceEvent event;
+                            event.stage = EngineActionTraceStage::Result;
+                            event.actionId = actionId;
+                            event.actionName = "F55g_HealReservation";
+                            event.targetGuid = f55gPriestGuid;
+                            event.spellId = f55gSpell->Id;
+                            event.channel = ActionChannel::GlobalCooldown;
+                            event.priority = 100.0f;
+                            event.result = ActionResult::Success;
+                            event.reason = reason;
+                            priestHealerAI->OnEngineActionEvent(f53bContext, event);
+                        };
+                        auto f55gClearResources = [&]()
+                        {
+                            if (f55gSpell->Category)
+                                priest->RemoveSpellCategoryCooldown(
+                                    f55gSpell->Category, false);
+                            priest->RemoveSpellCooldown(f55gSpell, false);
+                            priest->ResetGCD(f55gSpell);
+                        };
+
+                        if (f55gSpellRowReady && f55gDecoyReservationsSeeded)
+                        {
+                            // Failed at impact: accepted with sufficient mana,
+                            // then lose exactly enough mana for Core CheckPower
+                            // to reject. TakePower must not run on this path.
+                            f55gClearResources();
+                            priest->SetPower(
+                                POWER_MANA, priest->GetMaxPower(POWER_MANA));
+                            priest->SetHealth(std::max<uint32>(
+                                1u, priest->GetMaxHealth() / 2u));
+                            f55gFailedHealthBefore = priest->GetHealth();
+                            f55gFailedActionId = f53bCoordinator->NextActionId();
+                            Reservation failedReservation;
+                            failedReservation.type = ReservationType::Heal;
+                            failedReservation.targetGuid = f55gPriestGuid;
+                            failedReservation.ownerGuid = f55gPriestGuid;
+                            failedReservation.expiresAtMs =
+                                WorldTimer::getMSTime() + 60000u;
+                            failedReservation.amount = 83u;
+                            failedReservation.spellId = f55gSpell->Id;
+                            failedReservation.actionId = f55gFailedActionId;
+                            bool const failedRowSeeded = f53bCoordinator->TryReserve(
+                                failedReservation, WorldTimer::getMSTime());
+
+                            std::size_t const beforeFailedTerminal = listener->events.size();
+                            f55gAttempt(f55gFailedActionId, "F55g_Heal_Failed");
+                            SpellCastResult const failedCastResult =
+                                priest->CastSpell(priest, f55gSpell, false);
+                            Spell* const failedSpell =
+                                priest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                            f55gFailedCastAccepted =
+                                failedCastResult == SPELL_CAST_OK && failedSpell;
+                            f55gFailedTraceBound =
+                                f55gFailedCastAccepted &&
+                                failedSpell->getState() == SPELL_STATE_PREPARING &&
+                                failedSpell->GetCastedTime() == 0 &&
+                                failedSpell->GetPartyBotTraceActionId() ==
+                                    f55gFailedActionId &&
+                                failedSpell->IsPartyBotTraceEngineAction() &&
+                                f55gHasReservation(f55gFailedActionId,
+                                    f55gPriestGuid, f55gPriestGuid, f55gSpell->Id) &&
+                                f55gCountSpellEvents(failedSpell) == 1u;
+                            if (f55gFailedCastAccepted)
+                                f55gResult(
+                                    f55gFailedActionId, "f55g_core_cast_started");
+                            f55gFailedGcdAdded =
+                                f55gFailedCastAccepted &&
+                                priest->HasGCD(f55gSpell);
+                            f55gFailedManaAtImpact =
+                                f55gManaCost - 1u;
+                            priest->SetPower(
+                                POWER_MANA, f55gFailedManaAtImpact);
+
+                            for (uint32 tick = 0;
+                                 f55gFailedCastAccepted &&
+                                 (priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
+                                  f55gCountSpellEvents(failedSpell) != 0u) &&
+                                 tick < 10u;
+                                 ++tick)
+                            {
+                                std::this_thread::sleep_for(
+                                    std::chrono::milliseconds(10));
+                                priest->Unit::Update(10u, 10u);
+                            }
+                            f55gFailedHealthAfter = priest->GetHealth();
+                            f55gFailedManaAfter = priest->GetPower(POWER_MANA);
+                            if (listener->events.size() == beforeFailedTerminal + 1u)
+                            {
+                                CoreSpellTerminalEvent const& terminal =
+                                    listener->events.back();
+                                f55gFailedTerminalFailed =
+                                    terminal.actionId == f55gFailedActionId &&
+                                    terminal.encounterId ==
+                                        f53bCoordinator->GetEncounterId() &&
+                                    terminal.targetGuid == f55gPriestGuid &&
+                                    terminal.spellId == f55gSpell->Id &&
+                                    terminal.status == CoreSpellTerminalStatus::Failed;
+                            }
+                            f55gFailedReservationReleased =
+                                failedRowSeeded &&
+                                !f55gHasReservation(f55gFailedActionId,
+                                    f55gPriestGuid, f55gPriestGuid, f55gSpell->Id);
+                            f55gFailedOtherRowsPreserved =
+                                f55gHasReservation(f55gSameBotOtherTarget.actionId,
+                                    f55gTankGuid, f55gPriestGuid,
+                                    lesserHealRankOne->Id) &&
+                                f55gHasReservation(f55gOtherBotSameTarget.actionId,
+                                    f55gPriestGuid, f55gOtherBotGuid,
+                                    f55gSpell->Id);
+                            f55gFailedNoHeal =
+                                f55gFailedHealthAfter == f55gFailedHealthBefore;
+                            f55gFailedManaPreserved =
+                                f55gFailedManaAfter == f55gFailedManaAtImpact;
+                            f55gFailedCooldownReady =
+                                priest->IsSpellReady(f55gSpell);
+                            f55gFailedGcdRetained =
+                                f55gFailedGcdAdded && priest->HasGCD(f55gSpell);
+                            f55gFailedEventReaped =
+                                !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                f55gCountSpellEvents(failedSpell) == 0u;
+                            if (priest->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                                priest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                            f55gClearResources();
+                            priest->SetHealth(tankHealthBeforeRestore);
+                            priest->SetPower(POWER_MANA, priestManaBeforeRestore);
+                        }
+
+                        if (f55gSpellRowReady && f55gDecoyReservationsSeeded)
+                        {
+                            // Interrupted while PREPARING: Core cancel should
+                            // reset GCD, leave mana/cooldown untouched and emit
+                            // one Interrupted (not Failed) terminal.
+                            f55gClearResources();
+                            priest->SetPower(
+                                POWER_MANA, priest->GetMaxPower(POWER_MANA));
+                            priest->SetHealth(std::max<uint32>(
+                                1u, priest->GetMaxHealth() / 2u));
+                            f55gInterruptedHealthBefore = priest->GetHealth();
+                            f55gInterruptedManaBefore =
+                                priest->GetPower(POWER_MANA);
+                            f55gInterruptedActionId =
+                                f53bCoordinator->NextActionId();
+                            Reservation interruptedReservation;
+                            interruptedReservation.type = ReservationType::Heal;
+                            interruptedReservation.targetGuid = f55gPriestGuid;
+                            interruptedReservation.ownerGuid = f55gPriestGuid;
+                            interruptedReservation.expiresAtMs =
+                                WorldTimer::getMSTime() + 60000u;
+                            interruptedReservation.amount = 89u;
+                            interruptedReservation.spellId = f55gSpell->Id;
+                            interruptedReservation.actionId =
+                                f55gInterruptedActionId;
+                            bool const interruptedRowSeeded =
+                                f53bCoordinator->TryReserve(
+                                    interruptedReservation, WorldTimer::getMSTime());
+                            std::size_t const beforeInterruptedTerminal =
+                                listener->events.size();
+                            f55gAttempt(f55gInterruptedActionId,
+                                "F55g_Heal_Interrupted");
+                            SpellCastResult const interruptedCastResult =
+                                priest->CastSpell(priest, f55gSpell, false);
+                            Spell* const interruptedSpell =
+                                priest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                            f55gInterruptedCastAccepted =
+                                interruptedCastResult == SPELL_CAST_OK &&
+                                interruptedSpell;
+                            f55gInterruptedTraceBound =
+                                f55gInterruptedCastAccepted &&
+                                interruptedSpell->getState() ==
+                                    SPELL_STATE_PREPARING &&
+                                interruptedSpell->GetCastedTime() == 0 &&
+                                interruptedSpell->GetPartyBotTraceActionId() ==
+                                    f55gInterruptedActionId &&
+                                interruptedSpell->IsPartyBotTraceEngineAction() &&
+                                f55gHasReservation(f55gInterruptedActionId,
+                                    f55gPriestGuid, f55gPriestGuid, f55gSpell->Id) &&
+                                f55gCountSpellEvents(interruptedSpell) == 1u;
+                            if (f55gInterruptedCastAccepted)
+                                f55gResult(
+                                    f55gInterruptedActionId,
+                                    "f55g_core_cast_started");
+                            bool const interruptedGcdAdded =
+                                f55gInterruptedCastAccepted &&
+                                priest->HasGCD(f55gSpell);
+                            if (interruptedSpell)
+                                priest->InterruptSpell(
+                                    CURRENT_GENERIC_SPELL, true);
+                            for (uint32 tick = 0;
+                                 interruptedSpell &&
+                                 f55gCountSpellEvents(interruptedSpell) != 0u &&
+                                 tick < 10u;
+                                 ++tick)
+                            {
+                                std::this_thread::sleep_for(
+                                    std::chrono::milliseconds(10));
+                                priest->Unit::Update(10u, 10u);
+                            }
+                            f55gInterruptedHealthAfter = priest->GetHealth();
+                            f55gInterruptedManaAfter =
+                                priest->GetPower(POWER_MANA);
+                            if (listener->events.size() ==
+                                beforeInterruptedTerminal + 1u)
+                            {
+                                CoreSpellTerminalEvent const& terminal =
+                                    listener->events.back();
+                                f55gInterruptedTerminalInterrupted =
+                                    terminal.actionId == f55gInterruptedActionId &&
+                                    terminal.encounterId ==
+                                        f53bCoordinator->GetEncounterId() &&
+                                    terminal.targetGuid == f55gPriestGuid &&
+                                    terminal.spellId == f55gSpell->Id &&
+                                    terminal.status ==
+                                        CoreSpellTerminalStatus::Interrupted;
+                            }
+                            f55gInterruptedReservationReleased =
+                                interruptedRowSeeded &&
+                                !f55gHasReservation(f55gInterruptedActionId,
+                                    f55gPriestGuid, f55gPriestGuid, f55gSpell->Id);
+                            f55gInterruptedOtherRowsPreserved =
+                                f55gHasReservation(f55gSameBotOtherTarget.actionId,
+                                    f55gTankGuid, f55gPriestGuid,
+                                    lesserHealRankOne->Id) &&
+                                f55gHasReservation(f55gOtherBotSameTarget.actionId,
+                                    f55gPriestGuid, f55gOtherBotGuid,
+                                    f55gSpell->Id);
+                            f55gInterruptedNoHeal =
+                                f55gInterruptedHealthAfter ==
+                                    f55gInterruptedHealthBefore;
+                            f55gInterruptedManaUnchanged =
+                                f55gInterruptedManaAfter ==
+                                    f55gInterruptedManaBefore;
+                            f55gInterruptedCooldownReady =
+                                priest->IsSpellReady(f55gSpell);
+                            f55gInterruptedGcdReset =
+                                interruptedGcdAdded &&
+                                !priest->HasGCD(f55gSpell);
+                            f55gInterruptedEventReaped =
+                                !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                f55gCountSpellEvents(interruptedSpell) == 0u;
+                            f55gClearResources();
+                            priest->SetHealth(tankHealthBeforeRestore);
+                            priest->SetPower(POWER_MANA, priestManaBeforeRestore);
+                        }
+
+                        f55gCleanup =
+                            !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                            priest->GetHealth() == tankHealthBeforeRestore &&
+                            priest->GetPower(POWER_MANA) == priestManaBeforeRestore &&
+                            priest->IsSpellReady(f55gSpell) &&
+                            !priest->HasGCD(f55gSpell);
+                        f55gPassed =
+                            f55gSpellRowReady && f55gDecoyReservationsSeeded &&
+                            f55gFailedCastAccepted && f55gFailedTraceBound &&
+                            f55gFailedGcdAdded && f55gFailedTerminalFailed &&
+                            f55gFailedReservationReleased &&
+                            f55gFailedOtherRowsPreserved && f55gFailedNoHeal &&
+                            f55gFailedManaPreserved && f55gFailedCooldownReady &&
+                            f55gFailedGcdRetained && f55gFailedEventReaped &&
+                            f55gInterruptedCastAccepted &&
+                            f55gInterruptedTraceBound &&
+                            f55gInterruptedTerminalInterrupted &&
+                            f55gInterruptedReservationReleased &&
+                            f55gInterruptedOtherRowsPreserved &&
+                            f55gInterruptedNoHeal &&
+                            f55gInterruptedManaUnchanged &&
+                            f55gInterruptedCooldownReady &&
+                            f55gInterruptedGcdReset &&
+                            f55gInterruptedEventReaped && f55gCleanup;
+                        sLog.Out(LOG_BASIC,
+                            f55gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                            "[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix: rowReady=%u decoyRowsSeeded=%u failedCastAccepted=%u failedTraceBound=%u failedGcdAdded=%u failedTerminalFailed=%u failedReservationReleased=%u failedOtherRowsPreserved=%u failedNoHeal=%u failedManaPreserved=%u failedCooldownReady=%u failedGcdRetained=%u failedEventReaped=%u interruptedCastAccepted=%u interruptedTraceBound=%u interruptedTerminalInterrupted=%u interruptedReservationReleased=%u interruptedOtherRowsPreserved=%u interruptedNoHeal=%u interruptedManaUnchanged=%u interruptedCooldownReady=%u interruptedGcdReset=%u interruptedEventReaped=%u cleanup=%u manaCost=%u failedManaAtImpact=%u failedManaAfter=%u.",
+                            f55gSpellRowReady ? 1u : 0u,
+                            f55gDecoyReservationsSeeded ? 1u : 0u,
+                            f55gFailedCastAccepted ? 1u : 0u,
+                            f55gFailedTraceBound ? 1u : 0u,
+                            f55gFailedGcdAdded ? 1u : 0u,
+                            f55gFailedTerminalFailed ? 1u : 0u,
+                            f55gFailedReservationReleased ? 1u : 0u,
+                            f55gFailedOtherRowsPreserved ? 1u : 0u,
+                            f55gFailedNoHeal ? 1u : 0u,
+                            f55gFailedManaPreserved ? 1u : 0u,
+                            f55gFailedCooldownReady ? 1u : 0u,
+                            f55gFailedGcdRetained ? 1u : 0u,
+                            f55gFailedEventReaped ? 1u : 0u,
+                            f55gInterruptedCastAccepted ? 1u : 0u,
+                            f55gInterruptedTraceBound ? 1u : 0u,
+                            f55gInterruptedTerminalInterrupted ? 1u : 0u,
+                            f55gInterruptedReservationReleased ? 1u : 0u,
+                            f55gInterruptedOtherRowsPreserved ? 1u : 0u,
+                            f55gInterruptedNoHeal ? 1u : 0u,
+                            f55gInterruptedManaUnchanged ? 1u : 0u,
+                            f55gInterruptedCooldownReady ? 1u : 0u,
+                            f55gInterruptedGcdReset ? 1u : 0u,
+                            f55gInterruptedEventReaped ? 1u : 0u,
+                            f55gCleanup ? 1u : 0u,
+                            f55gManaCost, f55gFailedManaAtImpact,
+                            f55gFailedManaAfter);
+                        if (f55gPassed)
+                            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                                "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Priest heal terminals released only their exact HealReservation, preserved decoy reservations, and exhibited the Core mana/GCD/cooldown outcomes without applying a heal.");
+
                         CoreSpellTerminalEvent staleTerminal;
                         staleTerminal.actionId = f53fStaleActionId;
                         staleTerminal.encounterId = f53bCoordinator->GetEncounterId() + 1;
@@ -6521,6 +6973,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
             f54bOtherHealerReservationPreserved;
         bool const f53bPriestDirectHealRuntimePassed =
             f54bPriestHealReservationPassed &&
+            f55gPassed &&
             f53bPriestActionSnapshotReady &&
             f53bPriestActionEncounterStarted &&
             f53bPriestActionCandidatePossible &&

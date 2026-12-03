@@ -68,6 +68,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <cmath>
 #include <thread>
 #include <vector>
@@ -6579,11 +6580,27 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gSpell ? f55gSpell->StartRecoveryTime : 0u;
                         uint32 const f55gMapUpdateInterval =
                             sWorld.getConfig(CONFIG_UINT32_INTERVAL_MAPUPDATE);
+                        // AddGCD anchors its deadline to World::GetCurrentClockTime,
+                        // while Unit::Update prunes it with Map::GetCurrentClockTime.
+                        // Earlier simulator fixtures advance this Map repeatedly
+                        // without advancing the enclosing World tick. Preserve the
+                        // GCD beyond that positive clock lead as well as the cast.
+                        auto const f55gMapWorldClockDeltaMs =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(
+                                map.GetCurrentClockTime() - sWorld.GetCurrentClockTime()).count();
+                        uint64 const f55gMapWorldClockLeadMs =
+                            f55gMapWorldClockDeltaMs > 0
+                                ? static_cast<uint64>(f55gMapWorldClockDeltaMs) : 0u;
+                        uint64 const f55gRequiredRecoveryTime =
+                            static_cast<uint64>(f55gSpell
+                                ? f55gSpell->GetCastTime(priest) : 0u) +
+                            f55gMapUpdateInterval + f55gMapWorldClockLeadMs + 30000u;
                         uint32 const f55gTestStartRecoveryTime = f55gSpell
                             ? std::max<uint32>(
                                 f55gOriginalStartRecoveryTime,
-                                static_cast<uint32>(f55gSpell->GetCastTime(priest)) +
-                                    f55gMapUpdateInterval + 30000u)
+                                static_cast<uint32>(std::min<uint64>(
+                                    f55gRequiredRecoveryTime,
+                                    static_cast<uint64>(std::numeric_limits<int32>::max()))))
                             : 0u;
                         bool f55gRecoveryTimeRestored = false;
 
@@ -6757,10 +6774,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                     std::chrono::milliseconds(10));
                                 priest->Unit::Update(100u, 100u);
                             }
-                            // Sample immediately after Core finishes the
-                            // CheckPower failure and the matching SpellEvent
-                            // is reaped; later fixture bookkeeping must not
-                            // consume the observation window.
+                            // Sample GCD before later fixture checks or cleanup.
+                            // The failed SpellEvent has been reaped by Core.
+                            f55gFailedGcdRetained =
+                                f55gFailedGcdAdded && priest->HasGCD(f55gSpell);
                             f55gFailedHealthAfter = priest->GetHealth();
                             f55gFailedManaAfter = priest->GetPower(POWER_MANA);
                             if (listener->events.size() == beforeFailedTerminal + 1u)
@@ -6792,8 +6809,6 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                 f55gFailedManaAfter == f55gFailedManaAtImpact;
                             f55gFailedCooldownReady =
                                 priest->IsSpellReady(f55gSpell);
-                            f55gFailedGcdRetained =
-                                f55gFailedGcdAdded && priest->HasGCD(f55gSpell);
                             f55gFailedEventReaped =
                                 !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                                 f55gCountSpellEvents(failedSpell) == 0u;
@@ -6957,7 +6972,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gRecoveryTimeRestored;
                         sLog.Out(LOG_BASIC,
                             f55gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                            "[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix: rowReady=%u decoyRowsSeeded=%u failedCastAccepted=%u failedTraceBound=%u failedGcdAdded=%u failedTerminalFailed=%u failedReservationReleased=%u failedOtherRowsPreserved=%u failedNoHeal=%u failedManaPreserved=%u failedCooldownReady=%u failedGcdRetained=%u failedEventReaped=%u interruptedCastAccepted=%u interruptedTraceBound=%u interruptedTerminalInterrupted=%u interruptedReservationReleased=%u interruptedOtherRowsPreserved=%u interruptedNoHeal=%u interruptedManaUnchanged=%u interruptedCooldownReady=%u interruptedGcdReset=%u interruptedEventReaped=%u cleanup=%u recoveryTimeRestored=%u manaCost=%u failedManaAtImpact=%u failedManaAfter=%u testStartRecoveryMs=%u mapUpdateIntervalMs=%u.",
+                            "[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix: rowReady=%u decoyRowsSeeded=%u failedCastAccepted=%u failedTraceBound=%u failedGcdAdded=%u failedTerminalFailed=%u failedReservationReleased=%u failedOtherRowsPreserved=%u failedNoHeal=%u failedManaPreserved=%u failedCooldownReady=%u failedGcdRetained=%u failedEventReaped=%u interruptedCastAccepted=%u interruptedTraceBound=%u interruptedTerminalInterrupted=%u interruptedReservationReleased=%u interruptedOtherRowsPreserved=%u interruptedNoHeal=%u interruptedManaUnchanged=%u interruptedCooldownReady=%u interruptedGcdReset=%u interruptedEventReaped=%u cleanup=%u recoveryTimeRestored=%u manaCost=%u failedManaAtImpact=%u failedManaAfter=%u testStartRecoveryMs=%u mapUpdateIntervalMs=%u mapWorldClockDeltaMs=%lld.",
                             f55gSpellRowReady ? 1u : 0u,
                             f55gDecoyReservationsSeeded ? 1u : 0u,
                             f55gFailedCastAccepted ? 1u : 0u,
@@ -6985,7 +7000,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gRecoveryTimeRestored ? 1u : 0u,
                             f55gManaCost, f55gFailedManaAtImpact,
                             f55gFailedManaAfter, f55gTestStartRecoveryTime,
-                            f55gMapUpdateInterval);
+                            f55gMapUpdateInterval,
+                            static_cast<long long>(f55gMapWorldClockDeltaMs));
                         if (f55gPassed)
                             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                                 "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Lesser Heal (2050) terminals released only their exact HealReservation, preserved decoy reservations, and exhibited Core Mana/GCD/cooldown outcomes without healing.");

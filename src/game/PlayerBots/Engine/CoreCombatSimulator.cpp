@@ -6532,7 +6532,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
                         // F55g: real Core HealReservation terminal/resource matrix.
                         // Successful completion is already covered by F54b. Here
-                        // accepted instant heals fail at Core CheckPower or are
+                        // accepted cast-time heals fail at Core CheckPower or are
                         // explicitly interrupted while PREPARING. Both paths must
                         // notify the exact terminal and release only their own row.
                         SpellEntry const* const f55gSpell =
@@ -6568,6 +6568,18 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                                 f55gSpell, priest, nullptr, nullptr, false);
                             f55gSpellRowReady = f55gManaCost > 0;
                         }
+                        // Preserve Lesser Heal's real cast time and mana cost.
+                        // The GCD must outlive that cast window so the Failed
+                        // branch can distinguish "not reset" from natural expiry.
+                        uint32 const f55gOriginalStartRecoveryTime =
+                            f55gSpell ? f55gSpell->StartRecoveryTime : 0u;
+                        uint32 const f55gTestStartRecoveryTime = f55gSpell
+                            ? std::max<uint32>(
+                                f55gOriginalStartRecoveryTime,
+                                static_cast<uint32>(f55gSpell->GetCastTime(priest)) +
+                                    1500u)
+                            : 0u;
+                        bool f55gRecoveryTimeRestored = false;
 
                         auto f55gHasReservation =
                             [&](ActionId actionId, Guid targetGuid,
@@ -6670,6 +6682,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
 
                         if (f55gSpellRowReady && f55gDecoyReservationsSeeded)
                         {
+                            // Test-only in-memory adjustment: keep GCD alive
+                            // beyond the 1.5s cast so CheckPower failure cannot
+                            // pass/fail merely because the native GCD expired.
+                            f55gSpell->StartRecoveryTime = f55gTestStartRecoveryTime;
                             // Failed at impact: accepted with sufficient mana,
                             // then lose exactly enough mana for Core CheckPower
                             // to reject. TakePower must not run on this path.
@@ -6896,6 +6912,13 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             priest->SetPower(POWER_MANA, f55gPriestManaBeforeRestore);
                         }
 
+                        if (f55gSpell)
+                            f55gSpell->StartRecoveryTime =
+                                f55gOriginalStartRecoveryTime;
+                        f55gRecoveryTimeRestored =
+                            !f55gSpell || f55gSpell->StartRecoveryTime ==
+                                f55gOriginalStartRecoveryTime;
+
                         f55gCleanup =
                             !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                             priest->GetHealth() == f55gPriestHealthBeforeRestore &&
@@ -6919,10 +6942,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gInterruptedManaUnchanged &&
                             f55gInterruptedCooldownReady &&
                             f55gInterruptedGcdReset &&
-                            f55gInterruptedEventReaped && f55gCleanup;
+                            f55gInterruptedEventReaped && f55gCleanup &&
+                            f55gRecoveryTimeRestored;
                         sLog.Out(LOG_BASIC,
                             f55gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                            "[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix: rowReady=%u decoyRowsSeeded=%u failedCastAccepted=%u failedTraceBound=%u failedGcdAdded=%u failedTerminalFailed=%u failedReservationReleased=%u failedOtherRowsPreserved=%u failedNoHeal=%u failedManaPreserved=%u failedCooldownReady=%u failedGcdRetained=%u failedEventReaped=%u interruptedCastAccepted=%u interruptedTraceBound=%u interruptedTerminalInterrupted=%u interruptedReservationReleased=%u interruptedOtherRowsPreserved=%u interruptedNoHeal=%u interruptedManaUnchanged=%u interruptedCooldownReady=%u interruptedGcdReset=%u interruptedEventReaped=%u cleanup=%u manaCost=%u failedManaAtImpact=%u failedManaAfter=%u.",
+                            "[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix: rowReady=%u decoyRowsSeeded=%u failedCastAccepted=%u failedTraceBound=%u failedGcdAdded=%u failedTerminalFailed=%u failedReservationReleased=%u failedOtherRowsPreserved=%u failedNoHeal=%u failedManaPreserved=%u failedCooldownReady=%u failedGcdRetained=%u failedEventReaped=%u interruptedCastAccepted=%u interruptedTraceBound=%u interruptedTerminalInterrupted=%u interruptedReservationReleased=%u interruptedOtherRowsPreserved=%u interruptedNoHeal=%u interruptedManaUnchanged=%u interruptedCooldownReady=%u interruptedGcdReset=%u interruptedEventReaped=%u cleanup=%u recoveryTimeRestored=%u manaCost=%u failedManaAtImpact=%u failedManaAfter=%u.",
                             f55gSpellRowReady ? 1u : 0u,
                             f55gDecoyReservationsSeeded ? 1u : 0u,
                             f55gFailedCastAccepted ? 1u : 0u,
@@ -6947,11 +6971,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
                             f55gInterruptedGcdReset ? 1u : 0u,
                             f55gInterruptedEventReaped ? 1u : 0u,
                             f55gCleanup ? 1u : 0u,
+                            f55gRecoveryTimeRestored ? 1u : 0u,
                             f55gManaCost, f55gFailedManaAtImpact,
                             f55gFailedManaAfter);
                         if (f55gPassed)
                             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                                "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Priest heal terminals released only their exact HealReservation, preserved decoy reservations, and exhibited the Core mana/GCD/cooldown outcomes without applying a heal.");
+                                "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted Lesser Heal (2050) terminals released only their exact HealReservation, preserved decoy reservations, and exhibited Core Mana/GCD/cooldown outcomes without healing.");
 
                         CoreSpellTerminalEvent staleTerminal;
                         staleTerminal.actionId = f53fStaleActionId;

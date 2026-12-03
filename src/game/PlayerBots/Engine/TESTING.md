@@ -80,13 +80,14 @@ The F56a regression trusted push [#2433](https://github.com/tyrael9/core/actions
 
 F55f closes the actual assist-threat fan-out for one successful heal target and the hostile references attached to that target. It does not prove every target selector, multi-target spell, scripted effect or child graph.
 
-## F55g — real Core HealReservation Failed/Interrupted resource lifecycle (trusted runtime pending)
+## F55g — real Core HealReservation Failed/Interrupted resource lifecycle (GCD assertion correction; trusted runtime pending)
 
 The fixture runs inside the existing five-Player `RunEngineCoreRealGroupThreatSnapshotSmokeTest` group and reuses the live Priest `PartyBotAI`, `PartyCoordinator`, `CaptureCoreSpellTerminalListener` and registered `HealReservationTerminalListener`. Each test spell is a real, non-triggered Lesser Heal rank 1 (2050) PREPARING Spell with a queued Core SpellEvent and a matching Engine action trace. No `Spell::cast` bypass or synthetic terminal is used.
 
-- **Failed at impact:** after Core accepts the cast-time Spell with sufficient Mana, the test changes current Mana to `manaCost - 1` and lets the owning Player EventProcessor execute it. Core's `CheckPower` must fail before cooldown/power/effects commit. Require one exact Failed terminal, no health gain, no additional Mana spent, the exact Heal reservation removed, other-owner/action rows preserved, prepared GCD still present, spell cooldown still ready, current-spell slot cleared and SpellEvent reaped.
+- **Failed at impact:** after Core accepts the cast-time Spell with sufficient Mana, the test changes current Mana to `manaCost - 1` and lets the owning Player EventProcessor execute it. Core's `CheckPower` must fail before cooldown/power/effects commit. Require one exact Failed terminal, no health gain, no additional Mana spent, the exact Heal reservation removed, other-owner/action rows preserved, the prepare-time GCD retained beyond the cast window, spell cooldown still ready, current-spell slot cleared and SpellEvent reaped.
 - **Interrupted before impact:** accept the same PREPARING Spell with full Mana, call Core `InterruptSpell`, and let the Player EventProcessor reap it. Require one exact Interrupted terminal (not Failed), no heal, unchanged Mana, exact Heal reservation removal, preserved decoy rows, GCD reset by Core cancellation, spell cooldown still ready and SpellEvent reaped.
-- Restore exact pre-fixture Player health/Mana and clear any fixture GCD/cooldown state. The F55g marker is included in the F53b aggregate Core simulator hard gate and `run-ci.sh` requires each individual flag.
+- For both branches, the simulator temporarily raises only the in-memory `SpellEntry::StartRecoveryTime` to at least cast time + 1,500ms, without changing the real 1.5-second cast time or 30-Mana cost. This prevents the native GCD from expiring inside the Failed observation window. It restores and asserts the exact original recovery-time value before later simulator stages.
+- Restore exact pre-fixture Player health/Mana and clear any fixture GCD/cooldown state. The F55g marker is included in the F53b aggregate Core simulator hard gate and `run-ci.sh` requires every individual flag, including recovery-time restoration and the exact simulator PASS marker.
 
 This complements F54b's trusted real Succeeded HealReservation path and F55d's pure three-status listener matrix. F55g remains **pending trusted Core-runtime validation** and is limited to this Lesser Heal cast-time path; it does not grant cast-time admission or production registration.
 

@@ -592,7 +592,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54v captured Vanilla Desperate Prayer 
 fi
 
 f55g_line="$(grep -F '[PartyBotSimulator] F55g real Core HealReservation terminal/resource matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "rowReady=1" "decoyRowsSeeded=1" "failedCastAccepted=1" "failedTraceBound=1" "failedGcdAdded=1" "failedTerminalFailed=1" "failedReservationReleased=1" "failedOtherRowsPreserved=1" "failedNoHeal=1" "failedManaPreserved=1" "failedCooldownReady=1" "failedGcdRetained=1" "failedEventReaped=1" "interruptedCastAccepted=1" "interruptedTraceBound=1" "interruptedTerminalInterrupted=1" "interruptedReservationReleased=1" "interruptedOtherRowsPreserved=1" "interruptedNoHeal=1" "interruptedManaUnchanged=1" "interruptedCooldownReady=1" "interruptedGcdReset=1" "interruptedEventReaped=1" "cleanup=1"; do
+for expected in "rowReady=1" "decoyRowsSeeded=1" "failedCastAccepted=1" "failedTraceBound=1" "failedGcdAdded=1" "failedTerminalFailed=1" "failedReservationReleased=1" "failedOtherRowsPreserved=1" "failedNoHeal=1" "failedManaPreserved=1" "failedCooldownReady=1" "failedGcdRetained=1" "failedEventReaped=1" "interruptedCastAccepted=1" "interruptedTraceBound=1" "interruptedTerminalInterrupted=1" "interruptedReservationReleased=1" "interruptedOtherRowsPreserved=1" "interruptedNoHeal=1" "interruptedManaUnchanged=1" "interruptedCooldownReady=1" "interruptedGcdReset=1" "interruptedEventReaped=1" "cleanup=1" "recoveryTimeRestored=1"; do
     if [[ "$f55g_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55g HealReservation/resource assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

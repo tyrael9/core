@@ -13050,8 +13050,11 @@ if (f54mPassed)
                  ++tick)
             {
                 std::this_thread::sleep_for(
-                    std::chrono::milliseconds(5));
-                map.Update(5);
+                    std::chrono::milliseconds(10));
+                // The Player owns the queued SpellEvent. Advance that
+                // EventProcessor explicitly; Map::Update alone does not
+                // guarantee this detached simulator Player's spell queue runs.
+                healer->Unit::Update(10u, 10u);
                 ++f54vEventUpdates;
             }
             f54vHealthAfter = healer->GetHealth();
@@ -13075,8 +13078,11 @@ if (f54mPassed)
                  ++tick)
             {
                 std::this_thread::sleep_for(
-                    std::chrono::milliseconds(5));
-                map.Update(5);
+                    std::chrono::milliseconds(10));
+                // The Player owns the queued SpellEvent. Advance that
+                // EventProcessor explicitly; Map::Update alone does not
+                // guarantee this detached simulator Player's spell queue runs.
+                healer->Unit::Update(10u, 10u);
                 ++f54vEventUpdates;
             }
 

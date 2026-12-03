@@ -12948,7 +12948,7 @@ if (f54mPassed)
         return count;
     };
     if (f57aPassed && healer && healer->IsAlive() &&
-        f54nDesperatePrayer && f53bCoordinator &&
+        f54nDesperatePrayer &&
         !healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
         !healer->GetCurrentSpell(CURRENT_CHANNELED_SPELL) &&
         !healer->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
@@ -13001,10 +13001,10 @@ if (f54mPassed)
 
             if (f54vZeroTimer)
             {
-                f53bCoordinator->InvalidateSnapshot();
+                coordinator.InvalidateSnapshot();
                 PartySnapshot const* const snapshot =
                     PartySnapshotBuilder::GetOrBuild(
-                        healer, *f53bCoordinator,
+                        healer, coordinator,
                         WorldTimer::getMSTime(), 0);
                 PartyMemberSnapshot const* const caster =
                     snapshot ? snapshot->FindMember(
@@ -13087,7 +13087,7 @@ if (f54mPassed)
                 healer->RemoveSpellCategoryCooldown(
                     f54nDesperatePrayer->Category, false);
             healer->ResetGCD(f54nDesperatePrayer);
-            f53bCoordinator->InvalidateSnapshot();
+            coordinator.InvalidateSnapshot();
             f54vCleanup =
                 !healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                 countF54vQueuedEvents() == 0 &&
@@ -13103,7 +13103,7 @@ if (f54mPassed)
         f54vZeroArrival && f54vSpellEventQueued && f54vImpactCompleted &&
         f54vActualHeal && f54vSpellEventReaped && f54vCleanup;
     sLog.Out(LOG_BASIC, f54vPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54v queued instant direct-heal timeline: rowReady=%u castAccepted=%u queuedPreparing=%u zeroTimer=%u snapshotCaptured=%u timelineCaptured=%u zeroArrival=%u spellEventQueued=%u impactCompleted=%u actualHeal=%u predictedHeal=%u actualHealAmount=%u eventUpdates=%u snapshotEpoch=%llu spellEventReaped=%u cleanup=%u.",
+        "[PartyBotSimulator] F54v queued instant direct-heal timeline: rowReady=%u castAccepted=%u queuedPreparing=%u zeroTimer=%u snapshotCaptured=%u timelineCaptured=%u zeroArrival=%u spellEventQueued=%u impactCompleted=%u actualHeal=%u predictedHeal=%u actualHealAmount=%u mana=%u/%u eventUpdates=%u snapshotEpoch=%llu spellEventReaped=%u cleanup=%u.",
         f54vRowReady ? 1u : 0u, f54vCastAccepted ? 1u : 0u,
         f54vQueuedPreparing ? 1u : 0u, f54vZeroTimer ? 1u : 0u,
         f54vSnapshotCaptured ? 1u : 0u,
@@ -13112,7 +13112,8 @@ if (f54mPassed)
         f54vSpellEventQueued ? 1u : 0u,
         f54vImpactCompleted ? 1u : 0u,
         f54vActualHeal ? 1u : 0u,
-        f54vPredictedHeal, f54vActualHealAmount, f54vEventUpdates,
+        f54vPredictedHeal, f54vActualHealAmount,
+        f54vManaBefore, f54vManaAfter, f54vEventUpdates,
         static_cast<unsigned long long>(f54vSnapshotEpoch),
         f54vSpellEventReaped ? 1u : 0u,
         f54vCleanup ? 1u : 0u);

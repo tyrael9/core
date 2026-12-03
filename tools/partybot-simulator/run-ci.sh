@@ -603,6 +603,19 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55g real Core Failed and Interrupted L
     exit 1
 fi
 
+
+f55n_line="$(grep -F '[PartyBotSimulator] F55n Core pending-heal timeout and late terminal:' "$LOG_FILE" | tail -n 1)"
+for expected in "castAccepted=1" "traceBound=1" "noTerminalBeforeExpiry=1" "reservationExpiredBeforeTerminal=1" "spellStillPendingAfterExpiry=1" "successorReservationCreated=1" "lateTerminalMatched=1" "successorReservationPreserved=1" "noHealOrManaSpend=1" "spellEventReaped=1" "cleanup=1"; do
+    if [[ "$f55n_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55n Core no-terminal timeout assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55n held a real Core Priest Lesser Heal SpellEvent pending without a terminal, expired its HealReservation first, allowed another owner to reserve the target, and proved the late Interrupted terminal preserved that successor reservation before normal Core event cleanup." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55n Core no-terminal timeout PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f54k_line="$(grep -F '[PartyBotSimulator] F54k random HoT tick bounds:' "$LOG_FILE" | tail -n 1)"
 for expected in "auraApplied=1" "fractional=1" "snapshotCaptured=1" "timelineCaptured=1" "projectedBounds=1" "tickObserved=1" "actualInBounds=1" "cleanup=1"; do
     if [[ "$f54k_line" != *"$expected"* ]]; then

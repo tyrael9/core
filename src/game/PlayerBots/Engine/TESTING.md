@@ -115,6 +115,15 @@ Trusted push [#47073447560](https://github.com/tyrael9/core/actions/runs/4707344
 
 F55j proves the source-Map target-departure path, not every target invalidation mechanism. It adds no party-target or timed-cast permission and does not change the production healer-registration boundary.
 
+## F55k — target death clears cross-owner HealReservations (trusted Core runtime passed)
+
+The real F52g-C5 resurrection-caster death fixture now seeds a HealReservation owned by another Bot but targeting the caster who is about to die. That same other healer also owns a HealReservation for a different, still-valid target. The fixture drives the real Core death transition through `Player::KillPlayer`, which calls `PartyBotAI::OnAliveStateChanged(false)`. The callback clears reservations targeting the deceased member across owners before its existing owner-scoped cleanup. The test requires the dead-target reservation to disappear while the other healer's unrelated-target reservation survives.
+
+Trusted push [#47075977627](https://github.com/tyrael9/core/actions/runs/47075977627) passed the mandatory F55k PASS marker with targetHealReservation=1, targetHealReleased=1 and unrelatedTargetHealPreserved=1. The full F52g-C5 matrix also passed: the resurrection cast started, Core interrupted it on caster death, the owner's rows were released, other-owner same-target work on a different target was preserved and no resurrection offer was created. The full ARM64 / Vanilla 5875 build, harness syntax, fixture-secret preflight and Core-backed simulator succeeded; GDB inferior/wrapper exit 0 and aggregate Runtime PASS. Artifact [#15703458760](https://github.com/tyrael9/core/actions/runs/47075977627/artifacts/15703458760). Matching PR-safe [#47075989179](https://github.com/tyrael9/core/actions/runs/47075989179) passed pure tests, report collector, Configure, full build and harness syntax; secret-backed runtime skipped by design.
+
+F55k proves the in-world Bot-death target invalidation path only. It does not prove all target invalidation modes, explicit encounter teardown or timeout cleanup, and it does not authorize party-target/timed healing or production healer registration.
+
+
 ## F56a — typed fail-closed effect-closure classifier (trusted CI/runtime regression passed)
 
 Commits [`c77dacb`](https://github.com/tyrael9/core/commit/c77dacbd73ad7ae08834cc096f65727b9d9cad30) and [`329b002`](https://github.com/tyrael9/core/commit/329b0025f817e19926f80c322476d0c8ae421441) added `DirectHealEffectClosureRisk` categories for active AuraScript, hard-coded helpful proc, helpful-proc flags, configured SpellScript, TriggerSpell, TriggerMissile, Dummy and ScriptEffect. The existing estimator helpers retain their boolean fail-closed contract but derive it from the typed classifiers.
@@ -191,7 +200,7 @@ Required F57a assertions:
 
 CI status: trusted push [#2574](https://github.com/tyrael9/core/actions/runs/46332493536) completed successfully, including pure Engine tests, report-collector tests, Configure, full Linux ARM64 / Vanilla 5875 server+realm build, simulator-runner syntax and the Core-backed simulator. The trusted runtime step passed; the aggregate simulator reached `Runtime PASS` and GDB exited normally. PR-safe [#2575](https://github.com/tyrael9/core/actions/runs/46332498510) also passed the build/test/syntax path and intentionally skipped fixture-secret preflight and Core-backed runtime.
 
-F57a is closed as a negative regression of the current `m_timer > 0` veto. It does not permit timed healing. Positive timed-cast admission and live recipient/threat revalidation remain open. F54b proves one real Succeeded HealReservation path; F55g proves the named Lesser Heal Failed/Interrupted Mana/GCD/cooldown outcomes; F55h proves owner-only cleanup on Bot death/source-Map departure; F55i proves pure-engine party-wipe cleanup; and F55j proves cross-owner cleanup for a real source-Map target departure. Other target-invalidation modes, explicit encounter teardown and timeout settlement remain separate H3 work. Do not dispatch Shaman LHW or register a healer action.
+F57a is closed as a negative regression of the current `m_timer > 0` veto. It does not permit timed healing. Positive timed-cast admission and live recipient/threat revalidation remain open. F54b proves one real Succeeded HealReservation path; F55g proves the named Lesser Heal Failed/Interrupted Mana/GCD/cooldown outcomes; F55h proves owner-only cleanup on Bot death/source-Map departure; F55i proves pure-engine party-wipe cleanup; F55j proves cross-owner cleanup for a real source-Map target departure; and F55k proves cross-owner cleanup for an in-world Bot-death target. Other target-invalidation modes, explicit encounter teardown and timeout settlement remain separate H3 work. Do not dispatch Shaman LHW or register a healer action.
 
 ## F58a — survival-first healer target priority (pure policy)
 

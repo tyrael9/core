@@ -3181,6 +3181,88 @@ void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
     assert(!coordinator.ReleaseReservationsForTarget(0));
 }
 
+
+void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
+{
+    PartyCoordinator coordinator;
+    Guid const currentOwner = 901;
+    Guid const currentTarget = 902;
+    Guid const unrelatedCurrentTarget = 903;
+    Guid const departedTarget = 904;
+    Guid const departedOwner = 905;
+    std::vector<Guid> const currentMembers = {
+        currentOwner, currentTarget, unrelatedCurrentTarget
+    };
+
+    Reservation validHeal;
+    validHeal.type = ReservationType::Heal;
+    validHeal.targetGuid = currentTarget;
+    validHeal.ownerGuid = currentOwner;
+    validHeal.expiresAtMs = 5000;
+    validHeal.amount = 25;
+    validHeal.spellId = 2050;
+    validHeal.actionId = coordinator.NextActionId();
+
+    Reservation departedTargetHeal = validHeal;
+    departedTargetHeal.targetGuid = departedTarget;
+    departedTargetHeal.actionId = coordinator.NextActionId();
+
+    Reservation departedOwnerHeal = validHeal;
+    departedOwnerHeal.ownerGuid = departedOwner;
+    departedOwnerHeal.actionId = coordinator.NextActionId();
+
+    Reservation departedTargetAndOwnerHeal = validHeal;
+    departedTargetAndOwnerHeal.targetGuid = departedTarget;
+    departedTargetAndOwnerHeal.ownerGuid = departedOwner;
+    departedTargetAndOwnerHeal.amount = 31;
+    departedTargetAndOwnerHeal.actionId = coordinator.NextActionId();
+
+    Reservation nonHealReservation;
+    nonHealReservation.type = ReservationType::Target;
+    nonHealReservation.targetGuid = departedTarget;
+    nonHealReservation.ownerGuid = currentOwner;
+    nonHealReservation.expiresAtMs = 5000;
+
+    assert(validHeal.actionId && departedTargetHeal.actionId &&
+        departedOwnerHeal.actionId && departedTargetAndOwnerHeal.actionId);
+    assert(coordinator.TryReserve(validHeal, 1000));
+    assert(coordinator.TryReserve(departedTargetHeal, 1000));
+    assert(coordinator.TryReserve(departedOwnerHeal, 1000));
+    assert(coordinator.TryReserve(departedTargetAndOwnerHeal, 1000));
+    assert(coordinator.TryReserve(nonHealReservation, 1000));
+    assert(coordinator.GetReservations().size() == 5);
+
+    assert(coordinator.ReconcileHealReservationsForMembers(currentMembers));
+    auto const reconciled = coordinator.GetReservations();
+    assert(reconciled.size() == 2);
+    assert(std::any_of(reconciled.begin(), reconciled.end(),
+        [validHeal](Reservation const& row)
+        {
+            return row.type == ReservationType::Heal &&
+                row.actionId == validHeal.actionId &&
+                row.targetGuid == validHeal.targetGuid &&
+                row.ownerGuid == validHeal.ownerGuid;
+        }));
+    assert(std::none_of(reconciled.begin(), reconciled.end(),
+        [departedTarget, departedOwner](Reservation const& row)
+        {
+            return row.type == ReservationType::Heal &&
+                (row.targetGuid == departedTarget ||
+                 row.ownerGuid == departedOwner);
+        }));
+    assert(std::any_of(reconciled.begin(), reconciled.end(),
+        [departedTarget](Reservation const& row)
+        {
+            return row.type == ReservationType::Target &&
+                row.targetGuid == departedTarget;
+        }));
+
+    assert(!coordinator.ReconcileHealReservationsForMembers(currentMembers));
+    assert(!coordinator.ReconcileHealReservationsForMembers(
+        std::vector<Guid>()));
+    assert(coordinator.GetReservations().size() == 2);
+}
+
 void TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap()
 {
     PartyCoordinator coordinator;
@@ -8720,6 +8802,7 @@ int main() {
     TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast();
     TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
+    TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();

@@ -6881,23 +6881,23 @@ void TestTankThreatPolicyComposition()
     fallbackHealerPeel.guid = 5007;
     fallbackHealerPeel.victimGuid = 9999; // current victim is outside the party
 
-    ThreatEntrySnapshot inaccessibleDamage;
-    inaccessibleDamage.unitGuid = damage.guid;
-    inaccessibleDamage.threat = 900.0f;
-    inaccessibleDamage.online = true;
-    inaccessibleDamage.accessible = false;
+    ThreatEntrySnapshot inaccessibleForeign;
+    inaccessibleForeign.unitGuid = 66;
+    inaccessibleForeign.threat = 900.0f;
+    inaccessibleForeign.online = true;
+    inaccessibleForeign.accessible = false;
 
-    ThreatEntrySnapshot offlineDamage;
-    offlineDamage.unitGuid = damage.guid;
-    offlineDamage.threat = 800.0f;
-    offlineDamage.online = false;
-    offlineDamage.accessible = true;
+    ThreatEntrySnapshot offlineForeign;
+    offlineForeign.unitGuid = 67;
+    offlineForeign.threat = 800.0f;
+    offlineForeign.online = false;
+    offlineForeign.accessible = true;
 
-    ThreatEntrySnapshot nonFiniteDamage;
-    nonFiniteDamage.unitGuid = damage.guid;
-    nonFiniteDamage.threat = std::numeric_limits<float>::infinity();
-    nonFiniteDamage.online = true;
-    nonFiniteDamage.accessible = true;
+    ThreatEntrySnapshot nonFiniteForeign;
+    nonFiniteForeign.unitGuid = 68;
+    nonFiniteForeign.threat = std::numeric_limits<float>::infinity();
+    nonFiniteForeign.online = true;
+    nonFiniteForeign.accessible = true;
 
     ThreatEntrySnapshot tankThreat;
     tankThreat.unitGuid = tankBot.guid;
@@ -6912,7 +6912,7 @@ void TestTankThreatPolicyComposition()
     validHealerThreat.accessible = true;
     fallbackHealerPeel.alive = true;
     fallbackHealerPeel.threat = {
-        inaccessibleDamage, offlineDamage, nonFiniteDamage,
+        inaccessibleForeign, offlineForeign, nonFiniteForeign,
         tankThreat, validHealerThreat
     };
 
@@ -6969,21 +6969,27 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         duplicateVictimCandidates, healerPeel.guid));
 
-    // A fallback victim must not be inferred by selecting the larger value
-    // from conflicting duplicate Core threat rows for the same party GUID.
+    // A duplicate high-threat Main Tank row must invalidate the entire
+    // fallback ranking; merely skipping it would incorrectly select the
+    // lower-threat DPS row and peel a target that belongs to the Main Tank.
     HostileSnapshot duplicateThreatFallback;
     duplicateThreatFallback.guid = 5008;
     duplicateThreatFallback.victimGuid = 9999; // current victim is outside the party
     duplicateThreatFallback.alive = true;
-    ThreatEntrySnapshot duplicateThreatLow;
-    duplicateThreatLow.unitGuid = damage.guid;
-    duplicateThreatLow.threat = 800.0f;
-    duplicateThreatLow.online = true;
-    duplicateThreatLow.accessible = true;
-    ThreatEntrySnapshot duplicateThreatHigh = duplicateThreatLow;
-    duplicateThreatHigh.threat = 900.0f;
+    ThreatEntrySnapshot duplicateMainTankLow;
+    duplicateMainTankLow.unitGuid = assignedMainTank.guid;
+    duplicateMainTankLow.threat = 1100.0f;
+    duplicateMainTankLow.online = true;
+    duplicateMainTankLow.accessible = true;
+    ThreatEntrySnapshot duplicateMainTankHigh = duplicateMainTankLow;
+    duplicateMainTankHigh.threat = 1200.0f;
+    ThreatEntrySnapshot uniqueDamageThreat;
+    uniqueDamageThreat.unitGuid = damage.guid;
+    uniqueDamageThreat.threat = 900.0f;
+    uniqueDamageThreat.online = true;
+    uniqueDamageThreat.accessible = true;
     duplicateThreatFallback.threat = {
-        duplicateThreatLow, duplicateThreatHigh
+        duplicateMainTankLow, duplicateMainTankHigh, uniqueDamageThreat
     };
     PartySnapshot duplicateThreatRows = snapshot;
     duplicateThreatRows.hostiles.push_back(duplicateThreatFallback);

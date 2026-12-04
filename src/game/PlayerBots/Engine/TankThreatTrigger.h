@@ -95,19 +95,30 @@ private:
         return matches == 1;
     }
 
-    static bool HasUniqueThreatIdentity(HostileSnapshot const& hostile,
-                                         Guid unitGuid)
+    static bool HasUnambiguousPartyThreatRows(
+        PartySnapshot const& snapshot, HostileSnapshot const& hostile)
     {
-        if (!unitGuid)
-            return false;
-
-        std::size_t matches = 0;
-        for (ThreatEntrySnapshot const& entry : hostile.threat)
+        // Fallback ranking compares every party member represented in this
+        // hostile's threat list. Any duplicate Group GUID or duplicate row
+        // for a party GUID could hide the true highest-threat owner.
+        for (std::size_t i = 0; i < snapshot.members.size(); ++i)
         {
-            if (entry.unitGuid == unitGuid && ++matches > 1)
+            Guid const memberGuid = snapshot.members[i].guid;
+            if (!memberGuid)
                 return false;
+
+            for (std::size_t j = i + 1; j < snapshot.members.size(); ++j)
+                if (snapshot.members[j].guid == memberGuid)
+                    return false;
+
+            std::size_t threatMatches = 0;
+            for (ThreatEntrySnapshot const& entry : hostile.threat)
+            {
+                if (entry.unitGuid == memberGuid && ++threatMatches > 1)
+                    return false;
+            }
         }
-        return matches == 1;
+        return true;
     }
 
     static PartyMemberSnapshot const* FindUniqueMember(
@@ -138,16 +149,21 @@ private:
                 return victim;
         }
 
-        // If Core's current victim is not a current party member, use only
-        // accessible, online, finite same-shard threat entries. Unknown,
-        // foreign or malformed values must never create a tank intent.
+        // If Core's current victim is not a current party member, any
+        // duplicate party-member GUID or duplicate threat row makes the
+        // fallback ranking ambiguous. Do not ignore only the duplicated row:
+        // that could hide a higher-threat Tank/Main Tank and select a lower
+        // DPS row instead.
+        if (!HasUnambiguousPartyThreatRows(snapshot, hostile))
+            return nullptr;
+
+        // Use only accessible, online, finite same-shard party threat entries.
+        // Unknown, foreign or malformed values must never create a tank intent.
         PartyMemberSnapshot const* bestMember = nullptr;
         float bestThreat = -1.0f;
         for (ThreatEntrySnapshot const& entry : hostile.threat)
         {
-            if (!entry.unitGuid ||
-                !HasUniqueThreatIdentity(hostile, entry.unitGuid) ||
-                !entry.online || !entry.accessible ||
+            if (!entry.unitGuid || !entry.online || !entry.accessible ||
                 !std::isfinite(entry.threat) || entry.threat < 0.0f)
                 continue;
 

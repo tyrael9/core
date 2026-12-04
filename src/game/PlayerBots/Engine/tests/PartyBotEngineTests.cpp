@@ -7158,6 +7158,58 @@ void TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin()
     assert(!HasTankAggroRecoveryCandidate(
         ccProtected, selectedTank, 1010, hostile.guid, "core_attack_target"));
 
+    // F59b multi-hostile isolation: preserve independent healer/DPS peel
+    // candidates, but do not steal a Main Tank target, break CC, or issue a
+    // redundant retarget for the hostile the Tank is already fighting.
+    HostileSnapshot healerAdd;
+    ConfigureThreat(healerAdd, healer.guid, 100.0f, tank.guid, 50.0f, true);
+    healerAdd.guid = 9101;
+    HostileSnapshot damageAdd;
+    ConfigureThreat(damageAdd, damage.guid, 100.0f, tank.guid, 50.0f, true);
+    damageAdd.guid = 9102;
+    HostileSnapshot mainTankAdd;
+    ConfigureThreat(mainTankAdd, mainTank.guid, 100.0f, tank.guid, 50.0f, true);
+    mainTankAdd.guid = 9103;
+    HostileSnapshot controlledAdd;
+    ConfigureThreat(controlledAdd, healer.guid, 100.0f, tank.guid, 50.0f, true);
+    controlledAdd.guid = 9104;
+    controlledAdd.crowdControlProtected = true;
+    HostileSnapshot tankEngagedAdd;
+    ConfigureThreat(tankEngagedAdd, healer.guid, 100.0f, tank.guid, 50.0f, true);
+    tankEngagedAdd.guid = 9105;
+
+    PartySnapshot multiHostile = snapshot;
+    multiHostile.hostiles = {
+        damageAdd, mainTankAdd, controlledAdd, healerAdd, tankEngagedAdd
+    };
+    PartyMemberSnapshot tankWithCurrentTarget = selectedTank;
+    tankWithCurrentTarget.victimGuid = tankEngagedAdd.guid;
+    DecisionContext multiHostileContext(
+        multiHostile, tankWithCurrentTarget, coordinator, 1010);
+    std::vector<ActionCandidate> multiHostileCandidates;
+    trigger.CollectCandidates(multiHostileContext, multiHostileCandidates);
+    assert(multiHostileCandidates.size() == 2);
+    ActionCandidate const* healerAddCandidate =
+        FindTankThreatCandidate(multiHostileCandidates, healerAdd.guid);
+    ActionCandidate const* damageAddCandidate =
+        FindTankThreatCandidate(multiHostileCandidates, damageAdd.guid);
+    assert(healerAddCandidate && damageAddCandidate);
+    assert(healerAddCandidate->basePriority == 400.0f);
+    assert(damageAddCandidate->basePriority == 340.0f);
+    assert(healerAddCandidate->actionName == "core_select_hostile_target");
+    assert(damageAddCandidate->actionName == "core_select_hostile_target");
+    assert(!FindTankThreatCandidate(multiHostileCandidates, mainTankAdd.guid));
+    assert(!FindTankThreatCandidate(multiHostileCandidates, controlledAdd.guid));
+    assert(!FindTankThreatCandidate(multiHostileCandidates, tankEngagedAdd.guid));
+
+    // Ambiguous duplicate hostile identities invalidate recovery rather than
+    // allowing one of the duplicate rows to win by iteration order.
+    PartySnapshot duplicateHostileIdentity = snapshot;
+    duplicateHostileIdentity.hostiles = {healerAdd, healerAdd};
+    assert(!HasTankAggroRecoveryCandidate(
+        duplicateHostileIdentity, selectedTank, 1010,
+        healerAdd.guid, "core_attack_target"));
+
     // Once the bot is already attacking this hostile, Core's auto-attack owns
     // subsequent threat generation; don't issue a redundant Attack request.
     PartyMemberSnapshot alreadyAttacking = selectedTank;

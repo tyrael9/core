@@ -27989,6 +27989,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     float tankAggroRecoveryThresholdMultiplier = 0.0f;
     bool tankAggroRecoveryUsesMeleeThreshold = false;
     bool tankSustainedThreatCloseRange = false;
+    bool tankSustainedMeleeReachable = false;
+    bool tankSustainedTankVictim = false;
+    bool tankSustainedHostileVictim = false;
+    uint32 tankSustainedAutoAttackResult = 0;
     bool tankSustainedPartyPressure = false;
     bool tankSustainedVictimRetained = false;
     bool tankSustainedLandedSwingFloor = false;
@@ -28719,8 +28723,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                 bot->GetVictim() == healerPeelTarget.creature)
                                             {
                                                 Creature* const sustainedTarget = healerPeelTarget.creature;
+                                                // Keep the centers strictly inside the
+                                                // combined combat reach. A 1.0 yd gap can sit
+                                                // exactly on the strict (< reach^2) boundary
+                                                // for these generated model/reach values.
                                                 bool const movedIntoMelee = bot->NearTeleportTo(
-                                                    sustainedTarget->GetPositionX() - 1.0f,
+                                                    sustainedTarget->GetPositionX() - 0.25f,
                                                     sustainedTarget->GetPositionY(),
                                                     sustainedTarget->GetPositionZ(),
                                                     bot->GetOrientation());
@@ -28734,11 +28742,20 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                     sustainedTarget->SetArmor(0);
                                                     sustainedTarget->AI()->AttackStart(bot);
                                                     sustainedTarget->SetAttackTimer(BASE_ATTACK, 60000u);
-                                                    tankSustainedThreatCloseRange =
-                                                        bot->CanAutoAttackTarget(sustainedTarget) ==
-                                                            ATTACK_RESULT_OK &&
-                                                        bot->GetVictim() == sustainedTarget &&
+                                                    tankSustainedMeleeReachable =
+                                                        bot->CanReachWithMeleeAutoAttack(sustainedTarget);
+                                                    tankSustainedAutoAttackResult =
+                                                        static_cast<uint32>(
+                                                            bot->CanAutoAttackTarget(sustainedTarget));
+                                                    tankSustainedTankVictim =
+                                                        bot->GetVictim() == sustainedTarget;
+                                                    tankSustainedHostileVictim =
                                                         sustainedTarget->GetVictim() == bot;
+                                                    tankSustainedThreatCloseRange =
+                                                        tankSustainedAutoAttackResult ==
+                                                            static_cast<uint32>(ATTACK_RESULT_OK) &&
+                                                        tankSustainedTankVictim &&
+                                                        tankSustainedHostileVictim;
 
                                                     // Add two real Core party threat references while
                                                     // keeping the already-recovered Tank safely ahead.
@@ -28911,8 +28928,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryVictimRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
     sLog.Out(LOG_BASIC, tankSustainedPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F60a sustained Tank threat: closeRange=%u partyPressure=%u naturalSwings=%u landedSwingFloor=%u naturalDamage=%u threatBefore=%.1f threatAfter=%.1f healerThreat=%.1f dpsThreat=%.1f victimRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F60a sustained Tank threat: closeRange=%u meleeReachable=%u autoAttackResult=%u tankVictim=%u hostileVictim=%u partyPressure=%u naturalSwings=%u landedSwingFloor=%u naturalDamage=%u threatBefore=%.1f threatAfter=%.1f healerThreat=%.1f dpsThreat=%.1f victimRetained=%u cleanup=%u.",
         tankSustainedThreatCloseRange ? 1u : 0u,
+        tankSustainedMeleeReachable ? 1u : 0u,
+        tankSustainedAutoAttackResult,
+        tankSustainedTankVictim ? 1u : 0u,
+        tankSustainedHostileVictim ? 1u : 0u,
         tankSustainedPartyPressure ? 1u : 0u,
         tankSustainedNaturalSwings,
         tankSustainedLandedSwingFloor ? 1u : 0u,

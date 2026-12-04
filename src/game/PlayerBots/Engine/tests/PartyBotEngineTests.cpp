@@ -7001,6 +7001,79 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         duplicateThreatCandidates, duplicateThreatFallback.guid));
 
+    // A unique but unusable Main Tank row must not be dropped while a
+    // lower-threat DPS is selected as the inferred victim.
+    HostileSnapshot inaccessibleMainTankFallback;
+    inaccessibleMainTankFallback.guid = 5011;
+    inaccessibleMainTankFallback.victimGuid = 9999;
+    inaccessibleMainTankFallback.alive = true;
+    ThreatEntrySnapshot inaccessibleMainTankThreat = duplicateMainTankLow;
+    inaccessibleMainTankThreat.threat = 1200.0f;
+    inaccessibleMainTankThreat.accessible = false;
+    inaccessibleMainTankFallback.threat = {
+        inaccessibleMainTankThreat, uniqueDamageThreat
+    };
+    PartySnapshot inaccessibleMainTankRows = snapshot;
+    inaccessibleMainTankRows.hostiles.push_back(inaccessibleMainTankFallback);
+    DecisionContext inaccessibleMainTankContext(
+        inaccessibleMainTankRows, tankBot, coordinator, 1075);
+    std::vector<ActionCandidate> inaccessibleMainTankCandidates;
+    trigger.CollectCandidates(
+        inaccessibleMainTankContext, inaccessibleMainTankCandidates);
+    assert(!FindTankThreatCandidate(
+        inaccessibleMainTankCandidates, inaccessibleMainTankFallback.guid));
+
+    HostileSnapshot offlineMainTankFallback = inaccessibleMainTankFallback;
+    offlineMainTankFallback.guid = 5012;
+    offlineMainTankFallback.threat[0].accessible = true;
+    offlineMainTankFallback.threat[0].online = false;
+    PartySnapshot offlineMainTankRows = snapshot;
+    offlineMainTankRows.hostiles.push_back(offlineMainTankFallback);
+    DecisionContext offlineMainTankContext(
+        offlineMainTankRows, tankBot, coordinator, 1076);
+    std::vector<ActionCandidate> offlineMainTankCandidates;
+    trigger.CollectCandidates(offlineMainTankContext, offlineMainTankCandidates);
+    assert(!FindTankThreatCandidate(
+        offlineMainTankCandidates, offlineMainTankFallback.guid));
+
+    HostileSnapshot nonFiniteMainTankFallback = inaccessibleMainTankFallback;
+    nonFiniteMainTankFallback.guid = 5013;
+    nonFiniteMainTankFallback.threat[0].accessible = true;
+    nonFiniteMainTankFallback.threat[0].threat =
+        std::numeric_limits<float>::infinity();
+    PartySnapshot nonFiniteMainTankRows = snapshot;
+    nonFiniteMainTankRows.hostiles.push_back(nonFiniteMainTankFallback);
+    DecisionContext nonFiniteMainTankContext(
+        nonFiniteMainTankRows, tankBot, coordinator, 1077);
+    std::vector<ActionCandidate> nonFiniteMainTankCandidates;
+    trigger.CollectCandidates(
+        nonFiniteMainTankContext, nonFiniteMainTankCandidates);
+    assert(!FindTankThreatCandidate(
+        nonFiniteMainTankCandidates, nonFiniteMainTankFallback.guid));
+
+    // Even two fully readable rows do not identify a victim when their
+    // highest Core threat values tie; the result must not depend on list order.
+    HostileSnapshot tiedHighestThreatFallback;
+    tiedHighestThreatFallback.guid = 5014;
+    tiedHighestThreatFallback.victimGuid = 9999;
+    tiedHighestThreatFallback.alive = true;
+    ThreatEntrySnapshot tiedMainTankThreat = duplicateMainTankLow;
+    tiedMainTankThreat.threat = 900.0f;
+    ThreatEntrySnapshot tiedDamageThreat = uniqueDamageThreat;
+    tiedDamageThreat.threat = 900.0f;
+    tiedHighestThreatFallback.threat = {
+        tiedDamageThreat, tiedMainTankThreat
+    };
+    PartySnapshot tiedHighestThreatRows = snapshot;
+    tiedHighestThreatRows.hostiles.push_back(tiedHighestThreatFallback);
+    DecisionContext tiedHighestThreatContext(
+        tiedHighestThreatRows, tankBot, coordinator, 1078);
+    std::vector<ActionCandidate> tiedHighestThreatCandidates;
+    trigger.CollectCandidates(
+        tiedHighestThreatContext, tiedHighestThreatCandidates);
+    assert(!FindTankThreatCandidate(
+        tiedHighestThreatCandidates, tiedHighestThreatFallback.guid));
+
     // A duplicate party GUID must also invalidate fallback inference when
     // the Core victim itself is outside the party and each threat row is unique.
     HostileSnapshot duplicateMemberFallback;

@@ -95,15 +95,17 @@ private:
         return matches == 1;
     }
 
-    static bool HasUnambiguousPartyThreatRows(
+    static bool HasReliablePartyThreatOrdering(
         PartySnapshot const& snapshot, HostileSnapshot const& hostile)
     {
         // Fallback ranking compares every party member represented in this
-        // hostile's threat list. Any duplicate Group GUID or duplicate row
-        // for a party GUID could hide the true highest-threat owner.
+        // hostile's threat list. A duplicate Group GUID/row, or one unusable
+        // party threat row, could hide the true highest-threat owner and make
+        // a lower-threat DPS appear to be the victim.
         for (std::size_t i = 0; i < snapshot.members.size(); ++i)
         {
-            Guid const memberGuid = snapshot.members[i].guid;
+            PartyMemberSnapshot const& member = snapshot.members[i];
+            Guid const memberGuid = member.guid;
             if (!memberGuid)
                 return false;
 
@@ -111,12 +113,24 @@ private:
                 if (snapshot.members[j].guid == memberGuid)
                     return false;
 
-            std::size_t threatMatches = 0;
+            ThreatEntrySnapshot const* partyThreat = nullptr;
             for (ThreatEntrySnapshot const& entry : hostile.threat)
             {
-                if (entry.unitGuid == memberGuid && ++threatMatches > 1)
+                if (entry.unitGuid != memberGuid)
+                    continue;
+                if (partyThreat)
                     return false;
+                partyThreat = &entry;
             }
+
+            // Do not drop an unreadable Tank/Main Tank row and rank a lower
+            // DPS row instead. Foreign/non-party rows are not ranking inputs.
+            if (partyThreat &&
+                (!IsCurrentPartyMember(snapshot, member) ||
+                 !partyThreat->online || !partyThreat->accessible ||
+                 !std::isfinite(partyThreat->threat) ||
+                 partyThreat->threat < 0.0f))
+                return false;
         }
         return true;
     }
@@ -150,17 +164,17 @@ private:
         }
 
         // If Core's current victim is not a current party member, any
-        // duplicate party-member GUID or duplicate threat row makes the
-        // fallback ranking ambiguous. Do not ignore only the duplicated row:
-        // that could hide a higher-threat Tank/Main Tank and select a lower
-        // DPS row instead.
-        if (!HasUnambiguousPartyThreatRows(snapshot, hostile))
+        // duplicate/missing member identity, duplicate row, unusable party
+        // row, or tied highest threat makes the fallback ranking ambiguous.
+        // Do not drop one row and select a lower-threat DPS instead.
+        if (!HasReliablePartyThreatOrdering(snapshot, hostile))
             return nullptr;
 
         // Use only accessible, online, finite same-shard party threat entries.
         // Unknown, foreign or malformed values must never create a tank intent.
         PartyMemberSnapshot const* bestMember = nullptr;
         float bestThreat = -1.0f;
+        bool ambiguousHighestThreat = false;
         for (ThreatEntrySnapshot const& entry : hostile.threat)
         {
             if (!entry.unitGuid || !entry.online || !entry.accessible ||
@@ -176,9 +190,15 @@ private:
             {
                 bestMember = member;
                 bestThreat = entry.threat;
+                ambiguousHighestThreat = false;
             }
+            else if (entry.threat == bestThreat)
+                ambiguousHighestThreat = true;
         }
-        return bestMember;
+        // Core's current victim is unavailable/outside this Group. Equal
+        // highest party threat values do not identify a unique victim; do not
+        // let threat-list iteration order choose which member to peel.
+        return ambiguousHighestThreat ? nullptr : bestMember;
     }
 
     static float GetPeelPriority(PartyMemberSnapshot const& victim)

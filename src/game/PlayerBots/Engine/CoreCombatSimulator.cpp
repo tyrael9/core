@@ -28656,6 +28656,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryThreatIncreased ? 1u : 0u,
         tankAggroRecoveryVictimRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
+    // sLog.Out uses printf formatting; doubled percent signs print literal thresholds.
     if (tankRecoveryPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F59b a Tank with prior Core threat observed a real healer aggro pull, rebuilt a fresh snapshot, executed the aggro-recovery attack through the Engine, crossed Core's strict 110%%/130%% threat threshold, and Core switched the hostile back to the Tank.");

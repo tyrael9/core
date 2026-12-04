@@ -28723,15 +28723,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                 bot->GetVictim() == healerPeelTarget.creature)
                                             {
                                                 Creature* const sustainedTarget = healerPeelTarget.creature;
-                                                // Keep the centers strictly inside the
-                                                // combined combat reach. A 1.0 yd gap can sit
-                                                // exactly on the strict (< reach^2) boundary
-                                                // for these generated model/reach values.
-                                                bool const movedIntoMelee = bot->NearTeleportTo(
+                                                // This fixture's Player has no live client to
+                                                // acknowledge a session teleport. NearTeleportTo
+                                                // therefore only schedules TeleportTo here; use
+                                                // SetPosition, which synchronously calls
+                                                // Map::PlayerRelocation and updates the real Core
+                                                // Player coordinates used by melee-range checks.
+                                                bool const movedIntoMelee = bot->SetPosition(
                                                     sustainedTarget->GetPositionX() - 0.25f,
                                                     sustainedTarget->GetPositionY(),
                                                     sustainedTarget->GetPositionZ(),
-                                                    bot->GetOrientation());
+                                                    bot->GetOrientation(), true);
                                                 if (movedIntoMelee)
                                                 {
                                                     bot->SetSkill(SKILL_UNARMED, 300, 300);

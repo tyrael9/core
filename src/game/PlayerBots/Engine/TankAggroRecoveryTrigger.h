@@ -11,6 +11,8 @@ namespace PartyBotEngine
 // F59b: recognize a Tank that has lost an existing hostile threat lead to
 // another live party member. This trigger only requests renewed normal attacks;
 // it does not bypass Core's 110%/130% victim-selection threshold or cast Taunt.
+// Class-specific Taunt/Growl must be a separate spell action with independent
+// availability, immunity, range, cooldown and final live-target preflight.
 class TankAggroRecoveryTrigger final : public Trigger
 {
 public:

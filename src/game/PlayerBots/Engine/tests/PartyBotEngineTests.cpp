@@ -7051,6 +7051,23 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         nonFiniteMainTankCandidates, nonFiniteMainTankFallback.guid));
 
+    // A finite but negative Main Tank threat row is not a valid ranking
+    // input either; dropping it could otherwise make lower-threat DPS win.
+    HostileSnapshot negativeMainTankFallback = inaccessibleMainTankFallback;
+    negativeMainTankFallback.guid = 5015;
+    negativeMainTankFallback.threat[0].accessible = true;
+    negativeMainTankFallback.threat[0].online = true;
+    negativeMainTankFallback.threat[0].threat = -0.01f;
+    PartySnapshot negativeMainTankRows = snapshot;
+    negativeMainTankRows.hostiles.push_back(negativeMainTankFallback);
+    DecisionContext negativeMainTankContext(
+        negativeMainTankRows, tankBot, coordinator, 1078);
+    std::vector<ActionCandidate> negativeMainTankCandidates;
+    trigger.CollectCandidates(
+        negativeMainTankContext, negativeMainTankCandidates);
+    assert(!FindTankThreatCandidate(
+        negativeMainTankCandidates, negativeMainTankFallback.guid));
+
     // Even two fully readable rows do not identify a victim when their
     // highest Core threat values tie; the result must not depend on list order.
     HostileSnapshot tiedHighestThreatFallback;

@@ -27995,32 +27995,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         healerPeelTarget.creature->AI()->AttackStart(healer);
         healerPeelStarted = healerPeelTarget.creature->GetVictim() == healer;
 
-        // A second real hostile attacks a different party DPS member. Seed
-        // both Core threat rows while keeping the Tank below its switch margin.
-        if (secondPeelTarget.creature && memberFour)
-        {
-            secondPeelTarget.creature->AI()->AttackStart(memberFour);
-            float const victimThreatBefore =
-                secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
-            uint32 const victimDamage = memberFour->DealDamage(
-                secondPeelTarget.creature, 60, nullptr, DIRECT_DAMAGE,
-                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-            float const victimThreatAfter =
-                secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
-            uint32 const tankAddDamage = bot->DealDamage(
-                secondPeelTarget.creature, 20, nullptr, DIRECT_DAMAGE,
-                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-            float const tankAddThreat =
-                secondPeelTarget.creature->GetThreatManager().getThreat(bot);
-            bool const secondAddVictimRetained =
-                secondPeelTarget.creature->SelectHostileTarget() &&
-                secondPeelTarget.creature->GetVictim() == memberFour;
-            tankSecondAddThreatSeeded =
-                victimDamage > 0 && victimThreatAfter > victimThreatBefore &&
-                tankAddDamage > 0 && tankAddThreat > 0.0f &&
-                tankAddThreat < 1.1f * victimThreatAfter &&
-                secondAddVictimRetained;
-        }
+
 
         PartyCoordinator coordinator;
         PartyBotEngine engine;
@@ -28307,6 +28282,33 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         // assigned Main Tank remains a different, human Group member.
         if (handoffAttackExecuted && healerPeelTarget.creature)
         {
+            // A second real hostile attacks a different party DPS member. Seed
+            // both Core threat rows while keeping the Tank below its switch margin.
+            if (secondPeelTarget.creature && memberFour)
+            {
+                secondPeelTarget.creature->AI()->AttackStart(memberFour);
+                float const victimThreatBefore =
+                    secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+                uint32 const victimDamage = memberFour->DealDamage(
+                    secondPeelTarget.creature, 60, nullptr, DIRECT_DAMAGE,
+                    SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                float const victimThreatAfter =
+                    secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+                uint32 const tankAddDamage = bot->DealDamage(
+                    secondPeelTarget.creature, 20, nullptr, DIRECT_DAMAGE,
+                    SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                float const tankAddThreat =
+                    secondPeelTarget.creature->GetThreatManager().getThreat(bot);
+                bool const secondAddVictimRetained =
+                    secondPeelTarget.creature->SelectHostileTarget() &&
+                    secondPeelTarget.creature->GetVictim() == memberFour;
+                tankSecondAddThreatSeeded =
+                    victimDamage > 0 && victimThreatAfter > victimThreatBefore &&
+                    tankAddDamage > 0 && tankAddThreat > 0.0f &&
+                    tankAddThreat < 1.1f * victimThreatAfter &&
+                    secondAddVictimRetained;
+            }
+
             tankActionRuntime.reset(new PartyBotAI(
                 bot, nullptr, ROLE_TANK, bot->GetRace(), bot->GetClass(),
                 bot->GetLevel(), map.GetId(), map.GetInstanceId(),

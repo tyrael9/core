@@ -28417,6 +28417,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                     // Stop only the bot's outgoing auto-attack;
                                     // hostile threat entries remain Core-owned.
                                     bot->AttackStop();
+                                    // Reassert the selected hostile after AttackStop
+                                    // clears the Player's live target GUID.
+                                    bot->SetSelectionGuid(ObjectGuid(healerPeelTargetGuid));
                                     coordinator.InvalidateSnapshot();
                                     PartySnapshot recoverySnapshot =
                                         buildPolicySnapshot(WorldTimer::getMSTime());

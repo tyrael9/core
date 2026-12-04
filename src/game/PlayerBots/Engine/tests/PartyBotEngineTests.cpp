@@ -7001,6 +7001,41 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         duplicateThreatCandidates, duplicateThreatFallback.guid));
 
+    // A duplicate party GUID must also invalidate fallback inference when
+    // the Core victim itself is outside the party and each threat row is unique.
+    HostileSnapshot duplicateMemberFallback;
+    duplicateMemberFallback.guid = 5009;
+    duplicateMemberFallback.victimGuid = 9999;
+    duplicateMemberFallback.alive = true;
+    duplicateMemberFallback.threat = {tankThreat, validHealerThreat};
+    PartySnapshot duplicateFallbackMembers = snapshot;
+    duplicateFallbackMembers.members.push_back(assignedMainTank);
+    duplicateFallbackMembers.hostiles.push_back(duplicateMemberFallback);
+    DecisionContext duplicateFallbackMemberContext(
+        duplicateFallbackMembers, tankBot, coordinator, 1080);
+    std::vector<ActionCandidate> duplicateFallbackMemberCandidates;
+    trigger.CollectCandidates(
+        duplicateFallbackMemberContext, duplicateFallbackMemberCandidates);
+    assert(!FindTankThreatCandidate(
+        duplicateFallbackMemberCandidates, duplicateMemberFallback.guid));
+
+    // An incomplete member identity must not allow fallback ranking either.
+    HostileSnapshot missingMemberFallback;
+    missingMemberFallback.guid = 5010;
+    missingMemberFallback.victimGuid = 9999;
+    missingMemberFallback.alive = true;
+    missingMemberFallback.threat = {tankThreat, validHealerThreat};
+    PartySnapshot missingFallbackMember = snapshot;
+    missingFallbackMember.members[4].guid = 0;
+    missingFallbackMember.hostiles.push_back(missingMemberFallback);
+    DecisionContext missingFallbackMemberContext(
+        missingFallbackMember, tankBot, coordinator, 1090);
+    std::vector<ActionCandidate> missingFallbackMemberCandidates;
+    trigger.CollectCandidates(
+        missingFallbackMemberContext, missingFallbackMemberCandidates);
+    assert(!FindTankThreatCandidate(
+        missingFallbackMemberCandidates, missingMemberFallback.guid));
+
     tankBot.selectionGuid = healerPeel.guid;
     PartySnapshot selectedSnapshot = snapshot;
     selectedSnapshot.members[0] = tankBot;

@@ -29036,7 +29036,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (tankSustainedPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings.");
+            "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings against the pre-seeded healer/DPS threat references; repeated Tank threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings.");
     sLog.Out(LOG_BASIC, tankSustainedHealingPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F60b natural healing threat: spell=%u naturalSwings=%u healCount=%u selfDamage=%u effectiveHeal=%u healerThreatBefore=%.1f healerThreatAfter=%.1f threatIncreaseCount=%u healerThreatIncreased=%u healPerLandedSwing=%u threatPerLandedSwing=%u victimRetained=%u cleanup=%u.",
         tankSustainedHealSpell ? tankSustainedHealSpell->Id : 0u,

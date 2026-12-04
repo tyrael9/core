@@ -18,7 +18,7 @@ Phase 6 remains the owner of healer selection, healing spell profiles and heal s
 
 ## Current evidence and honest status
 
-### 7A — Tank AI: bounded F59a/F59b and two-hostile behavior validated; F59c/F59d validated; F59e pending CI
+### 7A — Tank AI: bounded F59a/F59b and two-hostile behavior validated; F59c/F59d validated; F59e PR-safe passed, Trusted runtime in progress
 
 Existing threat references, threat budgets/reservations and Main Tank identity remain shared foundations. F59a adds a test-only TankThreatTrigger and passed the trusted five-Player Core simulator: the off-tank selected a healer-peel hostile, preserved the separate human Main Tank's target, and raised its real ThreatManager threat from 0 to 140 against healer threat 60. Trusted push [#47230963674](https://github.com/tyrael9/core/actions/runs/47230963674) reached aggregate Runtime PASS; PR-safe [#47230974372](https://github.com/tyrael9/core/actions/runs/47230974372) passed public validation.
 
@@ -38,7 +38,7 @@ Acceptance gates:
 4. **Defensive response:** test each supported defensive action against a configured survival condition and verify the actual Core Aura/cooldown/resource result. No universal fixed health percentage is assumed; thresholds are configuration.
 5. **Multiple-hostile handling:** test a second/add hostile, target ownership and threat recovery without overriding CC protection or causing unsafe target churn. Positioning/pathing behavior needs its own explicit acceptance if added; it is not implied by threat tests.
 
-F59e at [d7ab491](https://github.com/tyrael9/core/commit/d7ab49183f76a97c4d611ad11e227e8ff4f197ab) adds follow-on hardening for another fallback-ranking ambiguity: a unique but inaccessible/offline/non-finite Main Tank row must not be dropped while a lower-threat DPS is selected, and equal highest valid threat values must not be resolved by threat-list iteration order. The source/tests are committed; PR-safe and Trusted validation are pending. Non-party foreign rows remain outside the Party ranking.
+F59e at [d7ab491](https://github.com/tyrael9/core/commit/d7ab49183f76a97c4d611ad11e227e8ff4f197ab) adds follow-on hardening for another fallback-ranking ambiguity: a unique but inaccessible/offline/non-finite/negative Main Tank row must not be dropped while a lower-threat DPS is selected, and equal highest valid threat values must not be resolved by threat-list iteration order. Pure tests also reverse the tied rows and require the same fail-closed result. PR-safe [#47306456686](https://github.com/tyrael9/core/actions/runs/47306456686) passed pure tests, Report Collector, Configure, ARM64 build and harness syntax. Trusted [#47306446385](https://github.com/tyrael9/core/actions/runs/47306446385) passed the same preflight/build gates and is currently running the Core-backed simulator. Non-party foreign rows remain outside the Party ranking.
 
 ### 7B — DPS AI: initial assist prototype and tests exist; complete DPS slice remains open
 

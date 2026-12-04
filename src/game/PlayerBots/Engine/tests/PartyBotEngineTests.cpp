@@ -7091,6 +7091,21 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         tiedHighestThreatCandidates, tiedHighestThreatFallback.guid));
 
+    HostileSnapshot tiedHighestThreatReverse = tiedHighestThreatFallback;
+    tiedHighestThreatReverse.guid = 5016;
+    std::reverse(
+        tiedHighestThreatReverse.threat.begin(),
+        tiedHighestThreatReverse.threat.end());
+    PartySnapshot tiedHighestThreatReverseRows = snapshot;
+    tiedHighestThreatReverseRows.hostiles.push_back(tiedHighestThreatReverse);
+    DecisionContext tiedHighestThreatReverseContext(
+        tiedHighestThreatReverseRows, tankBot, coordinator, 1079);
+    std::vector<ActionCandidate> tiedHighestThreatReverseCandidates;
+    trigger.CollectCandidates(
+        tiedHighestThreatReverseContext, tiedHighestThreatReverseCandidates);
+    assert(!FindTankThreatCandidate(
+        tiedHighestThreatReverseCandidates, tiedHighestThreatReverse.guid));
+
     // A duplicate party GUID must also invalidate fallback inference when
     // the Core victim itself is outside the party and each threat row is unique.
     HostileSnapshot duplicateMemberFallback;

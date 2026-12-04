@@ -531,13 +531,13 @@ for expected in "swingAttempts=18" "naturalSwingFloor=1" "dpsPressureFloor=1" "t
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 130% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above every competing party member's 130% ranged switch threshold including the healer, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F61a Tank multi-target retarget PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 
 f61a_retarget_line="$(grep -F '[PartyBotSimulator] F61a Tank multi-target retarget:' "$LOG_FILE" | tail -n 1)"
-for expected in "initialSnapshot=1" "candidateSelected=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "strictThreatLead=1" "secondVictimSwitched=1" "oldVictimPreserved=1" "safetyVetoesHeld=1" "cleanup=1"; do
+for expected in "initialSnapshot=1" "candidateSelected=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "rangedSwitch=1" "strictThreatLead=1" "secondVictimSwitched=1" "oldVictimPreserved=1" "safetyVetoesHeld=1" "cleanup=1"; do
     if [[ "$f61a_retarget_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F61a Tank multi-target retarget assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

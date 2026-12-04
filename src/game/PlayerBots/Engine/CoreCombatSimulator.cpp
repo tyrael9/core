@@ -28029,6 +28029,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool tankMultiTargetRetargetAttackExecuted = false;
     bool tankMultiTargetRetargetThreatIncreased = false;
     bool tankMultiTargetRetargetStrictThreatLead = false;
+    bool tankMultiTargetRetargetUsesRangedThreshold = false;
     bool tankMultiTargetRetargetSecondVictimSwitched = false;
     bool tankMultiTargetRetargetOldVictimPreserved = false;
     bool tankMultiTargetRetargetSafetyVetoesHeld = false;
@@ -28037,6 +28038,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     float tankMultiTargetRetargetTankThreatAfter = 0.0f;
     float tankMultiTargetRetargetDpsThreatBefore = 0.0f;
     float tankMultiTargetRetargetDpsThreatAfter = 0.0f;
+    float tankMultiTargetRetargetHealerThreatBefore = 0.0f;
+    float tankMultiTargetRetargetHealerThreatAfter = 0.0f;
+    float tankMultiTargetRetargetHighestOtherPartyThreatAfter = 0.0f;
 
     if (rolesInstalled)
     {
@@ -29137,21 +29141,40 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                 secondPeelTarget.creature->GetThreatManager().getThreat(bot);
                             tankMultiTargetRetargetDpsThreatBefore =
                                 secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+                            tankMultiTargetRetargetHealerThreatBefore =
+                                secondPeelTarget.creature->GetThreatManager().getThreat(healer);
+                            tankMultiTargetRetargetUsesRangedThreshold =
+                                !secondPeelTarget.creature->CanReachWithMeleeAutoAttack(bot);
+                            // F60c's real heals create assist threat on every hostile
+                            // reference attached to the healed Tank. The second add can
+                            // therefore have a healer competitor in addition to its DPS
+                            // victim. Compare against all other party threat rows below.
                             tankMultiTargetRetargetDamage = bot->DealDamage(
-                                secondPeelTarget.creature, 60u, nullptr,
+                                secondPeelTarget.creature, 200u, nullptr,
                                 DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
                                 nullptr, false);
                             tankMultiTargetRetargetTankThreatAfter =
                                 secondPeelTarget.creature->GetThreatManager().getThreat(bot);
                             tankMultiTargetRetargetDpsThreatAfter =
                                 secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+                            tankMultiTargetRetargetHealerThreatAfter =
+                                secondPeelTarget.creature->GetThreatManager().getThreat(healer);
+                            tankMultiTargetRetargetHighestOtherPartyThreatAfter =
+                                std::max(
+                                    tankMultiTargetRetargetDpsThreatAfter,
+                                    std::max(
+                                        tankMultiTargetRetargetHealerThreatAfter,
+                                        std::max(
+                                            secondPeelTarget.creature->GetThreatManager().getThreat(mainTank),
+                                            secondPeelTarget.creature->GetThreatManager().getThreat(memberFive))));
                             tankMultiTargetRetargetThreatIncreased =
                                 tankMultiTargetRetargetDamage > 0u &&
                                 tankMultiTargetRetargetTankThreatAfter >
                                     tankMultiTargetRetargetTankThreatBefore + 0.5f;
                             tankMultiTargetRetargetStrictThreatLead =
+                                tankMultiTargetRetargetUsesRangedThreshold &&
                                 tankMultiTargetRetargetTankThreatAfter >
-                                    tankMultiTargetRetargetDpsThreatAfter * 1.3f;
+                                    tankMultiTargetRetargetHighestOtherPartyThreatAfter * 1.3f;
                             bool const selectedSecondVictim =
                                 secondPeelTarget.creature->SelectHostileTarget();
                             tankMultiTargetRetargetSecondVictimSwitched =
@@ -29231,6 +29254,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankMultiTargetRetargetAttackExecuted &&
         tankMultiTargetRetargetThreatIncreased &&
         tankMultiTargetRetargetStrictThreatLead &&
+        tankMultiTargetRetargetUsesRangedThreshold &&
         tankMultiTargetRetargetSecondVictimSwitched &&
         tankMultiTargetRetargetOldVictimPreserved &&
         tankMultiTargetRetargetSafetyVetoesHeld && cleaned;
@@ -29355,7 +29379,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F60c retained the Tank as Core's hostile victim through at least ten natural main-hand swings, repeated real DPS damage events and one triggered healer heal per landed swing while Tank threat stayed above healer and DPS threat.");
     sLog.Out(LOG_BASIC, tankMultiTargetRetargetPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F61a Tank multi-target retarget: initialSnapshot=%u candidateSelected=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankThreatBefore=%.1f tankThreatAfter=%.1f dpsThreatBefore=%.1f dpsThreatAfter=%.1f tankDamage=%u strictThreatLead=%u secondVictimSwitched=%u oldVictimPreserved=%u safetyVetoesHeld=%u cleanup=%u.",
+        "[PartyBotSimulator] F61a Tank multi-target retarget: initialSnapshot=%u candidateSelected=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankThreatBefore=%.1f tankThreatAfter=%.1f dpsThreatBefore=%.1f dpsThreatAfter=%.1f healerThreatBefore=%.1f healerThreatAfter=%.1f highestOtherPartyThreatAfter=%.1f tankDamage=%u rangedSwitch=%u strictThreatLead=%u secondVictimSwitched=%u oldVictimPreserved=%u safetyVetoesHeld=%u cleanup=%u.",
         tankMultiTargetRetargetInitialSnapshotValid ? 1u : 0u,
         tankMultiTargetRetargetCandidateSelected ? 1u : 0u,
         tankMultiTargetRetargetSelectionExecuted ? 1u : 0u,
@@ -29366,7 +29390,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankMultiTargetRetargetTankThreatAfter,
         tankMultiTargetRetargetDpsThreatBefore,
         tankMultiTargetRetargetDpsThreatAfter,
+        tankMultiTargetRetargetHealerThreatBefore,
+        tankMultiTargetRetargetHealerThreatAfter,
+        tankMultiTargetRetargetHighestOtherPartyThreatAfter,
         tankMultiTargetRetargetDamage,
+        tankMultiTargetRetargetUsesRangedThreshold ? 1u : 0u,
         tankMultiTargetRetargetStrictThreatLead ? 1u : 0u,
         tankMultiTargetRetargetSecondVictimSwitched ? 1u : 0u,
         tankMultiTargetRetargetOldVictimPreserved ? 1u : 0u,
@@ -29374,7 +29402,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (tankMultiTargetRetargetPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 130%% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets.");
+            "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above every competing party member's 130%% ranged switch threshold including the healer, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&

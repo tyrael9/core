@@ -1027,6 +1027,16 @@ The simulator-only `CoreAction` adds stable value-only item identity to `ActionC
 The fixture first selects a valid item then destroys it before dispatch, requiring side-effect-free rejection with no ItemUse root or mutation. It then executes a fresh item through the real Engine selection/executor, checks the Engine action ID in the resulting ItemUseTerminal, Core aura/stat/count effects, and a cooldown-blocked repeat rejected during evaluation. The simulator-only class is not registered in production NewEngine. Await trusted CI/runtime results before closing F49.
 
 
+
+
+## F61a — multi-add Tank retarget and complete competitor-threat gate (first trusted attempt failed; correction pending)
+
+The first F61a trusted run [#47432682508](https://github.com/tyrael9/core/actions/runs/47432682508) passed second-add selection, cache invalidation, fresh-snapshot rebuilding, Engine attack dispatch, Tank threat increase and the DPS-only 130% comparison. It measured Tank threat 20→80 versus DPS threat 60, but Core retained the DPS as the actual victim; `tankMultiTargetRetarget=0` and the aggregate simulator failed. This is a real negative result, not an accepted multi-add switch.
+
+The fixture had omitted a possible healer competitor. Core `HostileRefManager::threatAssist()` distributes healing threat over all hostile references attached to the healed Tank. Since the second add already has a Tank threat reference, it can also have healer threat from the F60c heal loop. A Tank lead over DPS alone does not guarantee the Core victim selector should switch to Tank.
+
+The correction records healer threat and computes the highest threat among all other party members (Main Tank, healer, DPS and fifth member). It explicitly checks that the Tank is outside melee reach of the second add, so the 130% ranged threshold is the active Core rule; then Tank threat must exceed the highest competitor by more than 130%. The runtime still requires the actual second-add victim switch, first-add victim preservation, CC/Main Tank vetoes and cleanup. The runner now hard-gates `rangedSwitch=1` as well as `strictThreatLead=1`, the exact PASS marker and `tankMultiTargetRetarget=1`. This remains simulator-only; no production Tank action or strategy is registered.
+
 ## Phase 7 role acceptance status — 2026-12-01
 
 The role-specific scope and acceptance matrix are maintained in [COMBAT-COORDINATION.md](COMBAT-COORDINATION.md). This section records what existing tests actually prove; it does not upgrade test-only work to production behavior.

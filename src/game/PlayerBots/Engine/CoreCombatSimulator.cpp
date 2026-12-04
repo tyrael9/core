@@ -27682,10 +27682,11 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
 
 bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     Map& map, bool& tankThreatAcquisitionPassed,
-    bool& tankAggroRecoveryPassed)
+    bool& tankAggroRecoveryPassed, bool& tankSustainedThreatPassed)
 {
     tankThreatAcquisitionPassed = false;
     tankAggroRecoveryPassed = false;
+    tankSustainedThreatPassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -27987,6 +27988,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     float tankAggroRecoveryThreshold = 0.0f;
     float tankAggroRecoveryThresholdMultiplier = 0.0f;
     bool tankAggroRecoveryUsesMeleeThreshold = false;
+    bool tankSustainedThreatCloseRange = false;
+    bool tankSustainedPartyPressure = false;
+    bool tankSustainedVictimRetained = false;
+    bool tankSustainedLandedSwingFloor = false;
+    uint32 tankSustainedNaturalSwings = 0;
+    uint32 tankSustainedNaturalDamage = 0;
+    float tankSustainedThreatBefore = 0.0f;
+    float tankSustainedThreatAfter = 0.0f;
+    float tankSustainedHealerThreat = 0.0f;
+    float tankSustainedDpsThreat = 0.0f;
+    bool tankSustainedThreatMaintenance = false;
 
     if (rolesInstalled)
     {
@@ -28697,6 +28709,102 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                 secondPeelTarget.creature->GetVictim() == memberFour &&
                                                 bot->GetVictim() == healerPeelTarget.creature;
                                             tankAggroRecoveryAttackExecuted = true;
+
+                                            // F60a: exercise the real Player update path after
+                                            // Engine attack admission. F59a/F59b intentionally
+                                            // used DealDamage to isolate threat policy; here the
+                                            // tank's subsequent swings must come from
+                                            // Player::UpdateMeleeAttackingState/AttackerStateUpdate.
+                                            if (tankAggroRecoveryVictimRestored &&
+                                                bot->GetVictim() == healerPeelTarget.creature)
+                                            {
+                                                Creature* const sustainedTarget = healerPeelTarget.creature;
+                                                bool const movedIntoMelee = bot->NearTeleportTo(
+                                                    sustainedTarget->GetPositionX() - 1.0f,
+                                                    sustainedTarget->GetPositionY(),
+                                                    sustainedTarget->GetPositionZ(),
+                                                    bot->GetOrientation());
+                                                if (movedIntoMelee)
+                                                {
+                                                    bot->SetSkill(SKILL_UNARMED, 300, 300);
+                                                    bot->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 45.0f);
+                                                    bot->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 55.0f);
+                                                    bot->SetAttackTime(BASE_ATTACK, 1000u);
+                                                    sustainedTarget->SetLevel(60);
+                                                    sustainedTarget->SetArmor(0);
+                                                    sustainedTarget->AI()->AttackStart(bot);
+                                                    sustainedTarget->SetAttackTimer(BASE_ATTACK, 60000u);
+                                                    tankSustainedThreatCloseRange =
+                                                        bot->CanAutoAttackTarget(sustainedTarget) ==
+                                                            ATTACK_RESULT_OK &&
+                                                        bot->GetVictim() == sustainedTarget &&
+                                                        sustainedTarget->GetVictim() == bot;
+
+                                                    // Add two real Core party threat references while
+                                                    // keeping the already-recovered Tank safely ahead.
+                                                    uint32 const healerPressureDamage = healer->DealDamage(
+                                                        sustainedTarget, 25, nullptr, DIRECT_DAMAGE,
+                                                        SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                                                    uint32 const dpsPressureDamage = memberFour->DealDamage(
+                                                        sustainedTarget, 25, nullptr, DIRECT_DAMAGE,
+                                                        SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                                                    tankSustainedHealerThreat =
+                                                        sustainedTarget->GetThreatManager().getThreat(healer);
+                                                    tankSustainedDpsThreat =
+                                                        sustainedTarget->GetThreatManager().getThreat(memberFour);
+                                                    tankSustainedThreatBefore =
+                                                        sustainedTarget->GetThreatManager().getThreat(bot);
+                                                    bool const coreRetainedTankBeforeTicks =
+                                                        sustainedTarget->SelectHostileTarget() &&
+                                                        sustainedTarget->GetVictim() == bot;
+                                                    tankSustainedPartyPressure =
+                                                        healerPressureDamage > 0 && dpsPressureDamage > 0 &&
+                                                        tankSustainedHealerThreat > 0.0f &&
+                                                        tankSustainedDpsThreat > 0.0f &&
+                                                        coreRetainedTankBeforeTicks;
+
+                                                    if (tankSustainedPartyPressure &&
+                                                        tankSustainedThreatCloseRange)
+                                                    {
+                                                        bot->SetAttackTimer(BASE_ATTACK, 0);
+                                                        uint32 const swingInterval = std::max<uint32>(
+                                                            250u, bot->GetAttackTime(BASE_ATTACK));
+                                                        for (uint32 swing = 0; swing < 5; ++swing)
+                                                        {
+                                                            uint32 const healthBefore = sustainedTarget->GetHealth();
+                                                            float const threatBefore =
+                                                                sustainedTarget->GetThreatManager().getThreat(bot);
+                                                            map.Update(swing == 0 ? 50u : swingInterval + 50u);
+                                                            uint32 const healthAfter = sustainedTarget->GetHealth();
+                                                            float const threatAfter =
+                                                                sustainedTarget->GetThreatManager().getThreat(bot);
+                                                            if (healthAfter < healthBefore &&
+                                                                threatAfter > threatBefore)
+                                                            {
+                                                                ++tankSustainedNaturalSwings;
+                                                                tankSustainedNaturalDamage += healthBefore - healthAfter;
+                                                            }
+                                                            if (sustainedTarget->GetVictim() != bot)
+                                                                break;
+                                                        }
+                                                        tankSustainedThreatAfter =
+                                                            sustainedTarget->GetThreatManager().getThreat(bot);
+                                                        tankSustainedLandedSwingFloor =
+                                                            tankSustainedNaturalSwings >= 2;
+                                                        tankSustainedVictimRetained =
+                                                            sustainedTarget->SelectHostileTarget() &&
+                                                            sustainedTarget->GetVictim() == bot &&
+                                                            bot->GetVictim() == sustainedTarget;
+                                                        tankSustainedThreatMaintenance =
+                                                            tankSustainedLandedSwingFloor &&
+                                                            tankSustainedThreatAfter > tankSustainedThreatBefore &&
+                                                            tankSustainedThreatAfter >
+                                                                std::max(tankSustainedHealerThreat,
+                                                                         tankSustainedDpsThreat) &&
+                                                            tankSustainedVictimRetained;
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -28733,8 +28841,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryThreatIncreased && tankAggroRecoveryVictimRestored &&
         tankAggroRecoverySecondAddCandidateObserved &&
         tankAggroRecoverySecondAddPreserved && cleaned;
+    bool const tankSustainedPassed = tankRecoveryPassed &&
+        tankSustainedThreatCloseRange && tankSustainedPartyPressure &&
+        tankSustainedLandedSwingFloor && tankSustainedThreatMaintenance &&
+        tankSustainedVictimRetained && cleaned;
     tankThreatAcquisitionPassed = tankPassed;
     tankAggroRecoveryPassed = tankRecoveryPassed;
+    tankSustainedThreatPassed = tankSustainedPassed;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
@@ -28797,6 +28910,22 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryThreatIncreased ? 1u : 0u,
         tankAggroRecoveryVictimRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
+    sLog.Out(LOG_BASIC, tankSustainedPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F60a sustained Tank threat: closeRange=%u partyPressure=%u naturalSwings=%u landedSwingFloor=%u naturalDamage=%u threatBefore=%.1f threatAfter=%.1f healerThreat=%.1f dpsThreat=%.1f victimRetained=%u cleanup=%u.",
+        tankSustainedThreatCloseRange ? 1u : 0u,
+        tankSustainedPartyPressure ? 1u : 0u,
+        tankSustainedNaturalSwings,
+        tankSustainedLandedSwingFloor ? 1u : 0u,
+        tankSustainedNaturalDamage,
+        tankSustainedThreatBefore,
+        tankSustainedThreatAfter,
+        tankSustainedHealerThreat,
+        tankSustainedDpsThreat,
+        tankSustainedVictimRetained ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (tankSustainedPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&
@@ -31564,9 +31693,11 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const dpsAssistPassed = RunEngineCoreDpsAssistSmokeTest(*map);
     bool tankThreatAcquisitionPassed = false;
     bool tankAggroRecoveryPassed = false;
+    bool tankSustainedThreatPassed = false;
     bool const dpsAssistGroupSnapshotPassed =
         RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
-            *map, tankThreatAcquisitionPassed, tankAggroRecoveryPassed);
+            *map, tankThreatAcquisitionPassed, tankAggroRecoveryPassed,
+            tankSustainedThreatPassed);
     bool const followPartyMemberPassed = RunEngineCoreFollowPartyMemberActionSmokeTest(*map);
     bool const fiveBotFormationPassed = RunEngineCoreFiveBotFormationSmokeTest(*map);
     bool const itemUsePassed = RunEngineCoreItemUseSmokeTest(*map);
@@ -31603,6 +31734,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
                               tankThreatAcquisitionPassed &&
                               tankAggroRecoveryPassed &&
+                              tankSustainedThreatPassed &&
                               followPartyMemberPassed && fiveBotFormationPassed && itemUsePassed &&
                               countBasedItemMutationPassed && utilitySpellAuditPassed &&
                               itemUtilityAuditPassed &&
@@ -31614,7 +31746,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -31633,6 +31765,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              dpsAssistGroupSnapshotPassed ? 1u : 0u,
              tankThreatAcquisitionPassed ? 1u : 0u,
              tankAggroRecoveryPassed ? 1u : 0u,
+             tankSustainedThreatPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

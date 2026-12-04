@@ -492,6 +492,19 @@ for expected in "lossObserved=1" "snapshotValid=1" "candidateSelected=1" "attack
     fi
 done
 
+if ! grep -Fq "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F60a sustained natural Tank threat PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
+f60a_sustained_line="$(grep -F '[PartyBotSimulator] F60a sustained Tank threat:' "$LOG_FILE" | tail -n 1)"
+for expected in "closeRange=1" "partyPressure=1" "landedSwingFloor=1" "victimRetained=1" "cleanup=1"; do
+    if [[ "$f60a_sustained_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F60a sustained Tank threat assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
 f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
 for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
     if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then
@@ -510,7 +523,7 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1"; do
+for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

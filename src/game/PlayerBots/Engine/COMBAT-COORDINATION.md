@@ -18,7 +18,7 @@ Phase 6 remains the owner of healer selection, healing spell profiles and heal s
 
 ## Current evidence and honest status
 
-### 7A — Tank AI: F59a/F59b and bounded two-hostile behavior validated; F59c identity guards validated; F59d pending CI
+### 7A — Tank AI: bounded F59a/F59b and two-hostile behavior validated; F59c and F59d pure CI validated; F59e pending CI
 
 Existing threat references, threat budgets/reservations and Main Tank identity remain shared foundations. F59a adds a test-only TankThreatTrigger and passed the trusted five-Player Core simulator: the off-tank selected a healer-peel hostile, preserved the separate human Main Tank's target, and raised its real ThreatManager threat from 0 to 140 against healer threat 60. Trusted push [#47230963674](https://github.com/tyrael9/core/actions/runs/47230963674) reached aggregate Runtime PASS; PR-safe [#47230974372](https://github.com/tyrael9/core/actions/runs/47230974372) passed public validation.
 

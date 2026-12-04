@@ -6969,6 +6969,32 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(
         duplicateVictimCandidates, healerPeel.guid));
 
+    // A fallback victim must not be inferred by selecting the larger value
+    // from conflicting duplicate Core threat rows for the same party GUID.
+    HostileSnapshot duplicateThreatFallback;
+    duplicateThreatFallback.guid = 5008;
+    duplicateThreatFallback.victimGuid = 9999; // current victim is outside the party
+    duplicateThreatFallback.alive = true;
+    ThreatEntrySnapshot duplicateThreatLow;
+    duplicateThreatLow.unitGuid = damage.guid;
+    duplicateThreatLow.threat = 800.0f;
+    duplicateThreatLow.online = true;
+    duplicateThreatLow.accessible = true;
+    ThreatEntrySnapshot duplicateThreatHigh = duplicateThreatLow;
+    duplicateThreatHigh.threat = 900.0f;
+    duplicateThreatFallback.threat = {
+        duplicateThreatLow, duplicateThreatHigh
+    };
+    PartySnapshot duplicateThreatRows = snapshot;
+    duplicateThreatRows.hostiles.push_back(duplicateThreatFallback);
+    DecisionContext duplicateThreatContext(
+        duplicateThreatRows, tankBot, coordinator, 1070);
+    std::vector<ActionCandidate> duplicateThreatCandidates;
+    trigger.CollectCandidates(
+        duplicateThreatContext, duplicateThreatCandidates);
+    assert(!FindTankThreatCandidate(
+        duplicateThreatCandidates, duplicateThreatFallback.guid));
+
     tankBot.selectionGuid = healerPeel.guid;
     PartySnapshot selectedSnapshot = snapshot;
     selectedSnapshot.members[0] = tankBot;

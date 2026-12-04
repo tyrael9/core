@@ -95,6 +95,21 @@ private:
         return matches == 1;
     }
 
+    static bool HasUniqueThreatIdentity(HostileSnapshot const& hostile,
+                                         Guid unitGuid)
+    {
+        if (!unitGuid)
+            return false;
+
+        std::size_t matches = 0;
+        for (ThreatEntrySnapshot const& entry : hostile.threat)
+        {
+            if (entry.unitGuid == unitGuid && ++matches > 1)
+                return false;
+        }
+        return matches == 1;
+    }
+
     static PartyMemberSnapshot const* FindUniqueMember(
         PartySnapshot const& snapshot, Guid memberGuid)
     {
@@ -130,7 +145,9 @@ private:
         float bestThreat = -1.0f;
         for (ThreatEntrySnapshot const& entry : hostile.threat)
         {
-            if (!entry.unitGuid || !entry.online || !entry.accessible ||
+            if (!entry.unitGuid ||
+                !HasUniqueThreatIdentity(hostile, entry.unitGuid) ||
+                !entry.online || !entry.accessible ||
                 !std::isfinite(entry.threat) || entry.threat < 0.0f)
                 continue;
 

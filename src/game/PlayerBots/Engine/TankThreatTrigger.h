@@ -36,7 +36,9 @@ public:
 
         for (HostileSnapshot const& hostile : context.snapshot.hostiles)
         {
-            if (!hostile.guid || !hostile.alive || hostile.crowdControlProtected ||
+            if (!hostile.guid ||
+                !HasUniqueHostileIdentity(context.snapshot, hostile.guid) ||
+                !hostile.alive || hostile.crowdControlProtected ||
                 hostile.guid == context.bot.guid ||
                 hostile.guid == context.bot.victimGuid)
                 continue;
@@ -78,11 +80,44 @@ private:
             member.instanceId == snapshot.instanceId;
     }
 
+    static bool HasUniqueHostileIdentity(PartySnapshot const& snapshot,
+                                         Guid hostileGuid)
+    {
+        if (!hostileGuid)
+            return false;
+
+        std::size_t matches = 0;
+        for (HostileSnapshot const& candidate : snapshot.hostiles)
+        {
+            if (candidate.guid == hostileGuid && ++matches > 1)
+                return false;
+        }
+        return matches == 1;
+    }
+
+    static PartyMemberSnapshot const* FindUniqueMember(
+        PartySnapshot const& snapshot, Guid memberGuid)
+    {
+        if (!memberGuid)
+            return nullptr;
+
+        PartyMemberSnapshot const* found = nullptr;
+        for (PartyMemberSnapshot const& member : snapshot.members)
+        {
+            if (member.guid != memberGuid)
+                continue;
+            if (found)
+                return nullptr;
+            found = &member;
+        }
+        return found;
+    }
+
     static PartyMemberSnapshot const* ResolvePartyVictim(
         PartySnapshot const& snapshot, HostileSnapshot const& hostile)
     {
         if (PartyMemberSnapshot const* victim =
-                snapshot.FindMember(hostile.victimGuid))
+                FindUniqueMember(snapshot, hostile.victimGuid))
         {
             if (IsCurrentPartyMember(snapshot, *victim))
                 return victim;
@@ -100,7 +135,7 @@ private:
                 continue;
 
             PartyMemberSnapshot const* member =
-                snapshot.FindMember(entry.unitGuid);
+                FindUniqueMember(snapshot, entry.unitGuid);
             if (!member || !IsCurrentPartyMember(snapshot, *member))
                 continue;
 

@@ -6948,6 +6948,27 @@ void TestTankThreatPolicyComposition()
     assert(!FindTankThreatCandidate(candidates, crowdControl.guid));
     assert(!FindTankThreatCandidate(candidates, deadHostile.guid));
 
+    // "Complete" hostile closure must not make an ambiguous duplicate target
+    // identity eligible by whichever row happens to be visited first.
+    PartySnapshot duplicateHostileIdentity = snapshot;
+    duplicateHostileIdentity.hostiles.push_back(healerPeel);
+    DecisionContext duplicateHostileContext(
+        duplicateHostileIdentity, tankBot, coordinator, 1050);
+    std::vector<ActionCandidate> duplicateHostileCandidates;
+    trigger.CollectCandidates(duplicateHostileContext, duplicateHostileCandidates);
+    assert(!FindTankThreatCandidate(
+        duplicateHostileCandidates, healerPeel.guid));
+
+    // A victim GUID must also resolve to exactly one current Group member.
+    PartySnapshot duplicateVictimIdentity = snapshot;
+    duplicateVictimIdentity.members.push_back(healer);
+    DecisionContext duplicateVictimContext(
+        duplicateVictimIdentity, tankBot, coordinator, 1060);
+    std::vector<ActionCandidate> duplicateVictimCandidates;
+    trigger.CollectCandidates(duplicateVictimContext, duplicateVictimCandidates);
+    assert(!FindTankThreatCandidate(
+        duplicateVictimCandidates, healerPeel.guid));
+
     tankBot.selectionGuid = healerPeel.guid;
     PartySnapshot selectedSnapshot = snapshot;
     selectedSnapshot.members[0] = tankBot;

@@ -478,7 +478,9 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a li
 fi
 
 if ! grep -Fq "[PartyBotSimulator] PASS: F59b a Tank with prior Core threat observed a real healer aggro pull, rebuilt a fresh snapshot, executed the aggro-recovery attack through the Engine, crossed Core's strict 110%/130% threat threshold, and Core switched the hostile back to the Tank." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] The F59b real Core aggro-loss/recovery PASS marker was not found." | tee -a "$LOG_FILE"
+    echo "[PartyBotSimulator] Observed F59b PASS line (for exact-marker diagnostics):" | tee -a "$LOG_FILE"
+    grep -F "[PartyBotSimulator] PASS: F59b" "$LOG_FILE" | tail -n 1 | tee -a "$LOG_FILE" || true
+    echo "[PartyBotSimulator] The required F59b real Core aggro-loss/recovery PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 

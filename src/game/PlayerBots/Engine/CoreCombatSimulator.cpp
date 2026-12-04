@@ -27990,6 +27990,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool tankAggroRecoveryUsesMeleeThreshold = false;
     bool tankSustainedThreatCloseRange = false;
     bool tankSustainedMeleeReachable = false;
+    bool tankSustainedMeleeState = false;
     bool tankSustainedTankVictim = false;
     bool tankSustainedHostileVictim = false;
     uint32 tankSustainedAutoAttackResult = 0;
@@ -28749,6 +28750,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                     tankSustainedAutoAttackResult =
                                                         static_cast<uint32>(
                                                             bot->CanAutoAttackTarget(sustainedTarget));
+                                                    tankSustainedMeleeState =
+                                                        bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
                                                     tankSustainedTankVictim =
                                                         bot->GetVictim() == sustainedTarget;
                                                     tankSustainedHostileVictim =
@@ -28756,6 +28759,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                     tankSustainedThreatCloseRange =
                                                         tankSustainedAutoAttackResult ==
                                                             static_cast<uint32>(ATTACK_RESULT_OK) &&
+                                                        tankSustainedMeleeState &&
                                                         tankSustainedTankVictim &&
                                                         tankSustainedHostileVictim;
 
@@ -28793,7 +28797,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                             uint32 const healthBefore = sustainedTarget->GetHealth();
                                                             float const threatBefore =
                                                                 sustainedTarget->GetThreatManager().getThreat(bot);
-                                                            map.Update(swing == 0 ? 50u : swingInterval + 50u);
+                                                            // Map::Update throttles UpdatePlayers by
+                                                            // wall-clock time, so consecutive synthetic
+                                                            // map ticks can skip this sessionless Player.
+                                                            // Drive the same public Core Player::Update
+                                                            // entry point with a controlled diff: it calls
+                                                            // Unit::Update (attack-timer advancement) and
+                                                            // Player::UpdateMeleeAttackingState, which
+                                                            // invokes AttackerStateUpdate/DealMeleeDamage.
+                                                            uint32 const updateDiff = swing == 0
+                                                                ? 50u : swingInterval + 50u;
+                                                            bot->Update(updateDiff, updateDiff);
                                                             uint32 const healthAfter = sustainedTarget->GetHealth();
                                                             float const threatAfter =
                                                                 sustainedTarget->GetThreatManager().getThreat(bot);
@@ -28930,9 +28944,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryVictimRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
     sLog.Out(LOG_BASIC, tankSustainedPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F60a sustained Tank threat: closeRange=%u meleeReachable=%u autoAttackResult=%u tankVictim=%u hostileVictim=%u partyPressure=%u naturalSwings=%u landedSwingFloor=%u naturalDamage=%u threatBefore=%.1f threatAfter=%.1f healerThreat=%.1f dpsThreat=%.1f victimRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F60a sustained Tank threat: closeRange=%u meleeReachable=%u meleeState=%u autoAttackResult=%u tankVictim=%u hostileVictim=%u partyPressure=%u naturalSwings=%u landedSwingFloor=%u naturalDamage=%u threatBefore=%.1f threatAfter=%.1f healerThreat=%.1f dpsThreat=%.1f victimRetained=%u cleanup=%u.",
         tankSustainedThreatCloseRange ? 1u : 0u,
         tankSustainedMeleeReachable ? 1u : 0u,
+        tankSustainedMeleeState ? 1u : 0u,
         tankSustainedAutoAttackResult,
         tankSustainedTankVictim ? 1u : 0u,
         tankSustainedHostileVictim ? 1u : 0u,

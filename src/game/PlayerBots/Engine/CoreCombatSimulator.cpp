@@ -28389,9 +28389,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                 healerPeelTarget.creature->GetThreatManager().getThreat(bot);
                             tankThreatIncreased = tankDamage > 0 &&
                                 tankThreatAfter > tankThreatBefore;
+                            Unit* const highestThreatTarget =
+                                healerPeelTarget.creature->GetThreatManager().getHostileTarget();
+                            bool const coreVictimStarted =
+                                highestThreatTarget == bot &&
+                                healerPeelTarget.creature->SelectHostileTarget() &&
+                                healerPeelTarget.creature->GetVictim() == bot;
                             tankAggroEstablished = tankThreatAfter >
-                                1.1f * healerThreatAfter &&
-                                healerPeelTarget.creature->GetThreatManager().getHostileTarget() == bot;
+                                1.1f * healerThreatAfter && coreVictimStarted;
 
                             // F59b: make the same hostile cross Core's strict
                             // 110%/130% threshold back to the healer, then let

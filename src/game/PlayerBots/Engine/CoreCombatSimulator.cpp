@@ -29151,7 +29151,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                     tankMultiTargetRetargetTankThreatBefore + 0.5f;
                             tankMultiTargetRetargetStrictThreatLead =
                                 tankMultiTargetRetargetTankThreatAfter >
-                                    tankMultiTargetRetargetDpsThreatAfter * 1.1f;
+                                    tankMultiTargetRetargetDpsThreatAfter * 1.3f;
                             bool const selectedSecondVictim =
                                 secondPeelTarget.creature->SelectHostileTarget();
                             tankMultiTargetRetargetSecondVictimSwitched =
@@ -29374,7 +29374,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (tankMultiTargetRetargetPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 110%% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets.");
+            "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 130%% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&

@@ -531,7 +531,7 @@ for expected in "swingAttempts=18" "naturalSwingFloor=1" "dpsPressureFloor=1" "t
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 110%% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above the second add's 130% switch threshold, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F61a Tank multi-target retarget PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

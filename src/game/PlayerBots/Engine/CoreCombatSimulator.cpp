@@ -28002,7 +28002,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     float tankSustainedThreatBefore = 0.0f;
     float tankSustainedThreatAfter = 0.0f;
     float tankSustainedHealerThreat = 0.0f;
+    float tankSustainedHealerThreatAfter = 0.0f;
     float tankSustainedDpsThreat = 0.0f;
+    uint32 tankSustainedHealerHealCount = 0;
+    uint32 tankSustainedHealerEffectiveHeal = 0;
+    uint32 tankSustainedRecipientSelfDamage = 0;
+    bool tankSustainedHealerThreatIncreased = false;
+    bool tankSustainedHealPerLandedSwing = false;
     bool tankSustainedThreatMaintenance = false;
 
     if (rolesInstalled)
@@ -28763,16 +28769,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                         tankSustainedTankVictim &&
                                                         tankSustainedHostileVictim;
 
-                                                    // Add two real Core party threat references while
-                                                    // keeping the already-recovered Tank safely ahead.
-                                                    uint32 const healerPressureDamage = healer->DealDamage(
-                                                        sustainedTarget, 25, nullptr, DIRECT_DAMAGE,
-                                                        SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                                                    // Preserve the existing DPS threat reference. The healer's
+                                                    // competing threat will now grow from real Core DealHeal
+                                                    // events after each landed Tank swing (F60b), rather than
+                                                    // being seeded by a damage event.
                                                     uint32 const dpsPressureDamage = memberFour->DealDamage(
                                                         sustainedTarget, 25, nullptr, DIRECT_DAMAGE,
                                                         SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
                                                     tankSustainedHealerThreat =
                                                         sustainedTarget->GetThreatManager().getThreat(healer);
+                                                    tankSustainedHealerThreatAfter = tankSustainedHealerThreat;
                                                     tankSustainedDpsThreat =
                                                         sustainedTarget->GetThreatManager().getThreat(memberFour);
                                                     tankSustainedThreatBefore =
@@ -28781,7 +28787,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                         sustainedTarget->SelectHostileTarget() &&
                                                         sustainedTarget->GetVictim() == bot;
                                                     tankSustainedPartyPressure =
-                                                        healerPressureDamage > 0 && dpsPressureDamage > 0 &&
+                                                        dpsPressureDamage > 0 &&
                                                         tankSustainedHealerThreat > 0.0f &&
                                                         tankSustainedDpsThreat > 0.0f &&
                                                         coreRetainedTankBeforeTicks;
@@ -28792,6 +28798,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                         bot->SetAttackTimer(BASE_ATTACK, 0);
                                                         uint32 const swingInterval = std::max<uint32>(
                                                             250u, bot->GetAttackTime(BASE_ATTACK));
+                                                        SpellEntry const* const sustainedHealSpell =
+                                                            sSpellMgr.GetSpellEntry(2050u);
                                                         for (uint32 swing = 0; swing < 5; ++swing)
                                                         {
                                                             uint32 const healthBefore = sustainedTarget->GetHealth();
@@ -28816,6 +28824,40 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                             {
                                                                 ++tankSustainedNaturalSwings;
                                                                 tankSustainedNaturalDamage += healthBefore - healthAfter;
+
+                                                                // F60b: make healer threat rise during the
+                                                                // swing sequence through Core's actual
+                                                                // direct-heal impact path. A small SELF_DAMAGE
+                                                                // gives every DealHeal call a known effective
+                                                                // gain; healing the Tank-role Player causes
+                                                                // Core to distribute heal-assist threat over
+                                                                // that Player's live hostile references.
+                                                                uint32 const selfDamage = bot->DealDamage(
+                                                                    bot, 40u, nullptr, SELF_DAMAGE,
+                                                                    SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                                                                int32 const effectiveHeal = sustainedHealSpell
+                                                                    ? healer->DealHeal(bot, 40u, sustainedHealSpell)
+                                                                    : 0;
+                                                                tankSustainedRecipientSelfDamage += selfDamage;
+                                                                if (effectiveHeal > 0)
+                                                                {
+                                                                    ++tankSustainedHealerHealCount;
+                                                                    tankSustainedHealerEffectiveHeal +=
+                                                                        static_cast<uint32>(effectiveHeal);
+                                                                }
+                                                                float const healerThreatBeforeHeal =
+                                                                    sustainedTarget->GetThreatManager().getThreat(healer);
+                                                                tankSustainedHealerThreatAfter =
+                                                                    sustainedTarget->GetThreatManager().getThreat(healer);
+                                                                if (tankSustainedHealerThreatAfter >
+                                                                    healerThreatBeforeHeal + 0.5f)
+                                                                    tankSustainedHealerThreatIncreased = true;
+
+                                                                bool const victimRetainedAfterHeal =
+                                                                    sustainedTarget->SelectHostileTarget() &&
+                                                                    sustainedTarget->GetVictim() == bot;
+                                                                if (!victimRetainedAfterHeal)
+                                                                    break;
                                                             }
                                                             if (sustainedTarget->GetVictim() != bot)
                                                                 break;
@@ -28835,6 +28877,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                                 std::max(tankSustainedHealerThreat,
                                                                          tankSustainedDpsThreat) &&
                                                             tankSustainedVictimRetained;
+                                                        tankSustainedHealPerLandedSwing =
+                                                            tankSustainedHealerHealCount >= 2u &&
+                                                            tankSustainedHealerHealCount ==
+                                                                tankSustainedNaturalSwings;
+
                                                     }
                                                 }
                                             }
@@ -28880,7 +28927,15 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankSustainedVictimRetained && cleaned;
     tankThreatAcquisitionPassed = tankPassed;
     tankAggroRecoveryPassed = tankRecoveryPassed;
-    tankSustainedThreatPassed = tankSustainedPassed;
+    bool const tankSustainedHealingPassed = tankSustainedPassed &&
+        tankSustainedHealerHealCount >= 2u &&
+        tankSustainedHealerHealCount == tankSustainedNaturalSwings &&
+        tankSustainedHealerEffectiveHeal > 0u &&
+        tankSustainedRecipientSelfDamage > 0u &&
+        tankSustainedHealerThreatIncreased &&
+        tankSustainedHealerThreatAfter > tankSustainedHealerThreat + 0.5f &&
+        tankSustainedVictimRetained && cleaned;
+    tankSustainedThreatPassed = tankSustainedPassed && tankSustainedHealingPassed;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
@@ -28964,6 +29019,22 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     if (tankSustainedPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings.");
+    sLog.Out(LOG_BASIC, tankSustainedHealingPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F60b natural healing threat: spell=%u naturalSwings=%u healCount=%u selfDamage=%u effectiveHeal=%u healerThreatBefore=%.1f healerThreatAfter=%.1f healerThreatIncreased=%u healPerLandedSwing=%u victimRetained=%u cleanup=%u.",
+        sustainedHealSpell ? sustainedHealSpell->Id : 0u,
+        tankSustainedNaturalSwings,
+        tankSustainedHealerHealCount,
+        tankSustainedRecipientSelfDamage,
+        tankSustainedHealerEffectiveHeal,
+        tankSustainedHealerThreat,
+        tankSustainedHealerThreatAfter,
+        tankSustainedHealerThreatIncreased ? 1u : 0u,
+        tankSustainedHealPerLandedSwing ? 1u : 0u,
+        tankSustainedVictimRetained ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (tankSustainedHealingPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F60b applied a real Core direct heal to the Tank after each landed natural main-hand swing, observed healing threat increase on the active hostile, and retained the Tank as its victim.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&

@@ -6,6 +6,7 @@
 #include "ShadowStrategies.h"
 #include "DpsAssistTrigger.h"
 #include "TankThreatTrigger.h"
+#include "TankAggroRecoveryTrigger.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -7006,6 +7007,171 @@ void ConfigureThreat(HostileSnapshot& hostile, Guid victimGuid, float victimThre
     member.meleeReachable = meleeReachable;
     hostile.threat = {victim, member};
 }
+bool HasTankAggroRecoveryCandidate(
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& tank,
+    std::uint32_t nowMs, Guid hostileGuid, char const* expectedAction)
+{
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, tank, coordinator, nowMs);
+    TankAggroRecoveryTrigger trigger;
+    std::vector<ActionCandidate> candidates;
+    trigger.CollectCandidates(context, candidates);
+    for (ActionCandidate const& candidate : candidates)
+    {
+        if (candidate.targetGuid == hostileGuid &&
+            candidate.actionName == expectedAction)
+            return true;
+    }
+    return false;
+}
+
+void TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin()
+{
+    TankAggroRecoveryTrigger trigger;
+    assert(trigger.GetName() == "tank_aggro_recovery");
+
+    PartySnapshot snapshot;
+    snapshot.groupId = 901;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9010;
+    snapshot.capturedAtMs = 1000;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tank, mainTank, healer, damage, support;
+    ConfigureMember(tank, 11, PartyRole::Tank, 100, 100, false);
+    ConfigureMember(mainTank, 22, PartyRole::Unknown, 100, 100, true);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    ConfigureMember(damage, 44, PartyRole::RangedDamage, 100, 100);
+    ConfigureMember(support, 55, PartyRole::Support, 100, 100);
+    for (PartyMemberSnapshot* member :
+         {&tank, &mainTank, &healer, &damage, &support})
+    {
+        member->mapId = snapshot.mapId;
+        member->instanceId = snapshot.instanceId;
+    }
+    snapshot.members = {tank, mainTank, healer, damage, support};
+
+    HostileSnapshot hostile;
+    ConfigureThreat(hostile, damage.guid, 100.0f, tank.guid, 50.0f, true);
+    snapshot.hostiles = {hostile};
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, tank, coordinator, 1010);
+    assert(trigger.IsActive(context));
+    assert(HasTankAggroRecoveryCandidate(
+        snapshot, tank, 1010, hostile.guid, "core_select_hostile_target"));
+
+    // Once the target is selected, recovery advances to the existing Core
+    // attack adapter rather than repeatedly requesting selection.
+    PartyMemberSnapshot selectedTank = tank;
+    selectedTank.selectionGuid = hostile.guid;
+    snapshot.members[0] = selectedTank;
+    assert(HasTankAggroRecoveryCandidate(
+        snapshot, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    // Core uses a strict >110% comparison for a challenger in melee reach.
+    HostileSnapshot meleeBoundary;
+    ConfigureThreat(meleeBoundary, damage.guid, 100.0f, tank.guid, 110.0f, true);
+    PartySnapshot meleeAtBoundary = snapshot;
+    meleeAtBoundary.hostiles = {meleeBoundary};
+    assert(HasTankAggroRecoveryCandidate(
+        meleeAtBoundary, selectedTank, 1010, hostile.guid, "core_attack_target"));
+    HostileSnapshot meleeAbove;
+    ConfigureThreat(meleeAbove, damage.guid, 100.0f, tank.guid, 110.01f, true);
+    PartySnapshot meleeAboveThreshold = snapshot;
+    meleeAboveThreshold.hostiles = {meleeAbove};
+    assert(!HasTankAggroRecoveryCandidate(
+        meleeAboveThreshold, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    // A challenger outside melee reach must exceed 130%, not 110%.
+    HostileSnapshot rangedBoundary;
+    ConfigureThreat(rangedBoundary, damage.guid, 100.0f, tank.guid, 130.0f, false);
+    PartySnapshot rangedAtBoundary = snapshot;
+    rangedAtBoundary.hostiles = {rangedBoundary};
+    assert(HasTankAggroRecoveryCandidate(
+        rangedAtBoundary, selectedTank, 1010, hostile.guid, "core_attack_target"));
+    HostileSnapshot rangedAbove;
+    ConfigureThreat(rangedAbove, damage.guid, 100.0f, tank.guid, 130.01f, false);
+    PartySnapshot rangedAboveThreshold = snapshot;
+    rangedAboveThreshold.hostiles = {rangedAbove};
+    assert(!HasTankAggroRecoveryCandidate(
+        rangedAboveThreshold, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    // No recovery is needed when Core already targets the acting Tank, and an
+    // off-tank must never take a target currently owned by the human Main Tank.
+    HostileSnapshot tankVictim;
+    ConfigureThreat(tankVictim, tank.guid, 100.0f, tank.guid, 50.0f, true);
+    PartySnapshot alreadyTankVictim = snapshot;
+    alreadyTankVictim.hostiles = {tankVictim};
+    assert(!HasTankAggroRecoveryCandidate(
+        alreadyTankVictim, selectedTank, 1010, hostile.guid, "core_attack_target"));
+    HostileSnapshot mainTankVictim;
+    ConfigureThreat(mainTankVictim, mainTank.guid, 100.0f, tank.guid, 50.0f, true);
+    PartySnapshot assignedMainTankVictim = snapshot;
+    assignedMainTankVictim.hostiles = {mainTankVictim};
+    assert(!HasTankAggroRecoveryCandidate(
+        assignedMainTankVictim, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    // This is recovery, not initial acquisition: the Tank must have a real,
+    // non-zero, readable Core threat reference already on the hostile.
+    HostileSnapshot noPriorThreat;
+    ConfigureThreat(noPriorThreat, damage.guid, 100.0f, tank.guid, 0.0f, true);
+    PartySnapshot initialAggroOnly = snapshot;
+    initialAggroOnly.hostiles = {noPriorThreat};
+    assert(!HasTankAggroRecoveryCandidate(
+        initialAggroOnly, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    HostileSnapshot inaccessibleTankThreat;
+    ConfigureThreat(inaccessibleTankThreat, damage.guid, 100.0f, tank.guid, 50.0f, true);
+    inaccessibleTankThreat.threat[1].accessible = false;
+    PartySnapshot inaccessible = snapshot;
+    inaccessible.hostiles = {inaccessibleTankThreat};
+    assert(!HasTankAggroRecoveryCandidate(
+        inaccessible, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    HostileSnapshot offlineTankThreat;
+    ConfigureThreat(offlineTankThreat, damage.guid, 100.0f, tank.guid, 50.0f, true);
+    offlineTankThreat.threat[1].online = false;
+    PartySnapshot offline = snapshot;
+    offline.hostiles = {offlineTankThreat};
+    assert(!HasTankAggroRecoveryCandidate(
+        offline, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    HostileSnapshot duplicateTankThreat;
+    ConfigureThreat(duplicateTankThreat, damage.guid, 100.0f, tank.guid, 50.0f, true);
+    duplicateTankThreat.threat.push_back(duplicateTankThreat.threat[1]);
+    PartySnapshot duplicate = snapshot;
+    duplicate.hostiles = {duplicateTankThreat};
+    assert(!HasTankAggroRecoveryCandidate(
+        duplicate, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    PartySnapshot stale = snapshot;
+    assert(!HasTankAggroRecoveryCandidate(
+        stale, selectedTank, 1251, hostile.guid, "core_attack_target"));
+    PartySnapshot incomplete = snapshot;
+    incomplete.hostilesComplete = false;
+    assert(!HasTankAggroRecoveryCandidate(
+        incomplete, selectedTank, 1010, hostile.guid, "core_attack_target"));
+    PartySnapshot ccProtected = snapshot;
+    ccProtected.hostiles[0].crowdControlProtected = true;
+    assert(!HasTankAggroRecoveryCandidate(
+        ccProtected, selectedTank, 1010, hostile.guid, "core_attack_target"));
+
+    // Once the bot is already attacking this hostile, Core's auto-attack owns
+    // subsequent threat generation; don't issue a redundant Attack request.
+    PartyMemberSnapshot alreadyAttacking = selectedTank;
+    alreadyAttacking.victimGuid = hostile.guid;
+    snapshot.members[0] = alreadyAttacking;
+    assert(!HasTankAggroRecoveryCandidate(
+        snapshot, alreadyAttacking, 1010, hostile.guid, "core_attack_target"));
+
+    PartyMemberSnapshot nonTank = tank;
+    nonTank.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
+    DecisionContext nonTankContext(snapshot, nonTank, coordinator, 1010);
+    assert(!trigger.IsActive(nonTankContext));
+}
+
 void TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness() {
     Fixture f;
     TestAction action("damage");
@@ -9076,6 +9242,7 @@ int main() {
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
+    TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();
     TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness();
     TestThreatImpactBudgetUsesFanoutAndReservations();
     TestThreatImpactBudgetUnknownAndCurrentVictimCases();

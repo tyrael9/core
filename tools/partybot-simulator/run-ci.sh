@@ -492,7 +492,7 @@ for expected in "lossObserved=1" "snapshotValid=1" "candidateSelected=1" "attack
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings against the pre-seeded healer/DPS threat references; repeated Tank threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F60a sustained natural Tank threat PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -505,13 +505,13 @@ for expected in "closeRange=1" "partyPressure=1" "landedSwingFloor=1" "victimRet
     fi
 done
 
-if ! grep -Fq "[PartyBotSimulator] PASS: F60b applied a real Core direct heal to the Tank after each landed natural main-hand swing, observed healing threat increase on the active hostile, and retained the Tank as its victim." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F60b cast real Core Lesser Heal after each landed natural Tank main-hand swing, observed one heal-assist threat increase per cast on the active hostile, and retained the Tank as its victim." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F60b natural healing-threat PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 
 f60b_healing_line="$(grep -F '[PartyBotSimulator] F60b natural healing threat:' "$LOG_FILE" | tail -n 1)"
-for expected in "spell=2050" "healPerLandedSwing=1" "healerThreatIncreased=1" "victimRetained=1" "cleanup=1"; do
+for expected in "spell=2050" "healPerLandedSwing=1" "threatPerLandedSwing=1" "healerThreatIncreased=1" "victimRetained=1" "cleanup=1"; do
     if [[ "$f60b_healing_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F60b natural healing-threat assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

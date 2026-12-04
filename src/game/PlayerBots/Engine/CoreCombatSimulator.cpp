@@ -27694,6 +27694,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     SimulatorActor mainTankTarget;
     SimulatorActor nextMainTankTarget;
     SimulatorActor healerPeelTarget;
+    SimulatorActor secondPeelTarget;
     SimulatorActor crowdControlTarget;
     bool const actorsCreated =
         CreateSimulatorActor(map, *info, hostileFaction, 12.0f, 6.0f,
@@ -27702,6 +27703,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                              nextMainTankTarget) &&
         CreateSimulatorActor(map, *info, hostileFaction, 18.0f, 6.0f,
                              healerPeelTarget) &&
+        CreateSimulatorActor(map, *info, hostileFaction, 21.0f, 10.0f,
+                             secondPeelTarget) &&
         CreateSimulatorActor(map, *info, hostileFaction, 24.0f, 6.0f,
                              crowdControlTarget);
 
@@ -27744,6 +27747,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ? nextMainTankTarget.creature->GetObjectGuid().GetRawValue() : 0;
     Guid const healerPeelTargetGuid = healerPeelTarget.creature
         ? healerPeelTarget.creature->GetObjectGuid().GetRawValue() : 0;
+    Guid const secondPeelTargetGuid = secondPeelTarget.creature
+        ? secondPeelTarget.creature->GetObjectGuid().GetRawValue() : 0;
     Guid const crowdControlTargetGuid = crowdControlTarget.creature
         ? crowdControlTarget.creature->GetObjectGuid().GetRawValue() : 0;
 
@@ -27752,8 +27757,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     std::unique_ptr<PartyBotAI> actionRuntime;
     std::unique_ptr<PartyBotAI> tankActionRuntime;
     std::unique_ptr<PartyBotAI> healerRoleAI;
+    std::unique_ptr<PartyBotAI> secondDamageRoleAI;
     PlayerAI* previousBotAI = nullptr;
     PlayerAI* previousHealerAI = nullptr;
+    PlayerAI* previousMemberFourAI = nullptr;
 
     auto cleanup = [&]() -> bool
     {
@@ -27772,10 +27779,20 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             healer->AttackStop();
             healer->CombatStop(false);
         }
+        if (memberFour)
+        {
+            memberFour->AttackStop();
+            memberFour->CombatStop(false);
+        }
         if (healerPeelTarget.creature)
         {
             healerPeelTarget.creature->AttackStop();
             healerPeelTarget.creature->CombatStop(false);
+        }
+        if (secondPeelTarget.creature)
+        {
+            secondPeelTarget.creature->AttackStop();
+            secondPeelTarget.creature->CombatStop(false);
         }
 
         // Restore borrowed PlayerAI pointers before their owned adapters die.
@@ -27783,9 +27800,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             bot->SetAI(previousBotAI);
         if (healerRoleAI && healer)
             healer->SetAI(previousHealerAI);
+        if (secondDamageRoleAI && memberFour)
+            memberFour->SetAI(previousMemberFourAI);
         actionRuntime.reset();
         tankActionRuntime.reset();
         healerRoleAI.reset();
+        secondDamageRoleAI.reset();
 
         bool ungrouped = true;
         if (group && group->GetId())
@@ -27806,6 +27826,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         }
 
         bool actorsCleaned = DestroySimulatorActor(map, crowdControlTarget);
+        actorsCleaned = DestroySimulatorActor(map, secondPeelTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, healerPeelTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, nextMainTankTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, mainTankTarget) && actorsCleaned;
@@ -27871,6 +27892,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     {
         previousBotAI = bot->AI();
         previousHealerAI = healer->AI();
+        previousMemberFourAI = memberFour->AI();
         actionRuntime.reset(new PartyBotAI(
             bot, nullptr, ROLE_RANGE_DPS, bot->GetRace(), bot->GetClass(),
             bot->GetLevel(), map.GetId(), map.GetInstanceId(),
@@ -27889,9 +27911,20 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         healerRoleAI->SetPlayer(healer);
         healer->SetAI(healerRoleAI.get());
 
+        secondDamageRoleAI.reset(new PartyBotAI(
+            bot, nullptr, ROLE_RANGE_DPS, memberFour->GetRace(), memberFour->GetClass(),
+            memberFour->GetLevel(), map.GetId(), map.GetInstanceId(),
+            memberFour->GetPositionX(), memberFour->GetPositionY(),
+            memberFour->GetPositionZ(), memberFour->GetOrientation()));
+        secondDamageRoleAI->SetPlayer(memberFour);
+        secondDamageRoleAI->m_initialized = true;
+        secondDamageRoleAI->m_updateTimer.Reset(600000);
+        memberFour->SetAI(secondDamageRoleAI.get());
+
         rolesInstalled =
             dynamic_cast<CombatBotBaseAI*>(bot->AI()) == actionRuntime.get() &&
-            dynamic_cast<CombatBotBaseAI*>(healer->AI()) == healerRoleAI.get();
+            dynamic_cast<CombatBotBaseAI*>(healer->AI()) == healerRoleAI.get() &&
+            dynamic_cast<CombatBotBaseAI*>(memberFour->AI()) == secondDamageRoleAI.get();
     }
 
     bool mainTankTargetStarted = false;
@@ -27923,6 +27956,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool tankMainTankThreatSeeded = false;
     bool tankMainTankAssignmentPreserved = false;
     bool tankHealerThreatSeeded = false;
+    bool tankSecondAddThreatSeeded = false;
+    bool tankSecondAddSnapshotValid = false;
+    bool tankSecondAddCandidateObserved = false;
+    bool tankSecondAddPreserved = false;
     bool tankVictimSkipped = false;
     bool tankSelectionExecuted = false;
     bool tankSelectionInvalidatedCache = false;
@@ -27940,6 +27977,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool tankAggroRecoveryAttackExecuted = false;
     bool tankAggroRecoveryThreatIncreased = false;
     bool tankAggroRecoveryVictimRestored = false;
+    bool tankAggroRecoverySecondAddCandidateObserved = false;
+    bool tankAggroRecoverySecondAddPreserved = false;
     uint32 tankAggroRecoveryHealerDamage = 0;
     uint32 tankAggroRecoveryDamage = 0;
     float tankAggroRecoveryTankThreatBefore = 0.0f;
@@ -27955,6 +27994,33 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             mainTank->GetVictim() == mainTankTarget.creature;
         healerPeelTarget.creature->AI()->AttackStart(healer);
         healerPeelStarted = healerPeelTarget.creature->GetVictim() == healer;
+
+        // A second real hostile attacks a different party DPS member. Seed
+        // both Core threat rows while keeping the Tank below its switch margin.
+        if (secondPeelTarget.creature && memberFour)
+        {
+            secondPeelTarget.creature->AI()->AttackStart(memberFour);
+            float const victimThreatBefore =
+                secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+            uint32 const victimDamage = memberFour->DealDamage(
+                secondPeelTarget.creature, 60, nullptr, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            float const victimThreatAfter =
+                secondPeelTarget.creature->GetThreatManager().getThreat(memberFour);
+            uint32 const tankAddDamage = bot->DealDamage(
+                secondPeelTarget.creature, 20, nullptr, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            float const tankAddThreat =
+                secondPeelTarget.creature->GetThreatManager().getThreat(bot);
+            bool const secondAddVictimRetained =
+                secondPeelTarget.creature->SelectHostileTarget() &&
+                secondPeelTarget.creature->GetVictim() == memberFour;
+            tankSecondAddThreatSeeded =
+                victimDamage > 0 && victimThreatAfter > victimThreatBefore &&
+                tankAddDamage > 0 && tankAddThreat > 0.0f &&
+                tankAddThreat < 1.1f * victimThreatAfter &&
+                secondAddVictimRetained;
+        }
 
         PartyCoordinator coordinator;
         PartyBotEngine engine;
@@ -28282,6 +28348,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 tankSnapshot.FindMember(mainTankGuid.GetRawValue());
             HostileSnapshot const* tankHealerPeel =
                 tankSnapshot.FindHostile(healerPeelTargetGuid);
+            HostileSnapshot const* tankSecondAdd =
+                tankSnapshot.FindHostile(secondPeelTargetGuid);
+            PartyMemberSnapshot const* tankSecondAddVictim =
+                tankSnapshot.FindMember(memberFourGuid.GetRawValue());
             HostileSnapshot const* tankMainTankTarget =
                 tankSnapshot.FindHostile(mainTankTargetGuid);
             tankMainTankAssignmentPreserved = group->GetMainTankGuid() == mainTankGuid &&
@@ -28299,6 +28369,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             tankHealerPeelSnapshotValid = tankHealerPeel &&
                 tankHealerPeel->alive &&
                 tankHealerPeel->victimGuid == healerGuid.GetRawValue();
+            tankSecondAddSnapshotValid = tankSecondAddThreatSeeded &&
+                tankSecondAdd && tankSecondAdd->alive &&
+                tankSecondAdd->victimGuid == memberFourGuid.GetRawValue() &&
+                tankSecondAddVictim &&
+                tankSecondAddVictim->roleId == static_cast<uint8>(PartyRole::RangedDamage);
             tankMainTankTargetSnapshotValid = tankMainTankThreatSeeded &&
                 tankMainTankTarget && tankMainTankTarget->alive &&
                 tankMainTankTarget->victimGuid == mainTankGuid.GetRawValue();
@@ -28308,7 +28383,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 tankHostilesComplete && tankSnapshotGroupIdentity &&
                 tankSnapshotMemberCountValid && tankBotRoleCaptured &&
                 assignedTankMember && assignedTankMember->isMainTank &&
-                tankHealerPeelSnapshotValid &&
+                tankHealerPeelSnapshotValid && tankSecondAddSnapshotValid &&
                 tankMainTankAssignmentPreserved && tankVictimSkipped;
 
             if (tankSnapshotValid)
@@ -28329,9 +28404,22 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 std::size_t const protectedMainTankIndex =
                     findCandidate(tankReport, mainTankTargetGuid,
                                   "core_select_hostile_target");
+                std::size_t const secondAddSelectIndex =
+                    findCandidate(tankReport, secondPeelTargetGuid,
+                                  "core_select_hostile_target");
+                std::size_t const ccSelectIndex =
+                    findCandidate(tankReport, crowdControlTargetGuid,
+                                  "core_select_hostile_target");
+                tankSecondAddCandidateObserved =
+                    secondAddSelectIndex < tankReport.candidates.size() &&
+                    tankReport.candidates[secondAddSelectIndex].candidate.basePriority == 260.0f &&
+                    tankSelectIndex < tankReport.candidates.size() &&
+                    tankReport.candidates[tankSelectIndex].candidate.basePriority == 320.0f;
                 bool const chosenTankSelect =
                     tankSelectIndex < tankReport.candidates.size() &&
                     protectedMainTankIndex == tankReport.candidates.size() &&
+                    ccSelectIndex == tankReport.candidates.size() &&
+                    tankSecondAddCandidateObserved &&
                     tankReport.selectedIndices.size() == 1 &&
                     tankReport.selectedIndices[0] == tankSelectIndex;
                 if (chosenTankSelect)
@@ -28340,6 +28428,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     tankReport.candidates[tankSelectIndex].status == CandidateStatus::Executed &&
                     tankReport.candidates[tankSelectIndex].actionResult == ActionResult::Success &&
                     bot->GetSelectionGuid() == ObjectGuid(healerPeelTargetGuid);
+                tankSecondAddPreserved = tankSecondAddCandidateObserved &&
+                    secondPeelTarget.creature->GetVictim() == memberFour;
+                tankSelectionExecuted = tankSelectionExecuted && tankSecondAddPreserved;
                 tankSelectionInvalidatedCache =
                     coordinator.GetSnapshotIfFresh(tankContext.nowMs, 250) == nullptr;
 
@@ -28354,7 +28445,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         tankSelectedSnapshot.epoch != tankSnapshot.epoch &&
                         selectedTank->roleId == static_cast<uint8>(PartyRole::Tank) &&
                         selectedTank->selectionGuid == healerPeelTargetGuid &&
-                        selectedTank->victimGuid == nextMainTankTargetGuid;
+                        selectedTank->victimGuid == nextMainTankTargetGuid &&
+                        tankSelectedSnapshot.FindHostile(secondPeelTargetGuid) &&
+                        tankSelectedSnapshot.FindHostile(secondPeelTargetGuid)->victimGuid ==
+                            memberFourGuid.GetRawValue() &&
+                        secondPeelTarget.creature->GetVictim() == memberFour;
                     if (tankFreshSnapshotValid)
                     {
                         DecisionContext selectedTankContext(
@@ -28366,6 +28461,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         std::size_t const tankAttackIndex = findCandidate(
                             tankAttackReport, healerPeelTargetGuid,
                             "core_attack_target");
+                        std::size_t const secondAddSelectAfterFreshSnapshot =
+                            findCandidate(tankAttackReport, secondPeelTargetGuid,
+                                          "core_select_hostile_target");
                         bool const chosenTankAttack =
                             tankAttackIndex < tankAttackReport.candidates.size() &&
                             tankAttackReport.selectedIndices.size() == 1 &&
@@ -28375,8 +28473,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         tankAttackExecuted = chosenTankAttack &&
                             tankAttackReport.candidates[tankAttackIndex].status == CandidateStatus::Executed &&
                             tankAttackReport.candidates[tankAttackIndex].actionResult == ActionResult::Success &&
+                            secondAddSelectAfterFreshSnapshot < tankAttackReport.candidates.size() &&
+                            tankAttackReport.candidates[secondAddSelectAfterFreshSnapshot].candidate.basePriority == 260.0f &&
                             bot->GetVictim() == healerPeelTarget.creature &&
-                            bot->GetSelectionGuid() == ObjectGuid(healerPeelTargetGuid);
+                            bot->GetSelectionGuid() == ObjectGuid(healerPeelTargetGuid) &&
+                            secondPeelTarget.creature->GetVictim() == memberFour;
+                        tankSecondAddPreserved = tankSecondAddPreserved &&
+                            secondAddSelectAfterFreshSnapshot < tankAttackReport.candidates.size() &&
+                            secondPeelTarget.creature->GetVictim() == memberFour;
 
                         if (tankAttackExecuted)
                         {
@@ -28434,6 +28538,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                         recoverySnapshot.FindMember(healerGuid.GetRawValue());
                                     HostileSnapshot const* recoveryHostile =
                                         recoverySnapshot.FindHostile(healerPeelTargetGuid);
+                                    HostileSnapshot const* recoverySecondAdd =
+                                        recoverySnapshot.FindHostile(secondPeelTargetGuid);
+                                    PartyMemberSnapshot const* recoverySecondAddVictim =
+                                        recoverySnapshot.FindMember(memberFourGuid.GetRawValue());
 
                                     auto findUniqueThreatEntry = [](
                                         HostileSnapshot const* hostile, Guid guid)
@@ -28472,6 +28580,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                         recoveryVictim->alive &&
                                         recoveryHostile && recoveryHostile->alive &&
                                         recoveryHostile->victimGuid == healerGuid.GetRawValue() &&
+                                        recoverySecondAdd && recoverySecondAdd->alive &&
+                                        recoverySecondAdd->victimGuid == memberFourGuid.GetRawValue() &&
+                                        recoverySecondAddVictim &&
+                                        recoverySecondAddVictim->roleId ==
+                                            static_cast<uint8>(PartyRole::RangedDamage) &&
                                         tankThreatEntry && tankThreatEntry->online &&
                                         tankThreatEntry->accessible &&
                                         std::isfinite(tankThreatEntry->threat) &&
@@ -28516,11 +28629,21 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                             findCandidate(recoveryReport,
                                                 healerPeelTargetGuid,
                                                 "core_attack_target");
+                                        std::size_t const recoverySecondAddIndex =
+                                            findCandidate(recoveryReport,
+                                                secondPeelTargetGuid,
+                                                "core_select_hostile_target");
+                                        tankAggroRecoverySecondAddCandidateObserved =
+                                            recoverySecondAddIndex < recoveryReport.candidates.size() &&
+                                            recoveryReport.candidates[recoverySecondAddIndex].candidate.basePriority == 340.0f &&
+                                            recoveryAttackIndex < recoveryReport.candidates.size() &&
+                                            recoveryReport.candidates[recoveryAttackIndex].candidate.basePriority == 400.0f;
                                         bool const chosenRecoveryAttack =
                                             recoverySelectRegistered &&
                                             recoveryAttackRegistered &&
                                             recoveryAttackIndex <
                                                 recoveryReport.candidates.size() &&
+                                            tankAggroRecoverySecondAddCandidateObserved &&
                                             recoveryReport.selectedIndices.size() == 1 &&
                                             recoveryReport.selectedIndices[0] ==
                                                 recoveryAttackIndex;
@@ -28534,8 +28657,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                             recoveryReport.candidates[recoveryAttackIndex].actionResult ==
                                                 ActionResult::Success &&
                                             bot->GetVictim() == healerPeelTarget.creature &&
+                                            secondPeelTarget.creature->GetVictim() == memberFour &&
                                             coordinator.GetSnapshotIfFresh(
                                                 recoveryContext.nowMs, 250) == nullptr;
+                                        tankAggroRecoverySecondAddPreserved =
+                                            tankAggroRecoverySecondAddCandidateObserved &&
+                                            secondPeelTarget.creature->GetVictim() == memberFour;
 
                                         if (tankAggroRecoveryCandidateSelected)
                                         {
@@ -28563,6 +28690,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                             tankAggroRecoveryVictimRestored =
                                                 coreSelectedTank &&
                                                 healerPeelTarget.creature->GetVictim() == bot;
+                                            tankAggroRecoverySecondAddPreserved =
+                                                tankAggroRecoverySecondAddPreserved &&
+                                                secondPeelTarget.creature->GetVictim() == memberFour &&
+                                                bot->GetVictim() == healerPeelTarget.creature;
                                             tankAggroRecoveryAttackExecuted = true;
                                         }
                                     }
@@ -28588,7 +28719,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         handoffAttackInvalidatedCache && cleaned;
     bool const tankPassed = dpsPassed && tankRoleInstalled &&
         tankSnapshotValid && tankMainTankAssignmentPreserved &&
-        tankHealerThreatSeeded && tankVictimSkipped &&
+        tankHealerThreatSeeded && tankSecondAddThreatSeeded &&
+        tankSecondAddSnapshotValid && tankSecondAddCandidateObserved &&
+        tankSecondAddPreserved && tankVictimSkipped &&
         tankSelectionExecuted && tankSelectionInvalidatedCache &&
         tankFreshSnapshotValid && tankAttackExecuted &&
         tankThreatIncreased && tankAggroEstablished && cleaned;
@@ -28596,7 +28729,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryLossObserved && tankAggroRecoverySnapshotValid &&
         tankAggroRecoveryCandidateSelected && tankAggroRecoveryAttackExecuted &&
         tankAggroRecoveryThreatIncreased && tankAggroRecoveryVictimRestored &&
-        cleaned;
+        tankAggroRecoverySecondAddCandidateObserved &&
+        tankAggroRecoverySecondAddPreserved && cleaned;
     tankThreatAcquisitionPassed = tankPassed;
     tankAggroRecoveryPassed = tankRecoveryPassed;
 
@@ -28620,7 +28754,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder drove DPS Main Tank assist, healer peel priority and CC veto; Core selection and attack invalidated the shared cache, and a Main Tank target handoff refreshed the five-member snapshot and retargeted the DPS bot from its old victim to the new target with complete Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
+        "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u secondAddThreatSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,
         tankHostilesComplete ? 1u : 0u,
         tankSnapshotGroupIdentity ? 1u : 0u,
@@ -28630,7 +28764,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankMainTankTargetSnapshotValid ? 1u : 0u,
         tankMainTankThreatSeeded ? 1u : 0u,
         tankMainTankAssignmentPreserved ? 1u : 0u,
-        tankHealerThreatSeeded ? 1u : 0u, tankVictimSkipped ? 1u : 0u,
+        tankHealerThreatSeeded ? 1u : 0u,
+        tankSecondAddThreatSeeded ? 1u : 0u,
+        tankSecondAddSnapshotValid ? 1u : 0u,
+        tankSecondAddCandidateObserved ? 1u : 0u,
+        tankSecondAddPreserved ? 1u : 0u,
+        tankVictimSkipped ? 1u : 0u,
         tankSelectionExecuted ? 1u : 0u,
         tankSelectionInvalidatedCache ? 1u : 0u,
         tankFreshSnapshotValid ? 1u : 0u, tankAttackExecuted ? 1u : 0u,
@@ -28656,6 +28795,22 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankAggroRecoveryThreatIncreased ? 1u : 0u,
         tankAggroRecoveryVictimRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
+    bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
+        tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
+        tankSecondAddCandidateObserved && tankSecondAddPreserved &&
+        tankAggroRecoverySecondAddCandidateObserved &&
+        tankAggroRecoverySecondAddPreserved;
+    sLog.Out(LOG_BASIC, tankMultiHostileIsolationPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F59b multi-hostile isolation: secondAddSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u recoverySecondAddCandidate=%u recoverySecondAddPreserved=%u.",
+        tankSecondAddThreatSeeded ? 1u : 0u,
+        tankSecondAddSnapshotValid ? 1u : 0u,
+        tankSecondAddCandidateObserved ? 1u : 0u,
+        tankSecondAddPreserved ? 1u : 0u,
+        tankAggroRecoverySecondAddCandidateObserved ? 1u : 0u,
+        tankAggroRecoverySecondAddPreserved ? 1u : 0u);
+    if (tankMultiHostileIsolationPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F59b saw two real live hostile adds from separate party members, prioritized healer aggro recovery over the secondary DPS add, and preserved the secondary add's actual Core victim through Tank acquisition and recovery.");
     // sLog.Out uses printf formatting; doubled percent signs print literal thresholds.
     if (tankRecoveryPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

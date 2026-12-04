@@ -492,8 +492,17 @@ for expected in "lossObserved=1" "snapshotValid=1" "candidateSelected=1" "attack
     fi
 done
 
+f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
+for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
+    if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F59b multi-hostile isolation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+grep -F "[PartyBotSimulator] PASS: F59b saw two real live hostile adds from separate party members, prioritized healer aggro recovery over the secondary DPS add, and preserved the secondary add's actual Core victim through Tank acquisition and recovery." "$LOG_FILE" >/dev/null
+
 f59a_tank_line="$(grep -F '[PartyBotSimulator] F59a Tank threat acquisition:' "$LOG_FILE" | tail -n 1)"
-for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
+for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "secondAddThreatSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
     if [[ "$f59a_tank_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F59a Tank threat-acquisition assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

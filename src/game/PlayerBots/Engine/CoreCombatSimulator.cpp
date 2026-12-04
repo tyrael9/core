@@ -28009,6 +28009,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     uint32 tankSustainedHealerEffectiveHeal = 0;
     uint32 tankSustainedRecipientSelfDamage = 0;
     bool tankSustainedHealerThreatIncreased = false;
+    uint32 tankSustainedHealerThreatIncreaseCount = 0;
+    bool tankSustainedThreatPerLandedSwing = false;
     bool tankSustainedHealPerLandedSwing = false;
     bool tankSustainedThreatMaintenance = false;
 
@@ -28801,6 +28803,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                             250u, bot->GetAttackTime(BASE_ATTACK));
                                                         tankSustainedHealSpell =
                                                             sSpellMgr.GetSpellEntry(2050u);
+                                                        if (tankSustainedHealSpell &&
+                                                            !healer->HasSpell(tankSustainedHealSpell->Id))
+                                                            healer->LearnSpell(tankSustainedHealSpell->Id, false);
                                                         for (uint32 swing = 0; swing < 5; ++swing)
                                                         {
                                                             uint32 const healthBefore = sustainedTarget->GetHealth();
@@ -28826,33 +28831,39 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                                 ++tankSustainedNaturalSwings;
                                                                 tankSustainedNaturalDamage += healthBefore - healthAfter;
 
-                                                                // F60b: make healer threat rise during the
-                                                                // swing sequence through Core's actual
-                                                                // direct-heal impact path. A small SELF_DAMAGE
-                                                                // gives every DealHeal call a known effective
-                                                                // gain; healing the Tank-role Player causes
-                                                                // Core to distribute heal-assist threat over
-                                                                // that Player's live hostile references.
+                                                                // F60b: execute a real triggered Core Lesser Heal
+                                                                // spell after each landed Tank swing. Spell::DoAllEffectOnTarget
+                                                                // applies DealHeal and then calls the healed Unit's
+                                                                // HostileRefManager::threatAssist; a bare Unit::DealHeal
+                                                                // call would bypass that spell-side assist-threat step.
                                                                 uint32 const selfDamage = bot->DealDamage(
                                                                     bot, 40u, nullptr, SELF_DAMAGE,
                                                                     SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                                                                uint32 const healthBeforeHeal = bot->GetHealth();
                                                                 float const healerThreatBeforeHeal =
                                                                     sustainedTarget->GetThreatManager().getThreat(healer);
-                                                                int32 const effectiveHeal = tankSustainedHealSpell
-                                                                    ? healer->DealHeal(bot, 40u, tankSustainedHealSpell)
-                                                                    : 0;
+                                                                SpellCastResult const healCastResult =
+                                                                    tankSustainedHealSpell
+                                                                        ? healer->CastSpell(bot, tankSustainedHealSpell, true)
+                                                                        : SPELL_FAILED_SPELL_UNAVAILABLE;
+                                                                uint32 const healthAfterHeal = bot->GetHealth();
+                                                                uint32 const effectiveHeal =
+                                                                    healthAfterHeal > healthBeforeHeal
+                                                                        ? healthAfterHeal - healthBeforeHeal : 0u;
                                                                 tankSustainedRecipientSelfDamage += selfDamage;
-                                                                if (effectiveHeal > 0)
+                                                                if (healCastResult == SPELL_CAST_OK && effectiveHeal > 0)
                                                                 {
                                                                     ++tankSustainedHealerHealCount;
-                                                                    tankSustainedHealerEffectiveHeal +=
-                                                                        static_cast<uint32>(effectiveHeal);
+                                                                    tankSustainedHealerEffectiveHeal += effectiveHeal;
                                                                 }
                                                                 tankSustainedHealerThreatAfter =
                                                                     sustainedTarget->GetThreatManager().getThreat(healer);
                                                                 if (tankSustainedHealerThreatAfter >
                                                                     healerThreatBeforeHeal + 0.5f)
+                                                                {
+                                                                    ++tankSustainedHealerThreatIncreaseCount;
                                                                     tankSustainedHealerThreatIncreased = true;
+                                                                }
 
                                                                 bool const victimRetainedAfterHeal =
                                                                     sustainedTarget->SelectHostileTarget() &&
@@ -28881,6 +28892,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                         tankSustainedHealPerLandedSwing =
                                                             tankSustainedHealerHealCount >= 2u &&
                                                             tankSustainedHealerHealCount ==
+                                                                tankSustainedNaturalSwings;
+                                                        tankSustainedThreatPerLandedSwing =
+                                                            tankSustainedHealerThreatIncreaseCount >= 2u &&
+                                                            tankSustainedHealerThreatIncreaseCount ==
                                                                 tankSustainedNaturalSwings;
 
                                                     }
@@ -28935,6 +28950,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankSustainedHealerEffectiveHeal > 0u &&
         tankSustainedRecipientSelfDamage > 0u &&
         tankSustainedHealerThreatIncreased &&
+        tankSustainedThreatPerLandedSwing &&
         tankSustainedHealerThreatAfter > tankSustainedHealerThreat + 0.5f &&
         tankSustainedVictimRetained && cleaned;
     tankSustainedThreatPassed = tankSustainedPassed && tankSustainedHealingPassed;
@@ -29022,7 +29038,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F60a a recovered Tank retained a live hostile through at least two landed natural Core main-hand swings while healer and DPS threat references both increased; repeated threat was measured from Core ThreatManager and no Engine/manual DealDamage call generated the tank swings.");
     sLog.Out(LOG_BASIC, tankSustainedHealingPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F60b natural healing threat: spell=%u naturalSwings=%u healCount=%u selfDamage=%u effectiveHeal=%u healerThreatBefore=%.1f healerThreatAfter=%.1f healerThreatIncreased=%u healPerLandedSwing=%u victimRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F60b natural healing threat: spell=%u naturalSwings=%u healCount=%u selfDamage=%u effectiveHeal=%u healerThreatBefore=%.1f healerThreatAfter=%.1f threatIncreaseCount=%u healerThreatIncreased=%u healPerLandedSwing=%u threatPerLandedSwing=%u victimRetained=%u cleanup=%u.",
         tankSustainedHealSpell ? tankSustainedHealSpell->Id : 0u,
         tankSustainedNaturalSwings,
         tankSustainedHealerHealCount,
@@ -29030,13 +29046,15 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankSustainedHealerEffectiveHeal,
         tankSustainedHealerThreat,
         tankSustainedHealerThreatAfter,
+        tankSustainedHealerThreatIncreaseCount,
         tankSustainedHealerThreatIncreased ? 1u : 0u,
         tankSustainedHealPerLandedSwing ? 1u : 0u,
+        tankSustainedThreatPerLandedSwing ? 1u : 0u,
         tankSustainedVictimRetained ? 1u : 0u,
         cleaned ? 1u : 0u);
     if (tankSustainedHealingPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F60b applied a real Core direct heal to the Tank after each landed natural main-hand swing, observed healing threat increase on the active hostile, and retained the Tank as its victim.");
+            "[PartyBotSimulator] PASS: F60b cast real Core Lesser Heal after each landed natural Tank main-hand swing, observed one heal-assist threat increase per cast on the active hostile, and retained the Tank as its victim.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&

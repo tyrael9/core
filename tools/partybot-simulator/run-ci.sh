@@ -477,6 +477,19 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a li
     exit 1
 fi
 
+if ! grep -Fq "[PartyBotSimulator] PASS: F59b a Tank with prior Core threat observed a real healer aggro pull, rebuilt a fresh snapshot, executed the aggro-recovery attack through the Engine, crossed Core's strict 110%/130% threat threshold, and Core switched the hostile back to the Tank." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F59b real Core aggro-loss/recovery PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
+f59b_recovery_line="$(grep -F '[PartyBotSimulator] F59b Tank aggro recovery:' "$LOG_FILE" | tail -n 1)"
+for expected in "lossObserved=1" "snapshotValid=1" "candidateSelected=1" "attackExecuted=1" "threatIncreased=1" "victimRestored=1" "cleanup=1"; do
+    if [[ "$f59b_recovery_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F59b Tank aggro-recovery assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
 f59a_tank_line="$(grep -F '[PartyBotSimulator] F59a Tank threat acquisition:' "$LOG_FILE" | tail -n 1)"
 for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupIdentity=1" "memberCount=1" "botRole=1" "healerPeelSnapshot=1" "mainTankTargetSnapshot=1" "mainTankThreatSeeded=1" "mainTankAssignmentPreserved=1" "healerThreatSeeded=1" "victimSkipped=1" "selectionExecuted=1" "selectionInvalidated=1" "freshSnapshot=1" "attackExecuted=1" "threatIncreased=1" "aggroEstablished=1" "cleanup=1"; do
     if [[ "$f59a_tank_line" != *"$expected"* ]]; then
@@ -486,7 +499,7 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1"; do
+for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

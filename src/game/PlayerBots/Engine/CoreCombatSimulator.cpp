@@ -26,6 +26,7 @@
 #include "PlayerBots/Engine/AttackTargetAction.h"
 #include "PlayerBots/Engine/DpsAssistTrigger.h"
 #include "PlayerBots/Engine/TankThreatTrigger.h"
+#include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
 #include "PlayerBots/Engine/ChaseTargetAction.h"
 #include "PlayerBots/Engine/StopAutoAttackAction.h"
 #include "PlayerBots/Engine/DismountForCombatAction.h"
@@ -27680,9 +27681,11 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
 
 
 bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
-    Map& map, bool& tankThreatAcquisitionPassed)
+    Map& map, bool& tankThreatAcquisitionPassed,
+    bool& tankAggroRecoveryPassed)
 {
     tankThreatAcquisitionPassed = false;
+    tankAggroRecoveryPassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -27931,6 +27934,20 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     float tankThreatBefore = 0.0f;
     float tankThreatAfter = 0.0f;
     float healerThreatAfter = 0.0f;
+    bool tankAggroRecoveryLossObserved = false;
+    bool tankAggroRecoverySnapshotValid = false;
+    bool tankAggroRecoveryCandidateSelected = false;
+    bool tankAggroRecoveryAttackExecuted = false;
+    bool tankAggroRecoveryThreatIncreased = false;
+    bool tankAggroRecoveryVictimRestored = false;
+    uint32 tankAggroRecoveryHealerDamage = 0;
+    uint32 tankAggroRecoveryDamage = 0;
+    float tankAggroRecoveryTankThreatBefore = 0.0f;
+    float tankAggroRecoveryTankThreatAfter = 0.0f;
+    float tankAggroRecoveryHealerThreat = 0.0f;
+    float tankAggroRecoveryThreshold = 0.0f;
+    float tankAggroRecoveryThresholdMultiplier = 0.0f;
+    bool tankAggroRecoveryUsesMeleeThreshold = false;
 
     if (rolesInstalled)
     {
@@ -28375,6 +28392,174 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             tankAggroEstablished = tankThreatAfter >
                                 1.1f * healerThreatAfter &&
                                 healerPeelTarget.creature->GetThreatManager().getHostileTarget() == bot;
+
+                            // F59b: make the same hostile cross Core's strict
+                            // 110%/130% threshold back to the healer, then let
+                            // the off-tank reacquire it through normal attacks.
+                            if (tankAggroEstablished)
+                            {
+                                tankAggroRecoveryHealerDamage = healer->DealDamage(
+                                    healerPeelTarget.creature, 200, nullptr,
+                                    DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
+                                    nullptr, false);
+                                tankAggroRecoveryHealerThreat =
+                                    healerPeelTarget.creature->GetThreatManager().getThreat(healer);
+                                bool const coreSelectedHealer =
+                                    healerPeelTarget.creature->SelectHostileTarget();
+                                tankAggroRecoveryLossObserved =
+                                    tankAggroRecoveryHealerDamage > 0 &&
+                                    tankAggroRecoveryHealerThreat > tankThreatAfter &&
+                                    coreSelectedHealer &&
+                                    healerPeelTarget.creature->GetVictim() == healer;
+
+                                if (tankAggroRecoveryLossObserved)
+                                {
+                                    // Stop only the bot's outgoing auto-attack;
+                                    // hostile threat entries remain Core-owned.
+                                    bot->AttackStop();
+                                    coordinator.InvalidateSnapshot();
+                                    PartySnapshot recoverySnapshot =
+                                        buildPolicySnapshot(WorldTimer::getMSTime());
+                                    PartyMemberSnapshot const* recoveryTank =
+                                        recoverySnapshot.FindMember(botGuid.GetRawValue());
+                                    PartyMemberSnapshot const* recoveryVictim =
+                                        recoverySnapshot.FindMember(healerGuid.GetRawValue());
+                                    HostileSnapshot const* recoveryHostile =
+                                        recoverySnapshot.FindHostile(healerPeelTargetGuid);
+
+                                    auto findUniqueThreatEntry = [](
+                                        HostileSnapshot const* hostile, Guid guid)
+                                        -> ThreatEntrySnapshot const*
+                                    {
+                                        if (!hostile || !guid)
+                                            return nullptr;
+                                        ThreatEntrySnapshot const* found = nullptr;
+                                        for (ThreatEntrySnapshot const& entry : hostile->threat)
+                                        {
+                                            if (entry.unitGuid != guid)
+                                                continue;
+                                            if (found)
+                                                return nullptr;
+                                            found = &entry;
+                                        }
+                                        return found;
+                                    };
+
+                                    ThreatEntrySnapshot const* tankThreatEntry =
+                                        findUniqueThreatEntry(recoveryHostile, botGuid.GetRawValue());
+                                    ThreatEntrySnapshot const* victimThreatEntry =
+                                        findUniqueThreatEntry(recoveryHostile, healerGuid.GetRawValue());
+                                    tankAggroRecoverySnapshotValid =
+                                        recoverySnapshot.hostilesComplete &&
+                                        recoverySnapshot.groupId == group->GetId() &&
+                                        recoverySnapshot.mapId == map.GetId() &&
+                                        recoverySnapshot.instanceId == map.GetInstanceId() &&
+                                        recoverySnapshot.members.size() == MAX_GROUP_SIZE &&
+                                        recoveryTank && recoveryTank->online &&
+                                        recoveryTank->alive &&
+                                        recoveryTank->roleId == static_cast<uint8>(PartyRole::Tank) &&
+                                        recoveryTank->victimGuid == 0 &&
+                                        recoveryTank->selectionGuid == healerPeelTargetGuid &&
+                                        recoveryVictim && recoveryVictim->online &&
+                                        recoveryVictim->alive &&
+                                        recoveryHostile && recoveryHostile->alive &&
+                                        recoveryHostile->victimGuid == healerGuid.GetRawValue() &&
+                                        tankThreatEntry && tankThreatEntry->online &&
+                                        tankThreatEntry->accessible &&
+                                        std::isfinite(tankThreatEntry->threat) &&
+                                        tankThreatEntry->threat > 0.0f &&
+                                        victimThreatEntry && victimThreatEntry->online &&
+                                        victimThreatEntry->accessible &&
+                                        std::isfinite(victimThreatEntry->threat) &&
+                                        victimThreatEntry->threat > 0.0f;
+                                    if (tankThreatEntry)
+                                    {
+                                        tankAggroRecoveryUsesMeleeThreshold =
+                                            tankThreatEntry->meleeReachable;
+                                        tankAggroRecoveryThresholdMultiplier =
+                                            tankAggroRecoveryUsesMeleeThreshold ? 1.1f : 1.3f;
+                                    }
+
+                                    if (tankAggroRecoverySnapshotValid)
+                                    {
+                                        PartyBotEngine recoveryEngine;
+                                        bool const recoverySelectRegistered =
+                                            recoveryEngine.RegisterAction(
+                                                std::shared_ptr<SelectHostileTargetAction>(
+                                                    new SelectHostileTargetAction()));
+                                        bool const recoveryAttackRegistered =
+                                            recoveryEngine.RegisterAction(
+                                                std::shared_ptr<AttackTargetAction>(
+                                                    new AttackTargetAction()));
+                                        std::shared_ptr<Strategy> recoveryStrategy(
+                                            new Strategy("tank_aggro_recovery"));
+                                        recoveryStrategy->AddTrigger(
+                                            std::make_shared<TankAggroRecoveryTrigger>());
+                                        recoveryEngine.AddStrategy(recoveryStrategy);
+
+                                        DecisionContext recoveryContext(
+                                            recoverySnapshot, *recoveryTank, coordinator,
+                                            WorldTimer::getMSTime(), nullptr, nullptr,
+                                            tankActionRuntime.get(), nullptr,
+                                            tankActionRuntime.get());
+                                        DecisionReport recoveryReport =
+                                            recoveryEngine.Evaluate(recoveryContext);
+                                        std::size_t const recoveryAttackIndex =
+                                            findCandidate(recoveryReport,
+                                                healerPeelTargetGuid,
+                                                "core_attack_target");
+                                        bool const chosenRecoveryAttack =
+                                            recoverySelectRegistered &&
+                                            recoveryAttackRegistered &&
+                                            recoveryAttackIndex <
+                                                recoveryReport.candidates.size() &&
+                                            recoveryReport.selectedIndices.size() == 1 &&
+                                            recoveryReport.selectedIndices[0] ==
+                                                recoveryAttackIndex;
+                                        if (chosenRecoveryAttack)
+                                            recoveryEngine.ExecuteSelected(
+                                                recoveryContext, recoveryReport);
+                                        tankAggroRecoveryCandidateSelected =
+                                            chosenRecoveryAttack &&
+                                            recoveryReport.candidates[recoveryAttackIndex].status ==
+                                                CandidateStatus::Executed &&
+                                            recoveryReport.candidates[recoveryAttackIndex].actionResult ==
+                                                ActionResult::Success &&
+                                            bot->GetVictim() == healerPeelTarget.creature &&
+                                            coordinator.GetSnapshotIfFresh(
+                                                recoveryContext.nowMs, 250) == nullptr;
+
+                                        if (tankAggroRecoveryCandidateSelected)
+                                        {
+                                            tankAggroRecoveryTankThreatBefore =
+                                                healerPeelTarget.creature->GetThreatManager().getThreat(bot);
+                                            tankAggroRecoveryDamage = bot->DealDamage(
+                                                healerPeelTarget.creature, 220, nullptr,
+                                                DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
+                                                nullptr, false);
+                                            tankAggroRecoveryTankThreatAfter =
+                                                healerPeelTarget.creature->GetThreatManager().getThreat(bot);
+                                            tankAggroRecoveryHealerThreat =
+                                                healerPeelTarget.creature->GetThreatManager().getThreat(healer);
+                                            tankAggroRecoveryThreshold =
+                                                tankAggroRecoveryHealerThreat *
+                                                tankAggroRecoveryThresholdMultiplier;
+                                            tankAggroRecoveryThreatIncreased =
+                                                tankAggroRecoveryDamage > 0 &&
+                                                tankAggroRecoveryTankThreatAfter >
+                                                    tankAggroRecoveryTankThreatBefore &&
+                                                tankAggroRecoveryTankThreatAfter >
+                                                    tankAggroRecoveryThreshold;
+                                            bool const coreSelectedTank =
+                                                healerPeelTarget.creature->SelectHostileTarget();
+                                            tankAggroRecoveryVictimRestored =
+                                                coreSelectedTank &&
+                                                healerPeelTarget.creature->GetVictim() == bot;
+                                            tankAggroRecoveryAttackExecuted = true;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -28399,7 +28584,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankSelectionExecuted && tankSelectionInvalidatedCache &&
         tankFreshSnapshotValid && tankAttackExecuted &&
         tankThreatIncreased && tankAggroEstablished && cleaned;
+    bool const tankRecoveryPassed = tankPassed &&
+        tankAggroRecoveryLossObserved && tankAggroRecoverySnapshotValid &&
+        tankAggroRecoveryCandidateSelected && tankAggroRecoveryAttackExecuted &&
+        tankAggroRecoveryThreatIncreased && tankAggroRecoveryVictimRestored &&
+        cleaned;
     tankThreatAcquisitionPassed = tankPassed;
+    tankAggroRecoveryPassed = tankRecoveryPassed;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
@@ -28441,6 +28632,25 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     if (tankPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F59a a Tank-role off-tank selected a live hostile attacking the healer, preserved the human Main Tank assignment, executed Core target and attack actions on fresh snapshots, then dealt real Core damage that raised ThreatManager threat above the healer and established aggro.");
+    sLog.Out(LOG_BASIC, tankRecoveryPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F59b Tank aggro recovery: lossObserved=%u snapshotValid=%u candidateSelected=%u attackExecuted=%u healerDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f thresholdMultiplier=%.1f threshold=%.1f usesMeleeThreshold=%u threatIncreased=%u victimRestored=%u cleanup=%u.",
+        tankAggroRecoveryLossObserved ? 1u : 0u,
+        tankAggroRecoverySnapshotValid ? 1u : 0u,
+        tankAggroRecoveryCandidateSelected ? 1u : 0u,
+        tankAggroRecoveryAttackExecuted ? 1u : 0u,
+        tankAggroRecoveryHealerDamage,
+        tankAggroRecoveryTankThreatBefore,
+        tankAggroRecoveryTankThreatAfter,
+        tankAggroRecoveryHealerThreat,
+        tankAggroRecoveryThresholdMultiplier,
+        tankAggroRecoveryThreshold,
+        tankAggroRecoveryUsesMeleeThreshold ? 1u : 0u,
+        tankAggroRecoveryThreatIncreased ? 1u : 0u,
+        tankAggroRecoveryVictimRestored ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (tankRecoveryPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F59b a Tank with prior Core threat observed a real healer aggro pull, rebuilt a fresh snapshot, executed the aggro-recovery attack through the Engine, crossed Core's strict 110%/130% threat threshold, and Core switched the hostile back to the Tank.");
     return dpsPassed;
 }
 
@@ -31187,9 +31397,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const stopChasePassed = RunEngineCoreStopChaseSmokeTest(*map);
     bool const dpsAssistPassed = RunEngineCoreDpsAssistSmokeTest(*map);
     bool tankThreatAcquisitionPassed = false;
+    bool tankAggroRecoveryPassed = false;
     bool const dpsAssistGroupSnapshotPassed =
         RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
-            *map, tankThreatAcquisitionPassed);
+            *map, tankThreatAcquisitionPassed, tankAggroRecoveryPassed);
     bool const followPartyMemberPassed = RunEngineCoreFollowPartyMemberActionSmokeTest(*map);
     bool const fiveBotFormationPassed = RunEngineCoreFiveBotFormationSmokeTest(*map);
     bool const itemUsePassed = RunEngineCoreItemUseSmokeTest(*map);
@@ -31225,6 +31436,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               moveDistancePassed && stopStaleChasePassed && stopChasePassed &&
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
                               tankThreatAcquisitionPassed &&
+                              tankAggroRecoveryPassed &&
                               followPartyMemberPassed && fiveBotFormationPassed && itemUsePassed &&
                               countBasedItemMutationPassed && utilitySpellAuditPassed &&
                               itemUtilityAuditPassed &&
@@ -31236,7 +31448,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -31254,6 +31466,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              dpsAssistPassed ? 1u : 0u,
              dpsAssistGroupSnapshotPassed ? 1u : 0u,
              tankThreatAcquisitionPassed ? 1u : 0u,
+             tankAggroRecoveryPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

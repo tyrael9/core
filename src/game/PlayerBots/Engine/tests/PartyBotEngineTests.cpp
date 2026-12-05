@@ -9,7 +9,6 @@
 #include "TankAggroRecoveryTrigger.h"
 #include "TankTauntTrigger.h"
 #include "TankTauntAction.h"
-#include "ShadowStrategies.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -7552,7 +7551,7 @@ void TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates()
 
     PartyCoordinator coordinator;
     MockWarriorTauntRuntime runtime;
-    PartyBotEngine engine;
+    PartyBotEngine::PartyBotEngine engine;
     RegisterDefaultShadowStrategies(engine);
 
     auto evaluate = [&]() {

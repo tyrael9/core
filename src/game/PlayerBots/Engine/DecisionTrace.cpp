@@ -163,9 +163,10 @@ void DecisionTrace::RecordPartyHeartbeat(Player const* bot,
               << ',' << hostile.health << '/' << hostile.maxHealth
               << ',' << hostile.victimGuid;
 
-        // Preserve a small sample of the real Core ThreatManager references.
+        // Preserve up to one real Core ThreatManager row per five-player party
+        // member so post-fight Tank/healer/DPS threat deltas remain comparable.
         // Values are in tenths to keep the one-line payload compact.
-        std::size_t const threatLimit = 2;
+        std::size_t const threatLimit = 5;
         std::size_t const threatEmitted = std::min(hostile.threat.size(), threatLimit);
         facts << ",refs=" << static_cast<uint32>(hostile.threat.size()) << '[';
         for (std::size_t threatIndex = 0; threatIndex < threatEmitted; ++threatIndex)

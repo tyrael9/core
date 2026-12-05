@@ -1029,14 +1029,17 @@ The fixture first selects a valid item then destroys it before dispatch, requiri
 
 
 
-## F61a — multi-add Tank retarget and complete competitor-threat gate (first trusted attempt failed; correction pending)
+## F61a — multi-add Tank retarget and complete competitor-threat gate (trusted-runtime accepted)
 
-The first F61a trusted run [#47432682508](https://github.com/tyrael9/core/actions/runs/47432682508) passed second-add selection, cache invalidation, fresh-snapshot rebuilding, Engine attack dispatch, Tank threat increase and the DPS-only 130% comparison. It measured Tank threat 20→80 versus DPS threat 60, but Core retained the DPS as the actual victim; `tankMultiTargetRetarget=0` and the aggregate simulator failed. This is a real negative result, not an accepted multi-add switch.
+Trusted Core run [#47438410155](https://github.com/tyrael9/core/actions/runs/47438410155) passed: Tank threat 20→220, DPS threat 60, healer threat 140 and highest other party threat 140. Tank exceeded the 130% ranged threshold, Core switched the second add's actual victim to Tank, preserved the first add's victim, retained the CC/Main Tank vetoes and cleaned up. The Test-map stage matrix reported `tankMultiTargetRetarget=1`, the GDB inferior/wrapper exited 0 and aggregate Runtime PASS completed. Matching PR-safe [#47438417845](https://github.com/tyrael9/core/actions/runs/47438417845) passed pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax; the private runtime was skipped by policy.
 
-The fixture had omitted a possible healer competitor. Core `HostileRefManager::threatAssist()` distributes healing threat over all hostile references attached to the healed Tank. Since the second add already has a Tank threat reference, it can also have healer threat from the F60c heal loop. A Tank lead over DPS alone does not guarantee the Core victim selector should switch to Tank.
+The initial trusted attempt [#47432682508](https://github.com/tyrael9/core/actions/runs/47432682508) remains negative evidence: Tank threat 20→80 passed the DPS-only check but failed against the healer's possible assist-threat row, so Core retained the DPS victim. F61a is accepted only at its bounded simulator scope; no production Tank action or strategy is registered.
 
-The correction records healer threat and computes the highest threat among all other party members (Main Tank, healer, DPS and fifth member). It explicitly checks that the Tank is outside melee reach of the second add, so the 130% ranged threshold is the active Core rule; then Tank threat must exceed the highest competitor by more than 130%. The runtime still requires the actual second-add victim switch, first-add victim preservation, CC/Main Tank vetoes and cleanup. The runner now hard-gates `rangedSwitch=1` as well as `strictThreatLead=1`, the exact PASS marker and `tankMultiTargetRetarget=1`. This remains simulator-only; no production Tank action or strategy is registered.
+## F61b — repeated multi-add Tank target churn (new trusted-runtime gate; pending)
 
+The Core fixture adds a third hostile after F61a has switched the second add from DPS to Tank. The third add attacks the healer. The Engine must select this new healer-aggro target, invalidate the snapshot after selection, build a fresh snapshot before the separate attack action, and then raise real Core threat above every other party member by the 130% ranged threshold. Core must switch the third add's actual victim to Tank while both earlier adds remain on Tank. The exact marker, healer candidate priority 320, snapshot invalidation/freshness, action results, victim preservation, safety vetoes, cleanup and new Test-map stage are hard-gated in `run-ci.sh`.
+
+F61b is test-only. It does not register Tank actions or prove autonomous role behavior, Taunt/Growl, defensive actions, complete add ownership, production readiness or in-game behavior. Trusted Core runtime and PR-safe build/test/syntax are pending.
 ## Phase 7 role acceptance status — 2026-12-01
 
 The role-specific scope and acceptance matrix are maintained in [COMBAT-COORDINATION.md](COMBAT-COORDINATION.md). This section records what existing tests actually prove; it does not upgrade test-only work to production behavior.

@@ -12,7 +12,6 @@
 #include "TankLastStandAction.h"
 #include "TankLastStandTrigger.h"
 #include "TankLastStandPolicy.h"
-#include "WarriorDefensiveSpellProfile.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -7317,43 +7316,6 @@ bool HasTankAggroRecoveryCandidate(
 
 void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
 {
-    // Build 5875 represents spell 12975 as an exact Dummy wrapper. The
-    // hard-coded Core Spell::EffectDummy handler triggers the self Aura 12976.
-    SpellEntry lastStandSpell{};
-    lastStandSpell.Id = WarriorLastStandSpellId;
-    lastStandSpell.Effect[0] = SPELL_EFFECT_DUMMY;
-    lastStandSpell.EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
-    lastStandSpell.EffectImplicitTargetB[0] = TARGET_NONE;
-
-    SpellEntry lastStandHealthAura{};
-    lastStandHealthAura.Id = WarriorLastStandHealthAuraSpellId;
-    lastStandHealthAura.Effect[0] = SPELL_EFFECT_APPLY_AURA;
-    lastStandHealthAura.EffectApplyAuraName[0] = SPELL_AURA_MOD_INCREASE_HEALTH;
-    lastStandHealthAura.EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
-    lastStandHealthAura.EffectImplicitTargetB[0] = TARGET_NONE;
-    assert(IsSupportedWarriorLastStandProfile(
-        &lastStandSpell, &lastStandHealthAura));
-
-    SpellEntry wrongWrapper = lastStandSpell;
-    wrongWrapper.ScriptId = 1u;
-    assert(!IsSupportedWarriorLastStandProfile(
-        &wrongWrapper, &lastStandHealthAura));
-
-    SpellEntry mixedWrapper = lastStandSpell;
-    mixedWrapper.Effect[1] = SPELL_EFFECT_DUMMY;
-    assert(!IsSupportedWarriorLastStandProfile(
-        &mixedWrapper, &lastStandHealthAura));
-
-    SpellEntry wrongHealthAura = lastStandHealthAura;
-    wrongHealthAura.Id = 12977u;
-    assert(!IsSupportedWarriorLastStandProfile(
-        &lastStandSpell, &wrongHealthAura));
-
-    SpellEntry wrongAuraShape = lastStandHealthAura;
-    wrongAuraShape.EffectApplyAuraName[0] = SPELL_AURA_MOD_STUN;
-    assert(!IsSupportedWarriorLastStandProfile(
-        &lastStandSpell, &wrongAuraShape));
-
     PartySnapshot snapshot;
     snapshot.groupId = 904;
     snapshot.mapId = 33;

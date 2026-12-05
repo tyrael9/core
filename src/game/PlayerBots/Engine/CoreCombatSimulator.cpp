@@ -30169,10 +30169,12 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     bool defensiveStanceGcdBeforeReset = false;
     bool defensiveStanceReadyAfterReset = false;
     bool defensiveStanceGcdAfterReset = false;
+    uint32 defensiveStanceMapTicks = 0;
     bool tauntReadyBeforeGcdReset = false;
     bool tauntGcdBeforeReset = false;
     bool tauntReadyAfterGcdReset = false;
     bool tauntGcdAfterReset = false;
+    uint32 tauntMapTicks = 0;
     uint32 defensiveStanceCastResultValue =
         static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     uint32 defensiveStanceFormValue = static_cast<uint32>(FORM_NONE);
@@ -30228,6 +30230,18 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                 tank->CastSpell(tank, defensiveStanceSpell, false);
             defensiveStanceCastResultValue = static_cast<uint32>(stanceResult);
             defensiveStanceCastAccepted = stanceResult == SPELL_CAST_OK;
+            // CastSpell accepts/queues the real instant Spell; the stance Aura
+            // is applied by its Core SpellEvent. Do not inspect the form until
+            // the owning Map has processed that event.
+            for (uint32 tick = 0;
+                 defensiveStanceCastAccepted && tick < 20u &&
+                 tank->GetShapeshiftForm() != FORM_DEFENSIVESTANCE;
+                 ++tick)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                map.Update(50u);
+                ++defensiveStanceMapTicks;
+            }
             defensiveStanceFormValue =
                 static_cast<uint32>(tank->GetShapeshiftForm());
             defensiveStanceApplied = defensiveStanceCastAccepted &&
@@ -30302,6 +30316,37 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             castResultValue = static_cast<uint32>(castResult);
             castAccepted = castResult == SPELL_CAST_OK;
 
+            auto hasTauntAura = [&]() -> bool
+            {
+                for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+                {
+                    if (tauntSpell->Effect[effect] == SPELL_EFFECT_APPLY_AURA &&
+                        tauntSpell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT &&
+                        hostile.creature->GetAura(
+                            WARRIOR_TAUNT_SPELL_ID, SpellEffectIndex(effect)))
+                        return true;
+                }
+                return false;
+            };
+            // Taunt's ATTACK_ME / MOD_TAUNT effects are also applied by the
+            // Core SpellEvent. Poll the real Map until Core changes the victim
+            // and installs any expected Taunt Aura; never synthesize either.
+            if (castAccepted)
+            {
+                for (uint32 tick = 0; tick < 20u; ++tick)
+                {
+                    bool const victimIsTank =
+                        hostile.creature->SelectHostileTarget() &&
+                        hostile.creature->GetVictim() == tank;
+                    bool const auraIsPresent = hasTauntAura();
+                    if (victimIsTank && (!auraExpected || auraIsPresent))
+                        break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    map.Update(50u);
+                    ++tauntMapTicks;
+                }
+            }
+
             HostileReference* tankReference = nullptr;
             for (HostileReference* reference :
                  hostile.creature->GetThreatManager().getThreatList())
@@ -30327,18 +30372,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                 tankThreatAfterCast + 0.5f >= victimThreatBefore &&
                 std::fabs(victimThreatAfterCast - victimThreatBefore) <= 0.5f;
 
-            bool tauntAuraPresent = false;
-            for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
-            {
-                if (tauntSpell->Effect[effect] == SPELL_EFFECT_APPLY_AURA &&
-                    tauntSpell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT)
-                {
-                    tauntAuraPresent =
-                        hostile.creature->GetAura(
-                            WARRIOR_TAUNT_SPELL_ID,
-                            SpellEffectIndex(effect)) != nullptr;
-                }
-            }
+            bool const tauntAuraPresent = hasTauntAura();
             auraApplied = auraExpected ? tauntAuraPresent : !tauntAuraPresent;
 
             // ATTACK_ME's threat increase is permanent; MOD_TAUNT's temporary
@@ -30406,7 +30440,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         threatNormalized && auraApplied && auraLifecycleValid &&
         permanentThreatRetained && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u stanceReadyBeforeReset=%u stanceGcdBeforeReset=%u stanceReadyAfterReset=%u stanceGcdAfterReset=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceApplied=%u defensiveStanceForm=%u tauntReadyBeforeGcdReset=%u tauntGcdBeforeReset=%u tauntReadyAfterGcdReset=%u tauntGcdAfterReset=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u stanceReadyBeforeReset=%u stanceGcdBeforeReset=%u stanceReadyAfterReset=%u stanceGcdAfterReset=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceForm=%u defensiveStanceMapTicks=%u defensiveStanceApplied=%u tauntReadyBeforeGcdReset=%u tauntGcdBeforeReset=%u tauntReadyAfterGcdReset=%u tauntGcdAfterReset=%u tauntMapTicks=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
         defensiveStanceKnown ? 1u : 0u,
         defensiveStanceReadyBeforeReset ? 1u : 0u,
         defensiveStanceGcdBeforeReset ? 1u : 0u,
@@ -30414,12 +30448,14 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         defensiveStanceGcdAfterReset ? 1u : 0u,
         defensiveStanceCastAccepted ? 1u : 0u,
         defensiveStanceCastResultValue,
-        defensiveStanceApplied ? 1u : 0u,
         defensiveStanceFormValue,
+        defensiveStanceMapTicks,
+        defensiveStanceApplied ? 1u : 0u,
         tauntReadyBeforeGcdReset ? 1u : 0u,
         tauntGcdBeforeReset ? 1u : 0u,
         tauntReadyAfterGcdReset ? 1u : 0u,
         tauntGcdAfterReset ? 1u : 0u,
+        tauntMapTicks,
         spellKnown ? 1u : 0u,
         spellShapeValid ? 1u : 0u,
         noDamageEffects ? 1u : 0u,

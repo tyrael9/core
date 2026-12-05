@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_TANK_LAST_STAND_POLICY_H
 
 #include "DecisionContext.h"
+#include "WarriorDefensiveSpellIds.h"
 
 namespace PartyBotEngine
 {

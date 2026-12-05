@@ -4,13 +4,12 @@
 #include "Spell.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
+#include "WarriorDefensiveSpellIds.h"
 
 #include <cstdint>
 
 namespace PartyBotEngine
 {
-constexpr std::uint32_t WarriorLastStandSpellId = 12975u;
-
 // F63a admits only the known Vanilla Last Stand rank as a caster-self
 // increase-health Aura. Scripted, triggered, area, mixed-effect and non-self
 // spell shapes are intentionally rejected.

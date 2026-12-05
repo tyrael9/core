@@ -30187,6 +30187,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     bool tankMemberAddAttempted = false;
     bool tankMemberAdded = false;
     bool groupReady = false;
+    uint32 groupMemberCountBeforeCleanup = 0;
 
     bool defensiveStanceAccepted = false;
     bool defensiveStanceApplied = false;
@@ -30291,6 +30292,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                 group->GetMembersCount() == 2 &&
                 tank->GetGroup() == group.get() &&
                 victim->GetGroup() == group.get();
+            groupMemberCountBeforeCleanup = group->GetMembersCount();
         }
 
         if (groupReady)
@@ -30397,10 +30399,15 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                     report.candidates[report.selectedIndices[0]].status ==
                         CandidateStatus::Selected;
 
-                // Taunt's DBC row may have no normal StartRecoveryTime. Force
-                // a bounded live GCD after selection so this specifically tests
-                // the CoreAction final-preflight race, not the DBC's baseline.
-                tank->AddGCD(tauntSpell, 1500u);
+                // Player::AddGCD overrides SpellCaster::AddGCD but ignores its
+                // forcedDuration argument. Taunt's DBC row has no natural GCD,
+                // so create a stack-local SpellEntry copy with the same spell ID
+                // and recovery category but a bounded recovery time. Player then
+                // inserts that category into its real GCD map; the live spell's
+                // HasGCD lookup observes the same category. Never mutate SpellMgr.
+                SpellEntry tauntGcdSpell = *tauntSpell;
+                tauntGcdSpell.StartRecoveryTime = 1500u;
+                tank->AddGCD(&tauntGcdSpell);
                 liveGcdInjected = tank->HasGCD(tauntSpell);
                 engine.ExecuteSelected(context, report);
                 if (!report.selectedIndices.empty())
@@ -30497,15 +30504,17 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         permanentThreatRetained && cleaned;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
         hostileCreated ? 1u : 0u, tankPlayerCreated ? 1u : 0u,
         victimPlayerCreated ? 1u : 0u, groupCreateAttempted ? 1u : 0u,
         groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,
-        tankMemberAdded ? 1u : 0u, group ? group->GetMembersCount() : 0u,
+        tankMemberAdded ? 1u : 0u, groupMemberCountBeforeCleanup,
         groupReady ? 1u : 0u, defensiveStanceAccepted ? 1u : 0u,
         defensiveStanceApplied ? 1u : 0u, snapshotValid ? 1u : 0u,
         spellProfileValid ? 1u : 0u, initialVictimSelected ? 1u : 0u,
-        candidateSelected ? 1u : 0u, liveGcdInjected ? 1u : 0u,
+        candidateSelected ? 1u : 0u, tauntSpell ? tauntSpell->StartRecoveryCategory : 0u,
+        tauntSpell ? tauntSpell->StartRecoveryTime : 0u,
+        liveGcdInjected ? 1u : 0u,
         liveGcdRejected ? 1u : 0u, liveGcdRejectedStatus,
         liveGcdRejectedResult, liveGcdRejectedReason.c_str(),
         rejectionNoSideEffect ? 1u : 0u, refreshedCandidateSelected ? 1u : 0u,

@@ -115,7 +115,7 @@ F62c uses the existing `candidate` event schema with action `shadow_warrior_taun
 
 The `party_snapshot` heartbeat now serializes up to five threat-reference rows per hostile (up from two) so a five-player group can compare the Tank, healer and DPS values against the hostile's current victim. Threat values in this compact field are encoded in tenths; `refs_omitted` remains explicit when more rows exist. Correlate the hostile GUID and `victimGuid` across successive snapshots rather than inferring a Taunt from candidate status alone.
 
-For a controlled test-realm observation, set `PlayerBot.EngineAuthority=1` and `PlayerBot.DecisionTrace=1`, then filter the collected raw log for `action=shadow_warrior_taunt_diagnostic`. The candidate/action is registered only by `RegisterDefaultShadowStrategies`; NewEngine production registration remains unchanged.
+The F62c acceptance fixture is automated in `RunEngineCoreWarriorTauntEngineActionSmokeTest`; it does not require a manually operated test realm. For optional later trace inspection, set `PlayerBot.EngineAuthority=1` and `PlayerBot.DecisionTrace=1` and filter for `action=shadow_warrior_taunt_diagnostic`. The candidate/action is registered only by `RegisterDefaultShadowStrategies`; NewEngine production registration remains unchanged.
 
 ## Current implementation status and remaining gaps
 

@@ -606,6 +606,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F62b selected Warrior Taunt through the
     exit 1
 fi
 
+dps_group_cc_line="$(grep -F '[PartyBotSimulator] DpsAssistGroupSnapshot:' "$LOG_FILE" | tail -n 1)"
+for expected in "ccSpellKnown=1" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1"; do
+    if [[ "$dps_group_cc_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] DpsAssistGroupSnapshot live-CC assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] DpsAssistGroupSnapshot live-CC PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
 for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
     if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then

@@ -35,6 +35,7 @@
 #include "Engine/ShadowStrategies.h"
 #include "Engine/ProductionStrategies.h"
 #include "Engine/TankTauntPolicy.h"
+#include "Engine/CrowdControlPolicy.h"
 #include "Engine/ExecutionAuthority.h"
 #include "Timer.h"
 
@@ -931,16 +932,7 @@ bool PartyBotAI::CanCastWarriorTaunt(
         hostileSnapshot->victimGuid == 0)
         return false;
 
-    auto isCrowdControlled = [](Unit const* unit) -> bool
-    {
-        return !unit || unit->HasBreakableByDamageCrowdControlAura() ||
-            unit->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
-            unit->HasAuraType(SPELL_AURA_MOD_FEAR) ||
-            unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
-            unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
-            unit->IsPolymorphed();
-    };
-    if (isCrowdControlled(hostile))
+    if (PartyBotEngine::IsLiveCrowdControlProtected(hostile))
         return false;
 
     Unit* const currentVictim = hostile->GetVictim();

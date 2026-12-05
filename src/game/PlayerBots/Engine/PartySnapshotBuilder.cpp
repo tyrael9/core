@@ -13,6 +13,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
+#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "SpellDefines.h"
 #include "ThreatManager.h"
 #include "Unit.h"
@@ -55,17 +56,6 @@ bool IsSingleUnitHealTarget(std::uint32_t target)
 {
     return target == TARGET_UNIT_CASTER ||
         target == TARGET_UNIT_FRIEND || target == TARGET_UNIT;
-}
-
-bool IsCrowdControlProtected(Unit const* unit)
-{
-    return !unit ||
-        unit->HasBreakableByDamageCrowdControlAura() ||
-        unit->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
-        unit->HasAuraType(SPELL_AURA_MOD_FEAR) ||
-        unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
-        unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
-        unit->IsPolymorphed();
 }
 
 bool IsSupportedWarriorTauntProfile(SpellEntry const* spell)
@@ -445,7 +435,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         hostile.z = hostileUnit->GetPositionZ();
         hostile.positionValid = true;
         hostile.alive = hostileUnit->IsAlive();
-        hostile.crowdControlProtected = IsCrowdControlProtected(hostileUnit);
+        hostile.crowdControlProtected = IsLiveCrowdControlProtected(hostileUnit);
 
         ThreatList const& threatList = hostileUnit->GetThreatManager().getThreatList();
         for (HostileReference* reference : threatList)

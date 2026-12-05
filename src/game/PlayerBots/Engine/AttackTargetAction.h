@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_ATTACK_TARGET_ACTION_H
 
 #include "CoreAction.h"
+#include "CrowdControlPolicy.h"
 #include "PartySnapshot.h"
 
 #include "Creature.h"
@@ -46,6 +47,11 @@ public:
             !hostile || !hostile->alive)
         {
             reason = "attack_target_not_selected_live_hostile_snapshot";
+            return false;
+        }
+        if (hostile->crowdControlProtected)
+        {
+            reason = "attack_target_snapshot_crowd_control_protected";
             return false;
         }
         return true;
@@ -148,6 +154,14 @@ private:
         {
             result.result = ActionResult::Impossible;
             result.reason = "attack_target_live_selection_mismatch";
+            return result;
+        }
+
+        if (hostile->crowdControlProtected ||
+            IsLiveCrowdControlProtected(target))
+        {
+            result.result = ActionResult::Impossible;
+            result.reason = "attack_target_crowd_control_protected";
             return result;
         }
 

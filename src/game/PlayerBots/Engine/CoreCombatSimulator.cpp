@@ -30,6 +30,7 @@
 #include "PlayerBots/Engine/TankThreatTrigger.h"
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
 #include "PlayerBots/Engine/TankTauntAction.h"
+#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/TankTauntTrigger.h"
 #include "PlayerBots/Engine/TankTauntPolicy.h"
 #include "PlayerBots/Engine/ChaseTargetAction.h"
@@ -27756,7 +27757,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
     bool playersCreated = actorsCreated &&
         CreateSimulatorPlayer(map, partyFaction, botSession, bot,
-                              0.0f, 6.0f, 4.0f) &&
+                              0.0f, 6.0f, 4.0f, CLASS_MAGE, 0u) &&
         CreateSimulatorPlayer(map, partyFaction, mainTankSession, mainTank,
                               -3.0f, 6.0f, 4.0f) &&
         CreateSimulatorPlayer(map, partyFaction, healerSession, healer,
@@ -27807,7 +27808,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         {
             bot->AttackStop();
             bot->CombatStop(false);
+            bot->RemoveAllCooldowns(false);
         }
+        if (crowdControlTarget.creature)
+            crowdControlTarget.creature->RemoveAurasDueToSpell(118u);
         if (mainTank)
         {
             mainTank->AttackStop();
@@ -27980,6 +27984,18 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
     bool mainTankTargetStarted = false;
     bool healerPeelStarted = false;
+    bool ccThreatSeeded = false;
+    bool ccSpellKnown = false;
+    bool ccCastAccepted = false;
+    bool ccAuraApplied = false;
+    bool ccSnapshotCaptured = false;
+    bool ccSelectRaceCandidate = false;
+    bool ccSelectRaceRejected = false;
+    bool ccSelectRaceNoSideEffect = false;
+    bool ccFreshSnapshotExcluded = false;
+    bool ccAttackRaceCandidate = false;
+    bool ccAttackRaceRejected = false;
+    bool ccAttackRaceNoSideEffect = false;
     bool groupSnapshotValid = false;
     bool initialMainTankPriorityCorrect = false;
     bool initialCrowdControlExcluded = false;
@@ -28155,25 +28171,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             PartySnapshot snapshot;
             PartySnapshot const* built = PartySnapshotBuilder::GetOrBuild(
                 bot, coordinator, nowMs, 250);
-            if (!built)
-                return snapshot;
-
-            snapshot = *built;
-            // Builder does not yet infer CC ownership from live auras. Keep
-            // one transparent CC veto row as a test-only policy overlay; the
-            // roster and assist targets below are all real Core snapshot data.
-            HostileSnapshot ccProtected;
-            ccProtected.guid = crowdControlTargetGuid;
-            ccProtected.entry = crowdControlTarget.creature->GetEntry();
-            ccProtected.health = crowdControlTarget.creature->GetHealth();
-            ccProtected.maxHealth = crowdControlTarget.creature->GetMaxHealth();
-            ccProtected.x = crowdControlTarget.creature->GetPositionX();
-            ccProtected.y = crowdControlTarget.creature->GetPositionY();
-            ccProtected.z = crowdControlTarget.creature->GetPositionZ();
-            ccProtected.positionValid = true;
-            ccProtected.alive = crowdControlTarget.creature->IsAlive();
-            ccProtected.crowdControlProtected = true;
-            snapshot.hostiles.push_back(ccProtected);
+            if (built)
+                snapshot = *built;
             return snapshot;
         };
 
@@ -28199,6 +28198,182 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             return false;
         };
 
+        // Seed a real hostile reference held by the Main Tank. PartySnapshotBuilder
+        // discovers this hostile through Main Tank's HostileRefManager, not by
+        // adding a synthetic HostileSnapshot row to the policy fixture.
+        crowdControlTarget.creature->GetThreatManager().addThreatDirectly(
+            mainTank, 1.0f);
+        ccThreatSeeded =
+            crowdControlTarget.creature->GetThreatManager().getThreat(mainTank) > 0.0f;
+
+        PartySnapshot preCcSnapshot = buildPolicySnapshot(WorldTimer::getMSTime());
+        PartyMemberSnapshot const* preCcBot =
+            preCcSnapshot.FindMember(botGuid.GetRawValue());
+        HostileSnapshot const* preCcHostile =
+            preCcSnapshot.FindHostile(crowdControlTargetGuid);
+        bool const preCcSnapshotValid = preCcBot && preCcSnapshot.hostilesComplete &&
+            preCcHostile && !preCcHostile->crowdControlProtected &&
+            ccThreatSeeded;
+
+        PartySnapshot ccSelectSnapshot = preCcSnapshot;
+        ccSelectSnapshot.hostiles.erase(
+            std::remove_if(ccSelectSnapshot.hostiles.begin(),
+                           ccSelectSnapshot.hostiles.end(),
+                [crowdControlTargetGuid](HostileSnapshot const& hostile)
+                {
+                    return hostile.guid != crowdControlTargetGuid;
+                }),
+            ccSelectSnapshot.hostiles.end());
+        PartyCoordinator ccSelectCoordinator;
+        DecisionContext ccSelectContext(
+            ccSelectSnapshot, preCcBot ? *preCcBot : preCcSnapshot.members[0],
+            ccSelectCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
+            actionRuntime.get(), nullptr, actionRuntime.get());
+        DecisionReport ccSelectReport = engine.Evaluate(ccSelectContext);
+        std::size_t const ccSelectIndex = findCandidate(
+            ccSelectReport, crowdControlTargetGuid, "core_select_hostile_target");
+        ccSelectRaceCandidate = preCcSnapshotValid &&
+            ccSelectReport.selectedIndices.size() == 1 &&
+            ccSelectIndex < ccSelectReport.candidates.size() &&
+            ccSelectReport.selectedIndices[0] == ccSelectIndex &&
+            ccSelectReport.candidates[ccSelectIndex].status == CandidateStatus::Selected;
+
+        uint32 const ccHealthBefore = crowdControlTarget.creature->GetHealth();
+        float const ccBotThreatBefore =
+            crowdControlTarget.creature->GetThreatManager().getThreat(bot);
+        float const ccTankThreatBefore =
+            crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
+        ObjectGuid const botSelectionBefore = bot->GetSelectionGuid();
+        ObjectGuid const botTargetBefore = bot->GetTargetGuid();
+        Unit* const botVictimBefore = bot->GetVictim();
+
+        SpellEntry const* const polymorphSpell = sSpellMgr.GetSpellEntry(118u);
+        if (polymorphSpell)
+        {
+            bot->LearnSpell(118u, false);
+            ccSpellKnown = bot->HasSpell(118u);
+            if (ccSpellKnown)
+            {
+                bot->RemoveAllCooldowns(false);
+                bot->ResetGCD();
+                SpellCastResult const ccResult =
+                    bot->CastSpell(crowdControlTarget.creature, polymorphSpell, false);
+                ccCastAccepted = ccResult == SPELL_CAST_OK;
+                for (uint32 tick = 0;
+                     ccCastAccepted && tick < 80u &&
+                     !crowdControlTarget.creature->IsPolymorphed();
+                     ++tick)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    bot->Update(50u, 50u);
+                }
+            }
+        }
+        ccAuraApplied = ccCastAccepted &&
+            crowdControlTarget.creature->IsPolymorphed() &&
+            crowdControlTarget.creature->HasBreakableByDamageCrowdControlAura();
+
+        // Deliberately dispatch the candidate selected from the pre-CC snapshot.
+        // Both selection and attack CoreActions must re-check live Aura state.
+        if (ccSelectRaceCandidate && ccAuraApplied)
+        {
+            engine.ExecuteSelected(ccSelectContext, ccSelectReport);
+            CandidateEvaluation const& rejected =
+                ccSelectReport.candidates[ccSelectIndex];
+            ccSelectRaceRejected =
+                rejected.status == CandidateStatus::ExecutionFailed &&
+                rejected.actionResult == ActionResult::Impossible &&
+                rejected.reason == "select_hostile_target_crowd_control_protected";
+            ccSelectRaceNoSideEffect = ccSelectRaceRejected &&
+                bot->GetSelectionGuid() == botSelectionBefore &&
+                bot->GetTargetGuid() == botTargetBefore &&
+                bot->GetVictim() == botVictimBefore &&
+                crowdControlTarget.creature->GetHealth() == ccHealthBefore &&
+                std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(bot) -
+                          ccBotThreatBefore) <= 0.001f &&
+                std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(mainTank) -
+                          ccTankThreatBefore) <= 0.001f;
+        }
+
+        coordinator.InvalidateSnapshot();
+        PartySnapshot liveCcSnapshot = buildPolicySnapshot(WorldTimer::getMSTime());
+        HostileSnapshot const* liveCcHostile =
+            liveCcSnapshot.FindHostile(crowdControlTargetGuid);
+        ccSnapshotCaptured = liveCcHostile &&
+            liveCcHostile->crowdControlProtected &&
+            IsLiveCrowdControlProtected(crowdControlTarget.creature);
+
+        PartySnapshot ccFreshProbe = liveCcSnapshot;
+        ccFreshProbe.hostiles.erase(
+            std::remove_if(ccFreshProbe.hostiles.begin(), ccFreshProbe.hostiles.end(),
+                [crowdControlTargetGuid](HostileSnapshot const& hostile)
+                {
+                    return hostile.guid != crowdControlTargetGuid;
+                }),
+            ccFreshProbe.hostiles.end());
+        PartyMemberSnapshot const* ccFreshBot =
+            ccFreshProbe.FindMember(botGuid.GetRawValue());
+        PartyCoordinator ccFreshCoordinator;
+        DecisionContext ccFreshContext(
+            ccFreshProbe, ccFreshBot ? *ccFreshBot : ccFreshProbe.members[0],
+            ccFreshCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
+            actionRuntime.get(), nullptr, actionRuntime.get());
+        DecisionReport ccFreshReport = engine.Evaluate(ccFreshContext);
+        ccFreshSnapshotExcluded = ccSnapshotCaptured &&
+            ccFreshReport.candidates.empty() && ccFreshReport.selectedIndices.empty();
+
+        // Simulate a stale post-selection snapshot where the target's CC bit
+        // had not yet reached the cache. AttackTargetAction must still refuse
+        // dispatch against the live Core Aura.
+        if (ccSnapshotCaptured && bot->SetSelectionGuid(ObjectGuid(crowdControlTargetGuid)))
+        {
+            PartySnapshot ccAttackSnapshot = preCcSnapshot;
+            PartyMemberSnapshot* mutableBot = nullptr;
+            for (PartyMemberSnapshot& member : ccAttackSnapshot.members)
+                if (member.guid == botGuid.GetRawValue())
+                    mutableBot = &member;
+            if (mutableBot)
+                mutableBot->selectionGuid = crowdControlTargetGuid;
+
+            PartyCoordinator ccAttackCoordinator;
+            DecisionContext ccAttackContext(
+                ccAttackSnapshot, *mutableBot, ccAttackCoordinator,
+                WorldTimer::getMSTime(), nullptr, nullptr,
+                actionRuntime.get(), nullptr, actionRuntime.get());
+            DecisionReport ccAttackReport = engine.Evaluate(ccAttackContext);
+            std::size_t const ccAttackIndex = findCandidate(
+                ccAttackReport, crowdControlTargetGuid, "core_attack_target");
+            ccAttackRaceCandidate = ccAttackReport.selectedIndices.size() == 1 &&
+                ccAttackIndex < ccAttackReport.candidates.size() &&
+                ccAttackReport.selectedIndices[0] == ccAttackIndex &&
+                ccAttackReport.candidates[ccAttackIndex].status == CandidateStatus::Selected;
+            if (ccAttackRaceCandidate)
+            {
+                uint32 const healthBeforeAttack = crowdControlTarget.creature->GetHealth();
+                float const botThreatBeforeAttack =
+                    crowdControlTarget.creature->GetThreatManager().getThreat(bot);
+                float const tankThreatBeforeAttack =
+                    crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
+                engine.ExecuteSelected(ccAttackContext, ccAttackReport);
+                CandidateEvaluation const& rejected =
+                    ccAttackReport.candidates[ccAttackIndex];
+                ccAttackRaceRejected =
+                    rejected.status == CandidateStatus::ExecutionFailed &&
+                    rejected.actionResult == ActionResult::Impossible &&
+                    rejected.reason == "attack_target_crowd_control_protected";
+                ccAttackRaceNoSideEffect = ccAttackRaceRejected &&
+                    bot->GetVictim() == nullptr &&
+                    bot->GetSelectionGuid() == ObjectGuid(crowdControlTargetGuid) &&
+                    bot->GetTargetGuid() == ObjectGuid(crowdControlTargetGuid) &&
+                    crowdControlTarget.creature->GetHealth() == healthBeforeAttack &&
+                    std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(bot) -
+                              botThreatBeforeAttack) <= 0.001f &&
+                    std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(mainTank) -
+                              tankThreatBeforeAttack) <= 0.001f;
+            }
+        }
+        bot->ClearTarget();
+
         PartySnapshot firstSnapshot = buildPolicySnapshot(WorldTimer::getMSTime());
         PartyMemberSnapshot const* firstBot = firstSnapshot.FindMember(botGuid.GetRawValue());
         PartyMemberSnapshot const* firstTank = firstSnapshot.FindMember(mainTankGuid.GetRawValue());
@@ -28207,6 +28382,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             firstSnapshot.FindHostile(mainTankTargetGuid);
         HostileSnapshot const* firstHealerPeel =
             firstSnapshot.FindHostile(healerPeelTargetGuid);
+        HostileSnapshot const* firstCcHostile =
+            firstSnapshot.FindHostile(crowdControlTargetGuid);
         healerRoleSnapshotValid = firstHealer && firstHealer->isPlayerBot &&
             firstHealer->roleId == static_cast<uint8>(PartyRole::Healer);
         groupSnapshotValid = selectRegistered && attackRegistered &&
@@ -28222,6 +28399,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             healerRoleSnapshotValid &&
             firstHealerPeel && firstHealerPeel->alive &&
             firstHealerPeel->victimGuid == healerGuid.GetRawValue() &&
+            firstCcHostile && firstCcHostile->crowdControlProtected &&
+            ccSpellKnown && ccCastAccepted && ccAuraApplied && ccThreatSeeded &&
+            ccSnapshotCaptured && ccSelectRaceCandidate && ccSelectRaceRejected &&
+            ccSelectRaceNoSideEffect && ccFreshSnapshotExcluded &&
+            ccAttackRaceCandidate && ccAttackRaceRejected &&
+            ccAttackRaceNoSideEffect &&
             mainTankTargetStarted && healerPeelStarted;
 
         if (groupSnapshotValid)
@@ -29819,6 +30002,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool const cleaned = cleanup();
     bool const dpsPassed = actorsCreated && playersCreated && groupCreated &&
         groupMembersAdded && mainTankAssigned && rolesInstalled &&
+        ccSpellKnown && ccCastAccepted && ccAuraApplied && ccThreatSeeded &&
+        ccSnapshotCaptured && ccSelectRaceCandidate && ccSelectRaceRejected &&
+        ccSelectRaceNoSideEffect && ccFreshSnapshotExcluded &&
+        ccAttackRaceCandidate && ccAttackRaceRejected &&
+        ccAttackRaceNoSideEffect &&
         groupSnapshotValid && initialMainTankPriorityCorrect &&
         initialCrowdControlExcluded && firstSelectionExecuted &&
         firstSelectionInvalidatedCache && firstAttackExecuted &&
@@ -29927,11 +30115,19 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     tankMultiTargetStaleDispatchPassed = tankMultiTargetStaleDispatchAccepted;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
-        healerRoleSnapshotValid ? 1u : 0u, firstSelectionExecuted ? 1u : 0u,
+        healerRoleSnapshotValid ? 1u : 0u,
+        ccSpellKnown ? 1u : 0u, ccCastAccepted ? 1u : 0u,
+        ccAuraApplied ? 1u : 0u, ccThreatSeeded ? 1u : 0u,
+        ccSnapshotCaptured ? 1u : 0u, ccSelectRaceCandidate ? 1u : 0u,
+        ccSelectRaceRejected ? 1u : 0u, ccSelectRaceNoSideEffect ? 1u : 0u,
+        ccFreshSnapshotExcluded ? 1u : 0u,
+        ccAttackRaceCandidate ? 1u : 0u, ccAttackRaceRejected ? 1u : 0u,
+        ccAttackRaceNoSideEffect ? 1u : 0u,
+        firstSelectionExecuted ? 1u : 0u,
         firstSelectionInvalidatedCache ? 1u : 0u,
         firstAttackExecuted ? 1u : 0u, firstAttackInvalidatedCache ? 1u : 0u,
         staleCacheObservedBeforeExplicitInvalidation ? 1u : 0u,
@@ -29944,7 +30140,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (dpsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder drove DPS Main Tank assist, healer peel priority and CC veto; Core selection and attack invalidated the shared cache, and a Main Tank target handoff refreshed the five-member snapshot and retargeted the DPS bot from its old victim to the new target with complete Group/session cleanup.");
+            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u secondAddThreatSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,

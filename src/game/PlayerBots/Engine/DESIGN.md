@@ -25,7 +25,7 @@ The runtime has three explicit modes:
 - **Shadow:** PartyBotEngine evaluates and records decisions; Legacy remains the executor. Shadow is diagnostic only.
 - **NewEngine:** PartyBotEngine is the sole decision authority. It must never fall through to Legacy healing, combat, class rotation, tank/assist, CC, dispel or target-selection policy.
 
-An unimplemented behavior is a deliberate no-op. The current production NewEngine registration is intentionally narrow: out-of-combat Group-leader Follow and StopFollowing recovery. Priest healing and all other class combat policies remain unregistered. NewEngine is not yet a playable combat AI.
+An unimplemented behavior is a deliberate no-op. Production NewEngine registration remains intentionally narrow: `FollowPartyMemberAction`, `StopFollowingAction`, `AutoResurrectSelfAction` and `ResurrectGroupMemberAction` provide movement and resurrection/recovery lifecycle behavior only. Priest healing and all Tank/DPS/class combat policies remain unregistered. F62a validates a real Warrior Defensive Stance/Taunt Core spell lifecycle in the simulator, but does not register or implement an Engine Taunt action. NewEngine is not yet a playable combat AI.
 
 ## 4. Decision and execution pipeline
 

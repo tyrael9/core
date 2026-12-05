@@ -257,14 +257,14 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (2026-11-29)
+## 17. Current implementation status (2026-12-05)
 
 Implemented and supported by pure tests and/or fixture-backed Core runtime, as stated in ROADMAP.md:
 
 - C++14 Strategy/Trigger/Action/Value/Multiplier engine, typed per-bot ValueCache and TriggerScheduler, deterministic evaluation/arbitration, bounded immediate/pending dispatch, explicit continuations/dependencies and authoritative Core action results.
 - GUID/scalar-only PartySnapshot, same-map five-Player Group/hostile/threat builder, shared map/instance PartyCoordinator, reservations, stable formation slots and value-only death/resurrection/cast/movement/item lifecycle events.
-- Exclusive NewEngine authority with no Legacy policy fallback. The only production NewEngine behavior currently registered is narrow out-of-combat Group-leader Follow plus StopFollowing recovery; Legacy remains the default runtime mode.
-- Core-backed simulator coverage for follow/formation, leader handoff, five-Player regroup, wipe/death/resurrection, generic action preflight, movement/item-use lifecycle, trace budgets and Priest direct-heal forecast/source audits.
+- Exclusive NewEngine authority with no Legacy policy fallback. `RegisterInitialNewEngineStrategies` registers four narrow foundation actions: `FollowPartyMemberAction`, `StopFollowingAction`, `AutoResurrectSelfAction` and `ResurrectGroupMemberAction`. They cover movement/resurrection-recovery lifecycle, not Tank/DPS/Healer combat policy; Legacy remains the default runtime mode.
+- Core-backed simulator coverage for follow/formation, leader handoff, five-Player regroup, wipe/death/resurrection, generic action preflight, movement/item-use lifecycle, trace budgets, Priest direct-heal forecast/source audits, F61 multi-add retarget/stale-dispatch safety and F62a's real Warrior Defensive Stance/Taunt spell/Aura/temporary-threat lifecycle. F62a is a fixture, not an Engine Tank policy.
 - Priest Phase 6 remains a test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, ordered damage/heal cases, named proc/target-trigger paths, bounded nested child chains and per-hostile direct-heal threat measurement. F55a–F55f close only their named impact/threat gates. F56a/F56b cover typed fail-closed effect risk and shared Core AuraProc result/charge semantics. F56c's synthetic Core AuraScript dispatch/DealHeal/child-heal fixture passed its named trusted scope; F56d's Lesser Heal SpellScript lifecycle/veto passed trusted runtime; F56e's Flash of Light 19750→19993 ScriptEffect child-heal/threat fixture passed trusted runtime with `17.500/17.500` healer threat and unchanged recipient entries. Natural Player proc generation remains unproven. See ROADMAP.md and HEALER-ARCHITECTURE.md for exact boundaries.
 
 Still gated:

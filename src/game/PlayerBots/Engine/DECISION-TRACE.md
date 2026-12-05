@@ -109,6 +109,14 @@ Post-fight analysis should distinguish:
 
 A log analysis must not assume that a selected candidate was executed. Only an action_result/authoritative execution record proves that an action was attempted or accepted.
 
+### F62c Shadow-only Warrior Taunt candidate records
+
+F62c uses the existing `candidate` event schema with action `shadow_warrior_taunt_diagnostic`. The `status` and `reason` fields expose snapshot and live-preflight outcomes, including `warrior_taunt_gcd_active`, `warrior_taunt_spell_not_ready`, `warrior_taunt_insufficient_resource`, `warrior_taunt_target_cc_protected`, `warrior_taunt_out_of_range` and `warrior_taunt_line_of_sight_blocked`. A `Selected` status means only that the read-only Shadow evaluator would select the candidate. It does not mean `StartWarriorTaunt` or Core `CastSpell` was called. In Shadow authority Legacy remains the executor; only actual Core cast result/terminal records prove a Legacy cast attempt/outcome.
+
+The `party_snapshot` heartbeat now serializes up to five threat-reference rows per hostile (up from two) so a five-player group can compare the Tank, healer and DPS values against the hostile's current victim. Threat values in this compact field are encoded in tenths; `refs_omitted` remains explicit when more rows exist. Correlate the hostile GUID and `victimGuid` across successive snapshots rather than inferring a Taunt from candidate status alone.
+
+For a controlled test-realm observation, set `PlayerBot.EngineAuthority=1` and `PlayerBot.DecisionTrace=1`, then filter the collected raw log for `action=shadow_warrior_taunt_diagnostic`. The candidate/action is registered only by `RegisterDefaultShadowStrategies`; NewEngine production registration remains unchanged.
+
 ## Current implementation status and remaining gaps
 
 The current structured trace is substantially implemented and is exercised by the fixture-backed simulator: encounter start/end and shared IDs/sequences; party/hostile snapshots; sampled Trigger/candidate observations; target changes; Engine threat reservation outcomes; action-attempt/ActionResult/Core Spell terminal correlation; PartyBotAI per-hit damage and alive-state callbacks; sampled ordinary Group-member health/death/resurrection; party-wide bounded event budgets and overflow markers; shutdown flush; same-map final-PartyBot closure; and a local read-only Markdown/raw-log collector with Python tests.

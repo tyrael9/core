@@ -30167,6 +30167,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     bool defensiveStanceApplied = false;
     uint32 defensiveStanceCastResultValue =
         static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
+    uint32 defensiveStanceFormValue = static_cast<uint32>(FORM_NONE);
     bool spellKnown = false;
     bool spellShapeValid = false;
     bool noDamageEffects = false;
@@ -30204,8 +30205,10 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                 tank->CastSpell(tank, defensiveStanceSpell, false);
             defensiveStanceCastResultValue = static_cast<uint32>(stanceResult);
             defensiveStanceCastAccepted = stanceResult == SPELL_CAST_OK;
+            defensiveStanceFormValue =
+                static_cast<uint32>(tank->GetShapeshiftForm());
             defensiveStanceApplied = defensiveStanceCastAccepted &&
-                tank->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
+                defensiveStanceFormValue == static_cast<uint32>(FORM_DEFENSIVESTANCE);
         }
 
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
@@ -30372,7 +30375,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         defensiveStanceCastAccepted ? 1u : 0u,
         defensiveStanceCastResultValue,
         defensiveStanceApplied ? 1u : 0u,
-        static_cast<uint32>(tank ? tank->GetShapeshiftForm() : FORM_NONE),
+        defensiveStanceFormValue,
         spellKnown ? 1u : 0u,
         spellShapeValid ? 1u : 0u,
         noDamageEffects ? 1u : 0u,

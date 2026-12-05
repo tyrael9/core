@@ -607,7 +607,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F62b selected Warrior Taunt through the
 fi
 
 dps_group_cc_line="$(grep -F '[PartyBotSimulator] DpsAssistGroupSnapshot:' "$LOG_FILE" | tail -n 1)"
-for expected in "ccSpellKnown=1" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1"; do
+for expected in "ccSpellKnown=1" "ccTargetTypeValid=1" "ccTargetCreatureType=7" "ccTargetInRange=1" "ccCastResult=255" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1"; do
     if [[ "$dps_group_cc_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] DpsAssistGroupSnapshot live-CC assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

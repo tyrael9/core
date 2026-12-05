@@ -2,6 +2,7 @@
 
 #include "AI/CreatureAI.h"
 #include "Creature.h"
+#include "CreatureDefines.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "DBCStores.h"
@@ -288,6 +289,47 @@ bool DestroySimulatorActor(Map& map, SimulatorActor& actor)
     delete actor.creature;
     actor.creature = nullptr;
     return true;
+}
+
+bool CreateSimulatorHumanoidCrowdControlActor(
+    Map& map, uint32 factionId, float x, float y, SimulatorActor& actor)
+{
+    std::vector<CreatureInfo const*> candidates;
+    for (auto const& item : sObjectMgr.GetCreatureInfoMap())
+    {
+        CreatureInfo const* info = item.second.get();
+        if (!info || info->entry != item.first ||
+            info->rank != CREATURE_ELITE_NORMAL ||
+            !info->display_total_probability || !info->display_id[0] ||
+            info->npc_flags || info->civilian || info->racial_leader ||
+            info->pet_family || info->pet_spell_list_id || info->immunity_flags ||
+            info->school_immune_mask || info->mechanic_immune_mask ||
+            info->spawn_spell_id || info->totem_spell_id || info->spell_list_id ||
+            info->auras || info->script_id || !info->ai_name.empty() ||
+            (info->flags_extra & (CREATURE_FLAG_EXTRA_INVISIBLE |
+                                  CREATURE_FLAG_EXTRA_NO_THREAT_LIST)))
+            continue;
+        candidates.push_back(info);
+    }
+
+    std::sort(candidates.begin(), candidates.end(),
+        [](CreatureInfo const* lhs, CreatureInfo const* rhs)
+        {
+            return lhs->entry < rhs->entry;
+        });
+
+    // Polymorph is not valid for arbitrary CreatureTypes. Probe the live Core
+    // Unit type instead of assuming that the lowest safe template is humanoid.
+    for (CreatureInfo const* info : candidates)
+    {
+        if (!CreateSimulatorActor(map, *info, factionId, x, y, actor))
+            continue;
+        if (actor.creature->GetCreatureType() == CREATURE_TYPE_HUMANOID)
+            return true;
+        if (!DestroySimulatorActor(map, actor))
+            return false;
+    }
+    return false;
 }
 
 bool CreateSimulatorPrimaryPet(Map& map, Player& owner, CreatureInfo const& info,
@@ -27741,8 +27783,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                              thirdPeelTarget) &&
         CreateSimulatorActor(map, *info, hostileFaction, 30.0f, 14.0f,
                              fourthPeelTarget) &&
-        CreateSimulatorActor(map, *info, hostileFaction, 24.0f, 6.0f,
-                             crowdControlTarget);
+        CreateSimulatorHumanoidCrowdControlActor(
+            map, hostileFaction, 16.0f, 14.0f, crowdControlTarget);
 
     WorldSession botSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     WorldSession mainTankSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -27986,7 +28028,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool healerPeelStarted = false;
     bool ccThreatSeeded = false;
     bool ccSpellKnown = false;
+    bool ccTargetTypeValid = false;
+    bool ccTargetInRange = false;
     bool ccCastAccepted = false;
+    uint32 ccTargetCreatureType = 0;
+    uint32 ccCastResultValue = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     bool ccAuraApplied = false;
     bool ccSnapshotCaptured = false;
     bool ccSelectRaceCandidate = false;
@@ -28240,16 +28286,21 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             ccSelectReport.candidates[ccSelectIndex].status == CandidateStatus::Selected;
 
         SpellEntry const* const polymorphSpell = sSpellMgr.GetSpellEntry(118u);
-        if (polymorphSpell)
+        if (polymorphSpell && crowdControlTarget.creature)
         {
             bot->LearnSpell(118u, false);
             ccSpellKnown = bot->HasSpell(118u);
+            ccTargetCreatureType = crowdControlTarget.creature->GetCreatureType();
+            ccTargetTypeValid = ccTargetCreatureType == CREATURE_TYPE_HUMANOID;
+            ccTargetInRange = polymorphSpell->IsTargetInRange(
+                bot, crowdControlTarget.creature);
             if (ccSpellKnown)
             {
                 bot->RemoveAllCooldowns(false);
                 bot->ResetGCD();
                 SpellCastResult const ccResult =
                     bot->CastSpell(crowdControlTarget.creature, polymorphSpell, false);
+                ccCastResultValue = static_cast<uint32>(ccResult);
                 ccCastAccepted = ccResult == SPELL_CAST_OK;
                 for (uint32 tick = 0;
                      ccCastAccepted && tick < 80u &&
@@ -30136,12 +30187,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     tankMultiTargetStaleDispatchPassed = tankMultiTargetStaleDispatchAccepted;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
         healerRoleSnapshotValid ? 1u : 0u,
-        ccSpellKnown ? 1u : 0u, ccCastAccepted ? 1u : 0u,
+        ccSpellKnown ? 1u : 0u, ccTargetTypeValid ? 1u : 0u,
+        ccTargetCreatureType, ccTargetInRange ? 1u : 0u,
+        ccCastResultValue, ccCastAccepted ? 1u : 0u,
         ccAuraApplied ? 1u : 0u, ccThreatSeeded ? 1u : 0u,
         ccSnapshotCaptured ? 1u : 0u, ccSelectRaceCandidate ? 1u : 0u,
         ccSelectRaceRejected ? 1u : 0u, ccSelectRaceNoSideEffect ? 1u : 0u,

@@ -28390,7 +28390,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 }
             }
         }
-        bot->ClearTarget();
+        // Player::ClearTarget clears UNIT_FIELD_TARGET only; reset the
+        // separate selection GUID too so the following Main Tank assist
+        // fixture starts from a genuinely unselected DPS Bot.
+        bot->SetSelectionGuid(ObjectGuid());
 
         PartySnapshot firstSnapshot = buildPolicySnapshot(WorldTimer::getMSTime());
         PartyMemberSnapshot const* firstBot = firstSnapshot.FindMember(botGuid.GetRawValue());

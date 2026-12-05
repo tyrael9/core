@@ -28225,8 +28225,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 }),
             ccSelectSnapshot.hostiles.end());
         PartyCoordinator ccSelectCoordinator;
+        PartyMemberSnapshot emptyPreCcBot;
         DecisionContext ccSelectContext(
-            ccSelectSnapshot, preCcBot ? *preCcBot : preCcSnapshot.members[0],
+            ccSelectSnapshot, preCcBot ? *preCcBot : emptyPreCcBot,
             ccSelectCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
             actionRuntime.get(), nullptr, actionRuntime.get());
         DecisionReport ccSelectReport = engine.Evaluate(ccSelectContext);
@@ -28314,8 +28315,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         PartyMemberSnapshot const* ccFreshBot =
             ccFreshProbe.FindMember(botGuid.GetRawValue());
         PartyCoordinator ccFreshCoordinator;
+        PartyMemberSnapshot emptyFreshBot;
         DecisionContext ccFreshContext(
-            ccFreshProbe, ccFreshBot ? *ccFreshBot : ccFreshProbe.members[0],
+            ccFreshProbe, ccFreshBot ? *ccFreshBot : emptyFreshBot,
             ccFreshCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
             actionRuntime.get(), nullptr, actionRuntime.get());
         DecisionReport ccFreshReport = engine.Evaluate(ccFreshContext);
@@ -28325,51 +28327,65 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         // Simulate a stale post-selection snapshot where the target's CC bit
         // had not yet reached the cache. AttackTargetAction must still refuse
         // dispatch against the live Core Aura.
-        if (ccSnapshotCaptured && bot->SetSelectionGuid(ObjectGuid(crowdControlTargetGuid)))
+        if (ccSnapshotCaptured)
         {
-            PartySnapshot ccAttackSnapshot = preCcSnapshot;
-            PartyMemberSnapshot* mutableBot = nullptr;
-            for (PartyMemberSnapshot& member : ccAttackSnapshot.members)
-                if (member.guid == botGuid.GetRawValue())
-                    mutableBot = &member;
-            if (mutableBot)
-                mutableBot->selectionGuid = crowdControlTargetGuid;
-
-            PartyCoordinator ccAttackCoordinator;
-            DecisionContext ccAttackContext(
-                ccAttackSnapshot, *mutableBot, ccAttackCoordinator,
-                WorldTimer::getMSTime(), nullptr, nullptr,
-                actionRuntime.get(), nullptr, actionRuntime.get());
-            DecisionReport ccAttackReport = engine.Evaluate(ccAttackContext);
-            std::size_t const ccAttackIndex = findCandidate(
-                ccAttackReport, crowdControlTargetGuid, "core_attack_target");
-            ccAttackRaceCandidate = ccAttackReport.selectedIndices.size() == 1 &&
-                ccAttackIndex < ccAttackReport.candidates.size() &&
-                ccAttackReport.selectedIndices[0] == ccAttackIndex &&
-                ccAttackReport.candidates[ccAttackIndex].status == CandidateStatus::Selected;
-            if (ccAttackRaceCandidate)
+            bot->SetSelectionGuid(ObjectGuid(crowdControlTargetGuid));
+            if (bot->GetSelectionGuid() == ObjectGuid(crowdControlTargetGuid))
             {
-                uint32 const healthBeforeAttack = crowdControlTarget.creature->GetHealth();
-                float const botThreatBeforeAttack =
-                    crowdControlTarget.creature->GetThreatManager().getThreat(bot);
-                float const tankThreatBeforeAttack =
-                    crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
-                engine.ExecuteSelected(ccAttackContext, ccAttackReport);
-                CandidateEvaluation const& rejected =
-                    ccAttackReport.candidates[ccAttackIndex];
-                ccAttackRaceRejected =
-                    rejected.status == CandidateStatus::ExecutionFailed &&
-                    rejected.actionResult == ActionResult::Impossible &&
-                    rejected.reason == "attack_target_crowd_control_protected";
-                ccAttackRaceNoSideEffect = ccAttackRaceRejected &&
-                    bot->GetVictim() == nullptr &&
-                    bot->GetSelectionGuid() == ObjectGuid(crowdControlTargetGuid) &&
-                    bot->GetTargetGuid() == ObjectGuid(crowdControlTargetGuid) &&
-                    crowdControlTarget.creature->GetHealth() == healthBeforeAttack &&
-                    std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(bot) -
-                              botThreatBeforeAttack) <= 0.001f &&
-                    std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(mainTank) -
-                              tankThreatBeforeAttack) <= 0.001f;
+                PartySnapshot ccAttackSnapshot = preCcSnapshot;
+                ccAttackSnapshot.hostiles.erase(
+                    std::remove_if(ccAttackSnapshot.hostiles.begin(),
+                                   ccAttackSnapshot.hostiles.end(),
+                        [crowdControlTargetGuid](HostileSnapshot const& hostile)
+                        {
+                            return hostile.guid != crowdControlTargetGuid;
+                        }),
+                    ccAttackSnapshot.hostiles.end());
+
+                PartyMemberSnapshot* mutableBot = nullptr;
+                for (PartyMemberSnapshot& member : ccAttackSnapshot.members)
+                    if (member.guid == botGuid.GetRawValue())
+                        mutableBot = &member;
+                if (mutableBot && ccAttackSnapshot.hostiles.size() == 1)
+                {
+                    mutableBot->selectionGuid = crowdControlTargetGuid;
+                    PartyCoordinator ccAttackCoordinator;
+                    DecisionContext ccAttackContext(
+                        ccAttackSnapshot, *mutableBot, ccAttackCoordinator,
+                        WorldTimer::getMSTime(), nullptr, nullptr,
+                        actionRuntime.get(), nullptr, actionRuntime.get());
+                    DecisionReport ccAttackReport = engine.Evaluate(ccAttackContext);
+                    std::size_t const ccAttackIndex = findCandidate(
+                        ccAttackReport, crowdControlTargetGuid, "core_attack_target");
+                    ccAttackRaceCandidate = ccAttackReport.selectedIndices.size() == 1 &&
+                        ccAttackIndex < ccAttackReport.candidates.size() &&
+                        ccAttackReport.selectedIndices[0] == ccAttackIndex &&
+                        ccAttackReport.candidates[ccAttackIndex].status == CandidateStatus::Selected;
+                    if (ccAttackRaceCandidate)
+                    {
+                        uint32 const healthBeforeAttack = crowdControlTarget.creature->GetHealth();
+                        float const botThreatBeforeAttack =
+                            crowdControlTarget.creature->GetThreatManager().getThreat(bot);
+                        float const tankThreatBeforeAttack =
+                            crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
+                        engine.ExecuteSelected(ccAttackContext, ccAttackReport);
+                        CandidateEvaluation const& rejected =
+                            ccAttackReport.candidates[ccAttackIndex];
+                        ccAttackRaceRejected =
+                            rejected.status == CandidateStatus::ExecutionFailed &&
+                            rejected.actionResult == ActionResult::Impossible &&
+                            rejected.reason == "attack_target_crowd_control_protected";
+                        ccAttackRaceNoSideEffect = ccAttackRaceRejected &&
+                            bot->GetVictim() == nullptr &&
+                            bot->GetSelectionGuid() == ObjectGuid(crowdControlTargetGuid) &&
+                            bot->GetTargetGuid() == ObjectGuid(crowdControlTargetGuid) &&
+                            crowdControlTarget.creature->GetHealth() == healthBeforeAttack &&
+                            std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(bot) -
+                                      botThreatBeforeAttack) <= 0.001f &&
+                            std::fabs(crowdControlTarget.creature->GetThreatManager().getThreat(mainTank) -
+                                      tankThreatBeforeAttack) <= 0.001f;
+                    }
+                }
             }
         }
         bot->ClearTarget();

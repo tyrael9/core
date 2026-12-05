@@ -7363,8 +7363,8 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     assert(castRejected.reason == "warrior_taunt_core_cast_rejected");
     assert(runtime.preflightCount == 3 && runtime.startCount == 2);
 
-    // The exact snapshot delta for Core EffectTaunt is the current victim's
-    // threat minus the Tank's current threat. An absent Tank row is a zero base.
+    // ThreatBudget requires a unique, accessible Tank threat row too. Never
+    // interpret a missing Tank reference as a free/zero threat baseline.
     HostileSnapshot noTankRow = hostile;
     noTankRow.threat.erase(noTankRow.threat.begin());
     PartySnapshot noTankThreatSnapshot = snapshot;
@@ -7372,9 +7372,8 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     ThreatImpactEstimate const noTankEstimate =
         EstimateWarriorTauntThreatImpact(
             noTankThreatSnapshot, tank, hostile.guid, WarriorTauntSpellId);
-    assert(noTankEstimate.completeness == ThreatImpactCompleteness::Complete);
-    assert(noTankEstimate.impacts.size() == 1);
-    assert(std::fabs(noTankEstimate.impacts[0].threatPoints - 100.0f) < 0.001f);
+    assert(noTankEstimate.completeness == ThreatImpactCompleteness::Unknown);
+    assert(noTankEstimate.impacts.empty());
 
     // The target can be taunted only while it is attacking a current,
     // same-shard, non-Tank Group member.
@@ -7412,6 +7411,13 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     candidates.clear();
     trigger.CollectCandidates(unknownThreatContext, candidates);
     assert(candidates.empty());
+
+    PartySnapshot duplicateTankThreatSnapshot = snapshot;
+    duplicateTankThreatSnapshot.hostiles[0].threat.push_back(
+        duplicateTankThreatSnapshot.hostiles[0].threat[0]);
+    assert(EstimateWarriorTauntThreatImpact(
+        duplicateTankThreatSnapshot, tank, hostile.guid, WarriorTauntSpellId
+    ).completeness == ThreatImpactCompleteness::Unknown);
 
     PartySnapshot duplicateThreatSnapshot = snapshot;
     duplicateThreatSnapshot.hostiles[0].threat.push_back(

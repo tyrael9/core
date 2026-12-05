@@ -594,6 +594,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F62a entered real Core Defensive Stance
     exit 1
 fi
 
+f62b_taunt_line="$(grep -F '[PartyBotSimulator] F62b Warrior Taunt Engine action:' "$LOG_FILE" | tail -n 1)"
+for expected in "groupReady=1" "defensiveStanceAccepted=1" "defensiveStanceApplied=1" "snapshotValid=1" "spellProfileValid=1" "initialVictimSelected=1" "candidateSelected=1" "liveGcdRejected=1" "rejectionNoSideEffect=1" "refreshedCandidateSelected=1" "castAccepted=1" "targetSwitched=1" "threatNormalized=1" "auraApplied=1" "auraRemoved=1" "permanentThreatRetained=1" "cleanup=1"; do
+    if [[ "$f62b_taunt_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F62b Warrior Taunt Engine assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F62b selected Warrior Taunt through the Engine, rejected a live GCD race without cast/threat side effects, then passed Core CastSpell victim switch, permanent threat normalization, Taunt Aura removal and cleanup." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F62b Warrior Taunt Engine action PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
 for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
     if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then

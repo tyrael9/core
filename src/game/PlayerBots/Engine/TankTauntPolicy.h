@@ -166,7 +166,12 @@ inline ThreatImpactEstimate EstimateWarriorTauntThreatImpact(
          !std::isfinite(tankThreat->threat) || tankThreat->threat < 0.0f)))
         return estimate;
 
-    float const currentTankThreat = tankThreat ? tankThreat->threat : 0.0f;
+    if (!tankThreat || duplicateTank || !tankThreat->online ||
+        !tankThreat->accessible || !std::isfinite(tankThreat->threat) ||
+        tankThreat->threat < 0.0f)
+        return estimate;
+
+    float const currentTankThreat = tankThreat->threat;
     float const delta = std::max(0.0f, victimThreat->threat - currentTankThreat);
     if (!std::isfinite(delta))
         return estimate;

@@ -880,7 +880,8 @@ bool PartyBotAI::CanCastWarriorTaunt(
         spellId != 355u || !targetGuid || !me->GetMap() ||
         context.bot.guid != me->GetObjectGuid().GetRawValue() ||
         context.bot.classId != CLASS_WARRIOR ||
-        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
         !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
         context.bot.currentSpellId ||
         context.snapshot.mapId != me->GetMapId() ||

@@ -29473,7 +29473,6 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 }
             }
         }
-    }
 
         // F61c: select a fourth healer-aggro add, then remove it from the
         // live Map before the attack stage. A fresh snapshot must omit its
@@ -29667,6 +29666,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 }
             }
         }
+    }
+
     bool const cleaned = cleanup();
     bool const dpsPassed = actorsCreated && playersCreated && groupCreated &&
         groupMembersAdded && mainTankAssigned && rolesInstalled &&

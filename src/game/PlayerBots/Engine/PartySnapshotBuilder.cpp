@@ -14,6 +14,7 @@
 #include "SpellAuras.h"
 #include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/CrowdControlPolicy.h"
+#include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
 #include "SpellDefines.h"
 #include "ThreatManager.h"
 #include "Unit.h"
@@ -561,6 +562,26 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     {
                         return lhs.spellId < rhs.spellId;
                     });
+
+                // F63a: capture only the spell selected by CombatBotBaseAI's
+                // known-rank resolver; its DBC profile is re-audited at build
+                // time, then the live map-thread preflight audits it again.
+                SpellEntry const* const lastStandSpell =
+                    combatAI->m_spells.warrior.pLastStand;
+                if (lastStandSpell && lastStandSpell->Id)
+                {
+                    TankLastStandSpellSnapshot lastStand;
+                    lastStand.spellId = lastStandSpell->Id;
+                    lastStand.powerCost = Spell::CalculatePowerCost(
+                        lastStandSpell, member, nullptr, nullptr, false);
+                    lastStand.powerType =
+                        static_cast<std::uint8_t>(lastStandSpell->powerType);
+                    lastStand.ready = member->IsSpellReady(lastStandSpell);
+                    lastStand.hasGlobalCooldown = member->HasGCD(lastStandSpell);
+                    lastStand.supportedSelfHealthAura =
+                        IsSupportedWarriorLastStandProfile(lastStandSpell);
+                    memberData.tankLastStandSpells.push_back(lastStand);
+                }
             }
 
             if (combatAI->GetRole() == ROLE_HEALER &&

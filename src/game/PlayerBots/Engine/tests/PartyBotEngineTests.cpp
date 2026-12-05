@@ -9,6 +9,9 @@
 #include "TankAggroRecoveryTrigger.h"
 #include "TankTauntTrigger.h"
 #include "TankTauntAction.h"
+#include "TankLastStandAction.h"
+#include "TankLastStandTrigger.h"
+#include "TankLastStandPolicy.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -282,6 +285,47 @@ public:
     std::string preflightRejectionReason;
     mutable std::uint32_t preflightCount = 0;
     mutable std::uint32_t diagnosticPreflightCount = 0;
+    std::uint32_t startCount = 0;
+};
+
+class MockWarriorLastStandRuntime final : public CoreActionRuntime
+{
+public:
+    CoreActionResolution ResolveUnitContext(
+        DecisionContext const&, Guid targetGuid) const override
+    {
+        CoreActionResolution result;
+        result.status = CoreActionResolveStatus::Resolved;
+        result.actor = reinterpret_cast<Player*>(
+            const_cast<MockWarriorLastStandRuntime*>(this));
+        result.map = reinterpret_cast<Map*>(
+            const_cast<MockWarriorLastStandRuntime*>(this));
+        result.target = targetGuid
+            ? reinterpret_cast<Unit*>(const_cast<MockWarriorLastStandRuntime*>(this))
+            : nullptr;
+        result.reason = "mock_warrior_last_stand_resolved";
+        return result;
+    }
+
+    char const* GetWarriorLastStandPreflightRejectionReason(
+        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) const override
+    {
+        ++preflightCount;
+        if (!targetGuid || spellId != WarriorLastStandSpellId)
+            return "warrior_last_stand_identity_invalid";
+        return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
+    }
+
+    bool StartWarriorLastStand(
+        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) override
+    {
+        ++startCount;
+        return targetGuid && spellId == WarriorLastStandSpellId && startSucceeds;
+    }
+
+    std::string rejectionReason;
+    bool startSucceeds = true;
+    mutable std::uint32_t preflightCount = 0;
     std::uint32_t startCount = 0;
 };
 
@@ -7270,6 +7314,115 @@ bool HasTankAggroRecoveryCandidate(
     return false;
 }
 
+void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 904;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9040;
+
+    PartyMemberSnapshot tank;
+    ConfigureMember(tank, 11, PartyRole::Tank, 10, 100, false);
+    tank.classId = 1u;
+    tank.isPlayerBot = true;
+    tank.inCombat = true;
+    tank.powerType = 1u;
+    tank.power = 100u;
+    tank.mapId = snapshot.mapId;
+    tank.instanceId = snapshot.instanceId;
+    tank.tankLastStandSpells.push_back(
+        TankLastStandSpellSnapshot{WarriorLastStandSpellId, 0u, 1u, true, false, true});
+    snapshot.members = {tank};
+
+    PartyCoordinator coordinator;
+    MockWarriorLastStandRuntime runtime;
+    DecisionContext context(
+        snapshot, tank, coordinator, 1010, nullptr, nullptr, nullptr, nullptr, &runtime);
+
+    TankLastStandTrigger trigger;
+    assert(trigger.GetName() == "tank_warrior_last_stand");
+    assert(trigger.IsActive(context));
+    std::vector<ActionCandidate> candidates;
+    trigger.CollectCandidates(context, candidates);
+    assert(candidates.size() == 1);
+    ActionCandidate candidate = candidates.front();
+    assert(candidate.actionName == "core_warrior_last_stand");
+    assert(candidate.targetGuid == tank.guid);
+    assert(candidate.spellId == WarriorLastStandSpellId);
+    assert(candidate.channel == ActionChannel::GlobalCooldown);
+    assert(candidate.basePriority == 620.0f);
+
+    TankLastStandAction action;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ThreatImpactEstimate const estimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(estimate.completeness == ThreatImpactCompleteness::NoThreat);
+    assert(estimate.snapshotEpoch == snapshot.epoch);
+    assert(estimate.impacts.empty());
+
+    runtime.rejectionReason = "warrior_last_stand_live_health_above_threshold";
+    ActionExecutionResult const staleRejected =
+        action.ExecuteDetailed(context, candidate);
+    assert(staleRejected.result == ActionResult::Impossible);
+    assert(staleRejected.reason == runtime.rejectionReason);
+    assert(runtime.startCount == 0);
+
+    runtime.rejectionReason.clear();
+    ActionExecutionResult const started =
+        action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "warrior_last_stand_core_cast_started");
+    assert(runtime.startCount == 1);
+
+    runtime.startSucceeds = false;
+    ActionExecutionResult const castRejected =
+        action.ExecuteDetailed(context, candidate);
+    assert(castRejected.result == ActionResult::Impossible);
+    assert(castRejected.reason == "warrior_last_stand_core_cast_rejected");
+    assert(runtime.startCount == 2);
+
+    PartySnapshot aboveThreshold = snapshot;
+    aboveThreshold.members[0].health = 20u;
+    assert(!trigger.IsActive(DecisionContext(
+        aboveThreshold, aboveThreshold.members[0], coordinator, 1011)));
+    assert(EstimateWarriorLastStandThreatImpact(
+        aboveThreshold, aboveThreshold.members[0], WarriorLastStandSpellId
+    ).completeness == ThreatImpactCompleteness::Unknown);
+
+    PartySnapshot notInCombat = snapshot;
+    notInCombat.members[0].inCombat = false;
+    assert(!trigger.IsActive(DecisionContext(
+        notInCombat, notInCombat.members[0], coordinator, 1012)));
+
+    PartySnapshot duplicateSpell = snapshot;
+    duplicateSpell.members[0].tankLastStandSpells.push_back(
+        duplicateSpell.members[0].tankLastStandSpells.front());
+    DecisionContext duplicateContext(
+        duplicateSpell, duplicateSpell.members[0], coordinator, 1013);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot cooldown = snapshot;
+    cooldown.members[0].tankLastStandSpells[0].hasGlobalCooldown = true;
+    DecisionContext cooldownContext(
+        cooldown, cooldown.members[0], coordinator, 1014);
+    candidates.clear();
+    trigger.CollectCandidates(cooldownContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot wrongClass = snapshot;
+    wrongClass.members[0].classId = 2u;
+    DecisionContext wrongClassContext(
+        wrongClass, wrongClass.members[0], coordinator, 1015);
+    candidates.clear();
+    trigger.CollectCandidates(wrongClassContext, candidates);
+    assert(candidates.empty());
+}
+
 void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
 {
     PartySnapshot snapshot;
@@ -9863,6 +10016,7 @@ int main() {
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
+    TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed();
     TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight();
     TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates();
     TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();

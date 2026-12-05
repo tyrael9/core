@@ -11,7 +11,7 @@ inline TankLastStandSpellSnapshot const* FindUniqueWarriorLastStandSpell(
     TankLastStandSpellSnapshot const* found = nullptr;
     for (TankLastStandSpellSnapshot const& spell : bot.tankLastStandSpells)
     {
-        if (!spell.spellId)
+        if (spell.spellId != WarriorLastStandSpellId)
             continue;
         if (found)
             return nullptr;

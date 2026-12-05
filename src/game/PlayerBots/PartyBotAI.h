@@ -119,6 +119,12 @@ public:
     bool StartWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+    char const* GetWarriorLastStandPreflightRejectionReason(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+    bool StartWarriorLastStand(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     Player* GetPartyLeader() const;
     bool IsPartyInCombat() const;
     bool AttackStart(Unit* pVictim);

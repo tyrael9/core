@@ -85,6 +85,16 @@ public:
     }
     virtual bool StartWarriorTaunt(
         DecisionContext const&, Guid, std::uint32_t) { return false; }
+
+    // F63a: Vanilla Warrior Last Stand is a caster-self defensive action.
+    // Hosts without exact live Core validation remain fail-closed.
+    virtual char const* GetWarriorLastStandPreflightRejectionReason(
+        DecisionContext const&, Guid, std::uint32_t) const
+    {
+        return "warrior_last_stand_live_preflight_unavailable";
+    }
+    virtual bool StartWarriorLastStand(
+        DecisionContext const&, Guid, std::uint32_t) { return false; }
 };
 }
 

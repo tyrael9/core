@@ -24,6 +24,16 @@ struct TankTauntSpellSnapshot
     bool supportedSingleTargetTaunt = false;
 };
 
+struct TankLastStandSpellSnapshot
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t powerCost = 0;
+    std::uint8_t powerType = 0xff;
+    bool ready = false;
+    bool hasGlobalCooldown = true;
+    bool supportedSelfHealthAura = false;
+};
+
 struct DirectHealSpellSnapshot
 {
     std::uint32_t spellId = 0;
@@ -99,6 +109,8 @@ struct PartyMemberSnapshot {
     // Bounded, value-only class Taunt profile. F62b currently populates the
     // supported Vanilla Warrior Taunt (355) only; unsupported shapes are omitted.
     std::vector<TankTauntSpellSnapshot> tankTauntSpells;
+    // F63a: exact, value-only Vanilla Warrior Last Stand self-aura profile.
+    std::vector<TankLastStandSpellSnapshot> tankLastStandSpells;
     std::vector<DirectHealSpellSnapshot> directHealSpells;
     Guid currentSpellTargetGuid = 0;
     // Core-calculated heal amount for a currently preparing/casting, explicit single-target direct heal.

@@ -3,15 +3,20 @@
 
 #include "Spell.h"
 #include "SpellAuraDefines.h"
+#include "SpellDefines.h"
+
+#include <cstdint>
 
 namespace PartyBotEngine
 {
-// Deliberately narrow F63a profile: Vanilla Warrior Last Stand as a pure
-// self-target max-health aura. Mixed damage, threat, script and proc-bearing
-// shapes are not admitted by this initial defensive-action slice.
+constexpr std::uint32_t WarriorLastStandSpellId = 12975u;
+
+// F63a admits only the known Vanilla Last Stand rank as a caster-self
+// increase-health Aura. Scripted, triggered, area, mixed-effect and non-self
+// spell shapes are intentionally rejected.
 inline bool IsSupportedWarriorLastStandProfile(SpellEntry const* spell)
 {
-    if (!spell || !spell->Id || spell->ScriptId ||
+    if (!spell || spell->Id != WarriorLastStandSpellId || spell->ScriptId ||
         spell->IsAreaOfEffectSpell() || spell->IsReflectableSpell())
         return false;
 
@@ -24,7 +29,9 @@ inline bool IsSupportedWarriorLastStandProfile(SpellEntry const* spell)
                 break;
             case SPELL_EFFECT_APPLY_AURA:
                 if (spell->EffectApplyAuraName[effect] !=
-                    SPELL_AURA_MOD_INCREASE_HEALTH)
+                        SPELL_AURA_MOD_INCREASE_HEALTH ||
+                    spell->EffectImplicitTargetA[effect] != TARGET_UNIT_CASTER ||
+                    spell->EffectImplicitTargetB[effect] != TARGET_NONE)
                     return false;
                 hasHealthIncreaseAura = true;
                 break;

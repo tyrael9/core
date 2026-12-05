@@ -35,6 +35,8 @@
 #include "Engine/ShadowStrategies.h"
 #include "Engine/ProductionStrategies.h"
 #include "Engine/TankTauntPolicy.h"
+#include "Engine/TankLastStandPolicy.h"
+#include "Engine/WarriorDefensiveSpellProfile.h"
 #include "Engine/CrowdControlPolicy.h"
 #include "Engine/ExecutionAuthority.h"
 #include "Timer.h"
@@ -1016,6 +1018,80 @@ bool PartyBotAI::StartWarriorTaunt(
     Unit* const hostile = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!hostile || !spell || DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+        return false;
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != WarriorLastStandSpellId || !targetGuid ||
+        targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
+        return "warrior_last_stand_actor_state_invalid";
+
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_WARRIOR ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId ||
+        !IsWarriorLastStandSnapshotEligible(
+            context.snapshot, context.bot, spellId))
+        return "warrior_last_stand_snapshot_context_invalid";
+
+    if (!me->IsInCombat() || !context.bot.inCombat)
+        return "warrior_last_stand_not_in_combat";
+    if (context.bot.currentSpellId)
+        return "warrior_last_stand_actor_busy";
+
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "warrior_last_stand_group_unavailable";
+
+    if (!me->GetMaxHealth() ||
+        static_cast<std::uint64_t>(me->GetHealth()) * 5u >= me->GetMaxHealth())
+        return "warrior_last_stand_live_health_above_threshold";
+
+    SpellEntry const* const spell = m_spells.warrior.pLastStand;
+    if (!spell || spell->Id != spellId)
+        return "warrior_last_stand_not_in_spellbook";
+    if (!IsSupportedWarriorLastStandProfile(spell))
+        return "warrior_last_stand_spell_shape_unsupported";
+    if (me->HasAura(spellId))
+        return "warrior_last_stand_aura_already_active";
+    if (!me->IsSpellReady(spell))
+        return "warrior_last_stand_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "warrior_last_stand_gcd_active";
+    if (!CanTryToCastSpell(me, spell))
+        return "warrior_last_stand_core_cast_not_ready";
+
+    return nullptr;
+}
+
+bool PartyBotAI::StartWarriorLastStand(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (GetWarriorLastStandPreflightRejectionReason(
+            context, targetGuid, spellId))
+        return false;
+
+    SpellEntry const* const spell = m_spells.warrior.pLastStand;
+    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK)
         return false;
 
     context.coordinator.InvalidateSnapshot();

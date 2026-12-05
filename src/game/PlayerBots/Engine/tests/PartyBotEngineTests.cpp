@@ -7348,6 +7348,7 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
     assert(candidates.size() == 1);
     ActionCandidate candidate = candidates.front();
     candidate.actionId = 90401u; // CoreAction requires a stable nonzero dispatch identity.
+    assert(candidate.actionId != 0u);
     assert(candidate.actionName == "core_warrior_last_stand");
     assert(candidate.targetGuid == tank.guid);
     assert(candidate.spellId == WarriorLastStandSpellId);

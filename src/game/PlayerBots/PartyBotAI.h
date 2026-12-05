@@ -113,6 +113,9 @@ public:
     bool CanCastWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+    char const* GetWarriorTauntPreflightRejectionReason(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;

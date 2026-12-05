@@ -74,6 +74,15 @@ public:
     // fail-closed; the snapshot alone can never authorize a cast.
     virtual bool CanCastWarriorTaunt(
         DecisionContext const&, Guid, std::uint32_t) const { return false; }
+    // Read-only diagnostic companion for Shadow mode. A null result means the
+    // same live Core preflight used by TankTauntAction currently passes.
+    // Hosts may return a stable reason code without performing any cast.
+    virtual char const* GetWarriorTauntPreflightRejectionReason(
+        DecisionContext const& context, Guid targetGuid, std::uint32_t spellId) const
+    {
+        return CanCastWarriorTaunt(context, targetGuid, spellId)
+            ? nullptr : "warrior_taunt_live_preflight_rejected";
+    }
     virtual bool StartWarriorTaunt(
         DecisionContext const&, Guid, std::uint32_t) { return false; }
 };

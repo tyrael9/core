@@ -9,6 +9,7 @@
 #include "TankAggroRecoveryTrigger.h"
 #include "TankTauntTrigger.h"
 #include "TankTauntAction.h"
+#include "ShadowStrategies.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -261,6 +262,15 @@ public:
         return canCast;
     }
 
+    char const* GetWarriorTauntPreflightRejectionReason(
+        DecisionContext const&, Guid, std::uint32_t) const override
+    {
+        ++diagnosticPreflightCount;
+        if (!preflightRejectionReason.empty())
+            return preflightRejectionReason.c_str();
+        return canCast ? nullptr : "warrior_taunt_live_preflight_rejected";
+    }
+
     bool StartWarriorTaunt(
         DecisionContext const&, Guid, std::uint32_t) override
     {
@@ -270,7 +280,9 @@ public:
 
     bool canCast = true;
     bool startSucceeds = true;
+    std::string preflightRejectionReason;
     mutable std::uint32_t preflightCount = 0;
+    mutable std::uint32_t diagnosticPreflightCount = 0;
     std::uint32_t startCount = 0;
 };
 
@@ -7494,6 +7506,95 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     assert(candidates.empty());
 }
 
+void TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 903;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9030;
+    snapshot.capturedAtMs = 1000;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tank, healer;
+    ConfigureMember(tank, 11, PartyRole::Tank, 100, 100, false);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    for (PartyMemberSnapshot* member : {&tank, &healer})
+    {
+        member->mapId = snapshot.mapId;
+        member->instanceId = snapshot.instanceId;
+    }
+    tank.classId = 1u;
+    tank.isPlayerBot = true;
+    tank.powerType = 1u;
+    tank.power = 20u;
+    tank.tankTauntSpells.push_back(TankTauntSpellSnapshot{
+        WarriorTauntSpellId, 0u, 1u, true, false, true
+    });
+    snapshot.members = {tank, healer};
+
+    HostileSnapshot hostile;
+    hostile.guid = 9003;
+    hostile.victimGuid = healer.guid;
+    hostile.alive = true;
+    ThreatEntrySnapshot tankThreat;
+    tankThreat.unitGuid = tank.guid;
+    tankThreat.threat = 50.0f;
+    tankThreat.online = true;
+    tankThreat.accessible = true;
+    ThreatEntrySnapshot healerThreat;
+    healerThreat.unitGuid = healer.guid;
+    healerThreat.threat = 100.0f;
+    healerThreat.online = true;
+    healerThreat.accessible = true;
+    hostile.threat = {tankThreat, healerThreat};
+    snapshot.hostiles = {hostile};
+
+    PartyCoordinator coordinator;
+    MockWarriorTauntRuntime runtime;
+    PartyBotEngine engine;
+    RegisterDefaultShadowStrategies(engine);
+
+    auto evaluate = [&]() {
+        DecisionContext context(
+            snapshot, tank, coordinator, 1010, nullptr, nullptr, nullptr,
+            &engine, &runtime);
+        return engine.Evaluate(context);
+    };
+    auto findTaunt = [](DecisionReport const& report) -> CandidateEvaluation const* {
+        for (CandidateEvaluation const& candidate : report.candidates)
+            if (candidate.candidate.actionName == "shadow_warrior_taunt_diagnostic")
+                return &candidate;
+        return nullptr;
+    };
+
+    DecisionReport report = evaluate();
+    CandidateEvaluation const* taunt = findTaunt(report);
+    assert(taunt);
+    assert(taunt->status == CandidateStatus::Selected);
+    assert(runtime.diagnosticPreflightCount == 1);
+    assert(runtime.startCount == 0); // Shadow evaluation never casts or starts the action.
+
+    runtime.preflightRejectionReason = "warrior_taunt_out_of_range";
+    report = evaluate();
+    taunt = findTaunt(report);
+    assert(taunt);
+    assert(taunt->status == CandidateStatus::RejectedUseless);
+    assert(taunt->reason == "warrior_taunt_out_of_range");
+    assert(runtime.startCount == 0);
+
+    runtime.preflightRejectionReason.clear();
+    tank.tankTauntSpells[0].hasGlobalCooldown = true;
+    snapshot.members[0] = tank;
+    report = evaluate();
+    taunt = findTaunt(report);
+    assert(taunt);
+    assert(taunt->status == CandidateStatus::RejectedImpossible);
+    assert(taunt->reason == "warrior_taunt_gcd_active");
+    assert(runtime.diagnosticPreflightCount == 2);
+    assert(runtime.startCount == 0);
+}
+
 void TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin()
 {
     TankAggroRecoveryTrigger trigger;
@@ -9764,6 +9865,7 @@ int main() {
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
     TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight();
+    TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates();
     TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();
     TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness();
     TestThreatImpactBudgetUsesFanoutAndReservations();

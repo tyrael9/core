@@ -1,5 +1,6 @@
 #include "ShadowStrategies.h"
 #include "PartyBotEngine.h"
+#include "TankTauntPolicy.h"
 
 #include <algorithm>
 #include <memory>
@@ -260,6 +261,203 @@ private:
     std::string m_name = "tank_target";
 };
 
+class ShadowWarriorTauntAction final : public Action {
+public:
+    std::string const& GetName() const override { return m_name; }
+
+    bool IsPossible(DecisionContext const& context,
+                    ActionCandidate const& candidate,
+                    std::string& reason) const override
+    {
+        PartyRole const role = static_cast<PartyRole>(context.bot.roleId);
+        if (!context.snapshot.groupId || !context.snapshot.hostilesComplete ||
+            !context.bot.online || !context.bot.alive || !context.bot.isPlayerBot ||
+            context.bot.classId != 1u ||
+            (role != PartyRole::Tank && role != PartyRole::MainTank) ||
+            context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId)
+        {
+            reason = "warrior_taunt_snapshot_context_invalid";
+            return false;
+        }
+        if (context.bot.currentSpellId)
+        {
+            reason = "warrior_taunt_actor_busy";
+            return false;
+        }
+
+        HostileSnapshot const* hostile =
+            FindUniqueTauntHostile(context.snapshot, candidate.targetGuid);
+        if (!hostile || !hostile->alive)
+        {
+            reason = "warrior_taunt_hostile_missing_or_dead";
+            return false;
+        }
+        if (hostile->crowdControlProtected)
+        {
+            reason = "warrior_taunt_target_cc_protected";
+            return false;
+        }
+        if (!hostile->victimGuid || hostile->victimGuid == context.bot.guid)
+        {
+            reason = "warrior_taunt_no_non_tank_party_victim";
+            return false;
+        }
+        PartyMemberSnapshot const* victim =
+            FindUniqueTauntPartyMember(context.snapshot, hostile->victimGuid);
+        if (!victim || !IsCurrentTauntPartyMember(context.snapshot, *victim))
+        {
+            reason = "warrior_taunt_victim_missing_or_ambiguous";
+            return false;
+        }
+        if (IsTankRole(*victim))
+        {
+            reason = "warrior_taunt_victim_is_tank";
+            return false;
+        }
+
+        TankTauntSpellSnapshot const* spell = nullptr;
+        for (TankTauntSpellSnapshot const& row : context.bot.tankTauntSpells)
+        {
+            if (row.spellId != WarriorTauntSpellId)
+                continue;
+            if (spell)
+            {
+                reason = "warrior_taunt_spell_snapshot_ambiguous";
+                return false;
+            }
+            spell = &row;
+        }
+        if (!spell)
+        {
+            reason = "warrior_taunt_spell_snapshot_missing";
+            return false;
+        }
+        if (!spell->supportedSingleTargetTaunt)
+        {
+            reason = "warrior_taunt_spell_shape_unsupported";
+            return false;
+        }
+        if (!spell->ready)
+        {
+            reason = "warrior_taunt_spell_not_ready";
+            return false;
+        }
+        if (spell->hasGlobalCooldown)
+        {
+            reason = "warrior_taunt_gcd_active";
+            return false;
+        }
+        if (spell->powerType != context.bot.powerType)
+        {
+            reason = "warrior_taunt_power_type_mismatch";
+            return false;
+        }
+        if (spell->powerCost > context.bot.power)
+        {
+            reason = "warrior_taunt_insufficient_resource";
+            return false;
+        }
+        return true;
+    }
+
+    bool IsUseful(DecisionContext const& context,
+                  ActionCandidate const& candidate,
+                  std::string& reason) const override
+    {
+        ThreatImpactEstimate const estimate = EstimateThreatImpact(
+            context, candidate);
+        if (estimate.completeness != ThreatImpactCompleteness::Complete)
+        {
+            reason = estimate.reason.empty()
+                ? "warrior_taunt_threat_snapshot_unknown" : estimate.reason;
+            return false;
+        }
+        if (!context.coreActionRuntime)
+        {
+            reason = "warrior_taunt_live_preflight_unavailable";
+            return false;
+        }
+        char const* const rejection =
+            context.coreActionRuntime->GetWarriorTauntPreflightRejectionReason(
+                context, candidate.targetGuid, candidate.spellId);
+        if (rejection)
+        {
+            reason = rejection;
+            return false;
+        }
+        return true;
+    }
+
+    ThreatImpactEstimate EstimateThreatImpact(
+        DecisionContext const& context,
+        ActionCandidate const& candidate) const override
+    {
+        return EstimateWarriorTauntThreatImpact(
+            context.snapshot, context.bot, candidate.targetGuid, candidate.spellId);
+    }
+
+    // This action is registered only by Shadow strategies. It deliberately
+    // has no Core side effect even if a caller accidentally invokes Execute.
+    ActionResult Execute(DecisionContext&, ActionCandidate const&) override
+    {
+        return ActionResult::Skipped;
+    }
+
+private:
+    std::string m_name = "shadow_warrior_taunt_diagnostic";
+};
+
+class ShadowWarriorTauntTrigger final : public Trigger {
+public:
+    std::string const& GetName() const override { return m_name; }
+
+    bool IsActive(DecisionContext const& context) const override
+    {
+        PartyRole const role = static_cast<PartyRole>(context.bot.roleId);
+        return context.bot.online && context.bot.alive && context.bot.isPlayerBot &&
+            context.bot.classId == 1u &&
+            (role == PartyRole::Tank || role == PartyRole::MainTank) &&
+            context.bot.mapId == context.snapshot.mapId &&
+            context.bot.instanceId == context.snapshot.instanceId;
+    }
+
+    void CollectCandidates(DecisionContext const& context,
+                           std::vector<ActionCandidate>& candidates) const override
+    {
+        if (!IsActive(context) || !context.snapshot.groupId ||
+            !context.snapshot.hostilesComplete)
+            return;
+
+        for (HostileSnapshot const& hostile : context.snapshot.hostiles)
+        {
+            if (!hostile.guid || !hostile.alive ||
+                FindUniqueTauntHostile(context.snapshot, hostile.guid) != &hostile ||
+                !hostile.victimGuid || hostile.victimGuid == context.bot.guid)
+                continue;
+
+            PartyMemberSnapshot const* victim =
+                FindUniqueTauntPartyMember(context.snapshot, hostile.victimGuid);
+            if (!victim || !IsCurrentTauntPartyMember(context.snapshot, *victim) ||
+                IsTankRole(*victim))
+                continue;
+
+            PartyRole const victimRole = static_cast<PartyRole>(victim->roleId);
+            ActionCandidate candidate;
+            candidate.actionName = "shadow_warrior_taunt_diagnostic";
+            candidate.targetGuid = hostile.guid;
+            candidate.spellId = WarriorTauntSpellId;
+            candidate.basePriority = victimRole == PartyRole::Healer ? 520.0f :
+                (victimRole == PartyRole::Support ? 470.0f : 440.0f);
+            candidate.channel = ActionChannel::GlobalCooldown;
+            candidates.push_back(candidate);
+        }
+    }
+
+private:
+    std::string m_name = "tank_warrior_taunt_diagnostic";
+};
+
 class DpsTargetTrigger : public Trigger {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -320,6 +518,7 @@ void RegisterDefaultShadowStrategies(PartyBotEngine& engine)
 {
     engine.RegisterAction(std::make_shared<ShadowTargetAction>());
     engine.RegisterAction(std::make_shared<ShadowHealTriageAction>());
+    engine.RegisterAction(std::make_shared<ShadowWarriorTauntAction>());
 
     std::shared_ptr<Strategy> healing(new Strategy("healing_triage"));
     healing->AddTrigger(std::make_shared<HealingTriageTrigger>());
@@ -327,6 +526,7 @@ void RegisterDefaultShadowStrategies(PartyBotEngine& engine)
 
     std::shared_ptr<Strategy> tank(new Strategy("tank_target"));
     tank->AddTrigger(std::make_shared<TankTargetTrigger>());
+    tank->AddTrigger(std::make_shared<ShadowWarriorTauntTrigger>());
     engine.AddStrategy(tank);
 
     std::shared_ptr<Strategy> dps(new Strategy("dps_target"));

@@ -875,22 +875,34 @@ bool PartyBotAI::CanCastWarriorTaunt(
     PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
+    return GetWarriorTauntPreflightRejectionReason(context, targetGuid, spellId) == nullptr;
+}
+
+char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
     using namespace PartyBotEngine;
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
-        spellId != 355u || !targetGuid || !me->GetMap() ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        spellId != WarriorTauntSpellId || !targetGuid || !me->GetMap())
+        return "warrior_taunt_actor_state_invalid";
+
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
         context.bot.classId != CLASS_WARRIOR ||
         (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
          context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
         !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.bot.currentSpellId ||
         context.snapshot.mapId != me->GetMapId() ||
         context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != me->GetMap()->GetId() ||
-        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
-        !context.snapshot.hostilesComplete)
-        return false;
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete)
+        return "warrior_taunt_snapshot_context_invalid";
+
+    if (context.bot.currentSpellId)
+        return "warrior_taunt_actor_busy";
 
     TankTauntSpellSnapshot const* selectedSnapshot = nullptr;
     for (TankTauntSpellSnapshot const& spellSnapshot : context.bot.tankTauntSpells)
@@ -898,17 +910,23 @@ bool PartyBotAI::CanCastWarriorTaunt(
         if (spellSnapshot.spellId != spellId)
             continue;
         if (selectedSnapshot)
-            return false;
+            return "warrior_taunt_spell_snapshot_ambiguous";
         selectedSnapshot = &spellSnapshot;
     }
-    if (!selectedSnapshot || !selectedSnapshot->supportedSingleTargetTaunt ||
-        !selectedSnapshot->ready || selectedSnapshot->hasGlobalCooldown ||
-        selectedSnapshot->powerType != context.bot.powerType ||
-        selectedSnapshot->powerCost > context.bot.power)
-        return false;
+    if (!selectedSnapshot)
+        return "warrior_taunt_spell_snapshot_missing";
+    if (!selectedSnapshot->supportedSingleTargetTaunt)
+        return "warrior_taunt_spell_shape_unsupported";
+    if (!selectedSnapshot->ready)
+        return "warrior_taunt_spell_not_ready";
+    if (selectedSnapshot->hasGlobalCooldown)
+        return "warrior_taunt_gcd_active";
+    if (selectedSnapshot->powerType != context.bot.powerType)
+        return "warrior_taunt_power_type_mismatch";
+    if (selectedSnapshot->powerCost > context.bot.power)
+        return "warrior_taunt_insufficient_resource";
 
     Group* const group = me->GetGroup();
-    Map* const map = me->GetMap();
     Unit* const hostile = map->GetUnit(ObjectGuid(targetGuid));
     Creature* const creature = hostile ? hostile->ToCreature() : nullptr;
     HostileSnapshot const* hostileSnapshot = nullptr;
@@ -917,23 +935,27 @@ bool PartyBotAI::CanCastWarriorTaunt(
         if (candidate.guid != targetGuid)
             continue;
         if (hostileSnapshot)
-            return false;
+            return "warrior_taunt_hostile_snapshot_ambiguous";
         hostileSnapshot = &candidate;
     }
     if (!group || group->isBGGroup() ||
         group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()) ||
-        !creature || hostile != creature || !hostile->IsInWorld() ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "warrior_taunt_group_unavailable";
+    if (!creature || hostile != creature || !hostile->IsInWorld() ||
         hostile->GetMap() != map || hostile->GetMapId() != context.snapshot.mapId ||
         hostile->GetInstanceId() != context.snapshot.instanceId ||
-        !hostile->IsAlive() || !me->CanAttack(hostile) ||
-        !hostileSnapshot || !hostileSnapshot->alive ||
-        hostileSnapshot->crowdControlProtected ||
-        hostileSnapshot->victimGuid == 0)
-        return false;
+        !hostile->IsAlive())
+        return "warrior_taunt_target_not_live_on_actor_map";
+    if (!me->CanAttack(hostile))
+        return "warrior_taunt_target_not_attackable";
+    if (!hostileSnapshot || !hostileSnapshot->alive || !hostileSnapshot->victimGuid)
+        return "warrior_taunt_hostile_snapshot_unavailable";
+    if (hostileSnapshot->crowdControlProtected)
+        return "warrior_taunt_target_cc_protected";
 
-    if (PartyBotEngine::IsLiveCrowdControlProtected(hostile))
-        return false;
+    if (IsLiveCrowdControlProtected(hostile))
+        return "warrior_taunt_target_live_cc_protected";
 
     Unit* const currentVictim = hostile->GetVictim();
     Player* const victim = currentVictim ? currentVictim->ToPlayer() : nullptr;
@@ -942,9 +964,10 @@ bool PartyBotAI::CanCastWarriorTaunt(
         victim == me || !victim->IsInWorld() || !victim->IsAlive() ||
         victim->GetMap() != map || victim->GetMapId() != context.snapshot.mapId ||
         victim->GetInstanceId() != context.snapshot.instanceId ||
-        victim->GetGroup() != group || !group->IsMember(victim->GetObjectGuid()) ||
-        group->GetMainTankGuid() == victim->GetObjectGuid())
-        return false;
+        victim->GetGroup() != group || !group->IsMember(victim->GetObjectGuid()))
+        return "warrior_taunt_victim_not_current_group_member";
+    if (group->GetMainTankGuid() == victim->GetObjectGuid())
+        return "warrior_taunt_victim_is_main_tank";
 
     PartyMemberSnapshot const* victimSnapshot = nullptr;
     for (PartyMemberSnapshot const& member : context.snapshot.members)
@@ -952,31 +975,35 @@ bool PartyBotAI::CanCastWarriorTaunt(
         if (member.guid != hostileSnapshot->victimGuid)
             continue;
         if (victimSnapshot)
-            return false;
+            return "warrior_taunt_victim_snapshot_ambiguous";
         victimSnapshot = &member;
     }
     if (!victimSnapshot || !victimSnapshot->online || !victimSnapshot->alive ||
         victimSnapshot->mapId != context.snapshot.mapId ||
-        victimSnapshot->instanceId != context.snapshot.instanceId ||
-        victimSnapshot->isMainTank ||
+        victimSnapshot->instanceId != context.snapshot.instanceId)
+        return "warrior_taunt_victim_snapshot_unavailable";
+    if (victimSnapshot->isMainTank ||
         victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::Tank) ||
         victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::MainTank))
-        return false;
+        return "warrior_taunt_victim_is_tank";
 
     CombatBotBaseAI* const victimAI =
         dynamic_cast<CombatBotBaseAI*>(victim->AI());
     if (victimAI && victimAI->GetRole() == ROLE_TANK)
-        return false;
+        return "warrior_taunt_victim_ai_is_tank";
 
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!spell || std::find(m_spellListTaunt.begin(), m_spellListTaunt.end(), spell) ==
-            m_spellListTaunt.end() ||
-        !spell->IsTargetInRange(me, hostile) ||
-        !me->IsWithinLOSInMap(hostile) ||
-        !CanTryToCastSpell(hostile, spell))
-        return false;
+            m_spellListTaunt.end())
+        return "warrior_taunt_not_in_spellbook";
+    if (!spell->IsTargetInRange(me, hostile))
+        return "warrior_taunt_out_of_range";
+    if (!me->IsWithinLOSInMap(hostile))
+        return "warrior_taunt_line_of_sight_blocked";
+    if (!CanTryToCastSpell(hostile, spell))
+        return "warrior_taunt_core_cast_not_ready";
 
-    return true;
+    return nullptr;
 }
 
 bool PartyBotAI::StartWarriorTaunt(

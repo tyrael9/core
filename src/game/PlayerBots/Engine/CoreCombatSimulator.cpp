@@ -30155,7 +30155,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     Player* victim = nullptr;
     bool const playersCreated = hostileCreated &&
         CreateSimulatorPlayer(map, partyFaction, tankSession, tank,
-                              0.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u) &&
+                              5.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u) &&
         CreateSimulatorPlayer(map, partyFaction, victimSession, victim,
                               -4.0f, 6.0f, 4.0f);
 
@@ -30231,15 +30231,16 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             defensiveStanceCastResultValue = static_cast<uint32>(stanceResult);
             defensiveStanceCastAccepted = stanceResult == SPELL_CAST_OK;
             // CastSpell accepts/queues the real instant Spell; the stance Aura
-            // is applied by its Core SpellEvent. Do not inspect the form until
-            // the owning Map has processed that event.
+            // is applied by its Core SpellEvent. Advance only this Player's
+            // ordinary Unit update so unrelated actors on the shared simulator
+            // Map cannot gain extra swings or threat during this fixture.
             for (uint32 tick = 0;
                  defensiveStanceCastAccepted && tick < 20u &&
                  tank->GetShapeshiftForm() != FORM_DEFENSIVESTANCE;
                  ++tick)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                map.Update(50u);
+                tank->Update(50u, 50u);
                 ++defensiveStanceMapTicks;
             }
             defensiveStanceFormValue =
@@ -30329,8 +30330,8 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                 return false;
             };
             // Taunt's ATTACK_ME / MOD_TAUNT effects are also applied by the
-            // Core SpellEvent. Poll the real Map until Core changes the victim
-            // and installs any expected Taunt Aura; never synthesize either.
+            // caster's Core SpellEvent. Advance only that Player's normal Unit
+            // update, avoiding unrelated actors' swings on the shared Map.
             if (castAccepted)
             {
                 for (uint32 tick = 0; tick < 20u; ++tick)
@@ -30342,7 +30343,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                     if (victimIsTank && (!auraExpected || auraIsPresent))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    map.Update(50u);
+                    tank->Update(50u, 50u);
                     ++tauntMapTicks;
                 }
             }

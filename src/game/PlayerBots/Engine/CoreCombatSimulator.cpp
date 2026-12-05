@@ -30205,8 +30205,6 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             // may leave a startup global cooldown on the shared category.
             // Isolate this stance-switch/taunt fixture from spawn timing while
             // still exercising the real non-triggered Core spell cast.
-            bool const startupGlobalCooldownActive =
-                tank->HasGCD(defensiveStanceSpell);
             tank->ResetGCD(defensiveStanceSpell);
 
             SpellCastResult const stanceResult =

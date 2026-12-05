@@ -570,6 +570,18 @@ for expected in "fourthAddStarted=1" "initialSnapshot=1" "candidateSelected=1" "
     fi
 done
 
+f61d_stale_dispatch_line="$(grep -F '[PartyBotSimulator] F61d pre-evaluated stale attack dispatch:' "$LOG_FILE" | tail -n 1)"
+for expected in "snapshotValid=1" "candidateSelected=1" "candidatePriority=320.0" "targetDestroyed=1" "dispatchAttempted=1" "candidateRejected=1" "noSideEffect=1" "priorVictimsPreserved=1" "cleanup=1"; do
+    if [[ "$f61d_stale_dispatch_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F61d pre-evaluated stale-dispatch assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and CoreActionRuntime re-resolution rejected the retained candidate with core_action_target_not_found_on_actor_map without attack side effects or changes to earlier Tank victims." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F61d stale-dispatch PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
 for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
     if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then
@@ -588,7 +600,7 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1"; do
+for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

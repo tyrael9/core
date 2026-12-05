@@ -27684,7 +27684,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     Map& map, bool& tankThreatAcquisitionPassed,
     bool& tankAggroRecoveryPassed, bool& tankSustainedThreatPassed,
     bool& tankSustainedPressurePassed, bool& tankMultiTargetRetargetPassed,
-    bool& tankMultiTargetChurnPassed, bool& tankMultiTargetRemovalPassed)
+    bool& tankMultiTargetChurnPassed, bool& tankMultiTargetRemovalPassed,
+    bool& tankMultiTargetStaleDispatchPassed)
 {
     tankThreatAcquisitionPassed = false;
     tankAggroRecoveryPassed = false;
@@ -27693,6 +27694,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     tankMultiTargetRetargetPassed = false;
     tankMultiTargetChurnPassed = false;
     tankMultiTargetRemovalPassed = false;
+    tankMultiTargetStaleDispatchPassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -28099,6 +28101,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool tankMultiTargetRemovalPriorVictimsPreserved = false;
     bool tankMultiTargetRemovalCleanup = false;
     float tankMultiTargetRemovalCandidatePriority = 0.0f;
+    bool tankMultiTargetStaleDispatchSnapshotValid = false;
+    bool tankMultiTargetStaleDispatchCandidateSelected = false;
+    bool tankMultiTargetStaleDispatchAttempted = false;
+    bool tankMultiTargetStaleDispatchCandidateRejected = false;
+    bool tankMultiTargetStaleDispatchNoSideEffect = false;
+    bool tankMultiTargetStaleDispatchPriorVictimsPreserved = false;
+    float tankMultiTargetStaleDispatchCandidatePriority = 0.0f;
 
     if (rolesInstalled)
     {
@@ -29595,12 +29604,131 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
                 if (tankMultiTargetRemovalSelectionInvalidated)
                 {
-                    tankMultiTargetRemovalDestroyed =
-                        DestroySimulatorActor(map, fourthPeelTarget);
-                    tankMultiTargetRemovalFourthHostileAbsent =
-                        tankMultiTargetRemovalDestroyed &&
-                        fourthPeelTarget.creature == nullptr &&
-                        map.GetCreature(ObjectGuid(fourthPeelTargetGuid)) == nullptr;
+                    // F61d: evaluate the live attack candidate first, retain its
+                    // immutable report/snapshot, then delete the target before
+                    // ExecuteSelected. CoreAction must resolve the GUID again.
+                    PartySnapshot staleDispatchSnapshot =
+                        buildPolicySnapshot(WorldTimer::getMSTime());
+                    PartyMemberSnapshot const* staleDispatchBot =
+                        staleDispatchSnapshot.FindMember(botGuid.GetRawValue());
+                    HostileSnapshot const* staleDispatchFirst =
+                        staleDispatchSnapshot.FindHostile(healerPeelTargetGuid);
+                    HostileSnapshot const* staleDispatchSecond =
+                        staleDispatchSnapshot.FindHostile(secondPeelTargetGuid);
+                    HostileSnapshot const* staleDispatchThird =
+                        staleDispatchSnapshot.FindHostile(thirdPeelTargetGuid);
+                    HostileSnapshot const* staleDispatchFourth =
+                        staleDispatchSnapshot.FindHostile(fourthPeelTargetGuid);
+                    tankMultiTargetStaleDispatchSnapshotValid =
+                        staleDispatchSnapshot.epoch != removalSnapshot.epoch &&
+                        staleDispatchSnapshot.hostilesComplete &&
+                        staleDispatchSnapshot.groupId == group->GetId() &&
+                        staleDispatchSnapshot.mapId == map.GetId() &&
+                        staleDispatchSnapshot.instanceId == map.GetInstanceId() &&
+                        staleDispatchSnapshot.members.size() == MAX_GROUP_SIZE &&
+                        staleDispatchBot &&
+                        staleDispatchBot->roleId == static_cast<uint8>(PartyRole::Tank) &&
+                        staleDispatchBot->selectionGuid == fourthPeelTargetGuid &&
+                        staleDispatchBot->victimGuid == thirdPeelTargetGuid &&
+                        staleDispatchFirst && staleDispatchFirst->alive &&
+                        staleDispatchFirst->victimGuid == botGuid.GetRawValue() &&
+                        staleDispatchSecond && staleDispatchSecond->alive &&
+                        staleDispatchSecond->victimGuid == botGuid.GetRawValue() &&
+                        staleDispatchThird && staleDispatchThird->alive &&
+                        staleDispatchThird->victimGuid == botGuid.GetRawValue() &&
+                        staleDispatchFourth && staleDispatchFourth->alive &&
+                        staleDispatchFourth->victimGuid == healerGuid.GetRawValue() &&
+                        fourthPeelTarget.creature &&
+                        map.GetCreature(ObjectGuid(fourthPeelTargetGuid)) ==
+                            fourthPeelTarget.creature &&
+                        bot->GetSelectionGuid() == ObjectGuid(fourthPeelTargetGuid) &&
+                        bot->GetTargetGuid() == ObjectGuid(fourthPeelTargetGuid) &&
+                        bot->GetVictim() == thirdPeelTarget.creature &&
+                        healerPeelTarget.creature->GetVictim() == bot &&
+                        secondPeelTarget.creature->GetVictim() == bot &&
+                        thirdPeelTarget.creature->GetVictim() == bot &&
+                        fourthPeelTarget.creature->GetVictim() == healer;
+
+                    if (tankMultiTargetStaleDispatchSnapshotValid)
+                    {
+                        DecisionContext staleDispatchContext(
+                            staleDispatchSnapshot, *staleDispatchBot, coordinator,
+                            WorldTimer::getMSTime(), nullptr, nullptr,
+                            tankActionRuntime.get(), nullptr, tankActionRuntime.get());
+                        DecisionReport staleDispatchReport =
+                            removalEngine.Evaluate(staleDispatchContext);
+                        std::size_t const staleDispatchAttackIndex = findCandidate(
+                            staleDispatchReport, fourthPeelTargetGuid,
+                            "core_attack_target");
+                        if (staleDispatchAttackIndex <
+                            staleDispatchReport.candidates.size())
+                            tankMultiTargetStaleDispatchCandidatePriority =
+                                staleDispatchReport.candidates[
+                                    staleDispatchAttackIndex].candidate.basePriority;
+                        tankMultiTargetStaleDispatchCandidateSelected =
+                            staleDispatchAttackIndex <
+                                staleDispatchReport.candidates.size() &&
+                            staleDispatchReport.candidates[staleDispatchAttackIndex].status ==
+                                CandidateStatus::Selected &&
+                            tankMultiTargetStaleDispatchCandidatePriority == 320.0f &&
+                            staleDispatchReport.selectedIndices.size() == 1u &&
+                            staleDispatchReport.selectedIndices[0] ==
+                                staleDispatchAttackIndex;
+
+                        // Delete while the evaluated report and its snapshot are
+                        // intentionally retained and still appear fresh to Engine.
+                        tankMultiTargetRemovalDestroyed =
+                            DestroySimulatorActor(map, fourthPeelTarget);
+                        tankMultiTargetRemovalFourthHostileAbsent =
+                            tankMultiTargetRemovalDestroyed &&
+                            fourthPeelTarget.creature == nullptr &&
+                            map.GetCreature(ObjectGuid(fourthPeelTargetGuid)) == nullptr;
+                        if (tankMultiTargetRemovalDestroyed &&
+                            tankMultiTargetStaleDispatchCandidateSelected)
+                        {
+                            removalEngine.ExecuteSelected(
+                                staleDispatchContext, staleDispatchReport);
+                            tankMultiTargetStaleDispatchAttempted = true;
+                            CandidateEvaluation const& staleDispatchExecution =
+                                staleDispatchReport.candidates[staleDispatchAttackIndex];
+                            tankMultiTargetStaleDispatchCandidateRejected =
+                                staleDispatchExecution.status ==
+                                    CandidateStatus::ExecutionFailed &&
+                                staleDispatchExecution.actionResult ==
+                                    ActionResult::Impossible &&
+                                staleDispatchExecution.reason ==
+                                    "core_action_target_not_found_on_actor_map";
+                            tankMultiTargetStaleDispatchPriorVictimsPreserved =
+                                bot->GetVictim() == thirdPeelTarget.creature &&
+                                healerPeelTarget.creature->IsAlive() &&
+                                healerPeelTarget.creature->GetVictim() == bot &&
+                                secondPeelTarget.creature->IsAlive() &&
+                                secondPeelTarget.creature->GetVictim() == bot &&
+                                thirdPeelTarget.creature->IsAlive() &&
+                                thirdPeelTarget.creature->GetVictim() == bot;
+                            tankMultiTargetStaleDispatchNoSideEffect =
+                                tankMultiTargetStaleDispatchCandidateRejected &&
+                                tankMultiTargetStaleDispatchPriorVictimsPreserved &&
+                                bot->GetSelectionGuid() ==
+                                    ObjectGuid(fourthPeelTargetGuid) &&
+                                bot->GetTargetGuid() ==
+                                    ObjectGuid(fourthPeelTargetGuid) &&
+                                fourthPeelTarget.creature == nullptr &&
+                                map.GetCreature(ObjectGuid(fourthPeelTargetGuid)) == nullptr;
+                        }
+                    }
+                    else
+                    {
+                        // Keep the F61c deletion proof independent: even if the
+                        // new dispatch fixture cannot form a candidate, still run
+                        // the post-removal fresh-snapshot regression below.
+                        tankMultiTargetRemovalDestroyed =
+                            DestroySimulatorActor(map, fourthPeelTarget);
+                        tankMultiTargetRemovalFourthHostileAbsent =
+                            tankMultiTargetRemovalDestroyed &&
+                            fourthPeelTarget.creature == nullptr &&
+                            map.GetCreature(ObjectGuid(fourthPeelTargetGuid)) == nullptr;
+                    }
                     coordinator.InvalidateSnapshot();
                     PartySnapshot afterRemovalSnapshot =
                         buildPolicySnapshot(WorldTimer::getMSTime());
@@ -29767,6 +29895,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankMultiTargetRemovalPriorVictimsPreserved && cleaned;
     tankMultiTargetRemovalCleanup = cleaned;
     tankMultiTargetRemovalPassed = tankMultiTargetRemovalAccepted;
+    bool const tankMultiTargetStaleDispatchAccepted =
+        tankMultiTargetRemovalPassed &&
+        tankMultiTargetStaleDispatchSnapshotValid &&
+        tankMultiTargetStaleDispatchCandidateSelected &&
+        tankMultiTargetRemovalDestroyed &&
+        tankMultiTargetStaleDispatchAttempted &&
+        tankMultiTargetStaleDispatchCandidateRejected &&
+        tankMultiTargetStaleDispatchNoSideEffect &&
+        tankMultiTargetStaleDispatchPriorVictimsPreserved && cleaned;
+    tankMultiTargetStaleDispatchPassed = tankMultiTargetStaleDispatchAccepted;
 
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
@@ -29956,6 +30094,20 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     if (tankMultiTargetRemovalPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F61c selected a fourth live healer-aggro add, removed it from the real Core Map before attack, rebuilt a complete snapshot without its GUID, emitted no stale target candidate or selected action, and preserved all three earlier Tank victims.");
+    sLog.Out(LOG_BASIC, tankMultiTargetStaleDispatchPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F61d pre-evaluated stale attack dispatch: snapshotValid=%u candidateSelected=%u candidatePriority=%.1f targetDestroyed=%u dispatchAttempted=%u candidateRejected=%u noSideEffect=%u priorVictimsPreserved=%u cleanup=%u.",
+        tankMultiTargetStaleDispatchSnapshotValid ? 1u : 0u,
+        tankMultiTargetStaleDispatchCandidateSelected ? 1u : 0u,
+        tankMultiTargetStaleDispatchCandidatePriority,
+        tankMultiTargetRemovalDestroyed ? 1u : 0u,
+        tankMultiTargetStaleDispatchAttempted ? 1u : 0u,
+        tankMultiTargetStaleDispatchCandidateRejected ? 1u : 0u,
+        tankMultiTargetStaleDispatchNoSideEffect ? 1u : 0u,
+        tankMultiTargetStaleDispatchPriorVictimsPreserved ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (tankMultiTargetStaleDispatchPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and CoreActionRuntime re-resolution rejected the retained candidate with core_action_target_not_found_on_actor_map without attack side effects or changes to earlier Tank victims.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&
@@ -32728,12 +32880,13 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool tankMultiTargetRetargetPassed = false;
     bool tankMultiTargetChurnPassed = false;
     bool tankMultiTargetRemovalPassed = false;
+    bool tankMultiTargetStaleDispatchPassed = false;
     bool const dpsAssistGroupSnapshotPassed =
         RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             *map, tankThreatAcquisitionPassed, tankAggroRecoveryPassed,
             tankSustainedThreatPassed, tankSustainedPressurePassed,
             tankMultiTargetRetargetPassed, tankMultiTargetChurnPassed,
-            tankMultiTargetRemovalPassed);
+            tankMultiTargetRemovalPassed, tankMultiTargetStaleDispatchPassed);
     bool const followPartyMemberPassed = RunEngineCoreFollowPartyMemberActionSmokeTest(*map);
     bool const fiveBotFormationPassed = RunEngineCoreFiveBotFormationSmokeTest(*map);
     bool const itemUsePassed = RunEngineCoreItemUseSmokeTest(*map);
@@ -32773,6 +32926,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               tankSustainedThreatPassed && tankSustainedPressurePassed &&
                               tankMultiTargetRetargetPassed && tankMultiTargetChurnPassed &&
                               tankMultiTargetRemovalPassed &&
+                              tankMultiTargetStaleDispatchPassed &&
                               followPartyMemberPassed && fiveBotFormationPassed && itemUsePassed &&
                               countBasedItemMutationPassed && utilitySpellAuditPassed &&
                               itemUtilityAuditPassed &&
@@ -32784,7 +32938,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -32808,6 +32962,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              tankMultiTargetRetargetPassed ? 1u : 0u,
              tankMultiTargetChurnPassed ? 1u : 0u,
              tankMultiTargetRemovalPassed ? 1u : 0u,
+             tankMultiTargetStaleDispatchPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

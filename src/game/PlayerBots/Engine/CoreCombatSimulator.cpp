@@ -31,6 +31,10 @@
 #include "PlayerBots/Engine/TankThreatTrigger.h"
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
 #include "PlayerBots/Engine/TankTauntAction.h"
+#include "PlayerBots/Engine/TankLastStandAction.h"
+#include "PlayerBots/Engine/TankLastStandTrigger.h"
+#include "PlayerBots/Engine/TankLastStandPolicy.h"
+#include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
 #include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/TankTauntTrigger.h"
 #include "PlayerBots/Engine/TankTauntPolicy.h"
@@ -4387,7 +4391,8 @@ bool RunEngineCoreMovePointControlSafetySmokeTest(Map& map)
 
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map);
-bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map);
+bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
+    Map& map, bool& tankLastStandEngineActionPassed);
 
 bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     Map& map, bool& tankTauntCorePassed)
@@ -30422,9 +30427,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 }
 
 
-bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
+bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
+    Map& map, bool& tankLastStandEngineActionPassed)
 {
+    tankLastStandEngineActionPassed = false;
     constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
+    constexpr uint32 WARRIOR_LAST_STAND_SPELL_ID =
+        PartyBotEngine::WarriorLastStandSpellId;
     constexpr uint32 WARRIOR_DEFENSIVE_STANCE_SPELL_ID = 71u;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
@@ -30658,6 +30667,192 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
             spellProfileValid = tauntProfile && tauntProfile->supportedSingleTargetTaunt &&
                 tauntProfile->ready && !tauntProfile->hasGlobalCooldown &&
                 tauntProfile->spellId == WARRIOR_TAUNT_SPELL_ID;
+
+            // F63a: validate Last Stand's snapshot, Engine dispatch and final
+            // live-HP recheck against this same real Core Group/Map fixture.
+            bool lastStandSnapshotValid = false;
+            bool lastStandProfileValid = false;
+            bool lastStandCandidateSelected = false;
+            bool lastStandStaleRejected = false;
+            bool lastStandStaleNoSideEffect = false;
+            bool lastStandCastAccepted = false;
+            bool lastStandAuraApplied = false;
+            bool lastStandHealthIncreased = false;
+            bool lastStandThreatPreserved = false;
+            bool lastStandVictimPreserved = false;
+            bool lastStandActionRegistered = false;
+            std::uint32_t lastStandRejectedStatus = 0;
+            std::uint32_t lastStandRejectedResult = 0;
+            std::string lastStandRejectedReason = "not_attempted";
+            std::uint32_t const lastStandHealthMaxBefore = tank->GetMaxHealth();
+            float const lastStandTankThreatBefore =
+                hostile.creature->GetThreatManager().getThreat(tank);
+            float const lastStandVictimThreatBefore =
+                hostile.creature->GetThreatManager().getThreat(victim);
+            tank->SetHealth(std::max<std::uint32_t>(
+                1u, lastStandHealthMaxBefore / 10u));
+            coordinator.InvalidateSnapshot();
+            nowMs = WorldTimer::getMSTime();
+            snapshot = PartySnapshotBuilder::GetOrBuild(
+                tank, coordinator, nowMs, 0u);
+            botSnapshot = snapshot
+                ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
+
+            TankLastStandSpellSnapshot const* lastStandProfile = nullptr;
+            if (botSnapshot)
+                for (TankLastStandSpellSnapshot const& profile :
+                     botSnapshot->tankLastStandSpells)
+                    if (profile.spellId == WARRIOR_LAST_STAND_SPELL_ID)
+                    {
+                        if (lastStandProfile)
+                            lastStandProfile = nullptr;
+                        else
+                            lastStandProfile = &profile;
+                    }
+
+            lastStandSnapshotValid = snapshot && botSnapshot &&
+                botSnapshot->guid == tankGuid.GetRawValue() &&
+                botSnapshot->classId == CLASS_WARRIOR &&
+                botSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::Tank) &&
+                botSnapshot->online && botSnapshot->alive && botSnapshot->inCombat &&
+                botSnapshot->maxHealth &&
+                static_cast<std::uint64_t>(botSnapshot->health) * 5u <
+                    botSnapshot->maxHealth &&
+                botSnapshot->mapId == snapshot->mapId &&
+                botSnapshot->instanceId == snapshot->instanceId;
+            lastStandProfileValid = lastStandProfile &&
+                lastStandProfile->supportedSelfHealthAura &&
+                lastStandProfile->ready &&
+                !lastStandProfile->hasGlobalCooldown &&
+                lastStandProfile->spellId == WARRIOR_LAST_STAND_SPELL_ID &&
+                tankAI->m_spells.warrior.pLastStand &&
+                IsSupportedWarriorLastStandProfile(
+                    tankAI->m_spells.warrior.pLastStand);
+
+            PartyBotEngine lastStandEngine;
+            lastStandActionRegistered = lastStandEngine.RegisterAction(
+                std::make_shared<TankLastStandAction>());
+            std::shared_ptr<Strategy> lastStandStrategy(
+                new Strategy("simulator_warrior_last_stand"));
+            lastStandStrategy->AddTrigger(
+                std::make_shared<TankLastStandTrigger>());
+            lastStandEngine.AddStrategy(lastStandStrategy);
+
+            if (lastStandSnapshotValid && lastStandProfileValid &&
+                lastStandActionRegistered && tankAI)
+            {
+                DecisionContext lastStandContext(
+                    *snapshot, *botSnapshot, coordinator, nowMs,
+                    nullptr, nullptr, tankAI.get(),
+                    &lastStandEngine, tankAI.get());
+                DecisionReport staleReport =
+                    lastStandEngine.Evaluate(lastStandContext);
+                lastStandCandidateSelected =
+                    staleReport.selectedIndices.size() == 1 &&
+                    staleReport.candidates[staleReport.selectedIndices[0]]
+                        .candidate.actionName == "core_warrior_last_stand" &&
+                    staleReport.candidates[staleReport.selectedIndices[0]]
+                        .candidate.targetGuid == tankGuid.GetRawValue() &&
+                    staleReport.candidates[staleReport.selectedIndices[0]].status ==
+                        CandidateStatus::Selected;
+
+                // Keep the selected low-health candidate but heal the live
+                // Player above 20% before dispatch. Core preflight must reject
+                // it without applying the Aura or changing hostile threat.
+                tank->SetHealth(std::max<std::uint32_t>(
+                    1u, lastStandHealthMaxBefore / 2u));
+                lastStandEngine.ExecuteSelected(lastStandContext, staleReport);
+                if (!staleReport.selectedIndices.empty())
+                {
+                    CandidateEvaluation const& rejected =
+                        staleReport.candidates[staleReport.selectedIndices[0]];
+                    lastStandRejectedStatus =
+                        static_cast<std::uint32_t>(rejected.status);
+                    lastStandRejectedResult =
+                        static_cast<std::uint32_t>(rejected.actionResult);
+                    lastStandRejectedReason = rejected.reason;
+                    lastStandStaleRejected =
+                        rejected.status == CandidateStatus::ExecutionFailed &&
+                        rejected.actionResult == ActionResult::Impossible &&
+                        rejected.reason ==
+                            "warrior_last_stand_live_health_above_threshold";
+                }
+                lastStandStaleNoSideEffect = lastStandStaleRejected &&
+                    !tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID) &&
+                    tank->GetMaxHealth() == lastStandHealthMaxBefore &&
+                    tank->GetHealth() >= lastStandHealthMaxBefore / 2u &&
+                    std::fabs(hostile.creature->GetThreatManager().getThreat(tank) -
+                              lastStandTankThreatBefore) <= 0.5f &&
+                    std::fabs(hostile.creature->GetThreatManager().getThreat(victim) -
+                              lastStandVictimThreatBefore) <= 0.5f;
+
+                // Restore the threshold condition, rebuild the immutable
+                // snapshot and dispatch the same policy through CoreAction.
+                tank->SetHealth(std::max<std::uint32_t>(
+                    1u, lastStandHealthMaxBefore / 10u));
+                tank->RemoveAllCooldowns(false);
+                tank->ResetGCD();
+                coordinator.InvalidateSnapshot();
+                nowMs = WorldTimer::getMSTime();
+                snapshot = PartySnapshotBuilder::GetOrBuild(
+                    tank, coordinator, nowMs, 0u);
+                botSnapshot = snapshot
+                    ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
+                if (snapshot && botSnapshot)
+                {
+                    DecisionContext successContext(
+                        *snapshot, *botSnapshot, coordinator, nowMs,
+                        nullptr, nullptr, tankAI.get(),
+                        &lastStandEngine, tankAI.get());
+                    DecisionReport successReport =
+                        lastStandEngine.Evaluate(successContext);
+                    bool const selected = successReport.selectedIndices.size() == 1 &&
+                        successReport.candidates[successReport.selectedIndices[0]]
+                            .candidate.actionName == "core_warrior_last_stand" &&
+                        successReport.candidates[successReport.selectedIndices[0]].status ==
+                            CandidateStatus::Selected;
+                    lastStandEngine.ExecuteSelected(successContext, successReport);
+                    if (!successReport.selectedIndices.empty())
+                    {
+                        CandidateEvaluation const& executed =
+                            successReport.candidates[successReport.selectedIndices[0]];
+                        lastStandCastAccepted = selected &&
+                            executed.status == CandidateStatus::Executed &&
+                            executed.actionResult == ActionResult::Success &&
+                            executed.reason == "warrior_last_stand_core_cast_started";
+                    }
+                }
+
+                for (uint32 tick = 0; tick < 20u; ++tick)
+                {
+                    if (tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID))
+                        break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    tank->Update(50u, 50u);
+                }
+                lastStandAuraApplied = lastStandCastAccepted &&
+                    tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID);
+                lastStandHealthIncreased = lastStandAuraApplied &&
+                    tank->GetMaxHealth() > lastStandHealthMaxBefore;
+                lastStandThreatPreserved =
+                    std::fabs(hostile.creature->GetThreatManager().getThreat(tank) -
+                              lastStandTankThreatBefore) <= 0.5f &&
+                    std::fabs(hostile.creature->GetThreatManager().getThreat(victim) -
+                              lastStandVictimThreatBefore) <= 0.5f;
+                lastStandVictimPreserved =
+                    hostile.creature->GetVictim() == victim;
+
+                if (tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID))
+                    tank->RemoveAurasDueToSpell(WARRIOR_LAST_STAND_SPELL_ID);
+                tank->RemoveAllCooldowns(false);
+                tank->ResetGCD();
+                coordinator.InvalidateSnapshot();
+                nowMs = WorldTimer::getMSTime();
+                snapshot = PartySnapshotBuilder::GetOrBuild(
+                    tank, coordinator, nowMs, 0u);
+                botSnapshot = snapshot
+                    ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
+            }
 
             // F62c: run the candidate-only Shadow diagnostic through the real
             // Core-backed Group/Map/Creature snapshot and PartyBotAI preflight.
@@ -30930,6 +31125,14 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         shadowDiagnosticReservationsBefore ==
             shadowDiagnosticReservationsAfterRange &&
         cleaned;
+    bool const lastStandPassed = groupReady && defensiveStanceApplied &&
+        lastStandSnapshotValid && lastStandProfileValid &&
+        lastStandActionRegistered && lastStandCandidateSelected &&
+        lastStandStaleRejected && lastStandStaleNoSideEffect &&
+        lastStandCastAccepted && lastStandAuraApplied &&
+        lastStandHealthIncreased && lastStandThreatPreserved &&
+        lastStandVictimPreserved && cleaned;
+    tankLastStandEngineActionPassed = lastStandPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
@@ -30974,6 +31177,20 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     if (shadowDiagnosticPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior Taunt diagnostic against a real Core hostile, returned Skipped without cast/victim/threat/aura or reservation side effects, and rejected a stale snapshot through live Core out-of-range preflight.");
+
+    sLog.Out(LOG_BASIC, lastStandPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F63a Warrior Last Stand Engine action: snapshotValid=%u profileValid=%u actionRegistered=%u candidateSelected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u castAccepted=%u auraApplied=%u healthIncreased=%u threatPreserved=%u victimPreserved=%u cleanup=%u.",
+        lastStandSnapshotValid ? 1u : 0u, lastStandProfileValid ? 1u : 0u,
+        lastStandActionRegistered ? 1u : 0u, lastStandCandidateSelected ? 1u : 0u,
+        lastStandStaleRejected ? 1u : 0u, lastStandRejectedStatus,
+        lastStandRejectedResult, lastStandRejectedReason.c_str(),
+        lastStandStaleNoSideEffect ? 1u : 0u, lastStandCastAccepted ? 1u : 0u,
+        lastStandAuraApplied ? 1u : 0u, lastStandHealthIncreased ? 1u : 0u,
+        lastStandThreatPreserved ? 1u : 0u, lastStandVictimPreserved ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (lastStandPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F63a selected the real Warrior Last Stand action below 20% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura while preserving hostile threat and victim state.");
     return passed && shadowDiagnosticPassed;
 }
 
@@ -34111,8 +34328,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // the original map; reusing it for a second Group would race instance reset.
     Map* const warriorTauntEngineMap =
         sMapMgr.CreateTestMap(map->GetId(), true, 0.0f, 0.0f);
+    bool tankLastStandEngineActionPassed = false;
     bool const tankTauntEngineActionPassed = warriorTauntEngineMap &&
-        RunEngineCoreWarriorTauntEngineActionSmokeTest(*warriorTauntEngineMap);
+        RunEngineCoreWarriorTauntEngineActionSmokeTest(
+            *warriorTauntEngineMap, tankLastStandEngineActionPassed);
     if (warriorTauntEngineMap)
         sMapMgr.DeleteTestMap(warriorTauntEngineMap);
 
@@ -34125,6 +34344,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
                               tankTauntCorePassed &&
                               tankTauntEngineActionPassed &&
+                              tankLastStandEngineActionPassed &&
                               tankThreatAcquisitionPassed &&
                               tankAggroRecoveryPassed &&
                               tankSustainedThreatPassed && tankSustainedPressurePassed &&
@@ -34142,7 +34362,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u tankTauntEngineAction=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -34169,6 +34389,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              tankMultiTargetStaleDispatchPassed ? 1u : 0u,
              tankTauntCorePassed ? 1u : 0u,
              tankTauntEngineActionPassed ? 1u : 0u,
+             tankLastStandEngineActionPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

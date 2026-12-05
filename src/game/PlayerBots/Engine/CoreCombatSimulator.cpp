@@ -30140,6 +30140,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
 {
     constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
+    constexpr uint32 WARRIOR_DEFENSIVE_STANCE_SPELL_ID = 71u;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -30161,6 +30162,11 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     ObjectGuid const tankGuid = tank ? tank->GetObjectGuid() : ObjectGuid();
     ObjectGuid const victimGuid = victim ? victim->GetObjectGuid() : ObjectGuid();
 
+    bool defensiveStanceKnown = false;
+    bool defensiveStanceCastAccepted = false;
+    bool defensiveStanceApplied = false;
+    uint32 defensiveStanceCastResultValue =
+        static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     bool spellKnown = false;
     bool spellShapeValid = false;
     bool noDamageEffects = false;
@@ -30184,8 +30190,24 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     uint32 castResultValue = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
 
     SpellEntry const* tauntSpell = sSpellMgr.GetSpellEntry(WARRIOR_TAUNT_SPELL_ID);
-    if (playersCreated && tank && victim && hostile.creature && tauntSpell)
+    SpellEntry const* defensiveStanceSpell =
+        sSpellMgr.GetSpellEntry(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
+    if (playersCreated && tank && victim && hostile.creature &&
+        tauntSpell && defensiveStanceSpell)
     {
+        tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
+        defensiveStanceKnown =
+            tank->HasSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
+        if (defensiveStanceKnown)
+        {
+            SpellCastResult const stanceResult =
+                tank->CastSpell(tank, defensiveStanceSpell, false);
+            defensiveStanceCastResultValue = static_cast<uint32>(stanceResult);
+            defensiveStanceCastAccepted = stanceResult == SPELL_CAST_OK;
+            defensiveStanceApplied = defensiveStanceCastAccepted &&
+                tank->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
+        }
+
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
         spellKnown = tank->HasSpell(WARRIOR_TAUNT_SPELL_ID);
 
@@ -30231,7 +30253,9 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         victimThreatSeeded = victimDamage > 0u && tankDamage > 0u &&
             initialVictimSelected && victimThreatBefore > tankThreatBefore;
 
-        if (spellKnown && spellShapeValid && noDamageEffects && victimThreatSeeded)
+        if (defensiveStanceKnown && defensiveStanceCastAccepted &&
+            defensiveStanceApplied && spellKnown && spellShapeValid &&
+            noDamageEffects && victimThreatSeeded)
         {
             tank->SetFacingToObject(hostile.creature);
             SpellCastResult const castResult =
@@ -30337,12 +30361,18 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     };
     cleaned = cleanup();
 
-    bool const passed = spellKnown && spellShapeValid && noDamageEffects &&
+    bool const passed = defensiveStanceKnown && defensiveStanceCastAccepted &&
+        defensiveStanceApplied && spellKnown && spellShapeValid && noDamageEffects &&
         victimThreatSeeded && castAccepted && targetSwitched &&
         threatNormalized && auraApplied && auraLifecycleValid &&
         permanentThreatRetained && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceApplied=%u defensiveStanceForm=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        defensiveStanceKnown ? 1u : 0u,
+        defensiveStanceCastAccepted ? 1u : 0u,
+        defensiveStanceCastResultValue,
+        defensiveStanceApplied ? 1u : 0u,
+        static_cast<uint32>(tank ? tank->GetShapeshiftForm() : FORM_NONE),
         spellKnown ? 1u : 0u,
         spellShapeValid ? 1u : 0u,
         noDamageEffects ? 1u : 0u,
@@ -30364,7 +30394,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         cleaned ? 1u : 0u);
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F62a cast the real Vanilla Warrior Taunt spell against a hostile attacking a party member, observed Core switch the victim and permanently normalize Tank threat, then removed the spell Aura and verified temporary threat cleanup without losing the permanent Taunt threat.");
+            "[PartyBotSimulator] PASS: F62a entered real Core Defensive Stance, cast Vanilla Warrior Taunt against a hostile attacking a party member, observed Core switch the victim and normalize Tank threat, then removed the Taunt Aura and verified temporary threat cleanup without losing permanent threat.");
     return passed;
 }
 

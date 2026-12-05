@@ -583,13 +583,13 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_targe
 fi
 
 f62a_taunt_line="$(grep -F '[PartyBotSimulator] F62a Warrior Taunt Core lifecycle:' "$LOG_FILE" | tail -n 1)"
-for expected in "spellKnown=1" "spellShape=1" "noDamageEffects=1" "victimThreatSeeded=1" "castAccepted=1" "targetSwitched=1" "threatNormalized=1" "auraApplied=1" "auraRemoved=1" "permanentThreatRetained=1" "cleanup=1"; do
+for expected in "defensiveStanceKnown=1" "defensiveStanceCastAccepted=1" "defensiveStanceApplied=1" "defensiveStanceForm=18" "spellKnown=1" "spellShape=1" "noDamageEffects=1" "victimThreatSeeded=1" "castAccepted=1" "targetSwitched=1" "threatNormalized=1" "auraApplied=1" "auraRemoved=1" "permanentThreatRetained=1" "cleanup=1"; do
     if [[ "$f62a_taunt_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F62a Warrior Taunt assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F62a cast the real Vanilla Warrior Taunt spell against a hostile attacking a party member, observed Core switch the victim and permanently normalize Tank threat, then removed the spell Aura and verified temporary threat cleanup without losing the permanent Taunt threat." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F62a entered real Core Defensive Stance, cast Vanilla Warrior Taunt against a hostile attacking a party member, observed Core switch the victim and normalize Tank threat, then removed the Taunt Aura and verified temporary threat cleanup without losing permanent threat." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F62a Warrior Taunt PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

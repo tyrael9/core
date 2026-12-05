@@ -30201,6 +30201,14 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             tank->HasSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
         if (defensiveStanceKnown)
         {
+            // The simulator Player starts in Battle Stance, whose activation
+            // may leave a startup global cooldown on the shared category.
+            // Isolate this stance-switch/taunt fixture from spawn timing while
+            // still exercising the real non-triggered Core spell cast.
+            bool const startupGlobalCooldownActive =
+                tank->HasGCD(defensiveStanceSpell);
+            tank->ResetGCD(defensiveStanceSpell);
+
             SpellCastResult const stanceResult =
                 tank->CastSpell(tank, defensiveStanceSpell, false);
             defensiveStanceCastResultValue = static_cast<uint32>(stanceResult);

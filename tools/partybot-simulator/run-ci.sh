@@ -467,8 +467,8 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F43 StopUnattackableTarget used live Co
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder drove DPS Main Tank assist, healer peel priority and CC veto; Core selection and attack invalidated the shared cache, and a Main Tank target handoff refreshed the five-member snapshot and retargeted the DPS bot from its old victim to the new target with complete Group/session cleanup." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] The F44 five-Player Group DPS assist/target-handoff/cache-invalidation PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F44 five-Player Group live-CC/DPS assist/target-handoff PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 

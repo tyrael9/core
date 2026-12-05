@@ -10696,7 +10696,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     // F17: exercise the Engine's sampled trigger observations and their
     // encounter-correlated log format with the real strategy registry.
     // A healer with one injured party member yields one active healing trigger,
-    // two inactive role triggers and one candidate attributed to healing_triage.
+    // three inactive role/diagnostic triggers and one candidate attributed to healing_triage.
     std::shared_ptr<PartyCoordinator> triggerTraceCoordinator(new PartyCoordinator());
     triggerTraceCoordinator->ConfigureEncounterTraceBudget(32, 16);
     PartySnapshot triggerTraceSnapshot;
@@ -10799,13 +10799,13 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         triggerAt(prioritizedTriggerIndices[1]).candidateCount == 0 &&
         triggerAt(prioritizedTriggerIndices[2]).triggerName == "tank_target" &&
         triggerAt(prioritizedTriggerIndices[2]).status == TriggerEvaluationStatus::Inactive &&
-        triggerAt(prioritizedTriggerIndices[3]).triggerName == "dps_target" &&
+        triggerAt(prioritizedTriggerIndices[3]).triggerName == "tank_warrior_taunt_diagnostic" &&
         triggerAt(prioritizedTriggerIndices[3]).status == TriggerEvaluationStatus::Inactive;
     bool const triggerReportValid =
         triggerTraceStarted.kind == EncounterTransitionKind::Started &&
-        triggerBotSnapshot && triggerReport.triggerEvaluations.size() == 7 &&
+        triggerBotSnapshot && triggerReport.triggerEvaluations.size() == 8 &&
         triggerReport.omittedTriggerEvaluations == 0 &&
-        triggerActiveCount == 2 && triggerInactiveCount == 2 &&
+        triggerActiveCount == 2 && triggerInactiveCount == 3 &&
         triggerSkippedCount == 3 && hasAttributedHealingCandidate &&
         triggerPriorityOrderPassed;
 

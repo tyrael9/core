@@ -30473,6 +30473,20 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool snapshotValid = false;
     bool spellProfileValid = false;
     bool initialVictimSelected = false;
+    bool lastStandSnapshotValid = false;
+    bool lastStandProfileValid = false;
+    bool lastStandCandidateSelected = false;
+    bool lastStandStaleRejected = false;
+    bool lastStandStaleNoSideEffect = false;
+    bool lastStandCastAccepted = false;
+    bool lastStandAuraApplied = false;
+    bool lastStandHealthIncreased = false;
+    bool lastStandThreatPreserved = false;
+    bool lastStandVictimPreserved = false;
+    bool lastStandActionRegistered = false;
+    std::uint32_t lastStandRejectedStatus = 0;
+    std::uint32_t lastStandRejectedResult = 0;
+    std::string lastStandRejectedReason = "not_attempted";
     bool candidateSelected = false;
     bool shadowDiagnosticCandidateFound = false;
     bool shadowDiagnosticCandidateSelected = false;
@@ -30670,20 +30684,6 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
 
             // F63a: validate Last Stand's snapshot, Engine dispatch and final
             // live-HP recheck against this same real Core Group/Map fixture.
-            bool lastStandSnapshotValid = false;
-            bool lastStandProfileValid = false;
-            bool lastStandCandidateSelected = false;
-            bool lastStandStaleRejected = false;
-            bool lastStandStaleNoSideEffect = false;
-            bool lastStandCastAccepted = false;
-            bool lastStandAuraApplied = false;
-            bool lastStandHealthIncreased = false;
-            bool lastStandThreatPreserved = false;
-            bool lastStandVictimPreserved = false;
-            bool lastStandActionRegistered = false;
-            std::uint32_t lastStandRejectedStatus = 0;
-            std::uint32_t lastStandRejectedResult = 0;
-            std::string lastStandRejectedReason = "not_attempted";
             std::uint32_t const lastStandHealthMaxBefore = tank->GetMaxHealth();
             float const lastStandTankThreatBefore =
                 hostile.creature->GetThreatManager().getThreat(tank);

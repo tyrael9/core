@@ -30183,7 +30183,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     float tankTempThreatAfterRemoval = 0.0f;
     uint32 castResultValue = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
 
-    SpellEntry const* tauntSpell = sSpellStore.LookupEntry(WARRIOR_TAUNT_SPELL_ID);
+    SpellEntry const* tauntSpell = sSpellMgr.GetSpellEntry(WARRIOR_TAUNT_SPELL_ID);
     if (playersCreated && tank && victim && hostile.creature && tauntSpell)
     {
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);

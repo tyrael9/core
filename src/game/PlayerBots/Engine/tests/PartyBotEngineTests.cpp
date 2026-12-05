@@ -7282,7 +7282,7 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     tank.powerType = 1u;
     tank.power = 20u;
     tank.tankTauntSpells.push_back(TankTauntSpellSnapshot{
-        WarriorTauntSpellId, 0u, 1u, true
+        WarriorTauntSpellId, 0u, 1u, true, false, true
     });
     healer.victimGuid = 0;
     snapshot.members = {tank, healer};
@@ -7451,6 +7451,22 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
         unaffordableSnapshot, unaffordableSnapshot.members[0], coordinator, 1020);
     candidates.clear();
     trigger.CollectCandidates(unaffordableContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot cooldownSnapshot = snapshot;
+    cooldownSnapshot.members[0].tankTauntSpells[0].hasGlobalCooldown = true;
+    DecisionContext cooldownContext(
+        cooldownSnapshot, cooldownSnapshot.members[0], coordinator, 1020);
+    candidates.clear();
+    trigger.CollectCandidates(cooldownContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot notReadySnapshot = snapshot;
+    notReadySnapshot.members[0].tankTauntSpells[0].ready = false;
+    DecisionContext notReadyContext(
+        notReadySnapshot, notReadySnapshot.members[0], coordinator, 1021);
+    candidates.clear();
+    trigger.CollectCandidates(notReadyContext, candidates);
     assert(candidates.empty());
 
     PartySnapshot unsupportedShapeSnapshot = snapshot;

@@ -72,6 +72,7 @@ inline TankTauntSpellSnapshot const* FindUniqueWarriorTauntSpell(
         found = &spell;
     }
     if (!found || !found->supportedSingleTargetTaunt ||
+        !found->ready || found->hasGlobalCooldown ||
         found->powerType != bot.powerType || found->powerCost > bot.power)
         return nullptr;
     return found;

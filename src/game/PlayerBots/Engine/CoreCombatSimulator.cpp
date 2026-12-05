@@ -30357,6 +30357,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                 hostileSnapshot && hostileSnapshot->victimGuid == victimGuid.GetRawValue() &&
                 !hostileSnapshot->crowdControlProtected;
             spellProfileValid = tauntProfile && tauntProfile->supportedSingleTargetTaunt &&
+                tauntProfile->ready && !tauntProfile->hasGlobalCooldown &&
                 tauntProfile->spellId == WARRIOR_TAUNT_SPELL_ID;
 
             PartyBotEngine engine;
@@ -30425,6 +30426,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                     castAccepted = executed.status == CandidateStatus::Executed &&
                         executed.actionResult == ActionResult::Success &&
                         executed.reason == "warrior_taunt_core_cast_started";
+                    if (castAccepted)
+                        tauntCastResult = static_cast<uint32>(SPELL_CAST_OK);
                 }
 
                 for (uint32 tick = 0; tick < 20u; ++tick)

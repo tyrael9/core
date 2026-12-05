@@ -901,6 +901,7 @@ bool PartyBotAI::CanCastWarriorTaunt(
         selectedSnapshot = &spellSnapshot;
     }
     if (!selectedSnapshot || !selectedSnapshot->supportedSingleTargetTaunt ||
+        !selectedSnapshot->ready || selectedSnapshot->hasGlobalCooldown ||
         selectedSnapshot->powerType != context.bot.powerType ||
         selectedSnapshot->powerCost > context.bot.power)
         return false;

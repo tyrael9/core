@@ -97,7 +97,7 @@ bool IsSupportedWarriorTauntProfile(SpellEntry const* spell)
                 return false;
         }
     }
-    return hasAttackMe && (hasTauntAura || hasAttackMe);
+    return hasAttackMe && hasTauntAura;
 }
 
 // These Vanilla Power Word: Shield ranks share the registered
@@ -557,6 +557,8 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     tauntSpell.powerCost = Spell::CalculatePowerCost(
                         spell, member, nullptr, nullptr, false);
                     tauntSpell.powerType = static_cast<std::uint8_t>(spell->powerType);
+                    tauntSpell.ready = member->IsSpellReady(spell);
+                    tauntSpell.hasGlobalCooldown = member->HasGCD(spell);
                     tauntSpell.supportedSingleTargetTaunt =
                         IsSupportedWarriorTauntProfile(spell);
                     memberData.tankTauntSpells.push_back(tauntSpell);

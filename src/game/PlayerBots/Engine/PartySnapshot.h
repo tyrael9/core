@@ -19,6 +19,8 @@ struct TankTauntSpellSnapshot
     std::uint32_t spellId = 0;
     std::uint32_t powerCost = 0;
     std::uint8_t powerType = 0xff;
+    bool ready = false;
+    bool hasGlobalCooldown = true;
     bool supportedSingleTargetTaunt = false;
 };
 

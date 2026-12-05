@@ -30583,6 +30583,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     {
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
+        tank->LearnSpell(WARRIOR_LAST_STAND_SPELL_ID, false);
 
         groupCreateAttempted = true;
         groupCreated = group->Create(victimGuid, victim->GetName());

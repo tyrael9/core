@@ -30433,7 +30433,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     tankLastStandEngineActionPassed = false;
     constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
     constexpr uint32 WARRIOR_LAST_STAND_SPELL_ID =
-        PartyBotEngine::WarriorLastStandSpellId;
+        WarriorLastStandSpellId;
     constexpr uint32 WARRIOR_DEFENSIVE_STANCE_SPELL_ID = 71u;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;

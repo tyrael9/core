@@ -30465,6 +30465,18 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     bool spellProfileValid = false;
     bool initialVictimSelected = false;
     bool candidateSelected = false;
+    bool shadowDiagnosticCandidateFound = false;
+    bool shadowDiagnosticCandidateSelected = false;
+    bool shadowDiagnosticExecuteSkipped = false;
+    bool shadowDiagnosticSelectedNoSideEffect = false;
+    bool shadowDiagnosticLiveRangeRejected = false;
+    bool shadowDiagnosticRangeNoSideEffect = false;
+    std::uint32_t shadowDiagnosticSelectedStatus = 0;
+    std::uint32_t shadowDiagnosticSelectedResult = 0;
+    std::uint32_t shadowDiagnosticReservationsBefore = 0;
+    std::uint32_t shadowDiagnosticReservationsAfterSkip = 0;
+    std::uint32_t shadowDiagnosticReservationsAfterRange = 0;
+    std::string shadowDiagnosticRangeReason = "not_attempted";
     bool liveGcdInjected = false;
     bool liveGcdRejected = false;
     bool rejectionNoSideEffect = false;
@@ -30647,6 +30659,140 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                 tauntProfile->ready && !tauntProfile->hasGlobalCooldown &&
                 tauntProfile->spellId == WARRIOR_TAUNT_SPELL_ID;
 
+            // F62c: run the candidate-only Shadow diagnostic through the real
+            // Core-backed Group/Map/Creature snapshot and PartyBotAI preflight.
+            // The diagnostic action must remain read-only even when dispatched.
+            PartyBotEngine shadowEngine;
+            RegisterDefaultShadowStrategies(shadowEngine);
+            if (snapshotValid && spellProfileValid && initialVictimSelected && tankAI)
+            {
+                DecisionContext shadowContext(
+                    *snapshot, *botSnapshot, coordinator, nowMs,
+                    nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get());
+                DecisionReport shadowReport = shadowEngine.Evaluate(shadowContext);
+                std::size_t shadowDiagnosticIndex = shadowReport.candidates.size();
+                for (std::size_t i = 0; i < shadowReport.candidates.size(); ++i)
+                    if (shadowReport.candidates[i].candidate.actionName ==
+                            "shadow_warrior_taunt_diagnostic" &&
+                        shadowReport.candidates[i].candidate.targetGuid ==
+                            hostile.creature->GetObjectGuid().GetRawValue())
+                    {
+                        shadowDiagnosticCandidateFound = true;
+                        shadowDiagnosticIndex = i;
+                        break;
+                    }
+
+                if (shadowDiagnosticCandidateFound)
+                {
+                    CandidateEvaluation const& diagnostic =
+                        shadowReport.candidates[shadowDiagnosticIndex];
+                    shadowDiagnosticCandidateSelected =
+                        diagnostic.status == CandidateStatus::Selected &&
+                        std::find(shadowReport.selectedIndices.begin(),
+                                  shadowReport.selectedIndices.end(),
+                                  shadowDiagnosticIndex) !=
+                            shadowReport.selectedIndices.end();
+                    if (shadowDiagnosticCandidateSelected)
+                    {
+                        float const tankThreatBeforeShadow =
+                            hostile.creature->GetThreatManager().getThreat(tank);
+                        float const victimThreatBeforeShadow =
+                            hostile.creature->GetThreatManager().getThreat(victim);
+                        bool const auraBeforeShadow =
+                            hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
+                        shadowDiagnosticReservationsBefore =
+                            static_cast<std::uint32_t>(
+                                coordinator.GetThreatReservationCount());
+
+                        // Isolate the diagnostic candidate so this fixture does
+                        // not execute the unrelated Shadow target-selection action.
+                        shadowReport.selectedIndices.clear();
+                        shadowReport.selectedIndices.push_back(shadowDiagnosticIndex);
+                        shadowEngine.ExecuteSelected(shadowContext, shadowReport);
+                        CandidateEvaluation const& skipped =
+                            shadowReport.candidates[shadowDiagnosticIndex];
+                        shadowDiagnosticSelectedStatus =
+                            static_cast<std::uint32_t>(skipped.status);
+                        shadowDiagnosticSelectedResult =
+                            static_cast<std::uint32_t>(skipped.actionResult);
+                        shadowDiagnosticExecuteSkipped =
+                            skipped.status == CandidateStatus::ExecutionFailed &&
+                            skipped.actionResult == ActionResult::Skipped &&
+                            skipped.reason == "action_execution_not_successful";
+                        shadowDiagnosticReservationsAfterSkip =
+                            static_cast<std::uint32_t>(
+                                coordinator.GetThreatReservationCount());
+                        float const tankThreatAfterShadow =
+                            hostile.creature->GetThreatManager().getThreat(tank);
+                        float const victimThreatAfterShadow =
+                            hostile.creature->GetThreatManager().getThreat(victim);
+                        shadowDiagnosticSelectedNoSideEffect =
+                            shadowDiagnosticExecuteSkipped &&
+                            hostile.creature->GetVictim() == victim &&
+                            hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID) ==
+                                auraBeforeShadow &&
+                            std::fabs(tankThreatAfterShadow -
+                                      tankThreatBeforeShadow) <= 0.5f &&
+                            std::fabs(victimThreatAfterShadow -
+                                      victimThreatBeforeShadow) <= 0.5f &&
+                            shadowDiagnosticReservationsAfterSkip ==
+                                shadowDiagnosticReservationsBefore;
+                    }
+
+                    // Keep the snapshot captured at the original in-range
+                    // position, then move the real Creature outside Taunt range.
+                    // Shadow evaluation must report the live Core rejection,
+                    // not trust the stale value-only position.
+                    float const originalHostileX = hostile.creature->GetPositionX();
+                    float const originalHostileY = hostile.creature->GetPositionY();
+                    float const originalHostileZ = hostile.creature->GetPositionZ();
+                    float const originalHostileO = hostile.creature->GetOrientation();
+                    float const tankThreatBeforeRange =
+                        hostile.creature->GetThreatManager().getThreat(tank);
+                    float const victimThreatBeforeRange =
+                        hostile.creature->GetThreatManager().getThreat(victim);
+                    bool const auraBeforeRange =
+                        hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
+                    hostile.creature->Relocate(
+                        100.0f, originalHostileY, originalHostileZ, originalHostileO);
+                    DecisionContext rangeContext(
+                        *snapshot, *botSnapshot, coordinator, nowMs,
+                        nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get());
+                    DecisionReport rangeReport = shadowEngine.Evaluate(rangeContext);
+                    for (CandidateEvaluation const& evaluation : rangeReport.candidates)
+                        if (evaluation.candidate.actionName ==
+                                "shadow_warrior_taunt_diagnostic" &&
+                            evaluation.candidate.targetGuid ==
+                                hostile.creature->GetObjectGuid().GetRawValue())
+                        {
+                            shadowDiagnosticRangeReason = evaluation.reason;
+                            shadowDiagnosticLiveRangeRejected =
+                                evaluation.status == CandidateStatus::RejectedUseless &&
+                                evaluation.reason == "warrior_taunt_out_of_range";
+                            break;
+                        }
+                    hostile.creature->Relocate(
+                        originalHostileX, originalHostileY,
+                        originalHostileZ, originalHostileO);
+                    shadowDiagnosticReservationsAfterRange =
+                        static_cast<std::uint32_t>(
+                            coordinator.GetThreatReservationCount());
+                    float const tankThreatAfterRange =
+                        hostile.creature->GetThreatManager().getThreat(tank);
+                    float const victimThreatAfterRange =
+                        hostile.creature->GetThreatManager().getThreat(victim);
+                    shadowDiagnosticRangeNoSideEffect =
+                        shadowDiagnosticLiveRangeRejected &&
+                        hostile.creature->GetVictim() == victim &&
+                        hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID) ==
+                            auraBeforeRange &&
+                        std::fabs(tankThreatAfterRange - tankThreatBeforeRange) <= 0.5f &&
+                        std::fabs(victimThreatAfterRange - victimThreatBeforeRange) <= 0.5f &&
+                        shadowDiagnosticReservationsAfterRange ==
+                            shadowDiagnosticReservationsBefore;
+                }
+            }
+
             PartyBotEngine engine;
             bool const actionRegistered =
                 engine.RegisterAction(std::make_shared<TankTauntAction>());
@@ -30772,6 +30918,18 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         rejectionNoSideEffect && refreshedCandidateSelected && castAccepted &&
         targetSwitched && threatNormalized && auraApplied && auraRemoved &&
         permanentThreatRetained && cleaned;
+    bool const shadowDiagnosticPassed = groupReady && defensiveStanceApplied &&
+        snapshotValid && spellProfileValid && initialVictimSelected &&
+        shadowDiagnosticCandidateFound && shadowDiagnosticCandidateSelected &&
+        shadowDiagnosticExecuteSkipped &&
+        shadowDiagnosticSelectedNoSideEffect &&
+        shadowDiagnosticLiveRangeRejected &&
+        shadowDiagnosticRangeNoSideEffect &&
+        shadowDiagnosticReservationsBefore ==
+            shadowDiagnosticReservationsAfterSkip &&
+        shadowDiagnosticReservationsBefore ==
+            shadowDiagnosticReservationsAfterRange &&
+        cleaned;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
@@ -30798,7 +30956,25 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F62b selected Warrior Taunt through the Engine, rejected a live GCD race without cast/threat side effects, then passed Core CastSpell victim switch, permanent threat normalization, Taunt Aura removal and cleanup.");
-    return passed;
+
+    sLog.Out(LOG_BASIC, shadowDiagnosticPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F62c Shadow Warrior Taunt diagnostics: candidateFound=%u candidateSelected=%u selectedStatus=%u selectedResult=%u executeSkipped=%u selectedNoSideEffect=%u rangeRejected=%u rangeReason=%s rangeNoSideEffect=%u reservationsBefore=%u reservationsAfterSkip=%u reservationsAfterRange=%u cleanup=%u.",
+        shadowDiagnosticCandidateFound ? 1u : 0u,
+        shadowDiagnosticCandidateSelected ? 1u : 0u,
+        shadowDiagnosticSelectedStatus, shadowDiagnosticSelectedResult,
+        shadowDiagnosticExecuteSkipped ? 1u : 0u,
+        shadowDiagnosticSelectedNoSideEffect ? 1u : 0u,
+        shadowDiagnosticLiveRangeRejected ? 1u : 0u,
+        shadowDiagnosticRangeReason.c_str(),
+        shadowDiagnosticRangeNoSideEffect ? 1u : 0u,
+        shadowDiagnosticReservationsBefore,
+        shadowDiagnosticReservationsAfterSkip,
+        shadowDiagnosticReservationsAfterRange,
+        cleaned ? 1u : 0u);
+    if (shadowDiagnosticPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior Taunt diagnostic against a real Core hostile, returned Skipped without cast/victim/threat/aura or reservation side effects, and rejected a stale snapshot through live Core out-of-range preflight.");
+    return passed && shadowDiagnosticPassed;
 }
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)

@@ -30168,17 +30168,24 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     WorldSession victimSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     Player* tank = nullptr;
     Player* victim = nullptr;
-    bool playersCreated = hostileCreated &&
+    bool tankPlayerCreated = hostileCreated &&
         CreateSimulatorPlayer(map, partyFaction, tankSession, tank,
-                              5.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u) &&
+                              5.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u);
+    bool victimPlayerCreated = tankPlayerCreated &&
         CreateSimulatorPlayer(map, partyFaction, victimSession, victim,
                               -4.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+    bool const playersCreated =
+        tankPlayerCreated && victimPlayerCreated;
 
     ObjectGuid const tankGuid = tank ? tank->GetObjectGuid() : ObjectGuid();
     ObjectGuid const victimGuid = victim ? victim->GetObjectGuid() : ObjectGuid();
     std::unique_ptr<Group> group(new Group());
     bool groupRegistered = false;
     std::unique_ptr<PartyBotAI> tankAI;
+    bool groupCreateAttempted = false;
+    bool groupCreated = false;
+    bool tankMemberAddAttempted = false;
+    bool tankMemberAdded = false;
     bool groupReady = false;
 
     bool defensiveStanceAccepted = false;
@@ -30267,12 +30274,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
 
-        groupReady = group->Create(victimGuid, victim->GetName());
-        if (groupReady)
+        groupCreateAttempted = true;
+        groupCreated = group->Create(victimGuid, victim->GetName());
+        groupReady = groupCreated;
+        if (groupCreated)
         {
             sObjectMgr.AddGroup(group.get());
             groupRegistered = true;
-            groupReady = group->AddMember(tankGuid, tank->GetName()) &&
+            tankMemberAddAttempted = true;
+            tankMemberAdded = group->AddMember(tankGuid, tank->GetName());
+            groupReady = tankMemberAdded &&
                 group->GetMembersCount() == 2 &&
                 tank->GetGroup() == group.get() &&
                 victim->GetGroup() == group.get();
@@ -30476,7 +30487,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         permanentThreatRetained && cleaned;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u liveGcdRejected=%u rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u liveGcdRejected=%u rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        hostileCreated ? 1u : 0u, tankPlayerCreated ? 1u : 0u,
+        victimPlayerCreated ? 1u : 0u, groupCreateAttempted ? 1u : 0u,
+        groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,
+        tankMemberAdded ? 1u : 0u, group ? group->GetMembersCount() : 0u,
         groupReady ? 1u : 0u, defensiveStanceAccepted ? 1u : 0u,
         defensiveStanceApplied ? 1u : 0u, snapshotValid ? 1u : 0u,
         spellProfileValid ? 1u : 0u, initialVictimSelected ? 1u : 0u,
@@ -33624,8 +33639,15 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool tankTauntCorePassed = false;
     bool const realGroupThreatSnapshotPassed =
         RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map, tankTauntCorePassed);
-    bool const tankTauntEngineActionPassed =
-        RunEngineCoreWarriorTauntEngineActionSmokeTest(*map);
+    // F62b owns a fresh disposable DungeonMap instance. The preceding five-
+    // Player fixture has just disbanded its Group and started DungeonReset on
+    // the original map; reusing it for a second Group would race instance reset.
+    Map* const warriorTauntEngineMap =
+        sMapMgr.CreateTestMap(map->GetId(), true, 0.0f, 0.0f);
+    bool const tankTauntEngineActionPassed = warriorTauntEngineMap &&
+        RunEngineCoreWarriorTauntEngineActionSmokeTest(*warriorTauntEngineMap);
+    if (warriorTauntEngineMap)
+        sMapMgr.DeleteTestMap(warriorTauntEngineMap);
 
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&

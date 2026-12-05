@@ -30434,6 +30434,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
     constexpr uint32 WARRIOR_LAST_STAND_SPELL_ID =
         WarriorLastStandSpellId;
+    constexpr uint32 WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID =
+        WarriorLastStandHealthAuraSpellId;
     constexpr uint32 WARRIOR_DEFENSIVE_STANCE_SPELL_ID = 71u;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
@@ -30728,7 +30730,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 lastStandProfile->spellId == WARRIOR_LAST_STAND_SPELL_ID &&
                 tankAI->m_spells.warrior.pLastStand &&
                 IsSupportedWarriorLastStandProfile(
-                    tankAI->m_spells.warrior.pLastStand);
+                    tankAI->m_spells.warrior.pLastStand,
+                    sSpellMgr.GetSpellEntry(
+                        WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID));
 
             PartyBotEngine lastStandEngine;
             lastStandActionRegistered = lastStandEngine.RegisterAction(
@@ -30779,7 +30783,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                             "warrior_last_stand_live_health_above_threshold";
                 }
                 lastStandStaleNoSideEffect = lastStandStaleRejected &&
-                    !tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID) &&
+                    !tank->HasAura(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID) &&
                     tank->GetMaxHealth() == lastStandHealthMaxBefore &&
                     tank->GetHealth() >= lastStandHealthMaxBefore / 2u &&
                     std::fabs(hostile.creature->GetThreatManager().getThreat(tank) -
@@ -30826,13 +30830,13 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
 
                 for (uint32 tick = 0; tick < 20u; ++tick)
                 {
-                    if (tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID))
+                    if (tank->HasAura(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     tank->Update(50u, 50u);
                 }
                 lastStandAuraApplied = lastStandCastAccepted &&
-                    tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID);
+                    tank->HasAura(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID);
                 lastStandHealthIncreased = lastStandAuraApplied &&
                     tank->GetMaxHealth() > lastStandHealthMaxBefore;
                 lastStandThreatPreserved =
@@ -30843,8 +30847,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 lastStandVictimPreserved =
                     hostile.creature->GetVictim() == victim;
 
-                if (tank->HasAura(WARRIOR_LAST_STAND_SPELL_ID))
-                    tank->RemoveAurasDueToSpell(WARRIOR_LAST_STAND_SPELL_ID);
+                if (tank->HasAura(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID))
+                    tank->RemoveAurasDueToSpell(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID);
                 tank->RemoveAllCooldowns(false);
                 tank->ResetGCD();
                 coordinator.InvalidateSnapshot();

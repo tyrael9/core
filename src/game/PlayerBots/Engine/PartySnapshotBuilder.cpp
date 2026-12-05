@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
@@ -579,7 +580,9 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     lastStand.ready = member->IsSpellReady(lastStandSpell);
                     lastStand.hasGlobalCooldown = member->HasGCD(lastStandSpell);
                     lastStand.supportedSelfHealthAura =
-                        IsSupportedWarriorLastStandProfile(lastStandSpell);
+                        IsSupportedWarriorLastStandProfile(
+                            lastStandSpell,
+                            sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId));
                     memberData.tankLastStandSpells.push_back(lastStand);
                 }
             }

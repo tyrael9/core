@@ -6,6 +6,9 @@
 namespace PartyBotEngine
 {
 constexpr std::uint32_t WarriorLastStandSpellId = 12975u;
+// Vanilla 1.12.1 DBC spell 12975 is a Dummy. Core Spell::EffectDummy
+// implements it by triggering this caster-self health-increase aura.
+constexpr std::uint32_t WarriorLastStandHealthAuraSpellId = 12976u;
 } // namespace PartyBotEngine
 
 #endif

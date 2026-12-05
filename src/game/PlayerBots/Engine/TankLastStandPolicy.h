@@ -42,9 +42,9 @@ inline bool IsWarriorLastStandSnapshotEligible(
     return spell && spell->spellId == spellId;
 }
 
-// The admitted profile is a caster-self increase-health aura only. This
-// produces no hostile ThreatManager row, so NoThreat is explicit rather than
-// an Unknown estimate or a zero-point Complete reservation.
+// The pinned 5875 Dummy wrapper can only trigger its audited caster-self
+// increase-health child Aura. Neither spell produces a hostile ThreatManager
+// row, so NoThreat is explicit rather than Unknown or a zero-point reservation.
 inline ThreatImpactEstimate EstimateWarriorLastStandThreatImpact(
     PartySnapshot const& snapshot, PartyMemberSnapshot const& bot,
     std::uint32_t spellId)

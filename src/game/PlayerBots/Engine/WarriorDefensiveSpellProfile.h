@@ -10,35 +10,41 @@
 
 namespace PartyBotEngine
 {
-// F63a admits only the known Vanilla Last Stand rank as a caster-self
-// increase-health Aura. Scripted, triggered, area, mixed-effect and non-self
-// spell shapes are intentionally rejected.
-inline bool IsSupportedWarriorLastStandProfile(SpellEntry const* spell)
+// Vanilla 1.12.1 / build 5875 does not encode Last Stand as a direct Aura.
+// Spell 12975 is an exact Dummy-only wrapper whose pinned Core handler in
+// Spell::EffectDummy computes 30% of the caster's max health and triggers
+// spell 12976 on that same caster. Admit only that wrapper/child pair; never
+// generalize this exception to arbitrary Dummy spells or script bindings.
+inline bool IsSupportedWarriorLastStandProfile(
+    SpellEntry const* spell, SpellEntry const* healthAuraSpell)
 {
     if (!spell || spell->Id != WarriorLastStandSpellId || spell->ScriptId ||
         spell->IsAreaOfEffectSpell() || spell->IsReflectableSpell())
         return false;
 
-    bool hasHealthIncreaseAura = false;
-    for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
-    {
-        switch (spell->Effect[effect])
-        {
-            case SPELL_EFFECT_NONE:
-                break;
-            case SPELL_EFFECT_APPLY_AURA:
-                if (spell->EffectApplyAuraName[effect] !=
-                        SPELL_AURA_MOD_INCREASE_HEALTH ||
-                    spell->EffectImplicitTargetA[effect] != TARGET_UNIT_CASTER ||
-                    spell->EffectImplicitTargetB[effect] != TARGET_NONE)
-                    return false;
-                hasHealthIncreaseAura = true;
-                break;
-            default:
-                return false;
-        }
-    }
-    return hasHealthIncreaseAura;
+    if (spell->Effect[0] != SPELL_EFFECT_DUMMY ||
+        spell->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER ||
+        spell->EffectImplicitTargetB[0] != TARGET_NONE)
+        return false;
+    for (std::uint32_t effect = 1; effect < MAX_SPELL_EFFECTS; ++effect)
+        if (spell->Effect[effect] != SPELL_EFFECT_NONE)
+            return false;
+
+    if (!healthAuraSpell ||
+        healthAuraSpell->Id != WarriorLastStandHealthAuraSpellId ||
+        healthAuraSpell->ScriptId || healthAuraSpell->IsAreaOfEffectSpell() ||
+        healthAuraSpell->IsReflectableSpell() ||
+        healthAuraSpell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        healthAuraSpell->EffectApplyAuraName[0] != SPELL_AURA_MOD_INCREASE_HEALTH ||
+        healthAuraSpell->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER ||
+        healthAuraSpell->EffectImplicitTargetB[0] != TARGET_NONE)
+        return false;
+
+    for (std::uint32_t effect = 1; effect < MAX_SPELL_EFFECTS; ++effect)
+        if (healthAuraSpell->Effect[effect] != SPELL_EFFECT_NONE)
+            return false;
+
+    return true;
 }
 } // namespace PartyBotEngine
 

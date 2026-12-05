@@ -27,6 +27,7 @@
 #include "WorldPacket.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "Chat.h"
 #include "Utilities/Random.h"
 #include "Engine/PartySnapshotBuilder.h"
@@ -1068,9 +1069,11 @@ char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
     SpellEntry const* const spell = m_spells.warrior.pLastStand;
     if (!spell || spell->Id != spellId)
         return "warrior_last_stand_not_in_spellbook";
-    if (!IsSupportedWarriorLastStandProfile(spell))
+    SpellEntry const* const healthAuraSpell =
+        sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId);
+    if (!IsSupportedWarriorLastStandProfile(spell, healthAuraSpell))
         return "warrior_last_stand_spell_shape_unsupported";
-    if (me->HasAura(spellId))
+    if (me->HasAura(WarriorLastStandHealthAuraSpellId))
         return "warrior_last_stand_aura_already_active";
     if (!me->IsSpellReady(spell))
         return "warrior_last_stand_spell_not_ready";

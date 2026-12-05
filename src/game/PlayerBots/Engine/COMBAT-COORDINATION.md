@@ -1,6 +1,6 @@
 # Phase 7 — Combat-role and party-coordination architecture
 
-Status: planning and acceptance contract, refreshed 2026-12-05 PT. Phase 7 remains **in progress**. F60c, F61a–F61d and F62a have bounded trusted Core-runtime evidence; F61c/F61d also have matching PR-safe build validation, and the combined F61/F62a head [2246c1b](https://github.com/tyrael9/core/commit/2246c1bef51f52724711697f11ca41acee805955) passed trusted push [#47502634880](https://github.com/tyrael9/core/actions/runs/47502634880) plus PR-safe [#47502638962](https://github.com/tyrael9/core/actions/runs/47502638962). F62a validates one Warrior stance/Taunt spell lifecycle only; no role track is production-ready.
+Status: planning and acceptance contract, refreshed 2026-12-05 PT. Phase 7 remains **in progress**. F60c, F61a–F61d and F62a have bounded trusted Core-runtime evidence. F62b Engine-facing Warrior Taunt code and pure tests are implemented, but the first trusted Core fixture failed because Player::AddGCD ignored the forcedDuration test argument; correction [f4c0c65](https://github.com/tyrael9/core/commit/f4c0c657ad17ac28b238c016b2f87345dc9ec051) is being revalidated by trusted [#47553022522](https://github.com/tyrael9/core/actions/runs/47553022522) and PR-safe [#47553028305](https://github.com/tyrael9/core/actions/runs/47553028305). No role track is production-ready.
 
 ## Architectural decision
 
@@ -101,9 +101,13 @@ Trusted push [#47502634880](https://github.com/tyrael9/core/actions/runs/4750263
 
 **Boundary:** F62a is a real Core spell/effect fixture, not a PartyBotEngine candidate, Trigger, CoreAction adapter or production strategy. It proves one Warrior stance/Taunt sequence and Aura/temporary-threat cleanup; it does not establish spell readiness, range, immunity, CC, target ownership or final dispatch policy across live gameplay.
 
-### Next 7A gate — F62b Engine-facing Warrior Taunt decision/dispatch
+### F62b — Engine-facing Warrior Taunt implementation; trusted runtime acceptance pending
 
-F62b is intentionally separate from F62a's Core fixture. Before an Engine candidate can request Taunt, the value snapshot/runtime contract must expose sufficient fail-closed facts for the Warrior's known/usable spell, Defensive Stance, current hostile and current party victim, and target identity on the same Map/instance. Final CoreAction preflight must re-resolve the actor and hostile on the map thread and re-check the relevant spell readiness/GCD, range, immunity and CC protection immediately before the non-triggered cast. Pure tests must reject missing/duplicate/unknown facts; the Core fixture must cover a successful Tank rescue and rejected-cast cases with no Aura, threat, cast or target side effects. Keep the action unregistered until these gates pass.
+The implementation now has a value-only spell profile, live CC protection collection, a strict same-shard/non-Tank-victim TankTauntTrigger, a threat-budgeted TankTauntAction and a map-thread PartyBotAI preflight/dispatch that re-resolves Group, victim, stance, readiness/GCD, resource, immunity, range and LOS immediately before non-triggered Core CastSpell. Only spell 355 is supported. The exact ATTACK_ME permanent threat delta is included in the existing threat-budget/reservation path. Pure tests cover positive selection, exact threat impact and fail-closed negative facts. No production registration is added.
+
+Trusted [#47550290880](https://github.com/tyrael9/core/actions/runs/47550290880) reached the isolated Core fixture and proved Group setup, stance, snapshot, spell profile and candidate selection, but its deliberate GCD rejection did not occur: Player::AddGCD ignores its base forcedDuration argument and the Taunt DBC row has no natural GCD. The first dispatch therefore cast Taunt and invalidated the intended second-cast path. Commit [f4c0c65](https://github.com/tyrael9/core/commit/f4c0c657ad17ac28b238c016b2f87345dc9ec051) corrects the fixture using a stack-local SpellEntry copy with the same category and temporary recovery time, without changing SpellMgr, and fixes the Group member-count diagnostic. Trusted rerun [#47553022522](https://github.com/tyrael9/core/actions/runs/47553022522) and PR-safe [#47553028305](https://github.com/tyrael9/core/actions/runs/47553028305) are pending at this update.
+
+**Acceptance boundary:** require the trusted marker to show gcdInjected=1, liveGcdRejected=1, rejectionNoSideEffect=1, then refreshedCandidateSelected=1, castAccepted=1, targetSwitched=1, threatNormalized=1, Aura removal, permanent threat retained and cleanup. Until the entire sequence passes, F62b remains runtime-pending and unregistered.
 
 ### 7B — DPS AI: initial assist prototype and tests exist; complete DPS slice remains open
 

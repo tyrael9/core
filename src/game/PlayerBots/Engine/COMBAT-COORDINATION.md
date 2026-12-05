@@ -1,6 +1,6 @@
 # Phase 7 — Combat-role and party-coordination architecture
 
-Status: planning and acceptance contract, refreshed 2026-12-04 PT. Phase 7 remains **in progress**. F60c and corrected F61a have bounded trusted Core-runtime evidence; F61a switched the second add after comparing Tank threat with every party competitor and the ranged 130% threshold. F61b tests a consecutive third-add retarget and awaits trusted/PR-safe validation. No role track is production-ready.
+Status: planning and acceptance contract, refreshed 2026-12-04 PT. Phase 7 remains **in progress**. F60c, corrected F61a and consecutive F61b target acquisition have bounded trusted Core-runtime evidence. F61c tests target removal after selection but before attack and awaits trusted/PR-safe validation. No role track is production-ready.
 
 ## Architectural decision
 
@@ -18,7 +18,7 @@ Phase 6 remains the owner of healer selection, healing spell profiles and heal s
 
 ## Current evidence and honest status
 
-### 7A — Tank AI: bounded F59a/F59b/F60a/F60b/F61a runtime slices; F59c/F59d/F59e policy guards; F61b consecutive retarget pending
+### 7A — Tank AI: bounded F59a/F59b/F60a/F60b/F61a/F61b runtime slices; F59c/F59d/F59e policy guards; F61c stale-target removal pending
 
 Existing threat references, threat budgets/reservations and Main Tank identity remain shared foundations. F59a adds a test-only TankThreatTrigger and passed the trusted five-Player Core simulator: the off-tank selected a healer-peel hostile, preserved the separate human Main Tank's target, and raised its real ThreatManager threat from 0 to 140 against healer threat 60. Trusted push [#47230963674](https://github.com/tyrael9/core/actions/runs/47230963674) reached aggregate Runtime PASS; PR-safe [#47230974372](https://github.com/tyrael9/core/actions/runs/47230974372) passed public validation.
 
@@ -69,15 +69,21 @@ Acceptance requires ten landed swings within 18 Core update attempts, at least t
 
 ### F61a — multi-add retarget: all-party ranged switch (trusted-runtime accepted)
 
-Trusted Core run [#47438410155](https://github.com/tyrael9/core/actions/runs/47438410155) passed F61a with Tank threat 20→220, DPS threat 60, healer threat 140 and highest other party threat 140. Tank crossed the ranged 130% threshold (182), Core switched the second add's actual victim to Tank, preserved the first add's Tank victim, retained CC/Main Tank vetoes and cleaned up. The Test-map stage reported `tankMultiTargetRetarget=1`, GDB/wrapper exited 0 and aggregate Runtime PASS completed. PR-safe [#47438417845](https://github.com/tyrael9/core/actions/runs/47438417845) passed pure tests, collector, Configure, ARM64 build and harness syntax; private runtime was skipped by policy.
+Trusted Core run [#47461416116](https://github.com/tyrael9/core/actions/runs/47461416116) repeated F61a with Tank threat 20→220, DPS 60, healer 150 and highest competing party threat 150. This exceeded the ranged 130% threshold (195), switched the second add's actual Core victim to Tank, preserved the first add's victim, held CC/Main Tank vetoes and cleaned up. The Test-map stage passed; GDB/wrapper exited 0 and aggregate Runtime PASS completed. Matching PR-safe [#47461419576](https://github.com/tyrael9/core/actions/runs/47461419576) passed pure tests, collector, Configure, ARM64 build and harness syntax; private runtime skipped by policy.
 
-The initial attempt [#47432682508](https://github.com/tyrael9/core/actions/runs/47432682508) remains negative evidence: the DPS-only lead omitted healer assist-threat and Core correctly kept the DPS as victim. F61a is a bounded simulator-only target switch, not production Tank behavior.
+The earlier run [#47432682508](https://github.com/tyrael9/core/actions/runs/47432682508) remains negative evidence for the DPS-only threshold omission. F61a is a bounded simulator-only target switch.
 
-### F61b — consecutive third-add retarget (new fixture; validation pending)
+### F61b — consecutive third-add retarget (trusted-runtime accepted)
 
-After F61a has transferred a second add to Tank, the fixture starts a third hostile attacking the healer. It requires a separate fresh-snapshot select → invalidate → rebuild → attack sequence, healer candidate priority 320, real Core threat above every competing party member's 130% ranged threshold and the third add's actual Core victim switching to Tank. Both earlier adds must continue targeting Tank. The runner hard-gates the exact marker, stage, candidate priority, safety vetoes and complete cleanup.
+Trusted run [#47461416116](https://github.com/tyrael9/core/actions/runs/47461416116) passed the second independent select/invalidate/fresh-snapshot/attack sequence. The third add initially attacked the healer; the Engine selected the healer-priority candidate (320), real Core damage raised Tank threat 0→200 against zero competing threat, and Core switched the third add's actual victim to Tank. The first and second adds continued targeting Tank. The Test-map stage, full actor/session cleanup, GDB/wrapper and aggregate Runtime PASS succeeded.
 
-F61b remains test-only pending trusted runtime and matching PR-safe validation.
+**Boundary:** F61b's third add began with no competing threat row (highest competing party threat 0). This proves consecutive target acquisition and prior-victim retention, not another round of contested healer-threat arbitration or autonomous Tank rotation.
+
+### F61c — stale target removed between selection and attack (new fixture; validation pending)
+
+The fixture starts a fourth hostile on the healer after F61b. Tank selects its GUID, then the simulator removes the Creature from the actual Core Map before attack execution. A complete fresh snapshot must omit the GUID; re-evaluation must yield no candidate for that GUID, no selected action, and the first three adds must remain alive and targeting Tank. The runner hard-gates the Map removal, snapshot omission, no-stale-candidate/action results, victim preservation and cleanup.
+
+F61c remains test-only pending trusted runtime and PR-safe validation.
 ### 7B — DPS AI: initial assist prototype and tests exist; complete DPS slice remains open
 
 F44 is useful but bounded evidence: pure policy tests and a trusted Core fixture cover Main Tank target priority, healer-peel fallback, CC-candidate exclusion, staged target selection followed by attack, and handoff after the Main Tank changes target. This is simulator/test-only. The current CC protection row is a test-only overlay because the snapshot builder does not yet derive that protection from live auras.

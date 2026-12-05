@@ -28239,15 +28239,6 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             ccSelectReport.selectedIndices[0] == ccSelectIndex &&
             ccSelectReport.candidates[ccSelectIndex].status == CandidateStatus::Selected;
 
-        uint32 const ccHealthBefore = crowdControlTarget.creature->GetHealth();
-        float const ccBotThreatBefore =
-            crowdControlTarget.creature->GetThreatManager().getThreat(bot);
-        float const ccTankThreatBefore =
-            crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
-        ObjectGuid const botSelectionBefore = bot->GetSelectionGuid();
-        ObjectGuid const botTargetBefore = bot->GetTargetGuid();
-        Unit* const botVictimBefore = bot->GetVictim();
-
         SpellEntry const* const polymorphSpell = sSpellMgr.GetSpellEntry(118u);
         if (polymorphSpell)
         {
@@ -28273,6 +28264,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ccAuraApplied = ccCastAccepted &&
             crowdControlTarget.creature->IsPolymorphed() &&
             crowdControlTarget.creature->HasBreakableByDamageCrowdControlAura();
+
+        // Capture side-effect baselines after Core has applied Polymorph so the
+        // following assertions isolate only the stale Engine dispatch attempt.
+        uint32 const ccHealthBefore = crowdControlTarget.creature->GetHealth();
+        float const ccBotThreatBefore =
+            crowdControlTarget.creature->GetThreatManager().getThreat(bot);
+        float const ccTankThreatBefore =
+            crowdControlTarget.creature->GetThreatManager().getThreat(mainTank);
+        ObjectGuid const botSelectionBefore = bot->GetSelectionGuid();
+        ObjectGuid const botTargetBefore = bot->GetTargetGuid();
+        Unit* const botVictimBefore = bot->GetVictim();
 
         // Deliberately dispatch the candidate selected from the pre-CC snapshot.
         // Both selection and attack CoreActions must re-check live Aura state.

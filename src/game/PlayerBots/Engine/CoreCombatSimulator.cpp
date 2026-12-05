@@ -33224,7 +33224,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const stopStaleChasePassed = RunEngineCoreStopStaleChaseActionSmokeTest(*map);
     bool const stopChasePassed = RunEngineCoreStopChaseSmokeTest(*map);
     bool const dpsAssistPassed = RunEngineCoreDpsAssistSmokeTest(*map);
-    bool const tankTauntCorePassed = RunEngineCoreTankTauntCoreSmokeTest(*map);
     bool tankThreatAcquisitionPassed = false;
     bool tankAggroRecoveryPassed = false;
     bool tankSustainedThreatPassed = false;
@@ -33265,6 +33264,11 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // One five-Player Group fixture covers both the F8 roster/cache lifecycle
     // and F9 multi-add threat path; do not create two Groups on the same Map.
     bool const realGroupThreatSnapshotPassed = RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map);
+
+    // Run the Taunt SpellEvent fixture last: it advances only its own Player
+    // event queue, but its class-action state must not influence earlier
+    // Tank multi-add or other shared-Map simulator fixtures.
+    bool const tankTauntCorePassed = RunEngineCoreTankTauntCoreSmokeTest(*map);
 
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&

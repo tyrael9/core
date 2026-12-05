@@ -30165,6 +30165,10 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     bool defensiveStanceKnown = false;
     bool defensiveStanceCastAccepted = false;
     bool defensiveStanceApplied = false;
+    bool defensiveStanceReadyBeforeReset = false;
+    bool defensiveStanceGcdBeforeReset = false;
+    bool defensiveStanceReadyAfterReset = false;
+    bool defensiveStanceGcdAfterReset = false;
     uint32 defensiveStanceCastResultValue =
         static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     uint32 defensiveStanceFormValue = static_cast<uint32>(FORM_NONE);
@@ -30201,11 +30205,20 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             tank->HasSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
         if (defensiveStanceKnown)
         {
-            // The simulator Player starts in Battle Stance, whose activation
-            // may leave a startup global cooldown on the shared category.
-            // Isolate this stance-switch/taunt fixture from spawn timing while
-            // still exercising the real non-triggered Core spell cast.
-            tank->ResetGCD(defensiveStanceSpell);
+            // This disposable simulator Player may inherit spell cooldowns or
+            // a global cooldown from level/spell initialization. Remove those
+            // startup-only gates from the fixture, but keep the actual stance
+            // transition on the real non-triggered Core CastSpell path.
+            defensiveStanceReadyBeforeReset =
+                tank->IsSpellReady(defensiveStanceSpell);
+            defensiveStanceGcdBeforeReset =
+                tank->HasGCD(defensiveStanceSpell);
+            tank->RemoveAllCooldowns(false);
+            tank->ResetGCD();
+            defensiveStanceReadyAfterReset =
+                tank->IsSpellReady(defensiveStanceSpell);
+            defensiveStanceGcdAfterReset =
+                tank->HasGCD(defensiveStanceSpell);
 
             SpellCastResult const stanceResult =
                 tank->CastSpell(tank, defensiveStanceSpell, false);
@@ -30376,8 +30389,12 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         threatNormalized && auraApplied && auraLifecycleValid &&
         permanentThreatRetained && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceApplied=%u defensiveStanceForm=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u stanceReadyBeforeReset=%u stanceGcdBeforeReset=%u stanceReadyAfterReset=%u stanceGcdAfterReset=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceApplied=%u defensiveStanceForm=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
         defensiveStanceKnown ? 1u : 0u,
+        defensiveStanceReadyBeforeReset ? 1u : 0u,
+        defensiveStanceGcdBeforeReset ? 1u : 0u,
+        defensiveStanceReadyAfterReset ? 1u : 0u,
+        defensiveStanceGcdAfterReset ? 1u : 0u,
         defensiveStanceCastAccepted ? 1u : 0u,
         defensiveStanceCastResultValue,
         defensiveStanceApplied ? 1u : 0u,

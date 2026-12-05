@@ -4340,8 +4340,12 @@ bool RunEngineCoreMovePointControlSafetySmokeTest(Map& map)
 }
 
 
-bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(Map& map)
+bool RunEngineCoreTankTauntCoreSmokeTest(Map& map);
+
+bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
+    Map& map, bool& tankTauntCorePassed)
 {
+    tankTauntCorePassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -18869,6 +18873,13 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58d live Core melee pressure-rate fixture failed.");
 
+    // Run F62a after the Tank multi-add fixtures, while this five-Player
+    // Group still keeps the instance alive. The Taunt fixture advances only
+    // its own Player event queue; it does not tick unrelated group members.
+    // Running it after cleanup would race the instance's DungeonReset and
+    // prevent the fixture Players from entering the Map.
+    tankTauntCorePassed = RunEngineCoreTankTauntCoreSmokeTest(map);
+
     // F54f must run before this boundary so its real proc/child Spell work
     // still has live source-Map Players. Restore the original Group/session
     // teardown immediately afterward; otherwise the five Players, Group and
@@ -33263,12 +33274,9 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // multi-add encounter fixture. F9 is the final Player/Group scenario.
     // One five-Player Group fixture covers both the F8 roster/cache lifecycle
     // and F9 multi-add threat path; do not create two Groups on the same Map.
-    bool const realGroupThreatSnapshotPassed = RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map);
-
-    // Run the Taunt SpellEvent fixture last: it advances only its own Player
-    // event queue, but its class-action state must not influence earlier
-    // Tank multi-add or other shared-Map simulator fixtures.
-    bool const tankTauntCorePassed = RunEngineCoreTankTauntCoreSmokeTest(*map);
+    bool tankTauntCorePassed = false;
+    bool const realGroupThreatSnapshotPassed =
+        RunEngineCoreRealGroupThreatSnapshotSmokeTest(*map, tankTauntCorePassed);
 
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&

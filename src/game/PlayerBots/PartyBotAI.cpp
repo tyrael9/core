@@ -34,6 +34,7 @@
 #include "Engine/CoreThreatImpactEstimator.h"
 #include "Engine/ShadowStrategies.h"
 #include "Engine/ProductionStrategies.h"
+#include "Engine/TankTauntPolicy.h"
 #include "Engine/ExecutionAuthority.h"
 #include "Timer.h"
 
@@ -863,6 +864,137 @@ bool PartyBotAI::StartDirectHeal(
     Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!target || !spell || DoCastSpell(target, spell) != SPELL_CAST_OK)
+        return false;
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+bool PartyBotAI::CanCastWarriorTaunt(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != 355u || !targetGuid || !me->GetMap() ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_WARRIOR ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.bot.currentSpellId ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != me->GetMap()->GetId() ||
+        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
+        !context.snapshot.hostilesComplete)
+        return false;
+
+    TankTauntSpellSnapshot const* selectedSnapshot = nullptr;
+    for (TankTauntSpellSnapshot const& spellSnapshot : context.bot.tankTauntSpells)
+    {
+        if (spellSnapshot.spellId != spellId)
+            continue;
+        if (selectedSnapshot)
+            return false;
+        selectedSnapshot = &spellSnapshot;
+    }
+    if (!selectedSnapshot || !selectedSnapshot->supportedSingleTargetTaunt ||
+        selectedSnapshot->powerType != context.bot.powerType ||
+        selectedSnapshot->powerCost > context.bot.power)
+        return false;
+
+    Group* const group = me->GetGroup();
+    Map* const map = me->GetMap();
+    Unit* const hostile = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const creature = hostile ? hostile->ToCreature() : nullptr;
+    HostileSnapshot const* hostileSnapshot = nullptr;
+    for (HostileSnapshot const& candidate : context.snapshot.hostiles)
+    {
+        if (candidate.guid != targetGuid)
+            continue;
+        if (hostileSnapshot)
+            return false;
+        hostileSnapshot = &candidate;
+    }
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !creature || hostile != creature || !hostile->IsInWorld() ||
+        hostile->GetMap() != map || hostile->GetMapId() != context.snapshot.mapId ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        !hostile->IsAlive() || !me->CanAttack(hostile) ||
+        !hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected ||
+        hostileSnapshot->victimGuid == 0)
+        return false;
+
+    auto isCrowdControlled = [](Unit const* unit) -> bool
+    {
+        return !unit || unit->HasBreakableByDamageCrowdControlAura() ||
+            unit->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
+            unit->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+            unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
+            unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+            unit->IsPolymorphed();
+    };
+    if (isCrowdControlled(hostile))
+        return false;
+
+    Unit* const currentVictim = hostile->GetVictim();
+    Player* const victim = currentVictim ? currentVictim->ToPlayer() : nullptr;
+    if (!victim || currentVictim->GetObjectGuid().GetRawValue() !=
+            hostileSnapshot->victimGuid ||
+        victim == me || !victim->IsInWorld() || !victim->IsAlive() ||
+        victim->GetMap() != map || victim->GetMapId() != context.snapshot.mapId ||
+        victim->GetInstanceId() != context.snapshot.instanceId ||
+        victim->GetGroup() != group || !group->IsMember(victim->GetObjectGuid()) ||
+        group->GetMainTankGuid() == victim->GetObjectGuid())
+        return false;
+
+    PartyMemberSnapshot const* victimSnapshot = nullptr;
+    for (PartyMemberSnapshot const& member : context.snapshot.members)
+    {
+        if (member.guid != hostileSnapshot->victimGuid)
+            continue;
+        if (victimSnapshot)
+            return false;
+        victimSnapshot = &member;
+    }
+    if (!victimSnapshot || !victimSnapshot->online || !victimSnapshot->alive ||
+        victimSnapshot->mapId != context.snapshot.mapId ||
+        victimSnapshot->instanceId != context.snapshot.instanceId ||
+        victimSnapshot->isMainTank ||
+        victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::Tank) ||
+        victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::MainTank))
+        return false;
+
+    CombatBotBaseAI* const victimAI =
+        dynamic_cast<CombatBotBaseAI*>(victim->AI());
+    if (victimAI && victimAI->GetRole() == ROLE_TANK)
+        return false;
+
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!spell || std::find(m_spellListTaunt.begin(), m_spellListTaunt.end(), spell) ==
+            m_spellListTaunt.end() ||
+        !spell->IsTargetInRange(me, hostile) ||
+        !me->IsWithinLOSInMap(hostile) ||
+        !CanTryToCastSpell(hostile, spell))
+        return false;
+
+    return true;
+}
+
+bool PartyBotAI::StartWarriorTaunt(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (!CanCastWarriorTaunt(context, targetGuid, spellId))
+        return false;
+
+    Unit* const hostile = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell || DoCastSpell(hostile, spell) != SPELL_CAST_OK)
         return false;
 
     context.coordinator.InvalidateSnapshot();

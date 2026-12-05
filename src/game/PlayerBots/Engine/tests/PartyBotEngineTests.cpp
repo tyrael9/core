@@ -7,6 +7,8 @@
 #include "DpsAssistTrigger.h"
 #include "TankThreatTrigger.h"
 #include "TankAggroRecoveryTrigger.h"
+#include "TankTauntTrigger.h"
+#include "TankTauntAction.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -231,6 +233,45 @@ public:
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
     bool startSucceeds = true;
+};
+
+class MockWarriorTauntRuntime final : public CoreActionRuntime
+{
+public:
+    CoreActionResolution ResolveUnitContext(
+        DecisionContext const&, Guid targetGuid) const override
+    {
+        CoreActionResolution result;
+        result.status = CoreActionResolveStatus::Resolved;
+        result.actor = reinterpret_cast<Player*>(
+            const_cast<MockWarriorTauntRuntime*>(this));
+        result.map = reinterpret_cast<Map*>(
+            const_cast<MockWarriorTauntRuntime*>(this));
+        result.target = targetGuid
+            ? reinterpret_cast<Unit*>(const_cast<MockWarriorTauntRuntime*>(this))
+            : nullptr;
+        result.reason = "mock_warrior_taunt_resolved";
+        return result;
+    }
+
+    bool CanCastWarriorTaunt(
+        DecisionContext const&, Guid, std::uint32_t) const override
+    {
+        ++preflightCount;
+        return canCast;
+    }
+
+    bool StartWarriorTaunt(
+        DecisionContext const&, Guid, std::uint32_t) override
+    {
+        ++startCount;
+        return startSucceeds;
+    }
+
+    bool canCast = true;
+    bool startSucceeds = true;
+    mutable std::uint32_t preflightCount = 0;
+    std::uint32_t startCount = 0;
 };
 
 class CapturePointMovementTerminalListener final : public PointMovementTerminalListener {
@@ -7218,6 +7259,219 @@ bool HasTankAggroRecoveryCandidate(
     return false;
 }
 
+void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 902;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9020;
+    snapshot.capturedAtMs = 1000;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tank, healer;
+    ConfigureMember(tank, 11, PartyRole::Tank, 100, 100, false);
+    ConfigureMember(healer, 33, PartyRole::Healer, 100, 100);
+    for (PartyMemberSnapshot* member : {&tank, &healer})
+    {
+        member->mapId = snapshot.mapId;
+        member->instanceId = snapshot.instanceId;
+    }
+    tank.classId = 1u;
+    tank.isPlayerBot = true;
+    tank.powerType = 1u;
+    tank.power = 20u;
+    tank.tankTauntSpells.push_back(TankTauntSpellSnapshot{
+        WarriorTauntSpellId, 0u, 1u, true
+    });
+    healer.victimGuid = 0;
+    snapshot.members = {tank, healer};
+
+    HostileSnapshot hostile;
+    hostile.guid = 9001;
+    hostile.victimGuid = healer.guid;
+    hostile.alive = true;
+    ThreatEntrySnapshot tankThreat;
+    tankThreat.unitGuid = tank.guid;
+    tankThreat.threat = 50.0f;
+    tankThreat.online = true;
+    tankThreat.accessible = true;
+    ThreatEntrySnapshot healerThreat;
+    healerThreat.unitGuid = healer.guid;
+    healerThreat.threat = 100.0f;
+    healerThreat.online = true;
+    healerThreat.accessible = true;
+    hostile.threat = {tankThreat, healerThreat};
+    snapshot.hostiles = {hostile};
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, tank, coordinator, 1010);
+    TankTauntTrigger trigger;
+    assert(trigger.GetName() == "tank_warrior_taunt");
+    assert(trigger.IsActive(context));
+
+    std::vector<ActionCandidate> candidates;
+    trigger.CollectCandidates(context, candidates);
+    assert(candidates.size() == 1);
+    ActionCandidate candidate = candidates.front();
+    assert(candidate.actionName == "core_warrior_taunt");
+    assert(candidate.targetGuid == hostile.guid);
+    assert(candidate.spellId == WarriorTauntSpellId);
+    assert(candidate.channel == ActionChannel::GlobalCooldown);
+    assert(candidate.basePriority == 520.0f);
+
+    TankTauntAction action;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ThreatImpactEstimate const estimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(estimate.completeness == ThreatImpactCompleteness::Complete);
+    assert(estimate.snapshotEpoch == snapshot.epoch);
+    assert(estimate.reservationDurationMs == 2500u);
+    assert(estimate.impacts.size() == 1);
+    assert(estimate.impacts[0].threatOwnerGuid == tank.guid);
+    assert(estimate.impacts[0].hostileGuid == hostile.guid);
+    assert(std::fabs(estimate.impacts[0].threatPoints - 50.0f) < 0.001f);
+    assert(estimate.impacts[0].source == ThreatImpactSource::FlatSpellThreat);
+    assert(estimate.impacts[0].bound == ThreatImpactBound::Exact);
+
+    // CoreAction must re-run the live preflight at dispatch. A rejected
+    // preflight must not call StartWarriorTaunt and therefore has no cast side effect.
+    MockWarriorTauntRuntime runtime;
+    DecisionContext runtimeContext(
+        snapshot, tank, coordinator, 1011, nullptr, nullptr, nullptr, nullptr, &runtime);
+    candidate.actionId = 7001;
+    ActionExecutionResult const started =
+        action.ExecuteDetailed(runtimeContext, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(runtime.preflightCount == 1 && runtime.startCount == 1);
+
+    runtime.canCast = false;
+    ActionExecutionResult const rejected =
+        action.ExecuteDetailed(runtimeContext, candidate);
+    assert(rejected.result == ActionResult::Impossible);
+    assert(rejected.reason == "warrior_taunt_live_preflight_rejected");
+    assert(runtime.preflightCount == 2 && runtime.startCount == 1);
+
+    // A Core cast rejection after successful preflight is reported separately.
+    runtime.canCast = true;
+    runtime.startSucceeds = false;
+    ActionExecutionResult const castRejected =
+        action.ExecuteDetailed(runtimeContext, candidate);
+    assert(castRejected.result == ActionResult::Impossible);
+    assert(castRejected.reason == "warrior_taunt_core_cast_rejected");
+    assert(runtime.preflightCount == 3 && runtime.startCount == 2);
+
+    // The exact snapshot delta for Core EffectTaunt is the current victim's
+    // threat minus the Tank's current threat. An absent Tank row is a zero base.
+    HostileSnapshot noTankRow = hostile;
+    noTankRow.threat.erase(noTankRow.threat.begin());
+    PartySnapshot noTankThreatSnapshot = snapshot;
+    noTankThreatSnapshot.hostiles = {noTankRow};
+    ThreatImpactEstimate const noTankEstimate =
+        EstimateWarriorTauntThreatImpact(
+            noTankThreatSnapshot, tank, hostile.guid, WarriorTauntSpellId);
+    assert(noTankEstimate.completeness == ThreatImpactCompleteness::Complete);
+    assert(noTankEstimate.impacts.size() == 1);
+    assert(std::fabs(noTankEstimate.impacts[0].threatPoints - 100.0f) < 0.001f);
+
+    // The target can be taunted only while it is attacking a current,
+    // same-shard, non-Tank Group member.
+    PartySnapshot ccSnapshot = snapshot;
+    ccSnapshot.hostiles[0].crowdControlProtected = true;
+    DecisionContext ccContext(ccSnapshot, tank, coordinator, 1012);
+    candidates.clear();
+    trigger.CollectCandidates(ccContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot tankVictimSnapshot = snapshot;
+    tankVictimSnapshot.hostiles[0].victimGuid = tank.guid;
+    DecisionContext tankVictimContext(tankVictimSnapshot, tank, coordinator, 1013);
+    candidates.clear();
+    trigger.CollectCandidates(tankVictimContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot mainTankVictimSnapshot = snapshot;
+    mainTankVictimSnapshot.members[1].isMainTank = true;
+    DecisionContext mainTankContext(mainTankVictimSnapshot, tank, coordinator, 1014);
+    candidates.clear();
+    trigger.CollectCandidates(mainTankContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot incompleteSnapshot = snapshot;
+    incompleteSnapshot.hostilesComplete = false;
+    DecisionContext incompleteContext(incompleteSnapshot, tank, coordinator, 1015);
+    candidates.clear();
+    trigger.CollectCandidates(incompleteContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot unknownThreatSnapshot = snapshot;
+    unknownThreatSnapshot.hostiles[0].threat[1].accessible = false;
+    DecisionContext unknownThreatContext(unknownThreatSnapshot, tank, coordinator, 1016);
+    candidates.clear();
+    trigger.CollectCandidates(unknownThreatContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot duplicateThreatSnapshot = snapshot;
+    duplicateThreatSnapshot.hostiles[0].threat.push_back(
+        duplicateThreatSnapshot.hostiles[0].threat[1]);
+    DecisionContext duplicateThreatContext(duplicateThreatSnapshot, tank, coordinator, 1017);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateThreatContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot duplicateSpellSnapshot = snapshot;
+    duplicateSpellSnapshot.members[0].tankTauntSpells.push_back(
+        duplicateSpellSnapshot.members[0].tankTauntSpells.front());
+    DecisionContext duplicateSpellContext(
+        duplicateSpellSnapshot, duplicateSpellSnapshot.members[0], coordinator, 1018);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateSpellContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot wrongResourceSnapshot = snapshot;
+    wrongResourceSnapshot.members[0].powerType = 0u;
+    DecisionContext wrongResourceContext(
+        wrongResourceSnapshot, wrongResourceSnapshot.members[0], coordinator, 1019);
+    candidates.clear();
+    trigger.CollectCandidates(wrongResourceContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot unaffordableSnapshot = snapshot;
+    unaffordableSnapshot.members[0].power = 0u;
+    unaffordableSnapshot.members[0].tankTauntSpells[0].powerCost = 1u;
+    DecisionContext unaffordableContext(
+        unaffordableSnapshot, unaffordableSnapshot.members[0], coordinator, 1020);
+    candidates.clear();
+    trigger.CollectCandidates(unaffordableContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot unsupportedShapeSnapshot = snapshot;
+    unsupportedShapeSnapshot.members[0].tankTauntSpells[0].supportedSingleTargetTaunt = false;
+    DecisionContext unsupportedShapeContext(
+        unsupportedShapeSnapshot, unsupportedShapeSnapshot.members[0], coordinator, 1021);
+    candidates.clear();
+    trigger.CollectCandidates(unsupportedShapeContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot castingSnapshot = snapshot;
+    castingSnapshot.members[0].currentSpellId = 116;
+    DecisionContext castingContext(
+        castingSnapshot, castingSnapshot.members[0], coordinator, 1022);
+    candidates.clear();
+    trigger.CollectCandidates(castingContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot duplicateHostileSnapshot = snapshot;
+    duplicateHostileSnapshot.hostiles.push_back(hostile);
+    DecisionContext duplicateHostileContext(
+        duplicateHostileSnapshot, tank, coordinator, 1023);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateHostileContext, candidates);
+    assert(candidates.empty());
+}
+
 void TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin()
 {
     TankAggroRecoveryTrigger trigger;
@@ -9487,6 +9741,7 @@ int main() {
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
+    TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight();
     TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();
     TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness();
     TestThreatImpactBudgetUsesFanoutAndReservations();

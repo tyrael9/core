@@ -68,6 +68,14 @@ public:
         DecisionContext const&, Guid, std::uint32_t) const { return false; }
     virtual bool StartDirectHeal(
         DecisionContext const&, Guid, std::uint32_t) { return false; }
+
+    // F62b: the first class-specific Tank spell adapter is Vanilla Warrior
+    // Taunt (355). Hosts that do not implement the live Core preflight remain
+    // fail-closed; the snapshot alone can never authorize a cast.
+    virtual bool CanCastWarriorTaunt(
+        DecisionContext const&, Guid, std::uint32_t) const { return false; }
+    virtual bool StartWarriorTaunt(
+        DecisionContext const&, Guid, std::uint32_t) { return false; }
 };
 }
 

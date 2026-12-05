@@ -14,6 +14,14 @@ enum class PartyMemberDeathState : std::uint8_t
     CorpseFalling,
     Unknown
 };
+struct TankTauntSpellSnapshot
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t powerCost = 0;
+    std::uint8_t powerType = 0xff;
+    bool supportedSingleTargetTaunt = false;
+};
+
 struct DirectHealSpellSnapshot
 {
     std::uint32_t spellId = 0;
@@ -86,6 +94,9 @@ struct PartyMemberSnapshot {
     // Core Spell::m_timer copied while the current direct heal is preparing/casting.
     std::uint32_t currentSpellRemainingCastMs = 0;
     std::uint32_t resurrectionSpellId = 0;
+    // Bounded, value-only class Taunt profile. F62b currently populates the
+    // supported Vanilla Warrior Taunt (355) only; unsupported shapes are omitted.
+    std::vector<TankTauntSpellSnapshot> tankTauntSpells;
     std::vector<DirectHealSpellSnapshot> directHealSpells;
     Guid currentSpellTargetGuid = 0;
     // Core-calculated heal amount for a currently preparing/casting, explicit single-target direct heal.

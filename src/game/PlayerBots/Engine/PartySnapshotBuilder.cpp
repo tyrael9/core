@@ -57,6 +57,49 @@ bool IsSingleUnitHealTarget(std::uint32_t target)
         target == TARGET_UNIT_FRIEND || target == TARGET_UNIT;
 }
 
+bool IsCrowdControlProtected(Unit const* unit)
+{
+    return !unit ||
+        unit->HasBreakableByDamageCrowdControlAura() ||
+        unit->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
+        unit->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+        unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
+        unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+        unit->IsPolymorphed();
+}
+
+bool IsSupportedWarriorTauntProfile(SpellEntry const* spell)
+{
+    if (!spell || spell->Id != 355u || spell->ScriptId ||
+        spell->IsAreaOfEffectSpell() || spell->IsReflectableSpell())
+        return false;
+
+    bool hasAttackMe = false;
+    bool hasTauntAura = false;
+    for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+    {
+        switch (spell->Effect[effect])
+        {
+            case SPELL_EFFECT_NONE:
+                break;
+            case SPELL_EFFECT_ATTACK_ME:
+                hasAttackMe = true;
+                break;
+            case SPELL_EFFECT_APPLY_AURA:
+                if (spell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT)
+                    hasTauntAura = true;
+                else
+                    return false;
+                break;
+            default:
+                // The first accepted slice is deliberately a pure Taunt,
+                // not a mixed damage / utility spell with incidental threat.
+                return false;
+        }
+    }
+    return hasAttackMe && (hasTauntAura || hasAttackMe);
+}
+
 // These Vanilla Power Word: Shield ranks share the registered
 // spell_priest_power_word_shield SpellScript. Its only OnHit side effect is
 // applying Weakened Soul after a successful shield hit; it does not alter the
@@ -402,6 +445,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         hostile.z = hostileUnit->GetPositionZ();
         hostile.positionValid = true;
         hostile.alive = hostileUnit->IsAlive();
+        hostile.crowdControlProtected = IsCrowdControlProtected(hostileUnit);
 
         ThreatList const& threatList = hostileUnit->GetThreatManager().getThreatList();
         for (HostileReference* reference : threatList)
@@ -499,6 +543,34 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
             // narrower than action safety: it describes only a single-target
             // direct-heal effect, not proc closure, whole-action threat or
             // Core pre-impact admission.
+            if (member->GetClass() == CLASS_WARRIOR &&
+                combatAI->GetRole() == ROLE_TANK)
+            {
+                std::set<std::uint32_t> seenTauntSpellIds;
+                for (SpellEntry const* spell : combatAI->m_spellListTaunt)
+                {
+                    if (!spell || !spell->Id ||
+                        !seenTauntSpellIds.insert(spell->Id).second)
+                        continue;
+                    TankTauntSpellSnapshot tauntSpell;
+                    tauntSpell.spellId = spell->Id;
+                    tauntSpell.powerCost = Spell::CalculatePowerCost(
+                        spell, member, nullptr, nullptr, false);
+                    tauntSpell.powerType = static_cast<std::uint8_t>(spell->powerType);
+                    tauntSpell.supportedSingleTargetTaunt =
+                        IsSupportedWarriorTauntProfile(spell);
+                    memberData.tankTauntSpells.push_back(tauntSpell);
+                }
+                std::sort(
+                    memberData.tankTauntSpells.begin(),
+                    memberData.tankTauntSpells.end(),
+                    [](TankTauntSpellSnapshot const& lhs,
+                       TankTauntSpellSnapshot const& rhs)
+                    {
+                        return lhs.spellId < rhs.spellId;
+                    });
+            }
+
             if (combatAI->GetRole() == ROLE_HEALER &&
                 IsSupportedHealerClass(member->GetClass()))
             {

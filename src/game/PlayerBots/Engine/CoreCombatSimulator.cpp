@@ -8,6 +8,8 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapManager.h"
+#include "SpellEntry.h"
+#include "ThreatManager.h"
 #include "Movement/MotionMaster.h"
 #include "Movement/MovementGenerator.h"
 #include "Movement/TargetedMovementGenerator.h"
@@ -1172,7 +1174,9 @@ bool RunEngineCoreSpellHealSmokeTest(Map& map)
 // This fixture follows the same Core Player construction sequence as
 // PlayerBotAI::SpawnNewPlayer, but keeps its WorldSession local to the test.
 bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Player*& player,
-                          float x = 0.0f, float y = 6.0f, float z = 4.0f)
+                          float x = 0.0f, float y = 6.0f, float z = 4.0f,
+                          uint8 classId = CLASS_PRIEST,
+                          uint32 requiredSpellId = SIMULATOR_HEAL_SPELL_ID)
 {
     player = new Player(&session);
     uint8 gender = GENDER_MALE;
@@ -1180,7 +1184,7 @@ bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Pl
     Player::SelectRandomAppearance(RACE_HUMAN, gender, hairStyle, hairColor, face, facialHair, skin);
     uint32 const guidLow = sObjectMgr.GeneratePlayerLowGuid();
     std::string const name = sObjectMgr.GenerateFreePlayerName();
-    if (!player->Create(guidLow, name, RACE_HUMAN, CLASS_PRIEST, gender,
+    if (!player->Create(guidLow, name, RACE_HUMAN, classId, gender,
                         skin, face, hairStyle, hairColor, facialHair))
     {
         delete player;
@@ -1212,7 +1216,8 @@ bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Pl
     player->SetCanModifyStats(true);
     player->UpdateAllStats();
     player->SetPower(POWER_MANA, player->GetMaxPower(POWER_MANA));
-    return player->IsInWorld() && player->HasSpell(SIMULATOR_HEAL_SPELL_ID);
+    return player->IsInWorld() &&
+        (!requiredSpellId || player->HasSpell(requiredSpellId));
 }
 
 class SimulatorDeferredSpellAdmissionAI final : public PlayerAI
@@ -30132,6 +30137,238 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 }
 
 
+bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
+{
+    constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
+    CreatureInfo const* info = FindSafeCreatureTemplate();
+    uint32 partyFaction = 0, hostileFaction = 0;
+    if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
+        return false;
+
+    SimulatorActor hostile;
+    bool const hostileCreated =
+        CreateSimulatorActor(map, *info, hostileFaction, 9.0f, 6.0f, hostile);
+    WorldSession tankSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    WorldSession victimSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* tank = nullptr;
+    Player* victim = nullptr;
+    bool const playersCreated = hostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, tankSession, tank,
+                              0.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u) &&
+        CreateSimulatorPlayer(map, partyFaction, victimSession, victim,
+                              -4.0f, 6.0f, 4.0f);
+
+    ObjectGuid const tankGuid = tank ? tank->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const victimGuid = victim ? victim->GetObjectGuid() : ObjectGuid();
+
+    bool spellKnown = false;
+    bool spellShapeValid = false;
+    bool noDamageEffects = false;
+    bool victimThreatSeeded = false;
+    bool castAccepted = false;
+    bool targetSwitched = false;
+    bool threatNormalized = false;
+    bool auraExpected = false;
+    bool auraApplied = false;
+    bool auraRemoved = false;
+    bool auraLifecycleValid = false;
+    bool permanentThreatRetained = false;
+    bool cleaned = false;
+    float tankThreatBefore = 0.0f;
+    float victimThreatBefore = 0.0f;
+    float tankThreatAfterCast = 0.0f;
+    float victimThreatAfterCast = 0.0f;
+    float tankTempThreatAfterCast = 0.0f;
+    float tankThreatAfterAuraRemoval = 0.0f;
+    float tankTempThreatAfterRemoval = 0.0f;
+    uint32 castResultValue = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
+
+    SpellEntry const* tauntSpell = sSpellStore.LookupEntry(WARRIOR_TAUNT_SPELL_ID);
+    if (playersCreated && tank && victim && hostile.creature && tauntSpell)
+    {
+        tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
+        spellKnown = tank->HasSpell(WARRIOR_TAUNT_SPELL_ID);
+
+        bool hasAttackMe = false;
+        bool hasTauntAura = false;
+        noDamageEffects = true;
+        for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+        {
+            switch (tauntSpell->Effect[effect])
+            {
+                case SPELL_EFFECT_ATTACK_ME:
+                    hasAttackMe = true;
+                    break;
+                case SPELL_EFFECT_APPLY_AURA:
+                    hasTauntAura = hasTauntAura ||
+                        tauntSpell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT;
+                    break;
+                case SPELL_EFFECT_SCHOOL_DAMAGE:
+                case SPELL_EFFECT_WEAPON_DAMAGE:
+                case SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL:
+                case SPELL_EFFECT_NORMALIZED_WEAPON_DMG:
+                case SPELL_EFFECT_HEALTH_LEECH:
+                    noDamageEffects = false;
+                    break;
+                default:
+                    break;
+            }
+        }
+        auraExpected = hasTauntAura;
+        spellShapeValid = hasAttackMe;
+
+        uint32 const victimDamage = victim->DealDamage(
+            hostile.creature, 100u, nullptr, DIRECT_DAMAGE,
+            SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        uint32 const tankDamage = tank->DealDamage(
+            hostile.creature, 20u, nullptr, DIRECT_DAMAGE,
+            SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+        bool const initialVictimSelected =
+            hostile.creature->SelectHostileTarget() &&
+            hostile.creature->GetVictim() == victim;
+        tankThreatBefore = hostile.creature->GetThreatManager().getThreat(tank);
+        victimThreatBefore = hostile.creature->GetThreatManager().getThreat(victim);
+        victimThreatSeeded = victimDamage > 0u && tankDamage > 0u &&
+            initialVictimSelected && victimThreatBefore > tankThreatBefore;
+
+        if (spellKnown && spellShapeValid && noDamageEffects && victimThreatSeeded)
+        {
+            tank->SetFacingToObject(hostile.creature);
+            SpellCastResult const castResult =
+                tank->CastSpell(hostile.creature, tauntSpell, false);
+            castResultValue = static_cast<uint32>(castResult);
+            castAccepted = castResult == SPELL_CAST_OK;
+
+            HostileReference* tankReference = nullptr;
+            for (HostileReference* reference :
+                 hostile.creature->GetThreatManager().getThreatList())
+            {
+                if (reference &&
+                    reference->getUnitGuid() == tank->GetObjectGuid())
+                {
+                    tankReference = reference;
+                    break;
+                }
+            }
+
+            tankThreatAfterCast =
+                hostile.creature->GetThreatManager().getThreat(tank);
+            victimThreatAfterCast =
+                hostile.creature->GetThreatManager().getThreat(victim);
+            tankTempThreatAfterCast = tankReference
+                ? tankReference->getTempThreatModifyer() : 0.0f;
+            targetSwitched = castAccepted &&
+                hostile.creature->SelectHostileTarget() &&
+                hostile.creature->GetVictim() == tank;
+            threatNormalized = castAccepted &&
+                tankThreatAfterCast + 0.5f >= victimThreatBefore &&
+                std::fabs(victimThreatAfterCast - victimThreatBefore) <= 0.5f;
+
+            bool tauntAuraPresent = false;
+            for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+            {
+                if (tauntSpell->Effect[effect] == SPELL_EFFECT_APPLY_AURA &&
+                    tauntSpell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT)
+                {
+                    tauntAuraPresent =
+                        hostile.creature->GetAura(
+                            WARRIOR_TAUNT_SPELL_ID,
+                            SpellEffectIndex(effect)) != nullptr;
+                }
+            }
+            auraApplied = auraExpected ? tauntAuraPresent : !tauntAuraPresent;
+
+            // ATTACK_ME's threat increase is permanent; MOD_TAUNT's temporary
+            // threat adjustment is tracked independently through Aura removal.
+            hostile.creature->RemoveAurasDueToSpell(WARRIOR_TAUNT_SPELL_ID);
+            auraRemoved = !hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
+            tankThreatAfterAuraRemoval =
+                hostile.creature->GetThreatManager().getThreat(tank);
+            tankTempThreatAfterRemoval = 0.0f;
+            for (HostileReference* reference :
+                 hostile.creature->GetThreatManager().getThreatList())
+            {
+                if (reference &&
+                    reference->getUnitGuid() == tank->GetObjectGuid())
+                {
+                    tankTempThreatAfterRemoval =
+                        reference->getTempThreatModifyer();
+                    break;
+                }
+            }
+            auraLifecycleValid = auraApplied && auraRemoved &&
+                std::fabs(tankTempThreatAfterRemoval) <= 0.01f;
+            permanentThreatRetained = castAccepted &&
+                tankThreatAfterAuraRemoval + 0.5f >= victimThreatBefore;
+        }
+    }
+
+    auto cleanup = [&]() -> bool
+    {
+        if (hostile.creature)
+        {
+            hostile.creature->RemoveAurasDueToSpell(WARRIOR_TAUNT_SPELL_ID);
+            hostile.creature->AttackStop();
+            hostile.creature->CombatStop(true);
+        }
+        if (tank)
+        {
+            tank->AttackStop();
+            tank->CombatStop(false);
+        }
+        if (victim)
+        {
+            victim->AttackStop();
+            victim->CombatStop(false);
+        }
+        bool const hostileCleaned = DestroySimulatorActor(map, hostile);
+        if (tankSession.GetPlayer())
+            tankSession.LogoutPlayer(false);
+        if (victimSession.GetPlayer())
+            victimSession.LogoutPlayer(false);
+        bool const sessionsCleaned =
+            !tankSession.GetPlayer() && !victimSession.GetPlayer();
+        bool const playersDetached =
+            (!tankGuid || map.GetUnit(tankGuid) == nullptr) &&
+            (!victimGuid || map.GetUnit(victimGuid) == nullptr);
+        tank = nullptr;
+        victim = nullptr;
+        return hostileCleaned && sessionsCleaned && playersDetached;
+    };
+    cleaned = cleanup();
+
+    bool const passed = spellKnown && spellShapeValid && noDamageEffects &&
+        victimThreatSeeded && castAccepted && targetSwitched &&
+        threatNormalized && auraApplied && auraLifecycleValid &&
+        permanentThreatRetained && cleaned;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        spellKnown ? 1u : 0u,
+        spellShapeValid ? 1u : 0u,
+        noDamageEffects ? 1u : 0u,
+        victimThreatSeeded ? 1u : 0u,
+        castAccepted ? 1u : 0u,
+        castResultValue,
+        targetSwitched ? 1u : 0u,
+        threatNormalized ? 1u : 0u,
+        tankThreatBefore,
+        victimThreatBefore,
+        tankThreatAfterCast,
+        victimThreatAfterCast,
+        auraExpected ? 1u : 0u,
+        auraApplied ? 1u : 0u,
+        tankTempThreatAfterCast,
+        auraRemoved ? 1u : 0u,
+        tankTempThreatAfterRemoval,
+        permanentThreatRetained ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F62a cast the real Vanilla Warrior Taunt spell against a hostile attacking a party member, observed Core switch the victim and permanently normalize Tank threat, then removed the spell Aura and verified temporary threat cleanup without losing the permanent Taunt threat.");
+    return passed;
+}
+
+
 bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
 {
     CreatureInfo const* info = FindSafeCreatureTemplate();
@@ -32873,6 +33110,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const stopStaleChasePassed = RunEngineCoreStopStaleChaseActionSmokeTest(*map);
     bool const stopChasePassed = RunEngineCoreStopChaseSmokeTest(*map);
     bool const dpsAssistPassed = RunEngineCoreDpsAssistSmokeTest(*map);
+    bool const tankTauntCorePassed = RunEngineCoreTankTauntCoreSmokeTest(*map);
     bool tankThreatAcquisitionPassed = false;
     bool tankAggroRecoveryPassed = false;
     bool tankSustainedThreatPassed = false;
@@ -32921,6 +33159,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               selectHostileTargetPassed && chaseTargetPassed &&
                               moveDistancePassed && stopStaleChasePassed && stopChasePassed &&
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
+                              tankTauntCorePassed &&
                               tankThreatAcquisitionPassed &&
                               tankAggroRecoveryPassed &&
                               tankSustainedThreatPassed && tankSustainedPressurePassed &&
@@ -32938,7 +33177,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -32963,6 +33202,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              tankMultiTargetChurnPassed ? 1u : 0u,
              tankMultiTargetRemovalPassed ? 1u : 0u,
              tankMultiTargetStaleDispatchPassed ? 1u : 0u,
+             tankTauntCorePassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

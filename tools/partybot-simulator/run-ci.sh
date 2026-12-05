@@ -582,6 +582,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_targe
     exit 1
 fi
 
+f62a_taunt_line="$(grep -F '[PartyBotSimulator] F62a Warrior Taunt Core lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in "spellKnown=1" "spellShape=1" "noDamageEffects=1" "victimThreatSeeded=1" "castAccepted=1" "targetSwitched=1" "threatNormalized=1" "auraApplied=1" "auraRemoved=1" "permanentThreatRetained=1" "cleanup=1"; do
+    if [[ "$f62a_taunt_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F62a Warrior Taunt assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F62a cast the real Vanilla Warrior Taunt spell against a hostile attacking a party member, observed Core switch the victim and permanently normalize Tank threat, then removed the spell Aura and verified temporary threat cleanup without losing the permanent Taunt threat." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F62a Warrior Taunt PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f59b_multi_hostile_line="$(grep -F '[PartyBotSimulator] F59b multi-hostile isolation:' "$LOG_FILE" | tail -n 1)"
 for expected in "secondAddSeeded=1" "secondAddSnapshot=1" "secondAddCandidate=1" "secondAddPreserved=1" "recoverySecondAddCandidate=1" "recoverySecondAddPreserved=1"; do
     if [[ "$f59b_multi_hostile_line" != *"$expected"* ]]; then
@@ -600,7 +612,7 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "dpsGroupSnapshot=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
+for expected in "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

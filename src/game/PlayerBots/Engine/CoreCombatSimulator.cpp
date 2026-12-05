@@ -30194,8 +30194,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
     bool spellProfileValid = false;
     bool initialVictimSelected = false;
     bool candidateSelected = false;
+    bool liveGcdInjected = false;
     bool liveGcdRejected = false;
     bool rejectionNoSideEffect = false;
+    std::uint32_t liveGcdRejectedStatus = 0;
+    std::uint32_t liveGcdRejectedResult = 0;
+    std::string liveGcdRejectedReason = "not_attempted";
     bool refreshedCandidateSelected = false;
     bool castAccepted = false;
     bool targetSwitched = false;
@@ -30393,15 +30397,21 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
                     report.candidates[report.selectedIndices[0]].status ==
                         CandidateStatus::Selected;
 
-                // Change only live GCD state after candidate selection. The
-                // map-thread Core preflight must reject before any cast/effect.
-                tank->AddGCD(tauntSpell);
+                // Taunt's DBC row may have no normal StartRecoveryTime. Force
+                // a bounded live GCD after selection so this specifically tests
+                // the CoreAction final-preflight race, not the DBC's baseline.
+                tank->AddGCD(tauntSpell, 1500u);
+                liveGcdInjected = tank->HasGCD(tauntSpell);
                 engine.ExecuteSelected(context, report);
                 if (!report.selectedIndices.empty())
                 {
                     CandidateEvaluation const& rejected =
                         report.candidates[report.selectedIndices[0]];
-                    liveGcdRejected = rejected.status == CandidateStatus::ExecutionFailed &&
+                    liveGcdRejectedStatus = static_cast<std::uint32_t>(rejected.status);
+                    liveGcdRejectedResult = static_cast<std::uint32_t>(rejected.actionResult);
+                    liveGcdRejectedReason = rejected.reason;
+                    liveGcdRejected = liveGcdInjected &&
+                        rejected.status == CandidateStatus::ExecutionFailed &&
                         rejected.actionResult == ActionResult::Impossible &&
                         rejected.reason == "warrior_taunt_live_preflight_rejected";
                 }
@@ -30487,7 +30497,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         permanentThreatRetained && cleaned;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u liveGcdRejected=%u rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
         hostileCreated ? 1u : 0u, tankPlayerCreated ? 1u : 0u,
         victimPlayerCreated ? 1u : 0u, groupCreateAttempted ? 1u : 0u,
         groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,
@@ -30495,7 +30505,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(Map& map)
         groupReady ? 1u : 0u, defensiveStanceAccepted ? 1u : 0u,
         defensiveStanceApplied ? 1u : 0u, snapshotValid ? 1u : 0u,
         spellProfileValid ? 1u : 0u, initialVictimSelected ? 1u : 0u,
-        candidateSelected ? 1u : 0u, liveGcdRejected ? 1u : 0u,
+        candidateSelected ? 1u : 0u, liveGcdInjected ? 1u : 0u,
+        liveGcdRejected ? 1u : 0u, liveGcdRejectedStatus,
+        liveGcdRejectedResult, liveGcdRejectedReason.c_str(),
         rejectionNoSideEffect ? 1u : 0u, refreshedCandidateSelected ? 1u : 0u,
         castAccepted ? 1u : 0u, tauntCastResult,
         targetSwitched ? 1u : 0u, threatNormalized ? 1u : 0u,

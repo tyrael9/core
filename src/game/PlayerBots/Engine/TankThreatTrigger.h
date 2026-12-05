@@ -1,0 +1,221 @@
+#ifndef MANGOS_PARTYBOT_TANK_THREAT_TRIGGER_H
+#define MANGOS_PARTYBOT_TANK_THREAT_TRIGGER_H
+
+#include "Trigger.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace PartyBotEngine
+{
+// Initial Tank-role threat acquisition policy.
+//
+// This policy is deliberately separate from the Main Tank assignment: a
+// Tank-role bot may be an off-tank, while a human Main Tank remains the party's
+// assist anchor. Candidate generation requires a complete hostile-source
+// snapshot and only considers current, same-shard party victims.
+class TankThreatTrigger final : public Trigger
+{
+public:
+    std::string const& GetName() const override { return m_name; }
+
+    bool IsActive(DecisionContext const& context) const override
+    {
+        PartyRole const role = static_cast<PartyRole>(context.bot.roleId);
+        return context.bot.online && context.bot.alive &&
+            (role == PartyRole::Tank || role == PartyRole::MainTank) &&
+            context.bot.mapId == context.snapshot.mapId &&
+            context.bot.instanceId == context.snapshot.instanceId;
+    }
+
+    void CollectCandidates(DecisionContext const& context,
+                           std::vector<ActionCandidate>& candidates) const override
+    {
+        if (!IsActive(context) || !context.snapshot.hostilesComplete)
+            return;
+
+        for (HostileSnapshot const& hostile : context.snapshot.hostiles)
+        {
+            if (!hostile.guid ||
+                !HasUniqueHostileIdentity(context.snapshot, hostile.guid) ||
+                !hostile.alive || hostile.crowdControlProtected ||
+                hostile.guid == context.bot.guid ||
+                hostile.guid == context.bot.victimGuid)
+                continue;
+
+            PartyMemberSnapshot const* victim =
+                ResolvePartyVictim(context.snapshot, hostile);
+            if (!victim || victim->guid == context.bot.guid || IsTank(*victim))
+                continue;
+
+            ActionCandidate candidate;
+            candidate.actionName = context.bot.selectionGuid == hostile.guid
+                ? "core_attack_target"
+                : "core_select_hostile_target";
+            candidate.targetGuid = hostile.guid;
+            candidate.basePriority = GetPeelPriority(*victim);
+            candidate.channel = ActionChannel::Targeting;
+            candidates.push_back(candidate);
+        }
+    }
+
+private:
+    static PartyRole RoleOf(PartyMemberSnapshot const& member)
+    {
+        return static_cast<PartyRole>(member.roleId);
+    }
+
+    static bool IsTank(PartyMemberSnapshot const& member)
+    {
+        PartyRole const role = RoleOf(member);
+        return member.isMainTank || role == PartyRole::Tank ||
+               role == PartyRole::MainTank;
+    }
+
+    static bool IsCurrentPartyMember(PartySnapshot const& snapshot,
+                                     PartyMemberSnapshot const& member)
+    {
+        return member.online && member.alive &&
+            member.mapId == snapshot.mapId &&
+            member.instanceId == snapshot.instanceId;
+    }
+
+    static bool HasUniqueHostileIdentity(PartySnapshot const& snapshot,
+                                         Guid hostileGuid)
+    {
+        if (!hostileGuid)
+            return false;
+
+        std::size_t matches = 0;
+        for (HostileSnapshot const& candidate : snapshot.hostiles)
+        {
+            if (candidate.guid == hostileGuid && ++matches > 1)
+                return false;
+        }
+        return matches == 1;
+    }
+
+    static bool HasReliablePartyThreatOrdering(
+        PartySnapshot const& snapshot, HostileSnapshot const& hostile)
+    {
+        // Fallback ranking compares every party member represented in this
+        // hostile's threat list. A duplicate Group GUID/row, or one unusable
+        // party threat row, could hide the true highest-threat owner and make
+        // a lower-threat DPS appear to be the victim.
+        for (std::size_t i = 0; i < snapshot.members.size(); ++i)
+        {
+            PartyMemberSnapshot const& member = snapshot.members[i];
+            Guid const memberGuid = member.guid;
+            if (!memberGuid)
+                return false;
+
+            for (std::size_t j = i + 1; j < snapshot.members.size(); ++j)
+                if (snapshot.members[j].guid == memberGuid)
+                    return false;
+
+            ThreatEntrySnapshot const* partyThreat = nullptr;
+            for (ThreatEntrySnapshot const& entry : hostile.threat)
+            {
+                if (entry.unitGuid != memberGuid)
+                    continue;
+                if (partyThreat)
+                    return false;
+                partyThreat = &entry;
+            }
+
+            // Do not drop an unreadable Tank/Main Tank row and rank a lower
+            // DPS row instead. Foreign/non-party rows are not ranking inputs.
+            if (partyThreat &&
+                (!IsCurrentPartyMember(snapshot, member) ||
+                 !partyThreat->online || !partyThreat->accessible ||
+                 !std::isfinite(partyThreat->threat) ||
+                 partyThreat->threat < 0.0f))
+                return false;
+        }
+        return true;
+    }
+
+    static PartyMemberSnapshot const* FindUniqueMember(
+        PartySnapshot const& snapshot, Guid memberGuid)
+    {
+        if (!memberGuid)
+            return nullptr;
+
+        PartyMemberSnapshot const* found = nullptr;
+        for (PartyMemberSnapshot const& member : snapshot.members)
+        {
+            if (member.guid != memberGuid)
+                continue;
+            if (found)
+                return nullptr;
+            found = &member;
+        }
+        return found;
+    }
+
+    static PartyMemberSnapshot const* ResolvePartyVictim(
+        PartySnapshot const& snapshot, HostileSnapshot const& hostile)
+    {
+        if (PartyMemberSnapshot const* victim =
+                FindUniqueMember(snapshot, hostile.victimGuid))
+        {
+            if (IsCurrentPartyMember(snapshot, *victim))
+                return victim;
+        }
+
+        // If Core's current victim is not a current party member, any
+        // duplicate/missing member identity, duplicate row, unusable party
+        // row, or tied highest threat makes the fallback ranking ambiguous.
+        // Do not drop one row and select a lower-threat DPS instead.
+        if (!HasReliablePartyThreatOrdering(snapshot, hostile))
+            return nullptr;
+
+        // Use only accessible, online, finite same-shard party threat entries.
+        // Unknown, foreign or malformed values must never create a tank intent.
+        PartyMemberSnapshot const* bestMember = nullptr;
+        float bestThreat = -1.0f;
+        bool ambiguousHighestThreat = false;
+        for (ThreatEntrySnapshot const& entry : hostile.threat)
+        {
+            if (!entry.unitGuid || !entry.online || !entry.accessible ||
+                !std::isfinite(entry.threat) || entry.threat < 0.0f)
+                continue;
+
+            PartyMemberSnapshot const* member =
+                FindUniqueMember(snapshot, entry.unitGuid);
+            if (!member || !IsCurrentPartyMember(snapshot, *member))
+                continue;
+
+            if (!bestMember || entry.threat > bestThreat)
+            {
+                bestMember = member;
+                bestThreat = entry.threat;
+                ambiguousHighestThreat = false;
+            }
+            else if (entry.threat == bestThreat)
+                ambiguousHighestThreat = true;
+        }
+        // Core's current victim is unavailable/outside this Group. Equal
+        // highest party threat values do not identify a unique victim; do not
+        // let threat-list iteration order choose which member to peel.
+        return ambiguousHighestThreat ? nullptr : bestMember;
+    }
+
+    static float GetPeelPriority(PartyMemberSnapshot const& victim)
+    {
+        PartyRole const role = RoleOf(victim);
+        if (role == PartyRole::Healer)
+            return 320.0f;
+        if (role == PartyRole::MeleeDamage ||
+            role == PartyRole::RangedDamage)
+            return 260.0f;
+        if (role == PartyRole::Support)
+            return 230.0f;
+        return 220.0f;
+    }
+
+    std::string m_name = "tank_threat";
+};
+} // namespace PartyBotEngine
+
+#endif

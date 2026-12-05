@@ -24,6 +24,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "World.h"
+#include "Map.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
 #include "Utilities/Random.h"
@@ -2399,7 +2400,14 @@ void SpellCaster::AddGCD(SpellEntry const* spellEntry, uint32 forcedDuration /*=
     if (!gcdRecTime)
         return;
 
-    m_GCDCatMap.emplace(spellEntry->StartRecoveryCategory, std::chrono::milliseconds(gcdRecTime) + sWorld.GetCurrentClockTime());
+    // Unit::Update prunes GCD entries with the owning Map clock. Anchor the
+    // deadline to that same clock when available; isolated Map updates (and
+    // early object updates) need not advance the enclosing World tick.
+    Map const* const map = GetMap();
+    TimePoint const now = map ? map->GetCurrentClockTime()
+                              : sWorld.GetCurrentClockTime();
+    m_GCDCatMap.emplace(spellEntry->StartRecoveryCategory,
+        std::chrono::milliseconds(gcdRecTime) + now);
 }
 
 bool SpellCaster::HasGCD(SpellEntry const* spellEntry) const

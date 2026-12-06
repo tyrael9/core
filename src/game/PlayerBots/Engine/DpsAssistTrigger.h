@@ -4,6 +4,7 @@
 #include "Trigger.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace PartyBotEngine
@@ -29,9 +30,14 @@ public:
     void CollectCandidates(DecisionContext const& context,
                            std::vector<ActionCandidate>& candidates) const override
     {
-        if (context.snapshot.hostilesComplete)
-            context.coordinator.ReconcileHostileAssignments(
-                context.snapshot, context.nowMs);
+        // DPS must not choose from a partial hostile scan: an unseen source
+        // may be the Main Tank target, a peel, or a CC-protected hostile.
+        // Ambiguous party/hostile GUIDs also make assist attribution unsafe.
+        if (!HasUnambiguousSnapshot(context.snapshot, context.bot.guid))
+            return;
+
+        context.coordinator.ReconcileHostileAssignments(
+            context.snapshot, context.nowMs);
 
         for (HostileSnapshot const& hostile : context.snapshot.hostiles)
         {
@@ -63,6 +69,39 @@ public:
     }
 
 private:
+    static bool HasUnambiguousSnapshot(
+        PartySnapshot const& snapshot, Guid botGuid)
+    {
+        if (!snapshot.hostilesComplete || !botGuid)
+            return false;
+
+        bool botPresent = false;
+        for (std::size_t i = 0; i < snapshot.members.size(); ++i)
+        {
+            PartyMemberSnapshot const& member = snapshot.members[i];
+            if (!member.guid)
+                return false;
+            if (member.guid == botGuid)
+                botPresent = true;
+            for (std::size_t j = 0; j < i; ++j)
+                if (snapshot.members[j].guid == member.guid)
+                    return false;
+        }
+        if (!botPresent)
+            return false;
+
+        for (std::size_t i = 0; i < snapshot.hostiles.size(); ++i)
+        {
+            HostileSnapshot const& hostile = snapshot.hostiles[i];
+            if (!hostile.guid)
+                return false;
+            for (std::size_t j = 0; j < i; ++j)
+                if (snapshot.hostiles[j].guid == hostile.guid)
+                    return false;
+        }
+        return true;
+    }
+
     static PartyRole RoleOf(PartyMemberSnapshot const& member)
     {
         return static_cast<PartyRole>(member.roleId);
@@ -120,22 +159,37 @@ private:
 
         PartyMemberSnapshot const* bestMember = nullptr;
         float bestThreat = -1.0f;
-        for (ThreatEntrySnapshot const& entry : hostile.threat)
+        bool tiedHighestThreat = false;
+        for (std::size_t i = 0; i < hostile.threat.size(); ++i)
         {
-            if (!entry.online || !entry.accessible || entry.threat < 0.0f)
+            ThreatEntrySnapshot const& entry = hostile.threat[i];
+            PartyMemberSnapshot const* member =
+                snapshot.FindMember(entry.unitGuid);
+            if (!member)
+                continue;
+            if (!member->online || !member->alive)
                 continue;
 
-            PartyMemberSnapshot const* member = snapshot.FindMember(entry.unitGuid);
-            if (!member || !member->online || !member->alive)
-                continue;
+            // A repeated, inaccessible, offline, non-finite or negative party
+            // row means the true highest-threat recipient is not knowable.
+            // Do not silently drop it and select a lower-threat party member.
+            for (std::size_t j = 0; j < i; ++j)
+                if (hostile.threat[j].unitGuid == entry.unitGuid)
+                    return nullptr;
+            if (!entry.online || !entry.accessible ||
+                !std::isfinite(entry.threat) || entry.threat < 0.0f)
+                return nullptr;
 
             if (!bestMember || entry.threat > bestThreat)
             {
                 bestMember = member;
                 bestThreat = entry.threat;
+                tiedHighestThreat = false;
             }
+            else if (entry.threat == bestThreat)
+                tiedHighestThreat = true;
         }
-        return bestMember;
+        return tiedHighestThreat ? nullptr : bestMember;
     }
 
     static float GetAssistPriority(PartySnapshot const& snapshot,

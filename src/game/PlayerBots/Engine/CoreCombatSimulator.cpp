@@ -27518,6 +27518,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
         snapshot.instanceId = map.GetInstanceId();
         snapshot.epoch = epoch;
         snapshot.capturedAtMs = WorldTimer::getMSTime();
+        snapshot.hostilesComplete = true;
 
         PartyMemberSnapshot botMember;
         botMember.guid = botGuid;

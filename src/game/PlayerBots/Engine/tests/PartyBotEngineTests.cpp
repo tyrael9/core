@@ -7303,6 +7303,7 @@ void TestDpsAssistPolicyComposition()
     // alternative, and crowd-control-protected targets are never proposed.
     PartySnapshot snapshot;
     snapshot.epoch = 84;
+    snapshot.hostilesComplete = true;
     PartyMemberSnapshot dpsBot, mainTank, healer;
     ConfigureMember(dpsBot, 11, PartyRole::RangedDamage, 100, 100);
     ConfigureMember(mainTank, 22, PartyRole::Tank, 100, 100, true);
@@ -7365,6 +7366,7 @@ void TestDpsAssistPolicyComposition()
     // A non-Main-Tank tank assist still outranks an emergency healer peel.
     PartySnapshot roleSnapshot;
     roleSnapshot.epoch = 85;
+    roleSnapshot.hostilesComplete = true;
     PartyMemberSnapshot roleBot, offTank, roleHealer;
     ConfigureMember(roleBot, 101, PartyRole::MeleeDamage, 100, 100);
     ConfigureMember(offTank, 102, PartyRole::Tank, 100, 100, false);
@@ -7395,6 +7397,7 @@ void TestDpsAssistPolicyComposition()
     // online party threat references to identify a peel target.
     PartySnapshot fallbackSnapshot;
     fallbackSnapshot.epoch = 86;
+    fallbackSnapshot.hostilesComplete = true;
     PartyMemberSnapshot fallbackBot, fallbackHealer, fallbackTank;
     ConfigureMember(fallbackBot, 201, PartyRole::RangedDamage, 100, 100);
     ConfigureMember(fallbackHealer, 202, PartyRole::Healer, 100, 100);
@@ -7419,8 +7422,19 @@ void TestDpsAssistPolicyComposition()
     healerThreat.threat = 5.0f;
     healerThreat.online = true;
     healerThreat.accessible = true;
+    ThreatEntrySnapshot inaccessibleForeignThreat = inaccessibleTankThreat;
+    inaccessibleForeignThreat.unitGuid = 2998;
+    ThreatEntrySnapshot offlineForeignThreat = offlineTankThreat;
+    offlineForeignThreat.unitGuid = 2999;
+    ThreatEntrySnapshot nonFiniteForeignThreat;
+    nonFiniteForeignThreat.unitGuid = 2997;
+    nonFiniteForeignThreat.threat =
+        std::numeric_limits<float>::quiet_NaN();
+    nonFiniteForeignThreat.online = true;
+    nonFiniteForeignThreat.accessible = true;
     fallbackHostile.threat = {
-        inaccessibleTankThreat, offlineTankThreat, healerThreat
+        inaccessibleForeignThreat, offlineForeignThreat,
+        nonFiniteForeignThreat, healerThreat
     };
     fallbackSnapshot.hostiles = {fallbackHostile};
     DecisionContext fallbackContext(
@@ -7432,10 +7446,73 @@ void TestDpsAssistPolicyComposition()
     assert(fallbackCandidate);
     assert(fallbackCandidate->basePriority == 260.0f);
 
+    // An inaccessible/offline party row must not be discarded in favour of
+    // a lower-threat healer row: the unknown row may be the real threat leader.
+    PartySnapshot inaccessiblePartyThreat = fallbackSnapshot;
+    inaccessiblePartyThreat.hostiles[0].threat.push_back(inaccessibleTankThreat);
+    DecisionContext inaccessibleThreatContext(
+        inaccessiblePartyThreat, fallbackBot, coordinator, 3100);
+    candidates.clear();
+    trigger.CollectCandidates(inaccessibleThreatContext, candidates);
+    assert(candidates.empty());
+
+    // Duplicate party threat rows and tied highest threat are ambiguous; neither
+    // may be resolved by threat-list iteration order.
+    ThreatEntrySnapshot validTankThreat;
+    validTankThreat.unitGuid = fallbackTank.guid;
+    validTankThreat.threat = 10.0f;
+    validTankThreat.online = true;
+    validTankThreat.accessible = true;
+    PartySnapshot duplicatePartyThreat = fallbackSnapshot;
+    duplicatePartyThreat.hostiles[0].threat.push_back(validTankThreat);
+    duplicatePartyThreat.hostiles[0].threat.push_back(validTankThreat);
+    DecisionContext duplicateThreatContext(
+        duplicatePartyThreat, fallbackBot, coordinator, 3200);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateThreatContext, candidates);
+    assert(candidates.empty());
+
+    ThreatEntrySnapshot tiedTankThreat = validTankThreat;
+    tiedTankThreat.threat = healerThreat.threat;
+    PartySnapshot tiedPartyThreat = fallbackSnapshot;
+    tiedPartyThreat.hostiles[0].threat.push_back(tiedTankThreat);
+    DecisionContext tiedThreatContext(
+        tiedPartyThreat, fallbackBot, coordinator, 3300);
+    candidates.clear();
+    trigger.CollectCandidates(tiedThreatContext, candidates);
+    assert(candidates.empty());
+
+    // Incomplete scans and ambiguous snapshot identity fail closed before
+    // either target selection or attack candidates can be proposed.
+    PartySnapshot incompleteSnapshot = snapshot;
+    incompleteSnapshot.hostilesComplete = false;
+    DecisionContext incompleteContext(
+        incompleteSnapshot, dpsBot, coordinator, 3400);
+    candidates.clear();
+    trigger.CollectCandidates(incompleteContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot duplicateMemberSnapshot = snapshot;
+    duplicateMemberSnapshot.members.push_back(mainTank);
+    DecisionContext duplicateMemberContext(
+        duplicateMemberSnapshot, dpsBot, coordinator, 3500);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateMemberContext, candidates);
+    assert(candidates.empty());
+
+    PartySnapshot duplicateHostileSnapshot = snapshot;
+    duplicateHostileSnapshot.hostiles.push_back(mainTankTarget);
+    DecisionContext duplicateHostileContext(
+        duplicateHostileSnapshot, dpsBot, coordinator, 3600);
+    candidates.clear();
+    trigger.CollectCandidates(duplicateHostileContext, candidates);
+    assert(candidates.empty());
+
     // Dead/offline assist members, unassigned hostiles, non-DPS bots and
     // unavailable DPS bots must not generate actionable candidates.
     PartySnapshot inactiveSnapshot;
     inactiveSnapshot.epoch = 87;
+    inactiveSnapshot.hostilesComplete = true;
     PartyMemberSnapshot inactiveBot, deadMainTank;
     ConfigureMember(inactiveBot, 301, PartyRole::RangedDamage, 100, 100);
     ConfigureMember(deadMainTank, 302, PartyRole::MainTank, 100, 100, true);

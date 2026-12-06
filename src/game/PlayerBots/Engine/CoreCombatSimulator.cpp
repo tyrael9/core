@@ -30518,8 +30518,6 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool shieldBlockSnapshotEquipmentMatches = false;
     bool shieldBlockSnapshotAuraMatches = false;
     bool shieldBlockHostileClosureValid = false;
-    bool shieldBlockVictimPreserved = false;
-    bool shieldBlockThreatPreserved = false;
     bool shieldBlockNoCast = true;
     std::uint32_t shieldBlockPowerCost = 0;
     std::uint32_t shieldBlockDurationMs = 0;

@@ -24,6 +24,9 @@ struct HostileOwnershipLease
 {
     Guid hostileGuid = 0;
     Guid ownerGuid = 0;
+    // Process-unique generation prevents an old candidate from becoming valid
+    // after the same hostile has been released and reassigned.
+    std::uint64_t leaseId = 0;
     Guid observedVictimGuid = 0;
     Guid mainTankTargetGuid = 0;
     std::uint32_t groupId = 0;

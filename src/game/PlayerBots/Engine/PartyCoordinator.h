@@ -131,6 +131,9 @@ public:
                           std::uint32_t expiresAtMs, std::uint32_t nowMs);
     bool GetHostileAssignment(Guid hostileGuid, std::uint32_t nowMs,
                               HostileOwnershipLease& lease);
+    bool IsHostileAssignmentCurrent(
+        Guid hostileGuid, Guid ownerGuid, std::uint64_t leaseId,
+        PartySnapshot const& snapshot, std::uint32_t nowMs);
     bool HasHostileAssignment(Guid hostileGuid, Guid exceptOwner,
                               std::uint32_t nowMs);
     bool ReleaseHostileAssignment(Guid hostileGuid, Guid ownerGuid);

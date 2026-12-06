@@ -37,6 +37,26 @@ std::atomic<ActionId>& GetNextGlobalActionId()
     return nextId;
 }
 
+std::atomic<std::uint64_t>& GetNextGlobalHostileLeaseId()
+{
+    static std::atomic<std::uint64_t> nextId(1);
+    return nextId;
+}
+
+std::uint64_t AllocateGlobalHostileLeaseId()
+{
+    std::atomic<std::uint64_t>& nextId = GetNextGlobalHostileLeaseId();
+    std::uint64_t candidate = nextId.load(std::memory_order_relaxed);
+    while (candidate)
+    {
+        std::uint64_t const next = candidate + 1;
+        if (nextId.compare_exchange_weak(candidate, next,
+                std::memory_order_relaxed, std::memory_order_relaxed))
+            return candidate;
+    }
+    return 0;
+}
+
 ActionId AllocateGlobalActionId()
 {
     std::atomic<ActionId>& nextId = GetNextGlobalActionId();
@@ -439,6 +459,21 @@ bool PartyCoordinator::TryAssignHostile(
         m_hostileOwnershipLeases.size() >= MaxHostileOwnershipLeases)
         return false;
 
+    // Exact renewals retain their generation; a kind or target-context change
+    // gets a new ID even when the owner remains the same.
+    bool const sameAssignment = existing != m_hostileOwnershipLeases.end() &&
+        existing->kind == lease.kind &&
+        existing->observedVictimGuid == lease.observedVictimGuid &&
+        existing->mainTankTargetGuid == lease.mainTankTargetGuid &&
+        existing->groupId == lease.groupId &&
+        existing->mapId == lease.mapId &&
+        existing->instanceId == lease.instanceId &&
+        existing->encounterId == lease.encounterId;
+    lease.leaseId = sameAssignment
+        ? existing->leaseId : AllocateGlobalHostileLeaseId();
+    if (!lease.leaseId)
+        return false;
+
     // The generic Target reservation remains the shared exclusivity guard,
     // so typed ownership cannot race another target reservation for this GUID.
     Reservation reservation;
@@ -481,6 +516,32 @@ bool PartyCoordinator::GetHostileAssignment(
         return false;
     lease = *found;
     return true;
+}
+
+bool PartyCoordinator::IsHostileAssignmentCurrent(
+    Guid hostileGuid, Guid ownerGuid, std::uint64_t leaseId,
+    PartySnapshot const& snapshot, std::uint32_t nowMs)
+{
+    PruneExpired(nowMs);
+    if (!m_encounterActive || !m_encounterId || !hostileGuid ||
+        !ownerGuid || !leaseId ||
+        snapshot.groupId != m_encounterGroupId ||
+        snapshot.mapId != m_encounterMapId ||
+        snapshot.instanceId != m_encounterInstanceId)
+        return false;
+
+    HostileOwnershipLease const* found = nullptr;
+    for (HostileOwnershipLease const& lease : m_hostileOwnershipLeases)
+    {
+        if (lease.hostileGuid != hostileGuid)
+            continue;
+        if (found)
+            return false;
+        found = &lease;
+    }
+    return found && found->ownerGuid == ownerGuid &&
+        found->leaseId == leaseId &&
+        HostileOwnershipPolicy::IsLeaseCurrent(snapshot, *found, m_encounterId);
 }
 
 bool PartyCoordinator::HasHostileAssignment(

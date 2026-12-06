@@ -28894,17 +28894,21 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             bot->AttackStop();
             bot->CombatStop(false);
             bot->SetSelectionGuid(ObjectGuid());
-            mainTank->AttackStop();
-            mainTank->CombatStop(false);
 
-            bool const temporaryTargetRemoved =
-                DestroySimulatorActor(map, nextMainTankTarget);
+            // Return the MainTank to A directly instead of calling
+            // CombatStop(false). The latter clears the live hostile-reference
+            // relationship that the following F59 Tank fixture deliberately
+            // rebuilds and can leave the shared Map's target/aggro baseline
+            // different from the pre-F65b state.
             bool const originalMainTankTargetRestored =
-                temporaryTargetRemoved &&
                 mainTank->Attack(mainTankTarget.creature, true) &&
                 mainTank->GetVictim() == mainTankTarget.creature;
+            bool const temporaryTargetRemoved =
+                originalMainTankTargetRestored &&
+                DestroySimulatorActor(map, nextMainTankTarget);
             handoffFixtureRestored =
                 temporaryTargetRemoved && originalMainTankTargetRestored &&
+                mainTank->GetVictim() == mainTankTarget.creature &&
                 bot->GetVictim() == nullptr;
         }
 

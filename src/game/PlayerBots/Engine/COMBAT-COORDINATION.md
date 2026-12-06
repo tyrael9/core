@@ -216,6 +216,18 @@ Acceptance gates:
 4. **Party arbitration:** combine role intents against one fresh party/encounter view, apply deterministic priority and dependencies, invalidate the view after successful mutations, and preserve exact action terminal/cleanup semantics.
 5. **Cross-role regression:** in one five-Player Core fixture, exercise Tank target/threat, DPS assist/damage, a healer reservation, and at least one CC/interrupt conflict. Assert the final Core state, not only the proposed candidates.
 
+### F66 — bounded DPS damage/threat action (planned after F65b acceptance)
+
+F66 must reuse the existing `ThreatBudgetPolicy`, Coordinator reservations, Core threat calculator and terminal lifecycle; do not create a second DPS scheduler or a parallel threat ledger.
+
+1. **Select one real Vanilla 5875 spell profile first.** Audit loaded SpellEntry/SpellThreatEntry and Core hooks, then choose only a single-hostile direct-damage spell whose complete action impact can be closed. Reject scripts, triggered children, procs on caster/target, weapon-proc side paths, reflect, area/chain/near selectors, channels, periodic effects and positive/negative mixed effect sets unless their exact recipients and threat are explicitly enumerated. If no suitable row survives, do not force a spell choice.
+2. **Calculate a conservative Core-aligned impact.** Use Core-derived applied-damage evidence or a proven upper bound through the same spell modifiers, school/threat multiplier and `ThreatCalcHelper`; never treat tooltip/base points as applied damage. Resolve the actual threat owner and all affected hostile GUIDs. Unknown, stale, duplicated or incomplete closure remains `Unknown` and fails closed.
+3. **Revalidate at the effect boundary.** `Spell::prepare` may defer even an instant spell through a `SpellEvent`. Recheck live actor/target/Group/map/instance, target availability, CC state, MainTank assist identity where applicable, and the current threat budget immediately before the effect. A stale target, changed recipient/effect set or lost headroom must produce no damage/threat side effect.
+4. **Keep reservation and terminal accounting exact.** Reserve the estimated upper bound for the in-flight cast; recheck it at impact; release on every exact Core terminal (success, failure, interruption, cancellation), then compare the actual ThreatManager delta against the accepted bound. Do not double-count the settled damage after the temporary reservation is released.
+5. **Automated Core simulator acceptance.** Include a positive real cast/HP/threat delta, over-budget rejection, stale-target or changed-threat rejection, CC rejection, unchanged mana/cooldown/GCD and threat on rejected cases, terminal/reservation cleanup, and clean GDB/wrapper exit. Keep this action test-only until the complete fixture is trusted-runtime accepted.
+
+**Separate autoattack boundary:** `AttackTargetAction` starts Core's normal autoattack and correctly reports `NoThreat` for that synchronous request; subsequent swings generate damage/threat in Core updates. Do not relabel the attack-start request as a damage event or fabricate a complete impact estimate. A future sustained autoattack budget/brake requires its own swing-timing and damage-bound evidence, separate from F66's spell-impact slice.
+
 ## Completion and rollout rules
 
 A sub-track is not complete because a pure policy test, generic adapter, or another role's fixture passes. Mark each gate complete only with its named evidence:

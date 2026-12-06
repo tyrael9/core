@@ -30486,6 +30486,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool lastStandThreatPreserved = false;
     bool lastStandVictimPreserved = false;
     bool lastStandActionRegistered = false;
+    bool lastStandTankAttackStopped = false;
+    bool lastStandActorCombatPreserved = false;
     float lastStandCastTankThreatBefore = 0.0f;
     float lastStandCastVictimThreatBefore = 0.0f;
     float lastStandCastTankThreatAfter = 0.0f;
@@ -30698,6 +30700,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 hostile.creature->GetThreatManager().getThreat(victim);
             tank->SetHealth(std::max<std::uint32_t>(
                 1u, lastStandHealthMaxBefore / 10u));
+            // The Tank's setup damage leaves its own melee target active.
+            // Unit updates needed to finish the triggered Last Stand spell
+            // can otherwise land an unrelated auto-attack and add threat.
+            // Stop only the actor's outgoing swing; this must not clear combat
+            // or alter the hostile's current victim.
+            tank->AttackStop();
+            lastStandTankAttackStopped = tank->GetVictim() == nullptr;
+            lastStandActorCombatPreserved = tank->IsInCombat() &&
+                hostile.creature->SelectHostileTarget() &&
+                hostile.creature->GetVictim() == victim;
             coordinator.InvalidateSnapshot();
             nowMs = WorldTimer::getMSTime();
             snapshot = PartySnapshotBuilder::GetOrBuild(
@@ -30722,6 +30734,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 botSnapshot->classId == CLASS_WARRIOR &&
                 botSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::Tank) &&
                 botSnapshot->online && botSnapshot->alive && botSnapshot->inCombat &&
+                lastStandTankAttackStopped && lastStandActorCombatPreserved &&
                 botSnapshot->maxHealth &&
                 static_cast<std::uint64_t>(botSnapshot->health) * 5u <
                     botSnapshot->maxHealth &&
@@ -31153,7 +31166,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         cleaned;
     bool const lastStandPassed = groupReady && defensiveStanceApplied &&
         lastStandSnapshotValid && lastStandProfileValid &&
-        lastStandActionRegistered && lastStandCandidateSelected &&
+        lastStandActionRegistered && lastStandTankAttackStopped &&
+        lastStandActorCombatPreserved && lastStandCandidateSelected &&
         lastStandStaleRejected && lastStandStaleNoSideEffect &&
         lastStandCastAccepted && lastStandAuraApplied &&
         lastStandHealthIncreased && lastStandThreatPreserved &&
@@ -31205,9 +31219,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior Taunt diagnostic against a real Core hostile, returned Skipped without cast/victim/threat/aura or reservation side effects, and rejected a stale snapshot through live Core out-of-range preflight.");
 
     sLog.Out(LOG_BASIC, lastStandPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F63a Warrior Last Stand Engine action: snapshotValid=%u profileValid=%u actionRegistered=%u candidateSelected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u castAccepted=%u auraApplied=%u healthIncreased=%u threatPreserved=%u victimPreserved=%u castTankThreatBefore=%.1f castVictimThreatBefore=%.1f castTankThreatAfter=%.1f castVictimThreatAfter=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F63a Warrior Last Stand Engine action: snapshotValid=%u profileValid=%u actionRegistered=%u tankAttackStopped=%u combatPreserved=%u candidateSelected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u castAccepted=%u auraApplied=%u healthIncreased=%u threatPreserved=%u victimPreserved=%u castTankThreatBefore=%.1f castVictimThreatBefore=%.1f castTankThreatAfter=%.1f castVictimThreatAfter=%.1f cleanup=%u.",
         lastStandSnapshotValid ? 1u : 0u, lastStandProfileValid ? 1u : 0u,
-        lastStandActionRegistered ? 1u : 0u, lastStandCandidateSelected ? 1u : 0u,
+        lastStandActionRegistered ? 1u : 0u,
+        lastStandTankAttackStopped ? 1u : 0u,
+        lastStandActorCombatPreserved ? 1u : 0u,
+        lastStandCandidateSelected ? 1u : 0u,
         lastStandStaleRejected ? 1u : 0u, lastStandRejectedStatus,
         lastStandRejectedResult, lastStandRejectedReason.c_str(),
         lastStandStaleNoSideEffect ? 1u : 0u, lastStandCastAccepted ? 1u : 0u,
@@ -31218,7 +31235,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         cleaned ? 1u : 0u);
     if (lastStandPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F63a selected the real Warrior Last Stand action below 20% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura while preserving hostile threat and victim state.");
+            "[PartyBotSimulator] PASS: F63a stopped the Tank's unrelated auto-attack while preserving combat and the hostile's victim, selected the real Warrior Last Stand action below 20% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura without changing threat or victim state.");
     return passed && shadowDiagnosticPassed;
 }
 

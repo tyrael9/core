@@ -46,6 +46,33 @@ inline bool IsSupportedWarriorLastStandProfile(
 
     return true;
 }
+
+// F63b1 admits only the pinned Vanilla Shield Block spell shape: one caster-self
+// +75% Block Aura, one charge, 100% activation chance and a five-second cooldown.
+// Equipment, stance, current Aura and cooldown/readiness remain live snapshot /
+// Core-preflight concerns; this helper certifies the DBC spell shape only.
+inline bool IsSupportedWarriorShieldBlockProfile(SpellEntry const* spell)
+{
+    if (!spell || spell->Id != WarriorShieldBlockSpellId || spell->ScriptId ||
+        spell->IsAreaOfEffectSpell() || spell->IsReflectableSpell() ||
+        spell->powerType != POWER_RAGE ||
+        spell->procChance != 100u || spell->procCharges != 1u ||
+        spell->GetRecoveryTime() != 5000u)
+        return false;
+
+    if (spell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->EffectApplyAuraName[0] != SPELL_AURA_MOD_BLOCK_PERCENT ||
+        spell->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER ||
+        spell->EffectImplicitTargetB[0] != TARGET_NONE ||
+        spell->CalculateSimpleValue(EFFECT_INDEX_0) != 75)
+        return false;
+
+    for (std::uint32_t effect = 1; effect < MAX_SPELL_EFFECTS; ++effect)
+        if (spell->Effect[effect] != SPELL_EFFECT_NONE)
+            return false;
+
+    return true;
+}
 } // namespace PartyBotEngine
 
 #endif

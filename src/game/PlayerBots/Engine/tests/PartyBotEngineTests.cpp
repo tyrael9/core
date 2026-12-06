@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
 #include "ExecutionAuthority.h"
@@ -4129,6 +4130,298 @@ void TestEligibilityRejections() {
     assert(report.candidates[1].reason == "test_useless");
     assert(report.candidates[2].status == CandidateStatus::RejectedMissingAction);
 }
+PartySnapshot MakeHostileOwnershipSnapshot()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 71;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 7;
+    snapshot.epoch = 1;
+    snapshot.capturedAtMs = 1000;
+    snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot mainTank;
+    mainTank.guid = 1001;
+    mainTank.roleId = static_cast<std::uint8_t>(PartyRole::MainTank);
+    mainTank.mapId = snapshot.mapId;
+    mainTank.instanceId = snapshot.instanceId;
+    mainTank.online = true;
+    mainTank.alive = true;
+    mainTank.inCombat = true;
+    mainTank.isMainTank = true;
+    mainTank.victimGuid = 9000;
+    mainTank.victimAttackable = true;
+    snapshot.members.push_back(mainTank);
+
+    PartyMemberSnapshot offTank;
+    offTank.guid = 1002;
+    offTank.roleId = static_cast<std::uint8_t>(PartyRole::Tank);
+    offTank.mapId = snapshot.mapId;
+    offTank.instanceId = snapshot.instanceId;
+    offTank.online = true;
+    offTank.alive = true;
+    snapshot.members.push_back(offTank);
+
+    PartyMemberSnapshot secondTank = offTank;
+    secondTank.guid = 1003;
+    snapshot.members.push_back(secondTank);
+
+    PartyMemberSnapshot dps;
+    dps.guid = 1004;
+    dps.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
+    dps.mapId = snapshot.mapId;
+    dps.instanceId = snapshot.instanceId;
+    dps.online = true;
+    dps.alive = true;
+    dps.victimGuid = 9001;
+    snapshot.members.push_back(dps);
+
+    PartyMemberSnapshot healer;
+    healer.guid = 1005;
+    healer.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
+    healer.mapId = snapshot.mapId;
+    healer.instanceId = snapshot.instanceId;
+    healer.online = true;
+    healer.alive = true;
+    healer.victimGuid = 9002;
+    snapshot.members.push_back(healer);
+
+    HostileSnapshot primary;
+    primary.guid = 9000;
+    primary.victimGuid = mainTank.guid;
+    primary.alive = true;
+    snapshot.hostiles.push_back(primary);
+
+    HostileSnapshot secondary;
+    secondary.guid = 9001;
+    secondary.victimGuid = dps.guid;
+    secondary.alive = true;
+    snapshot.hostiles.push_back(secondary);
+
+    HostileSnapshot healerPeel;
+    healerPeel.guid = 9002;
+    healerPeel.victimGuid = healer.guid;
+    healerPeel.alive = true;
+    snapshot.hostiles.push_back(healerPeel);
+    return snapshot;
+}
+
+void TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets()
+{
+    PartyCoordinator coordinator;
+    PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
+    EncounterTransition const started =
+        coordinator.ObserveEncounter(snapshot, 1000, 30000);
+    assert(started.kind == EncounterTransitionKind::Started);
+    assert(started.encounterId != 0);
+
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 5000, 1000));
+    assert(coordinator.TryAssignHostile(
+        9002, 1002, HostileAssignmentKind::TankPeel,
+        snapshot, 5000, 1000));
+    assert(coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        snapshot, 5000, 1000));
+    assert(coordinator.GetHostileAssignmentCount() == 3);
+
+    // A hostile has one owner, even when another Tank proposes a valid split.
+    assert(!coordinator.TryAssignHostile(
+        9001, 1003, HostileAssignmentKind::SplitAdd,
+        snapshot, 5000, 1100));
+    assert(!coordinator.TryAssignHostile(
+        9002, 1003, HostileAssignmentKind::TankPeel,
+        snapshot, 5000, 1100));
+    // The primary Main Tank target cannot be claimed as a peel/split by an add Tank.
+    assert(!coordinator.TryAssignHostile(
+        9000, 1002, HostileAssignmentKind::TankPeel,
+        snapshot, 5000, 1100));
+    assert(!coordinator.TryAssignHostile(
+        9000, 1002, HostileAssignmentKind::SplitAdd,
+        snapshot, 5000, 1100));
+    assert(!coordinator.TryAssignHostile(
+        9001, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 5000, 1100));
+
+    // Role gates keep DPS/healer members from claiming Tank work.
+    assert(!coordinator.TryAssignHostile(
+        9002, 1004, HostileAssignmentKind::TankPeel,
+        snapshot, 5000, 1100));
+    assert(!coordinator.TryAssignHostile(
+        9002, 1005, HostileAssignmentKind::TankPeel,
+        snapshot, 5000, 1100));
+
+    HostileOwnershipLease lease;
+    assert(coordinator.GetHostileAssignment(9000, 1100, lease));
+    assert(lease.ownerGuid == 1001 &&
+        lease.kind == HostileAssignmentKind::MainTankPrimary);
+    assert(coordinator.GetHostileAssignment(9001, 1100, lease));
+    assert(lease.ownerGuid == 1002 &&
+        lease.kind == HostileAssignmentKind::SplitAdd &&
+        lease.mainTankTargetGuid == 9000);
+    assert(coordinator.HasHostileAssignment(9001, 1001, 1100));
+    assert(!coordinator.HasHostileAssignment(9001, 1002, 1100));
+
+    // Reclaim by the same owner refreshes one lease instead of duplicating it.
+    assert(coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        snapshot, 6000, 1200));
+    assert(coordinator.GetHostileAssignmentCount() == 3);
+
+    // An incomplete hostile scan cannot revoke existing ownership.
+    PartySnapshot incomplete = snapshot;
+    incomplete.epoch = 2;
+    incomplete.hostilesComplete = false;
+    assert(!coordinator.ReconcileHostileAssignments(incomplete, 1300));
+    assert(coordinator.GetHostileAssignmentCount() == 3);
+
+    // A complete scan releases a despawned hostile and a split whose observed
+    // victim changed. The Main Tank primary assignment remains valid.
+    PartySnapshot changed = snapshot;
+    changed.epoch = 3;
+    changed.hostiles.erase(changed.hostiles.begin() + 2);
+    changed.hostiles[1].victimGuid = 1005;
+    changed.members[4].victimGuid = 0;
+    assert(coordinator.ReconcileHostileAssignments(changed, 1400));
+    assert(coordinator.GetHostileAssignmentCount() == 1);
+    assert(coordinator.GetHostileAssignment(9000, 1400, lease));
+    assert(!coordinator.GetHostileAssignment(9001, 1400, lease));
+    assert(!coordinator.GetHostileAssignment(9002, 1400, lease));
+    assert(coordinator.HasReservation(ReservationType::Target, 9000, 0, 1400));
+    assert(!coordinator.HasReservation(ReservationType::Target, 9001, 0, 1400));
+    assert(!coordinator.HasReservation(ReservationType::Target, 9002, 0, 1400));
+
+    // Target switching by the Main Tank invalidates MainTankPrimary; the
+    // coordinator never carries that owner into a different hostile.
+    changed.members[0].victimGuid = 9001;
+    changed.members[0].victimAttackable = true;
+    changed.hostiles[0].victimGuid = 1001;
+    assert(coordinator.ReconcileHostileAssignments(changed, 1500));
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+
+    // CC and death are authoritative only in a complete same-shard scan.
+    HostileSnapshot nextAdd;
+    nextAdd.guid = 9003;
+    nextAdd.victimGuid = 1005;
+    nextAdd.alive = true;
+    changed.hostiles.push_back(nextAdd);
+    assert(coordinator.TryAssignHostile(
+        9003, 1002, HostileAssignmentKind::TankPeel,
+        changed, 6000, 1600));
+    changed.epoch = 4;
+    changed.hostiles.back().crowdControlProtected = true;
+    assert(coordinator.ReconcileHostileAssignments(changed, 1700));
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+
+    changed.hostiles.back().crowdControlProtected = false;
+    assert(coordinator.TryAssignHostile(
+        9003, 1002, HostileAssignmentKind::TankPeel,
+        changed, 6000, 1800));
+    changed.epoch = 5;
+    changed.hostiles.back().alive = false;
+    assert(coordinator.ReconcileHostileAssignments(changed, 1900));
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+
+    // A missing owner is also removed once the hostile closure is complete.
+    changed.hostiles.back().alive = true;
+    assert(coordinator.TryAssignHostile(
+        9003, 1002, HostileAssignmentKind::TankPeel,
+        changed, 6000, 2000));
+    changed.members.erase(changed.members.begin() + 1);
+    changed.epoch = 6;
+    assert(coordinator.ReconcileHostileAssignments(changed, 2100));
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+}
+
+void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
+{
+    PartyCoordinator coordinator;
+    PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
+    std::uint32_t const start = 0xfffffff0u;
+    std::uint32_t const expiry = 0x20u;
+    EncounterTransition const started =
+        coordinator.ObserveEncounter(snapshot, start, 30000);
+    assert(started.kind == EncounterTransitionKind::Started);
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, expiry, start));
+
+    HostileOwnershipLease lease;
+    assert(coordinator.GetHostileAssignment(9000, 0x10u, lease));
+    assert(coordinator.GetHostileAssignmentCount() == 1);
+    coordinator.PruneExpired(0x20u);
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x20u));
+
+    // A fresh lease is removed by the matching owner release and also by the
+    // encounter terminal; reservations never leak to a successor encounter.
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 0x80u, 0x20u));
+    assert(coordinator.GetHostileAssignmentCount() == 1);
+    coordinator.ReleaseOwner(1001);
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x21u));
+
+    EncounterTransition const secondStarted =
+        coordinator.ObserveEncounter(snapshot, 0x30u, 30000);
+    assert(secondStarted.kind == EncounterTransitionKind::Started);
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 0x80u, 0x30u));
+    assert(coordinator.GetHostileAssignmentCount() == 1);
+    EncounterTransition const ended = coordinator.CloseEncounter(0x40u, "test_close");
+    assert(ended.kind == EncounterTransitionKind::Ended);
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x40u));
+}
+
+void TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity()
+{
+    PartyCoordinator coordinator;
+    PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
+    EncounterTransition const started =
+        coordinator.ObserveEncounter(snapshot, 1000, 30000);
+    assert(started.kind == EncounterTransitionKind::Started);
+
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        snapshot, 5000, 1000));
+
+    PartySnapshot incomplete = snapshot;
+    incomplete.hostilesComplete = false;
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        incomplete, 5000, 1000));
+
+    PartySnapshot duplicateHostile = snapshot;
+    duplicateHostile.hostiles.push_back(duplicateHostile.hostiles[1]);
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        duplicateHostile, 5000, 1000));
+
+    PartySnapshot duplicateOwner = snapshot;
+    duplicateOwner.members.push_back(duplicateOwner.members[1]);
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        duplicateOwner, 5000, 1000));
+
+    PartySnapshot crowdControlled = snapshot;
+    crowdControlled.hostiles[1].crowdControlProtected = true;
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        crowdControlled, 5000, 1000));
+
+    PartySnapshot dead = snapshot;
+    dead.hostiles[1].alive = false;
+    assert(!coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        dead, 5000, 1000));
+
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+}
+
 void TestReservationOwnershipAndExpiry() {
     PartyCoordinator coordinator; Reservation r;
     r.type = ReservationType::CrowdControl; r.targetGuid = 101; r.ownerGuid = 201; r.expiresAtMs = 1500;
@@ -10186,6 +10479,9 @@ int main() {
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();
+    TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets();
+    TestHostileOwnershipLeasesExpireAndCloseWithEncounter();
+    TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity();
     TestReservationOwnershipAndExpiry();
     TestResurrectionReservationOwnershipExpiryAndCompetition();
     TestThreatReservationAggregationAndActionRelease();

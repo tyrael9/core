@@ -467,7 +467,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F43 StopUnattackableTarget used live Co
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, a stale MainTank-assist attack was rejected after the MainTank changed target with no DPS side effects, and fresh target handoff completed with Group/session cleanup." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F44 five-Player Group live-CC/DPS assist/target-handoff PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -619,13 +619,13 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior T
 fi
 
 dps_group_cc_line="$(grep -F '[PartyBotSimulator] DpsAssistGroupSnapshot:' "$LOG_FILE" | tail -n 1)"
-for expected in "ccSpellKnown=1" "ccTargetTypeValid=1" "ccTargetCreatureType=7" "ccTargetInRange=1" "ccCastResult=255" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1"; do
+for expected in "ccSpellKnown=1" "ccTargetTypeValid=1" "ccTargetCreatureType=7" "ccTargetInRange=1" "ccCastResult=255" "ccCastAccepted=1" "ccAuraApplied=1" "ccThreatSeeded=1" "ccSnapshotCaptured=1" "ccSelectRaceCandidate=1" "ccSelectRaceRejected=1" "ccSelectRaceNoSideEffect=1" "ccFreshSnapshotExcluded=1" "ccAttackRaceCandidate=1" "ccAttackRaceRejected=1" "ccAttackRaceNoSideEffect=1" "staleMainTankAssistCandidate=1" "staleMainTankAssistRejected=1" "staleMainTankAssistNoSideEffect=1"; do
     if [[ "$dps_group_cc_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] DpsAssistGroupSnapshot live-CC assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, a stale MainTank-assist attack was rejected after the MainTank changed target with no DPS side effects, and fresh target handoff completed with Group/session cleanup." "$LOG_FILE"; then
     echo "[PartyBotSimulator] DpsAssistGroupSnapshot live-CC PASS marker missing." | tee -a "$LOG_FILE"
     exit 1
 fi

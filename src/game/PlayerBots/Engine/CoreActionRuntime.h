@@ -100,6 +100,12 @@ public:
     virtual char const* GetWarriorShieldBlockPreflightRejectionReason(DecisionContext const&, Guid, std::uint32_t) const
     { return "warrior_shield_block_live_preflight_unavailable"; }
     virtual bool StartWarriorShieldBlock(DecisionContext const&, Guid, std::uint32_t) { return false; }
+
+    // F63b3 Shield Wall host capability; default keeps unsupported hosts fail-closed.
+    virtual char const* GetWarriorShieldWallPreflightRejectionReason(
+        DecisionContext const&, Guid, std::uint32_t) const
+    { return "warrior_shield_wall_live_preflight_unavailable"; }
+    virtual bool StartWarriorShieldWall(DecisionContext const&, Guid, std::uint32_t) { return false; }
 };
 }
 

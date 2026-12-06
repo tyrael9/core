@@ -11,6 +11,8 @@ constexpr std::uint32_t WarriorLastStandSpellId = 12975u;
 constexpr std::uint32_t WarriorLastStandHealthAuraSpellId = 12976u;
 // Vanilla 1.12.1 Warrior Shield Block spell and Aura use the same spell ID.
 constexpr std::uint32_t WarriorShieldBlockSpellId = 2565u;
+// Vanilla 1.12.1 Warrior Shield Wall self-Aura spell.
+constexpr std::uint32_t WarriorShieldWallSpellId = 871u;
 } // namespace PartyBotEngine
 
 #endif

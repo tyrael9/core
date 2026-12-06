@@ -607,6 +607,28 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                         IsSupportedWarriorShieldBlockProfile(shieldBlockSpell);
                     memberData.tankShieldBlockSpells.push_back(shieldBlock);
                 }
+
+                // F63b3: preserve the resolved Shield Wall profile and Core state.
+                SpellEntry const* const shieldWallSpell =
+                    combatAI->m_spells.warrior.pShieldWall;
+                if (shieldWallSpell && shieldWallSpell->Id)
+                {
+                    TankShieldWallSpellSnapshot shieldWall;
+                    shieldWall.spellId = shieldWallSpell->Id;
+                    shieldWall.powerCost = Spell::CalculatePowerCost(
+                        shieldWallSpell, member, nullptr, nullptr, false);
+                    shieldWall.powerType =
+                        static_cast<std::uint8_t>(shieldWallSpell->powerType);
+                    shieldWall.ready = member->IsSpellReady(shieldWallSpell);
+                    shieldWall.hasGlobalCooldown = member->HasGCD(shieldWallSpell);
+                    shieldWall.auraActive = member->HasAura(shieldWallSpell->Id);
+                    shieldWall.hasShield = combatAI->IsWearingShield(member);
+                    shieldWall.defensiveStance =
+                        member->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
+                    shieldWall.supportedDamageReduction =
+                        IsSupportedWarriorShieldWallProfile(shieldWallSpell);
+                    memberData.tankShieldWallSpells.push_back(shieldWall);
+                }
             }
 
             if (combatAI->GetRole() == ROLE_HEALER &&

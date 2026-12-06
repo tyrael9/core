@@ -73,6 +73,29 @@ inline bool IsSupportedWarriorShieldBlockProfile(SpellEntry const* spell)
 
     return true;
 }
+// F63b3 admits only the pinned Vanilla Shield Wall profile: a caster-self
+// -75% Mod Damage Percent Taken Aura covering all seven spell schools, lasting
+// ten seconds with the 30-minute base cooldown. Snapshot/live gates separately
+// validate shield, Defensive Stance, incoming attacker, health, readiness and GCD.
+inline bool IsSupportedWarriorShieldWallProfile(SpellEntry const* spell)
+{
+    if (!spell || spell->Id != WarriorShieldWallSpellId || spell->ScriptId ||
+        spell->IsAreaOfEffectSpell() || spell->IsReflectableSpell() ||
+        spell->powerType != POWER_RAGE || spell->GetDuration() != 10000 ||
+        spell->GetRecoveryTime() != 1800000u)
+        return false;
+    if (spell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->EffectApplyAuraName[0] != SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN ||
+        spell->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER ||
+        spell->EffectImplicitTargetB[0] != TARGET_NONE ||
+        spell->EffectMiscValue[0] != 127 ||
+        spell->CalculateSimpleValue(EFFECT_INDEX_0) != -75)
+        return false;
+    for (std::uint32_t effect = 1; effect < MAX_SPELL_EFFECTS; ++effect)
+        if (spell->Effect[effect] != SPELL_EFFECT_NONE)
+            return false;
+    return true;
+}
 } // namespace PartyBotEngine
 
 #endif

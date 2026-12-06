@@ -30413,7 +30413,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         bool const oldLeaseReleased =
                             f64bCoordinator.ReleaseHostileAssignment(
                                 f64bPeelGuid, botGuid.GetRawValue());
-                        bool const peelLeaseTransferred = oldLeaseReleased &&
+                        bool peelLeaseTransferred = oldLeaseReleased &&
                             f64bCoordinator.TryAssignHostile(
                                 f64bPeelGuid, memberFiveGuid.GetRawValue(),
                                 PartyBotEngine::HostileAssignmentKind::TankPeel,

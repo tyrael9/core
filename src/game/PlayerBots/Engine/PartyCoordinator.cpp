@@ -15,6 +15,7 @@ std::uint32_t const PartyCoordinator::HardMaxDetailTraceEvents;
 std::uint32_t const PartyCoordinator::HardMaxImportantTraceEvents;
 std::uint32_t const PartyCoordinator::MaxObservedDamageEvents;
 std::uint32_t const PartyCoordinator::MaxObservedDamageWindowMs;
+std::size_t const PartyCoordinator::MaxHostileOwnershipLeases;
 
 namespace {
 using RegistryKey = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>;
@@ -201,6 +202,27 @@ void PartyCoordinator::PruneExpired(std::uint32_t nowMs) {
     m_threatReservations.erase(std::remove_if(m_threatReservations.begin(), m_threatReservations.end(),
         [nowMs](ThreatReservation const& r) { return IsExpired(nowMs, r.expiresAtMs); }),
         m_threatReservations.end());
+
+    std::vector<std::pair<Guid, Guid>> expiredOwnership;
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [nowMs, &expiredOwnership](HostileOwnershipLease const& lease)
+        {
+            if (!IsExpired(nowMs, lease.expiresAtMs))
+                return false;
+            expiredOwnership.push_back(std::make_pair(
+                lease.hostileGuid, lease.ownerGuid));
+            return true;
+        }), m_hostileOwnershipLeases.end());
+    for (std::pair<Guid, Guid> const& expired : expiredOwnership)
+        m_reservations.erase(std::remove_if(
+            m_reservations.begin(), m_reservations.end(),
+            [&expired](Reservation const& reservation)
+            {
+                return reservation.type == ReservationType::Target &&
+                    reservation.targetGuid == expired.first &&
+                    reservation.ownerGuid == expired.second;
+            }), m_reservations.end());
 }
 
 bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t nowMs) {
@@ -208,6 +230,17 @@ bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t 
     if (!reservation.targetGuid || !reservation.ownerGuid ||
         IsExpired(nowMs, reservation.expiresAtMs))
         return false;
+
+    if (reservation.type == ReservationType::Target) {
+        for (HostileOwnershipLease& lease : m_hostileOwnershipLeases)
+        {
+            if (lease.hostileGuid != reservation.targetGuid)
+                continue;
+            if (lease.ownerGuid != reservation.ownerGuid)
+                return false;
+            lease.expiresAtMs = reservation.expiresAtMs;
+        }
+    }
 
     if (reservation.type == ReservationType::Heal) {
         // Healing reservations are additive across Bots. A Bot's successor
@@ -295,7 +328,14 @@ bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
                 reservation.actionId == actionId &&
                 reservation.spellId == spellId;
         }), m_reservations.end());
-    return m_reservations.size() != originalSize;
+    std::size_t const ownershipSize = m_hostileOwnershipLeases.size();
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [targetGuid](HostileOwnershipLease const& lease)
+        { return lease.hostileGuid == targetGuid; }),
+        m_hostileOwnershipLeases.end());
+    return m_reservations.size() != originalSize ||
+        m_hostileOwnershipLeases.size() != ownershipSize;
 }
 
 void PartyCoordinator::ReleaseOwner(Guid ownerGuid) {
@@ -306,6 +346,11 @@ void PartyCoordinator::ReleaseOwner(Guid ownerGuid) {
     m_threatReservations.erase(std::remove_if(m_threatReservations.begin(), m_threatReservations.end(),
         [ownerGuid](ThreatReservation const& reservation) { return reservation.ownerGuid == ownerGuid; }),
         m_threatReservations.end());
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [ownerGuid](HostileOwnershipLease const& lease)
+        { return lease.ownerGuid == ownerGuid; }),
+        m_hostileOwnershipLeases.end());
 }
 
 bool PartyCoordinator::ReleaseReservationsForTarget(Guid targetGuid) {
@@ -343,6 +388,142 @@ bool PartyCoordinator::ReconcileHealReservationsForMembers(
                  !isCurrentMember(reservation.ownerGuid));
         }), m_reservations.end());
     return m_reservations.size() != originalSize;
+}
+
+bool PartyCoordinator::TryAssignHostile(
+    Guid hostileGuid, Guid ownerGuid, HostileAssignmentKind kind,
+    PartySnapshot const& snapshot, std::uint32_t expiresAtMs,
+    std::uint32_t nowMs)
+{
+    PruneExpired(nowMs);
+    if (!m_encounterActive || !m_encounterId ||
+        snapshot.groupId != m_encounterGroupId ||
+        snapshot.mapId != m_encounterMapId ||
+        snapshot.instanceId != m_encounterInstanceId ||
+        IsExpired(nowMs, expiresAtMs))
+        return false;
+
+    HostileOwnershipLease lease;
+    if (!HostileOwnershipPolicy::BuildLease(
+            snapshot, hostileGuid, ownerGuid, kind, m_encounterId,
+            expiresAtMs, lease))
+        return false;
+
+    auto existing = std::find_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [hostileGuid](HostileOwnershipLease const& row)
+        { return row.hostileGuid == hostileGuid; });
+    if (existing != m_hostileOwnershipLeases.end() &&
+        existing->ownerGuid != ownerGuid)
+        return false;
+    if (existing == m_hostileOwnershipLeases.end() &&
+        m_hostileOwnershipLeases.size() >= MaxHostileOwnershipLeases)
+        return false;
+
+    // The generic Target reservation remains the shared exclusivity guard,
+    // so typed ownership cannot race another target reservation for this GUID.
+    Reservation reservation;
+    reservation.type = ReservationType::Target;
+    reservation.targetGuid = hostileGuid;
+    reservation.ownerGuid = ownerGuid;
+    reservation.expiresAtMs = expiresAtMs;
+    if (!TryReserve(reservation, nowMs))
+        return false;
+
+    if (existing != m_hostileOwnershipLeases.end())
+        *existing = lease;
+    else
+        m_hostileOwnershipLeases.push_back(lease);
+    return true;
+}
+
+bool PartyCoordinator::GetHostileAssignment(
+    Guid hostileGuid, std::uint32_t nowMs, HostileOwnershipLease& lease)
+{
+    PruneExpired(nowMs);
+    if (!hostileGuid)
+        return false;
+    HostileOwnershipLease const* found = nullptr;
+    for (HostileOwnershipLease const& row : m_hostileOwnershipLeases)
+    {
+        if (row.hostileGuid != hostileGuid)
+            continue;
+        if (found)
+            return false;
+        found = &row;
+    }
+    if (!found)
+        return false;
+    lease = *found;
+    return true;
+}
+
+bool PartyCoordinator::HasHostileAssignment(
+    Guid hostileGuid, Guid exceptOwner, std::uint32_t nowMs)
+{
+    PruneExpired(nowMs);
+    if (!hostileGuid)
+        return false;
+    for (HostileOwnershipLease const& lease : m_hostileOwnershipLeases)
+        if (lease.hostileGuid == hostileGuid &&
+            lease.ownerGuid != exceptOwner)
+            return true;
+    return false;
+}
+
+bool PartyCoordinator::ReleaseHostileAssignment(
+    Guid hostileGuid, Guid ownerGuid)
+{
+    if (!hostileGuid || !ownerGuid)
+        return false;
+    std::size_t const originalSize = m_hostileOwnershipLeases.size();
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [hostileGuid, ownerGuid](HostileOwnershipLease const& lease)
+        {
+            return lease.hostileGuid == hostileGuid &&
+                lease.ownerGuid == ownerGuid;
+        }), m_hostileOwnershipLeases.end());
+    bool const reservationReleased = ReleaseReservation(
+        ReservationType::Target, hostileGuid, ownerGuid);
+    return m_hostileOwnershipLeases.size() != originalSize ||
+        reservationReleased;
+}
+
+bool PartyCoordinator::ReconcileHostileAssignments(
+    PartySnapshot const& snapshot)
+{
+    // A partial source scan cannot prove that a hostile disappeared. Do not
+    // prune ownership on incomplete or cross-shard snapshots.
+    if (!m_encounterActive || !m_encounterId || !snapshot.hostilesComplete ||
+        snapshot.groupId != m_encounterGroupId ||
+        snapshot.mapId != m_encounterMapId ||
+        snapshot.instanceId != m_encounterInstanceId)
+        return false;
+
+    std::vector<std::pair<Guid, Guid>> released;
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [this, &snapshot, &released](HostileOwnershipLease const& lease)
+        {
+            if (HostileOwnershipPolicy::IsLeaseCurrent(
+                    snapshot, lease, m_encounterId))
+                return false;
+            released.push_back(std::make_pair(
+                lease.hostileGuid, lease.ownerGuid));
+            return true;
+        }), m_hostileOwnershipLeases.end());
+
+    for (std::pair<Guid, Guid> const& row : released)
+        m_reservations.erase(std::remove_if(
+            m_reservations.begin(), m_reservations.end(),
+            [&row](Reservation const& reservation)
+            {
+                return reservation.type == ReservationType::Target &&
+                    reservation.targetGuid == row.first &&
+                    reservation.ownerGuid == row.second;
+            }), m_reservations.end());
+    return !released.empty();
 }
 
 ActionId PartyCoordinator::NextActionId() {
@@ -574,8 +755,23 @@ EncounterTransition PartyCoordinator::CloseEncounter(std::uint32_t nowMs, char c
             return reservation.type == ReservationType::Heal;
         }), m_reservations.end());
 
-    // In-flight threat reservations are scoped to this encounter as well.
+    // In-flight threat reservations and hostile ownership are encounter-scoped.
     m_threatReservations.clear();
+    std::vector<std::pair<Guid, Guid>> ownershipRows;
+    ownershipRows.reserve(m_hostileOwnershipLeases.size());
+    for (HostileOwnershipLease const& lease : m_hostileOwnershipLeases)
+        ownershipRows.push_back(std::make_pair(
+            lease.hostileGuid, lease.ownerGuid));
+    m_hostileOwnershipLeases.clear();
+    for (std::pair<Guid, Guid> const& row : ownershipRows)
+        m_reservations.erase(std::remove_if(
+            m_reservations.begin(), m_reservations.end(),
+            [&row](Reservation const& reservation)
+            {
+                return reservation.type == ReservationType::Target &&
+                    reservation.targetGuid == row.first &&
+                    reservation.ownerGuid == row.second;
+            }), m_reservations.end());
     m_encounterActive = false;
     m_encounterId = 0;
     m_encounterSequence = 0;

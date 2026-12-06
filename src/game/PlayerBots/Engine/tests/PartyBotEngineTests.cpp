@@ -4363,6 +4363,9 @@ void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
     coordinator.ReleaseOwner(1001);
     assert(coordinator.GetHostileAssignmentCount() == 0);
     assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x21u));
+    EncounterTransition const ownerReleased =
+        coordinator.CloseEncounter(0x25u, "owner_release_test");
+    assert(ownerReleased.kind == EncounterTransitionKind::Ended);
 
     EncounterTransition const secondStarted =
         coordinator.ObserveEncounter(snapshot, 0x30u, 30000);

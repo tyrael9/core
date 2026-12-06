@@ -65,10 +65,10 @@ public:
             HostileAssignmentKind assignmentKind = HostileAssignmentKind::TankPeel;
             if (mainTank && victim->guid == mainTank->guid)
             {
-                // The Main Tank's live primary hostile remains exclusively
-                // theirs. A secondary hostile attacking the Main Tank may be
-                // explicitly split by one off-tank.
-                if (hostile.guid == mainTank->victimGuid)
+                // A split is meaningful only while the Main Tank has a
+                // verifiable primary target; otherwise fail closed.
+                if (!mainTank->victimGuid ||
+                    hostile.guid == mainTank->victimGuid)
                     continue;
                 assignmentKind = HostileAssignmentKind::SplitAdd;
             }

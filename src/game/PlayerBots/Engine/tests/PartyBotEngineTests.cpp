@@ -8,6 +8,8 @@
 #include "DpsAssistTrigger.h"
 #include "TankThreatTrigger.h"
 #include "TankAggroRecoveryTrigger.h"
+#include "SelectHostileTargetAction.h"
+#include "AttackTargetAction.h"
 #include "TankTauntTrigger.h"
 #include "TankTauntAction.h"
 #include "TankLastStandAction.h"
@@ -4427,6 +4429,134 @@ void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
     assert(ended.kind == EncounterTransitionKind::Ended);
     assert(coordinator.GetHostileAssignmentCount() == 0);
     assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x50u));
+}
+
+
+void TestTankDpsDecisionsConsumeHostileLeases()
+{
+    PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
+    snapshot.hostiles.erase(snapshot.hostiles.begin() + 2); // MT primary + one add
+    snapshot.hostiles[1].victimGuid = 1001; // secondary add is attacking Main Tank
+    snapshot.members[0].victimAttackable = true;
+    snapshot.members[1].victimGuid = 0;
+    snapshot.members[1].selectionGuid = 0;
+    snapshot.members[2].victimGuid = 0;
+    snapshot.members[2].selectionGuid = 0;
+    snapshot.members[3].victimGuid = 0;
+    snapshot.hostilesComplete = true;
+
+    PartyCoordinator coordinator;
+    EncounterTransition const started =
+        coordinator.ObserveEncounter(snapshot, 1000, 30000);
+    assert(started.kind == EncounterTransitionKind::Started);
+
+    auto installTankPolicy = [](PartyBotEngine::PartyBotEngine& engine) {
+        assert(engine.RegisterAction(
+            std::shared_ptr<Action>(new SelectHostileTargetAction())));
+        assert(engine.RegisterAction(
+            std::shared_ptr<Action>(new AttackTargetAction())));
+        std::shared_ptr<Strategy> strategy(new Strategy("tank_lease_arbitration"));
+        strategy->AddTrigger(std::shared_ptr<Trigger>(new TankThreatTrigger()));
+        engine.AddStrategy(strategy);
+    };
+
+    PartyBotEngine::PartyBotEngine firstTankEngine;
+    installTankPolicy(firstTankEngine);
+    DecisionContext firstTankContext(
+        snapshot, snapshot.members[1], coordinator, 1100);
+    DecisionReport firstTankReport = firstTankEngine.Evaluate(firstTankContext);
+    assert(firstTankReport.candidates.size() == 1);
+    assert(firstTankReport.selectedIndices.size() == 1);
+    std::size_t const firstIndex = firstTankReport.selectedIndices[0];
+    ActionCandidate const firstCandidate =
+        firstTankReport.candidates[firstIndex].candidate;
+    assert(firstCandidate.targetGuid == 9001);
+    assert(firstCandidate.hostileAssignmentKind ==
+        static_cast<std::uint8_t>(HostileAssignmentKind::SplitAdd));
+    assert(firstCandidate.hostileLeaseId != 0);
+
+    HostileOwnershipLease primaryLease;
+    assert(coordinator.GetHostileAssignment(9000, 1100, primaryLease));
+    assert(primaryLease.ownerGuid == 1001);
+    assert(primaryLease.kind == HostileAssignmentKind::MainTankPrimary);
+    HostileOwnershipLease splitLease;
+    assert(coordinator.GetHostileAssignment(9001, 1100, splitLease));
+    assert(splitLease.ownerGuid == 1002);
+    assert(splitLease.kind == HostileAssignmentKind::SplitAdd);
+    assert(splitLease.leaseId == firstCandidate.hostileLeaseId);
+
+    // A second Tank sees the same hostile but cannot steal the first Tank's
+    // split. A failed claim leaves the target unselected.
+    PartyBotEngine::PartyBotEngine secondTankEngine;
+    installTankPolicy(secondTankEngine);
+    DecisionContext secondTankContext(
+        snapshot, snapshot.members[2], coordinator, 1150);
+    DecisionReport secondTankReport = secondTankEngine.Evaluate(secondTankContext);
+    assert(secondTankReport.candidates.size() == 1);
+    assert(secondTankReport.selectedIndices.empty());
+    assert(secondTankReport.candidates[0].status == CandidateStatus::RejectedImpossible);
+    assert(secondTankReport.candidates[0].reason ==
+        "hostile_ownership_conflict_or_invalid");
+    assert(coordinator.GetHostileAssignment(9001, 1150, splitLease));
+    assert(splitLease.ownerGuid == 1002 &&
+        splitLease.leaseId == firstCandidate.hostileLeaseId);
+
+    // Renewing the same assignment preserves identity; release/reassign creates
+    // a new generation and invalidates old select/attack candidates.
+    assert(coordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        snapshot, 7000, 1200));
+    assert(coordinator.GetHostileAssignment(9001, 1200, splitLease));
+    assert(splitLease.leaseId == firstCandidate.hostileLeaseId);
+
+    assert(coordinator.ReleaseHostileAssignment(9001, 1002));
+    assert(coordinator.TryAssignHostile(
+        9001, 1003, HostileAssignmentKind::SplitAdd,
+        snapshot, 7000, 1250));
+    assert(coordinator.GetHostileAssignment(9001, 1250, splitLease));
+    assert(splitLease.ownerGuid == 1003);
+    assert(splitLease.leaseId != firstCandidate.hostileLeaseId);
+    assert(!coordinator.IsHostileAssignmentCurrent(
+        9001, 1002, firstCandidate.hostileLeaseId, snapshot, 1250));
+    assert(coordinator.IsHostileAssignmentCurrent(
+        9001, 1003, splitLease.leaseId, snapshot, 1250));
+
+    PartyMemberSnapshot staleTank = snapshot.members[1];
+    staleTank.selectionGuid = 9001;
+    DecisionContext staleTankContext(
+        snapshot, staleTank, coordinator, 1250);
+    ActionCandidate staleSelect = firstCandidate;
+    std::string rejection;
+    SelectHostileTargetAction selectAction;
+    assert(!selectAction.IsPossible(staleTankContext, staleSelect, rejection));
+    assert(rejection == "select_hostile_target_hostile_lease_not_current");
+    ActionCandidate staleAttack = staleSelect;
+    staleAttack.actionName = "core_attack_target";
+    AttackTargetAction attackAction;
+    rejection.clear();
+    assert(!attackAction.IsPossible(staleTankContext, staleAttack, rejection));
+    assert(rejection == "attack_target_hostile_lease_not_current");
+
+    // DPS remains on the Main Tank primary target and does not take the
+    // Off-tank's SplitAdd even though that hostile is also hitting the Main Tank.
+    PartyBotEngine::PartyBotEngine dpsEngine;
+    assert(dpsEngine.RegisterAction(
+        std::shared_ptr<Action>(new SelectHostileTargetAction())));
+    assert(dpsEngine.RegisterAction(
+        std::shared_ptr<Action>(new AttackTargetAction())));
+    std::shared_ptr<Strategy> dpsStrategy(new Strategy("dps_lease_assist"));
+    dpsStrategy->AddTrigger(std::shared_ptr<Trigger>(new DpsAssistTrigger()));
+    dpsEngine.AddStrategy(dpsStrategy);
+    DecisionContext dpsContext(
+        snapshot, snapshot.members[3], coordinator, 1300);
+    DecisionReport dpsReport = dpsEngine.Evaluate(dpsContext);
+    assert(dpsReport.candidates.size() == 1);
+    assert(dpsReport.candidates[0].candidate.targetGuid == 9000);
+    assert(dpsReport.candidates[0].candidate.basePriority == 300.0f);
+    assert(dpsReport.selectedIndices.size() == 1);
+    assert(dpsReport.candidates[dpsReport.selectedIndices[0]].candidate.targetGuid == 9000);
+    assert(coordinator.GetHostileAssignment(9001, 1300, splitLease));
+    assert(splitLease.ownerGuid == 1003);
 }
 
 void TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity()
@@ -10534,6 +10664,7 @@ int main() {
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();
     TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets();
     TestHostileOwnershipLeasesExpireAndCloseWithEncounter();
+    TestTankDpsDecisionsConsumeHostileLeases();
     TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity();
     TestReservationOwnershipAndExpiry();
     TestResurrectionReservationOwnershipExpiryAndCompetition();

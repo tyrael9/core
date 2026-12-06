@@ -28210,6 +28210,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool handoffSelectionInvalidatedCache = false;
     bool handoffAttackExecuted = false;
     bool handoffAttackInvalidatedCache = false;
+    bool handoffFixtureRestored = false;
     bool tankRoleInstalled = false;
     bool tankSnapshotValid = false;
     bool tankHostilesComplete = false;
@@ -28883,10 +28884,35 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 }
             }
         }
+        // F65b used a real ThreatManager reference on target B so the
+        // fresh PartySnapshotBuilder could discover it. Do not leak that
+        // temporary assist anchor into the subsequent F59-F61 Tank fixtures:
+        // B would now be a legitimate secondary MainTank add/SplitAdd. Restore
+        // the original shared baseline after the F65b PASS evidence is captured.
+        if (handoffAttackExecuted && bot && mainTank && mainTankTarget.creature)
+        {
+            bot->AttackStop();
+            bot->CombatStop(false);
+            bot->SetSelectionGuid(ObjectGuid());
+            mainTank->AttackStop();
+            mainTank->CombatStop(false);
+
+            bool const temporaryTargetRemoved =
+                DestroySimulatorActor(map, nextMainTankTarget);
+            bool const originalMainTankTargetRestored =
+                temporaryTargetRemoved &&
+                mainTank->Attack(mainTankTarget.creature, true) &&
+                mainTank->GetVictim() == mainTankTarget.creature;
+            handoffFixtureRestored =
+                temporaryTargetRemoved && originalMainTankTargetRestored &&
+                bot->GetVictim() == nullptr;
+        }
+
         // F59a: real Tank-role intent -> Core target/attack -> Core damage/
         // ThreatManager closure. The acting Tank is an off-tank here: the
         // assigned Main Tank remains a different, human Group member.
-        if (handoffAttackExecuted && healerPeelTarget.creature)
+        if (handoffAttackExecuted && handoffFixtureRestored &&
+            healerPeelTarget.creature)
         {
             // A second real hostile attacks a different party DPS member. Seed
             // both Core threat rows while keeping the Tank below its switch margin.
@@ -30822,7 +30848,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         mainTankRetargeted && explicitRetargetInvalidationWorked &&
         freshHandoffSnapshotValid && handoffSelectionExecuted &&
         handoffSelectionInvalidatedCache && handoffAttackExecuted &&
-        handoffAttackInvalidatedCache && cleaned;
+        handoffAttackInvalidatedCache && handoffFixtureRestored && cleaned;
     bool const tankPassed = dpsPassed && tankRoleInstalled &&
         tankSnapshotValid && tankMainTankAssignmentPreserved &&
         tankHealerThreatSeeded && tankSecondAddThreatSeeded &&
@@ -30946,7 +30972,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F64b used a real five-Player Core Group with a Main Tank primary, healer peel and secondary Main-Tank add; two Tank bots acquired distinct leases, the old Tank Attack candidate was rejected after lease transfer without side effects, the second Tank attacked its leased SplitAdd, and DPS selected the Main Tank primary without proposing that SplitAdd.");
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffEpochAdvanced=%u handoffMembers=%u handoffBot=%u handoffTank=%u handoffMainTank=%u handoffTankVictim=%u handoffBotVictimClear=%u handoffBotSelection=%u handoffTargetVisible=%u handoffOldTargetVisible=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffEpochAdvanced=%u handoffMembers=%u handoffBot=%u handoffTank=%u handoffMainTank=%u handoffTankVictim=%u handoffBotVictimClear=%u handoffBotSelection=%u handoffTargetVisible=%u handoffOldTargetVisible=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u handoffFixtureRestored=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
@@ -30983,6 +31009,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         handoffSelectionInvalidatedCache ? 1u : 0u,
         handoffAttackExecuted ? 1u : 0u,
         handoffAttackInvalidatedCache ? 1u : 0u,
+        handoffFixtureRestored ? 1u : 0u,
         cleaned ? 1u : 0u);
     if (dpsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

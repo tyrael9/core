@@ -8,8 +8,6 @@
 #include "DpsAssistTrigger.h"
 #include "TankThreatTrigger.h"
 #include "TankAggroRecoveryTrigger.h"
-#include "SelectHostileTargetAction.h"
-#include "AttackTargetAction.h"
 #include "TankTauntTrigger.h"
 #include "TankTauntAction.h"
 #include "TankLastStandAction.h"
@@ -4450,11 +4448,38 @@ void TestTankDpsDecisionsConsumeHostileLeases()
         coordinator.ObserveEncounter(snapshot, 1000, 30000);
     assert(started.kind == EncounterTransitionKind::Started);
 
+    // Pure Engine adapters keep this unit harness independent of Core headers.
+    // The Core Select/Attack adapters use the same Coordinator lease predicate
+    // again during their final map-thread dispatch checks.
+    class NoThreatTargetAction final : public Action
+    {
+    public:
+        explicit NoThreatTargetAction(std::string name) : m_name(name) {}
+        std::string const& GetName() const override { return m_name; }
+        bool IsPossible(DecisionContext const&, ActionCandidate const&,
+                        std::string&) const override { return true; }
+        bool IsUseful(DecisionContext const&, ActionCandidate const&,
+                      std::string&) const override { return true; }
+        ActionResult Execute(DecisionContext&, ActionCandidate const&) override
+        { return ActionResult::Success; }
+        ThreatImpactEstimate EstimateThreatImpact(
+            DecisionContext const& context, ActionCandidate const&) const override
+        {
+            ThreatImpactEstimate estimate;
+            estimate.completeness = ThreatImpactCompleteness::NoThreat;
+            estimate.snapshotEpoch = context.snapshot.epoch;
+            estimate.reason = "test_target_request_no_threat";
+            return estimate;
+        }
+    private:
+        std::string m_name;
+    };
+
     auto installTankPolicy = [](PartyBotEngine::PartyBotEngine& engine) {
-        assert(engine.RegisterAction(
-            std::shared_ptr<Action>(new SelectHostileTargetAction())));
-        assert(engine.RegisterAction(
-            std::shared_ptr<Action>(new AttackTargetAction())));
+        assert(engine.RegisterAction(std::shared_ptr<Action>(
+            new NoThreatTargetAction("core_select_hostile_target"))));
+        assert(engine.RegisterAction(std::shared_ptr<Action>(
+            new NoThreatTargetAction("core_attack_target")));
         std::shared_ptr<Strategy> strategy(new Strategy("tank_lease_arbitration"));
         strategy->AddTrigger(std::shared_ptr<Trigger>(new TankThreatTrigger()));
         engine.AddStrategy(strategy);
@@ -4521,29 +4546,21 @@ void TestTankDpsDecisionsConsumeHostileLeases()
     assert(coordinator.IsHostileAssignmentCurrent(
         9001, 1003, splitLease.leaseId, snapshot, 1250));
 
-    PartyMemberSnapshot staleTank = snapshot.members[1];
-    staleTank.selectionGuid = 9001;
-    DecisionContext staleTankContext(
-        snapshot, staleTank, coordinator, 1250);
-    ActionCandidate staleSelect = firstCandidate;
-    std::string rejection;
-    SelectHostileTargetAction selectAction;
-    assert(!selectAction.IsPossible(staleTankContext, staleSelect, rejection));
-    assert(rejection == "select_hostile_target_hostile_lease_not_current");
-    ActionCandidate staleAttack = staleSelect;
-    staleAttack.actionName = "core_attack_target";
-    AttackTargetAction attackAction;
-    rejection.clear();
-    assert(!attackAction.IsPossible(staleTankContext, staleAttack, rejection));
-    assert(rejection == "attack_target_hostile_lease_not_current");
+    // Both action stages use this same owner/generation predicate; the
+    // Core-backed simulator separately proves Select and Attack reject it
+    // during final live dispatch after a lease transfer.
+    assert(!coordinator.IsHostileAssignmentCurrent(
+        9001, 1002, firstCandidate.hostileLeaseId, snapshot, 1250));
+    assert(coordinator.IsHostileAssignmentCurrent(
+        9001, 1003, splitLease.leaseId, snapshot, 1250));
 
     // DPS remains on the Main Tank primary target and does not take the
     // Off-tank's SplitAdd even though that hostile is also hitting the Main Tank.
     PartyBotEngine::PartyBotEngine dpsEngine;
-    assert(dpsEngine.RegisterAction(
-        std::shared_ptr<Action>(new SelectHostileTargetAction())));
-    assert(dpsEngine.RegisterAction(
-        std::shared_ptr<Action>(new AttackTargetAction())));
+    assert(dpsEngine.RegisterAction(std::shared_ptr<Action>(
+        new NoThreatTargetAction("core_select_hostile_target"))));
+    assert(dpsEngine.RegisterAction(std::shared_ptr<Action>(
+        new NoThreatTargetAction("core_attack_target")));
     std::shared_ptr<Strategy> dpsStrategy(new Strategy("dps_lease_assist"));
     dpsStrategy->AddTrigger(std::shared_ptr<Trigger>(new DpsAssistTrigger()));
     dpsEngine.AddStrategy(dpsStrategy);

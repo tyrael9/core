@@ -12,6 +12,9 @@
 #include "TankLastStandAction.h"
 #include "TankLastStandTrigger.h"
 #include "TankLastStandPolicy.h"
+#include "TankShieldBlockAction.h"
+#include "TankShieldBlockTrigger.h"
+#include "TankShieldBlockPolicy.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -327,6 +330,30 @@ public:
     bool startSucceeds = true;
     mutable std::uint32_t preflightCount = 0;
     std::uint32_t startCount = 0;
+};
+
+class MockWarriorShieldBlockRuntime final : public CoreActionRuntime
+{
+public:
+    CoreActionResolution ResolveUnitContext(DecisionContext const&, Guid targetGuid) const override
+    {
+        CoreActionResolution result; result.status = CoreActionResolveStatus::Resolved;
+        result.actor = reinterpret_cast<Player*>(const_cast<MockWarriorShieldBlockRuntime*>(this));
+        result.map = reinterpret_cast<Map*>(const_cast<MockWarriorShieldBlockRuntime*>(this));
+        result.target = targetGuid ? reinterpret_cast<Unit*>(const_cast<MockWarriorShieldBlockRuntime*>(this)) : nullptr;
+        result.reason = "mock_warrior_shield_block_resolved"; return result;
+    }
+    char const* GetWarriorShieldBlockPreflightRejectionReason(
+        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) const override
+    {
+        ++preflightCount;
+        if (!targetGuid || spellId != WarriorShieldBlockSpellId) return "warrior_shield_block_identity_invalid";
+        return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
+    }
+    bool StartWarriorShieldBlock(DecisionContext const&, Guid targetGuid, std::uint32_t spellId) override
+    { ++startCount; return targetGuid && spellId == WarriorShieldBlockSpellId && startSucceeds; }
+    std::string rejectionReason; bool startSucceeds = true;
+    mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
 };
 
 class CapturePointMovementTerminalListener final : public PointMovementTerminalListener {
@@ -7447,6 +7474,52 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
     assert(candidates.empty());
 }
 
+void TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed()
+{
+    PartySnapshot snapshot; snapshot.groupId = 905; snapshot.mapId = 33; snapshot.instanceId = 101; snapshot.epoch = 9050;
+    PartyMemberSnapshot tank; ConfigureMember(tank, 12, PartyRole::Tank, 100, 100, false);
+    tank.classId = 1u; tank.isPlayerBot = true; tank.inCombat = true; tank.powerType = 1u; tank.power = 100u;
+    tank.mapId = snapshot.mapId; tank.instanceId = snapshot.instanceId;
+    TankShieldBlockSpellSnapshot profile; profile.spellId = WarriorShieldBlockSpellId;
+    profile.powerCost = 10u; profile.powerType = 1u; profile.ready = true; profile.hasGlobalCooldown = false;
+    profile.auraActive = false; profile.hasShield = true; profile.defensiveStance = true; profile.supportedBlockAura = true;
+    tank.tankShieldBlockSpells.push_back(profile); snapshot.members = {tank};
+    PartyCoordinator coordinator; MockWarriorShieldBlockRuntime runtime;
+    DecisionContext context(snapshot, tank, coordinator, 1010, nullptr, nullptr, nullptr, nullptr, &runtime);
+    TankShieldBlockTrigger trigger; assert(trigger.GetName() == "tank_warrior_shield_block");
+    assert(trigger.IsActive(context)); std::vector<ActionCandidate> candidates;
+    trigger.CollectCandidates(context, candidates); assert(candidates.size() == 1);
+    ActionCandidate candidate = candidates.front(); candidate.actionId = 90501u;
+    assert(candidate.actionName == "core_warrior_shield_block");
+    assert(candidate.targetGuid == tank.guid && candidate.spellId == WarriorShieldBlockSpellId);
+    assert(candidate.channel == ActionChannel::GlobalCooldown && candidate.basePriority == 580.0f);
+    TankShieldBlockAction action; std::string reason;
+    assert(action.IsPossible(context, candidate, reason)); assert(action.IsUseful(context, candidate, reason));
+    ThreatImpactEstimate const impact = action.EstimateThreatImpact(context, candidate);
+    assert(impact.completeness == ThreatImpactCompleteness::NoThreat);
+    assert(impact.snapshotEpoch == snapshot.epoch && impact.impacts.empty());
+    runtime.rejectionReason = "warrior_shield_block_gcd_active";
+    ActionExecutionResult const stale = action.ExecuteDetailed(context, candidate);
+    assert(stale.result == ActionResult::Impossible && stale.reason == runtime.rejectionReason && runtime.startCount == 0);
+    runtime.rejectionReason.clear(); ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success && started.reason == "warrior_shield_block_core_cast_started" && runtime.startCount == 1);
+    runtime.startSucceeds = false; ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
+    assert(failed.result == ActionResult::Impossible && failed.reason == "warrior_shield_block_core_cast_rejected" && runtime.startCount == 2);
+    PartySnapshot copy = snapshot; copy.members[0].tankShieldBlockSpells[0].hasShield = false;
+    assert(!FindUniqueWarriorShieldBlockSpell(copy.members[0]));
+    assert(EstimateWarriorShieldBlockThreatImpact(copy, copy.members[0], WarriorShieldBlockSpellId).completeness == ThreatImpactCompleteness::Unknown);
+    copy = snapshot; copy.members[0].tankShieldBlockSpells[0].defensiveStance = false; assert(!FindUniqueWarriorShieldBlockSpell(copy.members[0]));
+    copy = snapshot; copy.members[0].tankShieldBlockSpells[0].auraActive = true; assert(!FindUniqueWarriorShieldBlockSpell(copy.members[0]));
+    copy = snapshot; copy.members[0].tankShieldBlockSpells[0].hasGlobalCooldown = true; assert(!FindUniqueWarriorShieldBlockSpell(copy.members[0]));
+    copy = snapshot; copy.members[0].tankShieldBlockSpells[0].powerCost = 101u; assert(!FindUniqueWarriorShieldBlockSpell(copy.members[0]));
+    copy = snapshot; copy.members[0].tankShieldBlockSpells.push_back(copy.members[0].tankShieldBlockSpells.front());
+    DecisionContext duplicate(copy, copy.members[0], coordinator, 1011); candidates.clear(); trigger.CollectCandidates(duplicate, candidates); assert(candidates.empty());
+    copy = snapshot; copy.members[0].inCombat = false;
+    assert(!trigger.IsActive(DecisionContext(copy, copy.members[0], coordinator, 1012)));
+    copy = snapshot; copy.members[0].mapId++;
+    assert(!IsWarriorShieldBlockSnapshotEligible(copy, copy.members[0], WarriorShieldBlockSpellId));
+}
+
 void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
 {
     PartySnapshot snapshot;
@@ -10041,6 +10114,7 @@ int main() {
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
     TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed();
+    TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed();
     TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight();
     TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates();
     TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();

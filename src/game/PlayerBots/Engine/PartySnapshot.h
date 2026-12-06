@@ -44,6 +44,7 @@ struct TankShieldBlockSpellSnapshot
     bool hasGlobalCooldown = true;
     bool auraActive = false;
     bool hasShield = false;
+    bool defensiveStance = false;
     bool supportedBlockAura = false;
 };
 

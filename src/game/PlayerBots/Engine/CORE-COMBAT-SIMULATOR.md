@@ -1,5 +1,11 @@
 # Core-backed PartyBot combat simulator
 
+## F63b1 / F63b2 — Warrior Shield Block evidence boundary (2026-12-05 PT)
+
+F63b1 is accepted at its read-only spell-profile/snapshot scope. Trusted push [#47608372645](https://github.com/tyrael9/core/actions/runs/47608372645) passed exact DBC/snapshot parity, noCast=1, full simulator, clean GDB/wrapper exits and aggregate Runtime PASS; artifact [#15970562343](https://github.com/tyrael9/core/actions/runs/47608372645/artifacts/15970562343). PR-safe [#47608375880](https://github.com/tyrael9/core/actions/runs/47608375880) passed public checks and skipped private runtime by design.
+
+F63b2 adds a separate Engine-only Shield Block action and a Core-backed negative/positive fixture: stale GCD rejection must have no Aura, modifier, threat or victim side effects; refreshed dispatch must apply the actual caster-self +75% Block Aura with a real shield and Defensive Stance while preserving victim/threat. This is an Aura-application proof, not a real melee attack-table Block outcome. The new trusted runtime runner gates the exact F63b2 field row and PASS marker before aggregate Runtime PASS. The action remains unregistered in production and requires CI acceptance before this slice is marked complete.
+
 ## F61a–F61d — Tank multi-add retarget and stale-target safety (trusted runtime validated 2026-12-04 PT)
 
 F61a and F61b were accepted on trusted push [#47461416116](https://github.com/tyrael9/core/actions/runs/47461416116) and matching PR-safe [#47461419576](https://github.com/tyrael9/core/actions/runs/47461419576). F61a selected a second DPS-aggro hostile while one add was already on Tank, used real Core threat to cross the all-party ranged 130% switch threshold (Tank threat 20→220 against the highest competing party threat 150, including healer assist-threat), changed the second hostile's actual Core victim to Tank and preserved the first. F61b independently repeated select → invalidate → fresh snapshot → attack for a third healer-aggro add; Tank threat rose 0→200 against zero competing threat, the third hostile's Core victim switched to Tank, and both prior victims remained Tank.

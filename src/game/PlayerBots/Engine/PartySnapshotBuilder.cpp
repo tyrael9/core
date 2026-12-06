@@ -602,6 +602,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     shieldBlock.hasGlobalCooldown = member->HasGCD(shieldBlockSpell);
                     shieldBlock.auraActive = member->HasAura(shieldBlockSpell->Id);
                     shieldBlock.hasShield = combatAI->IsWearingShield(member);
+                    shieldBlock.defensiveStance = member->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
                     shieldBlock.supportedBlockAura =
                         IsSupportedWarriorShieldBlockProfile(shieldBlockSpell);
                     memberData.tankShieldBlockSpells.push_back(shieldBlock);

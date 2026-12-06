@@ -32,6 +32,9 @@
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
 #include "PlayerBots/Engine/TankTauntAction.h"
 #include "PlayerBots/Engine/TankLastStandAction.h"
+#include "PlayerBots/Engine/TankShieldBlockAction.h"
+#include "PlayerBots/Engine/TankShieldBlockTrigger.h"
+#include "PlayerBots/Engine/TankShieldBlockPolicy.h"
 #include "PlayerBots/Engine/TankLastStandTrigger.h"
 #include "PlayerBots/Engine/TankLastStandPolicy.h"
 #include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
@@ -30494,6 +30497,17 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool lastStandTankAttackStopped = false;
     bool lastStandActorCombatPreserved = false;
     bool shieldBlockProfileAuditPassed = false;
+    bool shieldBlockEngineActionPassed = false;
+    bool shieldBlockShieldEquipped = false, shieldBlockStanceValid = false, shieldBlockSnapshotValid = false;
+    bool shieldBlockActionCandidateSelected = false, shieldBlockGcdInjected = false, shieldBlockStaleRejected = false;
+    bool shieldBlockStaleNoSideEffect = false, shieldBlockRefreshedCandidateSelected = false;
+    bool shieldBlockCastAccepted = false, shieldBlockAuraApplied = false, shieldBlockDefensiveEffectApplied = false;
+    bool shieldBlockThreatPreserved = false, shieldBlockVictimPreserved = false;
+    std::uint32_t shieldBlockRejectedStatus = 0, shieldBlockRejectedResult = 0;
+    std::string shieldBlockRejectedReason = "not_attempted";
+    std::int32_t shieldBlockModifierBefore = 0, shieldBlockModifierAfter = 0;
+    float shieldBlockActionTankThreatBefore = 0.0f, shieldBlockActionVictimThreatBefore = 0.0f;
+    float shieldBlockActionTankThreatAfter = 0.0f, shieldBlockActionVictimThreatAfter = 0.0f;
     SpellEntry const* shieldBlockSpell = nullptr;
     bool shieldBlockSpellProfileValid = false;
     bool shieldBlockSpellResolved = false;
@@ -31025,6 +31039,104 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
             }
 
+            // F63b2 real Core Shield Block action fixture: equip shield, force a GCD race, then cast.
+            ItemPrototype const* simulatorShieldPrototype = nullptr;
+            for (auto const& itemRow : sObjectMgr.GetItemPrototypeMap()) {
+                ItemPrototype const& prototype = itemRow.second;
+                if (prototype.ItemId != itemRow.first || prototype.InventoryType != INVTYPE_SHIELD ||
+                    prototype.RequiredLevel > tank->GetLevel() || tank->CanUseItem(&prototype) != EQUIP_ERR_OK ||
+                    tank->FindEquipSlot(&prototype, NULL_SLOT, true) == NULL_SLOT) continue;
+                if (!simulatorShieldPrototype || prototype.ItemLevel > simulatorShieldPrototype->ItemLevel)
+                    simulatorShieldPrototype = &prototype;
+            }
+            shieldBlockShieldEquipped = simulatorShieldPrototype != nullptr;
+            if (shieldBlockShieldEquipped) {
+                tankAI->AddItemToInventory(simulatorShieldPrototype->ItemId);
+                tankAI->EquipOrUseNewItem(); shieldBlockShieldEquipped = tankAI->IsWearingShield(tank);
+            }
+            shieldBlockStanceValid = tank->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
+            if (shieldBlockShieldEquipped && shieldBlockStanceValid && tankAI) {
+                tank->SetPower(POWER_RAGE, tank->GetMaxPower(POWER_RAGE));
+                tank->RemoveAllCooldowns(false); tank->ResetGCD(); coordinator.InvalidateSnapshot();
+                nowMs = WorldTimer::getMSTime(); snapshot = PartySnapshotBuilder::GetOrBuild(tank, coordinator, nowMs, 0u);
+                botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
+                TankShieldBlockSpellSnapshot const* profile = nullptr; bool duplicateRow = false;
+                if (botSnapshot) for (TankShieldBlockSpellSnapshot const& row : botSnapshot->tankShieldBlockSpells)
+                    if (row.spellId == WARRIOR_SHIELD_BLOCK_SPELL_ID) { if (profile) duplicateRow = true; else profile = &row; }
+                shieldBlockSnapshotValid = snapshot && botSnapshot && !duplicateRow && profile &&
+                    profile->supportedBlockAura && profile->hasShield && profile->defensiveStance && profile->ready &&
+                    !profile->hasGlobalCooldown && !profile->auraActive && botSnapshot->inCombat &&
+                    botSnapshot->mapId == snapshot->mapId && botSnapshot->instanceId == snapshot->instanceId &&
+                    botSnapshot->power >= profile->powerCost;
+                PartyBotEngine engine; bool const registered = engine.RegisterAction(std::make_shared<TankShieldBlockAction>());
+                std::shared_ptr<Strategy> strategy(new Strategy("simulator_warrior_shield_block"));
+                strategy->AddTrigger(std::make_shared<TankShieldBlockTrigger>()); engine.AddStrategy(strategy);
+                if (shieldBlockSnapshotValid && registered) {
+                    DecisionContext context(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
+                    DecisionReport stale = engine.Evaluate(context);
+                    shieldBlockActionCandidateSelected = stale.selectedIndices.size() == 1 &&
+                        stale.candidates[stale.selectedIndices[0]].candidate.actionName == "core_warrior_shield_block" &&
+                        stale.candidates[stale.selectedIndices[0]].status == CandidateStatus::Selected;
+                    shieldBlockActionTankThreatBefore = hostile.creature->GetThreatManager().getThreat(tank);
+                    shieldBlockActionVictimThreatBefore = hostile.creature->GetThreatManager().getThreat(victim);
+                    shieldBlockModifierBefore = static_cast<std::int32_t>(tank->GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_PERCENT));
+                    SpellEntry gcdSpell = *shieldBlockSpell; gcdSpell.StartRecoveryTime = 1500u;
+                    tank->AddGCD(&gcdSpell); shieldBlockGcdInjected = tank->HasGCD(shieldBlockSpell);
+                    engine.ExecuteSelected(context, stale);
+                    if (!stale.selectedIndices.empty()) {
+                        CandidateEvaluation const& rejected = stale.candidates[stale.selectedIndices[0]];
+                        shieldBlockRejectedStatus = static_cast<std::uint32_t>(rejected.status);
+                        shieldBlockRejectedResult = static_cast<std::uint32_t>(rejected.actionResult);
+                        shieldBlockRejectedReason = rejected.reason;
+                        shieldBlockStaleRejected = shieldBlockGcdInjected && rejected.status == CandidateStatus::ExecutionFailed &&
+                            rejected.actionResult == ActionResult::Impossible && rejected.reason == "warrior_shield_block_gcd_active";
+                    }
+                    float const tankAfterReject = hostile.creature->GetThreatManager().getThreat(tank);
+                    float const victimAfterReject = hostile.creature->GetThreatManager().getThreat(victim);
+                    shieldBlockStaleNoSideEffect = shieldBlockStaleRejected && !tank->HasAura(WARRIOR_SHIELD_BLOCK_SPELL_ID) &&
+                        static_cast<std::int32_t>(tank->GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_PERCENT)) == shieldBlockModifierBefore &&
+                        std::fabs(tankAfterReject - shieldBlockActionTankThreatBefore) <= 0.5f &&
+                        std::fabs(victimAfterReject - shieldBlockActionVictimThreatBefore) <= 0.5f &&
+                        hostile.creature->GetVictim() == victim;
+                    tank->ResetGCD(); tank->RemoveAllCooldowns(false); coordinator.InvalidateSnapshot();
+                    nowMs = WorldTimer::getMSTime(); snapshot = PartySnapshotBuilder::GetOrBuild(tank, coordinator, nowMs, 0u);
+                    botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
+                    if (snapshot && botSnapshot) {
+                        DecisionContext refreshed(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
+                        DecisionReport report = engine.Evaluate(refreshed);
+                        shieldBlockRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
+                            report.candidates[report.selectedIndices[0]].status == CandidateStatus::Selected;
+                        shieldBlockActionTankThreatBefore = hostile.creature->GetThreatManager().getThreat(tank);
+                        shieldBlockActionVictimThreatBefore = hostile.creature->GetThreatManager().getThreat(victim);
+                        engine.ExecuteSelected(refreshed, report);
+                        if (!report.selectedIndices.empty()) {
+                            CandidateEvaluation const& executed = report.candidates[report.selectedIndices[0]];
+                            shieldBlockCastAccepted = shieldBlockRefreshedCandidateSelected && executed.status == CandidateStatus::Executed &&
+                                executed.actionResult == ActionResult::Success && executed.reason == "warrior_shield_block_core_cast_started";
+                        }
+                    }
+                    for (uint32 tick = 0; tick < 20u; ++tick) {
+                        if (tank->HasAura(WARRIOR_SHIELD_BLOCK_SPELL_ID)) break;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(50)); tank->Update(50u, 50u);
+                    }
+                    Aura* const aura = tank->GetAura(WARRIOR_SHIELD_BLOCK_SPELL_ID, EFFECT_INDEX_0);
+                    shieldBlockModifierAfter = static_cast<std::int32_t>(tank->GetTotalAuraModifier(SPELL_AURA_MOD_BLOCK_PERCENT));
+                    shieldBlockAuraApplied = shieldBlockCastAccepted && aura && aura->GetModifier() && aura->GetModifier()->m_amount == 75;
+                    shieldBlockDefensiveEffectApplied = shieldBlockAuraApplied && shieldBlockModifierAfter - shieldBlockModifierBefore == 75;
+                    shieldBlockActionTankThreatAfter = hostile.creature->GetThreatManager().getThreat(tank);
+                    shieldBlockActionVictimThreatAfter = hostile.creature->GetThreatManager().getThreat(victim);
+                    shieldBlockThreatPreserved = std::fabs(shieldBlockActionTankThreatAfter - shieldBlockActionTankThreatBefore) <= 0.5f &&
+                        std::fabs(shieldBlockActionVictimThreatAfter - shieldBlockActionVictimThreatBefore) <= 0.5f;
+                    shieldBlockVictimPreserved = hostile.creature->GetVictim() == victim;
+                }
+            }
+            shieldBlockEngineActionPassed = shieldBlockShieldEquipped && shieldBlockStanceValid && shieldBlockSnapshotValid &&
+                shieldBlockActionCandidateSelected && shieldBlockGcdInjected && shieldBlockStaleRejected && shieldBlockStaleNoSideEffect &&
+                shieldBlockRefreshedCandidateSelected && shieldBlockCastAccepted && shieldBlockAuraApplied &&
+                shieldBlockDefensiveEffectApplied && shieldBlockThreatPreserved && shieldBlockVictimPreserved;
+            if (tank && tank->HasAura(WARRIOR_SHIELD_BLOCK_SPELL_ID)) tank->RemoveAurasDueToSpell(WARRIOR_SHIELD_BLOCK_SPELL_ID);
+            tank->RemoveAllCooldowns(false); tank->ResetGCD(); coordinator.InvalidateSnapshot();
+
             // F62c: run the candidate-only Shadow diagnostic through the real
             // Core-backed Group/Map/Creature snapshot and PartyBotAI preflight.
             // The diagnostic action must remain read-only even when dispatched.
@@ -31340,6 +31452,21 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F62b selected Warrior Taunt through the Engine, rejected a live GCD race without cast/threat side effects, then passed Core CastSpell victim switch, permanent threat normalization, Taunt Aura removal and cleanup.");
 
+    sLog.Out(LOG_BASIC,
+        shieldBlockEngineActionPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F63b2 Warrior Shield Block Engine action: shieldEquipped=%u defensiveStance=%u snapshotValid=%u candidateSelected=%u gcdInjected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u auraApplied=%u modifierBefore=%d modifierAfter=%d defensiveEffectApplied=%u threatPreserved=%u victimPreserved=%u cleanup=%u.",
+        shieldBlockShieldEquipped ? 1u : 0u, shieldBlockStanceValid ? 1u : 0u,
+        shieldBlockSnapshotValid ? 1u : 0u, shieldBlockActionCandidateSelected ? 1u : 0u,
+        shieldBlockGcdInjected ? 1u : 0u, shieldBlockStaleRejected ? 1u : 0u,
+        shieldBlockRejectedStatus, shieldBlockRejectedResult, shieldBlockRejectedReason.c_str(),
+        shieldBlockStaleNoSideEffect ? 1u : 0u, shieldBlockRefreshedCandidateSelected ? 1u : 0u,
+        shieldBlockCastAccepted ? 1u : 0u, shieldBlockAuraApplied ? 1u : 0u,
+        shieldBlockModifierBefore, shieldBlockModifierAfter, shieldBlockDefensiveEffectApplied ? 1u : 0u,
+        shieldBlockThreatPreserved ? 1u : 0u, shieldBlockVictimPreserved ? 1u : 0u, cleaned ? 1u : 0u);
+    if (shieldBlockEngineActionPassed && cleaned)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F63b2 selected Shield Block through the Engine, rejected a live GCD race without casting or changing threat/victim, then applied Core's real caster-self +75%% Block Aura with a shield equipped in Defensive Stance and cleaned up.");
+
     sLog.Out(LOG_BASIC, shadowDiagnosticPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F62c Shadow Warrior Taunt diagnostics: candidateFound=%u candidateSelected=%u selectedStatus=%u selectedResult=%u executeSkipped=%u selectedNoSideEffect=%u rangeRejected=%u rangeReason=%s rangeNoSideEffect=%u reservationsBefore=%u reservationsAfterSkip=%u reservationsAfterRange=%u cleanup=%u.",
         shadowDiagnosticCandidateFound ? 1u : 0u,
@@ -31404,7 +31531,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     if (shieldBlockProfileAuditPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63b1 resolved Warrior Shield Block 2565 through the spellbook rank resolver, captured its exact caster-self +75%% Block Aura profile and live readiness/equipment/Aura state in the immutable Tank snapshot, and made no cast or threat/victim mutation.");
-    return passed && shadowDiagnosticPassed && shieldBlockProfileAuditPassed;
+    return passed && shadowDiagnosticPassed && shieldBlockProfileAuditPassed && shieldBlockEngineActionPassed;
 }
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)

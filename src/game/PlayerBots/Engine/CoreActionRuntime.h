@@ -95,6 +95,11 @@ public:
     }
     virtual bool StartWarriorLastStand(
         DecisionContext const&, Guid, std::uint32_t) { return false; }
+
+    // F63b2 Shield Block host capability; default remains fail-closed.
+    virtual char const* GetWarriorShieldBlockPreflightRejectionReason(DecisionContext const&, Guid, std::uint32_t) const
+    { return "warrior_shield_block_live_preflight_unavailable"; }
+    virtual bool StartWarriorShieldBlock(DecisionContext const&, Guid, std::uint32_t) { return false; }
 };
 }
 

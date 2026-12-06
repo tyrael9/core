@@ -4263,10 +4263,9 @@ void TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets()
     assert(mainTankAddCoordinator.TryAssignHostile(
         9001, 1002, HostileAssignmentKind::SplitAdd,
         mainTankAddSnapshot, 5000, 1000));
-    assert(mainTankAddCoordinator.ReconcileHostileAssignments(
+    assert(!mainTankAddCoordinator.ReconcileHostileAssignments(
         mainTankAddSnapshot, 1100));
-    assert(mainTankAddCoordinator.GetHostileAssignmentCount() == 0 ||
-        mainTankAddCoordinator.GetHostileAssignmentCount() == 1);
+    assert(mainTankAddCoordinator.GetHostileAssignmentCount() == 1);
     HostileOwnershipLease mainTankAddLease;
     assert(mainTankAddCoordinator.GetHostileAssignment(9001, 1100, mainTankAddLease));
     assert(mainTankAddLease.ownerGuid == 1002 &&

@@ -1969,8 +1969,11 @@ if [[ -z "$f63b3_line" ]]; then echo "[PartyBotSimulator] F63b3 summary missing.
 for expected in "incomingAttacker=1" "snapshotValid=1" "candidateSelected=1" "gcdInjected=1" "staleRejected=1" "staleReason=warrior_shield_wall_gcd_active" "staleNoSideEffect=1" "refreshedCandidateSelected=1" "castAccepted=1" "auraApplied=1" "damageReductionApplied=1" "threatPreserved=1" "victimPreserved=1" "cleanup=1"; do
     if [[ "$f63b3_line" != *"$expected"* ]]; then echo "[PartyBotSimulator] F63b3 assertion missing $expected." | tee -a "$LOG_FILE"; exit 1; fi
 done
-if [[ "$f63b3_line" != *"modifierAfter=-75"* ]]; then
-    echo "[PartyBotSimulator] F63b3 did not observe the exact -75 damage-taken modifier." | tee -a "$LOG_FILE"; exit 1
+modifier_before="$(sed -n 's/.*modifierBefore=\(-*[0-9][0-9]*\).*/\1/p' <<< "$f63b3_line")"
+modifier_after="$(sed -n 's/.*modifierAfter=\(-*[0-9][0-9]*\).*/\1/p' <<< "$f63b3_line")"
+if [[ -z "$modifier_before" || -z "$modifier_after" ]] ||
+   (( modifier_after - modifier_before != -75 )); then
+    echo "[PartyBotSimulator] F63b3 expected damage-taken modifier delta -75; observed before=${modifier_before:-missing} after=${modifier_after:-missing}." | tee -a "$LOG_FILE"; exit 1
 fi
 if ! grep -Fq "[PartyBotSimulator] PASS: F63b3 selected Shield Wall for a Tank below 40% health with a live hostile attacking it, rejected a stale GCD without side effects, then applied Core's real caster-self -75% damage-taken Aura while preserving threat/victim and cleaning up." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F63b3 PASS marker mismatch." | tee -a "$LOG_FILE";

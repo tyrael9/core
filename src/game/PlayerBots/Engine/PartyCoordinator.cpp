@@ -491,8 +491,9 @@ bool PartyCoordinator::ReleaseHostileAssignment(
 }
 
 bool PartyCoordinator::ReconcileHostileAssignments(
-    PartySnapshot const& snapshot)
+    PartySnapshot const& snapshot, std::uint32_t nowMs)
 {
+    PruneExpired(nowMs);
     // A partial source scan cannot prove that a hostile disappeared. Do not
     // prune ownership on incomplete or cross-shard snapshots.
     if (!m_encounterActive || !m_encounterId || !snapshot.hostilesComplete ||

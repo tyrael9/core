@@ -1,10 +1,12 @@
 # Core-backed PartyBot combat simulator
 
-## F63b1 / F63b2 — Warrior Shield Block evidence boundary (2026-12-05 PT)
+## F63b1–F63b3 — Warrior defensive spell evidence boundary (2026-12-05 PT)
 
 F63b1 is accepted at its read-only spell-profile/snapshot scope. Trusted push [#47608372645](https://github.com/tyrael9/core/actions/runs/47608372645) passed exact DBC/snapshot parity, noCast=1, full simulator, clean GDB/wrapper exits and aggregate Runtime PASS; artifact [#15970562343](https://github.com/tyrael9/core/actions/runs/47608372645/artifacts/15970562343). PR-safe [#47608375880](https://github.com/tyrael9/core/actions/runs/47608375880) passed public checks and skipped private runtime by design.
 
-F63b2 adds a separate Engine-only Shield Block action and a Core-backed negative/positive fixture: stale GCD rejection must have no Aura, modifier, threat or victim side effects; refreshed dispatch must apply the actual caster-self +75% Block Aura with a real shield and Defensive Stance while preserving victim/threat. This is an Aura-application proof, not a real melee attack-table Block outcome. The new trusted runtime runner gates the exact F63b2 field row and PASS marker before aggregate Runtime PASS. The action remains unregistered in production and requires CI acceptance before this slice is marked complete.
+F63b2 is trusted-runtime accepted at its bounded Engine-action scope. Trusted [#47616142716](https://github.com/tyrael9/core/actions/runs/47616142716) passed the full Core-backed simulator and exact stale-GCD/+75% Block Aura assertions with unchanged threat/victim; artifact [#15974160501](https://github.com/tyrael9/core/actions/runs/47616142716/artifacts/15974160501). PR-safe [#47616146748](https://github.com/tyrael9/core/actions/runs/47616146748) passed public checks and skipped private runtime by design. This proves the Aura application, not a real blocked melee roll.
+
+F63b3 adds Warrior Shield Wall (871) as a separate Engine action. Its eligibility requires a Warrior Tank/MainTank below 40% health, complete hostile closure, a unique live non-CC hostile targeting the Tank, a shield, Defensive Stance and a unique supported spell row. The exact profile is caster-self -75% Mod Damage Percent Taken across all schools (mask 127), ten-second duration and 30-minute recovery. The simulator requires a GCD-race rejection without side effects, then fresh Engine dispatch applying the real -75 Aura while preserving threat/victim and cleaning up. This is an Aura/modifier assertion, not a measured incoming damage delta. Exact F63b3 runtime fields and PASS marker gate aggregate Runtime PASS. CI remains pending; the action stays unregistered in production.
 
 ## F61a–F61d — Tank multi-add retarget and stale-target safety (trusted runtime validated 2026-12-04 PT)
 

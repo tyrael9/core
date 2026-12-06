@@ -12,6 +12,10 @@ Research and API boundaries:
 - VMANGOS-API-AUDIT.md
 - DECISION-TRACE.md
 
+## Tank defensive-action contract
+
+Tank defensive actions share the existing Engine scheduler and CoreAction lifecycle; they do not create a separate combat loop. Snapshot policy nominates a candidate only from complete, same-shard value data. Final execution rechecks mutable health, attacker, equipment, stance, spellbook, Aura, cooldown/GCD and Core castability on the map thread. A self-target defensive Aura may be declared NoThreat only when the exact supported DBC profile proves no hostile ThreatManager effect. Simulator acceptance remains bounded to the assertions it actually measures and never authorizes production registration.
+
 ## 2. Runtime authority: no hybrid AI
 
 The runtime exposes two execution-authority modes plus a separate observe-only diagnostics mode.

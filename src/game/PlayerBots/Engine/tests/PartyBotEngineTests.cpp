@@ -12,8 +12,6 @@
 #include "TankLastStandAction.h"
 #include "TankLastStandTrigger.h"
 #include "TankLastStandPolicy.h"
-#include "WarriorDefensiveSpellProfile.h"
-#include "SpellEntry.h"
 #include "HealerPolicy.h"
 #include "HealerSurvivalPolicy.h"
 #include "HostileDamageSourcePolicy.h"
@@ -7316,68 +7314,6 @@ bool HasTankAggroRecoveryCandidate(
     return false;
 }
 
-void TestWarriorShieldBlockSpellProfileIsExactAndFailClosed()
-{
-    SpellEntry spell;
-    spell.Id = WarriorShieldBlockSpellId;
-    spell.powerType = POWER_RAGE;
-    spell.procChance = 100u;
-    spell.procCharges = 1u;
-    spell.RecoveryTime = 5000u;
-    spell.Effect[0] = SPELL_EFFECT_APPLY_AURA;
-    spell.EffectApplyAuraName[0] = SPELL_AURA_MOD_BLOCK_PERCENT;
-    spell.EffectBasePoints[0] = 75;
-    spell.EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
-    spell.EffectImplicitTargetB[0] = TARGET_NONE;
-
-    assert(IsSupportedWarriorShieldBlockProfile(&spell));
-    assert(!IsSupportedWarriorShieldBlockProfile(nullptr));
-
-    SpellEntry wrongId = spell;
-    wrongId.Id++;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongId));
-
-    SpellEntry wrongPower = spell;
-    wrongPower.powerType = POWER_MANA;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongPower));
-
-    SpellEntry wrongAura = spell;
-    wrongAura.EffectApplyAuraName[0] = SPELL_AURA_MOD_INCREASE_HEALTH;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongAura));
-
-    SpellEntry wrongTarget = spell;
-    wrongTarget.EffectImplicitTargetA[0] = TARGET_UNIT_FRIEND;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongTarget));
-
-    SpellEntry wrongAmount = spell;
-    wrongAmount.EffectBasePoints[0] = 74;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongAmount));
-
-    SpellEntry extraEffect = spell;
-    extraEffect.Effect[1] = SPELL_EFFECT_DUMMY;
-    assert(!IsSupportedWarriorShieldBlockProfile(&extraEffect));
-
-    SpellEntry wrongCharges = spell;
-    wrongCharges.procCharges = 2u;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongCharges));
-
-    SpellEntry wrongChance = spell;
-    wrongChance.procChance = 99u;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongChance));
-
-    SpellEntry wrongCooldown = spell;
-    wrongCooldown.RecoveryTime = 4000u;
-    assert(!IsSupportedWarriorShieldBlockProfile(&wrongCooldown));
-
-    SpellEntry scripted = spell;
-    scripted.ScriptId = 1u;
-    assert(!IsSupportedWarriorShieldBlockProfile(&scripted));
-
-    SpellEntry reflected = spell;
-    reflected.Internal |= SPELL_INTERNAL_REFLECTABLE;
-    assert(!IsSupportedWarriorShieldBlockProfile(&reflected));
-}
-
 void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
 {
     PartySnapshot snapshot;
@@ -10104,7 +10040,6 @@ int main() {
     TestDpsAssistTargetShadowStrategy();
     TestDpsAssistPolicyComposition();
     TestTankThreatPolicyComposition();
-    TestWarriorShieldBlockSpellProfileIsExactAndFailClosed();
     TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed();
     TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight();
     TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates();

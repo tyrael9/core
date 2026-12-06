@@ -341,14 +341,7 @@ bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
                 reservation.actionId == actionId &&
                 reservation.spellId == spellId;
         }), m_reservations.end());
-    std::size_t const ownershipSize = m_hostileOwnershipLeases.size();
-    m_hostileOwnershipLeases.erase(std::remove_if(
-        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
-        [targetGuid](HostileOwnershipLease const& lease)
-        { return lease.hostileGuid == targetGuid; }),
-        m_hostileOwnershipLeases.end());
-    return m_reservations.size() != originalSize ||
-        m_hostileOwnershipLeases.size() != ownershipSize;
+    return m_reservations.size() != originalSize;
 }
 
 void PartyCoordinator::ReleaseOwner(Guid ownerGuid) {

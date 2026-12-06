@@ -1981,21 +1981,32 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F63b3 selected Shield Wall for a Tank b
     exit 1
 fi
 
-f63b4_line="$(grep -F '[PartyBotSimulator] F63b4 Shield Wall natural melee damage:' "$LOG_FILE" | tail -n 1)"
+f63b4_line="$(grep -F '[PartyBotSimulator] F63b4 Shield Wall Core melee damage:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f63b4_line" ]]; then
-    echo "[PartyBotSimulator] F63b4 melee damage summary missing." | tee -a "$LOG_FILE"; exit 1
+    echo "[PartyBotSimulator] F63b4 Core melee damage summary missing." | tee -a "$LOG_FILE"; exit 1
 fi
-baseline_samples="$(sed -n 's/.*baselineSamples=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
-shield_wall_samples="$(sed -n 's/.*shieldWallSamples=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
+for expected in "attackerLevel=60" "attackerMin=100.0" "attackerMax=100.0" "targetArmorZero=1"; do
+    if [[ "$f63b4_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F63b4 sample setup missing $expected." | tee -a "$LOG_FILE"; exit 1
+    fi
+done
+baseline_samples="$(sed -n 's/.*baselinePositiveSamples=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
+shield_wall_samples="$(sed -n 's/.*shieldWallPositiveSamples=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
+baseline_non_normal="$(sed -n 's/.*baselineNonNormal=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
+shield_wall_non_normal="$(sed -n 's/.*shieldWallNonNormal=\([0-9][0-9]*\).*/\1/p' <<< "$f63b4_line")"
 damage_ratio="$(sed -n 's/.*damageRatio=\([0-9.][0-9.]*\).*/\1/p' <<< "$f63b4_line")"
 if [[ "$f63b4_line" != *"measured=1"* ]] ||
-   [[ -z "$baseline_samples" || -z "$shield_wall_samples" || -z "$damage_ratio" ]] ||
+   [[ -z "$baseline_samples" || -z "$shield_wall_samples" ||
+      -z "$baseline_non_normal" || -z "$shield_wall_non_normal" ||
+      -z "$damage_ratio" ]] ||
    (( baseline_samples < 32 || shield_wall_samples < 32 )) ||
    ! awk -v ratio="$damage_ratio" 'BEGIN { exit !(ratio > 0.10 && ratio < 0.35) }'; then
-    echo "[PartyBotSimulator] F63b4 damage comparison outside bounds: baselineSamples=${baseline_samples:-missing} shieldWallSamples=${shield_wall_samples:-missing} ratio=${damage_ratio:-missing}." | tee -a "$LOG_FILE"; exit 1
+    echo "[PartyBotSimulator] F63b4 damage comparison outside bounds: baselinePositiveSamples=${baseline_samples:-missing} shieldWallPositiveSamples=${shield_wall_samples:-missing} baselineNonNormal=${baseline_non_normal:-missing} shieldWallNonNormal=${shield_wall_non_normal:-missing} ratio=${damage_ratio:-missing}." | tee -a "$LOG_FILE"; exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F63b4 measured lower normal-hit damage from the same live hostile through Core Unit::CalculateMeleeDamage after Shield Wall, with at least 32 samples on each side and a post/pre damage ratio between 0.10 and 0.35." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F63b4 PASS marker mismatch." | tee -a "$LOG_FILE"; exit 1
+if ! grep -Fq "[PartyBotSimulator] PASS: F63b4 measured lower positive post-mitigation damage across Core's full Unit::CalculateMeleeDamage attack table from the same live hostile after Shield Wall, with at least 32 damaging samples on each side and a post/pre damage ratio between 0.10 and 0.35." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F63b4 PASS marker mismatch." | tee -a "$LOG_FILE";
+    grep -F "[PartyBotSimulator] PASS: F63b4" "$LOG_FILE" | tail -n 1 | sed 's/^/[PartyBotSimulator] Observed F63b4 marker: /' | tee -a "$LOG_FILE";
+    exit 1
 fi
 
 

@@ -232,14 +232,10 @@ bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t 
         return false;
 
     if (reservation.type == ReservationType::Target) {
-        for (HostileOwnershipLease& lease : m_hostileOwnershipLeases)
-        {
-            if (lease.hostileGuid != reservation.targetGuid)
-                continue;
-            if (lease.ownerGuid != reservation.ownerGuid)
+        for (HostileOwnershipLease const& lease : m_hostileOwnershipLeases)
+            if (lease.hostileGuid == reservation.targetGuid &&
+                lease.ownerGuid != reservation.ownerGuid)
                 return false;
-            lease.expiresAtMs = reservation.expiresAtMs;
-        }
     }
 
     if (reservation.type == ReservationType::Heal) {
@@ -269,6 +265,11 @@ bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t 
     }
 
     m_reservations.push_back(reservation);
+    if (reservation.type == ReservationType::Target)
+        for (HostileOwnershipLease& lease : m_hostileOwnershipLeases)
+            if (lease.hostileGuid == reservation.targetGuid &&
+                lease.ownerGuid == reservation.ownerGuid)
+                lease.expiresAtMs = reservation.expiresAtMs;
     return true;
 }
 
@@ -367,7 +368,14 @@ bool PartyCoordinator::ReleaseReservationsForTarget(Guid targetGuid) {
         [targetGuid](Reservation const& reservation) {
             return reservation.targetGuid == targetGuid;
         }), m_reservations.end());
-    return m_reservations.size() != originalSize;
+    std::size_t const originalOwnershipSize = m_hostileOwnershipLeases.size();
+    m_hostileOwnershipLeases.erase(std::remove_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [targetGuid](HostileOwnershipLease const& lease)
+        { return lease.hostileGuid == targetGuid; }),
+        m_hostileOwnershipLeases.end());
+    return m_reservations.size() != originalSize ||
+        m_hostileOwnershipLeases.size() != originalOwnershipSize;
 }
 
 bool PartyCoordinator::ReconcileHealReservationsForMembers(
@@ -436,6 +444,12 @@ bool PartyCoordinator::TryAssignHostile(
     if (!TryReserve(reservation, nowMs))
         return false;
 
+    // TryReserve prunes expired rows and can compact the lease vector. Re-find
+    // after it returns rather than keeping an iterator across that mutation.
+    existing = std::find_if(
+        m_hostileOwnershipLeases.begin(), m_hostileOwnershipLeases.end(),
+        [hostileGuid](HostileOwnershipLease const& row)
+        { return row.hostileGuid == hostileGuid; });
     if (existing != m_hostileOwnershipLeases.end())
         *existing = lease;
     else

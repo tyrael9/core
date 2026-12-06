@@ -7348,6 +7348,8 @@ void TestDpsAssistPolicyComposition()
     assert(healerCandidate->actionName == "core_select_hostile_target");
     assert(mainTankCandidate->channel == ActionChannel::Targeting);
     assert(mainTankCandidate->basePriority == 300.0f);
+    assert(mainTankCandidate->mainTankAssistGuid == mainTank.guid);
+    assert(healerCandidate->mainTankAssistGuid == 0);
     assert(healerCandidate->basePriority == 260.0f);
     assert(mainTankCandidate->basePriority > healerCandidate->basePriority);
     assert(!FindDpsAssistCandidate(candidates, currentBotVictim.guid));
@@ -7362,6 +7364,7 @@ void TestDpsAssistPolicyComposition()
     mainTankCandidate = FindDpsAssistCandidate(candidates, mainTankTarget.guid);
     assert(mainTankCandidate);
     assert(mainTankCandidate->actionName == "core_attack_target");
+    assert(mainTankCandidate->mainTankAssistGuid == mainTank.guid);
 
     // A non-Main-Tank tank assist still outranks an emergency healer peel.
     PartySnapshot roleSnapshot;
@@ -7390,6 +7393,8 @@ void TestDpsAssistPolicyComposition()
         FindDpsAssistCandidate(candidates, roleHealerPeel.guid);
     assert(offTankCandidate && rolePeelCandidate);
     assert(offTankCandidate->basePriority == 280.0f);
+    assert(offTankCandidate->mainTankAssistGuid == 0);
+    assert(rolePeelCandidate->mainTankAssistGuid == 0);
     assert(rolePeelCandidate->basePriority == 260.0f);
     assert(offTankCandidate->basePriority > rolePeelCandidate->basePriority);
 
@@ -7444,6 +7449,7 @@ void TestDpsAssistPolicyComposition()
     ActionCandidate const* fallbackCandidate =
         FindDpsAssistCandidate(candidates, fallbackHostile.guid);
     assert(fallbackCandidate);
+    assert(fallbackCandidate->mainTankAssistGuid == 0);
     assert(fallbackCandidate->basePriority == 260.0f);
 
     // An inaccessible/offline party row must not be discarded in favour of

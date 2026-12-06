@@ -2179,6 +2179,45 @@ public:
         return result;
     }
 
+    char const* GetDpsMainTankAssistPreflightRejectionReason(
+        DecisionContext const& context, Guid mainTankGuid,
+        Guid targetGuid) const override
+    {
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        Group* group = actor ? actor->GetGroup() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !group || group->isBGGroup() ||
+            group->GetId() != context.snapshot.groupId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            !mainTankGuid || !targetGuid ||
+            !group->IsMember(actor->GetObjectGuid()))
+            return "dps_assist_main_tank_group_context_invalid";
+
+        ObjectGuid const expectedMainTank(mainTankGuid);
+        if (group->GetMainTankGuid() != expectedMainTank)
+            return "dps_assist_main_tank_changed";
+
+        Unit* ownerUnit = m_map.GetUnit(expectedMainTank);
+        Player* mainTank = ownerUnit ? ownerUnit->ToPlayer() : nullptr;
+        if (!mainTank || !mainTank->IsInWorld() || !mainTank->IsAlive() ||
+            mainTank->GetMap() != &m_map ||
+            mainTank->GetInstanceId() != context.snapshot.instanceId ||
+            mainTank->GetGroup() != group || !group->IsMember(expectedMainTank))
+            return "dps_assist_main_tank_unavailable";
+
+        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
+        if (!target || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetMap() != &m_map ||
+            target->GetInstanceId() != context.snapshot.instanceId)
+            return "dps_assist_main_tank_target_unavailable";
+
+        if (mainTank->GetVictim() != target)
+            return "dps_assist_main_tank_target_changed";
+        return nullptr;
+    }
+
 private:
     Map& m_map;
 };
@@ -28064,9 +28103,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool healerRoleSnapshotValid = false;
     bool firstSelectionExecuted = false;
     bool firstSelectionInvalidatedCache = false;
-    bool firstAttackExecuted = false;
-    bool firstAttackInvalidatedCache = false;
+    bool staleMainTankAssistCandidateSelected = false;
+    bool staleMainTankAssistCandidateRejected = false;
+    bool staleMainTankAssistNoSideEffect = false;
     bool staleCacheObservedBeforeExplicitInvalidation = false;
+    uint32 selectedSnapshotEpoch = 0;
     bool mainTankRetargeted = false;
     bool explicitRetargetInvalidationWorked = false;
     bool freshHandoffSnapshotValid = false;
@@ -28533,6 +28574,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             {
                 PartySnapshot selectedSnapshot =
                     buildPolicySnapshot(WorldTimer::getMSTime());
+                selectedSnapshotEpoch = selectedSnapshot.epoch;
                 PartyMemberSnapshot const* selectedBot =
                     selectedSnapshot.FindMember(botGuid.GetRawValue());
                 bool const selectionCaptured = selectedBot &&
@@ -28555,48 +28597,73 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         peelIndex < attackReport.candidates.size() &&
                         attackReport.selectedIndices.size() == 1 &&
                         attackReport.selectedIndices[0] == mainTankAttackIndex;
-                    if (chosenAttack)
+                    staleMainTankAssistCandidateSelected = chosenAttack &&
+                        attackReport.candidates[mainTankAttackIndex].candidate
+                            .mainTankAssistGuid == mainTankGuid.GetRawValue();
+
+                    PartySnapshot const* cachedPointer = coordinator.GetSnapshotIfFresh(
+                        selectedSnapshot.capturedAtMs, 250);
+                    PartyMemberSnapshot const* cachedTank =
+                        selectedSnapshot.FindMember(mainTankGuid.GetRawValue());
+                    bool const capturedOldTarget = cachedPointer && cachedTank &&
+                        cachedTank->victimGuid == mainTankTargetGuid &&
+                        selectedBot->selectionGuid == mainTankTargetGuid &&
+                        selectedBot->victimGuid == 0;
+
+                    // The MainTank changes target after DPS evaluated and selected
+                    // its attack intent, but before that old intent reaches Core.
+                    mainTankRetargeted = mainTank->Attack(nextMainTankTarget.creature, true) &&
+                        mainTank->GetVictim() == nextMainTankTarget.creature &&
+                        bot->GetVictim() == nullptr;
+                    PartySnapshot const* stillCached = coordinator.GetSnapshotIfFresh(
+                        selectedSnapshot.capturedAtMs, 250);
+                    PartyMemberSnapshot const* stillCachedTank = stillCached
+                        ? stillCached->FindMember(mainTankGuid.GetRawValue()) : nullptr;
+                    staleCacheObservedBeforeExplicitInvalidation =
+                        capturedOldTarget && stillCached == cachedPointer &&
+                        stillCachedTank && stillCachedTank->victimGuid == mainTankTargetGuid;
+
+                    uint32 const targetHealthBefore = mainTankTarget.creature
+                        ? mainTankTarget.creature->GetHealth() : 0;
+                    float const targetThreatBefore = mainTankTarget.creature
+                        ? mainTankTarget.creature->GetThreatManager().getThreat(bot) : 0.0f;
+                    ObjectGuid const botSelectionBefore = bot->GetSelectionGuid();
+                    ObjectGuid const botTargetBefore = bot->GetTargetGuid();
+                    Unit* const botVictimBefore = bot->GetVictim();
+
+                    if (staleMainTankAssistCandidateSelected && mainTankRetargeted)
                         engine.ExecuteSelected(selectedContext, attackReport);
-                    firstAttackExecuted = chosenAttack &&
-                        attackReport.candidates[mainTankAttackIndex].status == CandidateStatus::Executed &&
-                        attackReport.candidates[mainTankAttackIndex].actionResult == ActionResult::Success &&
-                        bot->GetVictim() == mainTankTarget.creature;
-                    firstAttackInvalidatedCache =
-                        coordinator.GetSnapshotIfFresh(selectedContext.nowMs, 250) == nullptr;
+
+                    CandidateEvaluation const* staleAssistResult =
+                        mainTankAttackIndex < attackReport.candidates.size()
+                            ? &attackReport.candidates[mainTankAttackIndex] : nullptr;
+                    staleMainTankAssistCandidateRejected = staleAssistResult &&
+                        staleAssistResult->status == CandidateStatus::ExecutionFailed &&
+                        staleAssistResult->actionResult == ActionResult::Impossible &&
+                        staleAssistResult->reason == "dps_assist_main_tank_target_changed";
+                    staleMainTankAssistNoSideEffect =
+                        staleMainTankAssistCandidateRejected &&
+                        bot->GetSelectionGuid() == botSelectionBefore &&
+                        bot->GetTargetGuid() == botTargetBefore &&
+                        bot->GetVictim() == botVictimBefore &&
+                        botVictimBefore == nullptr &&
+                        mainTankTarget.creature->GetHealth() == targetHealthBefore &&
+                        std::fabs(mainTankTarget.creature->GetThreatManager().getThreat(bot) -
+                                  targetThreatBefore) <= 0.001f &&
+                        mainTank->GetVictim() == nextMainTankTarget.creature;
                 }
             }
 
-            if (firstAttackExecuted && firstAttackInvalidatedCache)
+            if (staleMainTankAssistCandidateRejected &&
+                staleMainTankAssistNoSideEffect &&
+                mainTankRetargeted && staleCacheObservedBeforeExplicitInvalidation)
             {
-                PartySnapshot cachedBeforeRetarget =
-                    buildPolicySnapshot(WorldTimer::getMSTime());
-                PartyMemberSnapshot const* cachedTank =
-                    cachedBeforeRetarget.FindMember(mainTankGuid.GetRawValue());
-                PartyMemberSnapshot const* cachedBot =
-                    cachedBeforeRetarget.FindMember(botGuid.GetRawValue());
-                PartySnapshot const* cachedPointer = coordinator.GetSnapshotIfFresh(
-                    cachedBeforeRetarget.capturedAtMs, 250);
-                bool const capturedOldTarget = cachedPointer && cachedTank && cachedBot &&
-                    cachedTank->victimGuid == mainTankTargetGuid &&
-                    cachedBot->victimGuid == mainTankTargetGuid;
-
-                mainTankRetargeted = mainTank->Attack(nextMainTankTarget.creature, true) &&
-                    mainTank->GetVictim() == nextMainTankTarget.creature &&
-                    bot->GetVictim() == mainTankTarget.creature;
-                PartySnapshot const* stillCached = coordinator.GetSnapshotIfFresh(
-                    cachedBeforeRetarget.capturedAtMs, 250);
-                PartyMemberSnapshot const* stillCachedTank = stillCached
-                    ? stillCached->FindMember(mainTankGuid.GetRawValue()) : nullptr;
-                staleCacheObservedBeforeExplicitInvalidation =
-                    capturedOldTarget && stillCached == cachedPointer &&
-                    stillCachedTank && stillCachedTank->victimGuid == mainTankTargetGuid;
-
                 // Human Main Tank target changes do not pass through these
                 // Engine actions. Simulate the host's explicit invalidation
                 // signal; otherwise the normal 250ms freshness limit bounds it.
                 coordinator.InvalidateSnapshot();
                 explicitRetargetInvalidationWorked =
-                    coordinator.GetSnapshotIfFresh(cachedBeforeRetarget.capturedAtMs, 250) == nullptr;
+                    coordinator.GetSnapshotIfFresh(WorldTimer::getMSTime(), 250) == nullptr;
 
                 if (mainTankRetargeted && explicitRetargetInvalidationWorked)
                 {
@@ -28611,12 +28678,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     HostileSnapshot const* nextHostile =
                         handoffSnapshot.FindHostile(nextMainTankTargetGuid);
                     freshHandoffSnapshotValid = handoffSnapshot.epoch !=
-                            cachedBeforeRetarget.epoch &&
+                            selectedSnapshotEpoch &&
                         handoffSnapshot.members.size() == MAX_GROUP_SIZE &&
                         handoffBot && handoffTank &&
                         handoffTank->isMainTank &&
                         handoffTank->victimGuid == nextMainTankTargetGuid &&
-                        handoffBot->victimGuid == mainTankTargetGuid &&
+                        handoffBot->victimGuid == 0 &&
                         handoffBot->selectionGuid == mainTankTargetGuid &&
                         oldHostile && nextHostile && nextHostile->alive;
 
@@ -28658,7 +28725,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             bool const targetSelectionCaptured = retargetBot &&
                                 retargetSelectedSnapshot.epoch != handoffSnapshot.epoch &&
                                 retargetBot->selectionGuid == nextMainTankTargetGuid &&
-                                retargetBot->victimGuid == mainTankTargetGuid;
+                                retargetBot->victimGuid == 0;
                             if (targetSelectionCaptured)
                             {
                                 DecisionContext retargetContext(
@@ -30622,8 +30689,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ccAttackRaceNoSideEffect &&
         groupSnapshotValid && initialMainTankPriorityCorrect &&
         initialCrowdControlExcluded && firstSelectionExecuted &&
-        firstSelectionInvalidatedCache && firstAttackExecuted &&
-        firstAttackInvalidatedCache && staleCacheObservedBeforeExplicitInvalidation &&
+        firstSelectionInvalidatedCache && staleMainTankAssistCandidateSelected &&
+        staleMainTankAssistCandidateRejected && staleMainTankAssistNoSideEffect &&
+        staleCacheObservedBeforeExplicitInvalidation &&
         mainTankRetargeted && explicitRetargetInvalidationWorked &&
         freshHandoffSnapshotValid && handoffSelectionExecuted &&
         handoffSelectionInvalidatedCache && handoffAttackExecuted &&
@@ -30751,7 +30819,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F64b used a real five-Player Core Group with a Main Tank primary, healer peel and secondary Main-Tank add; two Tank bots acquired distinct leases, the old Tank Attack candidate was rejected after lease transfer without side effects, the second Tank attacked its leased SplitAdd, and DPS selected the Main Tank primary without proposing that SplitAdd.");
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
@@ -30767,7 +30835,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ccAttackRaceNoSideEffect ? 1u : 0u,
         firstSelectionExecuted ? 1u : 0u,
         firstSelectionInvalidatedCache ? 1u : 0u,
-        firstAttackExecuted ? 1u : 0u, firstAttackInvalidatedCache ? 1u : 0u,
+        staleMainTankAssistCandidateSelected ? 1u : 0u,
+        staleMainTankAssistCandidateRejected ? 1u : 0u,
+        staleMainTankAssistNoSideEffect ? 1u : 0u,
         staleCacheObservedBeforeExplicitInvalidation ? 1u : 0u,
         explicitRetargetInvalidationWorked ? 1u : 0u,
         freshHandoffSnapshotValid ? 1u : 0u,
@@ -30778,7 +30848,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (dpsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, and Main Tank selection/attack plus target handoff completed with Group/session cleanup.");
+            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder captured a live Core Polymorph Aura, DpsAssistTrigger excluded the controlled hostile, stale select and attack candidates were rejected by final live Core CC preflight without side effects, a stale MainTank-assist attack was rejected after the MainTank changed target with no DPS side effects, and fresh target handoff completed with Group/session cleanup.");
     sLog.Out(LOG_BASIC, tankPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F59a Tank threat acquisition: roleInstalled=%u snapshotValid=%u hostilesComplete=%u groupIdentity=%u memberCount=%u botRole=%u healerPeelSnapshot=%u mainTankTargetSnapshot=%u mainTankThreatSeeded=%u mainTankAssignmentPreserved=%u healerThreatSeeded=%u secondAddThreatSeeded=%u secondAddSnapshot=%u secondAddCandidate=%u secondAddPreserved=%u victimSkipped=%u selectionExecuted=%u selectionInvalidated=%u freshSnapshot=%u attackExecuted=%u tankDamage=%u tankThreatBefore=%.1f tankThreatAfter=%.1f healerThreat=%.1f threatIncreased=%u aggroEstablished=%u cleanup=%u.",
         tankRoleInstalled ? 1u : 0u, tankSnapshotValid ? 1u : 0u,

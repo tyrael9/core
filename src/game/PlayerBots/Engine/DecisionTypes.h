@@ -104,6 +104,9 @@ struct ActionCandidate {
     std::uint32_t itemEntry = 0;
     std::uint16_t itemPosition = 0xffff;
     std::uint8_t itemSpellSlot = 0xff;
+    // Direct MainTank assist candidates stay anchored to the member whose
+    // current victim produced the intent; Core preflight revalidates it.
+    Guid mainTankAssistGuid = 0;
 };
 struct CandidateEvaluation {
     ActionCandidate candidate;

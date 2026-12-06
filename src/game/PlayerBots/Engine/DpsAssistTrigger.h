@@ -53,7 +53,9 @@ public:
                 assignment.ownerGuid != context.bot.guid)
                 continue;
 
-            float const priority = GetAssistPriority(context.snapshot, hostile);
+            PartyMemberSnapshot const* directAssistingMember = nullptr;
+            float const priority = GetAssistPriority(
+                context.snapshot, hostile, &directAssistingMember);
             if (priority <= 0.0f)
                 continue;
 
@@ -62,6 +64,9 @@ public:
                 ? "core_attack_target"
                 : "core_select_hostile_target";
             candidate.targetGuid = hostile.guid;
+            candidate.mainTankAssistGuid =
+                directAssistingMember && directAssistingMember->isMainTank
+                    ? directAssistingMember->guid : 0;
             candidate.basePriority = priority;
             candidate.channel = ActionChannel::Targeting;
             candidates.push_back(candidate);
@@ -192,12 +197,16 @@ private:
         return tiedHighestThreat ? nullptr : bestMember;
     }
 
-    static float GetAssistPriority(PartySnapshot const& snapshot,
-                                   HostileSnapshot const& hostile)
+    static float GetAssistPriority(
+        PartySnapshot const& snapshot, HostileSnapshot const& hostile,
+        PartyMemberSnapshot const** directAssistingMember)
     {
         float priority = 0.0f;
-        if (PartyMemberSnapshot const* assisting =
-                FindBestPartyMemberTargeting(snapshot, hostile.guid))
+        PartyMemberSnapshot const* assisting =
+            FindBestPartyMemberTargeting(snapshot, hostile.guid);
+        if (directAssistingMember)
+            *directAssistingMember = assisting;
+        if (assisting)
         {
             if (assisting->isMainTank)
                 priority = 300.0f;

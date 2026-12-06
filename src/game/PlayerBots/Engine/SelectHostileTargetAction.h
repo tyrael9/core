@@ -102,6 +102,21 @@ protected:
             return result;
         }
 
+        if (candidate.mainTankAssistGuid)
+        {
+            char const* const assistRejection =
+                context.coreActionRuntime
+                    ? context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
+                        context, candidate.mainTankAssistGuid, candidate.targetGuid)
+                    : "dps_assist_main_tank_runtime_missing";
+            if (assistRejection)
+            {
+                result.result = ActionResult::Impossible;
+                result.reason = assistRejection;
+                return result;
+            }
+        }
+
         if (hostile->crowdControlProtected ||
             IsLiveCrowdControlProtected(target))
         {
@@ -146,6 +161,21 @@ protected:
             result.result = ActionResult::Impossible;
             result.reason = "select_hostile_target_hostile_lease_not_current";
             return result;
+        }
+
+        if (candidate.mainTankAssistGuid)
+        {
+            char const* const assistRejection =
+                context.coreActionRuntime
+                    ? context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
+                        context, candidate.mainTankAssistGuid, candidate.targetGuid)
+                    : "dps_assist_main_tank_runtime_missing";
+            if (assistRejection)
+            {
+                result.result = ActionResult::Impossible;
+                result.reason = assistRejection;
+                return result;
+            }
         }
 
         actor->SetSelectionGuid(target->GetObjectGuid());

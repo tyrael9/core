@@ -47,6 +47,15 @@ public:
     virtual CoreActionResolution ResolveUnitContext(
         DecisionContext const& context, Guid targetGuid) const = 0;
 
+    // A direct MainTank-assist intent is bound to that member's observed
+    // victim. Hosts must re-resolve Group membership and live victim before
+    // Select/Attack; the default fails closed.
+    virtual char const* GetDpsMainTankAssistPreflightRejectionReason(
+        DecisionContext const&, Guid, Guid) const
+    {
+        return "dps_assist_main_tank_live_preflight_unavailable";
+    }
+
     // Optional host capability used by the Engine's generic group-resurrection
     // action. Core/PartyBotAI owns spellbook and class-specific cast checks.
     virtual std::uint32_t GetResurrectionSpellId() const { return 0; }

@@ -94,6 +94,10 @@ public:
     PartyBotEngine::CoreActionResolution ResolveUnitContext(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid) const final;
+    char const* GetDpsMainTankAssistPreflightRejectionReason(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid mainTankGuid,
+        PartyBotEngine::Guid targetGuid) const final;
     std::uint32_t GetResurrectionSpellId() const final;
     bool CanResurrectGroupMember(
         PartyBotEngine::DecisionContext const& context,

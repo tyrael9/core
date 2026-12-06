@@ -1309,6 +1309,49 @@ PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
     return result;
 }
 
+char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid) const
+{
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        !mainTankGuid || !targetGuid)
+        return "dps_assist_main_tank_live_context_invalid";
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    if (!map || !group || group->isBGGroup() ||
+        !context.snapshot.groupId || group->GetId() != context.snapshot.groupId ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "dps_assist_main_tank_group_context_invalid";
+
+    ObjectGuid const expectedMainTank(mainTankGuid);
+    if (group->GetMainTankGuid() != expectedMainTank)
+        return "dps_assist_main_tank_changed";
+
+    Unit* const mainTankUnit = map->GetUnit(expectedMainTank);
+    Player* const mainTank = mainTankUnit ? mainTankUnit->ToPlayer() : nullptr;
+    if (!mainTank || !mainTank->IsInWorld() || !mainTank->IsAlive() ||
+        mainTank->GetMap() != map ||
+        mainTank->GetInstanceId() != context.snapshot.instanceId ||
+        mainTank->GetGroup() != group || !group->IsMember(expectedMainTank))
+        return "dps_assist_main_tank_unavailable";
+
+    ObjectGuid const expectedTarget(targetGuid);
+    Unit* const target = map->GetUnit(expectedTarget);
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetMap() != map ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+        return "dps_assist_main_tank_target_unavailable";
+
+    if (mainTank->GetVictim() != target)
+        return "dps_assist_main_tank_target_changed";
+
+    return nullptr;
+}
+
 uint64 PartyBotAI::OnItemUsePreparing(
     uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
     uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)

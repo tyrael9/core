@@ -136,7 +136,7 @@ public:
     bool ReleaseHostileAssignment(Guid hostileGuid, Guid ownerGuid);
     // Incomplete/cross-shard snapshots never release ownership. Complete
     // snapshots reconcile death, despawn, CC, owner departure and target switches.
-    bool ReconcileHostileAssignments(PartySnapshot const& snapshot);
+    bool ReconcileHostileAssignments(PartySnapshot const& snapshot, std::uint32_t nowMs);
     std::size_t GetHostileAssignmentCount() const
     { return m_hostileOwnershipLeases.size(); }
 

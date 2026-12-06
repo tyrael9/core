@@ -34,6 +34,19 @@ struct TankLastStandSpellSnapshot
     bool supportedSelfHealthAura = false;
 };
 
+// F63b1: value-only Warrior Shield Block spell profile and current equipment/Aura state.
+struct TankShieldBlockSpellSnapshot
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t powerCost = 0;
+    std::uint8_t powerType = 0xff;
+    bool ready = false;
+    bool hasGlobalCooldown = true;
+    bool auraActive = false;
+    bool hasShield = false;
+    bool supportedBlockAura = false;
+};
+
 struct DirectHealSpellSnapshot
 {
     std::uint32_t spellId = 0;
@@ -111,6 +124,8 @@ struct PartyMemberSnapshot {
     std::vector<TankTauntSpellSnapshot> tankTauntSpells;
     // F63a: exact, value-only Vanilla Warrior Last Stand self-aura profile.
     std::vector<TankLastStandSpellSnapshot> tankLastStandSpells;
+    // F63b1: exact, value-only Vanilla Warrior Shield Block self-Aura profile.
+    std::vector<TankShieldBlockSpellSnapshot> tankShieldBlockSpells;
     std::vector<DirectHealSpellSnapshot> directHealSpells;
     Guid currentSpellTargetGuid = 0;
     // Core-calculated heal amount for a currently preparing/casting, explicit single-target direct heal.

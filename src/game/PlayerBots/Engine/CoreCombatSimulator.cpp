@@ -28733,11 +28733,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 dynamic_cast<CombatBotBaseAI*>(bot->AI()) == tankActionRuntime.get();
 
             // HostileSnapshot::victimGuid is the hostile Creature's current
-            // victim, not the Player's outgoing attack target. Seed a real
-            // inbound Core threat reference from this hostile to the assigned
-            // human Main Tank, matching the healer-peel fixture below.
+            // victim, while PartyMemberSnapshot::victimGuid is the Player's
+            // outgoing primary target. Keep both directions real: the incoming
+            // hostile reference alone does not mark the sessionless simulator
+            // Player in combat until its own Core attack is started.
             mainTankTarget.creature->AI()->AttackStart(mainTank);
+            bool const mainTankPrimaryAttackStarted =
+                mainTank->Attack(mainTankTarget.creature, true) &&
+                mainTank->GetVictim() == mainTankTarget.creature;
             tankMainTankThreatSeeded =
+                mainTankPrimaryAttackStarted &&
                 mainTankTarget.creature->GetVictim() == mainTank;
 
             // Seed a real competing party threat source before building the
@@ -28789,7 +28794,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 tankSecondAddVictim->roleId == static_cast<uint8>(PartyRole::RangedDamage);
             tankMainTankTargetSnapshotValid = tankMainTankThreatSeeded &&
                 tankMainTankTarget && tankMainTankTarget->alive &&
-                tankMainTankTarget->victimGuid == mainTankGuid.GetRawValue();
+                tankMainTankTarget->victimGuid == mainTankGuid.GetRawValue() &&
+                assignedTankMember &&
+                assignedTankMember->victimGuid == mainTankTargetGuid;
             tankVictimSkipped = tankMainTankTargetSnapshotValid;
 
             tankSnapshotValid = tankRoleInstalled && tankHealerThreatSeeded &&

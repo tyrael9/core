@@ -34,6 +34,20 @@ public:
         if (!IsActive(context) || !context.snapshot.hostilesComplete)
             return;
 
+        // A complete same-shard scan is the only authority to revoke stale
+        // ownership. Seed the Main Tank's actual primary target even when it
+        // is a human member and therefore has no Tank Trigger of its own.
+        context.coordinator.ReconcileHostileAssignments(
+            context.snapshot, context.nowMs);
+        PartyMemberSnapshot const* mainTank =
+            FindUniqueMainTank(context.snapshot);
+        if (mainTank && mainTank->victimGuid)
+            context.coordinator.TryAssignHostile(
+                mainTank->victimGuid, mainTank->guid,
+                HostileAssignmentKind::MainTankPrimary,
+                context.snapshot, context.nowMs + HostileAssignmentLeaseDurationMs,
+                context.nowMs);
+
         for (HostileSnapshot const& hostile : context.snapshot.hostiles)
         {
             if (!hostile.guid ||
@@ -45,7 +59,20 @@ public:
 
             PartyMemberSnapshot const* victim =
                 ResolvePartyVictim(context.snapshot, hostile);
-            if (!victim || victim->guid == context.bot.guid || IsTank(*victim))
+            if (!victim || victim->guid == context.bot.guid)
+                continue;
+
+            HostileAssignmentKind assignmentKind = HostileAssignmentKind::TankPeel;
+            if (mainTank && victim->guid == mainTank->guid)
+            {
+                // The Main Tank's live primary hostile remains exclusively
+                // theirs. A secondary hostile attacking the Main Tank may be
+                // explicitly split by one off-tank.
+                if (hostile.guid == mainTank->victimGuid)
+                    continue;
+                assignmentKind = HostileAssignmentKind::SplitAdd;
+            }
+            else if (IsTank(*victim))
                 continue;
 
             ActionCandidate candidate;
@@ -53,6 +80,8 @@ public:
                 ? "core_attack_target"
                 : "core_select_hostile_target";
             candidate.targetGuid = hostile.guid;
+            candidate.hostileAssignmentKind =
+                static_cast<std::uint8_t>(assignmentKind);
             candidate.basePriority = GetPeelPriority(*victim);
             candidate.channel = ActionChannel::Targeting;
             candidates.push_back(candidate);
@@ -60,6 +89,24 @@ public:
     }
 
 private:
+    enum { HostileAssignmentLeaseDurationMs = 3000 };
+
+    static PartyMemberSnapshot const* FindUniqueMainTank(
+        PartySnapshot const& snapshot)
+    {
+        PartyMemberSnapshot const* found = nullptr;
+        for (PartyMemberSnapshot const& member : snapshot.members)
+        {
+            PartyRole const role = static_cast<PartyRole>(member.roleId);
+            if (!member.isMainTank && role != PartyRole::MainTank)
+                continue;
+            if (found)
+                return nullptr;
+            found = &member;
+        }
+        return found;
+    }
+
     static PartyRole RoleOf(PartyMemberSnapshot const& member)
     {
         return static_cast<PartyRole>(member.roleId);

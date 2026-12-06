@@ -29,11 +29,22 @@ public:
     void CollectCandidates(DecisionContext const& context,
                            std::vector<ActionCandidate>& candidates) const override
     {
+        if (context.snapshot.hostilesComplete)
+            context.coordinator.ReconcileHostileAssignments(
+                context.snapshot, context.nowMs);
+
         for (HostileSnapshot const& hostile : context.snapshot.hostiles)
         {
             if (!hostile.guid || !hostile.alive || hostile.crowdControlProtected ||
                 hostile.guid == context.bot.guid ||
                 hostile.guid == context.bot.victimGuid)
+                continue;
+
+            HostileOwnershipLease assignment;
+            if (context.coordinator.GetHostileAssignment(
+                    hostile.guid, context.nowMs, assignment) &&
+                assignment.kind == HostileAssignmentKind::SplitAdd &&
+                assignment.ownerGuid != context.bot.guid)
                 continue;
 
             float const priority = GetAssistPriority(context.snapshot, hostile);

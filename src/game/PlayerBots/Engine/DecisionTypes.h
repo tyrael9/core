@@ -83,6 +83,10 @@ struct ActionCandidate {
     std::string actionName;
     Guid targetGuid = 0;
     std::uint32_t spellId = 0;
+    // 0xff means no typed hostile assignment. Tank decisions carry the
+    // requested HostileAssignmentKind until arbitration grants a lease.
+    std::uint8_t hostileAssignmentKind = 0xff;
+    std::uint64_t hostileLeaseId = 0;
     // Assigned by ExecuteSelected before adapter dispatch; remains available
     // to asynchronous action/result listeners even when the action reserves no threat.
     ActionId actionId = 0;

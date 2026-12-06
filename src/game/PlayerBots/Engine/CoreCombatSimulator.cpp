@@ -30656,7 +30656,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_LAST_STAND_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_SHIELD_BLOCK_SPELL_ID, false);
-        tank->LearnSpell(PartyBotEngine::WarriorShieldWallSpellId, false);
+        tank->LearnSpell(WarriorShieldWallSpellId, false);
 
         groupCreateAttempted = true;
         groupCreated = group->Create(victimGuid, victim->GetName());
@@ -31170,7 +31170,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 HostileSnapshot const* shieldWallIncoming = snapshot
                     ? snapshot->FindHostile(hostile.creature->GetObjectGuid().GetRawValue()) : nullptr;
                 TankShieldWallSpellSnapshot const* shieldWallProfile = botSnapshot
-                    ? PartyBotEngine::FindUniqueWarriorShieldWallSpell(*botSnapshot) : nullptr;
+                    ? FindUniqueWarriorShieldWallSpell(*botSnapshot) : nullptr;
                 SpellEntry const* shieldWallSpell = tankAI->m_spells.warrior.pShieldWall;
                 shieldWallSnapshotValid = snapshot && snapshot->hostilesComplete &&
                     botSnapshot && shieldWallIncoming && shieldWallProfile &&
@@ -31179,28 +31179,28 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     shieldWallProfile->hasShield && shieldWallProfile->defensiveStance &&
                     shieldWallProfile->ready && !shieldWallProfile->hasGlobalCooldown &&
                     !shieldWallProfile->auraActive &&
-                    PartyBotEngine::IsSupportedWarriorShieldWallProfile(shieldWallSpell) &&
-                    PartyBotEngine::IsWarriorShieldWallSnapshotEligible(
-                        *snapshot, *botSnapshot, PartyBotEngine::WarriorShieldWallSpellId);
-                PartyBotEngine::PartyBotEngine shieldWallEngine;
+                    IsSupportedWarriorShieldWallProfile(shieldWallSpell) &&
+                    IsWarriorShieldWallSnapshotEligible(
+                        *snapshot, *botSnapshot, WarriorShieldWallSpellId);
+                PartyBotEngine shieldWallEngine;
                 bool const shieldWallActionRegistered =
-                    shieldWallEngine.RegisterAction(std::make_shared<PartyBotEngine::TankShieldWallAction>());
-                std::shared_ptr<PartyBotEngine::Strategy> shieldWallStrategy(
-                    new PartyBotEngine::Strategy("simulator_warrior_shield_wall"));
+                    shieldWallEngine.RegisterAction(std::make_shared<TankShieldWallAction>());
+                std::shared_ptr<Strategy> shieldWallStrategy(
+                    new Strategy("simulator_warrior_shield_wall"));
                 shieldWallStrategy->AddTrigger(
-                    std::make_shared<PartyBotEngine::TankShieldWallTrigger>());
+                    std::make_shared<TankShieldWallTrigger>());
                 shieldWallEngine.AddStrategy(shieldWallStrategy);
                 if (shieldWallSnapshotValid && shieldWallActionRegistered && shieldWallSpell)
                 {
-                    PartyBotEngine::DecisionContext shieldWallContext(
+                    DecisionContext shieldWallContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
                         nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get());
-                    PartyBotEngine::DecisionReport staleReport = shieldWallEngine.Evaluate(shieldWallContext);
+                    DecisionReport staleReport = shieldWallEngine.Evaluate(shieldWallContext);
                     shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
                         staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
                             "core_warrior_shield_wall" &&
                         staleReport.candidates[staleReport.selectedIndices[0]].status ==
-                            PartyBotEngine::CandidateStatus::Selected;
+                            CandidateStatus::Selected;
                     shieldWallTankThreatBefore =
                         hostile.creature->GetThreatManager().getThreat(tank);
                     shieldWallVictimThreatBefore =
@@ -31214,18 +31214,18 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     shieldWallEngine.ExecuteSelected(shieldWallContext, staleReport);
                     if (!staleReport.selectedIndices.empty())
                     {
-                        PartyBotEngine::CandidateEvaluation const& rejected =
+                        CandidateEvaluation const& rejected =
                             staleReport.candidates[staleReport.selectedIndices[0]];
                         shieldWallRejectedStatus = static_cast<std::uint32_t>(rejected.status);
                         shieldWallRejectedResult = static_cast<std::uint32_t>(rejected.actionResult);
                         shieldWallRejectedReason = rejected.reason;
                         shieldWallStaleRejected = shieldWallGcdInjected &&
-                            rejected.status == PartyBotEngine::CandidateStatus::ExecutionFailed &&
-                            rejected.actionResult == PartyBotEngine::ActionResult::Impossible &&
+                            rejected.status == CandidateStatus::ExecutionFailed &&
+                            rejected.actionResult == ActionResult::Impossible &&
                             rejected.reason == "warrior_shield_wall_gcd_active";
                     }
                     shieldWallStaleNoSideEffect = shieldWallStaleRejected &&
-                        !tank->HasAura(PartyBotEngine::WarriorShieldWallSpellId) &&
+                        !tank->HasAura(WarriorShieldWallSpellId) &&
                         static_cast<std::int32_t>(
                             tank->GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN)) ==
                             shieldWallModifierBefore &&
@@ -31242,15 +31242,15 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
                     if (snapshot && botSnapshot)
                     {
-                        PartyBotEngine::DecisionContext refreshed(
+                        DecisionContext refreshed(
                             *snapshot, *botSnapshot, coordinator, nowMs,
                             nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get());
-                        PartyBotEngine::DecisionReport report = shieldWallEngine.Evaluate(refreshed);
+                        DecisionReport report = shieldWallEngine.Evaluate(refreshed);
                         shieldWallRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
                             report.candidates[report.selectedIndices[0]].candidate.actionName ==
                                 "core_warrior_shield_wall" &&
                             report.candidates[report.selectedIndices[0]].status ==
-                                PartyBotEngine::CandidateStatus::Selected;
+                                CandidateStatus::Selected;
                         shieldWallTankThreatBefore =
                             hostile.creature->GetThreatManager().getThreat(tank);
                         shieldWallVictimThreatBefore =
@@ -31258,23 +31258,23 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         shieldWallEngine.ExecuteSelected(refreshed, report);
                         if (!report.selectedIndices.empty())
                         {
-                            PartyBotEngine::CandidateEvaluation const& executed =
+                            CandidateEvaluation const& executed =
                                 report.candidates[report.selectedIndices[0]];
                             shieldWallCastAccepted = shieldWallRefreshedCandidateSelected &&
-                                executed.status == PartyBotEngine::CandidateStatus::Executed &&
-                                executed.actionResult == PartyBotEngine::ActionResult::Success &&
+                                executed.status == CandidateStatus::Executed &&
+                                executed.actionResult == ActionResult::Success &&
                                 executed.reason == "warrior_shield_wall_core_cast_started";
                         }
                     }
                     for (uint32 tick = 0; tick < 20u; ++tick)
                     {
-                        if (tank->HasAura(PartyBotEngine::WarriorShieldWallSpellId))
+                        if (tank->HasAura(WarriorShieldWallSpellId))
                             break;
                         std::this_thread::sleep_for(std::chrono::milliseconds(50));
                         tank->Update(50u, 50u);
                     }
                     Aura* const shieldWallAura = tank->GetAura(
-                        PartyBotEngine::WarriorShieldWallSpellId, EFFECT_INDEX_0);
+                        WarriorShieldWallSpellId, EFFECT_INDEX_0);
                     shieldWallModifierAfter = static_cast<std::int32_t>(
                         tank->GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN));
                     shieldWallAuraApplied = shieldWallCastAccepted && shieldWallAura &&
@@ -31291,8 +31291,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         std::fabs(shieldWallVictimThreatAfter - shieldWallVictimThreatBefore) <= 0.5f;
                     shieldWallVictimPreserved = hostile.creature->GetVictim() == tank;
                 }
-                if (tank->HasAura(PartyBotEngine::WarriorShieldWallSpellId))
-                    tank->RemoveAurasDueToSpell(PartyBotEngine::WarriorShieldWallSpellId);
+                if (tank->HasAura(WarriorShieldWallSpellId))
+                    tank->RemoveAurasDueToSpell(WarriorShieldWallSpellId);
                 tank->RemoveAllCooldowns(false);
                 tank->ResetGCD();
                 hostile.creature->AI()->AttackStart(victim);
@@ -31300,7 +31300,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 nowMs = WorldTimer::getMSTime();
                 snapshot = PartySnapshotBuilder::GetOrBuild(tank, coordinator, nowMs, 0u);
                 botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
-                shieldWallCleanup = !tank->HasAura(PartyBotEngine::WarriorShieldWallSpellId) &&
+                shieldWallCleanup = !tank->HasAura(WarriorShieldWallSpellId) &&
                     hostile.creature->GetVictim() == victim && snapshot && botSnapshot;
                 shieldWallEngineActionPassed = shieldWallAttackerConfirmed &&
                     shieldWallSnapshotValid && shieldWallCandidateSelected && shieldWallGcdInjected &&

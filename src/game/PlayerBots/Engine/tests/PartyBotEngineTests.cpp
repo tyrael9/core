@@ -4252,6 +4252,26 @@ void TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets()
         9002, 1005, HostileAssignmentKind::TankPeel,
         snapshot, 5000, 1100));
 
+    // A secondary add may still be attacking the Main Tank; the off-tank can
+    // explicitly split it as long as it is not the Main Tank's primary hostile.
+    PartyCoordinator mainTankAddCoordinator;
+    PartySnapshot mainTankAddSnapshot = snapshot;
+    mainTankAddSnapshot.hostiles[1].victimGuid = 1001;
+    EncounterTransition const mainTankAddStarted =
+        mainTankAddCoordinator.ObserveEncounter(mainTankAddSnapshot, 1000, 30000);
+    assert(mainTankAddStarted.kind == EncounterTransitionKind::Started);
+    assert(mainTankAddCoordinator.TryAssignHostile(
+        9001, 1002, HostileAssignmentKind::SplitAdd,
+        mainTankAddSnapshot, 5000, 1000));
+    assert(mainTankAddCoordinator.ReconcileHostileAssignments(
+        mainTankAddSnapshot, 1100));
+    assert(mainTankAddCoordinator.GetHostileAssignmentCount() == 0 ||
+        mainTankAddCoordinator.GetHostileAssignmentCount() == 1);
+    HostileOwnershipLease mainTankAddLease;
+    assert(mainTankAddCoordinator.GetHostileAssignment(9001, 1100, mainTankAddLease));
+    assert(mainTankAddLease.ownerGuid == 1002 &&
+        mainTankAddLease.kind == HostileAssignmentKind::SplitAdd);
+
     HostileOwnershipLease lease;
     assert(coordinator.GetHostileAssignment(9000, 1100, lease));
     assert(lease.ownerGuid == 1001 &&
@@ -4339,7 +4359,8 @@ void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
     PartyCoordinator coordinator;
     PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
     std::uint32_t const start = 0xfffffff0u;
-    std::uint32_t const expiry = 0x20u;
+    // Zero is a valid wrapped deadline, not an empty-lease sentinel.
+    std::uint32_t const expiry = 0u;
     EncounterTransition const started =
         coordinator.ObserveEncounter(snapshot, start, 30000);
     assert(started.kind == EncounterTransitionKind::Started);
@@ -4348,11 +4369,11 @@ void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
         snapshot, expiry, start));
 
     HostileOwnershipLease lease;
-    assert(coordinator.GetHostileAssignment(9000, 0x10u, lease));
+    assert(coordinator.GetHostileAssignment(9000, 0xfffffff8u, lease));
     assert(coordinator.GetHostileAssignmentCount() == 1);
-    coordinator.PruneExpired(0x20u);
+    coordinator.PruneExpired(0u);
     assert(coordinator.GetHostileAssignmentCount() == 0);
-    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x20u));
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0u));
 
     // A fresh lease is removed by the matching owner release and also by the
     // encounter terminal; reservations never leak to a successor encounter.

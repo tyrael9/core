@@ -4479,7 +4479,7 @@ void TestTankDpsDecisionsConsumeHostileLeases()
         assert(engine.RegisterAction(std::shared_ptr<Action>(
             new NoThreatTargetAction("core_select_hostile_target"))));
         assert(engine.RegisterAction(std::shared_ptr<Action>(
-            new NoThreatTargetAction("core_attack_target")));
+            new NoThreatTargetAction("core_attack_target"))));
         std::shared_ptr<Strategy> strategy(new Strategy("tank_lease_arbitration"));
         strategy->AddTrigger(std::shared_ptr<Trigger>(new TankThreatTrigger()));
         engine.AddStrategy(strategy);
@@ -4560,7 +4560,7 @@ void TestTankDpsDecisionsConsumeHostileLeases()
     assert(dpsEngine.RegisterAction(std::shared_ptr<Action>(
         new NoThreatTargetAction("core_select_hostile_target"))));
     assert(dpsEngine.RegisterAction(std::shared_ptr<Action>(
-        new NoThreatTargetAction("core_attack_target")));
+        new NoThreatTargetAction("core_attack_target"))));
     std::shared_ptr<Strategy> dpsStrategy(new Strategy("dps_lease_assist"));
     dpsStrategy->AddTrigger(std::shared_ptr<Trigger>(new DpsAssistTrigger()));
     dpsEngine.AddStrategy(dpsStrategy);

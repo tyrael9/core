@@ -585,6 +585,27 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                             sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId));
                     memberData.tankLastStandSpells.push_back(lastStand);
                 }
+
+                // F63b1: preserve the resolved rank and Core's current live state;
+                // this does not imply that the Tank has a shield or may cast now.
+                SpellEntry const* const shieldBlockSpell =
+                    combatAI->m_spells.warrior.pShieldBlock;
+                if (shieldBlockSpell && shieldBlockSpell->Id)
+                {
+                    TankShieldBlockSpellSnapshot shieldBlock;
+                    shieldBlock.spellId = shieldBlockSpell->Id;
+                    shieldBlock.powerCost = Spell::CalculatePowerCost(
+                        shieldBlockSpell, member, nullptr, nullptr, false);
+                    shieldBlock.powerType =
+                        static_cast<std::uint8_t>(shieldBlockSpell->powerType);
+                    shieldBlock.ready = member->IsSpellReady(shieldBlockSpell);
+                    shieldBlock.hasGlobalCooldown = member->HasGCD(shieldBlockSpell);
+                    shieldBlock.auraActive = member->HasAura(shieldBlockSpell->Id);
+                    shieldBlock.hasShield = combatAI->IsWearingShield(member);
+                    shieldBlock.supportedBlockAura =
+                        IsSupportedWarriorShieldBlockProfile(shieldBlockSpell);
+                    memberData.tankShieldBlockSpells.push_back(shieldBlock);
+                }
             }
 
             if (combatAI->GetRole() == ROLE_HEALER &&

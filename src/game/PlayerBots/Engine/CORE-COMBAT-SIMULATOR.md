@@ -1,5 +1,13 @@
 # Core-backed PartyBot combat simulator
 
+## F65b — latest fresh-closure fixture correction (9f5fe18; trusted runtime executing)
+
+The trusted attempt [#47714865701](https://github.com/tyrael9/core/actions/runs/47714865701) passed the retained stale-A rejection/no-side-effect assertions and the corrected real-Group DPS policy fixture, but the later fresh-handoff gate still required old target A to remain in the new hostile closure. In this fixture A has no remaining Party-member reference after the MainTank retargets to B, so the fresh PartySnapshotBuilder result may legitimately omit A.
+
+Commit [9f5fe18](https://github.com/tyrael9/core/commit/9f5fe182bbbb4b264e0db7c6267234f374b3a511) now requires the fresh epoch, full five-Player roster, live bot/MainTank members, unchanged MainTank assignment, MainTank victim B, DPS victim/selection state and live B visibility. Old-A visibility is retained as diagnostic data only. The log now reports individual `handoffEpochAdvanced`, `handoffMembers`, `handoffBot`, `handoffTank`, `handoffMainTank`, `handoffTankVictim`, `handoffBotVictimClear`, `handoffBotSelection`, `handoffTargetVisible` and `handoffOldTargetVisible` fields so a future failure identifies the exact unmet predicate. Product Select/Attack preflight is unchanged.
+
+PR-safe [#47716346345](https://github.com/tyrael9/core/actions/runs/47716346345) has passed pure Engine tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax. Trusted push [#47716340079](https://github.com/tyrael9/core/actions/runs/47716340079) has passed those steps plus fixture-secret preflight and is currently executing the Core-backed simulator. F65b is not accepted until the exact fresh-B handoff marker, full Test-map matrix, clean simulator/GDB/wrapper exits and aggregate `Runtime PASS` are present.
+
 ## F65b — MainTank assist intent continuity (fixture corrected; CI running 2026-12-06 PT)
 
 The five-Player Core fixture retains a direct MainTank-assist attack candidate for hostile A, changes the live MainTank victim to hostile B, and requires the stale A candidate to fail with `dps_assist_main_tank_target_changed` while preserving the DPS selection/target/victim, A health and threat. It then invalidates the stale snapshot and requires a fresh B selection/attack handoff.

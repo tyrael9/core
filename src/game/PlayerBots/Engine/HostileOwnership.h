@@ -43,7 +43,7 @@ public:
                            HostileOwnershipLease& lease)
     {
         if (!snapshot.hostilesComplete || !snapshot.groupId || !snapshot.epoch ||
-            !encounterId || !hostileGuid || !ownerGuid || !expiresAtMs)
+            !encounterId || !hostileGuid || !ownerGuid)
             return false;
 
         HostileSnapshot const* hostile = FindUniqueHostile(snapshot, hostileGuid);
@@ -243,9 +243,20 @@ private:
     static bool IsSplitVictim(PartySnapshot const& snapshot,
                               Guid victimGuid, Guid ownerGuid)
     {
-        if (victimGuid == ownerGuid)
+        if (victimGuid == ownerGuid ||
+            IsNonTankPartyVictim(snapshot, victimGuid))
             return true;
-        return IsNonTankPartyVictim(snapshot, victimGuid);
+
+        // A secondary hostile may currently be hitting the Main Tank while
+        // another hostile remains its primary target. An off-tank can split
+        // that add, but cannot claim the Main Tank's actual primary hostile
+        // (checked by the caller against mainTank->victimGuid).
+        PartyMemberSnapshot const* victim =
+            FindUniqueMember(snapshot, victimGuid);
+        PartyMemberSnapshot const* mainTank = FindUniqueMainTank(snapshot);
+        return victim && mainTank &&
+            IsCurrentMember(snapshot, *victim) &&
+            victim->guid == mainTank->guid;
     }
 };
 } // namespace PartyBotEngine

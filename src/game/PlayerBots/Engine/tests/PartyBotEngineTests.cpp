@@ -4417,8 +4417,9 @@ void TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity()
         coordinator.ObserveEncounter(snapshot, 1000, 30000);
     assert(started.kind == EncounterTransitionKind::Started);
 
+    // A DPS actor is not eligible to own an off-tank split.
     assert(!coordinator.TryAssignHostile(
-        9001, 1002, HostileAssignmentKind::SplitAdd,
+        9001, 1004, HostileAssignmentKind::SplitAdd,
         snapshot, 5000, 1000));
 
     PartySnapshot incomplete = snapshot;

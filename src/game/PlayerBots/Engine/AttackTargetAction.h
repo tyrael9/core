@@ -54,6 +54,14 @@ public:
             reason = "attack_target_snapshot_crowd_control_protected";
             return false;
         }
+        if (candidate.hostileLeaseId &&
+            !context.coordinator.IsHostileAssignmentCurrent(
+                candidate.targetGuid, context.bot.guid,
+                candidate.hostileLeaseId, context.snapshot, context.nowMs))
+        {
+            reason = "attack_target_hostile_lease_not_current";
+            return false;
+        }
         return true;
     }
 
@@ -131,6 +139,16 @@ private:
         Unit* target = resolved.target;
         HostileSnapshot const* hostile =
             context.snapshot.FindHostile(candidate.targetGuid);
+
+        if (candidate.hostileLeaseId &&
+            !context.coordinator.IsHostileAssignmentCurrent(
+                candidate.targetGuid, context.bot.guid,
+                candidate.hostileLeaseId, context.snapshot, context.nowMs))
+        {
+            result.result = ActionResult::Impossible;
+            result.reason = "attack_target_hostile_lease_not_current";
+            return result;
+        }
 
         if (!actor || !target || !resolved.map || !hostile || !hostile->alive ||
             !candidate.targetGuid ||

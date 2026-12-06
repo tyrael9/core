@@ -47,6 +47,14 @@ public:
             reason = "select_hostile_target_snapshot_crowd_control_protected";
             return false;
         }
+        if (candidate.hostileLeaseId &&
+            !context.coordinator.IsHostileAssignmentCurrent(
+                candidate.targetGuid, context.bot.guid,
+                candidate.hostileLeaseId, context.snapshot, context.nowMs))
+        {
+            reason = "select_hostile_target_hostile_lease_not_current";
+            return false;
+        }
         return true;
     }
 
@@ -84,6 +92,16 @@ protected:
             return result;
         }
 
+        if (candidate.hostileLeaseId &&
+            !context.coordinator.IsHostileAssignmentCurrent(
+                candidate.targetGuid, context.bot.guid,
+                candidate.hostileLeaseId, context.snapshot, context.nowMs))
+        {
+            result.result = ActionResult::Impossible;
+            result.reason = "select_hostile_target_hostile_lease_not_current";
+            return result;
+        }
+
         if (hostile->crowdControlProtected ||
             IsLiveCrowdControlProtected(target))
         {
@@ -118,6 +136,15 @@ protected:
         {
             result.result = ActionResult::Impossible;
             result.reason = "select_hostile_target_context_lost_before_dispatch";
+            return result;
+        }
+        if (candidate.hostileLeaseId &&
+            !context.coordinator.IsHostileAssignmentCurrent(
+                candidate.targetGuid, context.bot.guid,
+                candidate.hostileLeaseId, context.snapshot, context.nowMs))
+        {
+            result.result = ActionResult::Impossible;
+            result.reason = "select_hostile_target_hostile_lease_not_current";
             return result;
         }
 

@@ -154,6 +154,8 @@ bool PartyBotEngine::ReleaseReadyActionDependencies(
             left.itemEntry == right.itemEntry &&
             left.itemPosition == right.itemPosition &&
             left.itemSpellSlot == right.itemSpellSlot &&
+            left.hostileAssignmentKind == right.hostileAssignmentKind &&
+            left.hostileLeaseId == right.hostileLeaseId &&
             left.channel == right.channel &&
             left.hasDestination == right.hasDestination &&
             (!left.hasDestination ||
@@ -853,6 +855,8 @@ PendingActionDispatchSummary PartyBotEngine::ExecuteDecisionCycle(
             left.itemEntry == right.itemEntry &&
             left.itemPosition == right.itemPosition &&
             left.itemSpellSlot == right.itemSpellSlot &&
+            left.hostileAssignmentKind == right.hostileAssignmentKind &&
+            left.hostileLeaseId == right.hostileLeaseId &&
             left.channel == right.channel &&
             left.hasDestination == right.hasDestination &&
             (!left.hasDestination ||
@@ -953,6 +957,36 @@ DecisionReport PartyBotEngine::Evaluate(DecisionContext const& context) const {
             evaluation.status = CandidateStatus::RejectedThreatBudget;
             evaluation.reason = threatBudget.reason;
             continue;
+        }
+
+        // Acquire ownership only for the candidate that wins this Bot's
+        // current arbitration slot. A failed claim leaves the channel open so
+        // this Tank can try its next eligible add instead of hoarding targets.
+        if (evaluation.candidate.hostileAssignmentKind != 0xff)
+        {
+            HostileAssignmentKind const kind =
+                static_cast<HostileAssignmentKind>(
+                    evaluation.candidate.hostileAssignmentKind);
+            bool const assigned = evaluationContext.coordinator.TryAssignHostile(
+                evaluation.candidate.targetGuid,
+                evaluationContext.bot.guid, kind,
+                evaluationContext.snapshot,
+                evaluationContext.nowMs + 3000u,
+                evaluationContext.nowMs);
+            HostileOwnershipLease lease;
+            bool const acquired = assigned &&
+                evaluationContext.coordinator.GetHostileAssignment(
+                    evaluation.candidate.targetGuid,
+                    evaluationContext.nowMs, lease) &&
+                lease.ownerGuid == evaluationContext.bot.guid &&
+                lease.kind == kind && lease.leaseId != 0;
+            if (!acquired)
+            {
+                evaluation.status = CandidateStatus::RejectedImpossible;
+                evaluation.reason = "hostile_ownership_conflict_or_invalid";
+                continue;
+            }
+            evaluation.candidate.hostileLeaseId = lease.leaseId;
         }
 
         occupiedChannels.insert(evaluation.candidate.channel);

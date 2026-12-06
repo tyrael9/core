@@ -65,9 +65,11 @@ public:
             HostileAssignmentKind assignmentKind = HostileAssignmentKind::TankPeel;
             if (mainTank && victim->guid == mainTank->guid)
             {
-                // A split is meaningful only while the Main Tank has a
-                // verifiable primary target; otherwise fail closed.
-                if (!mainTank->victimGuid ||
+                // SplitAdd is an explicit off-tank assignment, never a way
+                // for the Main Tank to claim its own secondary attackers.
+                // The Main Tank's primary target remains its exclusive claim.
+                if (context.bot.guid == mainTank->guid ||
+                    !mainTank->victimGuid ||
                     hostile.guid == mainTank->victimGuid)
                     continue;
                 assignmentKind = HostileAssignmentKind::SplitAdd;

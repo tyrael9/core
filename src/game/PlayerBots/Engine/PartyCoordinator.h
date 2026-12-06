@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #define MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #include "PartySnapshot.h"
+#include "HostileOwnership.h"
 #include "Formation.h"
 #include <memory>
 #include <vector>
@@ -121,6 +122,24 @@ public:
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
                             ActionId actionId, std::uint32_t spellId);
 
+    // Explicit, encounter-scoped one-owner-per-hostile claims. Different
+    // hostiles may be split across Tank owners; one hostile cannot be claimed
+    // by competing roles. Claims are validated against complete value snapshots.
+    static std::size_t const MaxHostileOwnershipLeases = 64;
+    bool TryAssignHostile(Guid hostileGuid, Guid ownerGuid,
+                          HostileAssignmentKind kind, PartySnapshot const& snapshot,
+                          std::uint32_t expiresAtMs, std::uint32_t nowMs);
+    bool GetHostileAssignment(Guid hostileGuid, std::uint32_t nowMs,
+                              HostileOwnershipLease& lease);
+    bool HasHostileAssignment(Guid hostileGuid, Guid exceptOwner,
+                              std::uint32_t nowMs);
+    bool ReleaseHostileAssignment(Guid hostileGuid, Guid ownerGuid);
+    // Incomplete/cross-shard snapshots never release ownership. Complete
+    // snapshots reconcile death, despawn, CC, owner departure and target switches.
+    bool ReconcileHostileAssignments(PartySnapshot const& snapshot);
+    std::size_t GetHostileAssignmentCount() const
+    { return m_hostileOwnershipLeases.size(); }
+
     // Stable, value-only formation slots shared by every Bot in this party shard.
     void ReconcileFormationAssignments(PartySnapshot const& snapshot)
     { m_formationAssignments.Reconcile(snapshot); }
@@ -183,6 +202,7 @@ private:
     static bool IsExpired(std::uint32_t nowMs, std::uint32_t expiresAtMs);
     std::vector<Reservation> m_reservations;
     std::vector<ThreatReservation> m_threatReservations;
+    std::vector<HostileOwnershipLease> m_hostileOwnershipLeases;
     FormationAssignments m_formationAssignments;
     struct TrackedNonBotPartyMemberState
     {

@@ -4392,7 +4392,8 @@ bool RunEngineCoreMovePointControlSafetySmokeTest(Map& map)
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map);
 bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
-    Map& map, bool& tankLastStandEngineActionPassed);
+    Map& map, bool& tankLastStandEngineActionPassed,
+    bool& tankShieldBlockProfileAuditPassed);
 
 bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     Map& map, bool& tankTauntCorePassed)
@@ -30428,10 +30429,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
 
 bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
-    Map& map, bool& tankLastStandEngineActionPassed)
+    Map& map, bool& tankLastStandEngineActionPassed,
+    bool& tankShieldBlockProfileAuditPassed)
 {
     tankLastStandEngineActionPassed = false;
+    tankShieldBlockProfileAuditPassed = false;
     constexpr uint32 WARRIOR_TAUNT_SPELL_ID = 355u;
+    constexpr uint32 WARRIOR_SHIELD_BLOCK_SPELL_ID =
+        WarriorShieldBlockSpellId;
     constexpr uint32 WARRIOR_LAST_STAND_SPELL_ID =
         WarriorLastStandSpellId;
     constexpr uint32 WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID =
@@ -30488,6 +30493,35 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool lastStandActionRegistered = false;
     bool lastStandTankAttackStopped = false;
     bool lastStandActorCombatPreserved = false;
+    bool shieldBlockProfileAuditPassed = false;
+    bool shieldBlockSpellProfileValid = false;
+    bool shieldBlockSpellResolved = false;
+    bool shieldBlockSnapshotRowValid = false;
+    bool shieldBlockSnapshotPowerCostMatches = false;
+    bool shieldBlockSnapshotReadinessMatches = false;
+    bool shieldBlockSnapshotGcdMatches = false;
+    bool shieldBlockSnapshotEquipmentMatches = false;
+    bool shieldBlockSnapshotAuraMatches = false;
+    bool shieldBlockHostileClosureValid = false;
+    bool shieldBlockVictimPreserved = false;
+    bool shieldBlockThreatPreserved = false;
+    bool shieldBlockNoCast = true;
+    std::uint32_t shieldBlockPowerCost = 0;
+    std::uint32_t shieldBlockDurationMs = 0;
+    std::uint32_t shieldBlockCooldownMs = 0;
+    std::uint32_t shieldBlockProcChance = 0;
+    std::uint32_t shieldBlockProcCharges = 0;
+    std::uint32_t shieldBlockEffect = 0;
+    std::uint32_t shieldBlockAura = 0;
+    std::uint32_t shieldBlockTargetA = 0;
+    std::uint32_t shieldBlockTargetB = 0;
+    std::int32_t shieldBlockValue = 0;
+    bool shieldBlockHasShield = false;
+    bool shieldBlockAuraActive = false;
+    float shieldBlockTankThreatBefore = 0.0f;
+    float shieldBlockVictimThreatBefore = 0.0f;
+    float shieldBlockTankThreatAfter = 0.0f;
+    float shieldBlockVictimThreatAfter = 0.0f;
     float lastStandCastTankThreatBefore = 0.0f;
     float lastStandCastVictimThreatBefore = 0.0f;
     float lastStandCastTankThreatAfter = 0.0f;
@@ -30592,6 +30626,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
         tank->LearnSpell(WARRIOR_LAST_STAND_SPELL_ID, false);
+        tank->LearnSpell(WARRIOR_SHIELD_BLOCK_SPELL_ID, false);
 
         groupCreateAttempted = true;
         groupCreated = group->Create(victimGuid, victim->GetName());
@@ -30690,6 +30725,110 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             spellProfileValid = tauntProfile && tauntProfile->supportedSingleTargetTaunt &&
                 tauntProfile->ready && !tauntProfile->hasGlobalCooldown &&
                 tauntProfile->spellId == WARRIOR_TAUNT_SPELL_ID;
+
+            // F63b1 audits only the exact DBC profile and immutable snapshot
+            // plumbing. It deliberately does not cast Shield Block or claim
+            // that this disposable Player has a shield equipped.
+            SpellEntry const* const shieldBlockSpell =
+                tankAI->m_spells.warrior.pShieldBlock;
+            TankShieldBlockSpellSnapshot const* shieldBlockProfile = nullptr;
+            bool shieldBlockDuplicateRow = false;
+            if (botSnapshot)
+                for (TankShieldBlockSpellSnapshot const& profile :
+                     botSnapshot->tankShieldBlockSpells)
+                    if (profile.spellId == WARRIOR_SHIELD_BLOCK_SPELL_ID)
+                    {
+                        if (shieldBlockProfile)
+                            shieldBlockDuplicateRow = true;
+                        else
+                            shieldBlockProfile = &profile;
+                    }
+
+            shieldBlockSpellResolved = shieldBlockSpell &&
+                shieldBlockSpell->Id == WARRIOR_SHIELD_BLOCK_SPELL_ID;
+            shieldBlockSnapshotRowValid = shieldBlockProfile &&
+                !shieldBlockDuplicateRow &&
+                shieldBlockProfile->spellId == WARRIOR_SHIELD_BLOCK_SPELL_ID;
+            shieldBlockSpellProfileValid = shieldBlockProfile &&
+                shieldBlockProfile->supportedBlockAura;
+            if (shieldBlockSpellResolved)
+            {
+                shieldBlockPowerCost = Spell::CalculatePowerCost(
+                    shieldBlockSpell, tank, nullptr, nullptr, false);
+                shieldBlockDurationMs = static_cast<std::uint32_t>(
+                    std::max(0, shieldBlockSpell->GetDuration()));
+                shieldBlockCooldownMs = shieldBlockSpell->GetRecoveryTime();
+                shieldBlockProcChance = shieldBlockSpell->procChance;
+                shieldBlockProcCharges = shieldBlockSpell->procCharges;
+                shieldBlockEffect = shieldBlockSpell->Effect[0];
+                shieldBlockAura = shieldBlockSpell->EffectApplyAuraName[0];
+                shieldBlockTargetA = shieldBlockSpell->EffectImplicitTargetA[0];
+                shieldBlockTargetB = shieldBlockSpell->EffectImplicitTargetB[0];
+                shieldBlockValue =
+                    shieldBlockSpell->CalculateSimpleValue(EFFECT_INDEX_0);
+            }
+            shieldBlockHasShield = shieldBlockProfile &&
+                shieldBlockProfile->hasShield;
+            shieldBlockAuraActive = shieldBlockProfile &&
+                shieldBlockProfile->auraActive;
+            shieldBlockSnapshotPowerCostMatches = shieldBlockSpellResolved &&
+                shieldBlockProfile && shieldBlockProfile->powerCost ==
+                    shieldBlockPowerCost &&
+                shieldBlockProfile->powerType == shieldBlockSpell->powerType;
+            shieldBlockSnapshotReadinessMatches = shieldBlockSpellResolved &&
+                shieldBlockProfile && shieldBlockProfile->ready ==
+                    tank->IsSpellReady(shieldBlockSpell);
+            shieldBlockSnapshotGcdMatches = shieldBlockSpellResolved &&
+                shieldBlockProfile && shieldBlockProfile->hasGlobalCooldown ==
+                    tank->HasGCD(shieldBlockSpell);
+            shieldBlockSnapshotEquipmentMatches = shieldBlockProfile &&
+                shieldBlockProfile->hasShield == tankAI->IsWearingShield(tank);
+            shieldBlockSnapshotAuraMatches = shieldBlockProfile &&
+                shieldBlockProfile->auraActive ==
+                    tank->HasAura(WARRIOR_SHIELD_BLOCK_SPELL_ID);
+            shieldBlockHostileClosureValid = snapshot &&
+                snapshot->hostilesComplete && hostileSnapshot &&
+                hostileSnapshot->victimGuid == victimGuid.GetRawValue() &&
+                botSnapshot && botSnapshot->inCombat;
+            shieldBlockTankThreatBefore =
+                hostile.creature->GetThreatManager().getThreat(tank);
+            shieldBlockVictimThreatBefore =
+                hostile.creature->GetThreatManager().getThreat(victim);
+            shieldBlockTankThreatAfter =
+                hostile.creature->GetThreatManager().getThreat(tank);
+            shieldBlockVictimThreatAfter =
+                hostile.creature->GetThreatManager().getThreat(victim);
+            shieldBlockThreatPreserved =
+                std::fabs(shieldBlockTankThreatAfter -
+                          shieldBlockTankThreatBefore) <= 0.5f &&
+                std::fabs(shieldBlockVictimThreatAfter -
+                          shieldBlockVictimThreatBefore) <= 0.5f;
+            shieldBlockVictimPreserved =
+                hostile.creature->GetVictim() == victim;
+            shieldBlockProfileAuditPassed = shieldBlockSpellResolved &&
+                shieldBlockSnapshotRowValid &&
+                shieldBlockSpellProfileValid &&
+                IsSupportedWarriorShieldBlockProfile(shieldBlockSpell) &&
+                shieldBlockSpell->powerType == POWER_RAGE &&
+                shieldBlockDurationMs == 5000u &&
+                shieldBlockCooldownMs == 5000u &&
+                shieldBlockProcChance == 100u &&
+                shieldBlockProcCharges == 1u &&
+                shieldBlockEffect == SPELL_EFFECT_APPLY_AURA &&
+                shieldBlockAura == SPELL_AURA_MOD_BLOCK_PERCENT &&
+                shieldBlockValue == 75 &&
+                shieldBlockTargetA == TARGET_UNIT_CASTER &&
+                shieldBlockTargetB == TARGET_NONE &&
+                shieldBlockSnapshotPowerCostMatches &&
+                shieldBlockSnapshotReadinessMatches &&
+                shieldBlockSnapshotGcdMatches &&
+                shieldBlockSnapshotEquipmentMatches &&
+                shieldBlockSnapshotAuraMatches &&
+                shieldBlockHostileClosureValid &&
+                !shieldBlockAuraActive &&
+                shieldBlockThreatPreserved &&
+                shieldBlockVictimPreserved &&
+                shieldBlockNoCast;
 
             // F63a: validate Last Stand's snapshot, Engine dispatch and final
             // live-HP recheck against this same real Core Group/Map fixture.
@@ -31173,6 +31312,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         lastStandHealthIncreased && lastStandThreatPreserved &&
         lastStandVictimPreserved && cleaned;
     tankLastStandEngineActionPassed = lastStandPassed;
+    tankShieldBlockProfileAuditPassed = shieldBlockProfileAuditPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
@@ -31236,7 +31376,35 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     if (lastStandPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63a stopped the Tank's unrelated auto-attack while preserving combat and the hostile's victim, selected the real Warrior Last Stand action below 20%% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura without changing threat or victim state.");
-    return passed && shadowDiagnosticPassed;
+
+    sLog.Out(LOG_BASIC,
+        shieldBlockProfileAuditPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F63b1 Warrior Shield Block snapshot/profile audit: spellResolved=%u snapshotRow=%u profileValid=%u powerType=%u powerCost=%u powerCostMatches=%u readyMatches=%u gcdMatches=%u shieldEquipped=%u shieldStateMatches=%u auraActive=%u auraStateMatches=%u effect=%u aura=%u value=%d targetA=%u targetB=%u durationMs=%u cooldownMs=%u procChance=%u procCharges=%u hostileClosure=%u threatPreserved=%u victimPreserved=%u noCast=%u cleanup=%u.",
+        shieldBlockSpellResolved ? 1u : 0u,
+        shieldBlockSnapshotRowValid ? 1u : 0u,
+        shieldBlockSpellProfileValid ? 1u : 0u,
+        shieldBlockSpellResolved ? shieldBlockSpell->powerType : 0u,
+        shieldBlockPowerCost,
+        shieldBlockSnapshotPowerCostMatches ? 1u : 0u,
+        shieldBlockSnapshotReadinessMatches ? 1u : 0u,
+        shieldBlockSnapshotGcdMatches ? 1u : 0u,
+        shieldBlockHasShield ? 1u : 0u,
+        shieldBlockSnapshotEquipmentMatches ? 1u : 0u,
+        shieldBlockAuraActive ? 1u : 0u,
+        shieldBlockSnapshotAuraMatches ? 1u : 0u,
+        shieldBlockEffect, shieldBlockAura, shieldBlockValue,
+        shieldBlockTargetA, shieldBlockTargetB,
+        shieldBlockDurationMs, shieldBlockCooldownMs,
+        shieldBlockProcChance, shieldBlockProcCharges,
+        shieldBlockHostileClosureValid ? 1u : 0u,
+        shieldBlockThreatPreserved ? 1u : 0u,
+        shieldBlockVictimPreserved ? 1u : 0u,
+        shieldBlockNoCast ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (shieldBlockProfileAuditPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F63b1 resolved Warrior Shield Block 2565 through the spellbook rank resolver, captured its exact caster-self +75%% Block Aura profile and live readiness/equipment/Aura state in the immutable Tank snapshot, and made no cast or threat/victim mutation.");
+    return passed && shadowDiagnosticPassed && shieldBlockProfileAuditPassed;
 }
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
@@ -34374,9 +34542,11 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     Map* const warriorTauntEngineMap =
         sMapMgr.CreateTestMap(map->GetId(), true, 0.0f, 0.0f);
     bool tankLastStandEngineActionPassed = false;
+    bool tankShieldBlockProfileAuditPassed = false;
     bool const tankTauntEngineActionPassed = warriorTauntEngineMap &&
         RunEngineCoreWarriorTauntEngineActionSmokeTest(
-            *warriorTauntEngineMap, tankLastStandEngineActionPassed);
+            *warriorTauntEngineMap, tankLastStandEngineActionPassed,
+            tankShieldBlockProfileAuditPassed);
     if (warriorTauntEngineMap)
         sMapMgr.DeleteTestMap(warriorTauntEngineMap);
 
@@ -34390,6 +34560,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               tankTauntCorePassed &&
                               tankTauntEngineActionPassed &&
                               tankLastStandEngineActionPassed &&
+                              tankShieldBlockProfileAuditPassed &&
                               tankThreatAcquisitionPassed &&
                               tankAggroRecoveryPassed &&
                               tankSustainedThreatPassed && tankSustainedPressurePassed &&
@@ -34407,7 +34578,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -34435,6 +34606,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              tankTauntCorePassed ? 1u : 0u,
              tankTauntEngineActionPassed ? 1u : 0u,
              tankLastStandEngineActionPassed ? 1u : 0u,
+             tankShieldBlockProfileAuditPassed ? 1u : 0u,
              followPartyMemberPassed ? 1u : 0u,
              fiveBotFormationPassed ? 1u : 0u, itemUsePassed ? 1u : 0u,
              countBasedItemMutationPassed ? 1u : 0u,

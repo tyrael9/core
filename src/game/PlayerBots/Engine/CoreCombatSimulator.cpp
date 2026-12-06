@@ -31169,8 +31169,10 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // samples; only the Tank's live damage-taken Aura will change.
                 hostile.creature->SetLevel(60);
                 hostile.creature->SetMeleeDamageSchool(SPELL_SCHOOL_NORMAL);
-                hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 100.0f);
-                hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 100.0f);
+                // Creature::CalculateDamage reads these live Unit fields;
+                // SetBaseWeaponDamage updates the player-only weapon array.
+                hostile.creature->SetFloatValue(UNIT_FIELD_MINDAMAGE, 100.0f);
+                hostile.creature->SetFloatValue(UNIT_FIELD_MAXDAMAGE, 100.0f);
                 std::int32_t const shieldWallOriginalTankArmor = tank->GetArmor();
                 // This paired damage-calculation probe measures only the
                 // Shield Wall multiplier. Remove target armor and level mismatch

@@ -27549,10 +27549,103 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     Guid const crowdControlTargetGuid =
         crowdControlTarget.creature->GetObjectGuid().GetRawValue();
 
+    std::unique_ptr<Group> group(new Group());
+    bool groupRegistered = false;
+    auto cleanup = [&]() -> bool
+    {
+        if (bot)
+        {
+            bot->AttackStop();
+            bot->CombatStop(false);
+            bot->SetAI(nullptr);
+            actionRuntime.Remove();
+        }
+        if (mainTank)
+        {
+            mainTank->AttackStop();
+            mainTank->CombatStop(false);
+        }
+        if (healer)
+        {
+            healer->AttackStop();
+            healer->CombatStop(false);
+        }
+
+        bool ungrouped = true;
+        if (group && group->GetId())
+        {
+            // Group::Create establishes a synthetic instance bind. Remove it
+            // before Disband so later simulator fixtures can reuse this Map.
+            group->UnbindInstance(map.GetId(), false);
+            group->Disband(true, botGuid);
+            ungrouped = (!bot || !bot->GetGroup()) &&
+                (!mainTank || !mainTank->GetGroup()) &&
+                (!healer || !healer->GetGroup());
+            if (groupRegistered)
+            {
+                sObjectMgr.RemoveGroup(group.get());
+                groupRegistered = false;
+            }
+            group.reset();
+        }
+
+        if (botSession.GetPlayer())
+            botSession.LogoutPlayer(false);
+        if (mainTankSession.GetPlayer())
+            mainTankSession.LogoutPlayer(false);
+        if (healerSession.GetPlayer())
+            healerSession.LogoutPlayer(false);
+        bool const sessionsCleaned =
+            !botSession.GetPlayer() && !mainTankSession.GetPlayer() &&
+            !healerSession.GetPlayer();
+        bool const playersDetached =
+            (!botGuid || !map.GetUnit(botGuid)) &&
+            (!mainTankGuid || !map.GetUnit(mainTankGuid)) &&
+            (!healerGuid || !map.GetUnit(healerGuid));
+        bool const actorsCleaned =
+            DestroySimulatorActor(map, crowdControlTarget) &&
+            DestroySimulatorActor(map, healerPeelTarget) &&
+            DestroySimulatorActor(map, mainTankTarget);
+        bot = nullptr;
+        mainTank = nullptr;
+        healer = nullptr;
+        return ungrouped && sessionsCleaned && playersDetached && actorsCleaned;
+    };
+
+    bool const groupCreated = group->Create(botGuid, bot->GetName());
+    if (groupCreated)
+    {
+        sObjectMgr.AddGroup(group.get());
+        groupRegistered = true;
+    }
+    bool const groupMembersAdded = groupCreated &&
+        group->AddMember(mainTankGuid, mainTank->GetName()) &&
+        group->AddMember(healerGuid, healer->GetName());
+    if (groupMembersAdded)
+    {
+        group->ConvertToRaid();
+        group->SetMainTank(mainTank->GetObjectGuid());
+    }
+    bool const mainTankAssigned = groupMembersAdded &&
+        group->GetMainTankGuid() == mainTank->GetObjectGuid();
+    bool const mainTankTargetStarted = mainTankAssigned &&
+        mainTank->Attack(mainTankTarget.creature, true) &&
+        mainTank->GetVictim() == mainTankTarget.creature;
+    if (!mainTankTargetStarted)
+    {
+        bool const cleaned = cleanup();
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] DpsAssist Group/MainTank setup failed (groupCreated=%u members=%u mainTankAssigned=%u targetStarted=%u cleanup=%u).",
+            groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
+            mainTankAssigned ? 1u : 0u,
+            mainTankTargetStarted ? 1u : 0u, cleaned ? 1u : 0u);
+        return false;
+    }
+
     auto makeSnapshot = [&](uint32 epoch)
     {
         PartySnapshot snapshot;
-        snapshot.groupId = 0xF46u;
+        snapshot.groupId = group->GetId();
         snapshot.mapId = map.GetId();
         snapshot.instanceId = map.GetInstanceId();
         snapshot.epoch = epoch;
@@ -27588,7 +27681,9 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
         tankMember.online = mainTank->IsInWorld();
         tankMember.alive = mainTank->IsAlive();
         tankMember.isMainTank = true;
-        tankMember.victimGuid = mainTankTargetGuid;
+        Unit* const liveMainTankVictim = mainTank->GetVictim();
+        tankMember.victimGuid = liveMainTankVictim
+            ? liveMainTankVictim->GetObjectGuid().GetRawValue() : 0;
         snapshot.members.push_back(tankMember);
 
         PartyMemberSnapshot healerMember;
@@ -27759,29 +27854,18 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
         std::fabs(healerPeelTarget.creature->GetThreatManager().getThreat(bot) -
                   peelTargetThreatBefore) <= 0.001f;
 
-    bot->AttackStop();
-    bot->CombatStop(false);
-    bot->SetAI(nullptr);
-    actionRuntime.Remove();
-    botSession.LogoutPlayer(false);
-    bool const botCleaned = botSession.GetPlayer() == nullptr;
-    mainTankSession.LogoutPlayer(false);
-    bool const tankCleaned = mainTankSession.GetPlayer() == nullptr;
-    healerSession.LogoutPlayer(false);
-    bool const healerCleaned = healerSession.GetPlayer() == nullptr;
-    bool const actorsCleaned =
-        DestroySimulatorActor(map, crowdControlTarget) &&
-        DestroySimulatorActor(map, healerPeelTarget) &&
-        DestroySimulatorActor(map, mainTankTarget);
-    bool const cleaned = botCleaned && tankCleaned && healerCleaned && actorsCleaned;
+    bool const cleaned = cleanup();
 
     bool const passed = selectRegistered && attackRegistered &&
+        mainTankAssigned && mainTankTargetStarted &&
         targetPrioritiesCorrect && mainTankTargetSelected &&
         attackSelectedOnFreshSnapshot && attackStarted && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistTargetPolicy: registered=%u actionsRegistered=%u targetPrioritiesCorrect=%u mainTankSelected=%u ccExcluded=%u stagedAttackSelected=%u attackStarted=%u statePreserved=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistTargetPolicy: registered=%u actionsRegistered=%u groupReady=%u mainTankTargetStarted=%u targetPrioritiesCorrect=%u mainTankSelected=%u ccExcluded=%u stagedAttackSelected=%u attackStarted=%u statePreserved=%u cleanup=%u.",
         (selectRegistered && attackRegistered) ? 1u : 0u,
         (selectRegistered && attackRegistered) ? 1u : 0u,
+        mainTankAssigned ? 1u : 0u,
+        mainTankTargetStarted ? 1u : 0u,
         targetPrioritiesCorrect ? 1u : 0u,
         mainTankTargetSelected ? 1u : 0u,
         (!crowdControlProposed && !secondCrowdControlProposed) ? 1u : 0u,

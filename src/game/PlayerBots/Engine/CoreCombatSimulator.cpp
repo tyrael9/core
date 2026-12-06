@@ -31175,19 +31175,19 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 hostile.creature->SetLevel(60);
                 shieldWallAttackerLevelAtSample = hostile.creature->GetLevel();
                 hostile.creature->SetMeleeDamageSchool(SPELL_SCHOOL_NORMAL);
-                shieldWallAttackerMinDamageAtSample =
-                    hostile.creature->GetFloatValue(UNIT_FIELD_MINDAMAGE);
-                shieldWallAttackerMaxDamageAtSample =
-                    hostile.creature->GetFloatValue(UNIT_FIELD_MAXDAMAGE);
                 // Creature::CalculateDamage reads these live Unit fields (the
                 // SetBaseWeaponDamage helper only changes the player weapon array).
                 // Populate the actual Creature path instead of sampling template defaults.
                 hostile.creature->SetFloatValue(UNIT_FIELD_MINDAMAGE, 100.0f);
                 hostile.creature->SetFloatValue(UNIT_FIELD_MAXDAMAGE, 100.0f);
+                shieldWallAttackerMinDamageAtSample =
+                    hostile.creature->GetFloatValue(UNIT_FIELD_MINDAMAGE);
+                shieldWallAttackerMaxDamageAtSample =
+                    hostile.creature->GetFloatValue(UNIT_FIELD_MAXDAMAGE);
                 std::int32_t const shieldWallOriginalTankArmor = tank->GetArmor();
                 // This paired damage-calculation probe measures only the
-                // Shield Wall multiplier. Remove target armor and level mismatch
-                // so the pre-Aura normal-hit damage has a meaningful baseline.
+                // Shield Wall multiplier. Remove target armor so the same
+                // attacker/target pair isolates the Aura's damage-taken effect.
                 tank->SetArmor(0);
                 // The Core attack table can produce crushing, glancing, critical
                 // and partially blocked hits as well as ordinary hits. Every

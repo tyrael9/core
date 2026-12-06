@@ -31259,9 +31259,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                             "core_warrior_shield_wall" &&
                         staleReport.candidates[staleReport.selectedIndices[0]].status ==
                             CandidateStatus::Selected;
-                    // Sample the actual Core attack calculation before the Aura.
-                    // Normal outcomes isolate the damage modifier from miss,
-                    // block, crit and glancing-table differences.
+                    // Sample positive post-mitigation damage through Core's
+                    // full attack table before the Aura; use the same predicate
+                    // for the paired post-Aura sample.
                     samplePositiveMeleeDamage(256u, shieldWallMeleeBaselineTotal,
                         shieldWallMeleeBaselineSamples,
                         shieldWallMeleeBaselineNonNormalSamples);

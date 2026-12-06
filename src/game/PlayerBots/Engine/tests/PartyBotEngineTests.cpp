@@ -4374,10 +4374,39 @@ void TestHostileOwnershipLeasesExpireAndCloseWithEncounter()
         9000, 1001, HostileAssignmentKind::MainTankPrimary,
         snapshot, 0x80u, 0x30u));
     assert(coordinator.GetHostileAssignmentCount() == 1);
-    EncounterTransition const ended = coordinator.CloseEncounter(0x40u, "test_close");
-    assert(ended.kind == EncounterTransitionKind::Ended);
+
+    // Generic target-reservation renewal keeps the typed lease deadline in sync.
+    Reservation renewal;
+    renewal.type = ReservationType::Target;
+    renewal.targetGuid = 9000;
+    renewal.ownerGuid = 1001;
+    renewal.expiresAtMs = 0x90u;
+    assert(coordinator.TryReserve(renewal, 0x35u));
+    HostileOwnershipLease renewedLease;
+    assert(coordinator.GetHostileAssignment(9000, 0x36u, renewedLease));
+    assert(renewedLease.expiresAtMs == 0x90u);
+
+    // Both target-release APIs remove the ownership lease as well as its
+    // generic arbitration row; no orphan reservation can block a later claim.
+    assert(coordinator.ReleaseReservation(
+        ReservationType::Target, 9000, 1001));
     assert(coordinator.GetHostileAssignmentCount() == 0);
     assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x40u));
+
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 0x90u, 0x41u));
+    assert(coordinator.ReleaseReservationsForTarget(9000));
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x42u));
+
+    assert(coordinator.TryAssignHostile(
+        9000, 1001, HostileAssignmentKind::MainTankPrimary,
+        snapshot, 0x90u, 0x43u));
+    EncounterTransition const ended = coordinator.CloseEncounter(0x50u, "test_close");
+    assert(ended.kind == EncounterTransitionKind::Ended);
+    assert(coordinator.GetHostileAssignmentCount() == 0);
+    assert(!coordinator.HasReservation(ReservationType::Target, 9000, 0, 0x50u));
 }
 
 void TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity()

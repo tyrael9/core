@@ -30122,6 +30122,22 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     Guid f64bPeelGuid = 0;
     Guid f64bSplitGuid = 0;
     {
+        auto findF64bCandidate = [](
+            ::PartyBotEngine::DecisionReport const& report,
+            ::PartyBotEngine::Guid targetGuid,
+            char const* actionName) -> std::size_t
+        {
+            for (std::size_t index = 0; index < report.candidates.size(); ++index)
+            {
+                ::PartyBotEngine::ActionCandidate const& candidate =
+                    report.candidates[index].candidate;
+                if (candidate.targetGuid == targetGuid &&
+                    candidate.actionName == actionName)
+                    return index;
+            }
+            return report.candidates.size();
+        };
+
         PlayerAI* const previousMemberFiveAI = memberFive ? memberFive->AI() : nullptr;
         std::unique_ptr<PartyBotAI> f64bSecondTankRuntime;
         if (rolesInstalled && bot && mainTank && healer && memberFour && memberFive &&
@@ -30274,10 +30290,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         nullptr, tankActionRuntime.get());
                     ::PartyBotEngine::DecisionReport firstTankReport =
                         f64bFirstTankEngine.Evaluate(firstTankContext);
-                    std::size_t const firstPeelIndex = findCandidate(
+                    std::size_t const firstPeelIndex = findF64bCandidate(
                         firstTankReport, f64bPeelGuid,
                         "core_select_hostile_target");
-                    std::size_t const firstSplitIndex = findCandidate(
+                    std::size_t const firstSplitIndex = findF64bCandidate(
                         firstTankReport, f64bSplitGuid,
                         "core_select_hostile_target");
                     ::PartyBotEngine::HostileOwnershipLease primaryLease;
@@ -30327,10 +30343,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         f64bSecondTankRuntime.get());
                     ::PartyBotEngine::DecisionReport secondTankReport =
                         f64bSecondTankEngine.Evaluate(secondTankContext);
-                    std::size_t const secondPeelIndex = findCandidate(
+                    std::size_t const secondPeelIndex = findF64bCandidate(
                         secondTankReport, f64bPeelGuid,
                         "core_select_hostile_target");
-                    std::size_t const secondSplitIndex = findCandidate(
+                    std::size_t const secondSplitIndex = findF64bCandidate(
                         secondTankReport, f64bSplitGuid,
                         "core_select_hostile_target");
                     f64bSecondTankClaimedSplit =
@@ -30400,7 +30416,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             tankActionRuntime.get(), nullptr, tankActionRuntime.get());
                         ::PartyBotEngine::DecisionReport staleAttackReport =
                             f64bFirstTankEngine.Evaluate(firstAttackContext);
-                        std::size_t const staleAttackIndex = findCandidate(
+                        std::size_t const staleAttackIndex = findF64bCandidate(
                             staleAttackReport, f64bPeelGuid, "core_attack_target");
                         f64bStaleAttackCandidateSelected =
                             staleAttackIndex < staleAttackReport.candidates.size() &&
@@ -30540,7 +30556,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                     dpsNowMs);
                                 ::PartyBotEngine::DecisionReport dpsReport =
                                     dpsEngine.Evaluate(dpsContext);
-                                std::size_t const dpsMainTankIndex = findCandidate(
+                                std::size_t const dpsMainTankIndex = findF64bCandidate(
                                     dpsReport, f64bPrimaryGuid,
                                     "core_select_hostile_target");
                                 f64bDpsSelectedMainTank =
@@ -30550,10 +30566,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                     dpsReport.candidates[dpsMainTankIndex].candidate
                                         .basePriority == 300.0f;
                                 f64bDpsExcludedSplit =
-                                    findCandidate(dpsReport, f64bSplitGuid,
+                                    findF64bCandidate(dpsReport, f64bSplitGuid,
                                         "core_select_hostile_target") >=
                                             dpsReport.candidates.size() &&
-                                    findCandidate(dpsReport, f64bSplitGuid,
+                                    findF64bCandidate(dpsReport, f64bSplitGuid,
                                         "core_attack_target") >=
                                             dpsReport.candidates.size();
                             }

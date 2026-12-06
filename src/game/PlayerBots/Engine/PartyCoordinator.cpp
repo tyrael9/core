@@ -544,6 +544,44 @@ bool PartyCoordinator::IsHostileAssignmentCurrent(
         HostileOwnershipPolicy::IsLeaseCurrent(snapshot, *found, m_encounterId);
 }
 
+bool PartyCoordinator::RenewHostileAssignment(
+    Guid hostileGuid, Guid ownerGuid, std::uint64_t leaseId,
+    PartySnapshot const& snapshot, std::uint32_t expiresAtMs,
+    std::uint32_t nowMs)
+{
+    PruneExpired(nowMs);
+    if (!m_encounterActive || !m_encounterId || !hostileGuid ||
+        !ownerGuid || !leaseId || IsExpired(nowMs, expiresAtMs) ||
+        snapshot.groupId != m_encounterGroupId ||
+        snapshot.mapId != m_encounterMapId ||
+        snapshot.instanceId != m_encounterInstanceId)
+        return false;
+
+    HostileOwnershipLease const* found = nullptr;
+    for (HostileOwnershipLease const& lease : m_hostileOwnershipLeases)
+    {
+        if (lease.hostileGuid != hostileGuid)
+            continue;
+        if (found)
+            return false;
+        found = &lease;
+    }
+    if (!found || found->ownerGuid != ownerGuid ||
+        found->leaseId != leaseId ||
+        !HostileOwnershipPolicy::IsLeaseCurrent(
+            snapshot, *found, m_encounterId))
+        return false;
+
+    // Reuse the generic Target reservation as the single TTL authority. Its
+    // renewal updates the typed lease deadline without changing its generation.
+    Reservation reservation;
+    reservation.type = ReservationType::Target;
+    reservation.targetGuid = hostileGuid;
+    reservation.ownerGuid = ownerGuid;
+    reservation.expiresAtMs = expiresAtMs;
+    return TryReserve(reservation, nowMs);
+}
+
 bool PartyCoordinator::HasHostileAssignment(
     Guid hostileGuid, Guid exceptOwner, std::uint32_t nowMs)
 {

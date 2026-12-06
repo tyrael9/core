@@ -4510,6 +4510,20 @@ void TestTankDpsDecisionsConsumeHostileLeases()
     assert(splitLease.kind == HostileAssignmentKind::SplitAdd);
     assert(splitLease.leaseId == firstCandidate.hostileLeaseId);
 
+    // After the hostile begins targeting its assigned Tank, the owner can
+    // renew the same lease from a complete snapshot without changing identity.
+    PartySnapshot afterTankTakesAggro = snapshot;
+    afterTankTakesAggro.hostiles[1].victimGuid = 1002;
+    assert(coordinator.RenewHostileAssignment(
+        9001, 1002, firstCandidate.hostileLeaseId,
+        afterTankTakesAggro, 6500, 1200));
+    assert(coordinator.GetHostileAssignment(9001, 1200, splitLease));
+    assert(splitLease.leaseId == firstCandidate.hostileLeaseId);
+    assert(splitLease.expiresAtMs == 6500);
+    assert(!coordinator.RenewHostileAssignment(
+        9001, 1003, firstCandidate.hostileLeaseId,
+        afterTankTakesAggro, 7000, 1250));
+
     // A second Tank sees the same hostile but cannot steal the first Tank's
     // split. A failed claim leaves the target unselected.
     PartyBotEngine::PartyBotEngine secondTankEngine;

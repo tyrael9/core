@@ -48,6 +48,27 @@ public:
                 context.snapshot, context.nowMs + HostileAssignmentLeaseDurationMs,
                 context.nowMs);
 
+        // Renew only assignments already owned by this Tank, plus the shared
+        // Main Tank primary record. A complete snapshot has already reconciled
+        // stale rows; a generation mismatch or changed split anchor fails closed.
+        for (HostileSnapshot const& hostile : context.snapshot.hostiles)
+        {
+            HostileOwnershipLease lease;
+            if (!hostile.guid || !context.coordinator.GetHostileAssignment(
+                    hostile.guid, context.nowMs, lease))
+                continue;
+            bool const ownedByThisTank = lease.ownerGuid == context.bot.guid;
+            bool const isMainTankPrimary = mainTank &&
+                lease.kind == HostileAssignmentKind::MainTankPrimary &&
+                lease.ownerGuid == mainTank->guid;
+            if (ownedByThisTank || isMainTankPrimary)
+                context.coordinator.RenewHostileAssignment(
+                    lease.hostileGuid, lease.ownerGuid, lease.leaseId,
+                    context.snapshot,
+                    context.nowMs + HostileAssignmentLeaseDurationMs,
+                    context.nowMs);
+        }
+
         for (HostileSnapshot const& hostile : context.snapshot.hostiles)
         {
             if (!hostile.guid ||

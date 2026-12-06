@@ -27761,7 +27761,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool& tankAggroRecoveryPassed, bool& tankSustainedThreatPassed,
     bool& tankSustainedPressurePassed, bool& tankMultiTargetRetargetPassed,
     bool& tankMultiTargetChurnPassed, bool& tankMultiTargetRemovalPassed,
-    bool& tankMultiTargetStaleDispatchPassed)
+    bool& tankMultiTargetStaleDispatchPassed,
+    bool& tankLeaseArbitrationPassed)
 {
     tankThreatAcquisitionPassed = false;
     tankAggroRecoveryPassed = false;
@@ -27771,6 +27772,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     tankMultiTargetChurnPassed = false;
     tankMultiTargetRemovalPassed = false;
     tankMultiTargetStaleDispatchPassed = false;
+    tankLeaseArbitrationPassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
     if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
@@ -28799,6 +28801,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
             if (tankSnapshotValid)
             {
+                std::uint32_t const tankEncounterNowMs = WorldTimer::getMSTime();
+                EncounterTransition const tankEncounter =
+                    coordinator.ObserveEncounter(tankSnapshot, tankEncounterNowMs, 30000u);
+                bool const tankEncounterReady =
+                    tankEncounter.kind == EncounterTransitionKind::Started ||
+                    coordinator.HasActiveEncounter();
                 std::shared_ptr<Strategy> tankStrategy(
                     new Strategy("tank_threat_establishment"));
                 tankStrategy->AddTrigger(std::make_shared<TankThreatTrigger>());
@@ -28827,6 +28835,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     tankSelectIndex < tankReport.candidates.size() &&
                     tankReport.candidates[tankSelectIndex].candidate.basePriority == 320.0f;
                 bool const chosenTankSelect =
+                    tankEncounterReady &&
                     tankSelectIndex < tankReport.candidates.size() &&
                     protectedMainTankIndex == tankReport.candidates.size() &&
                     ccSelectIndex == tankReport.candidates.size() &&
@@ -30084,7 +30093,502 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         }
     }
 
+
+    // F64b: real five-Player Core Group, one Main Tank primary, a healer peel
+    // and a secondary add on the Main Tank. Two Tank-role bots arbitrate the
+    // same complete hostile snapshot; the first owns the peel and the second
+    // must fall through to the independently assignable SplitAdd.
+    bool f64bObsoleteActorsCleaned = false;
+    bool f64bSecondTankInstalled = false;
+    bool f64bSnapshotValid = false;
+    bool f64bEncounterStarted = false;
+    bool f64bMainTankPrimaryLeased = false;
+    bool f64bFirstTankClaimedPeel = false;
+    bool f64bSecondTankClaimedSplit = false;
+    bool f64bDifferentOwners = false;
+    bool f64bFirstSelectionExecuted = false;
+    bool f64bSecondSelectionExecuted = false;
+    bool f64bStaleAttackCandidateSelected = false;
+    bool f64bStaleAttackCandidateRejected = false;
+    bool f64bStaleAttackNoSideEffect = false;
+    bool f64bSecondTankAttackAccepted = false;
+    bool f64bDpsSelectedMainTank = false;
+    bool f64bDpsExcludedSplit = false;
+    bool f64bSecondTankRestored = false;
+    std::uint64_t f64bOldPeelLeaseId = 0;
+    std::uint64_t f64bNewPeelLeaseId = 0;
+    std::uint64_t f64bSplitLeaseId = 0;
+    Guid f64bPrimaryGuid = 0;
+    Guid f64bPeelGuid = 0;
+    Guid f64bSplitGuid = 0;
+    {
+        PlayerAI* const previousMemberFiveAI = memberFive ? memberFive->AI() : nullptr;
+        std::unique_ptr<PartyBotAI> f64bSecondTankRuntime;
+        if (rolesInstalled && bot && mainTank && healer && memberFour && memberFive &&
+            tankActionRuntime && mainTankTarget.creature &&
+            healerPeelTarget.creature && secondPeelTarget.creature)
+        {
+            bot->AttackStop();
+            bot->SetSelectionGuid(ObjectGuid());
+            memberFour->AttackStop();
+            memberFour->SetSelectionGuid(ObjectGuid());
+            memberFive->AttackStop();
+            memberFive->SetSelectionGuid(ObjectGuid());
+            mainTank->AttackStop();
+            healer->AttackStop();
+
+            // Retain exactly three live hostile sources for this isolated
+            // arbitration fixture; earlier multi-add sources have completed
+            // their named tests and are removed before the authoritative scan.
+            f64bObsoleteActorsCleaned =
+                DestroySimulatorActor(map, nextMainTankTarget) &&
+                DestroySimulatorActor(map, thirdPeelTarget) &&
+                DestroySimulatorActor(map, fourthPeelTarget) &&
+                DestroySimulatorActor(map, crowdControlTarget);
+
+            if (f64bObsoleteActorsCleaned)
+            {
+                mainTankTarget.creature->CombatStop(true);
+                mainTankTarget.creature->DeleteThreatList();
+                healerPeelTarget.creature->CombatStop(true);
+                healerPeelTarget.creature->DeleteThreatList();
+                secondPeelTarget.creature->CombatStop(true);
+                secondPeelTarget.creature->DeleteThreatList();
+
+                if (mainTankTarget.creature->AI())
+                    mainTankTarget.creature->AI()->AttackStart(mainTank);
+                if (healerPeelTarget.creature->AI())
+                    healerPeelTarget.creature->AI()->AttackStart(healer);
+                if (secondPeelTarget.creature->AI())
+                    secondPeelTarget.creature->AI()->AttackStart(mainTank);
+                bool const primaryTargetStarted =
+                    mainTank->Attack(mainTankTarget.creature, true) &&
+                    mainTank->GetVictim() == mainTankTarget.creature;
+
+                f64bSecondTankRuntime.reset(new PartyBotAI(
+                    bot, nullptr, ROLE_TANK, memberFive->GetRace(),
+                    memberFive->GetClass(), memberFive->GetLevel(),
+                    map.GetId(), map.GetInstanceId(),
+                    memberFive->GetPositionX(), memberFive->GetPositionY(),
+                    memberFive->GetPositionZ(), memberFive->GetOrientation()));
+                f64bSecondTankRuntime->SetPlayer(memberFive);
+                f64bSecondTankRuntime->m_initialized = true;
+                f64bSecondTankRuntime->m_updateTimer.Reset(600000);
+                memberFive->SetAI(f64bSecondTankRuntime.get());
+                f64bSecondTankInstalled =
+                    dynamic_cast<CombatBotBaseAI*>(memberFive->AI()) ==
+                    f64bSecondTankRuntime.get();
+
+                PartyCoordinator f64bCoordinator;
+                std::uint32_t const f64bNowMs = WorldTimer::getMSTime();
+                PartySnapshot const* f64bSnapshotView =
+                    primaryTargetStarted && f64bSecondTankInstalled
+                    ? PartySnapshotBuilder::GetOrBuild(
+                        bot, f64bCoordinator, f64bNowMs, 0u)
+                    : nullptr;
+                PartySnapshot f64bSnapshot;
+                if (f64bSnapshotView)
+                    f64bSnapshot = *f64bSnapshotView;
+                PartyMemberSnapshot const* f64bBotSnapshot =
+                    f64bSnapshot.FindMember(botGuid.GetRawValue());
+                PartyMemberSnapshot const* f64bSecondTankSnapshot =
+                    f64bSnapshot.FindMember(memberFiveGuid.GetRawValue());
+                PartyMemberSnapshot const* f64bMainTankSnapshot =
+                    f64bSnapshot.FindMember(mainTankGuid.GetRawValue());
+                PartyMemberSnapshot const* f64bHealerSnapshot =
+                    f64bSnapshot.FindMember(healerGuid.GetRawValue());
+                PartyMemberSnapshot const* f64bDpsSnapshot =
+                    f64bSnapshot.FindMember(memberFourGuid.GetRawValue());
+                HostileSnapshot const* f64bPrimary =
+                    f64bSnapshot.FindHostile(mainTankTargetGuid);
+                HostileSnapshot const* f64bPeel =
+                    f64bSnapshot.FindHostile(healerPeelTargetGuid);
+                HostileSnapshot const* f64bSplit =
+                    f64bSnapshot.FindHostile(secondPeelTargetGuid);
+                f64bPrimaryGuid = mainTankTargetGuid;
+                f64bPeelGuid = healerPeelTargetGuid;
+                f64bSplitGuid = secondPeelTargetGuid;
+                f64bSnapshotValid = f64bSnapshotView &&
+                    f64bSnapshot.hostilesComplete &&
+                    f64bSnapshot.groupId == group->GetId() &&
+                    f64bSnapshot.mapId == map.GetId() &&
+                    f64bSnapshot.instanceId == map.GetInstanceId() &&
+                    f64bSnapshot.members.size() == MAX_GROUP_SIZE &&
+                    f64bBotSnapshot &&
+                    f64bBotSnapshot->roleId == static_cast<uint8>(PartyRole::Tank) &&
+                    f64bSecondTankSnapshot &&
+                    f64bSecondTankSnapshot->roleId == static_cast<uint8>(PartyRole::Tank) &&
+                    f64bMainTankSnapshot && f64bMainTankSnapshot->isMainTank &&
+                    f64bHealerSnapshot &&
+                    f64bHealerSnapshot->roleId == static_cast<uint8>(PartyRole::Healer) &&
+                    f64bDpsSnapshot &&
+                    f64bDpsSnapshot->roleId == static_cast<uint8>(PartyRole::RangedDamage) &&
+                    f64bPrimary && f64bPrimary->alive &&
+                    f64bPrimary->victimGuid == mainTankGuid.GetRawValue() &&
+                    f64bMainTankSnapshot->victimGuid == mainTankTargetGuid &&
+                    f64bPeel && f64bPeel->alive &&
+                    f64bPeel->victimGuid == healerGuid.GetRawValue() &&
+                    f64bSplit && f64bSplit->alive &&
+                    f64bSplit->victimGuid == mainTankGuid.GetRawValue() &&
+                    mainTankTargetGuid != secondPeelTargetGuid;
+
+                EncounterTransition f64bEncounter;
+                if (f64bSnapshotValid)
+                    f64bEncounter = f64bCoordinator.ObserveEncounter(
+                        f64bSnapshot, f64bNowMs, 30000u);
+                f64bEncounterStarted = f64bSnapshotValid &&
+                    (f64bEncounter.kind == EncounterTransitionKind::Started ||
+                     f64bCoordinator.HasActiveEncounter());
+
+                auto installF64bTankPolicy = [](
+                    PartyBotEngine::PartyBotEngine& engine) -> bool
+                {
+                    if (!engine.RegisterAction(
+                            std::shared_ptr<PartyBotEngine::Action>(
+                                new PartyBotEngine::SelectHostileTargetAction())))
+                        return false;
+                    if (!engine.RegisterAction(
+                            std::shared_ptr<PartyBotEngine::Action>(
+                                new PartyBotEngine::AttackTargetAction())))
+                        return false;
+                    std::shared_ptr<PartyBotEngine::Strategy> strategy(
+                        new PartyBotEngine::Strategy("f64b_tank_lease_arbitration"));
+                    strategy->AddTrigger(std::shared_ptr<PartyBotEngine::Trigger>(
+                        new PartyBotEngine::TankThreatTrigger()));
+                    engine.AddStrategy(strategy);
+                    return true;
+                };
+
+                PartyBotEngine::PartyBotEngine f64bFirstTankEngine;
+                PartyBotEngine::PartyBotEngine f64bSecondTankEngine;
+                bool const f64bEnginesRegistered =
+                    installF64bTankPolicy(f64bFirstTankEngine) &&
+                    installF64bTankPolicy(f64bSecondTankEngine);
+
+                if (f64bEncounterStarted && f64bEnginesRegistered)
+                {
+                    std::uint32_t const firstDecisionMs = WorldTimer::getMSTime();
+                    PartyBotEngine::DecisionContext firstTankContext(
+                        f64bSnapshot, *f64bBotSnapshot, f64bCoordinator,
+                        firstDecisionMs, nullptr, nullptr, tankActionRuntime.get(),
+                        nullptr, tankActionRuntime.get());
+                    PartyBotEngine::DecisionReport firstTankReport =
+                        f64bFirstTankEngine.Evaluate(firstTankContext);
+                    std::size_t const firstPeelIndex = findCandidate(
+                        firstTankReport, f64bPeelGuid,
+                        "core_select_hostile_target");
+                    std::size_t const firstSplitIndex = findCandidate(
+                        firstTankReport, f64bSplitGuid,
+                        "core_select_hostile_target");
+                    PartyBotEngine::HostileOwnershipLease primaryLease;
+                    f64bMainTankPrimaryLeased =
+                        f64bCoordinator.GetHostileAssignment(
+                            f64bPrimaryGuid, firstDecisionMs, primaryLease) &&
+                        primaryLease.ownerGuid == mainTankGuid.GetRawValue() &&
+                        primaryLease.kind ==
+                            PartyBotEngine::HostileAssignmentKind::MainTankPrimary;
+                    f64bFirstTankClaimedPeel =
+                        firstPeelIndex < firstTankReport.candidates.size() &&
+                        firstSplitIndex < firstTankReport.candidates.size() &&
+                        firstTankReport.candidates[firstPeelIndex].status ==
+                            PartyBotEngine::CandidateStatus::Selected &&
+                        firstTankReport.selectedIndices.size() == 1 &&
+                        firstTankReport.selectedIndices[0] == firstPeelIndex &&
+                        firstTankReport.candidates[firstPeelIndex].candidate
+                            .hostileAssignmentKind == static_cast<uint8>(
+                                PartyBotEngine::HostileAssignmentKind::TankPeel) &&
+                        firstTankReport.candidates[firstPeelIndex].candidate.hostileLeaseId != 0;
+                    PartyBotEngine::HostileOwnershipLease firstPeelLease;
+                    f64bFirstTankClaimedPeel = f64bFirstTankClaimedPeel &&
+                        f64bCoordinator.GetHostileAssignment(
+                            f64bPeelGuid, firstDecisionMs, firstPeelLease) &&
+                        firstPeelLease.ownerGuid == botGuid.GetRawValue() &&
+                        firstPeelLease.kind ==
+                            PartyBotEngine::HostileAssignmentKind::TankPeel;
+                    f64bOldPeelLeaseId = f64bFirstTankClaimedPeel
+                        ? firstPeelLease.leaseId : 0;
+
+                    if (f64bFirstTankClaimedPeel)
+                        f64bFirstTankEngine.ExecuteSelected(
+                            firstTankContext, firstTankReport);
+                    f64bFirstSelectionExecuted =
+                        f64bFirstTankClaimedPeel &&
+                        firstTankReport.candidates[firstPeelIndex].status ==
+                            PartyBotEngine::CandidateStatus::Executed &&
+                        firstTankReport.candidates[firstPeelIndex].actionResult ==
+                            PartyBotEngine::ActionResult::Success &&
+                        bot->GetSelectionGuid() == ObjectGuid(f64bPeelGuid);
+
+                    std::uint32_t const secondDecisionMs = WorldTimer::getMSTime();
+                    PartyBotEngine::DecisionContext secondTankContext(
+                        f64bSnapshot, *f64bSecondTankSnapshot, f64bCoordinator,
+                        secondDecisionMs, nullptr, nullptr,
+                        f64bSecondTankRuntime.get(), nullptr,
+                        f64bSecondTankRuntime.get());
+                    PartyBotEngine::DecisionReport secondTankReport =
+                        f64bSecondTankEngine.Evaluate(secondTankContext);
+                    std::size_t const secondPeelIndex = findCandidate(
+                        secondTankReport, f64bPeelGuid,
+                        "core_select_hostile_target");
+                    std::size_t const secondSplitIndex = findCandidate(
+                        secondTankReport, f64bSplitGuid,
+                        "core_select_hostile_target");
+                    f64bSecondTankClaimedSplit =
+                        secondPeelIndex < secondTankReport.candidates.size() &&
+                        secondSplitIndex < secondTankReport.candidates.size() &&
+                        secondTankReport.candidates[secondPeelIndex].status ==
+                            PartyBotEngine::CandidateStatus::RejectedImpossible &&
+                        secondTankReport.candidates[secondSplitIndex].status ==
+                            PartyBotEngine::CandidateStatus::Selected &&
+                        secondTankReport.selectedIndices.size() == 1 &&
+                        secondTankReport.selectedIndices[0] == secondSplitIndex &&
+                        secondTankReport.candidates[secondSplitIndex].candidate
+                            .hostileAssignmentKind == static_cast<uint8>(
+                                PartyBotEngine::HostileAssignmentKind::SplitAdd) &&
+                        secondTankReport.candidates[secondSplitIndex].candidate.hostileLeaseId != 0;
+                    PartyBotEngine::HostileOwnershipLease secondSplitLease;
+                    f64bSecondTankClaimedSplit = f64bSecondTankClaimedSplit &&
+                        f64bCoordinator.GetHostileAssignment(
+                            f64bSplitGuid, secondDecisionMs, secondSplitLease) &&
+                        secondSplitLease.ownerGuid == memberFiveGuid.GetRawValue() &&
+                        secondSplitLease.kind ==
+                            PartyBotEngine::HostileAssignmentKind::SplitAdd;
+                    f64bSplitLeaseId = f64bSecondTankClaimedSplit
+                        ? secondSplitLease.leaseId : 0;
+                    f64bDifferentOwners =
+                        f64bFirstTankClaimedPeel && f64bSecondTankClaimedSplit &&
+                        firstPeelLease.ownerGuid != secondSplitLease.ownerGuid &&
+                        firstPeelLease.hostileGuid != secondSplitLease.hostileGuid;
+
+                    if (f64bSecondTankClaimedSplit)
+                        f64bSecondTankEngine.ExecuteSelected(
+                            secondTankContext, secondTankReport);
+                    f64bSecondSelectionExecuted =
+                        f64bSecondTankClaimedSplit &&
+                        secondTankReport.candidates[secondSplitIndex].status ==
+                            PartyBotEngine::CandidateStatus::Executed &&
+                        secondTankReport.candidates[secondSplitIndex].actionResult ==
+                            PartyBotEngine::ActionResult::Success &&
+                        memberFive->GetSelectionGuid() == ObjectGuid(f64bSplitGuid);
+
+                    // Rebuild the value-only snapshot after both real Core
+                    // selection changes. Then retain a Tank Attack candidate,
+                    // transfer its lease to the second Tank, and dispatch the
+                    // old candidate to prove its lease generation is rejected.
+                    std::uint32_t const freshNowMs = WorldTimer::getMSTime();
+                    PartySnapshot const* freshView =
+                        PartySnapshotBuilder::GetOrBuild(
+                            bot, f64bCoordinator, freshNowMs, 0u);
+                    PartySnapshot freshSnapshot;
+                    if (freshView)
+                        freshSnapshot = *freshView;
+                    PartyMemberSnapshot const* freshBot =
+                        freshSnapshot.FindMember(botGuid.GetRawValue());
+                    PartyMemberSnapshot const* freshSecondTank =
+                        freshSnapshot.FindMember(memberFiveGuid.GetRawValue());
+                    bool const freshF64bSnapshotValid = freshView &&
+                        freshSnapshot.hostilesComplete && freshBot && freshSecondTank &&
+                        freshBot->selectionGuid == f64bPeelGuid &&
+                        freshSecondTank->selectionGuid == f64bSplitGuid;
+
+                    if (freshF64bSnapshotValid && f64bDifferentOwners)
+                    {
+                        std::uint32_t const attackDecisionMs = WorldTimer::getMSTime();
+                        PartyBotEngine::DecisionContext firstAttackContext(
+                            freshSnapshot, *freshBot, f64bCoordinator,
+                            attackDecisionMs, nullptr, nullptr,
+                            tankActionRuntime.get(), nullptr, tankActionRuntime.get());
+                        PartyBotEngine::DecisionReport staleAttackReport =
+                            f64bFirstTankEngine.Evaluate(firstAttackContext);
+                        std::size_t const staleAttackIndex = findCandidate(
+                            staleAttackReport, f64bPeelGuid, "core_attack_target");
+                        f64bStaleAttackCandidateSelected =
+                            staleAttackIndex < staleAttackReport.candidates.size() &&
+                            staleAttackReport.selectedIndices.size() == 1 &&
+                            staleAttackReport.selectedIndices[0] == staleAttackIndex &&
+                            staleAttackReport.candidates[staleAttackIndex].candidate
+                                .hostileLeaseId == f64bOldPeelLeaseId;
+
+                        std::uint32_t const transferNowMs = WorldTimer::getMSTime();
+                        bool const oldLeaseReleased =
+                            f64bCoordinator.ReleaseHostileAssignment(
+                                f64bPeelGuid, botGuid.GetRawValue());
+                        bool const peelLeaseTransferred = oldLeaseReleased &&
+                            f64bCoordinator.TryAssignHostile(
+                                f64bPeelGuid, memberFiveGuid.GetRawValue(),
+                                PartyBotEngine::HostileAssignmentKind::TankPeel,
+                                freshSnapshot, transferNowMs + 3000u, transferNowMs);
+                        PartyBotEngine::HostileOwnershipLease transferredPeelLease;
+                        peelLeaseTransferred = peelLeaseTransferred &&
+                            f64bCoordinator.GetHostileAssignment(
+                                f64bPeelGuid, transferNowMs, transferredPeelLease) &&
+                            transferredPeelLease.ownerGuid ==
+                                memberFiveGuid.GetRawValue() &&
+                            transferredPeelLease.leaseId != f64bOldPeelLeaseId;
+                        f64bNewPeelLeaseId = peelLeaseTransferred
+                            ? transferredPeelLease.leaseId : 0;
+
+                        uint32 const peelHealthBefore =
+                            healerPeelTarget.creature->GetHealth();
+                        float const peelThreatBefore =
+                            healerPeelTarget.creature->GetThreatManager().getThreat(bot);
+                        if (f64bStaleAttackCandidateSelected && peelLeaseTransferred)
+                            f64bFirstTankEngine.ExecuteSelected(
+                                firstAttackContext, staleAttackReport);
+                        if (f64bStaleAttackCandidateSelected && peelLeaseTransferred)
+                        {
+                            PartyBotEngine::CandidateEvaluation const& staleResult =
+                                staleAttackReport.candidates[staleAttackIndex];
+                            f64bStaleAttackCandidateRejected =
+                                staleResult.status ==
+                                    PartyBotEngine::CandidateStatus::ExecutionFailed &&
+                                staleResult.actionResult ==
+                                    PartyBotEngine::ActionResult::Impossible &&
+                                staleResult.reason ==
+                                    "attack_target_hostile_lease_not_current";
+                            f64bStaleAttackNoSideEffect =
+                                f64bStaleAttackCandidateRejected &&
+                                bot->GetVictim() == nullptr &&
+                                bot->GetSelectionGuid() == ObjectGuid(f64bPeelGuid) &&
+                                healerPeelTarget.creature->GetHealth() == peelHealthBefore &&
+                                std::fabs(
+                                    healerPeelTarget.creature->GetThreatManager().getThreat(bot) -
+                                    peelThreatBefore) <= 0.001f &&
+                                healerPeelTarget.creature->GetVictim() == healer;
+                        }
+
+                        // A current SplitAdd owner may still dispatch the
+                        // Attack action against its own assigned live hostile.
+                        PartyBotEngine::HostileOwnershipLease currentSplitLease;
+                        bool const splitLeaseStillCurrent =
+                            f64bCoordinator.GetHostileAssignment(
+                                f64bSplitGuid, transferNowMs, currentSplitLease) &&
+                            currentSplitLease.ownerGuid == memberFiveGuid.GetRawValue() &&
+                            currentSplitLease.leaseId == f64bSplitLeaseId &&
+                            f64bCoordinator.IsHostileAssignmentCurrent(
+                                f64bSplitGuid, memberFiveGuid.GetRawValue(),
+                                f64bSplitLeaseId, freshSnapshot, transferNowMs);
+                        PartyBotEngine::ActionCandidate splitAttackCandidate;
+                        splitAttackCandidate.actionName = "core_attack_target";
+                        splitAttackCandidate.targetGuid = f64bSplitGuid;
+                        splitAttackCandidate.hostileAssignmentKind =
+                            static_cast<uint8>(
+                                PartyBotEngine::HostileAssignmentKind::SplitAdd);
+                        splitAttackCandidate.hostileLeaseId = f64bSplitLeaseId;
+                        splitAttackCandidate.basePriority = 220.0f;
+                        splitAttackCandidate.finalPriority = 220.0f;
+                        splitAttackCandidate.channel =
+                            PartyBotEngine::ActionChannel::Targeting;
+                        PartyBotEngine::CandidateEvaluation splitAttackEvaluation;
+                        splitAttackEvaluation.candidate = splitAttackCandidate;
+                        splitAttackEvaluation.status =
+                            PartyBotEngine::CandidateStatus::Selected;
+                        splitAttackEvaluation.threatImpact.completeness =
+                            PartyBotEngine::ThreatImpactCompleteness::NoThreat;
+                        splitAttackEvaluation.threatImpact.snapshotEpoch =
+                            freshSnapshot.epoch;
+                        PartyBotEngine::DecisionReport splitAttackReport;
+                        splitAttackReport.snapshotEpoch = freshSnapshot.epoch;
+                        splitAttackReport.candidates.push_back(splitAttackEvaluation);
+                        splitAttackReport.selectedIndices.push_back(0u);
+                        PartyBotEngine::DecisionContext secondAttackContext(
+                            freshSnapshot, *freshSecondTank, f64bCoordinator,
+                            transferNowMs, nullptr, nullptr,
+                            f64bSecondTankRuntime.get(), nullptr,
+                            f64bSecondTankRuntime.get());
+                        if (splitLeaseStillCurrent)
+                            f64bSecondTankEngine.ExecuteSelected(
+                                secondAttackContext, splitAttackReport);
+                        f64bSecondTankAttackAccepted = splitLeaseStillCurrent &&
+                            splitAttackReport.candidates[0].status ==
+                                PartyBotEngine::CandidateStatus::Executed &&
+                            splitAttackReport.candidates[0].actionResult ==
+                                PartyBotEngine::ActionResult::Success &&
+                            memberFive->GetVictim() == secondPeelTarget.creature;
+
+                        // DPS must keep the Main Tank's actual primary target
+                        // ahead of the TankPeel and must not even propose the
+                        // off-tank-owned SplitAdd.
+                        if (f64bSecondTankAttackAccepted)
+                        {
+                            std::uint32_t const dpsNowMs = WorldTimer::getMSTime();
+                            PartySnapshot const* dpsView =
+                                PartySnapshotBuilder::GetOrBuild(
+                                    memberFour, f64bCoordinator, dpsNowMs, 0u);
+                            PartySnapshot dpsSnapshot;
+                            if (dpsView)
+                                dpsSnapshot = *dpsView;
+                            PartyMemberSnapshot const* dpsMember =
+                                dpsSnapshot.FindMember(memberFourGuid.GetRawValue());
+                            if (dpsView && dpsMember && dpsSnapshot.hostilesComplete)
+                            {
+                                PartyBotEngine::PartyBotEngine dpsEngine;
+                                dpsEngine.RegisterAction(
+                                    std::shared_ptr<PartyBotEngine::Action>(
+                                        new PartyBotEngine::SelectHostileTargetAction()));
+                                dpsEngine.RegisterAction(
+                                    std::shared_ptr<PartyBotEngine::Action>(
+                                        new PartyBotEngine::AttackTargetAction()));
+                                std::shared_ptr<PartyBotEngine::Strategy> dpsStrategy(
+                                    new PartyBotEngine::Strategy("f64b_dps_main_tank_assist"));
+                                dpsStrategy->AddTrigger(
+                                    std::shared_ptr<PartyBotEngine::Trigger>(
+                                        new PartyBotEngine::DpsAssistTrigger()));
+                                dpsEngine.AddStrategy(dpsStrategy);
+                                PartyBotEngine::DecisionContext dpsContext(
+                                    dpsSnapshot, *dpsMember, f64bCoordinator,
+                                    dpsNowMs);
+                                PartyBotEngine::DecisionReport dpsReport =
+                                    dpsEngine.Evaluate(dpsContext);
+                                std::size_t const dpsMainTankIndex = findCandidate(
+                                    dpsReport, f64bPrimaryGuid,
+                                    "core_select_hostile_target");
+                                f64bDpsSelectedMainTank =
+                                    dpsMainTankIndex < dpsReport.candidates.size() &&
+                                    dpsReport.selectedIndices.size() == 1 &&
+                                    dpsReport.selectedIndices[0] == dpsMainTankIndex &&
+                                    dpsReport.candidates[dpsMainTankIndex].candidate
+                                        .basePriority == 300.0f;
+                                f64bDpsExcludedSplit =
+                                    findCandidate(dpsReport, f64bSplitGuid,
+                                        "core_select_hostile_target") >=
+                                            dpsReport.candidates.size() &&
+                                    findCandidate(dpsReport, f64bSplitGuid,
+                                        "core_attack_target") >=
+                                            dpsReport.candidates.size();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (memberFive)
+        {
+            memberFive->AttackStop();
+            memberFive->SetSelectionGuid(ObjectGuid());
+            memberFive->SetAI(previousMemberFiveAI);
+            f64bSecondTankRestored = memberFive->AI() == previousMemberFiveAI;
+        }
+        if (bot)
+        {
+            bot->AttackStop();
+            bot->SetSelectionGuid(ObjectGuid());
+        }
+        if (mainTank)
+            mainTank->AttackStop();
+    }
+
     bool const cleaned = cleanup();
+    bool const f64bPassed = f64bObsoleteActorsCleaned &&
+        f64bSecondTankInstalled && f64bSecondTankRestored &&
+        f64bSnapshotValid && f64bEncounterStarted &&
+        f64bMainTankPrimaryLeased && f64bFirstTankClaimedPeel &&
+        f64bSecondTankClaimedSplit && f64bDifferentOwners &&
+        f64bFirstSelectionExecuted && f64bSecondSelectionExecuted &&
+        f64bStaleAttackCandidateSelected && f64bStaleAttackCandidateRejected &&
+        f64bStaleAttackNoSideEffect && f64bSecondTankAttackAccepted &&
+        f64bDpsSelectedMainTank && f64bDpsExcludedSplit && cleaned;
+    tankLeaseArbitrationPassed = f64bPassed;
     bool const dpsPassed = actorsCreated && playersCreated && groupCreated &&
         groupMembersAdded && mainTankAssigned && rolesInstalled &&
         ccSpellKnown && ccCastAccepted && ccAuraApplied && ccThreatSeeded &&
@@ -30199,6 +30703,29 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         tankMultiTargetStaleDispatchPriorVictimsPreserved && cleaned;
     tankMultiTargetStaleDispatchPassed = tankMultiTargetStaleDispatchAccepted;
 
+    sLog.Out(LOG_BASIC, f64bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F64b Tank/DPS lease arbitration: obsoleteActorsCleaned=%u secondTankInstalled=%u snapshotValid=%u encounterStarted=%u primaryLease=%u firstTankPeel=%u secondTankSplit=%u distinctOwners=%u firstSelection=%u secondSelection=%u staleAttackCandidate=%u staleAttackRejected=%u staleNoSideEffect=%u secondTankAttack=%u dpsMainTank=%u dpsSplitExcluded=%u secondTankRestored=%u cleanup=%u.",
+        f64bObsoleteActorsCleaned ? 1u : 0u,
+        f64bSecondTankInstalled ? 1u : 0u,
+        f64bSnapshotValid ? 1u : 0u,
+        f64bEncounterStarted ? 1u : 0u,
+        f64bMainTankPrimaryLeased ? 1u : 0u,
+        f64bFirstTankClaimedPeel ? 1u : 0u,
+        f64bSecondTankClaimedSplit ? 1u : 0u,
+        f64bDifferentOwners ? 1u : 0u,
+        f64bFirstSelectionExecuted ? 1u : 0u,
+        f64bSecondSelectionExecuted ? 1u : 0u,
+        f64bStaleAttackCandidateSelected ? 1u : 0u,
+        f64bStaleAttackCandidateRejected ? 1u : 0u,
+        f64bStaleAttackNoSideEffect ? 1u : 0u,
+        f64bSecondTankAttackAccepted ? 1u : 0u,
+        f64bDpsSelectedMainTank ? 1u : 0u,
+        f64bDpsExcludedSplit ? 1u : 0u,
+        f64bSecondTankRestored ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (f64bPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F64b used a real five-Player Core Group with a Main Tank primary, healer peel and secondary Main-Tank add; two Tank bots acquired distinct leases, the old Tank Attack candidate was rejected after lease transfer without side effects, the second Tank attacked its leased SplitAdd, and DPS selected the Main Tank primary without proposing that SplitAdd.");
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u firstAttack=%u attackInvalidated=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
@@ -34917,12 +35444,14 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool tankMultiTargetChurnPassed = false;
     bool tankMultiTargetRemovalPassed = false;
     bool tankMultiTargetStaleDispatchPassed = false;
+    bool tankLeaseArbitrationPassed = false;
     bool const dpsAssistGroupSnapshotPassed =
         RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             *map, tankThreatAcquisitionPassed, tankAggroRecoveryPassed,
             tankSustainedThreatPassed, tankSustainedPressurePassed,
             tankMultiTargetRetargetPassed, tankMultiTargetChurnPassed,
-            tankMultiTargetRemovalPassed, tankMultiTargetStaleDispatchPassed);
+            tankMultiTargetRemovalPassed, tankMultiTargetStaleDispatchPassed,
+            tankLeaseArbitrationPassed);
     bool const followPartyMemberPassed = RunEngineCoreFollowPartyMemberActionSmokeTest(*map);
     bool const fiveBotFormationPassed = RunEngineCoreFiveBotFormationSmokeTest(*map);
     bool const itemUsePassed = RunEngineCoreItemUseSmokeTest(*map);
@@ -34982,6 +35511,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               tankMultiTargetRetargetPassed && tankMultiTargetChurnPassed &&
                               tankMultiTargetRemovalPassed &&
                               tankMultiTargetStaleDispatchPassed &&
+                              tankLeaseArbitrationPassed &&
                               followPartyMemberPassed && fiveBotFormationPassed && itemUsePassed &&
                               countBasedItemMutationPassed && utilitySpellAuditPassed &&
                               itemUtilityAuditPassed &&
@@ -34993,7 +35523,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -35018,6 +35548,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              tankMultiTargetChurnPassed ? 1u : 0u,
              tankMultiTargetRemovalPassed ? 1u : 0u,
              tankMultiTargetStaleDispatchPassed ? 1u : 0u,
+             tankLeaseArbitrationPassed ? 1u : 0u,
              tankTauntCorePassed ? 1u : 0u,
              tankTauntEngineActionPassed ? 1u : 0u,
              tankLastStandEngineActionPassed ? 1u : 0u,

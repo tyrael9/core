@@ -31235,7 +31235,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         cleaned ? 1u : 0u);
     if (lastStandPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F63a stopped the Tank's unrelated auto-attack while preserving combat and the hostile's victim, selected the real Warrior Last Stand action below 20% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura without changing threat or victim state.");
+            "[PartyBotSimulator] PASS: F63a stopped the Tank's unrelated auto-attack while preserving combat and the hostile's victim, selected the real Warrior Last Stand action below 20%% health, rejected a stale candidate after live health recovered without side effects, then applied Core's self-health Aura without changing threat or victim state.");
     return passed && shadowDiagnosticPassed;
 }
 

@@ -19,7 +19,8 @@ inline TankLastStandSpellSnapshot const* FindUniqueWarriorLastStandSpell(
         found = &spell;
     }
     if (!found || !found->supportedSelfHealthAura || !found->ready ||
-        found->hasGlobalCooldown || found->powerType != bot.powerType ||
+        found->hasGlobalCooldown ||
+        (found->powerCost && found->powerType != bot.powerType) ||
         found->powerCost > bot.power)
         return nullptr;
     return found;

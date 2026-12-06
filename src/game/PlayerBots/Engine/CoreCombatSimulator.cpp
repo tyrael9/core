@@ -31021,6 +31021,13 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // and recovery category but a bounded recovery time. Player then
                 // inserts that category into its real GCD map; the live spell's
                 // HasGCD lookup observes the same category. Never mutate SpellMgr.
+                // F63a advances the same live hostile before this F62b race
+                // check. Capture the immediate pre-dispatch state so the
+                // no-side-effect assertion measures only the rejected action.
+                tankThreatBefore =
+                    hostile.creature->GetThreatManager().getThreat(tank);
+                victimThreatBefore =
+                    hostile.creature->GetThreatManager().getThreat(victim);
                 SpellEntry tauntGcdSpell = *tauntSpell;
                 tauntGcdSpell.StartRecoveryTime = 1500u;
                 tank->AddGCD(&tauntGcdSpell);

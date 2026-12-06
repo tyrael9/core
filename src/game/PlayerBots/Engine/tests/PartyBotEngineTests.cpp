@@ -7332,7 +7332,7 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
     tank.mapId = snapshot.mapId;
     tank.instanceId = snapshot.instanceId;
     tank.tankLastStandSpells.push_back(
-        TankLastStandSpellSnapshot{WarriorLastStandSpellId, 0u, 1u, true, false, true});
+        TankLastStandSpellSnapshot{WarriorLastStandSpellId, 0u, 0u, true, false, true});
     snapshot.members = {tank};
 
     PartyCoordinator coordinator;
@@ -7408,10 +7408,32 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
     trigger.CollectCandidates(duplicateContext, candidates);
     assert(candidates.empty());
 
+    // A free defensive spell may use a DBC power type different from the
+    // actor's current resource type; resource-type equality matters only
+    // when the spell actually consumes power.
+    PartySnapshot freeSpellDifferentPowerType = snapshot;
+    freeSpellDifferentPowerType.members[0].tankLastStandSpells[0].powerType = 0u;
+    DecisionContext freeSpellContext(
+        freeSpellDifferentPowerType, freeSpellDifferentPowerType.members[0],
+        coordinator, 1014);
+    candidates.clear();
+    trigger.CollectCandidates(freeSpellContext, candidates);
+    assert(candidates.size() == 1);
+
+    PartySnapshot paidSpellWrongPowerType = snapshot;
+    paidSpellWrongPowerType.members[0].tankLastStandSpells[0].powerCost = 1u;
+    paidSpellWrongPowerType.members[0].tankLastStandSpells[0].powerType = 0u;
+    DecisionContext paidSpellContext(
+        paidSpellWrongPowerType, paidSpellWrongPowerType.members[0],
+        coordinator, 1015);
+    candidates.clear();
+    trigger.CollectCandidates(paidSpellContext, candidates);
+    assert(candidates.empty());
+
     PartySnapshot cooldown = snapshot;
     cooldown.members[0].tankLastStandSpells[0].hasGlobalCooldown = true;
     DecisionContext cooldownContext(
-        cooldown, cooldown.members[0], coordinator, 1014);
+        cooldown, cooldown.members[0], coordinator, 1016);
     candidates.clear();
     trigger.CollectCandidates(cooldownContext, candidates);
     assert(candidates.empty());

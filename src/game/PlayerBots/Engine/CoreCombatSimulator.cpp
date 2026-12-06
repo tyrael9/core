@@ -31167,9 +31167,15 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 hostile.creature->AI()->AttackStart(tank);                tank->SetHealth(std::max<std::uint32_t>(1u, tank->GetMaxHealth() * 35u / 100u));
                 // Fix the same real hostile's weapon profile for paired pre/post
                 // samples; only the Tank's live damage-taken Aura will change.
+                hostile.creature->SetLevel(60);
                 hostile.creature->SetMeleeDamageSchool(SPELL_SCHOOL_NORMAL);
                 hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 100.0f);
                 hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 100.0f);
+                std::int32_t const shieldWallOriginalTankArmor = tank->GetArmor();
+                // This paired damage-calculation probe measures only the
+                // Shield Wall multiplier. Remove target armor and level mismatch
+                // so the pre-Aura normal-hit damage has a meaningful baseline.
+                tank->SetArmor(0);
                 auto sampleNormalMeleeDamage = [&](std::uint32_t samples,
                     std::uint64_t& totalDamage, std::uint32_t& normalHits)
                 {
@@ -31343,6 +31349,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         shieldWallMeleeReducedAverage > 0.0 &&
                         shieldWallMeleeDamageRatio > 0.10 &&
                         shieldWallMeleeDamageRatio < 0.35;
+                    tank->SetArmor(shieldWallOriginalTankArmor);
                     shieldWallTankThreatAfter =
                         hostile.creature->GetThreatManager().getThreat(tank);
                     shieldWallVictimThreatAfter =
@@ -31715,7 +31722,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63b3 selected Shield Wall for a Tank below 40%% health with a live hostile attacking it, rejected a stale GCD without side effects, then applied Core's real caster-self -75%% damage-taken Aura while preserving threat/victim and cleaning up.");
     sLog.Out(LOG_BASIC, shieldWallMeleeDamageReductionMeasured ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F63b4 Shield Wall natural melee damage: baselineSamples=%u shieldWallSamples=%u baselineAverage=%.2f shieldWallAverage=%.2f damageRatio=%.3f measured=%u.",
+        "[PartyBotSimulator] F63b4 Shield Wall natural melee damage: attackerLevel=%u targetArmorZero=1 baselineSamples=%u shieldWallSamples=%u baselineAverage=%.2f shieldWallAverage=%.2f damageRatio=%.3f measured=%u.",
+        hostile.creature ? hostile.creature->GetLevel() : 0u,
         shieldWallMeleeBaselineSamples, shieldWallMeleeReducedSamples,
         shieldWallMeleeBaselineAverage, shieldWallMeleeReducedAverage,
         shieldWallMeleeDamageRatio,

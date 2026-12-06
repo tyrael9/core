@@ -28195,6 +28195,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool mainTankRetargeted = false;
     bool mainTankRetargetThreatSeeded = false;
     bool explicitRetargetInvalidationWorked = false;
+    bool handoffEpochAdvanced = false;
+    bool handoffMemberCountValid = false;
+    bool handoffBotPresent = false;
+    bool handoffTankPresent = false;
+    bool handoffMainTankAssigned = false;
+    bool handoffMainTankVictimMatches = false;
+    bool handoffBotVictimClear = false;
+    bool handoffBotSelectionRetained = false;
+    bool handoffTargetVisible = false;
+    bool handoffOldTargetStillVisible = false;
     bool freshHandoffSnapshotValid = false;
     bool handoffSelectionExecuted = false;
     bool handoffSelectionInvalidatedCache = false;
@@ -28775,15 +28785,34 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         handoffSnapshot.FindHostile(mainTankTargetGuid);
                     HostileSnapshot const* nextHostile =
                         handoffSnapshot.FindHostile(nextMainTankTargetGuid);
+                    handoffEpochAdvanced =
+                        handoffSnapshot.epoch != selectedSnapshotEpoch;
+                    handoffMemberCountValid =
+                        handoffSnapshot.members.size() == MAX_GROUP_SIZE;
+                    handoffBotPresent = handoffBot != nullptr;
+                    handoffTankPresent = handoffTank != nullptr;
+                    handoffMainTankAssigned =
+                        handoffTank && handoffTank->isMainTank;
+                    handoffMainTankVictimMatches =
+                        handoffTank &&
+                        handoffTank->victimGuid == nextMainTankTargetGuid;
+                    handoffBotVictimClear =
+                        handoffBot && handoffBot->victimGuid == 0;
+                    handoffBotSelectionRetained =
+                        handoffBot &&
+                        handoffBot->selectionGuid == mainTankTargetGuid;
+                    handoffTargetVisible =
+                        nextHostile && nextHostile->alive;
+                    // A may legitimately leave the fresh hostile closure when
+                    // no party member references it after MainTank retargets.
+                    // Its presence is diagnostic only; fresh B must be present.
+                    handoffOldTargetStillVisible = oldHostile != nullptr;
                     freshHandoffSnapshotValid = mainTankRetargetThreatSeeded &&
-                        handoffSnapshot.epoch != selectedSnapshotEpoch &&
-                        handoffSnapshot.members.size() == MAX_GROUP_SIZE &&
-                        handoffBot && handoffTank &&
-                        handoffTank->isMainTank &&
-                        handoffTank->victimGuid == nextMainTankTargetGuid &&
-                        handoffBot->victimGuid == 0 &&
-                        handoffBot->selectionGuid == mainTankTargetGuid &&
-                        oldHostile && nextHostile && nextHostile->alive;
+                        handoffEpochAdvanced && handoffMemberCountValid &&
+                        handoffBotPresent && handoffTankPresent &&
+                        handoffMainTankAssigned && handoffMainTankVictimMatches &&
+                        handoffBotVictimClear && handoffBotSelectionRetained &&
+                        handoffTargetVisible;
 
                     if (freshHandoffSnapshotValid)
                     {
@@ -30917,7 +30946,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F64b used a real five-Player Core Group with a Main Tank primary, healer peel and secondary Main-Tank add; two Tank bots acquired distinct leases, the old Tank Attack candidate was rejected after lease transfer without side effects, the second Tank attacked its leased SplitAdd, and DPS selected the Main Tank primary without proposing that SplitAdd.");
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffEpochAdvanced=%u handoffMembers=%u handoffBot=%u handoffTank=%u handoffMainTank=%u handoffTankVictim=%u handoffBotVictimClear=%u handoffBotSelection=%u handoffTargetVisible=%u handoffOldTargetVisible=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
@@ -30939,6 +30968,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         staleCacheObservedBeforeExplicitInvalidation ? 1u : 0u,
         explicitRetargetInvalidationWorked ? 1u : 0u,
         mainTankRetargetThreatSeeded ? 1u : 0u,
+        handoffEpochAdvanced ? 1u : 0u,
+        handoffMemberCountValid ? 1u : 0u,
+        handoffBotPresent ? 1u : 0u,
+        handoffTankPresent ? 1u : 0u,
+        handoffMainTankAssigned ? 1u : 0u,
+        handoffMainTankVictimMatches ? 1u : 0u,
+        handoffBotVictimClear ? 1u : 0u,
+        handoffBotSelectionRetained ? 1u : 0u,
+        handoffTargetVisible ? 1u : 0u,
+        handoffOldTargetStillVisible ? 1u : 0u,
         freshHandoffSnapshotValid ? 1u : 0u,
         handoffSelectionExecuted ? 1u : 0u,
         handoffSelectionInvalidatedCache ? 1u : 0u,

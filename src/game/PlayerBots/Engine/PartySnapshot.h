@@ -46,7 +46,10 @@ struct TankShieldBlockSpellSnapshot
     bool hasShield = false;
     bool defensiveStance = false;
     bool supportedBlockAura = false;
-};struct TankShieldBlockSpellSnapshot
+};
+
+// F63b3: immutable-by-value Shield Wall profile and current defensive state.
+struct TankShieldWallSpellSnapshot
 {
     std::uint32_t spellId = 0;
     std::uint32_t powerCost = 0;
@@ -56,7 +59,7 @@ struct TankShieldBlockSpellSnapshot
     bool auraActive = false;
     bool hasShield = false;
     bool defensiveStance = false;
-    bool supportedBlockAura = false;
+    bool supportedDamageReduction = false;
 };
 
 // F63b3: immutable-by-value Shield Wall profile and current defensive state.

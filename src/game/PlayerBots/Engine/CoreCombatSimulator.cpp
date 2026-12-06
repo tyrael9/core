@@ -30494,6 +30494,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool lastStandTankAttackStopped = false;
     bool lastStandActorCombatPreserved = false;
     bool shieldBlockProfileAuditPassed = false;
+    SpellEntry const* shieldBlockSpell = nullptr;
     bool shieldBlockSpellProfileValid = false;
     bool shieldBlockSpellResolved = false;
     bool shieldBlockSnapshotRowValid = false;
@@ -30729,8 +30730,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             // F63b1 audits only the exact DBC profile and immutable snapshot
             // plumbing. It deliberately does not cast Shield Block or claim
             // that this disposable Player has a shield equipped.
-            SpellEntry const* const shieldBlockSpell =
-                tankAI->m_spells.warrior.pShieldBlock;
+            shieldBlockSpell = tankAI->m_spells.warrior.pShieldBlock;
             TankShieldBlockSpellSnapshot const* shieldBlockProfile = nullptr;
             bool shieldBlockDuplicateRow = false;
             if (botSnapshot)

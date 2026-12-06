@@ -30519,7 +30519,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     std::string shieldWallRejectedReason = "not_attempted";
     std::int32_t shieldWallModifierBefore = 0, shieldWallModifierAfter = 0;
     bool shieldWallMeleeDamageReductionMeasured = false;
+    std::uint32_t shieldWallAttackerLevelAtSample = 0;
+    float shieldWallAttackerMinDamageAtSample = 0.0f;
+    float shieldWallAttackerMaxDamageAtSample = 0.0f;
     std::uint32_t shieldWallMeleeBaselineSamples = 0, shieldWallMeleeReducedSamples = 0;
+    std::uint32_t shieldWallMeleeBaselineNonNormalSamples = 0;
+    std::uint32_t shieldWallMeleeReducedNonNormalSamples = 0;
     std::uint64_t shieldWallMeleeBaselineTotal = 0, shieldWallMeleeReducedTotal = 0;
     double shieldWallMeleeBaselineAverage = 0.0, shieldWallMeleeReducedAverage = 0.0;
     double shieldWallMeleeDamageRatio = 0.0;
@@ -31168,7 +31173,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // Fix the same real hostile's weapon profile for paired pre/post
                 // samples; only the Tank's live damage-taken Aura will change.
                 hostile.creature->SetLevel(60);
+                shieldWallAttackerLevelAtSample = hostile.creature->GetLevel();
                 hostile.creature->SetMeleeDamageSchool(SPELL_SCHOOL_NORMAL);
+                shieldWallAttackerMinDamageAtSample =
+                    hostile.creature->GetFloatValue(UNIT_FIELD_MINDAMAGE);
+                shieldWallAttackerMaxDamageAtSample =
+                    hostile.creature->GetFloatValue(UNIT_FIELD_MAXDAMAGE);
                 // Creature::CalculateDamage reads these live Unit fields (the
                 // SetBaseWeaponDamage helper only changes the player weapon array).
                 // Populate the actual Creature path instead of sampling template defaults.
@@ -31179,19 +31189,26 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // Shield Wall multiplier. Remove target armor and level mismatch
                 // so the pre-Aura normal-hit damage has a meaningful baseline.
                 tank->SetArmor(0);
-                auto sampleNormalMeleeDamage = [&](std::uint32_t samples,
-                    std::uint64_t& totalDamage, std::uint32_t& normalHits)
+                // The Core attack table can produce crushing, glancing, critical
+                // and partially blocked hits as well as ordinary hits. Every
+                // positive post-mitigation result is valid for this paired
+                // Shield Wall comparison; misses/evades/dodges/parries remain
+                // excluded because they contribute no incoming damage.
+                auto samplePositiveMeleeDamage = [&](std::uint32_t attempts,
+                    std::uint64_t& totalDamage, std::uint32_t& damagingSamples,
+                    std::uint32_t& nonNormalDamagingSamples)
                 {
-                    for (std::uint32_t sample = 0; sample < samples; ++sample)
+                    for (std::uint32_t sample = 0; sample < attempts; ++sample)
                     {
                         CalcDamageInfo damageInfo{};
                         hostile.creature->CalculateMeleeDamage(
                             tank, 0, &damageInfo, BASE_ATTACK);
-                        if (damageInfo.hitOutCome == MELEE_HIT_NORMAL &&
-                            damageInfo.totalDamage > 0)
+                        if (damageInfo.totalDamage > 0)
                         {
                             totalDamage += damageInfo.totalDamage;
-                            ++normalHits;
+                            ++damagingSamples;
+                            if (damageInfo.hitOutCome != MELEE_HIT_NORMAL)
+                                ++nonNormalDamagingSamples;
                         }
                     }
                 };
@@ -31245,8 +31262,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     // Sample the actual Core attack calculation before the Aura.
                     // Normal outcomes isolate the damage modifier from miss,
                     // block, crit and glancing-table differences.
-                    sampleNormalMeleeDamage(256u, shieldWallMeleeBaselineTotal,
-                        shieldWallMeleeBaselineSamples);
+                    samplePositiveMeleeDamage(256u, shieldWallMeleeBaselineTotal,
+                        shieldWallMeleeBaselineSamples,
+                        shieldWallMeleeBaselineNonNormalSamples);
                     shieldWallTankThreatBefore =
                         hostile.creature->GetThreatManager().getThreat(tank);
                     shieldWallVictimThreatBefore =
@@ -31332,8 +31350,9 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         shieldWallModifierAfter - shieldWallModifierBefore == -75;
                     // F63b4: compare real Unit::CalculateMeleeDamage output from
                     // the same attacker/target after Shield Wall is applied.
-                    sampleNormalMeleeDamage(256u, shieldWallMeleeReducedTotal,
-                        shieldWallMeleeReducedSamples);
+                    samplePositiveMeleeDamage(256u, shieldWallMeleeReducedTotal,
+                        shieldWallMeleeReducedSamples,
+                        shieldWallMeleeReducedNonNormalSamples);
                     if (shieldWallMeleeBaselineSamples)
                         shieldWallMeleeBaselineAverage =
                             static_cast<double>(shieldWallMeleeBaselineTotal) /
@@ -31725,15 +31744,18 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63b3 selected Shield Wall for a Tank below 40%% health with a live hostile attacking it, rejected a stale GCD without side effects, then applied Core's real caster-self -75%% damage-taken Aura while preserving threat/victim and cleaning up.");
     sLog.Out(LOG_BASIC, shieldWallMeleeDamageReductionMeasured ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F63b4 Shield Wall natural melee damage: attackerLevel=%u targetArmorZero=1 baselineSamples=%u shieldWallSamples=%u baselineAverage=%.2f shieldWallAverage=%.2f damageRatio=%.3f measured=%u.",
-        hostile.creature ? hostile.creature->GetLevel() : 0u,
+        "[PartyBotSimulator] F63b4 Shield Wall Core melee damage: attackerLevel=%u attackerMin=%.1f attackerMax=%.1f targetArmorZero=1 baselinePositiveSamples=%u shieldWallPositiveSamples=%u baselineNonNormal=%u shieldWallNonNormal=%u baselineAverage=%.2f shieldWallAverage=%.2f damageRatio=%.3f measured=%u.",
+        shieldWallAttackerLevelAtSample,
+        shieldWallAttackerMinDamageAtSample, shieldWallAttackerMaxDamageAtSample,
         shieldWallMeleeBaselineSamples, shieldWallMeleeReducedSamples,
+        shieldWallMeleeBaselineNonNormalSamples,
+        shieldWallMeleeReducedNonNormalSamples,
         shieldWallMeleeBaselineAverage, shieldWallMeleeReducedAverage,
         shieldWallMeleeDamageRatio,
         shieldWallMeleeDamageReductionMeasured ? 1u : 0u);
     if (shieldWallMeleeDamageReductionMeasured)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F63b4 measured lower normal-hit damage from the same live hostile through Core Unit::CalculateMeleeDamage after Shield Wall, with at least 32 samples on each side and a post/pre damage ratio between 0.10 and 0.35.");
+            "[PartyBotSimulator] PASS: F63b4 measured lower positive post-mitigation damage across Core's full Unit::CalculateMeleeDamage attack table from the same live hostile after Shield Wall, with at least 32 damaging samples on each side and a post/pre damage ratio between 0.10 and 0.35.");
 
 
 

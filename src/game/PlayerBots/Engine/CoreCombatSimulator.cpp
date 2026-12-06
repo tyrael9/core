@@ -30486,6 +30486,10 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool lastStandThreatPreserved = false;
     bool lastStandVictimPreserved = false;
     bool lastStandActionRegistered = false;
+    float lastStandCastTankThreatBefore = 0.0f;
+    float lastStandCastVictimThreatBefore = 0.0f;
+    float lastStandCastTankThreatAfter = 0.0f;
+    float lastStandCastVictimThreatAfter = 0.0f;
     std::uint32_t lastStandRejectedStatus = 0;
     std::uint32_t lastStandRejectedResult = 0;
     std::string lastStandRejectedReason = "not_attempted";
@@ -30816,6 +30820,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                             .candidate.actionName == "core_warrior_last_stand" &&
                         successReport.candidates[successReport.selectedIndices[0]].status ==
                             CandidateStatus::Selected;
+                    // Compare only the positive cast's own effect. The stale
+                    // candidate negative check above has its independent baseline.
+                    lastStandCastTankThreatBefore =
+                        hostile.creature->GetThreatManager().getThreat(tank);
+                    lastStandCastVictimThreatBefore =
+                        hostile.creature->GetThreatManager().getThreat(victim);
                     lastStandEngine.ExecuteSelected(successContext, successReport);
                     if (!successReport.selectedIndices.empty())
                     {
@@ -30839,11 +30849,15 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     tank->HasAura(WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID);
                 lastStandHealthIncreased = lastStandAuraApplied &&
                     tank->GetMaxHealth() > lastStandHealthMaxBefore;
+                lastStandCastTankThreatAfter =
+                    hostile.creature->GetThreatManager().getThreat(tank);
+                lastStandCastVictimThreatAfter =
+                    hostile.creature->GetThreatManager().getThreat(victim);
                 lastStandThreatPreserved =
-                    std::fabs(hostile.creature->GetThreatManager().getThreat(tank) -
-                              lastStandTankThreatBefore) <= 0.5f &&
-                    std::fabs(hostile.creature->GetThreatManager().getThreat(victim) -
-                              lastStandVictimThreatBefore) <= 0.5f;
+                    std::fabs(lastStandCastTankThreatAfter -
+                              lastStandCastTankThreatBefore) <= 0.5f &&
+                    std::fabs(lastStandCastVictimThreatAfter -
+                              lastStandCastVictimThreatBefore) <= 0.5f;
                 lastStandVictimPreserved =
                     hostile.creature->GetVictim() == victim;
 
@@ -31191,7 +31205,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             "[PartyBotSimulator] PASS: F62c selected the Shadow-only Warrior Taunt diagnostic against a real Core hostile, returned Skipped without cast/victim/threat/aura or reservation side effects, and rejected a stale snapshot through live Core out-of-range preflight.");
 
     sLog.Out(LOG_BASIC, lastStandPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F63a Warrior Last Stand Engine action: snapshotValid=%u profileValid=%u actionRegistered=%u candidateSelected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u castAccepted=%u auraApplied=%u healthIncreased=%u threatPreserved=%u victimPreserved=%u cleanup=%u.",
+        "[PartyBotSimulator] F63a Warrior Last Stand Engine action: snapshotValid=%u profileValid=%u actionRegistered=%u candidateSelected=%u staleRejected=%u staleStatus=%u staleResult=%u staleReason=%s staleNoSideEffect=%u castAccepted=%u auraApplied=%u healthIncreased=%u threatPreserved=%u victimPreserved=%u castTankThreatBefore=%.1f castVictimThreatBefore=%.1f castTankThreatAfter=%.1f castVictimThreatAfter=%.1f cleanup=%u.",
         lastStandSnapshotValid ? 1u : 0u, lastStandProfileValid ? 1u : 0u,
         lastStandActionRegistered ? 1u : 0u, lastStandCandidateSelected ? 1u : 0u,
         lastStandStaleRejected ? 1u : 0u, lastStandRejectedStatus,
@@ -31199,6 +31213,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         lastStandStaleNoSideEffect ? 1u : 0u, lastStandCastAccepted ? 1u : 0u,
         lastStandAuraApplied ? 1u : 0u, lastStandHealthIncreased ? 1u : 0u,
         lastStandThreatPreserved ? 1u : 0u, lastStandVictimPreserved ? 1u : 0u,
+        lastStandCastTankThreatBefore, lastStandCastVictimThreatBefore,
+        lastStandCastTankThreatAfter, lastStandCastVictimThreatAfter,
         cleaned ? 1u : 0u);
     if (lastStandPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

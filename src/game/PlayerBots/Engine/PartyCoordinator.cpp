@@ -261,6 +261,11 @@ bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t 
         if (existing.ownerGuid != reservation.ownerGuid)
             return false;
         existing = reservation;
+        if (reservation.type == ReservationType::Target)
+            for (HostileOwnershipLease& lease : m_hostileOwnershipLeases)
+                if (lease.hostileGuid == reservation.targetGuid &&
+                    lease.ownerGuid == reservation.ownerGuid)
+                    lease.expiresAtMs = reservation.expiresAtMs;
         return true;
     }
 

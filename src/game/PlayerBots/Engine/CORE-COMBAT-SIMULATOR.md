@@ -1,5 +1,16 @@
 # Core-backed PartyBot combat simulator
 
+
+## F64b — five-Player Tank/DPS lease arbitration (trusted-runtime accepted 2026-12-06 PT)
+
+Trusted push [#47695467302](https://github.com/tyrael9/core/actions/runs/47695467302) on [055be21](https://github.com/tyrael9/core/commit/055be21e11aeb6fbe819e03178dc5464e61e4ada) passed the complete ARM64 / Vanilla 5875 build and Core-backed simulator. The isolated real five-Player Core Group fixture retained a real MainTank primary target, a healer-peel hostile and a secondary hostile targeting the MainTank. Two Tank bots acquired different assignments: one TankPeel and one SplitAdd. Both Core target selections executed. The fixture then retained the first Tank's Attack candidate, transferred the peel lease to the second Tank, and required the stale candidate to fail final Core dispatch with unchanged victim, health and threat. The second Tank successfully executed Attack against its current leased SplitAdd. DPS selected the MainTank primary and proposed neither Select nor Attack against the off-tank SplitAdd.
+
+The F64b summary reported all 18 required fields as 1: obsolete actor cleanup, second Tank installation, complete snapshot, encounter start, MainTankPrimary, first TankPeel, second Tank SplitAdd, distinct owners, both selections, stale-candidate selection/rejection/no-side-effect, current SplitAdd attack, DPS MainTank selection/SplitAdd exclusion, second Tank restoration and cleanup. The complete Test-map stage matrix—including F59a/F59b, F60a–F60c, F61a–F61d and tankLeaseArbitration—was all 1. Top-level simulator result was passed=1 exitCode=0; GDB inferior and timeout wrapper both exited 0; aggregate Runtime PASS completed. Artifact [#16007501326](https://github.com/tyrael9/core/actions/runs/47695467302/artifacts/16007501326).
+
+PR-safe [#47695472753](https://github.com/tyrael9/core/actions/runs/47695472753) passed pure tests, report collector, Configure, Linux ARM64 / Vanilla 5875 server+realm build and simulator harness syntax; fixture secrets and private runtime were skipped by policy, not counted as a runtime pass. This is automated Core evidence, not a manual test-realm run or deployment authorization.
+
+**Boundary:** this fixture accepts only the named lease-arbitration and stale-dispatch behaviour. It does not prove a complete sustained Tank loop, every multi-add encounter pattern, class rotations, DPS damage/threat-budget policy, or full 7C CC/interrupt/dispel/healer integration. Combat policies remain unregistered in production.
+
 ## F63b1–F63b4 — Warrior defensive spell evidence boundary (trusted-runtime accepted 2026-12-06 PT)
 
 F63b1 is accepted at its read-only spell-profile/snapshot scope. Trusted push [#47608372645](https://github.com/tyrael9/core/actions/runs/47608372645) passed exact DBC/snapshot parity, noCast=1, full simulator, clean GDB/wrapper exits and aggregate Runtime PASS; artifact [#15970562343](https://github.com/tyrael9/core/actions/runs/47608372645/artifacts/15970562343). PR-safe [#47608375880](https://github.com/tyrael9/core/actions/runs/47608375880) passed public checks and skipped private runtime by design.

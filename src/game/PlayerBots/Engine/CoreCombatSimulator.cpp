@@ -3,6 +3,7 @@
 #include "AI/CreatureAI.h"
 #include "Creature.h"
 #include "CreatureDefines.h"
+#include "DamageStructs.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "DBCStores.h"
@@ -30517,6 +30518,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     std::uint32_t shieldWallRejectedStatus = 0, shieldWallRejectedResult = 0;
     std::string shieldWallRejectedReason = "not_attempted";
     std::int32_t shieldWallModifierBefore = 0, shieldWallModifierAfter = 0;
+    bool shieldWallMeleeDamageReductionMeasured = false;
+    std::uint32_t shieldWallMeleeBaselineSamples = 0, shieldWallMeleeReducedSamples = 0;
+    std::uint64_t shieldWallMeleeBaselineTotal = 0, shieldWallMeleeReducedTotal = 0;
+    double shieldWallMeleeBaselineAverage = 0.0, shieldWallMeleeReducedAverage = 0.0;
+    double shieldWallMeleeDamageRatio = 0.0;
     float shieldWallTankThreatBefore = 0.0f, shieldWallVictimThreatBefore = 0.0f;
     float shieldWallTankThreatAfter = 0.0f, shieldWallVictimThreatAfter = 0.0f;
     std::uint32_t shieldBlockRejectedStatus = 0, shieldBlockRejectedResult = 0;
@@ -31158,6 +31164,28 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             if (hostile.creature && hostile.creature->AI() && tank && tankAI)
             {
                 tank->SetHealth(std::max<std::uint32_t>(1u, tank->GetMaxHealth() * 35u / 100u));
+                hostile.creature->AI()->AttackStart(tank);                tank->SetHealth(std::max<std::uint32_t>(1u, tank->GetMaxHealth() * 35u / 100u));
+                // Fix the same real hostile's weapon profile for paired pre/post
+                // samples; only the Tank's live damage-taken Aura will change.
+                hostile.creature->SetMeleeDamageSchool(SPELL_SCHOOL_NORMAL);
+                hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 100.0f);
+                hostile.creature->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 100.0f);
+                auto sampleNormalMeleeDamage = [&](std::uint32_t samples,
+                    std::uint64_t& totalDamage, std::uint32_t& normalHits)
+                {
+                    for (std::uint32_t sample = 0; sample < samples; ++sample)
+                    {
+                        CalcDamageInfo damageInfo{};
+                        hostile.creature->CalculateMeleeDamage(
+                            tank, 0, &damageInfo, BASE_ATTACK);
+                        if (damageInfo.hitOutCome == MELEE_HIT_NORMAL &&
+                            damageInfo.totalDamage > 0)
+                        {
+                            totalDamage += damageInfo.totalDamage;
+                            ++normalHits;
+                        }
+                    }
+                };
                 hostile.creature->AI()->AttackStart(tank);
                 shieldWallAttackerConfirmed = hostile.creature->GetVictim() == tank &&
                     !tank->GetAttackers().empty();
@@ -31200,7 +31228,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
                             "core_warrior_shield_wall" &&
                         staleReport.candidates[staleReport.selectedIndices[0]].status ==
+                            CandidateStatus::Selected;                    shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
+                        staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
+                            "core_warrior_shield_wall" &&
+                        staleReport.candidates[staleReport.selectedIndices[0]].status ==
                             CandidateStatus::Selected;
+                    // Sample the actual Core attack calculation before the Aura.
+                    // Normal outcomes isolate the damage modifier from miss,
+                    // block, crit and glancing-table differences.
+                    sampleNormalMeleeDamage(256u, shieldWallMeleeBaselineTotal,
+                        shieldWallMeleeBaselineSamples);
                     shieldWallTankThreatBefore =
                         hostile.creature->GetThreatManager().getThreat(tank);
                     shieldWallVictimThreatBefore =
@@ -31282,6 +31319,30 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         shieldWallAura->GetModifier()->m_amount == -75;
                     shieldWallDamageReductionApplied = shieldWallAuraApplied &&
                         shieldWallModifierAfter - shieldWallModifierBefore == -75;
+                    shieldWallTankThreatAfter =                    shieldWallDamageReductionApplied = shieldWallAuraApplied &&
+                        shieldWallModifierAfter - shieldWallModifierBefore == -75;
+                    // F63b4: compare real Unit::CalculateMeleeDamage output from
+                    // the same attacker/target after Shield Wall is applied.
+                    sampleNormalMeleeDamage(256u, shieldWallMeleeReducedTotal,
+                        shieldWallMeleeReducedSamples);
+                    if (shieldWallMeleeBaselineSamples)
+                        shieldWallMeleeBaselineAverage =
+                            static_cast<double>(shieldWallMeleeBaselineTotal) /
+                            shieldWallMeleeBaselineSamples;
+                    if (shieldWallMeleeReducedSamples)
+                        shieldWallMeleeReducedAverage =
+                            static_cast<double>(shieldWallMeleeReducedTotal) /
+                            shieldWallMeleeReducedSamples;
+                    if (shieldWallMeleeBaselineAverage > 0.0)
+                        shieldWallMeleeDamageRatio =
+                            shieldWallMeleeReducedAverage / shieldWallMeleeBaselineAverage;
+                    shieldWallMeleeDamageReductionMeasured =
+                        shieldWallMeleeBaselineSamples >= 32u &&
+                        shieldWallMeleeReducedSamples >= 32u &&
+                        shieldWallMeleeBaselineAverage > 0.0 &&
+                        shieldWallMeleeReducedAverage > 0.0 &&
+                        shieldWallMeleeDamageRatio > 0.10 &&
+                        shieldWallMeleeDamageRatio < 0.35;
                     shieldWallTankThreatAfter =
                         hostile.creature->GetThreatManager().getThreat(tank);
                     shieldWallVictimThreatAfter =
@@ -31653,6 +31714,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     if (shieldWallEngineActionPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63b3 selected Shield Wall for a Tank below 40%% health with a live hostile attacking it, rejected a stale GCD without side effects, then applied Core's real caster-self -75%% damage-taken Aura while preserving threat/victim and cleaning up.");
+    sLog.Out(LOG_BASIC, shieldWallMeleeDamageReductionMeasured ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F63b4 Shield Wall natural melee damage: baselineSamples=%u shieldWallSamples=%u baselineAverage=%.2f shieldWallAverage=%.2f damageRatio=%.3f measured=%u.",
+        shieldWallMeleeBaselineSamples, shieldWallMeleeReducedSamples,
+        shieldWallMeleeBaselineAverage, shieldWallMeleeReducedAverage,
+        shieldWallMeleeDamageRatio,
+        shieldWallMeleeDamageReductionMeasured ? 1u : 0u);
+    if (shieldWallMeleeDamageReductionMeasured)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F63b4 measured lower normal-hit damage from the same live hostile through Core Unit::CalculateMeleeDamage after Shield Wall, with at least 32 samples on each side and a post/pre damage ratio between 0.10 and 0.35.");
+
 
 
     sLog.Out(LOG_BASIC, shadowDiagnosticPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
@@ -31720,7 +31791,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F63b1 resolved Warrior Shield Block 2565 through the spellbook rank resolver, captured its exact caster-self +75%% Block Aura profile and live readiness/equipment/Aura state in the immutable Tank snapshot, and made no cast or threat/victim mutation.");
     return passed && shadowDiagnosticPassed && shieldBlockProfileAuditPassed &&
-        shieldBlockEngineActionPassed && shieldWallEngineActionPassed;
+        shieldBlockEngineActionPassed && shieldWallEngineActionPassed &&
+        shieldWallMeleeDamageReductionMeasured;
 }
 
 bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)

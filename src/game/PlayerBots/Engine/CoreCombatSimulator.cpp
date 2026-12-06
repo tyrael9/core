@@ -31169,7 +31169,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             if (hostile.creature && hostile.creature->AI() && tank && tankAI)
             {
                 tank->SetHealth(std::max<std::uint32_t>(1u, tank->GetMaxHealth() * 35u / 100u));
-                hostile.creature->AI()->AttackStart(tank);                tank->SetHealth(std::max<std::uint32_t>(1u, tank->GetMaxHealth() * 35u / 100u));
+                hostile.creature->AI()->AttackStart(tank);
                 // Fix the same real hostile's weapon profile for paired pre/post
                 // samples; only the Tank's live damage-taken Aura will change.
                 hostile.creature->SetLevel(60);
@@ -31251,10 +31251,6 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get());
                     DecisionReport staleReport = shieldWallEngine.Evaluate(shieldWallContext);
                     shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
-                        staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
-                            "core_warrior_shield_wall" &&
-                        staleReport.candidates[staleReport.selectedIndices[0]].status ==
-                            CandidateStatus::Selected;                    shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
                         staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
                             "core_warrior_shield_wall" &&
                         staleReport.candidates[staleReport.selectedIndices[0]].status ==
@@ -31345,8 +31341,6 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         shieldWallAura->GetModifier() &&
                         shieldWallAura->GetModifier()->m_amount == -75;
                     shieldWallDamageReductionApplied = shieldWallAuraApplied &&
-                        shieldWallModifierAfter - shieldWallModifierBefore == -75;
-                    shieldWallTankThreatAfter =                    shieldWallDamageReductionApplied = shieldWallAuraApplied &&
                         shieldWallModifierAfter - shieldWallModifierBefore == -75;
                     // F63b4: compare real Unit::CalculateMeleeDamage output from
                     // the same attacker/target after Shield Wall is applied.

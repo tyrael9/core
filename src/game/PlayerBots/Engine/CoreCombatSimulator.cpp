@@ -17863,6 +17863,10 @@ if (f54mPassed)
     // not cast, select, reserve threat, or register a production strategy.
     auto hasF66aSingleSchoolDamageShape = [](SpellEntry const* spell) -> bool
     {
+        // F66b expands discovery to projectile and reflectable spells. Those
+        // properties are recorded as impact constraints, not silently filtered
+        // from the inventory. Invalid negative/non-finite projectile speeds
+        // remain unsupported.
         if (!spell || spell->GetEffectsCount() != 1u ||
             spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
             spell->EffectApplyAuraName[0] != 0u ||
@@ -17874,9 +17878,8 @@ if (f54mPassed)
             spell->EffectChainTarget[0] > 1u ||
             spell->EffectRadiusIndex[0] != 0u ||
             spell->IsChanneledSpell() ||
-            spell->IsReflectableSpell() ||
             spell->CanTriggerWeaponProcs() ||
-            !std::isfinite(spell->speed) || spell->speed != 0.0f)
+            !std::isfinite(spell->speed) || spell->speed < 0.0f)
             return false;
 
         for (uint32 i = 1u; i < MAX_EFFECT_INDEX; ++i)
@@ -17930,23 +17933,22 @@ if (f54mPassed)
 
     SpellEntry const* f66aShadowBoltRank1 = sSpellMgr.GetSpellEntry(686u);
     SpellEntry const* f66aShadowBoltRank2 = sSpellMgr.GetSpellEntry(695u);
-    auto logF66aShadowBoltRejection = [](char const* rank, SpellEntry const* spell)
+    auto logF66aShadowBoltImpactProfile = [&](char const* rank, SpellEntry const* spell)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a excluded Shadow Bolt %s: present=%u effectCount=%u effect0=%u targetA=%u targetB=%u script=%u projectileSpeed=%.3f reflectable=%u area=%u weaponProcs=%u.",
+            "[PartyBotSimulator] F66b Shadow Bolt impact profile %s: present=%u singleTargetSchoolDamageShape=%u projectileSpeed=%.3f reflectable=%u script=%u effectCount=%u chainTargets=%u area=%u weaponProcs=%u.",
             rank, spell ? 1u : 0u,
-            spell ? spell->GetEffectsCount() : 0u,
-            spell ? spell->Effect[0] : 0u,
-            spell ? spell->EffectImplicitTargetA[0] : 0u,
-            spell ? spell->EffectImplicitTargetB[0] : 0u,
-            spell ? spell->ScriptId : 0u,
+            spell && hasF66aSingleSchoolDamageShape(spell) ? 1u : 0u,
             spell ? spell->speed : 0.0f,
             spell && spell->IsReflectableSpell() ? 1u : 0u,
+            spell ? spell->ScriptId : 0u,
+            spell ? spell->GetEffectsCount() : 0u,
+            spell ? spell->EffectChainTarget[0] : 0u,
             spell && spell->IsAreaOfEffectSpell() ? 1u : 0u,
             spell && spell->CanTriggerWeaponProcs() ? 1u : 0u);
     };
-    logF66aShadowBoltRejection("rank1", f66aShadowBoltRank1);
-    logF66aShadowBoltRejection("rank2", f66aShadowBoltRank2);
+    logF66aShadowBoltImpactProfile("rank1", f66aShadowBoltRank1);
+    logF66aShadowBoltImpactProfile("rank2", f66aShadowBoltRank2);
 
     SpellEntry const* f66aSwipeRank1 = sSpellMgr.GetSpellEntry(779u);
     SpellEntry const* f66aSwipeRank2 = sSpellMgr.GetSpellEntry(780u);
@@ -17983,7 +17985,7 @@ if (f54mPassed)
     sLog.Out(LOG_BASIC,
         f66aStaticCandidates.empty() || !f66aSwipeRowsRejected
             ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66a loaded direct-damage inventory: maxSpellId=%u loadedRows=%u schoolDamageOnly=%u explicitHostileTargetRows=%u staticCandidates=%u; candidate shape requires one SchoolDamage effect, exact TARGET_UNIT_ENEMY selection, no chain target count above one, no effect radius, no channel/Script/child/AoE/periodic/reflect/weapon-proc effect, zero projectile speed and an absent or finite flat-threat row; Swipe ranks rejected=%u.",
+        "[PartyBotSimulator] F66b loaded direct-damage inventory: maxSpellId=%u loadedRows=%u schoolDamageOnly=%u explicitHostileTargetRows=%u staticCandidates=%u; candidate shape requires one SchoolDamage effect, exact TARGET_UNIT_ENEMY selection, no chain target count above one, no effect radius, no channel/Script/child/AoE/periodic/weapon-proc side path, finite nonnegative projectile speed and an absent or finite flat-threat row; projectile and reflectable profiles are inventoried separately; Swipe ranks rejected=%u.",
         f66aMaxSpellId, f66aLoadedSpellRows, f66aSchoolDamageOnlyRows,
         f66aExplicitHostileRows, uint32(f66aStaticCandidates.size()),
         f66aSwipeRowsRejected ? 1u : 0u);
@@ -17992,10 +17994,48 @@ if (f54mPassed)
     // SkillRaceClassInfo maps used by Player::IsSpellFitByClassAndRace.
     // A DBC row without a class-category skill source is not promoted to a
     // player DPS candidate merely because its SpellEntry looks compatible.
+    auto isF66aPetSkillLine = [](uint32 skillId) -> bool
+    {
+        switch (skillId)
+        {
+            case SKILL_PET_IMP:
+            case SKILL_PET_FELHUNTER:
+            case SKILL_PET_SPIDER:
+            case SKILL_PET_VOIDWALKER:
+            case SKILL_PET_SUCCUBUS:
+            case SKILL_PET_INFERNAL:
+            case SKILL_PET_DOOMGUARD:
+            case SKILL_PET_WOLF:
+            case SKILL_PET_CAT:
+            case SKILL_PET_BEAR:
+            case SKILL_PET_BOAR:
+            case SKILL_PET_CROCILISK:
+            case SKILL_PET_CARRION_BIRD:
+            case SKILL_PET_CRAB:
+            case SKILL_PET_GORILLA:
+            case SKILL_PET_RAPTOR:
+            case SKILL_PET_TALLSTRIDER:
+            case SKILL_PET_SCORPID:
+            case SKILL_PET_TURTLE:
+            case SKILL_PET_TALENTS:
+            case SKILL_PET_BAT:
+            case SKILL_PET_HYENA:
+            case SKILL_PET_OWL:
+            case SKILL_PET_WIND_SERPENT:
+            case SKILL_PET_EVENT_RC:
+                return true;
+            default:
+                return false;
+        }
+    };
     struct F66aCandidateProfile
     {
         SpellEntry const* spell = nullptr;
         SkillLineEntry const* skillLine = nullptr;
+        SkillLineEntry const* firstMappedSkillLine = nullptr;
+        uint32 firstMappedSkillId = 0u;
+        uint32 firstMappedSkillCategory = 0u;
+        uint32 petSkillAbilityRows = 0u;
         uint32 skillId = 0u;
         uint32 skillAbilityRows = 0u;
         uint32 classSkillRows = 0u;
@@ -18042,6 +18082,14 @@ if (f54mPassed)
 
             SkillLineEntry const* skillLine =
                 sSkillLineStore.LookupEntry(ability->skillId);
+            if (skillLine && !profile.firstMappedSkillLine)
+            {
+                profile.firstMappedSkillLine = skillLine;
+                profile.firstMappedSkillId = ability->skillId;
+                profile.firstMappedSkillCategory = skillLine->categoryId;
+            }
+            if (isF66aPetSkillLine(ability->skillId))
+                ++profile.petSkillAbilityRows;
             if (!skillLine || skillLine->categoryId != SKILL_CATEGORY_CLASS)
                 continue;
 
@@ -18174,11 +18222,16 @@ if (f54mPassed)
         char const* skillName = candidate.skillLine &&
             candidate.skillLine->name[LOCALE_enUS]
             ? candidate.skillLine->name[LOCALE_enUS] : "";
+        char const* firstMappedSkillName = candidate.firstMappedSkillLine &&
+            candidate.firstMappedSkillLine->name[LOCALE_enUS]
+            ? candidate.firstMappedSkillLine->name[LOCALE_enUS] : "";
         bool const hasProcEvent = sSpellMgr.GetSpellProcEvent(spell->Id) != nullptr;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a player candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u triggerLearnSpellParents=%u learnedBySpellRows=%u talentCost=%u starterSpellMatches=%u questRewardSpellMatches=%u questRewardCastMatches=%u acquisitionSources=%u spellValid=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
+            "[PartyBotSimulator] F66b profile candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx firstMappedSkillId=%u firstMappedSkillName=%s firstMappedSkillCategory=%u petSkillAbilityRows=%u classSkillId=%u classSkillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u triggerLearnSpellParents=%u learnedBySpellRows=%u talentCost=%u starterSpellMatches=%u questRewardSpellMatches=%u questRewardCastMatches=%u acquisitionSources=%u spellValid=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u projectileSpeed=%.3f reflectable=%u procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
             i, spell->Id, spellName, spellRank, spell->SpellFamilyName,
             static_cast<unsigned long long>(spell->SpellFamilyFlags),
+            candidate.firstMappedSkillId, firstMappedSkillName,
+            candidate.firstMappedSkillCategory, candidate.petSkillAbilityRows,
             candidate.skillId, skillName, candidate.skillAbilityRows,
             candidate.classSkillRows, candidate.nonTrainableClassRows,
             candidate.classMask, candidate.raceMask, candidate.requiredLevel,
@@ -18193,7 +18246,8 @@ if (f54mPassed)
             spell->IsNextMeleeSwingSpell() ? 1u : 0u,
             spell->DmgClass, spell->powerType, spell->manaCost,
             spell->CastingTimeIndex, spell->DurationIndex, spell->rangeIndex,
-            spell->speed, spell->procFlags, spell->procChance,
+            spell->speed, spell->IsReflectableSpell() ? 1u : 0u,
+            spell->procFlags, spell->procChance,
             spell->procCharges, hasProcEvent ? 1u : 0u, spell->Effect[0],
             spell->EffectBasePoints[0], spell->EffectDieSides[0],
             spell->EffectMiscValue[0], spell->EffectAmplitude[0],
@@ -18203,11 +18257,11 @@ if (f54mPassed)
     sLog.Out(LOG_BASIC,
         f66aStaticCandidates.empty() || !f66aSwipeRowsRejected
             ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66a player class-skill profile audit: staticCandidates=%u mappedSkillAbilityRows=%u matchedClassSkillRows=%u classSkillCandidates=%u; class eligibility is intersected from SkillLineAbility and SkillRaceClassInfo for SKILL_CATEGORY_CLASS.",
+        "[PartyBotSimulator] F66b class-skill eligibility audit: staticCandidates=%u mappedSkillAbilityRows=%u matchedClassSkillRows=%u classSkillCandidates=%u; class eligibility is intersected from SkillLineAbility and SkillRaceClassInfo for SKILL_CATEGORY_CLASS.",
         uint32(f66aStaticCandidates.size()), f66aMappedSkillAbilityRows,
         f66aMatchedClassSkillRows, f66aClassSkillCandidateCount);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66a player acquisition-source audit: staticCandidates=%u classSkillCandidates=%u candidatesWithAcquisitionSource=%u; source classes are learnOnGetSkill, LEARN_SPELL/SpellLearnSpell parents (deduplicated), talents, playercreateinfo_spell and quest RewSpell (RewSpellCast is separately reported and is not spellbook acquisition).",
+        "[PartyBotSimulator] F66b candidate acquisition-route audit: staticCandidates=%u classSkillCandidates=%u candidatesWithAcquisitionRoute=%u; route classes are learnOnGetSkill, LEARN_SPELL/SpellLearnSpell parents (deduplicated), talents, playercreateinfo_spell and quest RewSpell (RewSpellCast is separately reported and is not spellbook acquisition).",
         uint32(f66aCandidateProfiles.size()), f66aClassSkillCandidateCount,
         f66aCandidatesWithAcquisitionSource);
 

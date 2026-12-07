@@ -353,7 +353,7 @@ if ! grep -Eq "\\[PartyBotSimulator\\] F66a player acquisition-source audit: sta
     exit 1
 fi
 static_candidate_count="$(grep -Ec "\\[PartyBotSimulator\\] F66a player candidate\\[[0-9]+\\]:" "$LOG_FILE")"
-expected_static_candidate_count="$(sed -nE 's/.*F66a player acquisition-source audit: staticCandidates=([0-9]+).*/\\1/p' "$LOG_FILE" | tail -n 1)"
+expected_static_candidate_count="$(grep -oE 'staticCandidates=[0-9]+' "$LOG_FILE" | tail -n 1 | cut -d= -f2)"
 if [[ -z "$expected_static_candidate_count" || "$static_candidate_count" -ne "$expected_static_candidate_count" ]]; then
     echo "[PartyBotSimulator] F66a per-candidate diagnostic count does not match the bounded static inventory." | tee -a "$LOG_FILE"
     exit 1

@@ -364,8 +364,8 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66c real Player spellbook, cast completion, damage and threat are required." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66d reflected Smite impact: profileReflectable=1 auraAttached=1 auraActive=1 targetInfo=1 targetProcessed=1 miss=[0-9]+ reflectResult=[0-9]+ reflectionOutcome=1 castResult=[0-9]+ prepared=1 completed=1 casterHealth=[0-9]+>[0-9]+ casterDamaged=1 originalTargetHealth=[0-9]+>[0-9]+ originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1\\." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66d did not capture a processed Core TargetInfo proving reflection and a successful reflected hit on the caster." | tee -a "$LOG_FILE"
+if ! grep -Eq "\\[PartyBotSimulator\\] F66d reflected Smite impact: profileReflectable=1 staticReflectable=1 targetPassive=1 auraAttached=1 auraActive=1 targetInfo=1 miss=11 reflectResult=0 reflectionOutcome=1 castResult=[0-9]+ prepared=1 completed=1 casterHealth=[0-9]+>[0-9]+ casterDamaged=1 originalTargetHealth=[0-9]+>[0-9]+ originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1\\." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66d did not prove Core SPELL_MISS_REFLECT, successful reflected resolution, passive-target isolation and caster damage." | tee -a "$LOG_FILE"
     exit 1
 fi
 if ! grep -Fq "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state." "$LOG_FILE"; then
@@ -691,7 +691,7 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
+for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

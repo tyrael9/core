@@ -34885,6 +34885,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         CreateSimulatorPlayer(map, partyFaction, f66dSession, f66dPlayer,
                               0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
 
+    bool const f66dProfileStaticReflectable =
+        f66dSmite && f66dSmite->IsReflectableSpell();
     bool const f66dProfileReflectable = f66dPlayerCreated &&
         f66dSmite && f66dMutableSmite &&
         f66dPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
@@ -34894,7 +34896,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         !f66dSmite->HasAttribute(SPELL_ATTR_NO_IMMUNITIES) &&
         !f66dSmite->HasAttribute(SPELL_ATTR_PASSIVE) &&
         !f66dSmite->IsPositiveSpell(f66dPlayer, f66dHostile.creature) &&
-        f66dSmite->IsReflectableSpell(f66dPlayer, f66dHostile.creature);
+        f66dSmite->IsReflectableSpell(f66dPlayer, f66dHostile.creature) &&
+        f66dProfileStaticReflectable;
 
     uint32 const f66dSavedEffect0 =
         f66dMutableReflectAura ? f66dMutableReflectAura->Effect[0] : 0u;
@@ -34915,7 +34918,20 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     uint32 const f66dSavedFamily =
         f66dMutableReflectAura ? f66dMutableReflectAura->SpellFamilyName : 0u;
 
+    bool f66dTargetPassive = false;
+    if (f66dHostile.creature)
+    {
+        // Isolate reflected damage from any unrelated creature melee.
+        f66dHostile.creature->SetCreatureReactState(REACT_PASSIVE);
+        f66dHostile.creature->CombatStop(true);
+        f66dHostile.creature->DeleteThreatList();
+        f66dTargetPassive =
+            f66dHostile.creature->HasCreatureReactState(REACT_PASSIVE) &&
+            f66dHostile.creature->GetVictim() == nullptr;
+    }
+
     bool f66dReflectRowReady = f66dProfileReflectable &&
+        f66dProfileStaticReflectable && f66dTargetPassive &&
         f66dMutableSmite && f66dHostile.creature && f66dHostile.creature->IsAlive() &&
         f66dReflectAura && f66dMutableReflectAura &&
         f66dReflectAura->ScriptId == 0u &&
@@ -34929,7 +34945,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool f66dCasterDamaged = false;
     bool f66dOriginalTargetUntouched = false;
     bool f66dTargetInfoObserved = false;
-    bool f66dTargetProcessed = false;
     SpellMissInfo f66dMissCondition = SPELL_MISS_NONE;
     SpellMissInfo f66dReflectResult = SPELL_MISS_NONE;
     SpellCastResult f66dCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
@@ -34956,7 +34971,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 continue;
 
             f66dTargetInfoObserved = true;
-            f66dTargetProcessed = targetInfo.processed;
             f66dMissCondition = targetInfo.missCondition;
             f66dReflectResult = targetInfo.reflectResult;
             return;
@@ -34965,10 +34979,12 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     if (f66dReflectRowReady)
     {
-        // Reflection remains the real Core 100% Aura decision. ALWAYS_HIT
-        // closes only the second hit roll against the caster after reflection,
-        // avoiding an unrelated random Magic resist in this deterministic
-        // redirect fixture. Restore the shared SpellEntry immediately after.
+        // The live CastSpell constructor snapshots the static Internal
+        // reflectability bit (victim=nullptr), required by the preflight above.
+        // ALWAYS_HIT does not create reflection; it only makes the non-reflect
+        // fallback hit the original hostile instead of randomly miss/resist,
+        // so unchanged original-target health is a deterministic discriminator.
+        // Restore the shared SpellEntry immediately after the cast.
         f66dMutableSmite->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
 
         // Install a real Core SPELL_AURA_REFLECT_SPELLS Aura at 100%.
@@ -35028,7 +35044,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool const f66dSmiteRowRestored = f66dMutableSmite &&
         f66dMutableSmite->AttributesEx3 == f66dSavedSmiteAttributesEx3;
     bool const f66dReflectionOutcome = f66dTargetInfoObserved &&
-        f66dTargetProcessed &&
         f66dMissCondition == SPELL_MISS_REFLECT &&
         f66dReflectResult == SPELL_MISS_NONE;
     if (f66dHostile.creature)
@@ -35081,12 +35096,13 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     sLog.Out(LOG_BASIC,
         f66dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u auraAttached=%u auraActive=%u targetInfo=%u targetProcessed=%u miss=%u reflectResult=%u reflectionOutcome=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u staticReflectable=%u targetPassive=%u auraAttached=%u auraActive=%u targetInfo=%u miss=%u reflectResult=%u reflectionOutcome=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
         f66dProfileReflectable ? 1u : 0u,
+        f66dProfileStaticReflectable ? 1u : 0u,
+        f66dTargetPassive ? 1u : 0u,
         f66dReflectAuraAttached ? 1u : 0u,
         f66dReflectAuraActive ? 1u : 0u,
         f66dTargetInfoObserved ? 1u : 0u,
-        f66dTargetProcessed ? 1u : 0u,
         static_cast<uint32>(f66dMissCondition),
         static_cast<uint32>(f66dReflectResult),
         f66dReflectionOutcome ? 1u : 0u,
@@ -35107,7 +35123,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         return false;
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state.");
+        "[PartyBotSimulator] PASS: F66d Core TargetInfo recorded SPELL_MISS_REFLECT with a successful reflected result, the isolated passive hostile took no damage, the caster took reflected Smite damage, and temporary Aura/SpellEntry state was restored.");
     // F66e: reconcile one normal Smite impact against Core's two separate
     // threat paths: applied-damage threat in Unit::DealDamage and optional
     // flat SpellThreatEntry threat in Spell::HandleThreatSpells.

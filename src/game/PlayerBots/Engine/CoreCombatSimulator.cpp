@@ -17999,11 +17999,16 @@ if (f54mPassed)
         uint32 skillId = 0u;
         uint32 skillAbilityRows = 0u;
         uint32 classSkillRows = 0u;
+        uint32 nonTrainableClassRows = 0u;
         uint32 classMask = 0u;
         uint32 raceMask = 0u;
+        uint32 requiredLevel = 0u;
         uint32 learnOnGetSkill = 0u;
         uint32 requiredSkillValue = 0u;
         uint32 forwardSpellId = 0u;
+        uint32 triggerParentRows = 0u;
+        uint32 triggerParentExample = 0u;
+        uint32 learnedBySpellRows = 0u;
     };
     std::vector<F66aClassSkillCandidate> f66aClassSkillCandidates;
     uint32 f66aMappedSkillAbilityRows = 0u;
@@ -18048,8 +18053,11 @@ if (f54mPassed)
 
                 ++profile.classSkillRows;
                 ++f66aMatchedClassSkillRows;
+                if (raceClass->flags & ABILITY_SKILL_NONTRAINABLE)
+                    ++profile.nonTrainableClassRows;
                 profile.classMask |= eligibleClassMask;
                 profile.raceMask |= eligibleRaceMask;
+                profile.requiredLevel = std::max(profile.requiredLevel, raceClass->reqLevel);
                 if (!profile.skillLine)
                 {
                     profile.skillLine = skillLine;
@@ -18065,22 +18073,68 @@ if (f54mPassed)
             f66aClassSkillCandidates.push_back(profile);
     }
 
+    // Class eligibility is not spellbook proof. Diagnose rows that Core
+    // would reject as non-trainable, and discover whether each apparent
+    // candidate is actually a triggered child of another loaded spell.
+    for (F66aClassSkillCandidate& candidate : f66aClassSkillCandidates)
+    {
+        for (uint32 parentSpellId = 1u; parentSpellId < f66aMaxSpellId; ++parentSpellId)
+        {
+            SpellEntry const* parentSpell = sSpellMgr.GetSpellEntry(parentSpellId);
+            if (!parentSpell)
+                continue;
+
+            for (uint32 effectIndex = 0u; effectIndex < MAX_EFFECT_INDEX; ++effectIndex)
+            {
+                if (parentSpell->EffectTriggerSpell[effectIndex] == candidate.spell->Id)
+                {
+                    ++candidate.triggerParentRows;
+                    if (!candidate.triggerParentExample)
+                        candidate.triggerParentExample = parentSpellId;
+                }
+            }
+
+            SpellLearnSpellMapBounds learns = sSpellMgr.GetSpellLearnSpellMapBounds(parentSpellId);
+            for (SpellLearnSpellMap::const_iterator learnItr = learns.first;
+                 learnItr != learns.second; ++learnItr)
+            {
+                if (learnItr->second.spell == candidate.spell->Id)
+                    ++candidate.learnedBySpellRows;
+            }
+        }
+    }
+
     for (uint32 i = 0u; i < uint32(f66aClassSkillCandidates.size()); ++i)
     {
         F66aClassSkillCandidate const& candidate = f66aClassSkillCandidates[i];
         if (i >= 64u)
             break;
-        char const* spellName = candidate.spell->SpellName[LOCALE_enUS].c_str();
+        SpellEntry const* spell = candidate.spell;
+        char const* spellName = spell->SpellName[LOCALE_enUS].c_str();
+        char const* spellRank = spell->Rank[LOCALE_enUS].c_str();
         char const* skillName = candidate.skillLine &&
             candidate.skillLine->name[LOCALE_enUS]
             ? candidate.skillLine->name[LOCALE_enUS] : "";
+        bool const hasProcEvent = sSpellMgr.GetSpellProcEvent(spell->Id) != nullptr;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s family=%u skillId=%u skillName=%s abilityRows=%u classRows=%u classMask=0x%08x raceMask=0x%08x learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u.",
-            i, candidate.spell->Id, spellName, candidate.spell->SpellFamilyName,
+            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u learnedBySpellRows=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
+            i, spell->Id, spellName, spellRank, spell->SpellFamilyName,
+            static_cast<unsigned long long>(spell->SpellFamilyFlags),
             candidate.skillId, skillName, candidate.skillAbilityRows,
-            candidate.classSkillRows, candidate.classMask, candidate.raceMask,
+            candidate.classSkillRows, candidate.nonTrainableClassRows,
+            candidate.classMask, candidate.raceMask, candidate.requiredLevel,
             candidate.learnOnGetSkill, candidate.requiredSkillValue,
-            candidate.forwardSpellId);
+            candidate.forwardSpellId, candidate.triggerParentRows,
+            candidate.triggerParentExample, candidate.learnedBySpellRows,
+            spell->IsPassiveSpell() ? 1u : 0u,
+            spell->IsNextMeleeSwingSpell() ? 1u : 0u,
+            spell->DmgClass, spell->powerType, spell->manaCost,
+            spell->CastingTimeIndex, spell->DurationIndex, spell->rangeIndex,
+            spell->speed, spell->procFlags, spell->procChance,
+            spell->procCharges, hasProcEvent ? 1u : 0u, spell->Effect[0],
+            spell->EffectBasePoints[0], spell->EffectDieSides[0],
+            spell->EffectMiscValue[0], spell->EffectAmplitude[0],
+            spell->EffectChainTarget[0]);
     }
 
     sLog.Out(LOG_BASIC,

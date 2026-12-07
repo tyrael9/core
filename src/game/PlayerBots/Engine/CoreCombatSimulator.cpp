@@ -17992,7 +17992,7 @@ if (f54mPassed)
     // SkillRaceClassInfo maps used by Player::IsSpellFitByClassAndRace.
     // A DBC row without a class-category skill source is not promoted to a
     // player DPS candidate merely because its SpellEntry looks compatible.
-    struct F66aClassSkillCandidate
+    struct F66aCandidateProfile
     {
         SpellEntry const* spell = nullptr;
         SkillLineEntry const* skillLine = nullptr;
@@ -18017,12 +18017,13 @@ if (f54mPassed)
         uint32 acquisitionSourceCount = 0u;
         bool spellValid = false;
     };
-    std::vector<F66aClassSkillCandidate> f66aClassSkillCandidates;
+    std::vector<F66aCandidateProfile> f66aCandidateProfiles;
     uint32 f66aMappedSkillAbilityRows = 0u;
     uint32 f66aMatchedClassSkillRows = 0u;
+    uint32 f66aClassSkillCandidateCount = 0u;
     for (SpellEntry const* spell : f66aStaticCandidates)
     {
-        F66aClassSkillCandidate profile;
+        F66aCandidateProfile profile;
         profile.spell = spell;
         SkillLineAbilityMapBounds const abilityBounds =
             sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spell->Id);
@@ -18077,13 +18078,17 @@ if (f54mPassed)
         }
 
         if (profile.classSkillRows && profile.classMask && profile.raceMask)
-            f66aClassSkillCandidates.push_back(profile);
+            ++f66aClassSkillCandidateCount;
+        // Preserve every static candidate. Some Player acquisition routes
+        // (for example starting spells or quest grants) need not have a
+        // SKILL_CATEGORY_CLASS SkillLineAbility row.
+        f66aCandidateProfiles.push_back(profile);
     }
 
     // Class eligibility is not spellbook proof. Diagnose rows that Core
     // would reject as non-trainable, and discover whether each apparent
     // candidate is actually a triggered child of another loaded spell.
-    for (F66aClassSkillCandidate& candidate : f66aClassSkillCandidates)
+    for (F66aCandidateProfile& candidate : f66aCandidateProfiles)
     {
         for (uint32 parentSpellId = 1u; parentSpellId < f66aMaxSpellId; ++parentSpellId)
         {
@@ -18116,8 +18121,8 @@ if (f54mPassed)
     // Resolve additional Core data-driven Player learning routes. Trainer
     // entries learn through a SPELL_EFFECT_LEARN_SPELL parent; character
     // creation, talents and quest rewards use separate stores.
-    uint32 f66aRootAcquisitionCandidates = 0u;
-    for (F66aClassSkillCandidate& candidate : f66aClassSkillCandidates)
+    uint32 f66aCandidatesWithAcquisitionSource = 0u;
+    for (F66aCandidateProfile& candidate : f66aCandidateProfiles)
     {
         SpellEntry const* spell = candidate.spell;
         candidate.spellValid = SpellMgr::IsSpellValid(spell, nullptr, false);
@@ -18147,22 +18152,18 @@ if (f54mPassed)
 
         candidate.acquisitionSourceCount =
             (candidate.learnOnGetSkill ? 1u : 0u) +
-            (candidate.triggerLearnSpellParents ? 1u : 0u) +
-            (candidate.learnedBySpellRows ? 1u : 0u) +
+            ((candidate.triggerLearnSpellParents || candidate.learnedBySpellRows) ? 1u : 0u) +
             (candidate.talentCost ? 1u : 0u) +
             (candidate.starterSpellMatches ? 1u : 0u) +
             (candidate.questRewardSpellMatches ? 1u : 0u);
 
-        if (candidate.spellValid && !candidate.nonTrainableClassRows &&
-            candidate.acquisitionSourceCount)
-            ++f66aRootAcquisitionCandidates;
+        if (candidate.spellValid && candidate.acquisitionSourceCount)
+            ++f66aCandidatesWithAcquisitionSource;
     }
 
-    for (uint32 i = 0u; i < uint32(f66aClassSkillCandidates.size()); ++i)
+    for (uint32 i = 0u; i < uint32(f66aCandidateProfiles.size()); ++i)
     {
-        F66aClassSkillCandidate const& candidate = f66aClassSkillCandidates[i];
-        if (i >= 64u)
-            break;
+        F66aCandidateProfile const& candidate = f66aCandidateProfiles[i];
         SpellEntry const* spell = candidate.spell;
         char const* spellName = spell->SpellName[LOCALE_enUS].c_str();
         char const* spellRank = spell->Rank[LOCALE_enUS].c_str();
@@ -18171,7 +18172,7 @@ if (f54mPassed)
             ? candidate.skillLine->name[LOCALE_enUS] : "";
         bool const hasProcEvent = sSpellMgr.GetSpellProcEvent(spell->Id) != nullptr;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u triggerLearnSpellParents=%u learnedBySpellRows=%u talentCost=%u starterSpellMatches=%u questRewardSpellMatches=%u questRewardCastMatches=%u acquisitionSources=%u spellValid=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
+            "[PartyBotSimulator] F66a player candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u triggerLearnSpellParents=%u learnedBySpellRows=%u talentCost=%u starterSpellMatches=%u questRewardSpellMatches=%u questRewardCastMatches=%u acquisitionSources=%u spellValid=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
             i, spell->Id, spellName, spellRank, spell->SpellFamilyName,
             static_cast<unsigned long long>(spell->SpellFamilyFlags),
             candidate.skillId, skillName, candidate.skillAbilityRows,
@@ -18196,17 +18197,19 @@ if (f54mPassed)
     }
 
     sLog.Out(LOG_BASIC,
-        f66aClassSkillCandidates.empty() ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
+        f66aStaticCandidates.empty() || !f66aSwipeRowsRejected
+            ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F66a player class-skill profile audit: staticCandidates=%u mappedSkillAbilityRows=%u matchedClassSkillRows=%u classSkillCandidates=%u; class eligibility is intersected from SkillLineAbility and SkillRaceClassInfo for SKILL_CATEGORY_CLASS.",
         uint32(f66aStaticCandidates.size()), f66aMappedSkillAbilityRows,
-        f66aMatchedClassSkillRows, uint32(f66aClassSkillCandidates.size()));
+        f66aMatchedClassSkillRows, f66aClassSkillCandidateCount);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66a player acquisition-source audit: classSkillCandidates=%u rootAcquisitionCandidates=%u; source classes are learnOnGetSkill, LEARN_SPELL/SpellLearnSpell parents, talents, playercreateinfo_spell and quest RewSpell (RewSpellCast is reported separately, not counted as a known spell).",
-        uint32(f66aClassSkillCandidates.size()), f66aRootAcquisitionCandidates);
+        "[PartyBotSimulator] F66a player acquisition-source audit: staticCandidates=%u classSkillCandidates=%u candidatesWithAcquisitionSource=%u; source classes are learnOnGetSkill, LEARN_SPELL/SpellLearnSpell parents (deduplicated), talents, playercreateinfo_spell and quest RewSpell (RewSpellCast is separately reported and is not spellbook acquisition).",
+        uint32(f66aCandidateProfiles.size()), f66aClassSkillCandidateCount,
+        f66aCandidatesWithAcquisitionSource);
 
     bool const f66aPassed =
         !f66aStaticCandidates.empty() && f66aSwipeRowsRejected &&
-        !f66aClassSkillCandidates.empty();
+        f66aClassSkillCandidateCount > 0u;
     if (f66aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F66a inventoried a bounded single-hostile Vanilla 5875 direct-damage SpellEntry with a matching player class-skill eligibility row; Swipe chain profiles were rejected and no PartyBot action was executed, while spellbook learnability, proc closure, damage bound, impact admission and production registration remain unproven.");

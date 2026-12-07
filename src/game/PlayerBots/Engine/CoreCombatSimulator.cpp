@@ -34751,6 +34751,16 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
              "[PartyBotSimulator] PASS: F20 DecisionSummary aggregated the complete executed Core Player heal report and emitted the bounded encounter summary.");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: F24 candidate detail cap reported five complete candidates, retained the selected Core heal first after execution, emitted three rows and counted two omitted alternatives.");
+    return true;
+}
+
+bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
+{
+    CreatureInfo const* info = FindSafeCreatureTemplate();
+    uint32 partyFaction = 0, unusedHostileFaction = 0;
+    if (!info || !FindMutuallyHostileFactions(partyFaction, unusedHostileFaction))
+        return false;
+
     // F66c: prove a concrete direct-damage candidate is actually learned by a
     // real Player of the intended race/class, accepted by Player/Core
     // validation, and completes a non-triggered cast with real damage/threat.
@@ -34859,9 +34869,12 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     // a static rejection or assuming the original hostile takes the damage.
     constexpr uint32 F66D_REFLECT_AURA_SPELL_ID = 14892u; // Inspiration; temporary Aura row
     SpellEntry const* f66dSmite = sSpellMgr.GetSpellEntry(F66C_PRIEST_SMITE_RANK1);
+    SpellEntry* f66dMutableSmite = const_cast<SpellEntry*>(f66dSmite);
     SpellEntry const* f66dReflectAura = sSpellMgr.GetSpellEntry(F66D_REFLECT_AURA_SPELL_ID);
     SpellEntry* f66dMutableReflectAura =
         const_cast<SpellEntry*>(f66dReflectAura);
+    uint32 const f66dSavedSmiteAttributesEx3 =
+        f66dMutableSmite ? f66dMutableSmite->AttributesEx3 : 0u;
 
     SimulatorActor f66dHostile;
     bool const f66dHostileCreated = CreateSimulatorActor(
@@ -34873,7 +34886,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
                               0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
 
     bool const f66dProfileReflectable = f66dPlayerCreated &&
-        f66dSmite && f66dPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
+        f66dSmite && f66dMutableSmite &&
+        f66dPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
         f66dSmite->DmgClass == SPELL_DAMAGE_CLASS_MAGIC &&
         !f66dSmite->HasAttribute(SPELL_ATTR_IS_ABILITY) &&
         !f66dSmite->HasAttribute(SPELL_ATTR_EX_NO_REFLECTION) &&
@@ -34902,7 +34916,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f66dMutableReflectAura ? f66dMutableReflectAura->SpellFamilyName : 0u;
 
     bool f66dReflectRowReady = f66dProfileReflectable &&
-        f66dHostile.creature && f66dHostile.creature->IsAlive() &&
+        f66dMutableSmite && f66dHostile.creature && f66dHostile.creature->IsAlive() &&
         f66dReflectAura && f66dMutableReflectAura &&
         f66dReflectAura->ScriptId == 0u &&
         !f66dHostile.creature->GetSpellAuraHolder(F66D_REFLECT_AURA_SPELL_ID) &&
@@ -34914,6 +34928,10 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool f66dCastCompleted = false;
     bool f66dCasterDamaged = false;
     bool f66dOriginalTargetUntouched = false;
+    bool f66dTargetInfoObserved = false;
+    bool f66dTargetProcessed = false;
+    SpellMissInfo f66dMissCondition = SPELL_MISS_NONE;
+    SpellMissInfo f66dReflectResult = SPELL_MISS_NONE;
     SpellCastResult f66dCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
     uint32 f66dCasterHealthBefore = f66dPlayer ? f66dPlayer->GetHealth() : 0u;
     uint32 f66dCasterHealthAfter = f66dCasterHealthBefore;
@@ -34921,8 +34939,38 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f66dHostile.creature ? f66dHostile.creature->GetHealth() : 0u;
     uint32 f66dTargetHealthAfter = f66dTargetHealthBefore;
 
+    auto captureF66dTargetInfo = [&]()
+    {
+        if (!f66dPlayer || !f66dHostile.creature)
+            return;
+
+        Spell* currentSpell =
+            f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!currentSpell)
+            return;
+
+        ObjectGuid const targetGuid = f66dHostile.creature->GetObjectGuid();
+        for (Spell::TargetInfo const& targetInfo : currentSpell->m_UniqueTargetInfo)
+        {
+            if (targetInfo.targetGUID != targetGuid)
+                continue;
+
+            f66dTargetInfoObserved = true;
+            f66dTargetProcessed = targetInfo.processed;
+            f66dMissCondition = targetInfo.missCondition;
+            f66dReflectResult = targetInfo.reflectResult;
+            return;
+        }
+    };
+
     if (f66dReflectRowReady)
     {
+        // Reflection remains the real Core 100% Aura decision. ALWAYS_HIT
+        // closes only the second hit roll against the caster after reflection,
+        // avoiding an unrelated random Magic resist in this deterministic
+        // redirect fixture. Restore the shared SpellEntry immediately after.
+        f66dMutableSmite->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
+
         // Install a real Core SPELL_AURA_REFLECT_SPELLS Aura at 100%.
         f66dMutableReflectAura->Effect[0] = SPELL_EFFECT_APPLY_AURA;
         f66dMutableReflectAura->EffectApplyAuraName[0] = SPELL_AURA_REFLECT_SPELLS;
@@ -34951,12 +34999,14 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
             f66dCastResult = f66dPlayer->CastSpell(
                 f66dHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
             f66dCastPrepared = f66dCastResult == SPELL_CAST_OK;
+            captureF66dTargetInfo();
 
             for (uint32 tick = 0; f66dCastPrepared && tick < 48 &&
                  f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
                 map.Update(250);
+                captureF66dTargetInfo();
             }
 
             f66dCastCompleted = f66dCastPrepared &&
@@ -34973,6 +35023,14 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (f66dPlayer &&
         f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         f66dPlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (f66dMutableSmite)
+        f66dMutableSmite->AttributesEx3 = f66dSavedSmiteAttributesEx3;
+    bool const f66dSmiteRowRestored = f66dMutableSmite &&
+        f66dMutableSmite->AttributesEx3 == f66dSavedSmiteAttributesEx3;
+    bool const f66dReflectionOutcome = f66dTargetInfoObserved &&
+        f66dTargetProcessed &&
+        f66dMissCondition == SPELL_MISS_REFLECT &&
+        f66dReflectResult == SPELL_MISS_NONE;
     if (f66dHostile.creature)
         f66dHostile.creature->RemoveAurasDueToSpell(
             F66D_REFLECT_AURA_SPELL_ID);
@@ -34993,7 +35051,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f66dMutableReflectAura->EffectItemType[0] = f66dSavedItemType0;
         f66dMutableReflectAura->SpellFamilyName = f66dSavedFamily;
     }
-    bool const f66dSpellRowRestored = f66dMutableReflectAura &&
+    bool const f66dSpellRowRestored = f66dSmiteRowRestored &&
+        f66dMutableReflectAura &&
         f66dMutableReflectAura->Effect[0] == f66dSavedEffect0 &&
         f66dMutableReflectAura->EffectApplyAuraName[0] == f66dSavedAuraType0 &&
         f66dMutableReflectAura->EffectTriggerSpell[0] == f66dSavedTrigger0 &&
@@ -35016,16 +35075,21 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         f66dPlayerCleaned && f66dHostileCleaned;
     bool const f66dPassed = f66dReflectRowReady &&
         f66dReflectAuraAttached && f66dReflectAuraActive &&
-        f66dCastPrepared && f66dCastCompleted &&
+        f66dReflectionOutcome && f66dCastPrepared && f66dCastCompleted &&
         f66dCasterDamaged && f66dOriginalTargetUntouched &&
         f66dCleanupPassed;
 
     sLog.Out(LOG_BASIC,
         f66dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u auraAttached=%u auraActive=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u auraAttached=%u auraActive=%u targetInfo=%u targetProcessed=%u miss=%u reflectResult=%u reflectionOutcome=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
         f66dProfileReflectable ? 1u : 0u,
         f66dReflectAuraAttached ? 1u : 0u,
         f66dReflectAuraActive ? 1u : 0u,
+        f66dTargetInfoObserved ? 1u : 0u,
+        f66dTargetProcessed ? 1u : 0u,
+        static_cast<uint32>(f66dMissCondition),
+        static_cast<uint32>(f66dReflectResult),
+        f66dReflectionOutcome ? 1u : 0u,
         static_cast<uint32>(f66dCastResult),
         f66dCastPrepared ? 1u : 0u,
         f66dCastCompleted ? 1u : 0u,
@@ -36755,6 +36819,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const engineExecutorPassed = RunEngineCoreExecutorSmokeTest(*map);
     bool const creatureHealPassed = RunEngineCoreSpellHealSmokeTest(*map);
     bool const playerHealPassed = RunEngineCorePlayerSpellHealSmokeTest(*map);
+    bool const smiteDamagePassed = RunEngineCoreSmiteDamageSmokeTest(*map);
+    sLog.Out(LOG_BASIC, smiteDamagePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Stage completed: Smite damage lifecycle=%u.",
+             smiteDamagePassed ? 1u : 0u);
     bool const cancelOwnCastPassed = RunEngineCoreCancelOwnCastActionSmokeTest(*map);
     bool const selectHostileTargetPassed = RunEngineCoreSelectHostileTargetSmokeTest(*map);
     bool const chaseTargetPassed = RunEngineCoreChaseTargetSmokeTest(*map);
@@ -36822,7 +36890,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
 
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
-                              creatureHealPassed && playerHealPassed &&
+                              creatureHealPassed && playerHealPassed && smiteDamagePassed &&
                               cancelOwnCastPassed &&
                               selectHostileTargetPassed && chaseTargetPassed &&
                               moveDistancePassed && stopStaleChasePassed && stopChasePassed &&
@@ -36849,7 +36917,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               realGroupThreatSnapshotPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -36860,6 +36928,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              periodicLifeLeechPassed ? 1u : 0u,
              engineExecutorPassed ? 1u : 0u,
              creatureHealPassed ? 1u : 0u, playerHealPassed ? 1u : 0u,
+             smiteDamagePassed ? 1u : 0u,
              cancelOwnCastPassed ? 1u : 0u,
              selectHostileTargetPassed ? 1u : 0u,
              chaseTargetPassed ? 1u : 0u, moveDistancePassed ? 1u : 0u,

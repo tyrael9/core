@@ -18008,7 +18008,14 @@ if (f54mPassed)
         uint32 forwardSpellId = 0u;
         uint32 triggerParentRows = 0u;
         uint32 triggerParentExample = 0u;
+        uint32 triggerLearnSpellParents = 0u;
         uint32 learnedBySpellRows = 0u;
+        uint32 talentCost = 0u;
+        uint32 starterSpellMatches = 0u;
+        uint32 questRewardSpellMatches = 0u;
+        uint32 questRewardCastMatches = 0u;
+        uint32 acquisitionSourceCount = 0u;
+        bool spellValid = false;
     };
     std::vector<F66aClassSkillCandidate> f66aClassSkillCandidates;
     uint32 f66aMappedSkillAbilityRows = 0u;
@@ -18089,6 +18096,8 @@ if (f54mPassed)
                 if (parentSpell->EffectTriggerSpell[effectIndex] == candidate.spell->Id)
                 {
                     ++candidate.triggerParentRows;
+                    if (parentSpell->Effect[effectIndex] == SPELL_EFFECT_LEARN_SPELL)
+                        ++candidate.triggerLearnSpellParents;
                     if (!candidate.triggerParentExample)
                         candidate.triggerParentExample = parentSpellId;
                 }
@@ -18104,6 +18113,51 @@ if (f54mPassed)
         }
     }
 
+    // Resolve additional Core data-driven Player learning routes. Trainer
+    // entries learn through a SPELL_EFFECT_LEARN_SPELL parent; character
+    // creation, talents and quest rewards use separate stores.
+    uint32 f66aRootAcquisitionCandidates = 0u;
+    for (F66aClassSkillCandidate& candidate : f66aClassSkillCandidates)
+    {
+        SpellEntry const* spell = candidate.spell;
+        candidate.spellValid = SpellMgr::IsSpellValid(spell, nullptr, false);
+        candidate.talentCost = GetTalentSpellCost(spell->Id);
+
+        for (uint32 race = 1u; race < MAX_RACES; ++race)
+        {
+            for (uint32 classId = 1u; classId < MAX_CLASSES; ++classId)
+            {
+                PlayerInfo const* playerInfo = sObjectMgr.GetPlayerInfo(race, classId);
+                if (playerInfo &&
+                    std::find(playerInfo->spell.begin(), playerInfo->spell.end(), spell->Id) != playerInfo->spell.end())
+                    ++candidate.starterSpellMatches;
+            }
+        }
+
+        for (auto const& questPair : sObjectMgr.GetQuestTemplates())
+        {
+            Quest const* quest = questPair.second.get();
+            if (!quest)
+                continue;
+            if (quest->GetRewSpell() == spell->Id)
+                ++candidate.questRewardSpellMatches;
+            if (quest->GetRewSpellCast() == spell->Id)
+                ++candidate.questRewardCastMatches;
+        }
+
+        candidate.acquisitionSourceCount =
+            (candidate.learnOnGetSkill ? 1u : 0u) +
+            (candidate.triggerLearnSpellParents ? 1u : 0u) +
+            (candidate.learnedBySpellRows ? 1u : 0u) +
+            (candidate.talentCost ? 1u : 0u) +
+            (candidate.starterSpellMatches ? 1u : 0u) +
+            (candidate.questRewardSpellMatches ? 1u : 0u);
+
+        if (candidate.spellValid && !candidate.nonTrainableClassRows &&
+            candidate.acquisitionSourceCount)
+            ++f66aRootAcquisitionCandidates;
+    }
+
     for (uint32 i = 0u; i < uint32(f66aClassSkillCandidates.size()); ++i)
     {
         F66aClassSkillCandidate const& candidate = f66aClassSkillCandidates[i];
@@ -18117,7 +18171,7 @@ if (f54mPassed)
             ? candidate.skillLine->name[LOCALE_enUS] : "";
         bool const hasProcEvent = sSpellMgr.GetSpellProcEvent(spell->Id) != nullptr;
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u learnedBySpellRows=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
+            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s rank=%s family=%u familyFlags=0x%016llx skillId=%u skillName=%s abilityRows=%u classRows=%u nonTrainableRows=%u classMask=0x%08x raceMask=0x%08x requiredLevel=%u learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u triggerParents=%u triggerParentExample=%u triggerLearnSpellParents=%u learnedBySpellRows=%u talentCost=%u starterSpellMatches=%u questRewardSpellMatches=%u questRewardCastMatches=%u acquisitionSources=%u spellValid=%u passive=%u nextMeleeSwing=%u dmgClass=%u powerType=%u manaCost=%u castTimeIndex=%u durationIndex=%u rangeIndex=%u speed=%.3f procFlags=%u procChance=%u procCharges=%u spellProcEvent=%u effect=%u basePoints=%d dieSides=%d miscValue=%d amplitude=%u chainTargets=%u.",
             i, spell->Id, spellName, spellRank, spell->SpellFamilyName,
             static_cast<unsigned long long>(spell->SpellFamilyFlags),
             candidate.skillId, skillName, candidate.skillAbilityRows,
@@ -18125,7 +18179,11 @@ if (f54mPassed)
             candidate.classMask, candidate.raceMask, candidate.requiredLevel,
             candidate.learnOnGetSkill, candidate.requiredSkillValue,
             candidate.forwardSpellId, candidate.triggerParentRows,
-            candidate.triggerParentExample, candidate.learnedBySpellRows,
+            candidate.triggerParentExample, candidate.triggerLearnSpellParents,
+            candidate.learnedBySpellRows, candidate.talentCost,
+            candidate.starterSpellMatches, candidate.questRewardSpellMatches,
+            candidate.questRewardCastMatches, candidate.acquisitionSourceCount,
+            candidate.spellValid ? 1u : 0u,
             spell->IsPassiveSpell() ? 1u : 0u,
             spell->IsNextMeleeSwingSpell() ? 1u : 0u,
             spell->DmgClass, spell->powerType, spell->manaCost,
@@ -18142,6 +18200,9 @@ if (f54mPassed)
         "[PartyBotSimulator] F66a player class-skill profile audit: staticCandidates=%u mappedSkillAbilityRows=%u matchedClassSkillRows=%u classSkillCandidates=%u; class eligibility is intersected from SkillLineAbility and SkillRaceClassInfo for SKILL_CATEGORY_CLASS.",
         uint32(f66aStaticCandidates.size()), f66aMappedSkillAbilityRows,
         f66aMatchedClassSkillRows, uint32(f66aClassSkillCandidates.size()));
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66a player acquisition-source audit: classSkillCandidates=%u rootAcquisitionCandidates=%u; source classes are learnOnGetSkill, LEARN_SPELL/SpellLearnSpell parents, talents, playercreateinfo_spell and quest RewSpell (RewSpellCast is reported separately, not counted as a known spell).",
+        uint32(f66aClassSkillCandidates.size()), f66aRootAcquisitionCandidates);
 
     bool const f66aPassed =
         !f66aStaticCandidates.empty() && f66aSwipeRowsRejected &&

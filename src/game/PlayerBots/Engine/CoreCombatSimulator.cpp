@@ -35242,6 +35242,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     SpellEntry const* f66eSmite =
         sSpellMgr.GetSpellEntry(F66C_PRIEST_SMITE_RANK1);
+    // Core's SpellMgr exposes immutable SpellEntry rows; the simulator uses
+    // this explicit borrowed alias only for the isolated mutation/restore
+    // window, matching the earlier F66d fixture convention.
+    SpellEntry* f66gMutableSmite = const_cast<SpellEntry*>(f66eSmite);
     SpellSchoolMask const f66eSchoolMask =
         f66eSmite ? f66eSmite->GetSpellSchoolMask()
                   : static_cast<SpellSchoolMask>(0);
@@ -35482,6 +35486,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool f66gAcceptThreatParity = false;
     bool f66gAcceptCooldownCommitted = false;
     bool f66gAcceptGcdCommitted = false;
+    bool f66gPassed = false;
     F66gTrial f66gRejected;
     F66gTrial f66gAccepted;
 
@@ -35501,20 +35506,20 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66ePlayer->GetGroup() == f66gGroup.get();
 
     uint32 const f66gOriginalInternal =
-        f66eSmite ? f66eSmite->Internal : 0u;
+        f66gMutableSmite ? f66gMutableSmite->Internal : 0u;
     uint32 const f66gOriginalCastingTimeIndex =
-        f66eSmite ? f66eSmite->CastingTimeIndex : 0u;
-    if (f66eSmite)
+        f66gMutableSmite ? f66gMutableSmite->CastingTimeIndex : 0u;
+    if (f66gMutableSmite)
     {
         // Smite is normally reflectable and delayable. This disposable
         // fixture clears only reflect/batching-delay flags and makes the cast
         // instant so the Core gate sees a supported zero-delay damage impact.
         // Every borrowed SpellEntry field is restored before fixture teardown.
-        f66eSmite->Internal &=
+        f66gMutableSmite->Internal &=
             ~(static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE) |
               static_cast<uint32>(SPELL_INTERNAL_DELAYABLE_EFFECTS) |
               static_cast<uint32>(SPELL_INTERNAL_MUST_DELAY_EFFECTS));
-        f66eSmite->CastingTimeIndex = 1u; // Vanilla instant cast row.
+        f66gMutableSmite->CastingTimeIndex = 1u; // Vanilla instant cast row.
     }
 
     f66gProfileValid = f66ePlayer && f66eHostile.creature &&
@@ -35722,13 +35727,13 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66gAcceptGcdCommitted;
     }
 
-    if (f66eSmite)
+    if (f66gMutableSmite)
     {
-        f66eSmite->Internal = f66gOriginalInternal;
-        f66eSmite->CastingTimeIndex = f66gOriginalCastingTimeIndex;
+        f66gMutableSmite->Internal = f66gOriginalInternal;
+        f66gMutableSmite->CastingTimeIndex = f66gOriginalCastingTimeIndex;
         f66gSpellRowRestored =
-            f66eSmite->Internal == f66gOriginalInternal &&
-            f66eSmite->CastingTimeIndex == f66gOriginalCastingTimeIndex;
+            f66gMutableSmite->Internal == f66gOriginalInternal &&
+            f66gMutableSmite->CastingTimeIndex == f66gOriginalCastingTimeIndex;
     }
 
     if (f66gGroupCreated && f66gGroup)

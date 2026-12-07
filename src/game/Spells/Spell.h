@@ -32,6 +32,7 @@
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
+#include "PlayerBots/Engine/DirectDamageImpactContract.h"
 #include <vector>
 #include <memory>
 
@@ -298,6 +299,13 @@ class Spell
         bool m_partyBotTraceInterrupted = false;
         bool m_partyBotTraceEngineAction = false;
         bool m_partyBotDeferredEffectsRequested = false;
+        bool m_partyBotDeferredDirectDamageEffectsRequested = false;
+        bool m_partyBotDeferredDirectDamageContextCaptured = false;
+        uint64 m_partyBotDeferredDamageExpectedCasterGuid = 0;
+        uint64 m_partyBotDeferredDamageExpectedTargetGuid = 0;
+        uint32 m_partyBotDeferredDamageExpectedGroupId = 0;
+        uint32 m_partyBotDeferredDamageExpectedMapId = 0;
+        uint32 m_partyBotDeferredDamageExpectedInstanceId = 0;
         bool m_partyBotDeferredImpactContextCaptured = false;
         uint64 m_partyBotDeferredExpectedCasterGuid = 0;
         uint64 m_partyBotDeferredExpectedRecipientGuid = 0;
@@ -550,8 +558,11 @@ class Spell
         void DoAllEffectOnTarget(TargetInfo *target);
         void HandleDelayedSpellLaunch(TargetInfo *target);
         bool IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) const;
+        bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
         bool CapturePartyBotDeferredImpactContext();
         bool IsPartyBotDeferredImpactContextCurrent() const;
+        bool CapturePartyBotDeferredDirectDamageImpactContext();
+        bool IsPartyBotDeferredDirectDamageImpactContextCurrent() const;
         bool CommitPartyBotDeferredEffects();
         void RejectPartyBotDeferredEffects();
         void InitializeDamageMultipliers();

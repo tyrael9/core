@@ -1224,6 +1224,17 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
             isReflected = true;
             DoSpellHitOnUnit(m_casterUnit, effectMask);
             unitTarget = m_casterUnit;
+            // Keep the simulator's Smite reflection trace at the point where
+            // Core has redirected the effect, before damage calculation or
+            // mitigation can hide which stage rejected the impact.
+            if (m_spellInfo->Id == 585u)
+            {
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                    "[PartyBotSimulator] F66d reflected Smite redirect: effectMask=%u effectDamage=%.3f targetIsCaster=%u targetAlive=%u casterAlive=%u.",
+                    effectMask, m_damage, unitTarget == m_casterUnit ? 1u : 0u,
+                    unitTarget && unitTarget->IsAlive() ? 1u : 0u,
+                    m_casterUnit && m_casterUnit->IsAlive() ? 1u : 0u);
+            }
         }
     }
     else if (missInfo == SPELL_MISS_MISS || missInfo == SPELL_MISS_RESIST || missInfo == SPELL_MISS_DODGE ||
@@ -1402,6 +1413,18 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
             pCaster->CalculateSpellDamage(&damageInfo, m_damage, m_spellInfo, damageEffectIndex, m_attackType, this, target->isCrit);
         }
 
+        uint32 reflectedHealthBefore = 0u;
+        float reflectedEffectDamage = 0.0f;
+        uint32 reflectedCalculatedDamage = 0u;
+        uint32 reflectedMitigatedDamage = 0u;
+        uint32 reflectedDispatchedDamage = 0u;
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            reflectedHealthBefore = unitTarget->GetHealth();
+            reflectedEffectDamage = m_damage;
+            reflectedCalculatedDamage = damageInfo.damage;
+        }
+
         // Next Melee spells roll on the melee hit table, so they can glance or crush.
         // Only they can produce these outcomes, no extra spell check is needed here.
         // It is unknown if damage should actually be affected, because damage is hidden
@@ -1420,6 +1443,12 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
         m_absorbed = damageInfo.absorb;
 
         pCaster->DealDamageMods(damageInfo.target, damageInfo.damage, &damageInfo.absorb);
+
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            reflectedMitigatedDamage = damageInfo.damage;
+            reflectedDispatchedDamage = damageInfo.damage;
+        }
 
         m_damage = damageInfo.damage; // update value so that script handler has access
         if (m_spellScript)
@@ -1458,6 +1487,15 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
 
         // Damage is done after procs so it can trigger auras on the victim that affect the caster in case of killing blow.
         pCaster->DealSpellDamage(&damageInfo, true);
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F66d reflected Smite damage: effectMask=%u effectDamage=%.3f calculated=%u absorb=%u resist=%d mitigated=%u dispatched=%u targetIsCaster=%u health=%u>%u.",
+                effectMask, reflectedEffectDamage, reflectedCalculatedDamage,
+                damageInfo.absorb, damageInfo.resist, reflectedMitigatedDamage,
+                reflectedDispatchedDamage, damageInfo.target == m_casterUnit ? 1u : 0u,
+                reflectedHealthBefore, unitTarget->GetHealth());
+        }
     }
     else if (m_canTrigger && (procAttacker || procVictim))
     {

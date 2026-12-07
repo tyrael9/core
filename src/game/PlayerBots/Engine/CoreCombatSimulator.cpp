@@ -35044,6 +35044,216 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state.");
+    // F66e: reconcile one normal Smite impact against Core's two separate
+    // threat paths: applied-damage threat in Unit::DealDamage and optional
+    // flat SpellThreatEntry threat in Spell::HandleThreatSpells.
+    SimulatorActor f66eHostile;
+    bool const f66eHostileCreated = CreateSimulatorActor(
+        map, *info, unusedHostileFaction, 8.0f, 6.0f, f66eHostile);
+    WorldSession f66eSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f66ePlayer = nullptr;
+    bool const f66ePlayerCreated = f66eHostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, f66eSession, f66ePlayer,
+                              0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+
+    SpellEntry const* f66eSmite =
+        sSpellMgr.GetSpellEntry(F66C_PRIEST_SMITE_RANK1);
+    SpellSchoolMask const f66eSchoolMask =
+        f66eSmite ? f66eSmite->GetSpellSchoolMask()
+                  : static_cast<SpellSchoolMask>(0);
+    SpellThreatEntry const* f66eThreatEntry =
+        sSpellMgr.GetSpellThreatEntry(F66C_PRIEST_SMITE_RANK1);
+    bool const f66eFlatThreatEligible =
+        f66eThreatEntry && f66eThreatEntry->threat &&
+        f66eThreatEntry->CanCauseThreatOnMask(1u << EFFECT_INDEX_0);
+    bool const f66eSingleDirectEffect =
+        f66eSmite &&
+        f66eSmite->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
+        f66eSmite->Effect[EFFECT_INDEX_1] == 0u &&
+        f66eSmite->Effect[EFFECT_INDEX_2] == 0u &&
+        f66eSmite->EffectTriggerSpell[EFFECT_INDEX_0] == 0u &&
+        f66eSmite->EffectTriggerSpell[EFFECT_INDEX_1] == 0u &&
+        f66eSmite->EffectTriggerSpell[EFFECT_INDEX_2] == 0u &&
+        f66eSmite->DmgClass == SPELL_DAMAGE_CLASS_MAGIC &&
+        !f66eSmite->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) &&
+        !f66eSmite->IsChanneledSpell() &&
+        !f66eSmite->IsPositiveSpell();
+    bool const f66eProcMetadataClosed =
+        f66eSmite && f66eSmite->procFlags == 0u &&
+        f66eSmite->ScriptId == 0u &&
+        sSpellMgr.GetSpellProcEvent(F66C_PRIEST_SMITE_RANK1) == nullptr;
+    bool const f66eActorsHaveNoAuras =
+        f66ePlayerCreated && f66eHostile.creature &&
+        f66ePlayer->GetSpellAuraHolderMap().empty() &&
+        f66eHostile.creature->GetSpellAuraHolderMap().empty();
+
+    bool f66eProfileValid = f66ePlayerCreated && f66eSmite &&
+        f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
+        f66ePlayer->IsSpellFitByClassAndRace(F66C_PRIEST_SMITE_RANK1) &&
+        SpellMgr::IsSpellValid(f66eSmite, f66ePlayer, false) &&
+        f66eSingleDirectEffect && f66eProcMetadataClosed &&
+        f66eActorsHaveNoAuras && f66eHostile.creature &&
+        f66eHostile.creature->GetResistance(SPELL_SCHOOL_HOLY) == 0 &&
+        f66eHostile.creature->GetTotalAuraModifier(
+            SPELL_AURA_REFLECT_SPELLS) == 0 &&
+        f66ePlayer->SpellBaseDamageBonusDone(f66eSchoolMask) == 0;
+
+    SpellCastResult f66eCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
+    uint32 f66eHealthBefore = 0u;
+    uint32 f66eHealthAfter = 0u;
+    float f66eThreatBefore = 0.0f;
+    float f66eThreatAfter = 0.0f;
+    bool f66eCastPrepared = false;
+    bool f66eCastCompleted = false;
+    bool f66eTargetInfoObserved = false;
+    bool f66eTargetProcessed = false;
+    bool f66eCritical = false;
+    SpellMissInfo f66eMissCondition = SPELL_MISS_NONE;
+    int32 f66eSpellPower = f66ePlayerCreated
+        ? f66ePlayer->SpellBaseDamageBonusDone(f66eSchoolMask) : 0;
+    int32 f66eHolyResistance = f66eHostile.creature
+        ? f66eHostile.creature->GetResistance(SPELL_SCHOOL_HOLY) : -1;
+
+    auto captureF66eTargetInfo = [&]()
+    {
+        if (!f66ePlayer || !f66eHostile.creature)
+            return;
+
+        Spell* currentSpell =
+            f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!currentSpell)
+            return;
+
+        ObjectGuid const targetGuid = f66eHostile.creature->GetObjectGuid();
+        for (Spell::TargetInfo const& targetInfo :
+             currentSpell->m_UniqueTargetInfo)
+        {
+            if (targetInfo.targetGUID != targetGuid)
+                continue;
+
+            f66eTargetInfoObserved = true;
+            f66eTargetProcessed = targetInfo.processed;
+            f66eCritical = targetInfo.isCrit;
+            f66eMissCondition = targetInfo.missCondition;
+            return;
+        }
+    };
+
+    if (f66eProfileValid)
+    {
+        f66eHostile.creature->SetFactionTemplateId(unusedHostileFaction);
+        f66ePlayer->SetFacingToObject(f66eHostile.creature);
+        f66eHealthBefore = f66eHostile.creature->GetHealth();
+        f66eThreatBefore =
+            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+        f66eCastResult = f66ePlayer->CastSpell(
+            f66eHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
+        f66eCastPrepared = f66eCastResult == SPELL_CAST_OK;
+
+        // TargetInfo carries Core's resolved miss/crit result. Sample it while
+        // the real Spell still exists; never infer crit from damage magnitude.
+        captureF66eTargetInfo();
+        for (uint32 tick = 0; f66eCastPrepared && tick < 48 &&
+             f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            map.Update(250);
+            captureF66eTargetInfo();
+        }
+
+        f66eCastCompleted = f66eCastPrepared &&
+            f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+        f66eHealthAfter = f66eHostile.creature->GetHealth();
+        f66eThreatAfter =
+            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+    }
+
+    uint32 const f66eAppliedDamage =
+        f66eHealthBefore > f66eHealthAfter
+            ? f66eHealthBefore - f66eHealthAfter : 0u;
+    float const f66eActualThreatDelta = f66eThreatAfter - f66eThreatBefore;
+    float const f66eThreatMultiplier =
+        f66eSmite ? sSpellMgr.GetSpellThreatMultiplier(f66eSmite) : 0.0f;
+    float const f66eDirectRawThreat =
+        static_cast<float>(f66eAppliedDamage) * f66eThreatMultiplier;
+    float const f66eExpectedDirectThreat =
+        f66ePlayerCreated && f66eSmite
+            ? ThreatCalcHelper::CalcThreat(
+                f66ePlayer, f66eDirectRawThreat, f66eCritical,
+                f66eSchoolMask, f66eSmite)
+            : 0.0f;
+    float const f66eFlatRawThreat =
+        f66eFlatThreatEligible
+            ? static_cast<float>(f66eThreatEntry->threat) : 0.0f;
+    float const f66eExpectedFlatThreat =
+        f66ePlayerCreated && f66eSmite && f66eFlatRawThreat > 0.0f
+            ? ThreatCalcHelper::CalcThreat(
+                f66ePlayer, f66eFlatRawThreat, false,
+                f66eSchoolMask, f66eSmite)
+            : 0.0f;
+    float const f66eExpectedTotalThreat =
+        f66eExpectedDirectThreat + f66eExpectedFlatThreat;
+    bool const f66eThreatFinite =
+        std::isfinite(f66eActualThreatDelta) &&
+        std::isfinite(f66eExpectedDirectThreat) &&
+        std::isfinite(f66eExpectedFlatThreat) &&
+        std::isfinite(f66eExpectedTotalThreat) &&
+        std::isfinite(f66eThreatMultiplier);
+    bool const f66eThreatParity =
+        f66eThreatFinite &&
+        std::fabs(f66eActualThreatDelta - f66eExpectedTotalThreat) < 0.02f;
+    bool const f66eImpactAccepted =
+        f66eProfileValid && f66eCastPrepared && f66eCastCompleted &&
+        f66eTargetInfoObserved &&
+        f66eMissCondition == SPELL_MISS_NONE &&
+        f66eAppliedDamage > 0u && f66eActualThreatDelta > 0.0f &&
+        f66eThreatParity;
+
+    if (f66ePlayer &&
+        f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (f66eSession.GetPlayer())
+        f66eSession.LogoutPlayer(false);
+    else if (f66ePlayer)
+        delete f66ePlayer;
+    bool const f66ePlayerCleaned = f66eSession.GetPlayer() == nullptr;
+    bool const f66eHostileCleaned = DestroySimulatorActor(map, f66eHostile);
+    bool const f66eCleanupPassed =
+        f66ePlayerCleaned && f66eHostileCleaned;
+    bool const f66ePassed = f66eImpactAccepted && f66eCleanupPassed;
+
+    sLog.Out(LOG_BASIC,
+        f66ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66e Smite direct threat parity: profile=%u procMetadataClosed=%u actorsHaveNoAuras=%u spellbookKnown=%u targetInfo=%u targetProcessed=%u miss=%u crit=%u castResult=%u prepared=%u completed=%u health=%u>%u appliedDamage=%u threat=%.3f>%.3f actualDelta=%.3f multiplier=%.3f flatSpellThreat=%u flatThreatEligible=%u expectedDirect=%.3f expectedFlat=%.3f expectedTotal=%.3f threatParity=%u spellPower=%d holyResistance=%d cleanup=%u.",
+        f66eProfileValid ? 1u : 0u,
+        f66eProcMetadataClosed ? 1u : 0u,
+        f66eActorsHaveNoAuras ? 1u : 0u,
+        f66ePlayerCreated &&
+            f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u,
+        f66eTargetInfoObserved ? 1u : 0u,
+        f66eTargetProcessed ? 1u : 0u,
+        static_cast<uint32>(f66eMissCondition),
+        f66eCritical ? 1u : 0u,
+        static_cast<uint32>(f66eCastResult),
+        f66eCastPrepared ? 1u : 0u,
+        f66eCastCompleted ? 1u : 0u,
+        f66eHealthBefore, f66eHealthAfter, f66eAppliedDamage,
+        f66eThreatBefore, f66eThreatAfter, f66eActualThreatDelta,
+        f66eThreatMultiplier,
+        f66eThreatEntry ? f66eThreatEntry->threat : 0u,
+        f66eFlatThreatEligible ? 1u : 0u,
+        f66eExpectedDirectThreat, f66eExpectedFlatThreat,
+        f66eExpectedTotalThreat, f66eThreatParity ? 1u : 0u,
+        f66eSpellPower, f66eHolyResistance,
+        f66eCleanupPassed ? 1u : 0u);
+    if (!f66ePassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66e did not reconcile a complete normal Smite impact with Core direct-damage and separate flat SpellThreatEntry threat components; keep DPS impact admission closed.");
+        return false;
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact captured Core hit/crit outcome and exactly reconciled ThreatManager delta as applied-damage threat plus separately calculated eligible flat SpellThreatEntry threat, with clean actor teardown.");
     return true;
 }
 

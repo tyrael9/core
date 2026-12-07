@@ -35162,6 +35162,39 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eSmite && f66eSmite->procFlags == 0u &&
         f66eSmite->ScriptId == 0u &&
         sSpellMgr.GetSpellProcEvent(F66C_PRIEST_SMITE_RANK1) == nullptr;
+    // A newly created level-60 Player can carry passive/class baseline
+    // Aura holders. F66e measures the isolated direct-damage + threat path,
+    // so explicitly remove only this disposable fixture Player's initial
+    // Auras while retaining its real spellbook/class/race state. Keep the
+    // empty-map gate below strict and record the exact rows removed.
+    uint32 const f66eInitialPlayerAuraCount = f66ePlayerCreated
+        ? static_cast<uint32>(f66ePlayer->GetSpellAuraHolderMap().size()) : 0u;
+    if (f66ePlayerCreated && f66eInitialPlayerAuraCount != 0u)
+    {
+        for (auto const& auraEntry : f66ePlayer->GetSpellAuraHolderMap())
+        {
+            SpellAuraHolder const* holder = auraEntry.second;
+            if (!holder)
+                continue;
+
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F66e baseline Player Aura: spell=%u passive=%u positive=%u.",
+                holder->GetId(), holder->IsPassive() ? 1u : 0u,
+                holder->IsPositive() ? 1u : 0u);
+        }
+
+        f66ePlayer->RemoveAllAuras();
+    }
+    bool const f66eInitialPlayerAurasCleared = f66ePlayerCreated &&
+        f66ePlayer->GetSpellAuraHolderMap().empty();
+    sLog.Out(LOG_BASIC,
+        f66eInitialPlayerAurasCleared ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66e baseline Player Aura isolation: before=%u after=%u cleared=%u.",
+        f66eInitialPlayerAuraCount,
+        f66ePlayerCreated
+            ? static_cast<uint32>(f66ePlayer->GetSpellAuraHolderMap().size()) : 0u,
+        f66eInitialPlayerAurasCleared ? 1u : 0u);
+
     bool const f66ePlayerNoAuras = f66ePlayerCreated &&
         f66ePlayer->GetSpellAuraHolderMap().empty();
     bool const f66eHostileNoAuras = f66eHostileCreated &&

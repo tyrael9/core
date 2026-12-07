@@ -30,6 +30,7 @@
 #include "PriestDirectHealAction.h"
 #include "DirectHealThreatComponents.h"
 #include "DirectHealImpactContract.h"
+#include "DirectDamageImpactContract.h"
 #include "AuraProcResultContract.h"
 #include "FollowPartyLeaderTrigger.h"
 #include "BotBehaviorState.h"
@@ -5254,6 +5255,121 @@ void TestSupportedSingleTargetDirectHealSpellShape() {
         1, true, false, true, false, false));
     assert(!IsSupportedSingleTargetDirectHealEffectShape(
         0, true, false, true, true, false));
+}
+
+void TestExactSingleResolvedDirectDamageTargetContract()
+{
+    ResolvedDirectDamageTarget target;
+    target.targetGuid = 9001;
+    target.timeDelayMs = 0;
+    target.effectMask = 0x01;
+    target.missCondition = 0;
+    target.reflectResult = 0;
+
+    auto accepted = [&target](std::uint64_t expectedGuid = 9001,
+                              std::uint32_t unitCount = 1,
+                              std::uint32_t gameObjectCount = 0,
+                              std::uint32_t itemCount = 0)
+    {
+        return IsExactSingleResolvedDirectDamageTarget(
+            expectedGuid, unitCount, gameObjectCount, itemCount,
+            target, 0, 0x01, 0, 0);
+    };
+
+    assert(accepted());
+
+    // The resolved recipient and the entire target fan-out must be exact.
+    assert(!accepted(0));
+    assert(!accepted(9002));
+    assert(!accepted(9001, 0));
+    assert(!accepted(9001, 2));
+    assert(!accepted(9001, 1, 1, 0));
+    assert(!accepted(9001, 1, 0, 1));
+
+    // No delayed, reflected, missed, deleted or already-processed impact is safe.
+    target.timeDelayMs = 1;
+    assert(!accepted());
+    target.timeDelayMs = (static_cast<std::uint64_t>(1) << 32);
+    assert(!accepted()); // A large delay must not narrow or wrap to zero.
+    target.timeDelayMs = 0;
+    target.effectMask = 0x03;
+    assert(!accepted());
+    target.effectMask = 0x01;
+    target.missCondition = 1;
+    assert(!accepted());
+    target.missCondition = 0;
+    target.reflectResult = 1;
+    assert(!accepted());
+    target.reflectResult = 0;
+    target.deleted = true;
+    assert(!accepted());
+    target.deleted = false;
+    target.processed = true;
+    assert(!accepted());
+    target.processed = false;
+    assert(accepted());
+}
+
+void TestResolvedDirectDamageImpactContextRequiresLiveHostileOnSameShard()
+{
+    ResolvedDirectDamageImpactContext context;
+    context.expectedCasterGuid = 10;
+    context.currentCasterGuid = 10;
+    context.expectedTargetGuid = 9001;
+    context.currentTargetGuid = 9001;
+    context.expectedGroupId = 300;
+    context.currentGroupId = 300;
+    context.expectedMapId = 33;
+    context.casterMapId = 33;
+    context.targetMapId = 33;
+    context.expectedInstanceId = 7;
+    context.casterInstanceId = 7;
+    context.targetInstanceId = 7;
+    context.casterIsGroupMember = true;
+    context.casterAndTargetShareMap = true;
+    context.casterInWorld = true;
+    context.targetInWorld = true;
+    context.casterAlive = true;
+    context.targetAlive = true;
+    context.targetIsHostileCreature = true;
+    context.targetAttackable = true;
+
+    assert(IsCurrentLiveGroupDirectDamageImpactContext(context));
+
+    // World Map 0 and non-instanced Instance 0 are valid identities.
+    ResolvedDirectDamageImpactContext worldContext = context;
+    worldContext.expectedMapId = worldContext.casterMapId =
+        worldContext.targetMapId = 0;
+    worldContext.expectedInstanceId = worldContext.casterInstanceId =
+        worldContext.targetInstanceId = 0;
+    assert(IsCurrentLiveGroupDirectDamageImpactContext(worldContext));
+
+    auto rejectedAfterMutation = [&context](auto mutation)
+    {
+        ResolvedDirectDamageImpactContext changed = context;
+        mutation(changed);
+        assert(!IsCurrentLiveGroupDirectDamageImpactContext(changed));
+    };
+
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedCasterGuid = 0; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.currentCasterGuid = 11; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedTargetGuid = 0; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.currentTargetGuid = 9002; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedGroupId = 0; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.currentGroupId = 301; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterIsGroupMember = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterMapId = 34; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetMapId = 34; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedInstanceId = 8; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterInstanceId = 8; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetInstanceId = 8; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterAndTargetShareMap = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterInWorld = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetInWorld = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterAlive = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetAlive = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetIsHostileCreature = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetAttackable = false; });
 }
 
 void TestExactSingleResolvedDirectHealTargetContract()
@@ -10800,6 +10916,8 @@ int main() {
     TestNonBotPartyMemberStateChangesAreSampledWithoutDuplicates();
     TestNonBotPartyMemberStateSamplingRejectsForeignShardSnapshots();
     TestSupportedSingleTargetDirectHealSpellShape();
+    TestExactSingleResolvedDirectDamageTargetContract();
+    TestResolvedDirectDamageImpactContextRequiresLiveHostileOnSameShard();
     TestExactSingleResolvedDirectHealTargetContract();
     TestResolvedDirectHealImpactContextRequiresSameLiveGroupShard();
     TestDirectHealThreatRecipientSetIdentity();

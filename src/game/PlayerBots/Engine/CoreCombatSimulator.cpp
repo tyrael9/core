@@ -28985,6 +28985,37 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             coordinator.InvalidateSnapshot();
             PartySnapshot tankSnapshot =
                 buildPolicySnapshot(WorldTimer::getMSTime());
+            std::uint32_t tankGroupSlots = 0;
+            std::uint32_t tankGroupMapPlayers = 0;
+            std::uint32_t tankGroupWorldPlayers = 0;
+            for (Group::MemberSlotList::const_iterator itr =
+                     group->GetMemberSlots().begin();
+                 itr != group->GetMemberSlots().end(); ++itr)
+            {
+                ++tankGroupSlots;
+                Unit* const unit = map.GetUnit(itr->guid);
+                if (unit && unit->GetTypeId() == TYPEID_PLAYER)
+                {
+                    ++tankGroupMapPlayers;
+                    Player* const member = static_cast<Player*>(unit);
+                    if (member->IsInWorld() && member->GetMap() == &map)
+                        ++tankGroupWorldPlayers;
+                }
+            }
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F59a roster diagnostic: groupSlots=%u mapPlayers=%u worldPlayers=%u snapshotMembers=%u botGroup=%u mainTankGroup=%u healerGroup=%u memberFourGroup=%u memberFiveGroup=%u botMap=%u mainTankMap=%u healerMap=%u memberFourMap=%u memberFiveMap=%u.",
+                tankGroupSlots, tankGroupMapPlayers, tankGroupWorldPlayers,
+                static_cast<std::uint32_t>(tankSnapshot.members.size()),
+                bot->GetGroup() == group.get() ? 1u : 0u,
+                mainTank->GetGroup() == group.get() ? 1u : 0u,
+                healer->GetGroup() == group.get() ? 1u : 0u,
+                memberFour->GetGroup() == group.get() ? 1u : 0u,
+                memberFive->GetGroup() == group.get() ? 1u : 0u,
+                bot->GetMap() == &map ? 1u : 0u,
+                mainTank->GetMap() == &map ? 1u : 0u,
+                healer->GetMap() == &map ? 1u : 0u,
+                memberFour->GetMap() == &map ? 1u : 0u,
+                memberFive->GetMap() == &map ? 1u : 0u);
             PartyMemberSnapshot const* tankMember =
                 tankSnapshot.FindMember(botGuid.GetRawValue());
             PartyMemberSnapshot const* assignedTankMember =

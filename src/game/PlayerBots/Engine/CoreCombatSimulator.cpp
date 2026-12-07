@@ -29119,11 +29119,56 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 std::size_t const ccSelectIndex =
                     findCandidate(tankReport, crowdControlTargetGuid,
                                   "core_select_hostile_target");
+                float const healerCandidatePriority =
+                    tankSelectIndex < tankReport.candidates.size()
+                        ? tankReport.candidates[tankSelectIndex].candidate.basePriority : -1.0f;
+                float const secondAddCandidatePriority =
+                    secondAddSelectIndex < tankReport.candidates.size()
+                        ? tankReport.candidates[secondAddSelectIndex].candidate.basePriority : -1.0f;
                 tankSecondAddCandidateObserved =
                     secondAddSelectIndex < tankReport.candidates.size() &&
-                    tankReport.candidates[secondAddSelectIndex].candidate.basePriority == 260.0f &&
+                    secondAddCandidatePriority == 260.0f &&
                     tankSelectIndex < tankReport.candidates.size() &&
-                    tankReport.candidates[tankSelectIndex].candidate.basePriority == 320.0f;
+                    healerCandidatePriority == 320.0f;
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                    "[PartyBotSimulator] F59a candidate audit: candidates=%u selected=%u botVictim=%llu botSelection=%llu mainTank=%llu mainTankVictim=%llu healer=%llu healerVictim=%llu secondAdd=%llu secondAddVictim=%llu secondAddAlive=%u secondAddCC=%u memberFourOnline=%u memberFourAlive=%u memberFourMap=%u memberFourInstance=%u healerIndex=%u healerPriority=%.1f secondIndex=%u secondPriority=%.1f mainTargetIndex=%u ccIndex=%u.",
+                    static_cast<unsigned int>(tankReport.candidates.size()),
+                    static_cast<unsigned int>(tankReport.selectedIndices.size()),
+                    static_cast<unsigned long long>(tankMember->victimGuid),
+                    static_cast<unsigned long long>(tankMember->selectionGuid),
+                    static_cast<unsigned long long>(mainTankGuid.GetRawValue()),
+                    static_cast<unsigned long long>(assignedTankMember->victimGuid),
+                    static_cast<unsigned long long>(healerGuid.GetRawValue()),
+                    static_cast<unsigned long long>(tankHealerPeel->victimGuid),
+                    static_cast<unsigned long long>(secondPeelTargetGuid),
+                    static_cast<unsigned long long>(tankSecondAdd->victimGuid),
+                    tankSecondAdd->alive ? 1u : 0u,
+                    tankSecondAdd->crowdControlProtected ? 1u : 0u,
+                    tankSecondAddVictim->online ? 1u : 0u,
+                    tankSecondAddVictim->alive ? 1u : 0u,
+                    tankSecondAddVictim->mapId,
+                    tankSecondAddVictim->instanceId,
+                    static_cast<unsigned int>(tankSelectIndex),
+                    healerCandidatePriority,
+                    static_cast<unsigned int>(secondAddSelectIndex),
+                    secondAddCandidatePriority,
+                    static_cast<unsigned int>(protectedMainTankIndex),
+                    static_cast<unsigned int>(ccSelectIndex));
+                for (std::size_t candidateIndex = 0;
+                     candidateIndex < tankReport.candidates.size();
+                     ++candidateIndex)
+                {
+                    CandidateEvaluation const& candidate =
+                        tankReport.candidates[candidateIndex];
+                    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                        "[PartyBotSimulator] F59a candidate[%u]: action=%s target=%llu priority=%.1f status=%u reason=%s.",
+                        static_cast<unsigned int>(candidateIndex),
+                        candidate.candidate.actionName.c_str(),
+                        static_cast<unsigned long long>(candidate.candidate.targetGuid),
+                        candidate.candidate.basePriority,
+                        static_cast<unsigned int>(candidate.status),
+                        candidate.reason.c_str());
+                }
                 bool const chosenTankSelect =
                     tankEncounterReady &&
                     tankSelectIndex < tankReport.candidates.size() &&

@@ -35506,11 +35506,14 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eSmite ? f66eSmite->CastingTimeIndex : 0u;
     if (f66eSmite)
     {
-        // Smite is normally reflectable and has a cast bar. This disposable
-        // fixture changes only those two profile properties so the Core gate
-        // sees a supported instant, non-reflectable direct-damage shape.
+        // Smite is normally reflectable and delayable. This disposable
+        // fixture clears only reflect/batching-delay flags and makes the cast
+        // instant so the Core gate sees a supported zero-delay damage impact.
+        // Every borrowed SpellEntry field is restored before fixture teardown.
         f66eSmite->Internal &=
-            ~static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE);
+            ~(static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE) |
+              static_cast<uint32>(SPELL_INTERNAL_DELAYABLE_EFFECTS) |
+              static_cast<uint32>(SPELL_INTERNAL_MUST_DELAY_EFFECTS));
         f66eSmite->CastingTimeIndex = 1u; // Vanilla instant cast row.
     }
 
@@ -35519,6 +35522,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
         f66eSmite->IsDirectDamageSpell() &&
         !f66eSmite->IsReflectableSpell() &&
+        !f66eSmite->IsSpellWithDelayableEffects() &&
+        !f66eSmite->IsEffectDelayMandatory() &&
         !f66eSmite->IsAreaOfEffectSpell() &&
         !f66eSmite->CanTriggerWeaponProcs() &&
         !f66eSmite->HasDirectThreatIncreaseEffect() &&
@@ -35580,7 +35585,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
              trial.castPrepared && adapter.terminalCalls == 0 && tick < 80;
              ++tick)
         {
-            map.Update(50);
+            // Advance only the Player's event processor. The fixture's
+            // hostile remains passive and cannot add unrelated combat events.
+            f66ePlayer->Unit::Update(50, 50);
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         if (f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
@@ -35588,7 +35595,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
             for (uint32 tick = 0; adapter.terminalCalls == 0 && tick < 40; ++tick)
             {
-                map.Update(50);
+                f66ePlayer->Unit::Update(50, 50);
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         }
@@ -35698,6 +35705,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66gAccepted.terminalTargetGuid ==
                 f66eHostile.creature->GetObjectGuid().GetRawValue() &&
             f66gAccepted.terminalEngineAction &&
+            f66gAccepted.spellReadyBefore &&
+            f66gAccepted.noGcdBefore &&
             f66gAccepted.terminalSuccess &&
             !f66gAccepted.terminalInterrupted &&
             f66gAccepted.targetInfoObserved &&

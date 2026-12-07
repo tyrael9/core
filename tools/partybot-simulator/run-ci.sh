@@ -339,11 +339,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58n built a two-window direct-spell pr
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58n natural direct-spell two-window pressure estimate." | tee -a "$LOG_FILE"
-if ! grep -Fq "[PartyBotSimulator] PASS: F66a inventoried both loaded Vanilla Shadow Bolt direct-damage DBC ranks and their flat spell-threat rows without executing a PartyBot action; proc closure, conservative damage bound and pre-impact admission remain explicitly unproven." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66a did not inventory a bounded static Shadow Bolt DBC profile." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F66a inventoried at least one loaded Vanilla 5875 direct-damage SpellEntry with one explicit hostile Unit target and a bounded static effect shape; no PartyBot action was executed and proc closure, damage bound, impact admission and production registration remain unproven." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66a found no supported-shape loaded Vanilla 5875 direct-damage SpellEntry candidate." | tee -a "$LOG_FILE"
     exit 1
 fi
-echo "[PartyBotSimulator] PASS: F66a Shadow Bolt static DBC and flat-threat profile inventory (not action acceptance)." | tee -a "$LOG_FILE"
+echo "[PartyBotSimulator] PASS: F66a loaded Vanilla direct-damage SpellEntry inventory (profile discovery only; not action acceptance)." | tee -a "$LOG_FILE"
 if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1

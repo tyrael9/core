@@ -18035,6 +18035,10 @@ if (f54mPassed)
                 continue;
             ++profile.skillAbilityRows;
             ++f66aMappedSkillAbilityRows;
+            // This flag is a learning route on SkillLineAbility rows even if
+            // the linked skill is not in the class-skill category.
+            if (ability->learnOnGetSkill)
+                profile.learnOnGetSkill = 1u;
 
             SkillLineEntry const* skillLine =
                 sSkillLineStore.LookupEntry(ability->skillId);

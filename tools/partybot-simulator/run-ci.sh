@@ -339,11 +339,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F58n built a two-window direct-spell pr
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F58n natural direct-spell two-window pressure estimate." | tee -a "$LOG_FILE"
-if ! grep -Fq "[PartyBotSimulator] PASS: F66a inventoried at least one loaded Vanilla 5875 direct-damage SpellEntry with one explicit hostile Unit target and a bounded static effect shape; no PartyBot action was executed and proc closure, damage bound, impact admission and production registration remain unproven." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66a found no supported-shape loaded Vanilla 5875 direct-damage SpellEntry candidate." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F66a inventoried a bounded single-hostile Vanilla 5875 direct-damage SpellEntry with a matching player class-skill eligibility row; Swipe chain profiles were rejected and no PartyBot action was executed, while spellbook learnability, proc closure, damage bound, impact admission and production registration remain unproven." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66a found no bounded loaded Vanilla 5875 direct-damage profile with a matching player class-skill eligibility row and all Swipe negative gates." | tee -a "$LOG_FILE"
     exit 1
 fi
-echo "[PartyBotSimulator] PASS: F66a loaded Vanilla direct-damage SpellEntry inventory (profile discovery only; not action acceptance)." | tee -a "$LOG_FILE"
+echo "[PartyBotSimulator] PASS: F66a loaded Vanilla direct-damage profile and player class-skill eligibility audit (profile discovery only; not action acceptance)." | tee -a "$LOG_FILE"
 if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1

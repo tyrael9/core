@@ -28963,12 +28963,29 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             // hostile reference alone does not mark the sessionless simulator
             // Player in combat until its own Core attack is started.
             mainTankTarget.creature->AI()->AttackStart(mainTank);
-            bool const mainTankPrimaryAttackStarted =
-                mainTank->Attack(mainTankTarget.creature, true) &&
+            // F65b teardown has already restored MainTank's current victim to A.
+            // Core Unit::Attack intentionally returns false when asked to attack
+            // the same current victim again, so treat that already-established
+            // state as success rather than requiring a duplicate Attack request.
+            bool const mainTankAlreadyAttackingPrimary =
                 mainTank->GetVictim() == mainTankTarget.creature;
+            bool const mainTankPrimaryAttackStarted =
+                mainTankAlreadyAttackingPrimary ||
+                (mainTank->Attack(mainTankTarget.creature, true) &&
+                 mainTank->GetVictim() == mainTankTarget.creature);
+            float const mainTankPrimaryThreat =
+                mainTankTarget.creature->GetThreatManager().getThreat(mainTank);
             tankMainTankThreatSeeded =
                 mainTankPrimaryAttackStarted &&
-                mainTankTarget.creature->GetVictim() == mainTank;
+                mainTankTarget.creature->GetVictim() == mainTank &&
+                mainTankPrimaryThreat > 0.0f;
+            sLog.Out(LOG_BASIC, tankMainTankThreatSeeded
+                    ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                "[PartyBotSimulator] F59a MainTank primary precondition: alreadyAttacking=%u hostileVictim=%u threat=%.1f accepted=%u.",
+                mainTankAlreadyAttackingPrimary ? 1u : 0u,
+                mainTankTarget.creature->GetVictim() == mainTank ? 1u : 0u,
+                mainTankPrimaryThreat,
+                tankMainTankThreatSeeded ? 1u : 0u);
 
             // Seed a real competing party threat source before building the
             // Tank snapshot. The healer is currently the hostile's victim.

@@ -32,7 +32,7 @@ Code [efae554](https://github.com/tyrael9/core/commit/efae554321a3b1ccfd88123f50
 
 Trusted [#47791086492](https://github.com/tyrael9/core/actions/runs/47791086492) passed once: `profileReflectable=1 auraAttached=1 auraActive=1 castResult=255 prepared=1 completed=1 casterHealth=1717>1699 casterDamaged=1 originalTargetHealth=100000>100000 originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1`. However, combined rerun [#47887351016](https://github.com/tyrael9/core/actions/runs/47887351016) produced `casterHealth=1717>1717 casterDamaged=0`, despite `auraActive=1` and the original target remaining unchanged. The fixture correctly failed closed. Instrument `TargetInfo.reflectResult`, hit/miss and damage/resist/absorb outcome, then make the test deterministic before F66d is treated as stable.
 
-## F66e — normal Smite damage and separate threat-component parity (implementation committed; Trusted validation pending)
+## F66e — normal Smite damage and separate threat-component parity (implementation committed; Trusted execution not reached)
 
 Code [9e6e27f](https://github.com/tyrael9/core/commit/9e6e27f487158a59b6ac098355a2e7ec070c94b4) adds a second real Human Priest fixture, independent of F66c/d. It requires the learned/valid Smite profile to have one direct School Damage effect, no additional effects/triggered children, no ScriptId or proc metadata, no active actor Auras, zero Priest SpellPower, zero hostile Holy resistance and no active reflect Aura. The normal non-triggered cast must complete against the original hostile, and the fixture captures Core's Spell::TargetInfo miss/crit decision while the real Spell object exists.
 

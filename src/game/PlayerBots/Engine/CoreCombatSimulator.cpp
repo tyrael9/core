@@ -17988,33 +17988,116 @@ if (f54mPassed)
         f66aExplicitHostileRows, uint32(f66aStaticCandidates.size()),
         f66aSwipeRowsRejected ? 1u : 0u);
 
-    uint32 const f66aLogCandidateCount =
-        std::min<uint32>(uint32(f66aStaticCandidates.size()), 16u);
-    for (uint32 i = 0u; i < f66aLogCandidateCount; ++i)
+    // Resolve each static shape against the same SkillLineAbility and
+    // SkillRaceClassInfo maps used by Player::IsSpellFitByClassAndRace.
+    // A DBC row without a class-category skill source is not promoted to a
+    // player DPS candidate merely because its SpellEntry looks compatible.
+    struct F66aClassSkillCandidate
     {
-        SpellEntry const* spell = f66aStaticCandidates[i];
-        SpellThreatEntry const* threat =
-            sSpellMgr.GetSpellThreatEntry(spell->Id);
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a static candidate[%u]: spell=%u family=%u effects=%u effect0=%u targetA=%u targetB=%u chainTargets=%u radiusIndex=%u castTimeEntry=%u projectileSpeed=%.3f maxTargets=%u flatThreatPresent=%u flatThreat=%u flatThreatMultiplier=%.3f flatThreatMask=%u.",
-            i, spell->Id, spell->SpellFamilyName, spell->GetEffectsCount(),
-            spell->Effect[0], spell->EffectImplicitTargetA[0],
-            spell->EffectImplicitTargetB[0], spell->EffectChainTarget[0],
-            spell->EffectRadiusIndex[0], spell->CastingTimeIndex,
-            spell->speed, spell->MaxAffectedTargets, threat ? 1u : 0u,
-            threat ? threat->threat : 0u,
-            threat ? threat->multiplier : 0.0f,
-            threat ? threat->inverseEffectMask : 0u);
+        SpellEntry const* spell = nullptr;
+        SkillLineEntry const* skillLine = nullptr;
+        uint32 skillId = 0u;
+        uint32 skillAbilityRows = 0u;
+        uint32 classSkillRows = 0u;
+        uint32 classMask = 0u;
+        uint32 raceMask = 0u;
+        uint32 learnOnGetSkill = 0u;
+        uint32 requiredSkillValue = 0u;
+        uint32 forwardSpellId = 0u;
+    };
+    std::vector<F66aClassSkillCandidate> f66aClassSkillCandidates;
+    uint32 f66aMappedSkillAbilityRows = 0u;
+    uint32 f66aMatchedClassSkillRows = 0u;
+    for (SpellEntry const* spell : f66aStaticCandidates)
+    {
+        F66aClassSkillCandidate profile;
+        profile.spell = spell;
+        SkillLineAbilityMapBounds const abilityBounds =
+            sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(spell->Id);
+        for (SkillLineAbilityMap::const_iterator abilityItr = abilityBounds.first;
+             abilityItr != abilityBounds.second; ++abilityItr)
+        {
+            SkillLineAbilityEntry const* ability = abilityItr->second;
+            if (!ability)
+                continue;
+            ++profile.skillAbilityRows;
+            ++f66aMappedSkillAbilityRows;
+
+            SkillLineEntry const* skillLine =
+                sSkillLineStore.LookupEntry(ability->skillId);
+            if (!skillLine || skillLine->categoryId != SKILL_CATEGORY_CLASS)
+                continue;
+
+            SkillRaceClassInfoMapBounds const raceClassBounds =
+                sSpellMgr.GetSkillRaceClassInfoMapBounds(ability->skillId);
+            for (SkillRaceClassInfoMap::const_iterator raceClassItr = raceClassBounds.first;
+                 raceClassItr != raceClassBounds.second; ++raceClassItr)
+            {
+                SkillRaceClassInfoEntry const* raceClass = raceClassItr->second;
+                if (!raceClass)
+                    continue;
+
+                uint32 eligibleClassMask = raceClass->classMask;
+                uint32 eligibleRaceMask = raceClass->raceMask;
+                if (ability->classmask)
+                    eligibleClassMask &= ability->classmask;
+                if (ability->racemask)
+                    eligibleRaceMask &= ability->racemask;
+                if (!eligibleClassMask || !eligibleRaceMask)
+                    continue;
+
+                ++profile.classSkillRows;
+                ++f66aMatchedClassSkillRows;
+                profile.classMask |= eligibleClassMask;
+                profile.raceMask |= eligibleRaceMask;
+                if (!profile.skillLine)
+                {
+                    profile.skillLine = skillLine;
+                    profile.skillId = ability->skillId;
+                    profile.learnOnGetSkill = ability->learnOnGetSkill;
+                    profile.requiredSkillValue = ability->req_skill_value;
+                    profile.forwardSpellId = ability->forward_spellid;
+                }
+            }
+        }
+
+        if (profile.classSkillRows && profile.classMask && profile.raceMask)
+            f66aClassSkillCandidates.push_back(profile);
     }
 
+    for (uint32 i = 0u; i < uint32(f66aClassSkillCandidates.size()); ++i)
+    {
+        F66aClassSkillCandidate const& candidate = f66aClassSkillCandidates[i];
+        if (i >= 64u)
+            break;
+        char const* spellName = candidate.spell->SpellName[LOCALE_enUS].c_str();
+        char const* skillName = candidate.skillLine &&
+            candidate.skillLine->name[LOCALE_enUS]
+            ? candidate.skillLine->name[LOCALE_enUS] : "";
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66a class-skill candidate[%u]: spell=%u name=%s family=%u skillId=%u skillName=%s abilityRows=%u classRows=%u classMask=0x%08x raceMask=0x%08x learnOnGetSkill=%u requiredSkill=%u forwardSpell=%u.",
+            i, candidate.spell->Id, spellName, candidate.spell->SpellFamilyName,
+            candidate.skillId, skillName, candidate.skillAbilityRows,
+            candidate.classSkillRows, candidate.classMask, candidate.raceMask,
+            candidate.learnOnGetSkill, candidate.requiredSkillValue,
+            candidate.forwardSpellId);
+    }
+
+    sLog.Out(LOG_BASIC,
+        f66aClassSkillCandidates.empty() ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66a player class-skill profile audit: staticCandidates=%u mappedSkillAbilityRows=%u matchedClassSkillRows=%u classSkillCandidates=%u; class eligibility is intersected from SkillLineAbility and SkillRaceClassInfo for SKILL_CATEGORY_CLASS.",
+        uint32(f66aStaticCandidates.size()), f66aMappedSkillAbilityRows,
+        f66aMatchedClassSkillRows, uint32(f66aClassSkillCandidates.size()));
+
     bool const f66aPassed =
-        !f66aStaticCandidates.empty() && f66aSwipeRowsRejected;
+        !f66aStaticCandidates.empty() && f66aSwipeRowsRejected &&
+        !f66aClassSkillCandidates.empty();
     if (f66aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F66a inventoried at least one loaded Vanilla 5875 direct-damage SpellEntry with one explicit hostile Unit target and a bounded static effect shape; no PartyBot action was executed and proc closure, damage bound, impact admission and production registration remain unproven.");
+            "[PartyBotSimulator] PASS: F66a inventoried a bounded single-hostile Vanilla 5875 direct-damage SpellEntry with a matching player class-skill eligibility row; Swipe chain profiles were rejected and no PartyBot action was executed, while spellbook learnability, proc closure, damage bound, impact admission and production registration remain unproven.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66a found no loaded Vanilla 5875 spell satisfying the static single-hostile direct-damage profile; do not create an F66 action by weakening the profile.");
+            "[PartyBotSimulator] F66a found no bounded loaded Vanilla 5875 direct-damage profile with a matching player class-skill eligibility row and all Swipe negative gates; do not create an F66 action by weakening the profile.");
 
     // F58n: after the earlier melee/mixed window has naturally aged out,
     // two current Core hostiles each land the same real Shadow Bolt in both

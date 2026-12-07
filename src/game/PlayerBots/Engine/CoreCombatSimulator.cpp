@@ -29210,15 +29210,40 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         buildPolicySnapshot(WorldTimer::getMSTime());
                     PartyMemberSnapshot const* selectedTank =
                         tankSelectedSnapshot.FindMember(botGuid.GetRawValue());
+                    PartyMemberSnapshot const* freshAssignedTank =
+                        tankSelectedSnapshot.FindMember(mainTankGuid.GetRawValue());
+                    HostileSnapshot const* freshSecondAdd =
+                        tankSelectedSnapshot.FindHostile(secondPeelTargetGuid);
+                    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                        "[PartyBotSimulator] F59a fresh-selection audit: oldEpoch=%llu newEpoch=%llu botPresent=%u botRole=%u botSelection=%llu botVictim=%llu mainTankPresent=%u mainTankAssigned=%u mainTankVictim=%llu expectedMainTankVictim=%llu secondAddPresent=%u secondAddVictim=%llu expectedSecondAddVictim=%llu liveSecondAddVictimMatches=%u.",
+                        static_cast<unsigned long long>(tankSnapshot.epoch),
+                        static_cast<unsigned long long>(tankSelectedSnapshot.epoch),
+                        selectedTank ? 1u : 0u,
+                        selectedTank ? selectedTank->roleId : 0u,
+                        static_cast<unsigned long long>(selectedTank ? selectedTank->selectionGuid : 0u),
+                        static_cast<unsigned long long>(selectedTank ? selectedTank->victimGuid : 0u),
+                        freshAssignedTank ? 1u : 0u,
+                        freshAssignedTank && freshAssignedTank->isMainTank ? 1u : 0u,
+                        static_cast<unsigned long long>(freshAssignedTank ? freshAssignedTank->victimGuid : 0u),
+                        static_cast<unsigned long long>(mainTankTargetGuid),
+                        freshSecondAdd ? 1u : 0u,
+                        static_cast<unsigned long long>(freshSecondAdd ? freshSecondAdd->victimGuid : 0u),
+                        static_cast<unsigned long long>(memberFourGuid.GetRawValue()),
+                        secondPeelTarget.creature->GetVictim() == memberFour ? 1u : 0u);
                     tankFreshSnapshotValid = selectedTank &&
                         tankSelectedSnapshot.hostilesComplete &&
                         tankSelectedSnapshot.epoch != tankSnapshot.epoch &&
                         selectedTank->roleId == static_cast<uint8>(PartyRole::Tank) &&
                         selectedTank->selectionGuid == healerPeelTargetGuid &&
-                        selectedTank->victimGuid == nextMainTankTargetGuid &&
-                        tankSelectedSnapshot.FindHostile(secondPeelTargetGuid) &&
-                        tankSelectedSnapshot.FindHostile(secondPeelTargetGuid)->victimGuid ==
-                            memberFourGuid.GetRawValue() &&
+                        // SelectHostileTargetAction must not start a melee attack:
+                        // the Tank is selected on the healer add but still has
+                        // no current victim until the following fresh-snapshot
+                        // AttackTargetAction is dispatched.
+                        selectedTank->victimGuid == 0 &&
+                        freshAssignedTank && freshAssignedTank->isMainTank &&
+                        freshAssignedTank->victimGuid == mainTankTargetGuid &&
+                        freshSecondAdd && freshSecondAdd->alive &&
+                        freshSecondAdd->victimGuid == memberFourGuid.GetRawValue() &&
                         secondPeelTarget.creature->GetVictim() == memberFour;
                     if (tankFreshSnapshotValid)
                     {

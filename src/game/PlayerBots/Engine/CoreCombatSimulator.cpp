@@ -34853,6 +34853,197 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit.");
+
+    // F66d: Smite is a negative Magic spell and is therefore reflectable.
+    // Prove Core's actual reflect path rather than treating reflectability as
+    // a static rejection or assuming the original hostile takes the damage.
+    constexpr uint32 F66D_REFLECT_AURA_SPELL_ID = 14892u; // Inspiration; temporary Aura row
+    SpellEntry const* f66dSmite = sSpellMgr.GetSpellEntry(F66C_PRIEST_SMITE_RANK1);
+    SpellEntry const* f66dReflectAura = sSpellMgr.GetSpellEntry(F66D_REFLECT_AURA_SPELL_ID);
+    SpellEntry* f66dMutableReflectAura =
+        const_cast<SpellEntry*>(f66dReflectAura);
+
+    SimulatorActor f66dHostile;
+    bool const f66dHostileCreated = CreateSimulatorActor(
+        map, *info, unusedHostileFaction, 8.0f, 6.0f, f66dHostile);
+    WorldSession f66dSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f66dPlayer = nullptr;
+    bool const f66dPlayerCreated = f66dHostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, f66dSession, f66dPlayer,
+                              0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+
+    bool const f66dProfileReflectable = f66dPlayerCreated &&
+        f66dSmite && f66dPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
+        f66dSmite->DmgClass == SPELL_DAMAGE_CLASS_MAGIC &&
+        !f66dSmite->HasAttribute(SPELL_ATTR_IS_ABILITY) &&
+        !f66dSmite->HasAttribute(SPELL_ATTR_EX_NO_REFLECTION) &&
+        !f66dSmite->HasAttribute(SPELL_ATTR_NO_IMMUNITIES) &&
+        !f66dSmite->HasAttribute(SPELL_ATTR_PASSIVE) &&
+        !f66dSmite->IsPositiveSpell(f66dPlayer, f66dHostile.creature) &&
+        f66dSmite->IsReflectableSpell(f66dPlayer, f66dHostile.creature);
+
+    uint32 const f66dSavedEffect0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->Effect[0] : 0u;
+    uint32 const f66dSavedAuraType0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectApplyAuraName[0] : 0u;
+    uint32 const f66dSavedTrigger0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectTriggerSpell[0] : 0u;
+    int32 const f66dSavedBasePoints0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectBasePoints[0] : 0;
+    float const f66dSavedRealPointsPerLevel0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectRealPointsPerLevel[0] : 0.0f;
+    uint32 const f66dSavedBaseDice0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectBaseDice[0] : 0u;
+    int32 const f66dSavedDieSides0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectDieSides[0] : 0;
+    uint64 const f66dSavedItemType0 =
+        f66dMutableReflectAura ? f66dMutableReflectAura->EffectItemType[0] : 0u;
+    uint32 const f66dSavedFamily =
+        f66dMutableReflectAura ? f66dMutableReflectAura->SpellFamilyName : 0u;
+
+    bool f66dReflectRowReady = f66dProfileReflectable &&
+        f66dHostile.creature && f66dHostile.creature->IsAlive() &&
+        f66dReflectAura && f66dMutableReflectAura &&
+        f66dReflectAura->ScriptId == 0u &&
+        !f66dHostile.creature->GetSpellAuraHolder(F66D_REFLECT_AURA_SPELL_ID) &&
+        f66dHostile.creature->GetTotalAuraModifier(SPELL_AURA_REFLECT_SPELLS) == 0;
+
+    bool f66dReflectAuraAttached = false;
+    bool f66dReflectAuraActive = false;
+    bool f66dCastPrepared = false;
+    bool f66dCastCompleted = false;
+    bool f66dCasterDamaged = false;
+    bool f66dOriginalTargetUntouched = false;
+    SpellCastResult f66dCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
+    uint32 f66dCasterHealthBefore = f66dPlayer ? f66dPlayer->GetHealth() : 0u;
+    uint32 f66dCasterHealthAfter = f66dCasterHealthBefore;
+    uint32 f66dTargetHealthBefore =
+        f66dHostile.creature ? f66dHostile.creature->GetHealth() : 0u;
+    uint32 f66dTargetHealthAfter = f66dTargetHealthBefore;
+
+    if (f66dReflectRowReady)
+    {
+        // Install a real Core SPELL_AURA_REFLECT_SPELLS Aura at 100%.
+        f66dMutableReflectAura->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        f66dMutableReflectAura->EffectApplyAuraName[0] = SPELL_AURA_REFLECT_SPELLS;
+        f66dMutableReflectAura->EffectTriggerSpell[0] = 0u;
+        f66dMutableReflectAura->EffectBasePoints[0] = 100;
+        f66dMutableReflectAura->EffectRealPointsPerLevel[0] = 0.0f;
+        f66dMutableReflectAura->EffectBaseDice[0] = 0u;
+        f66dMutableReflectAura->EffectDieSides[0] = 0;
+        f66dMutableReflectAura->EffectItemType[0] = 0u;
+        f66dMutableReflectAura->SpellFamilyName = f66dSmite->SpellFamilyName;
+
+        SpellAuraHolder* const reflectHolder =
+            f66dHostile.creature->AddAura(
+                F66D_REFLECT_AURA_SPELL_ID, EFFECT_INDEX_0,
+                f66dHostile.creature);
+        f66dReflectAuraAttached = reflectHolder != nullptr;
+        f66dReflectAuraActive = f66dReflectAuraAttached &&
+            f66dHostile.creature->GetTotalAuraModifier(
+                SPELL_AURA_REFLECT_SPELLS) == 100;
+
+        if (f66dReflectAuraActive && f66dPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1))
+        {
+            f66dPlayer->SetFacingToObject(f66dHostile.creature);
+            f66dCasterHealthBefore = f66dPlayer->GetHealth();
+            f66dTargetHealthBefore = f66dHostile.creature->GetHealth();
+            f66dCastResult = f66dPlayer->CastSpell(
+                f66dHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
+            f66dCastPrepared = f66dCastResult == SPELL_CAST_OK;
+
+            for (uint32 tick = 0; f66dCastPrepared && tick < 48 &&
+                 f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                map.Update(250);
+            }
+
+            f66dCastCompleted = f66dCastPrepared &&
+                f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+            f66dCasterHealthAfter = f66dPlayer->GetHealth();
+            f66dTargetHealthAfter = f66dHostile.creature->GetHealth();
+            f66dCasterDamaged = f66dCastCompleted &&
+                f66dCasterHealthAfter < f66dCasterHealthBefore;
+            f66dOriginalTargetUntouched = f66dCastCompleted &&
+                f66dTargetHealthAfter == f66dTargetHealthBefore;
+        }
+    }
+
+    if (f66dPlayer &&
+        f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        f66dPlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (f66dHostile.creature)
+        f66dHostile.creature->RemoveAurasDueToSpell(
+            F66D_REFLECT_AURA_SPELL_ID);
+
+    bool f66dAuraRemoved = f66dHostile.creature &&
+        f66dHostile.creature->GetSpellAuraHolder(
+            F66D_REFLECT_AURA_SPELL_ID) == nullptr;
+    if (f66dMutableReflectAura)
+    {
+        f66dMutableReflectAura->Effect[0] = f66dSavedEffect0;
+        f66dMutableReflectAura->EffectApplyAuraName[0] = f66dSavedAuraType0;
+        f66dMutableReflectAura->EffectTriggerSpell[0] = f66dSavedTrigger0;
+        f66dMutableReflectAura->EffectBasePoints[0] = f66dSavedBasePoints0;
+        f66dMutableReflectAura->EffectRealPointsPerLevel[0] =
+            f66dSavedRealPointsPerLevel0;
+        f66dMutableReflectAura->EffectBaseDice[0] = f66dSavedBaseDice0;
+        f66dMutableReflectAura->EffectDieSides[0] = f66dSavedDieSides0;
+        f66dMutableReflectAura->EffectItemType[0] = f66dSavedItemType0;
+        f66dMutableReflectAura->SpellFamilyName = f66dSavedFamily;
+    }
+    bool const f66dSpellRowRestored = f66dMutableReflectAura &&
+        f66dMutableReflectAura->Effect[0] == f66dSavedEffect0 &&
+        f66dMutableReflectAura->EffectApplyAuraName[0] == f66dSavedAuraType0 &&
+        f66dMutableReflectAura->EffectTriggerSpell[0] == f66dSavedTrigger0 &&
+        f66dMutableReflectAura->EffectBasePoints[0] == f66dSavedBasePoints0 &&
+        f66dMutableReflectAura->EffectRealPointsPerLevel[0] ==
+            f66dSavedRealPointsPerLevel0 &&
+        f66dMutableReflectAura->EffectBaseDice[0] == f66dSavedBaseDice0 &&
+        f66dMutableReflectAura->EffectDieSides[0] == f66dSavedDieSides0 &&
+        f66dMutableReflectAura->EffectItemType[0] == f66dSavedItemType0 &&
+        f66dMutableReflectAura->SpellFamilyName == f66dSavedFamily;
+
+    if (f66dSession.GetPlayer())
+        f66dSession.LogoutPlayer(false);
+    else if (f66dPlayer)
+        delete f66dPlayer;
+    bool const f66dPlayerCleaned = f66dSession.GetPlayer() == nullptr;
+    bool const f66dHostileCleaned = DestroySimulatorActor(map, f66dHostile);
+    bool const f66dCleanupPassed =
+        f66dAuraRemoved && f66dSpellRowRestored &&
+        f66dPlayerCleaned && f66dHostileCleaned;
+    bool const f66dPassed = f66dReflectRowReady &&
+        f66dReflectAuraAttached && f66dReflectAuraActive &&
+        f66dCastPrepared && f66dCastCompleted &&
+        f66dCasterDamaged && f66dOriginalTargetUntouched &&
+        f66dCleanupPassed;
+
+    sLog.Out(LOG_BASIC,
+        f66dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u auraAttached=%u auraActive=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
+        f66dProfileReflectable ? 1u : 0u,
+        f66dReflectAuraAttached ? 1u : 0u,
+        f66dReflectAuraActive ? 1u : 0u,
+        static_cast<uint32>(f66dCastResult),
+        f66dCastPrepared ? 1u : 0u,
+        f66dCastCompleted ? 1u : 0u,
+        f66dCasterHealthBefore, f66dCasterHealthAfter,
+        f66dCasterDamaged ? 1u : 0u,
+        f66dTargetHealthBefore, f66dTargetHealthAfter,
+        f66dOriginalTargetUntouched ? 1u : 0u,
+        f66dAuraRemoved ? 1u : 0u,
+        f66dSpellRowRestored ? 1u : 0u,
+        f66dCleanupPassed ? 1u : 0u);
+    if (!f66dPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66d did not prove Core reflected Smite damage to its caster with no original-target damage and full Aura/SpellEntry cleanup.");
+        return false;
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state.");
     return true;
 }
 

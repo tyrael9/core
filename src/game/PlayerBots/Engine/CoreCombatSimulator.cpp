@@ -17858,96 +17858,124 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F58j same-source mixed damage-mechanism fixture failed.");
 
-    // F66a: inventory the loaded Vanilla 5875 direct-damage spell row before
-    // designing an Engine action. This is read-only: it does not cast, select,
-    // reserve threat, or change production registration.
-    SpellEntry const* f66aShadowBoltRank1 = sSpellMgr.GetSpellEntry(686u);
-    SpellEntry const* f66aShadowBoltRank2 = sSpellMgr.GetSpellEntry(695u);
-    auto isF66aStaticDirectDamageShape = [](SpellEntry const* spell) -> bool
+    // F66a: discover a supported-shape direct-damage SpellEntry from the
+    // actually loaded Vanilla 5875 DBC. The result is inventory only: it does
+    // not cast, select, reserve threat, or register a production strategy.
+    auto hasF66aSingleSchoolDamageShape = [](SpellEntry const* spell) -> bool
     {
-        if (!spell)
+        if (!spell || spell->GetEffectsCount() != 1u ||
+            spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
+            spell->EffectApplyAuraName[0] != 0u ||
+            spell->EffectTriggerSpell[0] != 0u ||
+            spell->ScriptId != 0u ||
+            spell->IsAreaOfEffectSpell() ||
+            spell->MaxAffectedTargets > 1u ||
+            spell->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) ||
+            spell->IsReflectableSpell() ||
+            spell->CanTriggerWeaponProcs() ||
+            !std::isfinite(spell->speed) || spell->speed != 0.0f)
             return false;
 
-        bool const oneSchoolDamageEffect =
-            spell->GetEffectsCount() == 1u &&
-            spell->Effect[0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
-            spell->EffectApplyAuraName[0] == 0u &&
-            spell->EffectTriggerSpell[0] == 0u;
-        bool noOtherEffectRows = true;
         for (uint32 i = 1u; i < MAX_EFFECT_INDEX; ++i)
         {
             if (spell->Effect[i] != 0u ||
                 spell->EffectApplyAuraName[i] != 0u ||
                 spell->EffectTriggerSpell[i] != 0u)
-                noOtherEffectRows = false;
+                return false;
         }
 
-        return oneSchoolDamageEffect && noOtherEffectRows &&
-            spell->ScriptId == 0u &&
-            !spell->IsAreaOfEffectSpell() &&
-            spell->MaxAffectedTargets <= 1u &&
-            !spell->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) &&
-            !spell->IsReflectableSpell() &&
-            !spell->CanTriggerWeaponProcs() &&
-            std::isfinite(spell->speed) && spell->speed == 0.0f;
+        // Only a manually selected hostile Unit recipient is admissible here.
+        // No chain, nearby, cone, script, location or implicit auto-target.
+        return Spells::IsExplicitlySelectedUnitTarget(spell->EffectImplicitTargetA[0]) &&
+            Spells::IsExplicitNegativeTarget(spell->EffectImplicitTargetA[0]) &&
+            spell->EffectImplicitTargetB[0] == 0u;
     };
-    auto hasResolvedF66aFlatThreatRow = [](SpellThreatEntry const* row) -> bool
+    auto hasF66aEnumerableThreatRow = [](SpellThreatEntry const* row) -> bool
     {
-        // No row means no extra HandleThreatSpells path. A present row is
-        // explicitly enumerable from its amount, multiplier and effect mask.
+        // A missing/zero row adds no independent flat-threat component. If a
+        // row exists its multiplier must be finite; retain its exact fields
+        // for the next impact-policy step rather than folding it into damage.
         return !row || std::isfinite(row->multiplier);
     };
-    SpellThreatEntry const* f66aRank1Threat =
-        f66aShadowBoltRank1 ? sSpellMgr.GetSpellThreatEntry(686u) : nullptr;
-    SpellThreatEntry const* f66aRank2Threat =
-        f66aShadowBoltRank2 ? sSpellMgr.GetSpellThreatEntry(695u) : nullptr;
-    bool const f66aRank1Shape =
-        isF66aStaticDirectDamageShape(f66aShadowBoltRank1);
-    bool const f66aRank2Shape =
-        isF66aStaticDirectDamageShape(f66aShadowBoltRank2);
-    bool const f66aThreatRowsResolved =
-        hasResolvedF66aFlatThreatRow(f66aRank1Threat) &&
-        hasResolvedF66aFlatThreatRow(f66aRank2Threat);
-    bool const f66aPassed = f66aRank1Shape && f66aRank2Shape &&
-        f66aThreatRowsResolved;
-    sLog.Out(LOG_BASIC, f66aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66a Shadow Bolt DBC audit: rank1Present=%u rank1Shape=%u rank1Effects=%u rank1Effect0=%u rank1TargetA=%u rank1TargetB=%u rank1Script=%u rank1Speed=%.3f rank1MaxTargets=%u rank1WeaponProcs=%u rank1Reflectable=%u rank1Area=%u rank1Periodic=%u rank1FlatThreatPresent=%u rank1FlatThreat=%u rank1FlatThreatMultiplier=%.3f rank1FlatThreatMask=%u rank2Present=%u rank2Shape=%u rank2Effects=%u rank2Effect0=%u rank2TargetA=%u rank2TargetB=%u rank2Script=%u rank2Speed=%.3f rank2MaxTargets=%u rank2WeaponProcs=%u rank2Reflectable=%u rank2Area=%u rank2Periodic=%u rank2FlatThreatPresent=%u rank2FlatThreat=%u rank2FlatThreatMultiplier=%.3f rank2FlatThreatMask=%u procClosure=0 damageBound=0 impactAdmission=0 productionRegistered=0.",
-        f66aShadowBoltRank1 ? 1u : 0u, f66aRank1Shape ? 1u : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->GetEffectsCount() : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->Effect[0] : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->EffectImplicitTargetA[0] : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->EffectImplicitTargetB[0] : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->ScriptId : 0u,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->speed : 0.0f,
-        f66aShadowBoltRank1 ? f66aShadowBoltRank1->MaxAffectedTargets : 0u,
-        f66aShadowBoltRank1 && f66aShadowBoltRank1->CanTriggerWeaponProcs() ? 1u : 0u,
-        f66aShadowBoltRank1 && f66aShadowBoltRank1->IsReflectableSpell() ? 1u : 0u,
-        f66aShadowBoltRank1 && f66aShadowBoltRank1->IsAreaOfEffectSpell() ? 1u : 0u,
-        f66aShadowBoltRank1 && f66aShadowBoltRank1->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) ? 1u : 0u,
-        f66aRank1Threat ? 1u : 0u, f66aRank1Threat ? f66aRank1Threat->threat : 0u,
-        f66aRank1Threat ? f66aRank1Threat->multiplier : 0.0f,
-        f66aRank1Threat ? f66aRank1Threat->inverseEffectMask : 0u,
-        f66aShadowBoltRank2 ? 1u : 0u, f66aRank2Shape ? 1u : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->GetEffectsCount() : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->Effect[0] : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->EffectImplicitTargetA[0] : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->EffectImplicitTargetB[0] : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->ScriptId : 0u,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->speed : 0.0f,
-        f66aShadowBoltRank2 ? f66aShadowBoltRank2->MaxAffectedTargets : 0u,
-        f66aShadowBoltRank2 && f66aShadowBoltRank2->CanTriggerWeaponProcs() ? 1u : 0u,
-        f66aShadowBoltRank2 && f66aShadowBoltRank2->IsReflectableSpell() ? 1u : 0u,
-        f66aShadowBoltRank2 && f66aShadowBoltRank2->IsAreaOfEffectSpell() ? 1u : 0u,
-        f66aShadowBoltRank2 && f66aShadowBoltRank2->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) ? 1u : 0u,
-        f66aRank2Threat ? 1u : 0u, f66aRank2Threat ? f66aRank2Threat->threat : 0u,
-        f66aRank2Threat ? f66aRank2Threat->multiplier : 0.0f,
-        f66aRank2Threat ? f66aRank2Threat->inverseEffectMask : 0u);
+
+    std::vector<SpellEntry const*> f66aStaticCandidates;
+    uint32 const f66aMaxSpellId = sSpellMgr.GetMaxSpellId();
+    uint32 f66aLoadedSpellRows = 0u;
+    uint32 f66aSchoolDamageOnlyRows = 0u;
+    uint32 f66aExplicitHostileRows = 0u;
+    for (uint32 spellId = 1u; spellId < f66aMaxSpellId; ++spellId)
+    {
+        SpellEntry const* spell = sSpellMgr.GetSpellEntry(spellId);
+        if (!spell)
+            continue;
+        ++f66aLoadedSpellRows;
+
+        if (spell->GetEffectsCount() == 1u &&
+            spell->Effect[0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
+            spell->EffectApplyAuraName[0] == 0u &&
+            spell->EffectTriggerSpell[0] == 0u)
+            ++f66aSchoolDamageOnlyRows;
+
+        if (Spells::IsExplicitlySelectedUnitTarget(spell->EffectImplicitTargetA[0]) &&
+            Spells::IsExplicitNegativeTarget(spell->EffectImplicitTargetA[0]) &&
+            spell->EffectImplicitTargetB[0] == 0u)
+            ++f66aExplicitHostileRows;
+
+        if (hasF66aSingleSchoolDamageShape(spell) &&
+            hasF66aEnumerableThreatRow(sSpellMgr.GetSpellThreatEntry(spellId)))
+            f66aStaticCandidates.push_back(spell);
+    }
+
+    SpellEntry const* f66aShadowBoltRank1 = sSpellMgr.GetSpellEntry(686u);
+    SpellEntry const* f66aShadowBoltRank2 = sSpellMgr.GetSpellEntry(695u);
+    auto logF66aShadowBoltRejection = [](char const* rank, SpellEntry const* spell)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66a excluded Shadow Bolt %s: present=%u effectCount=%u effect0=%u targetA=%u targetB=%u script=%u projectileSpeed=%.3f reflectable=%u area=%u weaponProcs=%u.",
+            rank, spell ? 1u : 0u,
+            spell ? spell->GetEffectsCount() : 0u,
+            spell ? spell->Effect[0] : 0u,
+            spell ? spell->EffectImplicitTargetA[0] : 0u,
+            spell ? spell->EffectImplicitTargetB[0] : 0u,
+            spell ? spell->ScriptId : 0u,
+            spell ? spell->speed : 0.0f,
+            spell && spell->IsReflectableSpell() ? 1u : 0u,
+            spell && spell->IsAreaOfEffectSpell() ? 1u : 0u,
+            spell && spell->CanTriggerWeaponProcs() ? 1u : 0u);
+    };
+    logF66aShadowBoltRejection("rank1", f66aShadowBoltRank1);
+    logF66aShadowBoltRejection("rank2", f66aShadowBoltRank2);
+
+    sLog.Out(LOG_BASIC, f66aStaticCandidates.empty() ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66a loaded direct-damage inventory: maxSpellId=%u loadedRows=%u schoolDamageOnly=%u explicitHostileTargetRows=%u staticCandidates=%u; candidate shape requires one SchoolDamage effect, explicit hostile Unit target, no Script/child/AoE/periodic/reflect/weapon-proc effect, zero projectile speed and an enumerable flat-threat row.",
+        f66aMaxSpellId, f66aLoadedSpellRows, f66aSchoolDamageOnlyRows,
+        f66aExplicitHostileRows, uint32(f66aStaticCandidates.size()));
+
+    uint32 const f66aLogCandidateCount =
+        std::min<uint32>(uint32(f66aStaticCandidates.size()), 16u);
+    for (uint32 i = 0u; i < f66aLogCandidateCount; ++i)
+    {
+        SpellEntry const* spell = f66aStaticCandidates[i];
+        SpellThreatEntry const* threat =
+            sSpellMgr.GetSpellThreatEntry(spell->Id);
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66a static candidate[%u]: spell=%u family=%u effects=%u effect0=%u targetA=%u targetB=%u castTimeEntry=%u projectileSpeed=%.3f maxTargets=%u flatThreatPresent=%u flatThreat=%u flatThreatMultiplier=%.3f flatThreatMask=%u.",
+            i, spell->Id, spell->SpellFamilyName, spell->GetEffectsCount(),
+            spell->Effect[0], spell->EffectImplicitTargetA[0],
+            spell->EffectImplicitTargetB[0], spell->CastingTimeIndex,
+            spell->speed, spell->MaxAffectedTargets, threat ? 1u : 0u,
+            threat ? threat->threat : 0u,
+            threat ? threat->multiplier : 0.0f,
+            threat ? threat->inverseEffectMask : 0u);
+    }
+
+    bool const f66aPassed = !f66aStaticCandidates.empty();
     if (f66aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F66a inventoried both loaded Vanilla Shadow Bolt direct-damage DBC ranks and their flat spell-threat rows without executing a PartyBot action; proc closure, conservative damage bound and pre-impact admission remain explicitly unproven.");
+            "[PartyBotSimulator] PASS: F66a inventoried at least one loaded Vanilla 5875 direct-damage SpellEntry with one explicit hostile Unit target and a bounded static effect shape; no PartyBot action was executed and proc closure, damage bound, impact admission and production registration remain unproven.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66a could not establish the bounded static Shadow Bolt DBC profile; do not select this spell for an F66 damage action.");
+            "[PartyBotSimulator] F66a found no loaded Vanilla 5875 spell satisfying the static single-hostile direct-damage profile; do not create an F66 action by weakening the profile.");
 
     // F58n: after the earlier melee/mixed window has naturally aged out,
     // two current Core hostiles each land the same real Shadow Bolt in both

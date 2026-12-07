@@ -352,9 +352,10 @@ if ! grep -Eq "\\[PartyBotSimulator\\] F66a player acquisition-source audit: sta
     echo "[PartyBotSimulator] F66a did not emit its all-candidate player spell acquisition-source summary." | tee -a "$LOG_FILE"
     exit 1
 fi
-static_candidate_count="$(grep -Ec '\\[PartyBotSimulator\\] F66a player candidate\\[[0-9]+\\]:' "$LOG_FILE")"
-if [[ "$static_candidate_count" -lt 1 ]]; then
-    echo "[PartyBotSimulator] F66a did not emit any per-candidate acquisition diagnostics." | tee -a "$LOG_FILE"
+static_candidate_count="$(grep -Ec "\\[PartyBotSimulator\\] F66a player candidate\\[[0-9]+\\]:" "$LOG_FILE")"
+expected_static_candidate_count="$(sed -nE 's/.*F66a player acquisition-source audit: staticCandidates=([0-9]+).*/\\1/p' "$LOG_FILE" | tail -n 1)"
+if [[ -z "$expected_static_candidate_count" || "$static_candidate_count" -ne "$expected_static_candidate_count" ]]; then
+    echo "[PartyBotSimulator] F66a per-candidate diagnostic count does not match the bounded static inventory." | tee -a "$LOG_FILE"
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66a classified the complete bounded static candidate inventory against Core player spell acquisition sources (diagnostic only; no castability or action acceptance implied)." | tee -a "$LOG_FILE"

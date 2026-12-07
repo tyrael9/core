@@ -42,7 +42,7 @@ It takes actual hostile health loss as the applied post-mitigation damage. It th
 
 The sum must match the actual hostile ThreatManager delta within 0.02 threat points. This also catches unmodelled proc/threat side effects because the fixture does not accept unexplained positive delta. The runner requires a structured summary and exact F66e PASS marker. A miss, reflect, missing target record, failed cast, non-closed profile, nonzero spellpower/resistance, threat mismatch or cleanup failure leaves DPS impact admission closed.
 
-Trusted push [#47887351016](https://github.com/tyrael9/core/actions/runs/47887351016) and PR-safe [#47887368890](https://github.com/tyrael9/core/actions/runs/47887368890) are in progress. F66e is implementation-complete but not validation-accepted. It is an observation/contract fixture only, not a DPS Action, production reservation or strategy.
+PR-safe [#47887368890](https://github.com/tyrael9/core/actions/runs/47887368890) completed successfully for public tests and ARM64 / Vanilla 5875 build; its private simulator was skipped by policy. Trusted push [#47887351016](https://github.com/tyrael9/core/actions/runs/47887351016) passed build/harness/preflight and remains in the Core-backed simulator step. F66e is implemented but not validation-accepted. It is an observation/contract fixture only, not a DPS Action, production reservation or strategy.
 
 
 

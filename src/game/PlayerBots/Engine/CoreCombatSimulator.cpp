@@ -34749,6 +34749,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
              f39MovementTerminalPassed ? "PASS" : "FAIL");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: F20 DecisionSummary aggregated the complete executed Core Player heal report and emitted the bounded encounter summary.");
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+             "[PartyBotSimulator] PASS: F24 candidate detail cap reported five complete candidates, retained the selected Core heal first after execution, emitted three rows and counted two omitted alternatives.");
     // F66c: prove a concrete direct-damage candidate is actually learned by a
     // real Player of the intended race/class, accepted by Player/Core
     // validation, and completes a non-triggered cast with real damage/threat.

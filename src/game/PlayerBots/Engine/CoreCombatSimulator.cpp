@@ -17871,6 +17871,9 @@ if (f54mPassed)
             spell->IsAreaOfEffectSpell() ||
             spell->MaxAffectedTargets > 1u ||
             spell->HasAttribute(SPELL_ATTR_EX3_TREAT_AS_PERIODIC) ||
+            spell->EffectChainTarget[0] > 1u ||
+            spell->EffectRadiusIndex[0] != 0u ||
+            spell->IsChanneledSpell() ||
             spell->IsReflectableSpell() ||
             spell->CanTriggerWeaponProcs() ||
             !std::isfinite(spell->speed) || spell->speed != 0.0f)
@@ -17886,9 +17889,8 @@ if (f54mPassed)
 
         // Only a manually selected hostile Unit recipient is admissible here.
         // No chain, nearby, cone, script, location or implicit auto-target.
-        return Spells::IsExplicitlySelectedUnitTarget(spell->EffectImplicitTargetA[0]) &&
-            Spells::IsExplicitNegativeTarget(spell->EffectImplicitTargetA[0]) &&
-            spell->EffectImplicitTargetB[0] == 0u;
+        return spell->EffectImplicitTargetA[0] == TARGET_UNIT_ENEMY &&
+            spell->EffectImplicitTargetB[0] == TARGET_NONE;
     };
     auto hasF66aEnumerableThreatRow = [](SpellThreatEntry const* row) -> bool
     {
@@ -17946,10 +17948,45 @@ if (f54mPassed)
     logF66aShadowBoltRejection("rank1", f66aShadowBoltRank1);
     logF66aShadowBoltRejection("rank2", f66aShadowBoltRank2);
 
-    sLog.Out(LOG_BASIC, f66aStaticCandidates.empty() ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66a loaded direct-damage inventory: maxSpellId=%u loadedRows=%u schoolDamageOnly=%u explicitHostileTargetRows=%u staticCandidates=%u; candidate shape requires one SchoolDamage effect, explicit hostile Unit target, no Script/child/AoE/periodic/reflect/weapon-proc effect, zero projectile speed and an enumerable flat-threat row.",
+    SpellEntry const* f66aSwipeRank1 = sSpellMgr.GetSpellEntry(779u);
+    SpellEntry const* f66aSwipeRank2 = sSpellMgr.GetSpellEntry(780u);
+    SpellEntry const* f66aSwipeRank3 = sSpellMgr.GetSpellEntry(769u);
+    auto isRejectedSwipeChain = [&](SpellEntry const* spell)
+    {
+        return spell && spell->EffectChainTarget[0] > 1u &&
+            !hasF66aSingleSchoolDamageShape(spell);
+    };
+    bool const f66aSwipeRowsRejected =
+        isRejectedSwipeChain(f66aSwipeRank1) &&
+        isRejectedSwipeChain(f66aSwipeRank2) &&
+        isRejectedSwipeChain(f66aSwipeRank3);
+
+    for (auto const& swipe : {
+            std::make_pair("rank1", f66aSwipeRank1),
+            std::make_pair("rank2", f66aSwipeRank2),
+            std::make_pair("rank3", f66aSwipeRank3)})
+    {
+        SpellEntry const* spell = swipe.second;
+        sLog.Out(LOG_BASIC,
+            spell && spell->EffectChainTarget[0] > 1u &&
+                !hasF66aSingleSchoolDamageShape(spell)
+                ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66a Swipe %s chain rejection: present=%u spell=%u effectChainTarget=%u radiusIndex=%u targetA=%u targetB=%u acceptedAsSingleTarget=%u.",
+            swipe.first, spell ? 1u : 0u, spell ? spell->Id : 0u,
+            spell ? spell->EffectChainTarget[0] : 0u,
+            spell ? spell->EffectRadiusIndex[0] : 0u,
+            spell ? spell->EffectImplicitTargetA[0] : 0u,
+            spell ? spell->EffectImplicitTargetB[0] : 0u,
+            spell && hasF66aSingleSchoolDamageShape(spell) ? 1u : 0u);
+    }
+
+    sLog.Out(LOG_BASIC,
+        f66aStaticCandidates.empty() || !f66aSwipeRowsRejected
+            ? LOG_LVL_ERROR : LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66a loaded direct-damage inventory: maxSpellId=%u loadedRows=%u schoolDamageOnly=%u explicitHostileTargetRows=%u staticCandidates=%u; candidate shape requires one SchoolDamage effect, exact TARGET_UNIT_ENEMY selection, no chain target count above one, no effect radius, no channel/Script/child/AoE/periodic/reflect/weapon-proc effect, zero projectile speed and an absent or finite flat-threat row; Swipe ranks rejected=%u.",
         f66aMaxSpellId, f66aLoadedSpellRows, f66aSchoolDamageOnlyRows,
-        f66aExplicitHostileRows, uint32(f66aStaticCandidates.size()));
+        f66aExplicitHostileRows, uint32(f66aStaticCandidates.size()),
+        f66aSwipeRowsRejected ? 1u : 0u);
 
     uint32 const f66aLogCandidateCount =
         std::min<uint32>(uint32(f66aStaticCandidates.size()), 16u);
@@ -17959,17 +17996,19 @@ if (f54mPassed)
         SpellThreatEntry const* threat =
             sSpellMgr.GetSpellThreatEntry(spell->Id);
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] F66a static candidate[%u]: spell=%u family=%u effects=%u effect0=%u targetA=%u targetB=%u castTimeEntry=%u projectileSpeed=%.3f maxTargets=%u flatThreatPresent=%u flatThreat=%u flatThreatMultiplier=%.3f flatThreatMask=%u.",
+            "[PartyBotSimulator] F66a static candidate[%u]: spell=%u family=%u effects=%u effect0=%u targetA=%u targetB=%u chainTargets=%u radiusIndex=%u castTimeEntry=%u projectileSpeed=%.3f maxTargets=%u flatThreatPresent=%u flatThreat=%u flatThreatMultiplier=%.3f flatThreatMask=%u.",
             i, spell->Id, spell->SpellFamilyName, spell->GetEffectsCount(),
             spell->Effect[0], spell->EffectImplicitTargetA[0],
-            spell->EffectImplicitTargetB[0], spell->CastingTimeIndex,
+            spell->EffectImplicitTargetB[0], spell->EffectChainTarget[0],
+            spell->EffectRadiusIndex[0], spell->CastingTimeIndex,
             spell->speed, spell->MaxAffectedTargets, threat ? 1u : 0u,
             threat ? threat->threat : 0u,
             threat ? threat->multiplier : 0.0f,
             threat ? threat->inverseEffectMask : 0u);
     }
 
-    bool const f66aPassed = !f66aStaticCandidates.empty();
+    bool const f66aPassed =
+        !f66aStaticCandidates.empty() && f66aSwipeRowsRejected;
     if (f66aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F66a inventoried at least one loaded Vanilla 5875 direct-damage SpellEntry with one explicit hostile Unit target and a bounded static effect shape; no PartyBot action was executed and proc closure, damage bound, impact admission and production registration remain unproven.");

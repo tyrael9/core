@@ -34950,6 +34950,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     SpellCastResult f66dCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
     uint32 f66dCasterHealthBefore = f66dPlayer ? f66dPlayer->GetHealth() : 0u;
     uint32 f66dCasterHealthAfter = f66dCasterHealthBefore;
+    uint32 f66dCasterHealthMinimum = f66dCasterHealthBefore;
     uint32 f66dTargetHealthBefore =
         f66dHostile.creature ? f66dHostile.creature->GetHealth() : 0u;
     uint32 f66dTargetHealthAfter = f66dTargetHealthBefore;
@@ -35022,15 +35023,19 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
                 map.Update(250);
+                f66dCasterHealthAfter = f66dPlayer->GetHealth();
+                f66dCasterHealthMinimum = std::min(f66dCasterHealthMinimum, f66dCasterHealthAfter);
                 captureF66dTargetInfo();
             }
 
             f66dCastCompleted = f66dCastPrepared &&
                 f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
             f66dCasterHealthAfter = f66dPlayer->GetHealth();
+            f66dCasterHealthMinimum = std::min(f66dCasterHealthMinimum, f66dCasterHealthAfter);
             f66dTargetHealthAfter = f66dHostile.creature->GetHealth();
+            // Health regeneration may run later in the same Map update after the reflected impact.
             f66dCasterDamaged = f66dCastCompleted &&
-                f66dCasterHealthAfter < f66dCasterHealthBefore;
+                f66dCasterHealthMinimum < f66dCasterHealthBefore;
             f66dOriginalTargetUntouched = f66dCastCompleted &&
                 f66dTargetHealthAfter == f66dTargetHealthBefore;
         }
@@ -35096,7 +35101,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     sLog.Out(LOG_BASIC,
         f66dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u staticReflectable=%u targetPassive=%u auraAttached=%u auraActive=%u targetInfo=%u miss=%u reflectResult=%u reflectionOutcome=%u castResult=%u prepared=%u completed=%u casterHealth=%u>%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] F66d reflected Smite impact: profileReflectable=%u staticReflectable=%u targetPassive=%u auraAttached=%u auraActive=%u targetInfo=%u miss=%u reflectResult=%u reflectionOutcome=%u castResult=%u prepared=%u completed=%u casterHealth=%u>min:%u>final:%u casterDamaged=%u originalTargetHealth=%u>%u originalTargetUntouched=%u auraRemoved=%u spellRowRestored=%u cleanup=%u.",
         f66dProfileReflectable ? 1u : 0u,
         f66dProfileStaticReflectable ? 1u : 0u,
         f66dTargetPassive ? 1u : 0u,
@@ -35109,8 +35114,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         static_cast<uint32>(f66dCastResult),
         f66dCastPrepared ? 1u : 0u,
         f66dCastCompleted ? 1u : 0u,
-        f66dCasterHealthBefore, f66dCasterHealthAfter,
-        f66dCasterDamaged ? 1u : 0u,
+        f66dCasterHealthBefore, f66dCasterHealthMinimum,
+        f66dCasterHealthAfter, f66dCasterDamaged ? 1u : 0u,
         f66dTargetHealthBefore, f66dTargetHealthAfter,
         f66dOriginalTargetUntouched ? 1u : 0u,
         f66dAuraRemoved ? 1u : 0u,

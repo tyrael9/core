@@ -28973,17 +28973,27 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 mainTankAlreadyAttackingPrimary ||
                 (mainTank->Attack(mainTankTarget.creature, true) &&
                  mainTank->GetVictim() == mainTankTarget.creature);
+            // Attack() establishes victim/attacker state but does not create a
+            // hostile ThreatManager row. Seed the assigned MainTank's primary
+            // with a real Core damage event so PartySnapshotBuilder can discover
+            // A from the live hostile-reference closure after F65b removes B.
+            uint32 const mainTankPrimaryDamage = mainTankPrimaryAttackStarted
+                ? mainTank->DealDamage(mainTankTarget.creature, 60, nullptr,
+                    DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false)
+                : 0;
             float const mainTankPrimaryThreat =
                 mainTankTarget.creature->GetThreatManager().getThreat(mainTank);
             tankMainTankThreatSeeded =
                 mainTankPrimaryAttackStarted &&
+                mainTankPrimaryDamage > 0 &&
                 mainTankTarget.creature->GetVictim() == mainTank &&
                 mainTankPrimaryThreat > 0.0f;
             sLog.Out(LOG_BASIC, tankMainTankThreatSeeded
                     ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                "[PartyBotSimulator] F59a MainTank primary precondition: alreadyAttacking=%u hostileVictim=%u threat=%.1f accepted=%u.",
+                "[PartyBotSimulator] F59a MainTank primary precondition: alreadyAttacking=%u hostileVictim=%u damage=%u threat=%.1f accepted=%u.",
                 mainTankAlreadyAttackingPrimary ? 1u : 0u,
                 mainTankTarget.creature->GetVictim() == mainTank ? 1u : 0u,
+                mainTankPrimaryDamage,
                 mainTankPrimaryThreat,
                 tankMainTankThreatSeeded ? 1u : 0u);
 

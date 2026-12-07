@@ -364,6 +364,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66c real Player spellbook, cast completion, damage and threat are required." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66d did not prove reflected Smite impact and complete temporary-state cleanup." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F66d reflected Smite impact and temporary-state cleanup are required." | tee -a "$LOG_FILE"
 if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1

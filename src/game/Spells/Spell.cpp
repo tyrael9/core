@@ -4028,6 +4028,7 @@ bool Spell::IsPartyBotDeferredDirectDamageImpactContextCurrent() const
     context.targetInstanceId = hostile ? hostile->GetInstanceId() : 0;
     context.casterIsGroupMember = caster && group &&
         group->IsMember(caster->GetObjectGuid());
+    context.casterGroupIsBattleground = group && group->isBGGroup();
     context.casterAndTargetShareMap =
         casterMap && targetMap && casterMap == targetMap;
     context.casterInWorld = caster && caster->IsInWorld();
@@ -4062,6 +4063,9 @@ bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets)
         m_spellInfo->EffectImplicitTargetB[0] != 0 ||
         m_spellInfo->EffectRadiusIndex[0] != 0 ||
         m_spellInfo->EffectChainTarget[0] > 1 ||
+        m_spellInfo->EffectTriggerSpell[0] != 0 ||
+        m_spellInfo->EffectTriggerSpell[1] != 0 ||
+        m_spellInfo->EffectTriggerSpell[2] != 0 ||
         m_spellInfo->Effect[1] != 0 || m_spellInfo->Effect[2] != 0 ||
         m_spellInfo->EffectImplicitTargetA[1] != 0 ||
         m_spellInfo->EffectImplicitTargetA[2] != 0 ||

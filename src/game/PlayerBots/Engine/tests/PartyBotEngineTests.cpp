@@ -5326,6 +5326,7 @@ void TestResolvedDirectDamageImpactContextRequiresLiveHostileOnSameShard()
     context.casterInstanceId = 7;
     context.targetInstanceId = 7;
     context.casterIsGroupMember = true;
+    context.casterGroupIsBattleground = false;
     context.casterAndTargetShareMap = true;
     context.casterInWorld = true;
     context.targetInWorld = true;
@@ -5358,6 +5359,7 @@ void TestResolvedDirectDamageImpactContextRequiresLiveHostileOnSameShard()
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedGroupId = 0; });
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.currentGroupId = 301; });
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterIsGroupMember = false; });
+    rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterGroupIsBattleground = true; });
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.casterMapId = 34; });
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.targetMapId = 34; });
     rejectedAfterMutation([](ResolvedDirectDamageImpactContext& c) { c.expectedInstanceId = 8; });

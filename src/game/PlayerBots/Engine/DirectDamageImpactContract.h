@@ -67,6 +67,7 @@ struct ResolvedDirectDamageImpactContext
     std::uint32_t targetInstanceId = 0;
 
     bool casterIsGroupMember = false;
+    bool casterGroupIsBattleground = false;
     bool casterAndTargetShareMap = false;
     bool casterInWorld = false;
     bool targetInWorld = false;
@@ -89,6 +90,7 @@ inline bool IsCurrentLiveGroupDirectDamageImpactContext(
         context.currentTargetGuid == context.expectedTargetGuid &&
         context.currentGroupId == context.expectedGroupId &&
         context.casterIsGroupMember &&
+        !context.casterGroupIsBattleground &&
         context.casterMapId == context.expectedMapId &&
         context.targetMapId == context.expectedMapId &&
         context.casterInstanceId == context.expectedInstanceId &&

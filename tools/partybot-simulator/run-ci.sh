@@ -384,6 +384,15 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66e Core non-reflected Smite damage, hit/crit and separate direct/flat threat parity are required." | tee -a "$LOG_FILE"
+if ! grep -Eq "\\[PartyBotSimulator\\] F66g typed direct-damage admission: profile=1 groupMember=1 rejectPrepare=1 rejectIntent=1 rejectDamageAuthorize=1 rejectHealAuthorize=0 rejectTerminal=1 rejectNoEffects=1 rejectHealth=[0-9]+>[0-9]+ rejectMana=[0-9]+>[0-9]+ rejectThreatDelta=[0-9.]+ rejectSpellReady=1>1 rejectNoGcd=1>1 acceptPrepare=1 acceptIntent=1 acceptDamageAuthorize=1 acceptHealAuthorize=0 acceptTerminal=1 acceptTargetInfo=1 acceptProcessed=1 acceptMiss=0 acceptReflect=0 acceptDamage=[1-9][0-9]* acceptMana=[0-9]+>[0-9]+ actualThreatDelta=[0-9.]+ expectedThreatParity=1 cooldownCommitted=1 gcdCommitted=1 spellRowRestored=1 groupCleaned=1 cleanup=1\\." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66g typed direct-damage admission did not prove exact hostile target, both authorization outcomes, zero rejected side effects, accepted damage/threat parity and teardown." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "[PartyBotSimulator] PASS: F66g exercised typed direct-damage admission on a real instant hostile Smite: rejection preserved health, mana, ThreatManager, GCD and cooldown; authorization committed one exact hostile impact with direct-threat parity and clean Group/SpellEntry teardown." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66g did not emit its exact typed damage admission PASS marker." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F66g typed hostile direct-damage admission reject/accept and Core threat parity are required." | tee -a "$LOG_FILE"
 if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1

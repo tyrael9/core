@@ -1338,6 +1338,105 @@ private:
     uint64 m_encounterId;
 };
 
+class SimulatorDeferredDirectDamageAdmissionAI final : public PlayerAI
+{
+public:
+    explicit SimulatorDeferredDirectDamageAdmissionAI(
+        Player* player, bool authorize,
+        uint64 actionId, uint64 encounterId)
+        : PlayerAI(player), m_authorize(authorize),
+          m_actionId(actionId), m_encounterId(encounterId) {}
+
+    uint64 OnSpellCastPreparing(Spell const* /*spell*/, uint32 /*spellId*/,
+                                uint64 coreTargetGuid, uint64& encounterId,
+                                uint64& traceTargetGuid, bool& engineAction) override
+    {
+        ++prepareCalls;
+        m_targetGuid = coreTargetGuid;
+        encounterId = m_encounterId;
+        traceTargetGuid = coreTargetGuid;
+        engineAction = true;
+        return m_actionId;
+    }
+
+    PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
+        Spell const* /*spell*/) override
+    {
+        ++intentCalls;
+        return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
+    }
+
+    // Deliberately allow the healer hook. The direct-damage path must never
+    // route through it; only the typed callback below owns this admission.
+    bool OnSpellCastPreImpactAuthorize(Spell const* /*spell*/) override
+    {
+        ++healAuthorizeCalls;
+        return true;
+    }
+
+    bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* /*spell*/) override
+    {
+        ++damageAuthorizeCalls;
+        return m_authorize;
+    }
+
+    void OnSpellCastFinished(Spell const* spell, uint64 actionId,
+                             uint64 encounterId, uint32 spellId,
+                             uint64 targetGuid, bool success,
+                             bool interrupted, bool engineAction) override
+    {
+        ++terminalCalls;
+        terminalActionId = actionId;
+        terminalEncounterId = encounterId;
+        terminalSpellId = spellId;
+        terminalTargetGuid = targetGuid;
+        terminalSuccess = success;
+        terminalInterrupted = interrupted;
+        terminalEngineAction = engineAction;
+
+        if (!spell)
+            return;
+        for (Spell::TargetInfo const& targetInfo : spell->m_UniqueTargetInfo)
+        {
+            if (!m_targetGuid ||
+                targetInfo.targetGUID.GetRawValue() != m_targetGuid)
+                continue;
+            terminalTargetInfoObserved = true;
+            terminalTargetInfoProcessed = targetInfo.processed;
+            terminalTargetInfoDeleted = targetInfo.deleted;
+            terminalMissCondition = targetInfo.missCondition;
+            terminalReflectResult = targetInfo.reflectResult;
+            terminalCritical = targetInfo.isCrit;
+            break;
+        }
+    }
+
+    uint32 prepareCalls = 0;
+    uint32 intentCalls = 0;
+    uint32 healAuthorizeCalls = 0;
+    uint32 damageAuthorizeCalls = 0;
+    uint32 terminalCalls = 0;
+    uint64 terminalActionId = 0;
+    uint64 terminalEncounterId = 0;
+    uint32 terminalSpellId = 0;
+    uint64 terminalTargetGuid = 0;
+    bool terminalSuccess = false;
+    bool terminalInterrupted = false;
+    bool terminalEngineAction = false;
+    bool terminalTargetInfoObserved = false;
+    bool terminalTargetInfoProcessed = false;
+    bool terminalTargetInfoDeleted = false;
+    uint8 terminalMissCondition = 0;
+    uint8 terminalReflectResult = 0;
+    bool terminalCritical = false;
+
+private:
+    bool m_authorize;
+    uint64 m_actionId;
+    uint64 m_encounterId;
+    uint64 m_targetGuid = 0;
+};
+
 class CaptureCoreSpellTerminalListener final : public CoreSpellTerminalListener
 {
 public:
@@ -35335,6 +35434,319 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eAppliedDamage > 0u && f66eActualThreatDelta > 0.0f &&
         f66eThreatParity;
 
+    // F66g exercises the new type-specific Core admission path with a real
+    // Player Spell and hostile Creature. The first cast is denied and must
+    // preserve every irreversible side effect; the second is authorized and
+    // must produce one exact direct hostile impact with Core threat parity.
+    struct F66gTrial
+    {
+        SpellCastResult castResult = SPELL_FAILED_ERROR;
+        bool castPrepared = false;
+        bool spellReadyBefore = false;
+        bool noGcdBefore = false;
+        bool spellReadyAfter = false;
+        bool noGcdAfter = false;
+        uint32 healthBefore = 0;
+        uint32 healthAfter = 0;
+        uint32 manaBefore = 0;
+        uint32 manaAfter = 0;
+        float threatBefore = 0.0f;
+        float threatAfter = 0.0f;
+        uint32 prepareCalls = 0;
+        uint32 intentCalls = 0;
+        uint32 healAuthorizeCalls = 0;
+        uint32 damageAuthorizeCalls = 0;
+        uint32 terminalCalls = 0;
+        uint64 terminalActionId = 0;
+        uint64 terminalEncounterId = 0;
+        uint32 terminalSpellId = 0;
+        uint64 terminalTargetGuid = 0;
+        bool terminalSuccess = false;
+        bool terminalInterrupted = false;
+        bool terminalEngineAction = false;
+        bool targetInfoObserved = false;
+        bool targetInfoProcessed = false;
+        bool targetInfoDeleted = false;
+        uint8 missCondition = 0;
+        uint8 reflectResult = 0;
+        bool critical = false;
+    };
+
+    bool f66gGroupCreated = false;
+    bool f66gGroupRegistered = false;
+    bool f66gGroupCleaned = false;
+    bool f66gSpellRowRestored = false;
+    bool f66gProfileValid = false;
+    bool f66gRejectNoSideEffects = false;
+    bool f66gAcceptImpact = false;
+    bool f66gAcceptThreatParity = false;
+    bool f66gAcceptCooldownCommitted = false;
+    bool f66gAcceptGcdCommitted = false;
+    F66gTrial f66gRejected;
+    F66gTrial f66gAccepted;
+
+    std::unique_ptr<Group> f66gGroup(new Group());
+    f66gGroupCreated = f66ePlayer && f66eHostileCreated &&
+        f66eHostile.creature && !f66ePlayer->GetGroup() &&
+        f66gGroup->Create(
+            f66ePlayer->GetObjectGuid(), f66ePlayer->GetName());
+    if (f66gGroupCreated)
+    {
+        sObjectMgr.AddGroup(f66gGroup.get());
+        f66gGroupRegistered = true;
+    }
+    bool const f66gGroupMember = f66gGroupCreated &&
+        f66gGroup->GetMembersCount() == 1 &&
+        f66gGroup->IsMember(f66ePlayer->GetObjectGuid()) &&
+        f66ePlayer->GetGroup() == f66gGroup.get();
+
+    uint32 const f66gOriginalInternal =
+        f66eSmite ? f66eSmite->Internal : 0u;
+    uint32 const f66gOriginalCastingTimeIndex =
+        f66eSmite ? f66eSmite->CastingTimeIndex : 0u;
+    if (f66eSmite)
+    {
+        // Smite is normally reflectable and has a cast bar. This disposable
+        // fixture changes only those two profile properties so the Core gate
+        // sees a supported instant, non-reflectable direct-damage shape.
+        f66eSmite->Internal &=
+            ~static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE);
+        f66eSmite->CastingTimeIndex = 1u; // Vanilla instant cast row.
+    }
+
+    f66gProfileValid = f66ePlayer && f66eHostile.creature &&
+        f66eSmite && f66gGroupMember &&
+        f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
+        f66eSmite->IsDirectDamageSpell() &&
+        !f66eSmite->IsReflectableSpell() &&
+        !f66eSmite->IsAreaOfEffectSpell() &&
+        !f66eSmite->CanTriggerWeaponProcs() &&
+        !f66eSmite->HasDirectThreatIncreaseEffect() &&
+        f66eSmite->ScriptId == 0u &&
+        f66eSmite->procFlags == 0u &&
+        sSpellMgr.GetSpellProcEvent(F66C_PRIEST_SMITE_RANK1) == nullptr &&
+        f66eSmite->speed == 0.0f &&
+        f66eSmite->GetCastTime(f66ePlayer) == 0u &&
+        f66eSmite->Effect[0] == SPELL_EFFECT_SCHOOL_DAMAGE &&
+        f66eSmite->EffectImplicitTargetA[0] == TARGET_UNIT_ENEMY &&
+        f66eSmite->EffectImplicitTargetB[0] == 0u &&
+        f66eSmite->EffectRadiusIndex[0] == 0u &&
+        f66eSmite->EffectChainTarget[0] <= 1u &&
+        f66eSmite->EffectTriggerSpell[0] == 0u &&
+        f66eSmite->Effect[1] == 0u &&
+        f66eSmite->Effect[2] == 0u &&
+        f66eSmite->EffectTriggerSpell[1] == 0u &&
+        f66eSmite->EffectTriggerSpell[2] == 0u &&
+        f66eSmite->EffectImplicitTargetA[1] == 0u &&
+        f66eSmite->EffectImplicitTargetA[2] == 0u &&
+        f66eSmite->EffectImplicitTargetB[1] == 0u &&
+        f66eSmite->EffectImplicitTargetB[2] == 0u &&
+        f66eSmite->EquippedItemClass == -1 &&
+        f66ePlayer->GetSpellAuraHolderMap().empty() &&
+        f66eHostile.creature->GetSpellAuraHolderMap().empty() &&
+        f66ePlayer->GetPower(POWER_MANA) > f66eSmite->manaCost &&
+        f66eHostile.creature->IsAlive();
+
+    auto runF66gTrial = [&](bool authorize, uint64 actionId,
+                            F66gTrial& trial) -> void
+    {
+        f66ePlayer->RemoveSpellCooldown(f66eSmite, false);
+        if (f66eSmite->Category)
+            f66ePlayer->RemoveSpellCategoryCooldown(
+                f66eSmite->Category, false);
+        f66ePlayer->ResetGCD(f66eSmite);
+
+        f66eHostile.creature->SetFactionTemplateId(unusedHostileFaction);
+        f66ePlayer->SetFacingToObject(f66eHostile.creature);
+        f66ePlayer->SetPower(
+            POWER_MANA, f66ePlayer->GetMaxPower(POWER_MANA));
+        trial.spellReadyBefore =
+            f66ePlayer->IsSpellReady(f66eSmite);
+        trial.noGcdBefore = !f66ePlayer->HasGCD(f66eSmite);
+        trial.healthBefore = f66eHostile.creature->GetHealth();
+        trial.manaBefore = f66ePlayer->GetPower(POWER_MANA);
+        trial.threatBefore =
+            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+
+        SimulatorDeferredDirectDamageAdmissionAI adapter(
+            f66ePlayer, authorize, actionId, actionId + 1u);
+        PlayerAI* const previousAI = f66ePlayer->AI();
+        f66ePlayer->SetAI(&adapter);
+        trial.castResult = f66ePlayer->CastSpell(
+            f66eHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
+        trial.castPrepared = trial.castResult == SPELL_CAST_OK;
+
+        for (uint32 tick = 0;
+             trial.castPrepared && adapter.terminalCalls == 0 && tick < 80;
+             ++tick)
+        {
+            map.Update(50);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        if (f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+            for (uint32 tick = 0; adapter.terminalCalls == 0 && tick < 40; ++tick)
+            {
+                map.Update(50);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+
+        trial.healthAfter = f66eHostile.creature->GetHealth();
+        trial.manaAfter = f66ePlayer->GetPower(POWER_MANA);
+        trial.threatAfter =
+            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+        trial.spellReadyAfter = f66ePlayer->IsSpellReady(f66eSmite);
+        trial.noGcdAfter = !f66ePlayer->HasGCD(f66eSmite);
+
+        trial.prepareCalls = adapter.prepareCalls;
+        trial.intentCalls = adapter.intentCalls;
+        trial.healAuthorizeCalls = adapter.healAuthorizeCalls;
+        trial.damageAuthorizeCalls = adapter.damageAuthorizeCalls;
+        trial.terminalCalls = adapter.terminalCalls;
+        trial.terminalActionId = adapter.terminalActionId;
+        trial.terminalEncounterId = adapter.terminalEncounterId;
+        trial.terminalSpellId = adapter.terminalSpellId;
+        trial.terminalTargetGuid = adapter.terminalTargetGuid;
+        trial.terminalSuccess = adapter.terminalSuccess;
+        trial.terminalInterrupted = adapter.terminalInterrupted;
+        trial.terminalEngineAction = adapter.terminalEngineAction;
+        trial.targetInfoObserved = adapter.terminalTargetInfoObserved;
+        trial.targetInfoProcessed = adapter.terminalTargetInfoProcessed;
+        trial.targetInfoDeleted = adapter.terminalTargetInfoDeleted;
+        trial.missCondition = adapter.terminalMissCondition;
+        trial.reflectResult = adapter.terminalReflectResult;
+        trial.critical = adapter.terminalCritical;
+        f66ePlayer->SetAI(previousAI);
+    };
+
+    if (f66gProfileValid)
+    {
+        runF66gTrial(false, 0xF66F0001ULL, f66gRejected);
+        f66gRejectNoSideEffects =
+            f66gRejected.castPrepared &&
+            f66gRejected.prepareCalls == 1u &&
+            f66gRejected.intentCalls == 1u &&
+            f66gRejected.healAuthorizeCalls == 0u &&
+            f66gRejected.damageAuthorizeCalls == 1u &&
+            f66gRejected.terminalCalls == 1u &&
+            f66gRejected.terminalActionId == 0xF66F0001ULL &&
+            f66gRejected.terminalEncounterId == 0xF66F0002ULL &&
+            f66gRejected.terminalSpellId == F66C_PRIEST_SMITE_RANK1 &&
+            f66gRejected.terminalTargetGuid ==
+                f66eHostile.creature->GetObjectGuid().GetRawValue() &&
+            f66gRejected.terminalEngineAction &&
+            !f66gRejected.terminalSuccess &&
+            !f66gRejected.terminalInterrupted &&
+            f66gRejected.spellReadyBefore &&
+            f66gRejected.noGcdBefore &&
+            f66gRejected.spellReadyAfter &&
+            f66gRejected.noGcdAfter &&
+            f66gRejected.healthAfter == f66gRejected.healthBefore &&
+            f66gRejected.manaAfter == f66gRejected.manaBefore &&
+            std::fabs(f66gRejected.threatAfter -
+                      f66gRejected.threatBefore) < 0.01f;
+
+        runF66gTrial(true, 0xF66F0003ULL, f66gAccepted);
+        uint32 const f66gAppliedDamage =
+            f66gAccepted.healthBefore > f66gAccepted.healthAfter
+                ? f66gAccepted.healthBefore - f66gAccepted.healthAfter : 0u;
+        float const f66gThreatDelta =
+            f66gAccepted.threatAfter - f66gAccepted.threatBefore;
+        float const f66gThreatMultiplier =
+            sSpellMgr.GetSpellThreatMultiplier(f66eSmite);
+        float const f66gDirectThreat = ThreatCalcHelper::CalcThreat(
+            f66ePlayer,
+            static_cast<float>(f66gAppliedDamage) * f66gThreatMultiplier,
+            f66gAccepted.critical, f66eSchoolMask, f66eSmite);
+        float const f66gFlatRawThreat = f66eFlatThreatEligible
+            ? static_cast<float>(f66eThreatEntry->threat) : 0.0f;
+        float const f66gFlatThreat = f66gFlatRawThreat > 0.0f
+            ? ThreatCalcHelper::CalcThreat(
+                f66ePlayer, f66gFlatRawThreat, false,
+                f66eSchoolMask, f66eSmite)
+            : 0.0f;
+        float const f66gExpectedThreat =
+            f66gDirectThreat + f66gFlatThreat;
+        f66gAcceptThreatParity =
+            std::isfinite(f66gThreatDelta) &&
+            std::isfinite(f66gExpectedThreat) &&
+            std::fabs(f66gThreatDelta - f66gExpectedThreat) < 0.02f;
+
+        bool const f66gCooldownApplicable =
+            f66eSmite->RecoveryTime > 0u ||
+            f66eSmite->CategoryRecoveryTime > 0u;
+        bool const f66gGcdApplicable =
+            f66eSmite->StartRecoveryTime > 0u ||
+            f66eSmite->StartRecoveryCategory != 0u;
+        f66gAcceptCooldownCommitted =
+            !f66gCooldownApplicable ||
+            !f66ePlayer->IsSpellReady(f66eSmite);
+        f66gAcceptGcdCommitted =
+            !f66gGcdApplicable || f66ePlayer->HasGCD(f66eSmite);
+        f66gAcceptImpact =
+            f66gAccepted.castPrepared &&
+            f66gAccepted.prepareCalls == 1u &&
+            f66gAccepted.intentCalls == 1u &&
+            f66gAccepted.healAuthorizeCalls == 0u &&
+            f66gAccepted.damageAuthorizeCalls == 1u &&
+            f66gAccepted.terminalCalls == 1u &&
+            f66gAccepted.terminalActionId == 0xF66F0003ULL &&
+            f66gAccepted.terminalEncounterId == 0xF66F0004ULL &&
+            f66gAccepted.terminalSpellId == F66C_PRIEST_SMITE_RANK1 &&
+            f66gAccepted.terminalTargetGuid ==
+                f66eHostile.creature->GetObjectGuid().GetRawValue() &&
+            f66gAccepted.terminalEngineAction &&
+            f66gAccepted.terminalSuccess &&
+            !f66gAccepted.terminalInterrupted &&
+            f66gAccepted.targetInfoObserved &&
+            f66gAccepted.targetInfoProcessed &&
+            !f66gAccepted.targetInfoDeleted &&
+            f66gAccepted.missCondition == SPELL_MISS_NONE &&
+            f66gAccepted.reflectResult == SPELL_MISS_NONE &&
+            f66gAppliedDamage > 0u &&
+            f66gAccepted.manaAfter < f66gAccepted.manaBefore &&
+            f66gThreatDelta > 0.0f &&
+            f66gAcceptThreatParity &&
+            f66gAcceptCooldownCommitted &&
+            f66gAcceptGcdCommitted;
+    }
+
+    if (f66eSmite)
+    {
+        f66eSmite->Internal = f66gOriginalInternal;
+        f66eSmite->CastingTimeIndex = f66gOriginalCastingTimeIndex;
+        f66gSpellRowRestored =
+            f66eSmite->Internal == f66gOriginalInternal &&
+            f66eSmite->CastingTimeIndex == f66gOriginalCastingTimeIndex;
+    }
+
+    if (f66gGroupCreated && f66gGroup)
+    {
+        f66gGroup->UnbindInstance(map.GetId(), false);
+        f66gGroup->Disband(true, f66ePlayer->GetObjectGuid());
+        f66gGroupCleaned = f66ePlayer->GetGroup() == nullptr;
+        if (f66gGroupRegistered)
+        {
+            sObjectMgr.RemoveGroup(f66gGroup.get());
+            f66gGroupRegistered = false;
+        }
+    }
+    else
+        f66gGroupCleaned = !f66gGroupRegistered;
+    f66gGroup.reset();
+
+    f66gPassed = f66gProfileValid &&
+        f66gGroupMember &&
+        f66gRejectNoSideEffects &&
+        f66gAcceptImpact &&
+        f66gAcceptThreatParity &&
+        f66gAcceptCooldownCommitted &&
+        f66gAcceptGcdCommitted &&
+        f66gSpellRowRestored &&
+        f66gGroupCleaned;
+
     if (f66ePlayer &&
         f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
         f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
@@ -35386,6 +35798,51 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact captured Core hit/crit outcome and exactly reconciled ThreatManager delta as applied-damage threat plus separately calculated eligible flat SpellThreatEntry threat, with clean actor teardown.");
+    sLog.Out(LOG_BASIC,
+        f66gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66g typed direct-damage admission: profile=%u groupMember=%u rejectPrepare=%u rejectIntent=%u rejectDamageAuthorize=%u rejectHealAuthorize=%u rejectTerminal=%u rejectNoEffects=%u rejectHealth=%u>%u rejectMana=%u>%u rejectThreatDelta=%.3f rejectSpellReady=%u>%u rejectNoGcd=%u>%u acceptPrepare=%u acceptIntent=%u acceptDamageAuthorize=%u acceptHealAuthorize=%u acceptTerminal=%u acceptTargetInfo=%u acceptProcessed=%u acceptMiss=%u acceptReflect=%u acceptDamage=%u acceptMana=%u>%u actualThreatDelta=%.3f expectedThreatParity=%u cooldownCommitted=%u gcdCommitted=%u spellRowRestored=%u groupCleaned=%u cleanup=%u.",
+        f66gProfileValid ? 1u : 0u,
+        f66gGroupMember ? 1u : 0u,
+        f66gRejected.castPrepared ? 1u : 0u,
+        f66gRejected.intentCalls == 1u ? 1u : 0u,
+        f66gRejected.damageAuthorizeCalls == 1u ? 1u : 0u,
+        f66gRejected.healAuthorizeCalls == 0u ? 0u : 1u,
+        f66gRejected.terminalCalls == 1u ? 1u : 0u,
+        f66gRejectNoSideEffects ? 1u : 0u,
+        f66gRejected.healthBefore, f66gRejected.healthAfter,
+        f66gRejected.manaBefore, f66gRejected.manaAfter,
+        f66gRejected.threatAfter - f66gRejected.threatBefore,
+        f66gRejected.spellReadyBefore ? 1u : 0u,
+        f66gRejected.spellReadyAfter ? 1u : 0u,
+        f66gRejected.noGcdBefore ? 1u : 0u,
+        f66gRejected.noGcdAfter ? 1u : 0u,
+        f66gAccepted.castPrepared ? 1u : 0u,
+        f66gAccepted.intentCalls == 1u ? 1u : 0u,
+        f66gAccepted.damageAuthorizeCalls == 1u ? 1u : 0u,
+        f66gAccepted.healAuthorizeCalls == 0u ? 0u : 1u,
+        f66gAccepted.terminalCalls == 1u ? 1u : 0u,
+        f66gAccepted.targetInfoObserved ? 1u : 0u,
+        f66gAccepted.targetInfoProcessed ? 1u : 0u,
+        static_cast<uint32>(f66gAccepted.missCondition),
+        static_cast<uint32>(f66gAccepted.reflectResult),
+        f66gAccepted.healthBefore > f66gAccepted.healthAfter
+            ? f66gAccepted.healthBefore - f66gAccepted.healthAfter : 0u,
+        f66gAccepted.manaBefore, f66gAccepted.manaAfter,
+        f66gAccepted.threatAfter - f66gAccepted.threatBefore,
+        f66gAcceptThreatParity ? 1u : 0u,
+        f66gAcceptCooldownCommitted ? 1u : 0u,
+        f66gAcceptGcdCommitted ? 1u : 0u,
+        f66gSpellRowRestored ? 1u : 0u,
+        f66gGroupCleaned ? 1u : 0u,
+        (f66gSpellRowRestored && f66gGroupCleaned) ? 1u : 0u);
+    if (!f66gPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66g did not prove typed hostile direct-damage admission accept/reject, side-effect isolation, Core threat parity and cleanup.");
+        return false;
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] PASS: F66g exercised typed direct-damage admission on a real instant hostile Smite: rejection preserved health, mana, ThreatManager, GCD and cooldown; authorization committed one exact hostile impact with direct-threat parity and clean Group/SpellEntry teardown.");
     return true;
 }
 

@@ -344,21 +344,21 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66a inventoried a bounded single-hosti
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66a loaded Vanilla direct-damage profile and player class-skill eligibility audit (profile discovery only; not action acceptance)." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66a player candidate\\[[0-9]+\\]: .*nonTrainableRows=[0-9]+ .*triggerLearnSpellParents=[0-9]+ .*learnedBySpellRows=[0-9]+ .*talentCost=[0-9]+ .*starterSpellMatches=[0-9]+ .*questRewardSpellMatches=[0-9]+ .*questRewardCastMatches=[0-9]+ .*acquisitionSources=[0-9]+ .*spellValid=[01] " "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66a did not emit expanded player acquisition-source fields for its bounded static candidates." | tee -a "$LOG_FILE"
+if ! grep -Eq "\\[PartyBotSimulator\\] F66b profile candidate\\[[0-9]+\\]: .*firstMappedSkillId=[0-9]+ .*firstMappedSkillCategory=[0-9]+ .*petSkillAbilityRows=[0-9]+ .*nonTrainableRows=[0-9]+ .*triggerLearnSpellParents=[0-9]+ .*learnedBySpellRows=[0-9]+ .*talentCost=[0-9]+ .*starterSpellMatches=[0-9]+ .*questRewardSpellMatches=[0-9]+ .*questRewardCastMatches=[0-9]+ .*acquisitionSources=[0-9]+ .*spellValid=[01] .*projectileSpeed=[0-9.]+ reflectable=[01] " "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66b did not emit expanded acquisition-route, skill-line and projectile/reflect fields for every profile candidate." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Eq "\\[PartyBotSimulator\\] F66a player acquisition-source audit: staticCandidates=[1-9][0-9]* classSkillCandidates=[0-9]+ candidatesWithAcquisitionSource=[0-9]+" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66a did not emit its all-candidate player spell acquisition-source summary." | tee -a "$LOG_FILE"
+if ! grep -Eq "\\[PartyBotSimulator\\] F66b candidate acquisition-route audit: staticCandidates=[1-9][0-9]* classSkillCandidates=[0-9]+ candidatesWithAcquisitionRoute=[0-9]+" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66b did not emit its complete candidate acquisition-route summary." | tee -a "$LOG_FILE"
     exit 1
 fi
-static_candidate_count="$(grep -Ec "\\[PartyBotSimulator\\] F66a player candidate\\[[0-9]+\\]:" "$LOG_FILE")"
+static_candidate_count="$(grep -Ec "\\[PartyBotSimulator\\] F66b profile candidate\\[[0-9]+\\]:" "$LOG_FILE")"
 expected_static_candidate_count="$(grep -oE 'staticCandidates=[0-9]+' "$LOG_FILE" | tail -n 1 | cut -d= -f2)"
 if [[ -z "$expected_static_candidate_count" || "$static_candidate_count" -ne "$expected_static_candidate_count" ]]; then
-    echo "[PartyBotSimulator] F66a per-candidate diagnostic count does not match the bounded static inventory." | tee -a "$LOG_FILE"
+    echo "[PartyBotSimulator] F66b per-candidate diagnostic count does not match the bounded static inventory." | tee -a "$LOG_FILE"
     exit 1
 fi
-echo "[PartyBotSimulator] PASS: F66a classified the complete bounded static candidate inventory against Core player spell acquisition sources (diagnostic only; no castability or action acceptance implied)." | tee -a "$LOG_FILE"
+echo "[PartyBotSimulator] PASS: F66b classified the complete bounded direct-damage profile inventory against acquisition routes and impact constraints (discovery only; no castability or action acceptance implied)." | tee -a "$LOG_FILE"
 if ! grep -Fq "[PartyBotSimulator] PASS: F58o observed a natural per-source Shadow Bolt rank change across the two age windows, rejected it as UnsupportedDamageMechanic, and cleared every partial pressure/TTD output." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F58o did not validate real Core direct-spell identity-change rejection." | tee -a "$LOG_FILE"
     exit 1

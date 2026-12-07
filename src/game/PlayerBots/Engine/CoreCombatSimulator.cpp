@@ -18074,7 +18074,7 @@ if (f54mPassed)
                 {
                     profile.skillLine = skillLine;
                     profile.skillId = ability->skillId;
-                    profile.learnOnGetSkill = ability->learnOnGetSkill;
+                    profile.learnOnGetSkill = std::max(profile.learnOnGetSkill, uint32(ability->learnOnGetSkill));
                     profile.requiredSkillValue = ability->req_skill_value;
                     profile.forwardSpellId = ability->forward_spellid;
                 }

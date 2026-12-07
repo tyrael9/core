@@ -364,11 +364,13 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66c real Player spellbook, cast completion, damage and threat are required." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66d reflected Smite impact: profileReflectable=1 staticReflectable=1 targetPassive=1 auraAttached=1 auraActive=1 targetInfo=1 miss=11 reflectResult=0 reflectionOutcome=1 castResult=[0-9]+ prepared=1 completed=1 casterHealth=[0-9]+>[0-9]+ casterDamaged=1 originalTargetHealth=[0-9]+>[0-9]+ originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1\\." "$LOG_FILE"; then
+# CoreCombatSimulator records minimum observed HP separately from final HP.
+# Reflected damage can be followed by a health rebound; assert the minimum.
+if ! grep -Eq "\\[PartyBotSimulator\\] F66d reflected Smite impact: profileReflectable=1 staticReflectable=1 targetPassive=1 auraAttached=1 auraActive=1 targetInfo=1 miss=11 reflectResult=0 reflectionOutcome=1 castResult=[0-9]+ prepared=1 completed=1 casterHealth=[0-9]+>min:[0-9]+>final:[0-9]+ casterDamaged=1 originalTargetHealth=[0-9]+>[0-9]+ originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1\\." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66d did not prove Core SPELL_MISS_REFLECT, successful reflected resolution, passive-target isolation and caster damage." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redirected the learned Priest Smite damage to its caster, preserved the original hostile target, and restored temporary Aura/SpellEntry state." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F66d Core TargetInfo recorded SPELL_MISS_REFLECT with a successful reflected result, the isolated passive hostile took no damage, the caster took reflected Smite damage, and temporary Aura/SpellEntry state was restored." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66d did not prove reflected Smite impact and complete temporary-state cleanup." | tee -a "$LOG_FILE"
     exit 1
 fi

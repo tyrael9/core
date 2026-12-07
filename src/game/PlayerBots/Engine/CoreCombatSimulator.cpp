@@ -35162,15 +35162,23 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eSmite && f66eSmite->procFlags == 0u &&
         f66eSmite->ScriptId == 0u &&
         sSpellMgr.GetSpellProcEvent(F66C_PRIEST_SMITE_RANK1) == nullptr;
-    bool const f66eActorsHaveNoAuras =
-        f66ePlayerCreated && f66eHostile.creature &&
-        f66ePlayer->GetSpellAuraHolderMap().empty() &&
+    bool const f66ePlayerNoAuras = f66ePlayerCreated &&
+        f66ePlayer->GetSpellAuraHolderMap().empty();
+    bool const f66eHostileNoAuras = f66eHostileCreated &&
+        f66eHostile.creature &&
         f66eHostile.creature->GetSpellAuraHolderMap().empty();
+    bool const f66eActorsHaveNoAuras =
+        f66ePlayerNoAuras && f66eHostileNoAuras;
+    bool const f66eSpellbookKnown = f66ePlayerCreated &&
+        f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1);
+    bool const f66eClassRaceEligible = f66ePlayerCreated &&
+        f66ePlayer->IsSpellFitByClassAndRace(F66C_PRIEST_SMITE_RANK1);
+    bool const f66ePlayerSpellValid = f66ePlayerCreated && f66eSmite &&
+        SpellMgr::IsSpellValid(f66eSmite, f66ePlayer, false);
 
     bool f66eProfileValid = f66ePlayerCreated && f66eSmite &&
-        f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
-        f66ePlayer->IsSpellFitByClassAndRace(F66C_PRIEST_SMITE_RANK1) &&
-        SpellMgr::IsSpellValid(f66eSmite, f66ePlayer, false) &&
+        f66eSpellbookKnown && f66eClassRaceEligible &&
+        f66ePlayerSpellValid &&
         f66eSingleDirectEffect && f66eProcMetadataClosed &&
         f66eActorsHaveNoAuras && f66eHostile.creature &&
         f66eHostile.creature->GetResistance(SPELL_SCHOOL_HOLY) == 0 &&
@@ -35304,12 +35312,18 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     sLog.Out(LOG_BASIC,
         f66ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66e Smite direct threat parity: profile=%u procMetadataClosed=%u actorsHaveNoAuras=%u spellbookKnown=%u targetInfo=%u targetProcessed=%u miss=%u crit=%u castResult=%u prepared=%u completed=%u health=%u>%u appliedDamage=%u threat=%.3f>%.3f actualDelta=%.3f multiplier=%.3f flatSpellThreat=%u flatThreatEligible=%u expectedDirect=%.3f expectedFlat=%.3f expectedTotal=%.3f threatParity=%u spellPower=%d holyResistance=%d cleanup=%u.",
+        "[PartyBotSimulator] F66e Smite direct threat parity: profile=%u hostileCreated=%u playerCreated=%u procMetadataClosed=%u playerNoAuras=%u hostileNoAuras=%u actorsHaveNoAuras=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u directEffect=%u targetInfo=%u targetProcessed=%u miss=%u crit=%u castResult=%u prepared=%u completed=%u health=%u>%u appliedDamage=%u threat=%.3f>%.3f actualDelta=%.3f multiplier=%.3f flatSpellThreat=%u flatThreatEligible=%u expectedDirect=%.3f expectedFlat=%.3f expectedTotal=%.3f threatParity=%u spellPower=%d holyResistance=%d cleanup=%u.",
         f66eProfileValid ? 1u : 0u,
+        f66eHostileCreated ? 1u : 0u,
+        f66ePlayerCreated ? 1u : 0u,
         f66eProcMetadataClosed ? 1u : 0u,
+        f66ePlayerNoAuras ? 1u : 0u,
+        f66eHostileNoAuras ? 1u : 0u,
         f66eActorsHaveNoAuras ? 1u : 0u,
-        f66ePlayerCreated &&
-            f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u,
+        f66eSpellbookKnown ? 1u : 0u,
+        f66eClassRaceEligible ? 1u : 0u,
+        f66ePlayerSpellValid ? 1u : 0u,
+        f66eSingleDirectEffect ? 1u : 0u,
         f66eTargetInfoObserved ? 1u : 0u,
         f66eTargetProcessed ? 1u : 0u,
         static_cast<uint32>(f66eMissCondition),

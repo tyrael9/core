@@ -373,7 +373,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66d a real Core 100% reflect Aura redi
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66d reflected Smite impact and temporary-state cleanup are required." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66e Smite direct threat parity: profile=1 procMetadataClosed=1 actorsHaveNoAuras=1 spellbookKnown=1 targetInfo=1 targetProcessed=[01] miss=0 crit=[01] castResult=[0-9]+ prepared=1 completed=1 health=[0-9]+>[0-9]+ appliedDamage=[1-9][0-9]* threat=[0-9.]+>[0-9.]+ actualDelta=[0-9.]+ multiplier=[0-9.]+ flatSpellThreat=[0-9]+ flatThreatEligible=[01] expectedDirect=[0-9.]+ expectedFlat=[0-9.]+ expectedTotal=[0-9.]+ threatParity=1 spellPower=0 holyResistance=0 cleanup=1\\." "$LOG_FILE"; then
+if ! grep -Eq "\\[PartyBotSimulator\\] F66e Smite direct threat parity: profile=1 hostileCreated=1 playerCreated=1 procMetadataClosed=1 playerNoAuras=1 hostileNoAuras=1 actorsHaveNoAuras=1 spellbookKnown=1 classRaceEligible=1 playerSpellValid=1 directEffect=1 targetInfo=1 targetProcessed=[01] miss=0 crit=[01] castResult=[0-9]+ prepared=1 completed=1 health=[0-9]+>[0-9]+ appliedDamage=[1-9][0-9]* threat=[0-9.]+>[0-9.]+ actualDelta=[0-9.]+ multiplier=[0-9.]+ flatSpellThreat=[0-9]+ flatThreatEligible=[01] expectedDirect=[0-9.]+ expectedFlat=[0-9.]+ expectedTotal=[0-9.]+ threatParity=1 spellPower=0 holyResistance=0 cleanup=1\\." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66e did not emit a closed, processed, non-reflected Smite impact with exact Core threat parity and full cleanup." | tee -a "$LOG_FILE"
     exit 1
 fi

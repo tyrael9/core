@@ -34749,8 +34749,108 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
              f39MovementTerminalPassed ? "PASS" : "FAIL");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: F20 DecisionSummary aggregated the complete executed Core Player heal report and emitted the bounded encounter summary.");
+    // F66c: prove a concrete direct-damage candidate is actually learned by a
+    // real Player of the intended race/class, accepted by Player/Core
+    // validation, and completes a non-triggered cast with real damage/threat.
+    // F66b's cross-roster acquisition counts remain inventory evidence only.
+    constexpr uint32 F66C_PRIEST_SMITE_RANK1 = 585u;
+    SimulatorActor f66cHostile;
+    bool const f66cHostileCreated = CreateSimulatorActor(
+        map, *info, unusedHostileFaction, 8.0f, 6.0f, f66cHostile);
+    WorldSession f66cSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f66cPlayer = nullptr;
+    bool const f66cPlayerCreated = f66cHostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, f66cSession, f66cPlayer,
+                              0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+
+    SpellEntry const* f66cSmite =
+        sSpellMgr.GetSpellEntry(F66C_PRIEST_SMITE_RANK1);
+    bool const f66cSpellbookKnown =
+        f66cPlayerCreated && f66cPlayer->HasSpell(F66C_PRIEST_SMITE_RANK1);
+    bool const f66cClassRaceEligible =
+        f66cPlayerCreated &&
+        f66cPlayer->IsSpellFitByClassAndRace(F66C_PRIEST_SMITE_RANK1);
+    bool const f66cPlayerSpellValid =
+        f66cPlayerCreated && f66cSmite &&
+        SpellMgr::IsSpellValid(f66cSmite, f66cPlayer, false);
+
+    SpellCastResult f66cCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
+    uint32 f66cHealthBefore = 0u;
+    uint32 f66cHealthAfter = 0u;
+    float f66cThreatBefore = 0.0f;
+    float f66cThreatAfter = 0.0f;
+    bool f66cCastPrepared = false;
+    bool f66cCastCompleted = false;
+    bool f66cDamageApplied = false;
+    bool f66cThreatApplied = false;
+    if (f66cPlayerCreated && f66cHostile.creature &&
+        f66cSpellbookKnown && f66cClassRaceEligible &&
+        f66cPlayerSpellValid)
+    {
+        f66cHostile.creature->SetFactionTemplateId(unusedHostileFaction);
+        f66cPlayer->SetFacingToObject(f66cHostile.creature);
+        f66cHealthBefore = f66cHostile.creature->GetHealth();
+        f66cThreatBefore =
+            f66cHostile.creature->GetThreatManager().getThreat(f66cPlayer);
+        f66cCastResult = f66cPlayer->CastSpell(
+            f66cHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
+        f66cCastPrepared = f66cCastResult == SPELL_CAST_OK;
+
+        // Let the real Player update / SpellEvent path reach Core Spell::finish.
+        for (uint32 tick = 0; f66cCastPrepared && tick < 48 &&
+             f66cPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            map.Update(250);
+        }
+
+        f66cCastCompleted =
+            f66cCastPrepared &&
+            f66cPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+        f66cHealthAfter = f66cHostile.creature->GetHealth();
+        f66cThreatAfter =
+            f66cHostile.creature->GetThreatManager().getThreat(f66cPlayer);
+        f66cDamageApplied = f66cCastCompleted &&
+            f66cHealthAfter < f66cHealthBefore;
+        f66cThreatApplied = f66cDamageApplied &&
+            f66cThreatAfter > f66cThreatBefore;
+    }
+
+    if (f66cPlayer &&
+        f66cPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        f66cPlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (f66cSession.GetPlayer())
+        f66cSession.LogoutPlayer(false);
+    else if (f66cPlayer)
+        delete f66cPlayer;
+    bool const f66cPlayerCleaned = f66cSession.GetPlayer() == nullptr;
+    bool const f66cHostileCleaned =
+        DestroySimulatorActor(map, f66cHostile);
+    bool const f66cCleanupPassed =
+        f66cPlayerCleaned && f66cHostileCleaned;
+    bool const f66cPassed = f66cPlayerCreated &&
+        f66cSpellbookKnown && f66cClassRaceEligible &&
+        f66cPlayerSpellValid && f66cCastPrepared &&
+        f66cCastCompleted && f66cDamageApplied &&
+        f66cThreatApplied && f66cCleanupPassed;
+
+    sLog.Out(LOG_BASIC,
+        f66cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66c real Priest spell proof: playerCreated=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u castResult=%u prepared=%u completed=%u damage=%u>%u damageApplied=%u threat=%.3f>%.3f threatApplied=%u cleanup=%u.",
+        f66cPlayerCreated ? 1u : 0u, f66cSpellbookKnown ? 1u : 0u,
+        f66cClassRaceEligible ? 1u : 0u, f66cPlayerSpellValid ? 1u : 0u,
+        static_cast<uint32>(f66cCastResult), f66cCastPrepared ? 1u : 0u,
+        f66cCastCompleted ? 1u : 0u, f66cHealthBefore, f66cHealthAfter,
+        f66cDamageApplied ? 1u : 0u, f66cThreatBefore, f66cThreatAfter,
+        f66cThreatApplied ? 1u : 0u, f66cCleanupPassed ? 1u : 0u);
+    if (!f66cPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66c did not prove a real Human Priest spellbook entry and completed Core Smite damage/threat; keep the profile diagnostic-only.");
+        return false;
+    }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: F24 candidate detail cap reported five complete candidates, retained the selected Core heal first after execution, emitted three rows and counted two omitted alternatives.");
+        "[PartyBotSimulator] PASS: F66c a real Human Priest learned Smite rank 1, passed Player class/race and SpellMgr validation, and completed a non-triggered Core cast with hostile damage and ThreatManager credit.");
     return true;
 }
 

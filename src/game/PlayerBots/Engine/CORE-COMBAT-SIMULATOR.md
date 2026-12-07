@@ -1,6 +1,10 @@
 # Core-backed PartyBot combat simulator
 
-## F65b — latest fresh-closure fixture correction (9f5fe18; trusted runtime executing)
+## Latest aggregate gate — F59a real MainTank threat seed (code head 8a147d2; Trusted retry running)
+
+Latest Trusted [#47721751542](https://github.com/tyrael9/core/actions/runs/47721751542) completed the public build/tests/harness and entered the real Core simulator. F64b and the F65b stale-A/fresh-B fixture passed; the five-Player roster was intact. The aggregate failed later at F59a because the MainTank was already attacking A and A's live victim was MainTank, yet ThreatManager::getThreat(MainTank) returned 0.0. The same-victim Unit::Attack idempotency issue was handled in [ad8f41b](https://github.com/tyrael9/core/commit/ad8f41b746c00dfcc09e88b24c3be4904d87fcfc), but attack state alone does not create the required threat row. [8a147d2](https://github.com/tyrael9/core/commit/8a147d21bbe35518c9b2fac1e38bc27de528ef9a) now applies 60 normal damage with real Core Unit::DealDamage and requires positive damage, a live MainTank victim and positive ThreatManager threat. Trusted [#47723430322](https://github.com/tyrael9/core/actions/runs/47723430322) and PR-safe [#47723436475](https://github.com/tyrael9/core/actions/runs/47723436475) are running on that corrected code; PR-safe secret-backed runtime is not an acceptance substitute. F65b remains unaccepted until the full Test-map matrix, simulator/GDB/wrapper exits and aggregate Runtime PASS succeed.
+
+## Latest aggregate gate — F59a real MainTank threat seed (code head 8a147d2; Trusted retry running)
 
 The trusted attempt [#47714865701](https://github.com/tyrael9/core/actions/runs/47714865701) passed the retained stale-A rejection/no-side-effect assertions and the corrected real-Group DPS policy fixture, but the later fresh-handoff gate still required old target A to remain in the new hostile closure. In this fixture A has no remaining Party-member reference after the MainTank retargets to B, so the fresh PartySnapshotBuilder result may legitimately omit A.
 
@@ -10,7 +14,7 @@ Trusted [#47716340079](https://github.com/tyrael9/core/actions/runs/47716340079)
 
 PR-safe [#47717613089](https://github.com/tyrael9/core/actions/runs/47717613089) and trusted push [#47717608013](https://github.com/tyrael9/core/actions/runs/47717608013) validate the teardown fix. The F65b named fixture has passed, but overall acceptance still requires the full Test-map matrix, clean simulator/GDB/wrapper exits and aggregate `Runtime PASS`.
 
-## F65b — MainTank assist intent continuity (fresh-target fixture passed; downstream Tank fixture isolation in progress)
+## F65b — MainTank assist intent continuity (named stale-A/fresh-B fixture passed; aggregate runtime pending F59a threat seed)
 
 The five-Player Core fixture retains a direct MainTank-assist attack candidate for hostile A, changes the live MainTank victim to hostile B, and requires the stale A candidate to fail with `dps_assist_main_tank_target_changed` while preserving the DPS selection/target/victim, A health and threat. It then invalidates the stale snapshot and requires a fresh B selection/attack handoff.
 

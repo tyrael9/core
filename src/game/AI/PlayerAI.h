@@ -40,7 +40,11 @@ enum class PlayerPointMovementResult : uint8
 enum class PlayerSpellCastAdmissionPolicy : uint8
 {
     Unmanaged,
-    DeferEffectsUntilImpact
+    // Existing healer-only contract: the resolved recipient must be the caster.
+    DeferEffectsUntilImpact,
+    // Separate hostile direct-damage contract. Its own Core shape/context gate
+    // and typed authorization callback remain fail-closed by default.
+    DeferDirectDamageEffectsUntilImpact
 };
 
 class PlayerAI
@@ -87,6 +91,12 @@ class PlayerAI
         // per-effect target set but before GCD/cooldown, power, procs, threat or
         // spell effects are committed. False rejects the cast without those effects.
         virtual bool OnSpellCastPreImpactAuthorize(Spell const* /*spell*/)
+        {
+            return false;
+        }
+        // Direct hostile damage has a distinct contract from the self-heal path.
+        // No AI may opt in merely by overriding the healer authorization hook.
+        virtual bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* /*spell*/)
         {
             return false;
         }

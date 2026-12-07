@@ -28935,6 +28935,18 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
                 float const tankAddThreat =
                     secondPeelTarget.creature->GetThreatManager().getThreat(bot);
+
+                // DealDamage establishes the off-tank's real assist-threat row,
+                // but it can also leave a current auto-attack victim on the
+                // Player. The acquisition fixture must start with no current
+                // Tank victim so TankThreatTrigger can propose the secondary
+                // add as a separate candidate instead of correctly suppressing
+                // an already-active attack. Stop only that outgoing attack:
+                // the hostile's ThreatManager rows and victim remain Core-owned.
+                bot->AttackStop();
+                bool const offTankVictimCleared = bot->GetVictim() == nullptr;
+                float const tankAddThreatAfterAttackStop =
+                    secondPeelTarget.creature->GetThreatManager().getThreat(bot);
                 bool const secondAddVictimRetained =
                     secondPeelTarget.creature->SelectHostileTarget() &&
                     secondPeelTarget.creature->GetVictim() == memberFour;
@@ -28942,6 +28954,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     victimDamage > 0 && victimThreatAfter > victimThreatBefore &&
                     tankAddDamage > 0 && tankAddThreat > 0.0f &&
                     tankAddThreat < 1.1f * victimThreatAfter &&
+                    offTankVictimCleared &&
+                    tankAddThreatAfterAttackStop > 0.0f &&
+                    tankAddThreatAfterAttackStop < 1.1f * victimThreatAfter &&
                     secondAddVictimRetained;
             }
 

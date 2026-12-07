@@ -1,6 +1,6 @@
 # Core-backed PartyBot combat simulator
 
-## Latest aggregate gate — F66b inventory, F66c Player cast and F66d reflected impact accepted
+## Latest aggregate gate — F66b inventory and F66c/d impact paths accepted; F66e parity validation pending
 
 Trusted push [#47791086492](https://github.com/tyrael9/core/actions/runs/47791086492) on code head [ac87329](https://github.com/tyrael9/core/commit/ac8732902e08710c86da8452280182a2db5749c7) passed pure Engine tests, report collection, Configure, Linux ARM64 / Vanilla 5875 server+realm build, harness syntax, fixture-secret preflight, the complete Core-backed simulator, GDB inferior and timeout-wrapper exit checks, and aggregate Runtime PASS. Artifact [#16048070286](https://github.com/tyrael9/core/actions/runs/47791086492/artifacts/16048070286). The F66c mandatory marker recorded a real Human Priest with Smite 585 known and valid, a completed non-triggered cast, hostile health 100000>99984, ThreatManager threat 0>16 and cleanup=1. The F66d mandatory marker recorded a real 100% reflect Aura, caster health 1717>1699, original hostile health unchanged at 100000, Aura removal, SpellEntry restoration and cleanup=1.
 
@@ -32,7 +32,17 @@ Code [efae554](https://github.com/tyrael9/core/commit/efae554321a3b1ccfd88123f50
 
 Trusted [#47791086492](https://github.com/tyrael9/core/actions/runs/47791086492) passed: `profileReflectable=1 auraAttached=1 auraActive=1 castResult=255 prepared=1 completed=1 casterHealth=1717>1699 casterDamaged=1 originalTargetHealth=100000>100000 originalTargetUntouched=1 auraRemoved=1 spellRowRestored=1 cleanup=1`. Core redirected the damage to the caster, did not damage the original hostile, and the fixture removed the Aura, restored every mutated SpellEntry field and cleaned up both actors. Artifact [#16048070286](https://github.com/tyrael9/core/actions/runs/47791086492/artifacts/16048070286).
 
-**Next gate — F66e:** measure one normal, non-reflected Smite impact through the real Core path. Record the live hit/crit outcome, applied damage and mitigation; reconcile the actual ThreatManager delta with the Core direct-damage threat calculation; separately identify and bound any flat `SpellThreatEntry` addition. Keep proc/child, reflected, target-changed and incomplete cases fail-closed. This is an observation/contract fixture only, not a DPS Action or production reservation.
+## F66e — normal Smite damage and separate threat-component parity (implementation committed; Trusted validation pending)
+
+Code [9e6e27f](https://github.com/tyrael9/core/commit/9e6e27f487158a59b6ac098355a2e7ec070c94b4) adds a second real Human Priest fixture, independent of F66c/d. It requires the learned/valid Smite profile to have one direct School Damage effect, no additional effects/triggered children, no ScriptId or proc metadata, no active actor Auras, zero Priest SpellPower, zero hostile Holy resistance and no active reflect Aura. The normal non-triggered cast must complete against the original hostile, and the fixture captures Core's Spell::TargetInfo miss/crit decision while the real Spell object exists.
+
+It takes actual hostile health loss as the applied post-mitigation damage. It then computes two separate expected threat components with Core ThreatCalcHelper::CalcThreat:
+- direct damage: actual applied damage × SpellMgr::GetSpellThreatMultiplier, using the captured crit outcome;
+- flat spell threat: the loaded SpellThreatEntry::threat only when CanCauseThreatOnMask admits the hit effect, calculated independently as non-critical threat.
+
+The sum must match the actual hostile ThreatManager delta within 0.02 threat points. This also catches unmodelled proc/threat side effects because the fixture does not accept unexplained positive delta. The runner requires a structured summary and exact F66e PASS marker. A miss, reflect, missing target record, failed cast, non-closed profile, nonzero spellpower/resistance, threat mismatch or cleanup failure leaves DPS impact admission closed.
+
+Trusted push [#47887351016](https://github.com/tyrael9/core/actions/runs/47887351016) and PR-safe [#47887368890](https://github.com/tyrael9/core/actions/runs/47887368890) are in progress. F66e is implementation-complete but not validation-accepted. It is an observation/contract fixture only, not a DPS Action, production reservation or strategy.
 
 
 

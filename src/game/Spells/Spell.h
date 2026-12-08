@@ -301,6 +301,13 @@ class Spell
         bool m_partyBotDeferredEffectsRequested = false;
         bool m_partyBotDeferredDirectDamageEffectsRequested = false;
         bool m_partyBotDeferredDirectDamageContextCaptured = false;
+        bool m_partyBotDeferredCrowdControlEffectsRequested = false;
+        bool m_partyBotDeferredCrowdControlContextCaptured = false;
+        uint64 m_partyBotDeferredCrowdControlExpectedCasterGuid = 0;
+        uint64 m_partyBotDeferredCrowdControlExpectedTargetGuid = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedGroupId = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedMapId = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedInstanceId = 0;
         uint64 m_partyBotDeferredDamageExpectedCasterGuid = 0;
         uint64 m_partyBotDeferredDamageExpectedTargetGuid = 0;
         uint32 m_partyBotDeferredDamageExpectedGroupId = 0;
@@ -559,6 +566,9 @@ class Spell
         void HandleDelayedSpellLaunch(TargetInfo *target);
         bool IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
+        bool IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const;
+        bool CapturePartyBotDeferredCrowdControlImpactContext();
+        bool IsPartyBotDeferredCrowdControlImpactContextCurrent() const;
         bool CapturePartyBotDeferredImpactContext();
         bool IsPartyBotDeferredImpactContextCurrent() const;
         bool CapturePartyBotDeferredDirectDamageImpactContext();

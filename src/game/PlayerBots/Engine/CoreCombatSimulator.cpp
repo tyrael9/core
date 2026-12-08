@@ -36215,8 +36215,27 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         PartyMemberSnapshot const* tankMember = liveSnapshot
             ? liveSnapshot->FindMember(
                 f66jTank->GetObjectGuid().GetRawValue()) : nullptr;
+        HostileSnapshot const* f66jHostileSnapshot = liveSnapshot
+            ? liveSnapshot->FindHostile(
+                f66eHostile.creature->GetObjectGuid().GetRawValue()) : nullptr;
+        bool f66jSnapshotHasTankThreat = false;
+        bool f66jSnapshotHasPriestThreat = false;
+        if (f66jHostileSnapshot)
+        {
+            for (ThreatEntrySnapshot const& entry : f66jHostileSnapshot->threat)
+            {
+                if (!entry.online || !entry.accessible ||
+                    !std::isfinite(entry.threat) || entry.threat < 0.0f)
+                    continue;
+                f66jSnapshotHasTankThreat = f66jSnapshotHasTankThreat ||
+                    entry.unitGuid == f66jTank->GetObjectGuid().GetRawValue();
+                f66jSnapshotHasPriestThreat = f66jSnapshotHasPriestThreat ||
+                    entry.unitGuid == f66ePlayer->GetObjectGuid().GetRawValue();
+            }
+        }
         bool const snapshotReady = liveSnapshot && priestMember && tankMember &&
             f66jThreatRowsSeeded &&
+            f66jSnapshotHasTankThreat && f66jSnapshotHasPriestThreat &&
             liveSnapshot->hostilesComplete &&
             liveSnapshot->mapId == map.GetId() &&
             liveSnapshot->instanceId == map.GetInstanceId() &&

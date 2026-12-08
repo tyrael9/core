@@ -1,6 +1,10 @@
-## Current head — F66m CC action implementation in progress (2026-12-08 PT)
+## Current head — F66m Mage AI fixture restoration under validation (2026-12-08 PT)
 
-Code head [374b11c](https://github.com/tyrael9/core/commit/374b11c83560fdc0882e056af17c4d489e6d5e6a). Trusted push [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) and PR-safe [#48150407754](https://github.com/tyrael9/core/actions/runs/48150407754) are running. Pure PartyBotEngine tests, encounter report collector tests and CMake Configure passed on this head; the full Linux ARM64 / Vanilla 5875 server+realm build is still running. The previous head 2a30473 failed only because the F66m simulator block referenced a Polymorph SpellEntry outside its C++ scope; 374b11c resolves Spell 118 inside that block. This is a source fix, not yet a passing build/runtime result.
+Code head [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288). Trusted push [#48165051939](https://github.com/tyrael9/core/actions/runs/48165051939) and PR-safe [#48165066628](https://github.com/tyrael9/core/actions/runs/48165066628) are running. Both have passed pure PartyBotEngine tests and the read-only encounter report collector; Configure also passed. The Linux ARM64 / Vanilla 5875 server+realm build is still in progress, and the Trusted Core-backed simulator has not yet run.
+
+The previous Trusted run [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) compiled the code but failed the outer `CoreMapLifecycle` gate because F66m's Mage snapshot reported `snapshot=0`. The earlier Tank fixtures had temporarily left the Mage Player's Tank AI adapter attached; F66m requires its ranged-DPS role. Commit [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288) temporarily reattaches the original Mage ranged-DPS adapter for this fixture, then restores the pre-fixture AI and emits explicit `mageRoleInstalled` / `roleRestored` fields. The PR-safe run on 374b11c [#48150407754](https://github.com/tyrael9/core/actions/runs/48150407754) passed the public build/tests but skipped the private runtime by policy.
+
+F66m remains unaccepted. A complete Trusted run must pass every F66m marker field, teardown/cleanup, GDB inferior and wrapper exits, `CoreMapLifecycle=1`, `passed=1 exitCode=0` and aggregate Runtime PASS. No live realm or manual test is required.
 
 ## F66m — bounded Mage Polymorph CoreAction (implementation present; runtime acceptance pending)
 
@@ -9,8 +13,9 @@ The current code implements a single, explicitly allow-listed Mage Polymorph ran
 - PartyBotAI preflight requires a live Mage ranged-DPS PlayerBot, fresh complete hostile snapshot, live same-Group/map/instance humanoid hostile, no current CC/immunity, Spell 118 known/valid/ready, and no existing CrowdControl reservation. Start reserves the exact target/owner/actionId/spellId row before starting the real Core cast.
 - Core Spell admission is a separate fail-closed enum/hook from heal and direct damage. Static shape accepts only non-triggered, non-scripted, single-target Spell 118 applying one CONFUSE Aura to a humanoid hostile; Group/map/instance and target identity are captured at prepare and revalidated after Core resolves its target list. The typed PartyBotAI impact gate additionally rechecks live target/CC/immunity state and the exact current reservation before GCD/cooldown/power/effects commit. Polymorph cast-time is retained; GCD/cooldown/power are deferred until this gate.
 - The simulator fixture aims to prove a real Polymorph Aura and terminal release, a competing owner's reservation rejected while the action is pending, and a late CC state change rejected before irreversible effects with Mana/health/GCD/cooldown unchanged. It also checks reservation and Aura teardown.
+- The shared Mage Player is reused by earlier Tank fixture stages; F66m now explicitly reattaches its original ranged-DPS adapter for the snapshot/cast test and restores the pre-F66m AI afterward. The marker gates both transitions.
 
-**Do not mark F66m accepted yet.** The marker is not accepted until 374b11c's complete server/realm build and Trusted Core-backed simulator pass, including the F66m fields, outer simulator gates, GDB/wrapper exits, cleanup and aggregate Runtime PASS. A skipped PR-safe private runtime is not acceptance. No live realm or manual test is required.
+**Do not mark F66m accepted yet.** The marker is not accepted until 50b5811's complete server/realm build and Trusted Core-backed simulator pass, including `mageRoleInstalled=1`, `roleRestored=1`, every F66m action/impact/terminal field, outer simulator gates, GDB/wrapper exits, cleanup and aggregate Runtime PASS. A skipped PR-safe private runtime is not acceptance. No live realm or manual test is required.
 
 ## Current previously accepted evidence — F66k/F66l
 
@@ -36,7 +41,7 @@ Validation on code head [44145ad](https://github.com/tyrael9/core/commit/44145ad
 
 **Boundary:** F66i is accepted as a pure ThreatBudget policy/test plus CI/build slice. The aggregate Trusted simulator passed its existing regression suite, but F66i has no dedicated Core-runtime marker and no real Engine-dispatched Smite cast yet. The numerical bound is not consumed by a production DPS action.
 
-**F66j acceptance:** accepted at Trusted Core-runtime scope by [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089) on [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16). See the F66j evidence block at the top. The next unproven impact-boundary cases are live CC and competing threat-budget drift after Engine selection; track them as F66k, retaining fail-closed production policy and no ProductionStrategies registration.
+**F66j acceptance:** accepted at Trusted Core-runtime scope by [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089) on [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16). See the F66j evidence block at the top. F66k has since been accepted for late live-CC and competing ThreatBudget denial, and F66l has established action-scoped CC/Interrupt/Dispel reservation terminal plumbing at pure/CI scope. F66m is the current test-only Core CC action and remains pending Trusted runtime acceptance; see the current F66m section above. Production policy remains fail-closed and no ProductionStrategies combat action is registered.
 
 ## F55a — exact resolved single-recipient impact contract (validated)
 

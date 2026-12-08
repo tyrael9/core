@@ -1,12 +1,16 @@
-## Current validation — F66m implementation in progress (2026-12-08 PT)
+## Current validation — F66m Mage AI fixture restoration under CI (2026-12-08 PT)
 
-**Code head:** [374b11c](https://github.com/tyrael9/core/commit/374b11c83560fdc0882e056af17c4d489e6d5e6a).
+**Code head:** [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288).
 
-Trusted push [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) and PR-safe [#48150407754](https://github.com/tyrael9/core/actions/runs/48150407754) are running. Pure Engine tests, report collector and Configure passed; full Linux ARM64 / Vanilla 5875 server+realm compilation is in progress. Head 2a30473 failed on one simulator-scope declaration typo (the local F66m block used a Polymorph SpellEntry outside its scope); 374b11c resolves the Spell 118 entry within the F66m block. F66m has no acceptance marker yet.
+The prior Trusted run [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) passed pure tests and the ARM64 server/realm build but failed the simulator's outer `CoreMapLifecycle` gate: its F66m marker reported `snapshot=0`. The five-Player fixture had reused the Mage Player as a Tank in earlier F59–F64 stages and had not restored the original ranged-DPS AI adapter before F66m built its snapshot.
+
+Commit [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288) reattaches the original Mage ranged-DPS adapter only during the F66m fixture, restores the previously attached AI at exit, and adds `mageRoleInstalled` / `roleRestored` checks to the F66m marker. Trusted push [#48165051939](https://github.com/tyrael9/core/actions/runs/48165051939) and PR-safe [#48165066628](https://github.com/tyrael9/core/actions/runs/48165066628) are in progress. Pure Engine tests, report collector and Configure have passed on this head; ARM64 server/realm build remains in progress and the Trusted simulator has not started. PR-safe private runtime remains skipped by policy.
+
+F66m is not accepted until the complete Trusted simulator marker, cleanup, GDB/wrapper exit codes, `CoreMapLifecycle=1`, `passed=1 exitCode=0` and aggregate Runtime PASS all succeed.
 
 ### F66m — real Mage Polymorph Core Spell lifecycle (implementation present; Trusted acceptance pending)
 
-The simulator now creates a separate humanoid hostile for this test and builds a fresh complete five-Player PartySnapshot/encounter. It registers MagePolymorphCrowdControlAction and a target-specific Trigger only in a local test PartyBotEngine; it does not call or modify ProductionStrategies.
+The simulator now creates a separate humanoid hostile for this test and builds a fresh complete five-Player PartySnapshot/encounter. It registers MagePolymorphCrowdControlAction and a target-specific Trigger only in a local test PartyBotEngine; it does not call or modify ProductionStrategies. Before building this F66m Mage snapshot, it reattaches the original ranged-DPS PartyBotAI adapter because earlier Tank fixture stages reuse the same Player with a Tank adapter; it restores the prior AI after the test and asserts both transitions in the marker.
 
 The action and host adapter use one exact Spell 118 cast. PartyBotAI acquires the target-scoped CrowdControl reservation with owner/actionId/spellId before dispatch. The Core Spell pipeline has a dedicated fail-closed CC deferred-impact mode separate from heal and direct damage. It rejects every shape except a non-triggered/non-scripted single-target humanoid Polymorph CONFUSE Aura and captures exact caster/target/Group/map/instance identity at prepare. After Core resolves target information, the impact gate revalidates the current target, CC/immunity state, encounter/shard identity and exact reservation before GCD/cooldown/power/Aura commit. The Polymorph cast timer is retained while irreversible GCD/cooldown/power effects remain deferred.
 
@@ -17,7 +21,7 @@ The F66m marker is designed to assert:
 - a second in-flight cast denied after live CC state changes, with no health/Mana/GCD/cooldown effect and exact reservation release;
 - temporary Aura, spell/cast, coordinator, Group/map and actor cleanup.
 
-**Evidence boundary:** code implementation and current pending CI are not acceptance. Require the F66m marker with every field true, successful server/realm build, secret-backed Core simulator completion, GDB inferior/wrapper exit 0, passed=1 exitCode=0, cleanup success and aggregate Trusted Runtime PASS. PR-safe's private simulator remains skipped by policy.
+**Evidence boundary:** code implementation and current pending CI are not acceptance. Require `mageRoleInstalled=1`, `roleRestored=1`, every F66m marker field true, successful server/realm build, secret-backed Core simulator completion, GDB inferior/wrapper exit 0, `CoreMapLifecycle=1`, `passed=1 exitCode=0`, cleanup success and aggregate Trusted Runtime PASS. PR-safe's private simulator remains skipped by policy.
 
 ### F66k — actual Core impact-boundary denial (accepted)
 

@@ -36424,9 +36424,12 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jTank->Attack(f66eHostile.creature, true);
                 if (f66eHostile.creature->AI())
                     f66eHostile.creature->AI()->AttackStart(f66jTank);
-                (void)replacementAttack;
                 if (replacementCreated)
+                {
+                    // Restore the original target before deleting the temporary
+                    // hostile so the Player cannot retain a dangling victim.
                     DestroySimulatorActor(map, f66jReplacement);
+                }
             }
 
             // Restore the exact MainTank assist target, then cancel a third

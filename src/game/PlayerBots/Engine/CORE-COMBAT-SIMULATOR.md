@@ -1,14 +1,22 @@
-## Current F66j validation — code head b80d9c3 (2026-12-08 PT)
+## Current F66j validation — Trusted-runtime accepted on code head 7e8d5c3 (2026-12-08 PT)
 
-F66j implements a diagnostic-only Priest Smite 585 CoreAction, live PartyBotAI preflight, Engine action-ID/root-Spell binding, typed pre-impact revalidation, F66i own-reservation exclusion, upper-bound refresh and action-scoped terminal reservation release. Its simulator-only Strategy/Trigger drives the real CoreAction through the Engine and Core Spell lifecycle, exercising success, target drift, interruption, threat containment and unrelated-reservation preservation.
+F66j implements a diagnostic-only Priest Smite 585 CoreAction, live PartyBotAI preflight, Engine action-ID/root-Spell binding, typed pre-impact revalidation, F66i own-reservation exclusion, upper-bound refresh and action-scoped terminal reservation release. Its simulator-only Strategy/Trigger drives the real CoreAction through the Engine and Core Spell lifecycle.
 
-**The previous Trusted failure is diagnosed:** [#48114743444](https://github.com/tyrael9/core/actions/runs/48114743444) passed the earlier F66g scenario and failed before F66j dispatch. The F66j setup reused F66e's Priest and hostile after their teardown, which made `preconditions=0` / `CreateSimulatorPlayer returned=0`; later setup used the stale Player pointer and the process received SIGILL. The failure did not test F66j admission or impact.
+**Trusted evidence:** run [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089) on [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) passed. The exact F66j log proves:
+- `priestAuraBefore=4`, `priestAuraAfter=0`, auras 20597/20598/20599/20864 each logged as passive/positive; `hostileAuraCount=0`, `spellPowerDone=0`, `spellPowerTaken=0`.
+- Engine action 19 success: actual damage 19 within `bound=30`; ThreatManager delta 19.000 within `boundThreat=30.000`; reservation held during cast then released.
+- Engine action 20 target-drift path: Core Failed, no health/Mana/threat side effects, action reservation released.
+- Engine action 21 interruption: Core Interrupted, no health/Mana/threat side effects, action reservation released.
+- `unrelatedPreserved=1`, `pendingCleared=1`, dedicated `PASS: F66j`.
+- top-level `CoreMapLifecycle=1`, simulator `passed=1 exitCode=0`, GDB inferior/wrapper exit 0 and aggregate `Runtime PASS`.
 
-**Fixture fix:** [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd) makes F66j create its own Priest session/player and hostile Creature and clean them up within the same fixture. The F66j block no longer references the already-destroyed F66e player/hostile.
+**PR-safe evidence:** [#48123338550](https://github.com/tyrael9/core/actions/runs/48123338550) passed pure Engine tests, report collection, Configure, full Linux ARM64 / Vanilla 5875 server/realm build and harness syntax. The private fixture-backed simulator is intentionally skipped on PR-safe, so only the Trusted run is runtime acceptance.
 
-**Current-head runs:** Trusted push [#48119001950](https://github.com/tyrael9/core/actions/runs/48119001950) has passed pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build, harness syntax and fixture-secret preflight; the private Core simulator remains in progress. PR-safe [#48119016100](https://github.com/tyrael9/core/actions/runs/48119016100) passed pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax; its private fixture check and simulator were skipped by PR policy. Generic CI Build [push #48119002171](https://github.com/tyrael9/core/actions/runs/48119002171) and [PR #48119016294](https://github.com/tyrael9/core/actions/runs/48119016294) were skipped by path filter.
+**Fixture history and safety boundary:** [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd) fixed stale F66e actor reuse. Trusted [#48121422961](https://github.com/tyrael9/core/actions/runs/48121422961) then proved the estimator correctly rejected the fresh Priest's four default passive auras; [1e9daf7](https://github.com/tyrael9/core/commit/1e9daf7cdb4fb473c8e128543134e32867df9e14) added diagnostics and [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) clears them only on the disposable simulator Priest and asserts the complete zero-Aura/zero-SpellPower baseline. Production estimator and authorization gates remain unchanged.
 
-No F66j runtime acceptance is claimed yet. Keep the action out of `ProductionStrategies`; do not infer production DPS behavior or deployment from pure tests, compile success or the historical F66i aggregate Runtime PASS.
+F66j is accepted only for one Priest / Smite 585 diagnostic slice. It remains absent from `ProductionStrategies`; it does not enable production DPS or a class rotation.
+
+**Next F66k:** exercise two live Core denial races after Engine selection but before impact: (1) a target becomes CC-protected; (2) competing threat/reservation pressure removes the remaining ThreatBudget headroom. Require rejection before any HP/Mana/GCD/cooldown/ThreatManager effect, action-only reservation release and preservation of an unrelated reservation.
 
 ## Historical aggregate baseline — F66i code head 44145ad
 

@@ -28,6 +28,7 @@
 #include "PriestHealingPolicy.h"
 #include "HealingForecast.h"
 #include "PriestDirectHealAction.h"
+#include "PriestSmiteDirectDamageAction.h"
 #include "DirectHealThreatComponents.h"
 #include "DirectHealImpactContract.h"
 #include "DirectDamageImpactContract.h"
@@ -244,6 +245,79 @@ public:
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
     bool startSucceeds = true;
+};
+
+class MockDirectDamageRuntime final : public CoreActionRuntime
+{
+public:
+    CoreActionResolution ResolveUnitContext(
+        DecisionContext const&, Guid targetGuid) const override
+    {
+        CoreActionResolution result;
+        result.status = CoreActionResolveStatus::Resolved;
+        result.actor = reinterpret_cast<Player*>(
+            const_cast<MockDirectDamageRuntime*>(this));
+        result.map = reinterpret_cast<Map*>(
+            const_cast<MockDirectDamageRuntime*>(this));
+        result.target = targetGuid
+            ? reinterpret_cast<Unit*>(const_cast<MockDirectDamageRuntime*>(this))
+            : nullptr;
+        result.reason = "mock_direct_damage_resolved";
+        return result;
+    }
+
+    ThreatImpactEstimate EstimateDirectDamageThreatImpact(
+        DecisionContext const& context, Guid, Guid targetGuid,
+        std::uint32_t spellId) const override
+    {
+        ++estimateCount;
+        ThreatImpactEstimate estimate;
+        estimate.completeness = ThreatImpactCompleteness::Complete;
+        estimate.snapshotEpoch = context.snapshot.epoch;
+        estimate.reservationDurationMs = 15000;
+        estimate.reason = "mock_smite_upper_bound";
+        ThreatImpactEntry impact;
+        impact.threatOwnerGuid = context.bot.guid;
+        impact.hostileGuid = targetGuid;
+        impact.threatPoints = 15.0f;
+        impact.source = ThreatImpactSource::DirectDamage;
+        impact.bound = ThreatImpactBound::UpperBound;
+        estimate.impacts.push_back(impact);
+        lastSpellId = spellId;
+        return estimate;
+    }
+
+    bool CanCastDirectDamage(
+        DecisionContext const&, Guid, Guid, std::uint32_t) const override
+    {
+        ++preflightCount;
+        return canCast;
+    }
+
+    bool StartDirectDamage(
+        DecisionContext const&, Guid mainTankGuid, Guid targetGuid,
+        std::uint32_t spellId, ActionId actionId,
+        ThreatActionId threatActionId) override
+    {
+        ++startCount;
+        lastMainTankGuid = mainTankGuid;
+        lastTargetGuid = targetGuid;
+        lastSpellId = spellId;
+        lastActionId = actionId;
+        lastThreatActionId = threatActionId;
+        return startSucceeds;
+    }
+
+    bool canCast = true;
+    bool startSucceeds = true;
+    mutable std::uint32_t estimateCount = 0;
+    mutable std::uint32_t preflightCount = 0;
+    std::uint32_t startCount = 0;
+    mutable std::uint32_t lastSpellId = 0;
+    Guid lastMainTankGuid = 0;
+    Guid lastTargetGuid = 0;
+    ActionId lastActionId = 0;
+    ThreatActionId lastThreatActionId = 0;
 };
 
 class MockWarriorTauntRuntime final : public CoreActionRuntime
@@ -5742,6 +5816,95 @@ void TestDirectHealThreatComponentsSplitAcrossAllHostileReferences() {
         0.0f, 1, components));
 }
 
+void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
+{
+    Fixture f;
+    f.bot.classId = PriestSmiteDirectDamageAction::PriestClassId;
+    f.bot.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
+    f.bot.isPlayerBot = true;
+    f.snapshot.capturedAtMs = 1000;
+    f.snapshot.hostilesComplete = true;
+
+    PartyMemberSnapshot tank;
+    ConfigureMember(tank, 12, PartyRole::MainTank, 100, 100, true);
+    tank.mapId = f.snapshot.mapId;
+    tank.instanceId = f.snapshot.instanceId;
+    tank.victimGuid = 22;
+    f.snapshot.members.push_back(tank);
+
+    HostileSnapshot hostile;
+    hostile.guid = 22;
+    hostile.victimGuid = tank.guid;
+    hostile.alive = true;
+    hostile.crowdControlProtected = false;
+    f.snapshot.hostiles.push_back(hostile);
+
+    MockDirectDamageRuntime runtime;
+    DecisionContext context(f.snapshot, f.bot, f.coordinator, 1000,
+        nullptr, nullptr, nullptr, nullptr, &runtime);
+
+    PriestSmiteDirectDamageAction action;
+    ActionCandidate candidate = Candidate(
+        action.GetName(), 100.0f, ActionChannel::GlobalCooldown);
+    candidate.targetGuid = hostile.guid;
+    candidate.mainTankAssistGuid = tank.guid;
+    candidate.spellId = PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ThreatImpactEstimate const estimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(estimate.completeness == ThreatImpactCompleteness::Complete);
+    assert(estimate.snapshotEpoch == f.snapshot.epoch);
+    assert(estimate.impacts.size() == 1);
+    assert(estimate.impacts[0].hostileGuid == hostile.guid);
+    assert(estimate.impacts[0].threatOwnerGuid == f.bot.guid);
+    assert(estimate.impacts[0].bound == ThreatImpactBound::UpperBound);
+
+    candidate.actionId = 901;
+    candidate.threatActionId = 901;
+    ActionExecutionResult const execution =
+        action.ExecuteDetailed(context, candidate);
+    assert(execution.result == ActionResult::Success);
+    assert(runtime.preflightCount == 1);
+    assert(runtime.startCount == 1);
+    assert(runtime.lastMainTankGuid == tank.guid);
+    assert(runtime.lastTargetGuid == hostile.guid);
+    assert(runtime.lastSpellId == PriestSmiteDirectDamageAction::SmiteRank1SpellId);
+    assert(runtime.lastActionId == candidate.actionId);
+    assert(runtime.lastThreatActionId == candidate.threatActionId);
+
+    // Main Tank target changes are not silently retargeted.
+    f.snapshot.members[1].victimGuid = 23;
+    assert(!action.IsPossible(context, candidate, reason));
+    f.snapshot.members[1].victimGuid = hostile.guid;
+
+    // Incomplete hostile closure and CC-protected targets fail closed.
+    f.snapshot.hostilesComplete = false;
+    assert(!action.IsPossible(context, candidate, reason));
+    f.snapshot.hostilesComplete = true;
+    f.snapshot.hostiles[0].crowdControlProtected = true;
+    assert(!action.IsPossible(context, candidate, reason));
+    f.snapshot.hostiles[0].crowdControlProtected = false;
+
+    // Wrong role/spell and missing exact action reservation identity are rejected.
+    f.bot.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
+    assert(!action.IsPossible(context, candidate, reason));
+    f.bot.roleId = static_cast<std::uint8_t>(PartyRole::RangedDamage);
+    candidate.spellId = 586;
+    assert(!action.IsPossible(context, candidate, reason));
+    candidate.spellId = PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+    candidate.threatActionId = 0;
+    ActionExecutionResult const missingThreatId =
+        action.ExecuteDetailed(context, candidate);
+    assert(missingThreatId.result == ActionResult::Impossible);
+    assert(missingThreatId.reason ==
+        "priest_smite_direct_damage_action_identity_invalid");
+    assert(runtime.startCount == 1);
+}
+
 void TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure() {
     Fixture f;
     f.bot.classId = PriestDirectHealAction::PriestClassId;
@@ -11039,6 +11202,7 @@ int main() {
     TestDirectHealHelpfulProcRiskClassifier();
     TestDirectHealThreatComponentsSplitAcrossAllHostileReferences();
     TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure();
+    TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId();
     TestPriestDirectHealSelectionUsesAffordableClosestRank();
     TestShamanLesserHealingWavePolicyUsesExplicitRankAllowList();
     TestClassNeutralHealerPolicyAcceptsPaladinProfile();

@@ -9067,29 +9067,56 @@ void TestF66iCoreDamageUpperBoundUsesThreatBudgetAndInFlightReservations()
     assert(std::fabs(initial.rawHeadroom - 50.0f) < 0.0001f);
     assert(std::fabs(initial.candidateThreat - 30.0) < 0.0001);
 
-    ThreatReservation existing;
-    existing.ownerGuid = 1303;
-    existing.threatOwnerGuid = dps.guid;
-    existing.hostileGuid = hostile.guid;
-    existing.actionId = coordinator.NextThreatActionId();
-    existing.threatPoints = 21.0f;
-    existing.expiresAtMs = 16000;
-    assert(existing.actionId);
-    assert(coordinator.TryReserveThreatImpact(existing, 1000));
+    ThreatReservation own;
+    own.ownerGuid = dps.guid;
+    own.threatOwnerGuid = dps.guid;
+    own.hostileGuid = hostile.guid;
+    own.actionId = coordinator.NextThreatActionId();
+    own.threatPoints = 30.0f;
+    own.expiresAtMs = 16000;
+    assert(own.actionId);
+    assert(coordinator.TryReserveThreatImpact(own, 1000));
+
+    ThreatReservation competing;
+    competing.ownerGuid = 1303;
+    competing.threatOwnerGuid = dps.guid;
+    competing.hostileGuid = hostile.guid;
+    competing.actionId = coordinator.NextThreatActionId();
+    competing.threatPoints = 10.0f;
+    competing.expiresAtMs = 16000;
+    assert(competing.actionId && competing.actionId != own.actionId);
+    assert(coordinator.TryReserveThreatImpact(competing, 1000));
     assert(std::fabs(coordinator.GetReservedThreatImpact(
-        hostile.guid, dps.guid, 0, 1000) - 21.0f) < 0.0001f);
+        hostile.guid, dps.guid, 0, 1000) - 40.0f) < 0.0001f);
 
-    ThreatImpactBudgetResult overReserved = AssessThreatImpactBudget(
+    // Rechecking after prepare excludes only this action's 30-point hold.
+    // The other action's 10 points remain, so 30 + 10 <= 50 is still safe.
+    ThreatImpactBudgetResult selfExcluded = AssessThreatImpactBudget(
+        snapshot, estimate, coordinator, 1000, 250, nullptr, own.actionId);
+    assert(selfExcluded.status == ThreatImpactBudgetStatus::Safe);
+    assert(std::fabs(selfExcluded.alreadyReserved - 10.0f) < 0.0001f);
+    assert(std::fabs(selfExcluded.projectedThreat - 40.0) < 0.0001);
+
+    // The default path counts both reservations. It must fail closed rather
+    // than silently treating a stale/unknown action ID as this action's hold.
+    ThreatImpactBudgetResult doubleCountVisible = AssessThreatImpactBudget(
         snapshot, estimate, coordinator, 1000, 250, nullptr);
-    // 21 already in flight + 30 candidate > 50 headroom. No new reservation
-    // may be admitted and the existing owner's reservation remains untouched.
-    assert(overReserved.status == ThreatImpactBudgetStatus::Exceeded);
-    assert(overReserved.reason == "projected_threat_exceeds_core_headroom");
-    assert(std::fabs(overReserved.alreadyReserved - 21.0f) < 0.0001f);
-    assert(std::fabs(overReserved.projectedThreat - 51.0) < 0.0001);
-    assert(coordinator.GetThreatReservationCount() == 1u);
+    assert(doubleCountVisible.status == ThreatImpactBudgetStatus::Exceeded);
+    assert(std::fabs(doubleCountVisible.alreadyReserved - 40.0f) < 0.0001f);
+    assert(std::fabs(doubleCountVisible.projectedThreat - 70.0) < 0.0001);
 
-    coordinator.ReleaseThreatAction(existing.actionId, existing.ownerGuid);
+    // The exact excluded action ID cannot hide another owner's reservation.
+    ThreatImpactBudgetResult wrongOwnerExcluded = AssessThreatImpactBudget(
+        snapshot, estimate, coordinator, 1000, 250, nullptr,
+        competing.actionId);
+    assert(wrongOwnerExcluded.status == ThreatImpactBudgetStatus::Exceeded);
+    assert(std::fabs(wrongOwnerExcluded.alreadyReserved - 30.0f) < 0.0001f);
+    assert(std::fabs(wrongOwnerExcluded.projectedThreat - 60.0) < 0.0001);
+
+    coordinator.ReleaseThreatAction(own.actionId, own.ownerGuid);
+    assert(std::fabs(coordinator.GetReservedThreatImpact(
+        hostile.guid, dps.guid, 0, 1000) - 10.0f) < 0.0001f);
+    coordinator.ReleaseThreatAction(competing.actionId, competing.ownerGuid);
     assert(coordinator.GetThreatReservationCount() == 0u);
     ThreatImpactBudgetResult afterRelease = AssessThreatImpactBudget(
         snapshot, estimate, coordinator, 1000, 250, nullptr);

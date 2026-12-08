@@ -28,6 +28,7 @@
 #include "Engine/CoreActionRuntime.h"
 #include "Engine/ThreatReservationTerminalListener.h"
 #include "Engine/HealReservationTerminalListener.h"
+#include "Engine/ControlReservationTerminalListener.h"
 
 class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionObserver,
                    public PartyBotEngine::CoreActionRuntime
@@ -218,6 +219,7 @@ public:
     std::shared_ptr<PartyBotEngine::PartyCoordinator> m_partyCoordinator;
     std::shared_ptr<PartyBotEngine::ThreatReservationTerminalListener> m_threatReservationTerminalListener;
     std::shared_ptr<PartyBotEngine::HealReservationTerminalListener> m_healReservationTerminalListener;
+    std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> m_controlReservationTerminalListener;
     PartyBotEngine::PartyBotEngine m_partyBotEngine;
     PartyBotEngine::BotBehaviorStateMachine m_botBehaviorStateMachine;
     uint32 m_partyCoordinatorMapId = 0;

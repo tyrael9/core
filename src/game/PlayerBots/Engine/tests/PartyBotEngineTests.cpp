@@ -44,6 +44,7 @@
 #include "ThreatBudgetPolicy.h"
 #include "ThreatReservationTerminalListener.h"
 #include "HealReservationTerminalListener.h"
+#include "ControlReservationTerminalListener.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -3371,8 +3372,10 @@ void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
     crowdControl.type = ReservationType::CrowdControl;
     crowdControl.targetGuid = departingTarget;
     crowdControl.ownerGuid = 903;
+    crowdControl.actionId = coordinator.NextActionId();
+    crowdControl.spellId = 118;
     crowdControl.expiresAtMs = 5000;
-    assert(coordinator.TryReserve(crowdControl, 1000));
+    assert(crowdControl.actionId && coordinator.TryReserve(crowdControl, 1000));
 
     Reservation exclusiveTarget;
     exclusiveTarget.type = ReservationType::Target;
@@ -4712,16 +4715,114 @@ void TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity()
 }
 
 void TestReservationOwnershipAndExpiry() {
-    PartyCoordinator coordinator; Reservation r;
-    r.type = ReservationType::CrowdControl; r.targetGuid = 101; r.ownerGuid = 201; r.expiresAtMs = 1500;
-    assert(coordinator.TryReserve(r, 1000));
+    PartyCoordinator coordinator;
+    Reservation r;
+    r.type = ReservationType::CrowdControl;
+    r.targetGuid = 101;
+    r.ownerGuid = 201;
+    r.actionId = coordinator.NextActionId();
+    r.spellId = 118;
+    r.expiresAtMs = 1500;
+    assert(r.actionId && coordinator.TryReserve(r, 1000));
     assert(coordinator.HasReservation(ReservationType::CrowdControl, 101, 202, 1100));
     assert(!coordinator.HasReservation(ReservationType::CrowdControl, 101, 201, 1100));
-    Reservation conflict = r; conflict.ownerGuid = 202;
+    Reservation conflict = r;
+    conflict.ownerGuid = 202;
+    conflict.actionId = coordinator.NextActionId();
     assert(!coordinator.TryReserve(conflict, 1200));
     coordinator.PruneExpired(1500);
     assert(!coordinator.HasReservation(ReservationType::CrowdControl, 101, 202, 1500));
     assert(coordinator.GetReservations().empty());
+}
+
+void TestControlReservationsAreActionScopedAndTerminalReleased()
+{
+    std::shared_ptr<PartyCoordinator> coordinator(new PartyCoordinator());
+    Guid const targetGuid = 101;
+    Guid const ownerGuid = 201;
+    Guid const competingOwnerGuid = 202;
+
+    Reservation missingIdentity;
+    missingIdentity.type = ReservationType::CrowdControl;
+    missingIdentity.targetGuid = targetGuid;
+    missingIdentity.ownerGuid = ownerGuid;
+    missingIdentity.expiresAtMs = 5000;
+    assert(!coordinator->TryReserve(missingIdentity, 1000));
+
+    Reservation crowdControl;
+    crowdControl.type = ReservationType::CrowdControl;
+    crowdControl.targetGuid = targetGuid;
+    crowdControl.ownerGuid = ownerGuid;
+    crowdControl.actionId = coordinator->NextActionId();
+    crowdControl.spellId = 118;
+    crowdControl.expiresAtMs = 5000;
+    assert(crowdControl.actionId && coordinator->TryReserve(crowdControl, 1000));
+
+    Reservation interrupt = crowdControl;
+    interrupt.type = ReservationType::Interrupt;
+    interrupt.actionId = coordinator->NextActionId();
+    interrupt.spellId = 1766;
+    assert(interrupt.actionId && coordinator->TryReserve(interrupt, 1000));
+
+    Reservation dispel = crowdControl;
+    dispel.type = ReservationType::Dispel;
+    dispel.actionId = coordinator->NextActionId();
+    dispel.spellId = 527;
+    assert(dispel.actionId && coordinator->TryReserve(dispel, 1000));
+    assert(coordinator->GetReservations().size() == 3);
+
+    Reservation competitor = crowdControl;
+    competitor.ownerGuid = competingOwnerGuid;
+    competitor.actionId = coordinator->NextActionId();
+    assert(!coordinator->TryReserve(competitor, 1100));
+
+    // A same-owner successor replaces the same target/type row. A late
+    // terminal for its predecessor must not release the successor's claim.
+    ActionId const staleCrowdControlActionId = crowdControl.actionId;
+    crowdControl.actionId = coordinator->NextActionId();
+    assert(crowdControl.actionId &&
+        coordinator->TryReserve(crowdControl, 1200));
+    assert(coordinator->GetReservations().size() == 3);
+    assert(!coordinator->ReleaseReservation(
+        ReservationType::CrowdControl, targetGuid, ownerGuid,
+        staleCrowdControlActionId, 118));
+
+    ControlReservationTerminalListener listener(ownerGuid, coordinator);
+    CoreSpellTerminalEvent event;
+    event.actionId = staleCrowdControlActionId;
+    event.targetGuid = targetGuid;
+    event.spellId = 118;
+    event.encounterId = 777;
+    listener.OnCoreSpellTerminal(event);
+    assert(coordinator->GetReservations().size() == 3);
+
+    event.actionId = crowdControl.actionId;
+    event.encounterId = 0; // out-of-combat terminals are valid without an encounter
+    listener.OnCoreSpellTerminal(event);
+    assert(coordinator->GetReservations().size() == 2);
+
+    event.actionId = interrupt.actionId;
+    event.spellId = interrupt.spellId;
+    listener.OnCoreSpellTerminal(event);
+    assert(coordinator->GetReservations().size() == 1);
+    assert(std::any_of(coordinator->GetReservations().begin(),
+        coordinator->GetReservations().end(),
+        [](Reservation const& row) { return row.type == ReservationType::Dispel; }));
+
+    event.actionId = dispel.actionId;
+    event.spellId = dispel.spellId;
+    listener.OnCoreSpellTerminal(event);
+    assert(coordinator->GetReservations().empty());
+
+    // Missing IDs remain fail-closed on both reserve and release paths.
+    assert(!coordinator->ReleaseReservation(
+        ReservationType::Interrupt, targetGuid, ownerGuid, 0, 1766));
+    Reservation noDispelIdentity;
+    noDispelIdentity.type = ReservationType::Dispel;
+    noDispelIdentity.targetGuid = targetGuid;
+    noDispelIdentity.ownerGuid = ownerGuid;
+    noDispelIdentity.expiresAtMs = 5000;
+    assert(!coordinator->TryReserve(noDispelIdentity, 2000));
 }
 void TestResurrectionReservationOwnershipExpiryAndCompetition()
 {
@@ -10983,8 +11084,10 @@ void TestCoordinatorReleasesOnlyExactReservationOwnerAndTarget() {
     third.type = ReservationType::Dispel;
     third.targetGuid = 100;
     third.ownerGuid = 1;
+    third.actionId = coordinator.NextActionId();
+    third.spellId = 527;
     third.expiresAtMs = 10000;
-    assert(coordinator.TryReserve(third, 1000));
+    assert(third.actionId && coordinator.TryReserve(third, 1000));
 
     assert(coordinator.GetReservations().size() == 3);
     assert(coordinator.ReleaseReservation(ReservationType::Resurrection, 100, 1));
@@ -11180,6 +11283,7 @@ int main() {
     TestTankDpsDecisionsConsumeHostileLeases();
     TestHostileOwnershipLeasesRejectIncompleteAndAmbiguousIdentity();
     TestReservationOwnershipAndExpiry();
+    TestControlReservationsAreActionScopedAndTerminalReleased();
     TestResurrectionReservationOwnershipExpiryAndCompetition();
     TestThreatReservationAggregationAndActionRelease();
     TestThreatReservationExpiryAndClockWrap();

@@ -3037,6 +3037,17 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     } else
         m_healReservationTerminalListener->SetCoordinator(m_partyCoordinator);
 
+    if (!m_controlReservationTerminalListener)
+    {
+        std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> listener =
+            std::make_shared<PartyBotEngine::ControlReservationTerminalListener>(
+                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+        if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
+            m_controlReservationTerminalListener = listener;
+    }
+    else
+        m_controlReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+
     m_partyCoordinator->ConfigureEncounterTraceBudget(detailBudget, importantBudget);
     m_partyCoordinator->PruneExpired(nowMs);
     PartyBotEngine::PartySnapshot const* snapshot =

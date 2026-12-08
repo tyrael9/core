@@ -275,6 +275,12 @@ bool PartyCoordinator::TryReserve(Reservation const& reservation, std::uint32_t 
         return true;
     }
 
+    if ((reservation.type == ReservationType::CrowdControl ||
+         reservation.type == ReservationType::Interrupt ||
+         reservation.type == ReservationType::Dispel) &&
+        (!reservation.actionId || !reservation.spellId))
+        return false;
+
     for (auto& existing : m_reservations) {
         if (existing.type != reservation.type || existing.targetGuid != reservation.targetGuid)
             continue;
@@ -354,8 +360,12 @@ bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
 bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
                                                 Guid ownerGuid, ActionId actionId,
                                                 std::uint32_t spellId) {
-    if (type != ReservationType::Heal || !targetGuid || !ownerGuid ||
-        !actionId || !spellId)
+    bool const actionScopedType =
+        type == ReservationType::Heal ||
+        type == ReservationType::CrowdControl ||
+        type == ReservationType::Interrupt ||
+        type == ReservationType::Dispel;
+    if (!actionScopedType || !targetGuid || !ownerGuid || !actionId || !spellId)
         return false;
     std::size_t const originalSize = m_reservations.size();
     m_reservations.erase(std::remove_if(m_reservations.begin(), m_reservations.end(),

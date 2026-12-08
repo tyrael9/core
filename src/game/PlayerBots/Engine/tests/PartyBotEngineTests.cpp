@@ -9018,6 +9018,91 @@ void TestThreatImpactBudgetUsesFanoutAndReservations() {
     assert(std::fabs(reservationConflict.projectedThreat - 21.0) < 0.0001);
 }
 
+void TestF66iCoreDamageUpperBoundUsesThreatBudgetAndInFlightReservations()
+{
+    PartySnapshot snapshot;
+    snapshot.epoch = 166;
+    snapshot.capturedAtMs = 1000;
+
+    PartyMemberSnapshot tank, dps;
+    ConfigureMember(tank, 1101, PartyRole::Tank, 100, 100, true);
+    ConfigureMember(dps, 1202, PartyRole::RangedDamage, 100, 100);
+    snapshot.members = {tank, dps};
+
+    HostileSnapshot hostile;
+    ConfigureThreat(hostile, tank.guid, 100.0f, dps.guid, 80.0f, false);
+    hostile.guid = 66001;
+    snapshot.hostiles = {hostile};
+
+    // Mirrors F66h's Core estimate shape: direct damage and flat SpellThreat
+    // stay separate rows, both marked UpperBound for the same recipient pair.
+    ThreatImpactEstimate estimate;
+    estimate.completeness = ThreatImpactCompleteness::Complete;
+    estimate.snapshotEpoch = snapshot.epoch;
+    estimate.reservationDurationMs = 15000;
+    estimate.reason = "f66i_core_damage_and_flat_threat_upper_bound";
+    ThreatImpactEntry direct;
+    direct.threatOwnerGuid = dps.guid;
+    direct.hostileGuid = hostile.guid;
+    direct.threatPoints = 24.0f;
+    direct.source = ThreatImpactSource::DirectDamage;
+    direct.bound = ThreatImpactBound::UpperBound;
+    ThreatImpactEntry flat = direct;
+    flat.threatPoints = 6.0f;
+    flat.source = ThreatImpactSource::FlatSpellThreat;
+    estimate.impacts = {direct, flat};
+
+    assert(IsWellFormedThreatImpactEstimate(estimate));
+    assert(estimate.impacts[0].bound == ThreatImpactBound::UpperBound);
+    assert(estimate.impacts[1].bound == ThreatImpactBound::UpperBound);
+
+    PartyCoordinator coordinator;
+    ThreatImpactBudgetResult initial = AssessThreatImpactBudget(
+        snapshot, estimate, coordinator, 1000, 250, nullptr);
+    // Ranged threshold is 130, Tank threat is 100, and the DPS has 80;
+    // the exact headroom is 50, so this 30-point upper bound is admissible.
+    assert(initial.status == ThreatImpactBudgetStatus::Safe);
+    assert(initial.hostileGuid == hostile.guid);
+    assert(initial.threatOwnerGuid == dps.guid);
+    assert(std::fabs(initial.rawHeadroom - 50.0f) < 0.0001f);
+    assert(std::fabs(initial.candidateThreat - 30.0) < 0.0001);
+
+    ThreatReservation existing;
+    existing.ownerGuid = 1303;
+    existing.threatOwnerGuid = dps.guid;
+    existing.hostileGuid = hostile.guid;
+    existing.actionId = coordinator.NextThreatActionId();
+    existing.threatPoints = 21.0f;
+    existing.expiresAtMs = 16000;
+    assert(existing.actionId);
+    assert(coordinator.TryReserveThreatImpact(existing, 1000));
+    assert(std::fabs(coordinator.GetReservedThreatImpact(
+        hostile.guid, dps.guid, 0, 1000) - 21.0f) < 0.0001f);
+
+    ThreatImpactBudgetResult overReserved = AssessThreatImpactBudget(
+        snapshot, estimate, coordinator, 1000, 250, nullptr);
+    // 21 already in flight + 30 candidate > 50 headroom. No new reservation
+    // may be admitted and the existing owner's reservation remains untouched.
+    assert(overReserved.status == ThreatImpactBudgetStatus::Exceeded);
+    assert(overReserved.reason == "projected_threat_exceeds_core_headroom");
+    assert(std::fabs(overReserved.alreadyReserved - 21.0f) < 0.0001f);
+    assert(std::fabs(overReserved.projectedThreat - 51.0) < 0.0001);
+    assert(coordinator.GetThreatReservationCount() == 1u);
+
+    coordinator.ReleaseThreatAction(existing.actionId, existing.ownerGuid);
+    assert(coordinator.GetThreatReservationCount() == 0u);
+    ThreatImpactBudgetResult afterRelease = AssessThreatImpactBudget(
+        snapshot, estimate, coordinator, 1000, 250, nullptr);
+    assert(afterRelease.status == ThreatImpactBudgetStatus::Safe);
+
+    ThreatImpactEstimate stale = estimate;
+    stale.snapshotEpoch = snapshot.epoch - 1u;
+    ThreatImpactBudgetResult staleResult = AssessThreatImpactBudget(
+        snapshot, stale, coordinator, 1000, 250, nullptr);
+    assert(staleResult.status == ThreatImpactBudgetStatus::Unknown);
+    assert(staleResult.reason == "threat_impact_estimate_invalid_or_stale");
+}
+
 void TestThreatImpactBudgetUnknownAndCurrentVictimCases() {
     PartySnapshot snapshot;
     snapshot.epoch = 91;
@@ -10954,6 +11039,7 @@ int main() {
     TestTankAggroRecoveryRequiresExistingThreatAndCoreSwitchMargin();
     TestActionThreatImpactContractDefaultsUnknownAndValidatesCompleteness();
     TestThreatImpactBudgetUsesFanoutAndReservations();
+    TestF66iCoreDamageUpperBoundUsesThreatBudgetAndInFlightReservations();
     TestThreatImpactBudgetUnknownAndCurrentVictimCases();
     TestEngineThreatBudgetPetRecipientReservation();
     TestEngineThreatBudgetSelectionAndExecutionReservations();

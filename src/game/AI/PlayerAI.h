@@ -44,7 +44,9 @@ enum class PlayerSpellCastAdmissionPolicy : uint8
     DeferEffectsUntilImpact,
     // Separate hostile direct-damage contract. Its own Core shape/context gate
     // and typed authorization callback remain fail-closed by default.
-    DeferDirectDamageEffectsUntilImpact
+    DeferDirectDamageEffectsUntilImpact,
+    // Isolated, fail-closed CC admission; only the explicit Polymorph contract opts in.
+    DeferCrowdControlEffectsUntilImpact
 };
 
 class PlayerAI

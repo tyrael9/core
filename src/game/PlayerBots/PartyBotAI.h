@@ -131,6 +131,14 @@ public:
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId, PartyBotEngine::ActionId actionId,
         PartyBotEngine::ThreatActionId threatActionId) final;
+    bool CanCastCrowdControl(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+    bool StartCrowdControl(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+        PartyBotEngine::ActionId actionId) final;
+    bool OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell) final;
     bool CanCastWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
@@ -254,6 +262,15 @@ public:
     uint32 m_pendingDirectDamageMapId = 0;
     uint32 m_pendingDirectDamageInstanceId = 0;
     bool m_pendingDirectDamageSpellBound = false;
+    // F66m: one exact single-target control action may be in flight per Bot.
+    PartyBotEngine::ActionId m_pendingCrowdControlActionId = 0;
+    PartyBotEngine::Guid m_pendingCrowdControlTargetGuid = 0;
+    std::uint64_t m_pendingCrowdControlEncounterId = 0;
+    std::uint32_t m_pendingCrowdControlSpellId = 0;
+    std::uint32_t m_pendingCrowdControlGroupId = 0;
+    std::uint32_t m_pendingCrowdControlMapId = 0;
+    std::uint32_t m_pendingCrowdControlInstanceId = 0;
+    bool m_pendingCrowdControlSpellBound = false;
 
     void ClearPendingDirectDamageAction();
     void ClearPendingCrowdControlAction();

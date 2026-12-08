@@ -36090,6 +36090,67 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool const f66jPriestCreated = f66jHostileCreated &&
         CreateSimulatorPlayer(map, partyFaction, f66jPriestSession, f66jPriest,
             0.0f, 6.0f, 4.0f, CLASS_PRIEST, F66C_PRIEST_SMITE_RANK1);
+
+    // Match F66e's known clean Human Priest baseline. These are disposable
+    // simulator actors, so remove only the freshly-created Priest's innate
+    // starting auras; the production estimator keeps its strict no-aura gate.
+    uint32 const f66jInitialPlayerAuraCount = f66jPriestCreated
+        ? static_cast<uint32>(f66jPriest->GetSpellAuraHolderMap().size()) : 0u;
+    if (f66jPriestCreated && f66jInitialPlayerAuraCount != 0u)
+    {
+        for (auto const& auraEntry : f66jPriest->GetSpellAuraHolderMap())
+        {
+            SpellAuraHolder const* holder = auraEntry.second;
+            if (!holder)
+                continue;
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F66j baseline Priest Aura: spell=%u passive=%u positive=%u.",
+                holder->GetId(), holder->IsPassive() ? 1u : 0u,
+                holder->IsPositive() ? 1u : 0u);
+        }
+        f66jPriest->RemoveAllAuras();
+    }
+    bool const f66jInitialPlayerAurasCleared = f66jPriestCreated &&
+        f66jPriest->GetSpellAuraHolderMap().empty();
+    uint32 const f66jInitialHostileAuraCount =
+        f66jHostileCreated && f66jHostile.creature
+            ? static_cast<uint32>(
+                f66jHostile.creature->GetSpellAuraHolderMap().size()) : 0u;
+    if (f66jHostileCreated && f66jHostile.creature)
+    {
+        for (auto const& auraEntry :
+             f66jHostile.creature->GetSpellAuraHolderMap())
+        {
+            SpellAuraHolder const* holder = auraEntry.second;
+            if (!holder)
+                continue;
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                "[PartyBotSimulator] F66j baseline hostile Aura: spell=%u passive=%u positive=%u.",
+                holder->GetId(), holder->IsPassive() ? 1u : 0u,
+                holder->IsPositive() ? 1u : 0u);
+        }
+    }
+    int32 const f66jSpellPowerDone = f66jPriestCreated
+        ? f66jPriest->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY) : -1;
+    int32 const f66jSpellPowerTaken =
+        f66jHostileCreated && f66jHostile.creature
+            ? f66jHostile.creature->SpellBaseDamageBonusTaken(
+                SPELL_SCHOOL_MASK_HOLY) : -1;
+    bool const f66jFixtureImpactStateSafe =
+        f66jInitialPlayerAurasCleared &&
+        f66jInitialHostileAuraCount == 0u &&
+        f66jSpellPowerDone == 0 && f66jSpellPowerTaken == 0;
+    sLog.Out(LOG_BASIC,
+        f66jFixtureImpactStateSafe ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j baseline impact state: priestAuraBefore=%u priestAuraAfter=%u priestAurasCleared=%u hostileAuraCount=%u spellPowerDone=%d spellPowerTaken=%d safe=%u.",
+        f66jInitialPlayerAuraCount,
+        f66jPriestCreated
+            ? static_cast<uint32>(f66jPriest->GetSpellAuraHolderMap().size()) : 0u,
+        f66jInitialPlayerAurasCleared ? 1u : 0u,
+        f66jInitialHostileAuraCount,
+        f66jSpellPowerDone, f66jSpellPowerTaken,
+        f66jFixtureImpactStateSafe ? 1u : 0u);
+
     sLog.Out(LOG_BASIC,
         f66jPriestCreated ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F66j owned actors: hostileCreated=%u priestCreated=%u priestInWorld=%u smiteKnown=%u.",
@@ -36697,7 +36758,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         bool const f66jPendingCleared =
             f66jAI->m_pendingDirectDamageActionId == 0u &&
             !f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        f66jPassed = snapshotReady && unrelatedReserved &&
+        f66jPassed = f66jFixtureImpactStateSafe &&
+            snapshotReady && unrelatedReserved &&
             threatListenerAdded && terminalProbeAdded && actionRegistered &&
             encounter.kind == EncounterTransitionKind::Started &&
             f66jHostileTargetingTank &&

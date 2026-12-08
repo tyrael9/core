@@ -1,6 +1,18 @@
+## Latest aggregate gate — F66i code head 44145ad (Trusted and PR-safe CI passed)
+
+Trusted push [#48006924020](https://github.com/tyrael9/core/actions/runs/48006924020) on [44145ad](https://github.com/tyrael9/core/commit/44145adb0ca24f5771c2862300d64873497d012d) passed pure Engine tests, report collector tests, Configure, the full Linux ARM64 / Vanilla 5875 server/realm build, simulator harness syntax, trusted fixture-secret preflight, and the Core-backed simulator. The simulator ended `passed=1 exitCode=0`; the final five-Player cleanup, GDB inferior, timeout wrapper and aggregate `Runtime PASS` all succeeded. Artifact [#16144327922](https://github.com/tyrael9/core/actions/runs/48006924020/artifacts/16144327922).
+
+PR-safe [#48006936114](https://github.com/tyrael9/core/actions/runs/48006936114) passed pure Engine tests, report collection, Configure, full ARM64 / Vanilla 5875 build and simulator-harness syntax. The private fixture check and simulator were skipped by PR policy; do not count this as a second simulator pass. Generic CI Build was skipped by its path filter.
+
+F66i's exact action-exclusion test is pure-policy evidence executed by both jobs. The Trusted simulator's aggregate Runtime PASS confirms the existing full regression suite on this head, not a Core-dispatched F66i Smite action: that action remains the next F66j gate. No combat strategy was enabled, no image was published and no server/live realm was changed.
+
+## F66i — ThreatBudget upper-bound admission regression (pure-policy accepted)
+
+The pure Engine regression constructs a complete F66h-shaped UpperBound with separate DirectDamage and FlatSpellThreat rows. It proves the budget accepts the 30-point bound under 50 points of ranged headroom; action-scoped revalidation excludes its own 30-point reservation but keeps a competing 10-point hold; an unrelated action ID cannot hide the other row; exact releases clear only the specified rows; and an old snapshot epoch is Unknown. This validates the new `exceptThreatActionId` policy contract, not a real Spell::prepare/impact flow.
+
 # Core-backed PartyBot combat simulator
 
-## Latest aggregate gate — explicit Core reflect outcome, passive-target isolation, and isolated Smite stage pending Trusted
+## Historical aggregate gate — explicit Core reflect outcome and passive-target isolation
 
 The last historical full pass was Trusted push [#47791086492](https://github.com/tyrael9/core/actions/runs/47791086492) on code head [ac87329](https://github.com/tyrael9/core/commit/ac8732902e08710c86da8452280182a2db5749c7), which passed the full Core-backed simulator, GDB inferior and timeout-wrapper checks. F66c recorded a real Human Priest Smite 585 cast (hostile health 100000>99984; threat 0>16); F66d recorded caster HP 1717>1699 and original hostile unchanged. Later Trusted [#47892760904](https://github.com/tyrael9/core/actions/runs/47892760904) passed F66c, reported Player heal true, and captured original-target Core `TargetInfo`: `miss=11` (`SPELL_MISS_REFLECT`) and `reflectResult=0` (`SPELL_MISS_NONE`), caster HP 1717>1698 and unchanged target HP. That proves Core selected reflection. The runner failed only because it additionally required `TargetInfo.processed=1`, which the fixture had not sampled before the active Spell object disappeared. The independent matrix correctly reported `playerHeal=1 smiteDamage=0`. Commit [0c6ddf1](https://github.com/tyrael9/core/commit/0c6ddf1d82beb43d351faed4bb6d241106c2e06f) removes the unobservable processed requirement, verifies the static reflectability bit read by the Spell constructor, and sets the hostile Passive/clears combat to isolate reflected damage from unrelated melee. Trusted [#47895228459](https://github.com/tyrael9/core/actions/runs/47895228459) is pending; no F66d/F66e aggregate acceptance is claimed yet.
 

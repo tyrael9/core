@@ -67,9 +67,13 @@ inline ThreatImpactEstimate EstimateAppliedDirectDamageComponent(
     return estimate;
 }
 
-// A bounded pre-cast estimate for one instant, non-reflectable, direct magic
-// damage spell. It deliberately requires no active Aura holders on either
-// actor and no spell proc/script/child paths; richer combat states stay Unknown.
+// A bounded pre-cast estimate for one single-hostile direct magic-damage
+// spell. It deliberately requires no active Aura holders on either actor and
+// no spell proc/script/child paths; richer combat states stay Unknown.
+// A SpellEntry's reflectable bit is not itself a reflection: Core resolves
+// reflection against the target's live Aura state. The separate pre-impact
+// admission gate requires the exact TargetInfo row to be an unreflected hit,
+// so a reflect result can never authorize this outbound damage estimate.
 // The damage bound uses Core's maximum effect-value calculation, then compares
 // ordinary and critical Core damage. Threat is projected through the same spell
 // multiplier and ThreatCalcHelper used by the eventual DealDamage path.
@@ -119,7 +123,6 @@ inline DirectDamageThreatUpperBound EstimateSupportedDirectDamageThreatUpperBoun
         spellInfo->ScriptId != 0u ||
         spellInfo->procFlags != 0u ||
         sSpellMgr.GetSpellProcEvent(spellInfo->Id) != nullptr ||
-        spellInfo->IsReflectableSpell() ||
         spellInfo->IsAreaOfEffectSpell() ||
         spellInfo->CanTriggerWeaponProcs() ||
         spellInfo->HasDirectThreatIncreaseEffect())

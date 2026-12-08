@@ -36427,7 +36427,96 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             DecisionReport report = f66jAI->m_partyBotEngine.Evaluate(context);
             if (report.selectedIndices.size() != 1u ||
                 report.selectedIndices.front() >= report.candidates.size())
+            {
+                PriestSmiteDirectDamageAction diagnosticAction;
+                ActionCandidate diagnosticCandidate;
+                diagnosticCandidate.actionName =
+                    "core_priest_smite_direct_damage";
+                diagnosticCandidate.targetGuid =
+                    f66jHostile.creature->GetObjectGuid().GetRawValue();
+                diagnosticCandidate.mainTankAssistGuid =
+                    f66jTank->GetObjectGuid().GetRawValue();
+                diagnosticCandidate.spellId = F66C_PRIEST_SMITE_RANK1;
+                diagnosticCandidate.basePriority = 400.0f;
+                diagnosticCandidate.channel = ActionChannel::GlobalCooldown;
+                std::string possibleReason;
+                bool const possible = diagnosticAction.IsPossible(
+                    context, diagnosticCandidate, possibleReason);
+                std::string usefulReason;
+                bool const useful = possible && diagnosticAction.IsUseful(
+                    context, diagnosticCandidate, usefulReason);
+                ThreatImpactEstimate const directEstimate =
+                    diagnosticAction.EstimateThreatImpact(
+                        context, diagnosticCandidate);
+                bool const directCanCast = f66jAI->CanCastDirectDamage(
+                    context, diagnosticCandidate.mainTankAssistGuid,
+                    diagnosticCandidate.targetGuid, diagnosticCandidate.spellId);
+                sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                    "[PartyBotSimulator] F66j Engine selection diagnostics: triggers=%u candidates=%u selected=%u botPlayer=%u online=%u alive=%u class=%u role=%u currentSpell=%u snapshotEpoch=%u captureAgeMs=%u group=%u hostilesComplete=%u tankVictimMatch=%u targetVictimMatch=%u possible=%u possibleReason=%s useful=%u usefulReason=%s directCanCast=%u estimateCompleteness=%u estimateRows=%u estimateDuration=%u estimateEpoch=%u estimateReason=%s.",
+                    static_cast<uint32>(report.triggerEvaluations.size()),
+                    static_cast<uint32>(report.candidates.size()),
+                    static_cast<uint32>(report.selectedIndices.size()),
+                    context.bot.isPlayerBot ? 1u : 0u,
+                    context.bot.online ? 1u : 0u,
+                    context.bot.alive ? 1u : 0u,
+                    static_cast<uint32>(context.bot.classId),
+                    static_cast<uint32>(context.bot.roleId),
+                    context.bot.currentSpellId,
+                    context.snapshot.epoch,
+                    static_cast<uint32>(context.nowMs -
+                        context.snapshot.capturedAtMs),
+                    context.snapshot.groupId,
+                    context.snapshot.hostilesComplete ? 1u : 0u,
+                    context.snapshot.FindMember(
+                        diagnosticCandidate.mainTankAssistGuid) &&
+                        context.snapshot.FindMember(
+                            diagnosticCandidate.mainTankAssistGuid)->victimGuid ==
+                            diagnosticCandidate.targetGuid ? 1u : 0u,
+                    context.snapshot.FindHostile(
+                        diagnosticCandidate.targetGuid) &&
+                        context.snapshot.FindHostile(
+                            diagnosticCandidate.targetGuid)->victimGuid ==
+                            diagnosticCandidate.mainTankAssistGuid ? 1u : 0u,
+                    possible ? 1u : 0u,
+                    possibleReason.empty() ? "none" : possibleReason.c_str(),
+                    useful ? 1u : 0u,
+                    usefulReason.empty() ? "none" : usefulReason.c_str(),
+                    directCanCast ? 1u : 0u,
+                    static_cast<uint32>(directEstimate.completeness),
+                    static_cast<uint32>(directEstimate.impacts.size()),
+                    directEstimate.reservationDurationMs,
+                    directEstimate.snapshotEpoch,
+                    directEstimate.reason.empty() ? "none" :
+                        directEstimate.reason.c_str());
+                for (TriggerEvaluation const& trigger : report.triggerEvaluations)
+                    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                        "[PartyBotSimulator] F66j trigger: strategy=%s trigger=%s status=%u candidates=%u interval=%u.",
+                        trigger.strategyName.c_str(),
+                        trigger.triggerName.c_str(),
+                        static_cast<uint32>(trigger.status),
+                        trigger.candidateCount,
+                        trigger.intervalMs);
+                for (CandidateEvaluation const& candidate : report.candidates)
+                    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                        "[PartyBotSimulator] F66j candidate: strategy=%s trigger=%s action=%s status=%u result=%u reason=%s spell=%u target=%llu mainTank=%llu threatCompleteness=%u threatRows=%u threatReason=%s.",
+                        candidate.candidate.strategyName.c_str(),
+                        candidate.candidate.triggerName.c_str(),
+                        candidate.candidate.actionName.c_str(),
+                        static_cast<uint32>(candidate.status),
+                        static_cast<uint32>(candidate.actionResult),
+                        candidate.reason.empty() ? "none" :
+                            candidate.reason.c_str(),
+                        candidate.candidate.spellId,
+                        static_cast<unsigned long long>(
+                            candidate.candidate.targetGuid),
+                        static_cast<unsigned long long>(
+                            candidate.candidate.mainTankAssistGuid),
+                        static_cast<uint32>(candidate.threatImpact.completeness),
+                        static_cast<uint32>(candidate.threatImpact.impacts.size()),
+                        candidate.threatImpact.reason.empty() ? "none" :
+                            candidate.threatImpact.reason.c_str());
                 return false;
+            }
 
             // Immediate actions are executed by ExecuteSelected directly.
             // ExecuteDecisionCycle's summary counts queued continuations, not

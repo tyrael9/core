@@ -31578,6 +31578,18 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         uint32 f66mHealthBeforeLate = 0;
         bool f66mGcdBeforeLate = false;
         bool f66mReadyBeforeLate = false;
+        // The earlier F59-F64 Tank fixture temporarily replaces the Mage
+        // Player's ranged-DPS adapter with its Tank adapter. Reattach the
+        // original DPS adapter while building the F66m Mage snapshot, then
+        // restore the prior adapter before leaving this fixture.
+        PlayerAI* const f66mPreviousBotAI = bot ? bot->AI() : nullptr;
+        bool f66mMageRoleInstalled = false;
+        bool f66mRoleRestored = false;
+        if (bot && actionRuntime)
+        {
+            bot->SetAI(actionRuntime.get());
+            f66mMageRoleInstalled = bot->AI() == actionRuntime.get();
+        }
 
         bot->AttackStop();
         bot->CombatStop(false);
@@ -31634,7 +31646,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 f66mSnapshot.FindMember(botGuid.GetRawValue());
             HostileSnapshot const* f66mHostile =
                 f66mSnapshot.FindHostile(engineCrowdControlTargetGuid);
-            f66mSnapshotValid = mainTankEngaged &&
+            f66mSnapshotValid = f66mMageRoleInstalled && mainTankEngaged &&
                 f66mCoordinator->HasActiveEncounter() &&
                 f66mSnapshot.hostilesComplete &&
                 f66mSnapshot.groupId == group->GetId() &&
@@ -31887,8 +31899,11 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             actionRuntime->m_partyCoordinatorInstanceId =
                 previousCoordinatorInstanceId;
         }
+        if (bot)
+            bot->SetAI(f66mPreviousBotAI);
+        f66mRoleRestored = !bot || bot->AI() == f66mPreviousBotAI;
 
-        f66mPassed = actorsCreated && f66mSnapshotValid &&
+        f66mPassed = actorsCreated && f66mRoleRestored && f66mSnapshotValid &&
             f66mActionRegistered && f66mTriggerRegistered &&
             f66mSelected && f66mDispatched && f66mSpellBound &&
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
@@ -31896,7 +31911,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
             f66mLateReservationReleased && f66mCleanup;
         sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66m Core CC action: snapshot=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            f66mMageRoleInstalled ? 1u : 0u,
+            f66mRoleRestored ? 1u : 0u,
             f66mSnapshotValid ? 1u : 0u,
             f66mActionRegistered ? 1u : 0u,
             f66mTriggerRegistered ? 1u : 0u,

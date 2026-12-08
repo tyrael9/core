@@ -68,6 +68,9 @@ public:
                              uint64 encounterId, uint32 spellId,
                              uint64 targetGuid, bool success,
                              bool interrupted, bool engineAction) final;
+    PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
+        Spell const* spell) final;
+    bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;
     uint64 OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot) final;
     uint64 OnItemUseChildPreparing(uint64 itemUseId, uint8 slotIndex,
@@ -114,6 +117,19 @@ public:
     bool StartDirectHeal(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+    PartyBotEngine::ThreatImpactEstimate EstimateDirectDamageThreatImpact(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
+        std::uint32_t spellId) const final;
+    bool CanCastDirectDamage(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
+        std::uint32_t spellId) const final;
+    bool StartDirectDamage(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
+        std::uint32_t spellId, PartyBotEngine::ActionId actionId,
+        PartyBotEngine::ThreatActionId threatActionId) final;
     bool CanCastWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
@@ -226,7 +242,18 @@ public:
     mutable uint64 m_pendingCastTraceTargetGuid = 0;
     mutable uint32 m_pendingCastTraceSpellId = 0;
     mutable bool m_pendingCastTraceSpellBound = false;
+    // F66j: only one root Smite action can be in flight per PartyBotAI instance.
+    uint64 m_pendingDirectDamageActionId = 0;
+    uint64 m_pendingDirectDamageEncounterId = 0;
+    uint64 m_pendingDirectDamageMainTankGuid = 0;
+    uint64 m_pendingDirectDamageTargetGuid = 0;
+    uint32 m_pendingDirectDamageSpellId = 0;
+    uint32 m_pendingDirectDamageGroupId = 0;
+    uint32 m_pendingDirectDamageMapId = 0;
+    uint32 m_pendingDirectDamageInstanceId = 0;
+    bool m_pendingDirectDamageSpellBound = false;
 
+    void ClearPendingDirectDamageAction();
     void UpdatePartyBotEngineShadow();
 };
 

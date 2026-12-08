@@ -31572,6 +31572,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         bool f66mLateNoSideEffects = false;
         bool f66mLateReservationReleased = false;
         bool f66mCleanup = false;
+        bool f66mPreResetCastIdle = false;
+        bool f66mPreResetSpellReady = false;
+        bool f66mPreResetGcdClear = false;
+        bool f66mInitialCastIdle = false;
+        bool f66mInitialSpellReady = false;
+        bool f66mInitialGcdClear = false;
         uint64 f66mFirstActionId = 0;
         uint64 f66mLateActionId = 0;
         uint32 f66mManaBeforeLate = 0;
@@ -31596,6 +31602,25 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         bot->SetSelectionGuid(ObjectGuid());
         mainTank->AttackStop();
         mainTank->CombatStop(false);
+        // Record the shared simulator state, then isolate the positive
+        // Polymorph cast from cooldown/GCD/current-cast residue left by earlier
+        // fixture stages. The late-denial case below already uses this baseline.
+        if (bot && f66mPolymorphSpell)
+        {
+            f66mPreResetCastIdle =
+                !bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            f66mPreResetSpellReady = bot->IsSpellReady(f66mPolymorphSpell);
+            f66mPreResetGcdClear = !bot->HasGCD(f66mPolymorphSpell);
+            if (bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+            bot->RemoveAllCooldowns(false);
+            bot->ResetGCD();
+            f66mInitialCastIdle =
+                !bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            f66mInitialSpellReady = bot->IsSpellReady(f66mPolymorphSpell);
+            f66mInitialGcdClear = !bot->HasGCD(f66mPolymorphSpell);
+        }
+
         if (engineCrowdControlTarget.creature &&
             engineCrowdControlTargetGuid && actionRuntime &&
             f66mPolymorphSpell && bot->HasSpell(118u))
@@ -31904,6 +31929,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         f66mRoleRestored = !bot || bot->AI() == f66mPreviousBotAI;
 
         f66mPassed = actorsCreated && f66mRoleRestored && f66mSnapshotValid &&
+            f66mInitialCastIdle && f66mInitialSpellReady && f66mInitialGcdClear &&
             f66mActionRegistered && f66mTriggerRegistered &&
             f66mSelected && f66mDispatched && f66mSpellBound &&
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
@@ -31911,10 +31937,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
             f66mLateReservationReleased && f66mCleanup;
         sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
             f66mMageRoleInstalled ? 1u : 0u,
             f66mRoleRestored ? 1u : 0u,
             f66mSnapshotValid ? 1u : 0u,
+            f66mPreResetCastIdle ? 1u : 0u,
+            f66mPreResetSpellReady ? 1u : 0u,
+            f66mPreResetGcdClear ? 1u : 0u,
+            f66mInitialCastIdle ? 1u : 0u,
+            f66mInitialSpellReady ? 1u : 0u,
+            f66mInitialGcdClear ? 1u : 0u,
             f66mActionRegistered ? 1u : 0u,
             f66mTriggerRegistered ? 1u : 0u,
             f66mSelected ? 1u : 0u,

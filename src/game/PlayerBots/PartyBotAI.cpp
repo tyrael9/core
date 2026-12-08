@@ -1251,8 +1251,19 @@ bool PartyBotAI::StartCrowdControl(
 
     me->SetFacingToObject(hostile);
     me->SetTargetGuid(hostile->GetObjectGuid());
-    if (DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+    SpellCastResult const castResult = DoCastSpell(hostile, spell);
+    if (castResult != SPELL_CAST_OK)
     {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotCrowdControl] Core DoCastSpell rejected: spell=%u result=%u actionId=%llu target=%llu spellReady=%u gcd=%u currentGeneric=%u pendingAction=%llu spellBound=%u.",
+            spellId, static_cast<uint32>(castResult),
+            static_cast<unsigned long long>(actionId),
+            static_cast<unsigned long long>(targetGuid),
+            me->IsSpellReady(spell) ? 1u : 0u,
+            me->HasGCD(spell) ? 1u : 0u,
+            me->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? 1u : 0u,
+            static_cast<unsigned long long>(m_pendingCrowdControlActionId),
+            m_pendingCrowdControlSpellBound ? 1u : 0u);
         context.coordinator.ReleaseReservation(
             ReservationType::CrowdControl, targetGuid, ownerGuid,
             actionId, spellId);

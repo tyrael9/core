@@ -1,13 +1,13 @@
 ## F66j — diagnostic Priest Smite CoreAction implementation (validation pending)
 
-Code head [da430ad](https://github.com/tyrael9/core/commit/da430adb6aa702ed900f48c76b36b164f04cae50) adds:
+Code head [de00bae](https://github.com/tyrael9/core/commit/de00baed84d19e308aa0775f71d701598f6744b1) adds:
 - `PriestSmiteDirectDamageAction`, strictly limited to Priest class 5 / Smite 585 / an exact live MainTank-assist target represented by one complete hostile snapshot row.
 - Default-fail-closed `CoreActionRuntime` capabilities and PartyBotAI implementation. Live preflight checks Group/shard identity, MainTank's current victim, one exact hostile, snapshot closure, CC, spellbook ownership, SpellMgr validation, LOS/range, cooldown/GCD and power.
 - Engine action ID binding at root Spell prepare, direct-damage effects deferred to Core impact, typed pre-impact revalidation of the same spell/target/encounter, a fresh upper-bound estimate and F66i budget recheck excluding only this action's reservation.
 - Re-upsert of the estimate rows with the exact action ID; the existing Core terminal listener remains the release authority on Succeeded/Failed/Interrupted.
 - Pure Engine adapter regressions for exact MainTank-target/action identity, target changes, incomplete hostile closure, CC protection, wrong class role/spell and missing action-scoped reservation ID.
 
-**Not yet accepted:** no current-head CI result or F66j Core-backed simulator marker is claimed. PartyBot Core build [#48028675872](https://github.com/tyrael9/core/actions/runs/48028675872) is still running Linux ARM64 / Vanilla 5875. Generic CI Build [#48028676139](https://github.com/tyrael9/core/actions/runs/48028676139) was skipped by the existing path filter. The new action is intentionally absent from `ProductionStrategies` and cannot be selected by production policies.
+**Not yet accepted:** [#48028675872](https://github.com/tyrael9/core/actions/runs/48028675872) passed the pure Engine suite and report collector but failed the server compile at `GetPower(uint32)`; [de00bae](https://github.com/tyrael9/core/commit/de00baed84d19e308aa0775f71d701598f6744b1) fixes this by checking Priest `POWER_MANA`. The current-head rerun [#48029256371](https://github.com/tyrael9/core/actions/runs/48029256371) is queued/pending; intervening pre-fix run [#48029180403](https://github.com/tyrael9/core/actions/runs/48029180403) is still executing. Generic CI Build [#48029256623](https://github.com/tyrael9/core/actions/runs/48029256623) was skipped by the existing path filter. No F66j Core-backed simulator marker is claimed. The new action is intentionally absent from `ProductionStrategies` and cannot be selected by production policies.
 
 **Next validation:** current-head pure tests/build; then a Trusted Core-backed simulator path through Engine admission, root Spell prepare, typed impact authorization, actual Smite damage/ThreatManager containment, side-effect-free rejection and exact reservation cleanup for all three Core terminal states.
 

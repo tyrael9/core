@@ -36284,6 +36284,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     bool f66jHostileTargetingTank = false;
     bool f66jPassed = false;
+    bool f66kPassed = false;
     if (f66jActorsReady && f66jAI)
     {
         f66jHostile.creature->SetFactionTemplateId(unusedHostileFaction);
@@ -36472,7 +36473,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         float f66kCompetingThreatPoints = 0.0f;
         float f66kBudgetRawHeadroom = 0.0f;
         double f66kBudgetCandidateThreat = 0.0;
-        bool f66kPassed = false;
+        bool f66kCompetingOwnerReservationHeld = false;
 
         auto f66jDispatch = [&](std::uint64_t& actionId,
                                 std::uint32_t& healthBefore,
@@ -36800,7 +36801,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     118u, 0u, f66jPriest);
                 f66kCcAuraApplied = f66kPolymorph &&
                     f66jHostile.creature->HasAuraType(SPELL_AURA_MOD_CONFUSE) &&
-                    PartyBotEngine::IsLiveCrowdControlProtected(
+                    IsLiveCrowdControlProtected(
                         f66jHostile.creature);
                 if (f66kCcAuraApplied && f66kCcReservationHeld)
                     f66jAdvanceTerminal(4u);
@@ -36830,7 +36831,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jHostile.creature->RemoveAurasDueToSpell(118u);
                 f66kCcAuraCleaned =
                     !f66jHostile.creature->HasAura(118u) &&
-                    !PartyBotEngine::IsLiveCrowdControlProtected(
+                    !IsLiveCrowdControlProtected(
                         f66jHostile.creature);
             }
 
@@ -36846,7 +36847,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             bool f66kBudgetReadyBeforeImpact = false;
             bool f66kBudgetGcdBeforeImpact = true;
             bool f66kBudgetDeniedTerminal = false;
-            bool f66kCompetingOwnerReservationHeld = false;
             if (f66kBudgetDispatched)
             {
                 f66kBudgetReadyBeforeImpact = f66jPriest->IsSpellReady(f66eSmite);

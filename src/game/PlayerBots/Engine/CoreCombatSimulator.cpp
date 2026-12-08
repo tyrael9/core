@@ -35171,7 +35171,15 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                  f66dPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
-                map.Update(250);
+                // Advance the caster's Core event processor without entering
+                // Player::Update/RegenerateAll. A reflected self-hit can leave
+                // the caster out of combat, so a full Map::Update may apply
+                // health regeneration later in the same Player update and
+                // erase the HP delta before this fixture samples it.
+                // Unit::Update still runs the real SpellEvent/Spell::finish
+                // path; sampling immediately afterwards observes the applied
+                // reflected damage before any Player regeneration can occur.
+                f66dPlayer->Unit::Update(250, 250);
                 f66dCasterHealthAfter = f66dPlayer->GetHealth();
                 f66dCasterHealthMinimum = std::min(f66dCasterHealthMinimum, f66dCasterHealthAfter);
                 captureF66dTargetInfo();

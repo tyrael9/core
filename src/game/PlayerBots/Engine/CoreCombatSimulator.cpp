@@ -66,6 +66,8 @@
 #include "PlayerBots/Engine/HealingForecast.h"
 #include "PlayerBots/Engine/PriestDirectHealAction.h"
 #include "PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
+#include "PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+#include "PlayerBots/Engine/ControlReservationTerminalListener.h"
 #include "PlayerBots/Engine/ThreatReservationTerminalListener.h"
 #include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
@@ -99,6 +101,51 @@ namespace PartyBotEngine
 {
 namespace
 {
+class F66mPolymorphTrigger final : public Trigger
+{
+public:
+    explicit F66mPolymorphTrigger(Guid targetGuid)
+        : m_targetGuid(targetGuid)
+    {
+    }
+
+    std::string const& GetName() const override { return m_name; }
+
+    bool IsActive(DecisionContext const& context) const override
+    {
+        return m_targetGuid && context.bot.online && context.bot.alive &&
+            context.bot.isPlayerBot &&
+            context.bot.classId == MagePolymorphCrowdControlAction::MageClassId &&
+            context.bot.roleId == static_cast<std::uint8_t>(PartyRole::RangedDamage) &&
+            context.snapshot.hostilesComplete &&
+            context.coordinator.HasActiveEncounter();
+    }
+
+    void CollectCandidates(
+        DecisionContext const& context,
+        std::vector<ActionCandidate>& candidates) const override
+    {
+        HostileSnapshot const* hostile = context.snapshot.FindHostile(m_targetGuid);
+        if (!hostile || !hostile->alive || hostile->crowdControlProtected ||
+            !context.snapshot.groupId ||
+            context.snapshot.mapId != context.bot.mapId ||
+            context.snapshot.instanceId != context.bot.instanceId)
+            return;
+
+        ActionCandidate candidate;
+        candidate.actionName = "core_mage_polymorph_crowd_control";
+        candidate.targetGuid = m_targetGuid;
+        candidate.spellId = MagePolymorphCrowdControlAction::SpellId;
+        candidate.basePriority = 500.0f;
+        candidate.channel = ActionChannel::GlobalCooldown;
+        candidates.push_back(candidate);
+    }
+
+private:
+    Guid m_targetGuid = 0;
+    std::string m_name = "f66m_test_only_polymorph";
+};
+
 class SimulatorProbeAI final : public CreatureAI
 {
 public:
@@ -28427,6 +28474,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     SimulatorActor thirdPeelTarget;
     SimulatorActor fourthPeelTarget;
     SimulatorActor crowdControlTarget;
+    SimulatorActor engineCrowdControlTarget;
     bool const actorsCreated =
         CreateSimulatorActor(map, *info, hostileFaction, 12.0f, 6.0f,
                              mainTankTarget) &&
@@ -28441,7 +28489,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         CreateSimulatorActor(map, *info, hostileFaction, 30.0f, 14.0f,
                              fourthPeelTarget) &&
         CreateSimulatorHumanoidCrowdControlActor(
-            map, hostileFaction, 16.0f, 14.0f, crowdControlTarget);
+            map, hostileFaction, 16.0f, 14.0f, crowdControlTarget) &&
+        CreateSimulatorHumanoidCrowdControlActor(
+            map, hostileFaction, 20.0f, 14.0f, engineCrowdControlTarget);
 
     WorldSession botSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     WorldSession mainTankSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -28490,6 +28540,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ? fourthPeelTarget.creature->GetObjectGuid().GetRawValue() : 0;
     Guid const crowdControlTargetGuid = crowdControlTarget.creature
         ? crowdControlTarget.creature->GetObjectGuid().GetRawValue() : 0;
+    Guid const engineCrowdControlTargetGuid = engineCrowdControlTarget.creature
+        ? engineCrowdControlTarget.creature->GetObjectGuid().GetRawValue() : 0;
 
     std::unique_ptr<Group> group(new Group());
     bool groupRegistered = false;
@@ -28511,6 +28563,15 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         }
         if (crowdControlTarget.creature)
             crowdControlTarget.creature->RemoveAurasDueToSpell(118u);
+        if (engineCrowdControlTarget.creature)
+        {
+            if (bot && bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+            engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
+            engineCrowdControlTarget.creature->RemoveAurasDueToSpell(12824u);
+            engineCrowdControlTarget.creature->AttackStop();
+            engineCrowdControlTarget.creature->CombatStop(false);
+        }
         if (mainTank)
         {
             mainTank->AttackStop();
@@ -28577,7 +28638,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             group.reset();
         }
 
-        bool actorsCleaned = DestroySimulatorActor(map, crowdControlTarget);
+        bool actorsCleaned = DestroySimulatorActor(map, engineCrowdControlTarget);
+        actorsCleaned = DestroySimulatorActor(map, crowdControlTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, fourthPeelTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, thirdPeelTarget) && actorsCleaned;
         actorsCleaned = DestroySimulatorActor(map, secondPeelTarget) && actorsCleaned;
@@ -28699,6 +28761,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool ccAttackRaceCandidate = false;
     bool ccAttackRaceRejected = false;
     bool ccAttackRaceNoSideEffect = false;
+    bool f66mPassed = false;
     bool groupSnapshotValid = false;
     bool initialMainTankPriorityCorrect = false;
     bool initialCrowdControlExcluded = false;
@@ -31485,6 +31548,383 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         }
         if (mainTank)
             mainTank->AttackStop();
+
+        // F66m is a real Core Spell lifecycle test, but its new action and
+        // trigger are deliberately installed only in this local simulator
+        // PartyBotEngine. The PartyBotAI receives only the reservation
+        // coordinator and exact Core terminal listener.
+        bool f66mCoordinatorReady = false;
+        bool f66mActionRegistered = false;
+        bool f66mTriggerRegistered = false;
+        bool f66mSnapshotValid = false;
+        bool f66mSelected = false;
+        bool f66mDispatched = false;
+        bool f66mSpellBound = false;
+        bool f66mContenderRejected = false;
+        bool f66mAuraApplied = false;
+        bool f66mTerminalReleased = false;
+        bool f66mLateSelected = false;
+        bool f66mLateDispatched = false;
+        bool f66mLateSpellBound = false;
+        bool f66mLateAuraInjected = false;
+        bool f66mLateDenied = false;
+        bool f66mLateNoSideEffects = false;
+        bool f66mLateReservationReleased = false;
+        bool f66mCleanup = false;
+        uint64 f66mFirstActionId = 0;
+        uint64 f66mLateActionId = 0;
+        uint32 f66mManaBeforeLate = 0;
+        uint32 f66mHealthBeforeLate = 0;
+        bool f66mGcdBeforeLate = false;
+        bool f66mReadyBeforeLate = false;
+
+        bot->AttackStop();
+        bot->CombatStop(false);
+        bot->SetSelectionGuid(ObjectGuid());
+        mainTank->AttackStop();
+        mainTank->CombatStop(false);
+        if (engineCrowdControlTarget.creature &&
+            engineCrowdControlTargetGuid && actionRuntime &&
+            polymorphSpell && bot->HasSpell(118u))
+        {
+            engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
+            engineCrowdControlTarget.creature->RemoveAurasDueToSpell(12824u);
+            engineCrowdControlTarget.creature->GetThreatManager().addThreatDirectly(
+                mainTank, 1.0f);
+            bool const mainTankEngaged = mainTank->Attack(
+                engineCrowdControlTarget.creature, true) &&
+                mainTank->GetVictim() == engineCrowdControlTarget.creature;
+
+            std::shared_ptr<PartyCoordinator> f66mCoordinator(
+                new PartyCoordinator());
+            actionRuntime->m_partyCoordinator = f66mCoordinator;
+            actionRuntime->m_partyCoordinatorMapId = map.GetId();
+            actionRuntime->m_partyCoordinatorInstanceId = map.GetInstanceId();
+            std::shared_ptr<ControlReservationTerminalListener> controlListener =
+                actionRuntime->m_controlReservationTerminalListener;
+            if (!controlListener)
+            {
+                controlListener.reset(new ControlReservationTerminalListener(
+                    botGuid.GetRawValue(), f66mCoordinator));
+                actionRuntime->m_controlReservationTerminalListener = controlListener;
+                actionRuntime->m_partyBotEngine.AddCoreSpellTerminalListener(
+                    controlListener);
+            }
+            else
+                controlListener->SetCoordinator(f66mCoordinator);
+
+            uint32 f66mNow = WorldTimer::getMSTime();
+            f66mCoordinator->InvalidateSnapshot();
+            PartySnapshot const* f66mBuilt =
+                PartySnapshotBuilder::GetOrBuild(
+                    bot, *f66mCoordinator, f66mNow, 0u);
+            PartySnapshot f66mSnapshot;
+            if (f66mBuilt)
+            {
+                f66mSnapshot = *f66mBuilt;
+                f66mCoordinator->ObserveEncounter(
+                    f66mSnapshot, f66mNow, 0u);
+            }
+
+            PartyMemberSnapshot const* f66mBotSnapshot =
+                f66mSnapshot.FindMember(botGuid.GetRawValue());
+            HostileSnapshot const* f66mHostile =
+                f66mSnapshot.FindHostile(engineCrowdControlTargetGuid);
+            f66mSnapshotValid = mainTankEngaged &&
+                f66mCoordinator->HasActiveEncounter() &&
+                f66mSnapshot.hostilesComplete &&
+                f66mSnapshot.groupId == group->GetId() &&
+                f66mSnapshot.mapId == map.GetId() &&
+                f66mSnapshot.instanceId == map.GetInstanceId() &&
+                f66mBotSnapshot && f66mBotSnapshot->isPlayerBot &&
+                f66mBotSnapshot->classId == CLASS_MAGE &&
+                f66mBotSnapshot->roleId ==
+                    static_cast<uint8>(PartyRole::RangedDamage) &&
+                f66mHostile && f66mHostile->alive &&
+                !f66mHostile->crowdControlProtected;
+
+            if (f66mSnapshotValid)
+            {
+                ::PartyBotEngine::PartyBotEngine f66mEngine;
+                f66mActionRegistered = f66mEngine.RegisterAction(
+                    std::shared_ptr<::PartyBotEngine::Action>(
+                        new MagePolymorphCrowdControlAction()));
+                std::shared_ptr<::PartyBotEngine::Strategy> f66mStrategy(
+                    new ::PartyBotEngine::Strategy("f66m_test_only_core_cc"));
+                f66mStrategy->AddTrigger(
+                    std::shared_ptr<::PartyBotEngine::Trigger>(
+                        new F66mPolymorphTrigger(
+                            engineCrowdControlTargetGuid)));
+                f66mEngine.AddStrategy(f66mStrategy);
+                f66mTriggerRegistered =
+                    !f66mStrategy->GetTriggers().empty();
+
+                auto buildF66mContext = [&]() -> std::unique_ptr<DecisionContext>
+                {
+                    uint32 const now = WorldTimer::getMSTime();
+                    f66mCoordinator->InvalidateSnapshot();
+                    PartySnapshot const* built =
+                        PartySnapshotBuilder::GetOrBuild(
+                            bot, *f66mCoordinator, now, 0u);
+                    if (!built)
+                        return std::unique_ptr<DecisionContext>();
+                    PartySnapshot snapshot = *built;
+                    PartyMemberSnapshot const* member =
+                        snapshot.FindMember(botGuid.GetRawValue());
+                    if (!member)
+                        return std::unique_ptr<DecisionContext>();
+                    // DecisionContext intentionally borrows value snapshots;
+                    // keep each backing snapshot alive in the caller instead.
+                    return std::unique_ptr<DecisionContext>();
+                };
+
+                auto findF66mCandidate = [](DecisionReport const& report) -> std::size_t
+                {
+                    for (std::size_t index = 0;
+                         index < report.candidates.size(); ++index)
+                    {
+                        ActionCandidate const& candidate =
+                            report.candidates[index].candidate;
+                        if (candidate.actionName ==
+                                "core_mage_polymorph_crowd_control" &&
+                            candidate.spellId == 118u)
+                            return index;
+                    }
+                    return report.candidates.size();
+                };
+
+                f66mNow = WorldTimer::getMSTime();
+                f66mCoordinator->InvalidateSnapshot();
+                f66mBuilt = PartySnapshotBuilder::GetOrBuild(
+                    bot, *f66mCoordinator, f66mNow, 0u);
+                if (f66mBuilt)
+                    f66mSnapshot = *f66mBuilt;
+                f66mBotSnapshot = f66mSnapshot.FindMember(botGuid.GetRawValue());
+                f66mHostile = f66mSnapshot.FindHostile(
+                    engineCrowdControlTargetGuid);
+                if (f66mBotSnapshot && f66mHostile &&
+                    !f66mHostile->crowdControlProtected)
+                {
+                    DecisionContext f66mContext(
+                        f66mSnapshot, *f66mBotSnapshot, *f66mCoordinator,
+                        f66mNow, nullptr, nullptr, actionRuntime.get(), nullptr,
+                        actionRuntime.get());
+                    DecisionReport f66mReport = f66mEngine.Evaluate(f66mContext);
+                    std::size_t const f66mIndex =
+                        findF66mCandidate(f66mReport);
+                    f66mSelected = f66mActionRegistered && f66mTriggerRegistered &&
+                        f66mIndex < f66mReport.candidates.size() &&
+                        f66mReport.selectedIndices.size() == 1 &&
+                        f66mReport.selectedIndices[0] == f66mIndex &&
+                        f66mReport.candidates[f66mIndex].status ==
+                            CandidateStatus::Selected;
+                    if (f66mSelected)
+                    {
+                        f66mEngine.ExecuteSelected(f66mContext, f66mReport);
+                        CandidateEvaluation const& evaluation =
+                            f66mReport.candidates[f66mIndex];
+                        f66mDispatched =
+                            evaluation.status == CandidateStatus::Executed &&
+                            evaluation.actionResult == ActionResult::Success &&
+                            evaluation.reason ==
+                                "mage_polymorph_core_cast_started";
+                        f66mFirstActionId = evaluation.actionId;
+                    }
+                }
+
+                f66mSpellBound = f66mDispatched &&
+                    actionRuntime->m_pendingCrowdControlActionId ==
+                        f66mFirstActionId &&
+                    actionRuntime->m_pendingCrowdControlSpellBound &&
+                    actionRuntime->m_pendingCrowdControlTargetGuid ==
+                        engineCrowdControlTargetGuid;
+                if (f66mSpellBound)
+                {
+                    Reservation competitor;
+                    competitor.type = ReservationType::CrowdControl;
+                    competitor.targetGuid = engineCrowdControlTargetGuid;
+                    competitor.ownerGuid = memberFourGuid.GetRawValue();
+                    competitor.expiresAtMs = WorldTimer::getMSTime() + 10000u;
+                    competitor.spellId = 118u;
+                    competitor.actionId = f66mCoordinator->NextActionId();
+                    bool const competitorAccepted =
+                        f66mCoordinator->TryReserve(
+                            competitor, WorldTimer::getMSTime());
+                    std::size_t ccRows = 0;
+                    bool ownRow = false;
+                    for (Reservation const& row : f66mCoordinator->GetReservations())
+                    {
+                        if (row.type != ReservationType::CrowdControl ||
+                            row.targetGuid != engineCrowdControlTargetGuid)
+                            continue;
+                        ++ccRows;
+                        ownRow = ownRow ||
+                            (row.ownerGuid == botGuid.GetRawValue() &&
+                             row.actionId == f66mFirstActionId &&
+                             row.spellId == 118u);
+                    }
+                    f66mContenderRejected = !competitorAccepted &&
+                        ccRows == 1u && ownRow;
+
+                    for (uint32 tick = 0; tick < 100u &&
+                         actionRuntime->m_pendingCrowdControlActionId;
+                         ++tick)
+                    {
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(50));
+                        bot->Update(50u, 50u);
+                    }
+                    f66mAuraApplied =
+                        engineCrowdControlTarget.creature->IsPolymorphed() &&
+                        engineCrowdControlTarget.creature
+                            ->HasBreakableByDamageCrowdControlAura();
+                    f66mTerminalReleased =
+                        actionRuntime->m_pendingCrowdControlActionId == 0 &&
+                        !f66mCoordinator->HasReservation(
+                            ReservationType::CrowdControl,
+                            engineCrowdControlTargetGuid, 0u,
+                            WorldTimer::getMSTime());
+                }
+
+                // Remove the successful control Aura, reset normal cooldown/GCD
+                // state, then repeat the same Engine action with a live CC Aura
+                // injected after the root Spell is prepared but before impact.
+                engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
+                bot->RemoveAllCooldowns(false);
+                bot->ResetGCD();
+                f66mCoordinator->InvalidateSnapshot();
+                f66mNow = WorldTimer::getMSTime();
+                f66mBuilt = PartySnapshotBuilder::GetOrBuild(
+                    bot, *f66mCoordinator, f66mNow, 0u);
+                if (f66mBuilt)
+                    f66mSnapshot = *f66mBuilt;
+                f66mBotSnapshot = f66mSnapshot.FindMember(botGuid.GetRawValue());
+                f66mHostile = f66mSnapshot.FindHostile(
+                    engineCrowdControlTargetGuid);
+                if (f66mBotSnapshot && f66mHostile &&
+                    !f66mHostile->crowdControlProtected)
+                {
+                    DecisionContext lateContext(
+                        f66mSnapshot, *f66mBotSnapshot, *f66mCoordinator,
+                        f66mNow, nullptr, nullptr, actionRuntime.get(), nullptr,
+                        actionRuntime.get());
+                    DecisionReport lateReport = f66mEngine.Evaluate(lateContext);
+                    std::size_t const lateIndex = findF66mCandidate(lateReport);
+                    f66mLateSelected =
+                        lateIndex < lateReport.candidates.size() &&
+                        lateReport.selectedIndices.size() == 1 &&
+                        lateReport.selectedIndices[0] == lateIndex &&
+                        lateReport.candidates[lateIndex].status ==
+                            CandidateStatus::Selected;
+                    if (f66mLateSelected)
+                    {
+                        f66mEngine.ExecuteSelected(lateContext, lateReport);
+                        CandidateEvaluation const& evaluation =
+                            lateReport.candidates[lateIndex];
+                        f66mLateDispatched =
+                            evaluation.status == CandidateStatus::Executed &&
+                            evaluation.actionResult == ActionResult::Success &&
+                            evaluation.reason ==
+                                "mage_polymorph_core_cast_started";
+                        f66mLateActionId = evaluation.actionId;
+                    }
+                }
+
+                f66mLateSpellBound = f66mLateDispatched &&
+                    actionRuntime->m_pendingCrowdControlActionId ==
+                        f66mLateActionId &&
+                    actionRuntime->m_pendingCrowdControlSpellBound;
+                SpellEntry const* const lateProtectSpell =
+                    sSpellMgr.GetSpellEntry(12824u);
+                if (f66mLateSpellBound && lateProtectSpell &&
+                    !engineCrowdControlTarget.creature->IsPolymorphed())
+                {
+                    f66mManaBeforeLate = bot->GetPower(POWER_MANA);
+                    f66mHealthBeforeLate =
+                        engineCrowdControlTarget.creature->GetHealth();
+                    f66mGcdBeforeLate = bot->HasGCD(polymorphSpell);
+                    f66mReadyBeforeLate = bot->IsSpellReady(polymorphSpell);
+                    f66mLateAuraInjected =
+                        engineCrowdControlTarget.creature->AddAura(
+                            12824u, 0u, bot) != nullptr &&
+                        engineCrowdControlTarget.creature->IsPolymorphed() &&
+                        engineCrowdControlTarget.creature
+                            ->HasBreakableByDamageCrowdControlAura();
+                }
+
+                if (f66mLateSpellBound && f66mLateAuraInjected)
+                {
+                    for (uint32 tick = 0; tick < 100u &&
+                         actionRuntime->m_pendingCrowdControlActionId;
+                         ++tick)
+                    {
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(50));
+                        bot->Update(50u, 50u);
+                    }
+                    f66mLateDenied =
+                        actionRuntime->m_pendingCrowdControlActionId == 0 &&
+                        engineCrowdControlTarget.creature->HasAura(12824u) &&
+                        !engineCrowdControlTarget.creature->HasAura(118u);
+                    f66mLateNoSideEffects = f66mLateDenied &&
+                        bot->GetPower(POWER_MANA) == f66mManaBeforeLate &&
+                        engineCrowdControlTarget.creature->GetHealth() ==
+                            f66mHealthBeforeLate &&
+                        bot->HasGCD(polymorphSpell) == f66mGcdBeforeLate &&
+                        bot->IsSpellReady(polymorphSpell) == f66mReadyBeforeLate;
+                    f66mLateReservationReleased =
+                        !f66mCoordinator->HasReservation(
+                            ReservationType::CrowdControl,
+                            engineCrowdControlTargetGuid, 0u,
+                            WorldTimer::getMSTime());
+                }
+
+                engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
+                engineCrowdControlTarget.creature->RemoveAurasDueToSpell(12824u);
+                bot->RemoveAllCooldowns(false);
+                bot->ResetGCD();
+                if (bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                    bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                f66mCoordinator->ReleaseOwner(botGuid.GetRawValue());
+                f66mCleanup = !actionRuntime->m_pendingCrowdControlActionId &&
+                    !f66mCoordinator->HasReservation(
+                        ReservationType::CrowdControl,
+                        engineCrowdControlTargetGuid, 0u,
+                        WorldTimer::getMSTime()) &&
+                    !engineCrowdControlTarget.creature->HasAura(118u) &&
+                    !engineCrowdControlTarget.creature->HasAura(12824u);
+            }
+            actionRuntime->m_partyCoordinator.reset();
+            actionRuntime->m_partyCoordinatorMapId = 0;
+            actionRuntime->m_partyCoordinatorInstanceId = 0;
+        }
+
+        f66mPassed = actorsCreated && f66mCoordinatorReady == false &&
+            f66mSnapshotValid && f66mActionRegistered && f66mTriggerRegistered &&
+            f66mSelected && f66mDispatched && f66mSpellBound &&
+            f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
+            f66mLateSelected && f66mLateDispatched && f66mLateSpellBound &&
+            f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
+            f66mLateReservationReleased && f66mCleanup;
+        sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66m Core CC action: snapshot=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            f66mSnapshotValid ? 1u : 0u,
+            f66mActionRegistered ? 1u : 0u,
+            f66mTriggerRegistered ? 1u : 0u,
+            f66mSelected ? 1u : 0u,
+            f66mDispatched ? 1u : 0u,
+            f66mSpellBound ? 1u : 0u,
+            f66mContenderRejected ? 1u : 0u,
+            f66mAuraApplied ? 1u : 0u,
+            f66mTerminalReleased ? 1u : 0u,
+            f66mLateSelected ? 1u : 0u,
+            f66mLateDispatched ? 1u : 0u,
+            f66mLateSpellBound ? 1u : 0u,
+            f66mLateAuraInjected ? 1u : 0u,
+            f66mLateDenied ? 1u : 0u,
+            f66mLateNoSideEffects ? 1u : 0u,
+            f66mLateReservationReleased ? 1u : 0u,
+            f66mCleanup ? 1u : 0u);
     }
 
     bool const cleaned = cleanup();
@@ -31499,12 +31939,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         f64bDpsSelectedMainTank && f64bDpsExcludedSplit && cleaned;
     tankLeaseArbitrationPassed = f64bPassed;
     bool const dpsPassed = actorsCreated && playersCreated && groupCreated &&
+        f66mPassed &&
         groupMembersAdded && mainTankAssigned && rolesInstalled &&
         ccSpellKnown && ccCastAccepted && ccAuraApplied && ccThreatSeeded &&
         ccSnapshotCaptured && ccSelectRaceCandidate && ccSelectRaceRejected &&
         ccSelectRaceNoSideEffect && ccFreshSnapshotExcluded &&
         ccAttackRaceCandidate && ccAttackRaceRejected &&
-        ccAttackRaceNoSideEffect &&
+        ccAttackRaceNoSideEffect && f66mPassed &&
         groupSnapshotValid && initialMainTankPriorityCorrect &&
         initialCrowdControlExcluded && firstSelectionExecuted &&
         firstSelectionInvalidatedCache && staleMainTankAssistCandidateSelected &&

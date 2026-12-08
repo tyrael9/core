@@ -44,7 +44,8 @@ inline ThreatImpactBudgetResult AssessThreatImpactBudget(
     PartyCoordinator const& coordinator,
     std::uint32_t nowMs,
     std::uint32_t maxSnapshotAgeMs,
-    ThreatImpactTotals* alreadySelectedInReport = nullptr)
+    ThreatImpactTotals* alreadySelectedInReport = nullptr,
+    ThreatActionId exceptThreatActionId = 0)
 {
     ThreatImpactBudgetResult result;
 
@@ -113,8 +114,11 @@ inline ThreatImpactBudgetResult AssessThreatImpactBudget(
             return result;
         }
 
+        // A pre-impact recheck must not count the candidate's own in-flight
+        // reservation twice. Other actions, including same-owner successors
+        // and reservations from other Bots, remain part of the budget.
         float const reserved = coordinator.GetReservedThreatImpact(
-            hostileGuid, threatOwnerGuid, 0, nowMs);
+            hostileGuid, threatOwnerGuid, exceptThreatActionId, nowMs);
         double localReserved = 0.0;
         if (alreadySelectedInReport) {
             auto const local = alreadySelectedInReport->find(entry.first);

@@ -42,11 +42,13 @@
 #include "Engine/WarriorDefensiveSpellProfile.h"
 #include "Engine/CrowdControlPolicy.h"
 #include "Engine/ExecutionAuthority.h"
+#include "Engine/ThreatBudgetPolicy.h"
 #include "Timer.h"
 
 #include <algorithm>
 #include <cstring>
 #include <random>
+#include <limits>
 
 enum PartyBotSpells
 {
@@ -71,6 +73,59 @@ namespace
             ? simulatorOverride
             : sConfig.GetIntDefault("PlayerBot.EngineAuthority", 0);
         return PartyBotEngine::ResolveExecutionAuthorityMode(configuredValue);
+    }
+
+    bool ReserveDirectDamageThreatRows(
+        PartyBotEngine::PartyCoordinator& coordinator,
+        PartyBotEngine::Guid ownerGuid,
+        PartyBotEngine::ActionId actionId,
+        PartyBotEngine::ThreatImpactEstimate const& estimate,
+        uint32 nowMs)
+    {
+        using namespace PartyBotEngine;
+        if (!ownerGuid || !actionId ||
+            estimate.completeness != ThreatImpactCompleteness::Complete ||
+            !IsWellFormedThreatImpactEstimate(estimate))
+            return false;
+
+        ThreatImpactTotals totals;
+        for (ThreatImpactEntry const& impact : estimate.impacts)
+        {
+            if (impact.threatPoints <= 0.0f)
+                continue;
+            ThreatImpactKey const key(impact.hostileGuid, impact.threatOwnerGuid);
+            totals[key] += static_cast<double>(impact.threatPoints);
+            if (!std::isfinite(totals[key]))
+                return false;
+        }
+        if (totals.empty())
+            return false;
+
+        for (auto const& entry : totals)
+        {
+            if (!entry.first.first || !entry.first.second ||
+                !std::isfinite(entry.second) || entry.second <= 0.0 ||
+                entry.second > static_cast<double>(
+                    std::numeric_limits<float>::max()))
+            {
+                coordinator.ReleaseThreatAction(actionId, ownerGuid);
+                return false;
+            }
+
+            ThreatReservation reservation;
+            reservation.ownerGuid = ownerGuid;
+            reservation.threatOwnerGuid = entry.first.second;
+            reservation.hostileGuid = entry.first.first;
+            reservation.actionId = actionId;
+            reservation.threatPoints = static_cast<float>(entry.second);
+            reservation.expiresAtMs = nowMs + estimate.reservationDurationMs;
+            if (!coordinator.TryReserveThreatImpact(reservation, nowMs))
+            {
+                coordinator.ReleaseThreatAction(actionId, ownerGuid);
+                return false;
+            }
+        }
+        return true;
     }
 
     bool AdmitPartyEncounterTrace(
@@ -537,7 +592,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     m_pendingCastTraceSpellBound = false;
 }
 
-uint64 PartyBotAI::OnSpellCastPreparing(Spell const* /*spell*/, uint32 spellId,
+uint64 PartyBotAI::OnSpellCastPreparing(Spell const* spell, uint32 spellId,
                                         uint64 coreTargetGuid, uint64& encounterId,
                                         uint64& traceTargetGuid, bool& engineAction)
 {
@@ -562,6 +617,11 @@ uint64 PartyBotAI::OnSpellCastPreparing(Spell const* /*spell*/, uint32 spellId,
         traceTargetGuid = m_activeEngineActionTargetGuid
             ? m_activeEngineActionTargetGuid : coreTargetGuid;
         m_activeEngineActionSpellBound = true;
+        if (m_pendingDirectDamageActionId == m_activeEngineActionId &&
+            m_pendingDirectDamageSpellId == spellId &&
+            m_pendingDirectDamageTargetGuid == traceTargetGuid &&
+            m_pendingDirectDamageEncounterId == m_activeEngineActionEncounterId)
+            m_pendingDirectDamageSpellBound = true;
 
         // Preserve diagnostic cast_terminal correlation if an active encounter
         // and trace window exist. Listener delivery does not depend on this.
@@ -641,6 +701,9 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
                        : PartyBotEngine::CoreSpellTerminalStatus::Failed);
         m_partyBotEngine.NotifyCoreSpellTerminal(event);
     }
+
+    if (actionId && actionId == m_pendingDirectDamageActionId)
+        ClearPendingDirectDamageAction();
 
     bool const matchingPendingCast = actionId &&
         actionId == m_pendingCastTraceActionId &&
@@ -860,20 +923,310 @@ bool PartyBotAI::CanCastDirectHeal(
     return true;
 }
 
-bool PartyBotAI::StartDirectHeal(
+bool PartyBotAI::CanCastDirectDamage(
     PartyBotEngine::DecisionContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
-    if (!CanCastDirectHeal(context, targetGuid, spellId))
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_RANGE_DPS ||
+        spellId != 585u || !mainTankGuid || !targetGuid || !me->GetMap() ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_PRIEST ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.bot.currentSpellId ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != me->GetMap()->GetId() ||
+        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
+        static_cast<std::uint32_t>(context.nowMs -
+            context.snapshot.capturedAtMs) > 250u)
         return false;
 
-    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
-    if (!target || !spell || DoCastSpell(target, spell) != SPELL_CAST_OK)
+    PartyMemberSnapshot const* mainTankSnapshot = nullptr;
+    std::size_t mainTankMatches = 0;
+    for (PartyMemberSnapshot const& member : context.snapshot.members)
+    {
+        if (member.guid != mainTankGuid)
+            continue;
+        mainTankSnapshot = &member;
+        ++mainTankMatches;
+    }
+    if (mainTankMatches != 1 || !mainTankSnapshot ||
+        !mainTankSnapshot->online || !mainTankSnapshot->alive ||
+        !mainTankSnapshot->isMainTank ||
+        mainTankSnapshot->mapId != context.snapshot.mapId ||
+        mainTankSnapshot->instanceId != context.snapshot.instanceId ||
+        mainTankSnapshot->victimGuid != targetGuid)
         return false;
+
+    HostileSnapshot const* hostileSnapshot = nullptr;
+    std::size_t hostileMatches = 0;
+    for (HostileSnapshot const& hostile : context.snapshot.hostiles)
+    {
+        if (hostile.guid != targetGuid)
+            continue;
+        hostileSnapshot = &hostile;
+        ++hostileMatches;
+    }
+    if (hostileMatches != 1 || !hostileSnapshot ||
+        !hostileSnapshot->alive || hostileSnapshot->crowdControlProtected ||
+        hostileSnapshot->victimGuid != mainTankGuid)
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !hostile || targetUnit != hostile || !hostile->IsInWorld() ||
+        !hostile->IsAlive() || hostile->GetMap() != map ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        !me->CanAttack(hostile) ||
+        IsLiveCrowdControlProtected(hostile) ||
+        GetDpsMainTankAssistPreflightRejectionReason(
+            context, mainTankGuid, targetGuid) != nullptr ||
+        !spell || spell->Id != 585u || !me->HasSpell(spellId) ||
+        !me->IsSpellFitByClassAndRace(spellId) ||
+        !SpellMgr::IsSpellValid(spell, me, false) ||
+        !spell->IsTargetInRange(me, hostile) ||
+        !me->IsWithinLOSInMap(hostile) ||
+        !me->IsSpellReady(spell) || me->HasGCD(spell) ||
+        !CanTryToCastSpell(hostile, spell))
+        return false;
+
+    return true;
+}
+
+PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpact(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    ThreatImpactEstimate estimate;
+    estimate.snapshotEpoch = context.snapshot.epoch;
+    estimate.reason = "priest_smite_live_preflight_rejected";
+    if (!CanCastDirectDamage(context, mainTankGuid, targetGuid, spellId))
+        return estimate;
+
+    Unit* const targetUnit =
+        me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+    {
+        estimate.reason = "priest_smite_core_target_or_spell_unresolved";
+        return estimate;
+    }
+
+    return EstimateSupportedDirectDamageThreatUpperBound(
+        me, hostile, spell, context.snapshot.epoch).threatImpact;
+}
+
+bool PartyBotAI::StartDirectDamage(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+    PartyBotEngine::ActionId actionId,
+    PartyBotEngine::ThreatActionId threatActionId)
+{
+    using namespace PartyBotEngine;
+    if (!actionId || threatActionId != actionId ||
+        m_activeEngineActionId != actionId ||
+        m_activeEngineActionTargetGuid != targetGuid ||
+        m_activeEngineActionSpellId != spellId ||
+        m_pendingDirectDamageActionId)
+        return false;
+    if (!CanCastDirectDamage(context, mainTankGuid, targetGuid, spellId))
+        return false;
+
+    Unit* const targetUnit =
+        me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+        return false;
+
+    DirectDamageThreatUpperBound const upperBound =
+        EstimateSupportedDirectDamageThreatUpperBound(
+            me, hostile, spell, context.snapshot.epoch);
+    if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
+        !IsThreatImpactEstimateForSnapshot(
+            upperBound.threatImpact, context.snapshot.epoch))
+        return false;
+
+    ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
+        context.snapshot, upperBound.threatImpact, context.coordinator,
+        context.nowMs, 250u, nullptr, actionId);
+    if (budget.status != ThreatImpactBudgetStatus::Safe)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    if (!ReserveDirectDamageThreatRows(
+            context.coordinator, ownerGuid, actionId,
+            upperBound.threatImpact, context.nowMs))
+        return false;
+
+    m_pendingDirectDamageActionId = actionId;
+    m_pendingDirectDamageEncounterId = context.coordinator.GetEncounterId();
+    m_pendingDirectDamageMainTankGuid = mainTankGuid;
+    m_pendingDirectDamageTargetGuid = targetGuid;
+    m_pendingDirectDamageSpellId = spellId;
+    m_pendingDirectDamageGroupId = context.snapshot.groupId;
+    m_pendingDirectDamageMapId = context.snapshot.mapId;
+    m_pendingDirectDamageInstanceId = context.snapshot.instanceId;
+    m_pendingDirectDamageSpellBound = false;
+
+    me->SetFacingToObject(hostile);
+    me->SetTargetGuid(hostile->GetObjectGuid());
+    if (DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+    {
+        ClearPendingDirectDamageAction();
+        context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+        return false;
+    }
 
     context.coordinator.InvalidateSnapshot();
+    m_partyBotEngine.InvalidateDecisionState();
     return true;
+}
+
+void PartyBotAI::ClearPendingDirectDamageAction()
+{
+    m_pendingDirectDamageActionId = 0;
+    m_pendingDirectDamageEncounterId = 0;
+    m_pendingDirectDamageMainTankGuid = 0;
+    m_pendingDirectDamageTargetGuid = 0;
+    m_pendingDirectDamageSpellId = 0;
+    m_pendingDirectDamageGroupId = 0;
+    m_pendingDirectDamageMapId = 0;
+    m_pendingDirectDamageInstanceId = 0;
+    m_pendingDirectDamageSpellBound = false;
+}
+
+PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
+    Spell const* spell)
+{
+    if (!spell || !m_pendingDirectDamageActionId ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId)
+        return PlayerSpellCastAdmissionPolicy::Unmanaged;
+
+    bool const matchesPending =
+        m_pendingDirectDamageSpellBound &&
+        spell->m_spellInfo &&
+        spell->m_spellInfo->Id == m_pendingDirectDamageSpellId &&
+        spell->GetPartyBotTraceEncounterId() ==
+            m_pendingDirectDamageEncounterId &&
+        spell->GetPartyBotTraceTargetGuid() ==
+            m_pendingDirectDamageTargetGuid &&
+        spell->m_casterUnit == me;
+    if (!matchesPending)
+        return PlayerSpellCastAdmissionPolicy::Unmanaged;
+
+    return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
+}
+
+bool PartyBotAI::OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell)
+{
+    using namespace PartyBotEngine;
+    if (!spell || !me || !m_pendingDirectDamageActionId ||
+        !m_pendingDirectDamageSpellBound ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId ||
+        spell->GetPartyBotTraceEncounterId() !=
+            m_pendingDirectDamageEncounterId ||
+        spell->GetPartyBotTraceTargetGuid() !=
+            m_pendingDirectDamageTargetGuid ||
+        spell->m_casterUnit != me || !spell->m_spellInfo ||
+        spell->m_spellInfo->Id != m_pendingDirectDamageSpellId ||
+        m_pendingDirectDamageSpellId != 585u ||
+        !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
+        !m_partyCoordinator ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() !=
+            m_pendingDirectDamageEncounterId ||
+        m_pendingDirectDamageMapId != me->GetMapId() ||
+        m_pendingDirectDamageInstanceId != me->GetInstanceId())
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != m_pendingDirectDamageGroupId ||
+        group->GetId() != m_partyCoordinator->GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        spell->m_targets.getUnitTarget() !=
+            map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid)) ||
+        me->GetCurrentSpell(CURRENT_GENERIC_SPELL) != spell)
+        return false;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    m_partyCoordinator->InvalidateSnapshot();
+    PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
+        me, *m_partyCoordinator, nowMs, 0u);
+    if (!snapshot ||
+        static_cast<std::uint32_t>(nowMs - snapshot->capturedAtMs) > 250u ||
+        snapshot->groupId != m_pendingDirectDamageGroupId ||
+        snapshot->mapId != m_pendingDirectDamageMapId ||
+        snapshot->instanceId != m_pendingDirectDamageInstanceId ||
+        !snapshot->hostilesComplete)
+        return false;
+
+    PartyMemberSnapshot const* botSnapshot =
+        snapshot->FindMember(me->GetObjectGuid().GetRawValue());
+    if (!botSnapshot)
+        return false;
+    DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
+        nowMs, nullptr, nullptr, nullptr, nullptr, this);
+
+    if (GetDpsMainTankAssistPreflightRejectionReason(
+            context, m_pendingDirectDamageMainTankGuid,
+            m_pendingDirectDamageTargetGuid) != nullptr)
+        return false;
+
+    Unit* const targetUnit =
+        map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spellInfo = spell->m_spellInfo;
+    HostileSnapshot const* hostileSnapshot =
+        snapshot->FindHostile(m_pendingDirectDamageTargetGuid);
+    if (!hostile || !hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected ||
+        IsLiveCrowdControlProtected(hostile) ||
+        spell->m_targets.getUnitTarget() != hostile ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        !spellInfo || spellInfo->Id != 585u ||
+        !me->IsSpellReady(spellInfo) || me->HasGCD(spellInfo) ||
+        me->GetPower(spellInfo->powerType) < spell->GetPowerCost())
+        return false;
+
+    DirectDamageThreatUpperBound const upperBound =
+        EstimateSupportedDirectDamageThreatUpperBound(
+            me, hostile, spellInfo, snapshot->epoch);
+    if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
+        !IsThreatImpactEstimateForSnapshot(
+            upperBound.threatImpact, snapshot->epoch))
+        return false;
+
+    ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
+        *snapshot, upperBound.threatImpact, *m_partyCoordinator,
+        nowMs, 250u, nullptr, m_pendingDirectDamageActionId);
+    if (budget.status != ThreatImpactBudgetStatus::Safe)
+        return false;
+
+    return ReserveDirectDamageThreatRows(
+        *m_partyCoordinator, me->GetObjectGuid().GetRawValue(),
+        m_pendingDirectDamageActionId, upperBound.threatImpact, nowMs);
 }
 
 bool PartyBotAI::CanCastWarriorTaunt(
@@ -1479,6 +1832,10 @@ void PartyBotAI::OnEngineActionEvent(
     if (m_activeEngineActionId != event.actionId)
         return;
 
+    if (m_pendingDirectDamageActionId == event.actionId &&
+        !m_pendingDirectDamageSpellBound)
+        ClearPendingDirectDamageAction();
+
     // A Core cast can be rejected before Spell::prepare creates/binds a root
     // Spell object. Do not leave that unbound action in the one-slot pending
     // cast correlation state, or it could mask a later successful cast.
@@ -1514,6 +1871,7 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
         m_partyBotEngine.InvalidateDecisionState();
     else
     {
+        ClearPendingDirectDamageAction();
         m_partyBotEngine.ResetDecisionState();
         // Release this Bot's own reservations immediately on its map thread.
         // Do not mutate a retained coordinator from a different Map after a

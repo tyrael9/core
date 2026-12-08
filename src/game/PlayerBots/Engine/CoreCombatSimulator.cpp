@@ -31553,6 +31553,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         // trigger are deliberately installed only in this local simulator
         // PartyBotEngine. The PartyBotAI receives only the reservation
         // coordinator and exact Core terminal listener.
+        SpellEntry const* const f66mPolymorphSpell =
+            sSpellMgr.GetSpellEntry(118u);
         bool f66mActionRegistered = false;
         bool f66mTriggerRegistered = false;
         bool f66mSnapshotValid = false;
@@ -31584,7 +31586,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         mainTank->CombatStop(false);
         if (engineCrowdControlTarget.creature &&
             engineCrowdControlTargetGuid && actionRuntime &&
-            polymorphSpell && bot->HasSpell(118u))
+            f66mPolymorphSpell && bot->HasSpell(118u))
         {
             engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
             engineCrowdControlTarget.creature->RemoveAurasDueToSpell(12824u);
@@ -31825,8 +31827,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     f66mManaBeforeLate = bot->GetPower(POWER_MANA);
                     f66mHealthBeforeLate =
                         engineCrowdControlTarget.creature->GetHealth();
-                    f66mGcdBeforeLate = bot->HasGCD(polymorphSpell);
-                    f66mReadyBeforeLate = bot->IsSpellReady(polymorphSpell);
+                    f66mGcdBeforeLate = bot->HasGCD(f66mPolymorphSpell);
+                    f66mReadyBeforeLate = bot->IsSpellReady(f66mPolymorphSpell);
                     f66mLateAuraInjected =
                         engineCrowdControlTarget.creature->AddAura(
                             12824u, 0u, bot) != nullptr &&
@@ -31853,8 +31855,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                         bot->GetPower(POWER_MANA) == f66mManaBeforeLate &&
                         engineCrowdControlTarget.creature->GetHealth() ==
                             f66mHealthBeforeLate &&
-                        bot->HasGCD(polymorphSpell) == f66mGcdBeforeLate &&
-                        bot->IsSpellReady(polymorphSpell) == f66mReadyBeforeLate;
+                        bot->HasGCD(f66mPolymorphSpell) == f66mGcdBeforeLate &&
+                        bot->IsSpellReady(f66mPolymorphSpell) == f66mReadyBeforeLate;
                     f66mLateReservationReleased =
                         !f66mCoordinator->HasReservation(
                             ReservationType::CrowdControl,

@@ -13,8 +13,8 @@ The simulator-only F66j Strategy/Trigger dispatches the real action through Part
 Commit [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd) gives F66j a fresh owned Priest session/player and hostile Creature, replaces all F66e player/hostile references inside the F66j block, and performs explicit F66j player/Creature cleanup.
 
 **Current validation:**
-- Trusted [#48119001950](https://github.com/tyrael9/core/actions/runs/48119001950): pure Engine tests, report collector and Configure passed; Linux ARM64 / Vanilla 5875 build is running. Harness syntax, fixture-secret preflight and Core simulator remain pending.
-- PR-safe [#48119016100](https://github.com/tyrael9/core/actions/runs/48119016100): pure tests, report collector and Configure passed; ARM64 / Vanilla 5875 build is running. Fixture-secret preflight/Core simulator are excluded by PR policy, not passed.
+- Trusted [#48119001950](https://github.com/tyrael9/core/actions/runs/48119001950): pure tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 build, harness syntax and fixture-secret preflight passed; the Core-backed simulator step remains in progress.
+- PR-safe [#48119016100](https://github.com/tyrael9/core/actions/runs/48119016100): pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax passed. Fixture-secret preflight/Core simulator were skipped by PR policy, not passed.
 - Generic CI Build [push #48119002171](https://github.com/tyrael9/core/actions/runs/48119002171) and [PR #48119016294](https://github.com/tyrael9/core/actions/runs/48119016294) were skipped by path filters.
 
 No F66j Trusted runtime PASS is claimed until a fresh Trusted run reaches the dedicated F66j PASS marker, completes cleanup and emits aggregate Runtime PASS. The action remains intentionally absent from `ProductionStrategies`; no production DPS behavior is enabled.

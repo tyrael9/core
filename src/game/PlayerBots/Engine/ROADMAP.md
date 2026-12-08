@@ -16,9 +16,9 @@ The simulator-only F66j Strategy/Trigger dispatches the real action through Part
 **Fix on [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd):** F66j now creates and owns a fresh Priest session/player and hostile Creature, uses them throughout its Group/snapshot/ThreatManager/Spell lifecycle, and explicitly logs out/detaches them during F66j cleanup. The F66j block has no references to the already-cleaned F66e Priest/hostile.
 
 **Current-head validation — runs still executing at the time of this update:**
-- Trusted push [#48119001950](https://github.com/tyrael9/core/actions/runs/48119001950): pure Engine tests, report collector and Configure passed; ARM64 / Vanilla 5875 build is running; harness/secret preflight/Core simulator have not yet reported.
-- PR-safe [#48119016100](https://github.com/tyrael9/core/actions/runs/48119016100): pure tests, report collector and Configure passed; ARM64 / Vanilla 5875 build is running. The private fixture-backed simulator remains excluded by PR policy and is not a runtime pass.
-- Generic CI Build [push #48119002171](https://github.com/tyrael9/core/actions/runs/48119002171) and [PR #48119016294](https://github.com/tyrael9/core/actions/runs/48119016294) were skipped by the existing path filter.
+- Trusted push [#48119001950](https://github.com/tyrael9/core/actions/runs/48119001950): pure Engine tests, report collector, Configure, full ARM64 / Vanilla 5875 server/realm build, harness syntax and fixture-secret preflight all passed; the Core-backed simulator step is still running and has no final result yet.
+- PR-safe [#48119016100](https://github.com/tyrael9/core/actions/runs/48119016100): pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax all passed. Fixture-secret preflight and the private simulator were skipped by PR policy; this is not a runtime pass.
+- Documentation-only push [#48120116902](https://github.com/tyrael9/core/actions/runs/48120116902) passed on the synchronized docs commit. Generic CI Build [push #48119002171](https://github.com/tyrael9/core/actions/runs/48119002171), [PR #48119016294](https://github.com/tyrael9/core/actions/runs/48119016294) and docs push [#48120116886](https://github.com/tyrael9/core/actions/runs/48120116886) were skipped by the existing path filter.
 
 No F66j Trusted runtime PASS is claimed until the dedicated simulator marker and aggregate runner both pass. No production DPS behaviour, image publication, deployment or live-realm change is enabled.
 

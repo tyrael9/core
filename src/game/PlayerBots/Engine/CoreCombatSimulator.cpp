@@ -36114,6 +36114,34 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         !f66jMutableSmite->IsEffectDelayMandatory() &&
         f66jMutableSmite->GetCastTime(f66ePlayer) == 0u;
 
+    sLog.Out(LOG_BASIC, f66jActorsReady ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup: tankCreated=%u tankInWorld=%u priestInWorld=%u priestGroupNull=%u groupCreated=%u groupRegistered=%u priestAdded=%u groupMembers=%u groupId=%u raid=%u mainTankAssigned=%u configuredMainTank=%llu expectedMainTank=%llu hostileAlive=%u smiteKnown=%u spellEntry=%u internal=0x%08X reflectable=%u delayable=%u delayMandatory=%u castTime=%u ready=%u.",
+        f66jTankCreated ? 1u : 0u,
+        f66jTank && f66jTank->IsInWorld() ? 1u : 0u,
+        f66ePlayer && f66ePlayer->IsInWorld() ? 1u : 0u,
+        f66ePlayer && !f66ePlayer->GetGroup() ? 1u : 0u,
+        f66jGroupCreated ? 1u : 0u,
+        f66jGroupRegistered ? 1u : 0u,
+        f66jPriestAdded ? 1u : 0u,
+        f66jGroup ? f66jGroup->GetMembersCount() : 0u,
+        f66jGroup ? f66jGroup->GetId() : 0u,
+        f66jGroup && f66jGroup->isRaidGroup() ? 1u : 0u,
+        f66jMainTankAssigned ? 1u : 0u,
+        static_cast<unsigned long long>(
+            f66jGroup ? f66jGroup->GetMainTankGuid().GetRawValue() : 0u),
+        static_cast<unsigned long long>(
+            f66jTank ? f66jTank->GetObjectGuid().GetRawValue() : 0u),
+        f66eHostile.creature && f66eHostile.creature->IsAlive() ? 1u : 0u,
+        f66ePlayer && f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u,
+        f66jMutableSmite ? 1u : 0u,
+        f66jMutableSmite ? f66jMutableSmite->Internal : 0u,
+        f66jMutableSmite && f66jMutableSmite->IsReflectableSpell() ? 1u : 0u,
+        f66jMutableSmite && f66jMutableSmite->IsSpellWithDelayableEffects() ? 1u : 0u,
+        f66jMutableSmite && f66jMutableSmite->IsEffectDelayMandatory() ? 1u : 0u,
+        f66jMutableSmite && f66ePlayer
+            ? f66jMutableSmite->GetCastTime(f66ePlayer) : 0u,
+        f66jActorsReady ? 1u : 0u);
+
     std::unique_ptr<PartyBotAI> f66jAI;
     PlayerAI* const f66jPreviousPriestAI =
         f66ePlayer ? f66ePlayer->AI() : nullptr;
@@ -36362,8 +36390,11 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     f66eHostile.creature->GetObjectGuid().GetRawValue(),
                     f66ePlayer->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) > 0.25f;
+            bool const exactSpellBinding =
+                f66jAI->m_pendingDirectDamageActionId == actionId &&
+                f66jAI->m_pendingDirectDamageSpellBound;
             return engineActionSucceeded && actionId && coreSpellPreparing &&
-                reservationPresent;
+                exactSpellBinding && reservationPresent;
         };
 
         auto f66jAdvanceTerminal = [&](std::size_t expectedCount) -> void

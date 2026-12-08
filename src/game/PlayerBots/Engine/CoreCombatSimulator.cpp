@@ -36257,6 +36257,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         bool f66jInterruptedReservationHeld = false;
         bool f66jInterruptedReservationReleased = false;
         bool f66jUnrelatedReservationPreserved = false;
+        bool f66jPassed = false;
 
         auto f66jDispatch = [&](std::uint64_t& actionId,
                                 std::uint32_t& healthBefore,
@@ -36451,7 +36452,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             }
         }
 
-        bool const f66jUnrelatedReservationPreserved =
+        f66jUnrelatedReservationPreserved =
             f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
             std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
                 f66eHostile.creature->GetObjectGuid().GetRawValue(),

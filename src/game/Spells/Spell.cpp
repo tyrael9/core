@@ -4142,103 +4142,47 @@ bool Spell::IsPartyBotDeferredCrowdControlImpactContextCurrent() const
 
 bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const
 {
-    // Diagnostic mask for the first Core-backed F66m fixture run. Keep each
-    // rejection reason distinct so a DBC shape mismatch is not guessed from
-    // the single aggregate safeShape bit.
-    std::uint64_t rejectMask = 0;
-    if (!m_casterUnit || !m_casterUnit->IsPlayer()) rejectMask |= 1ull << 0;
-    if (!m_partyBotTraceEngineAction) rejectMask |= 1ull << 1;
-    if (!m_partyBotTraceActionId) rejectMask |= 1ull << 2;
-    if (!m_partyBotDeferredCrowdControlEffectsRequested) rejectMask |= 1ull << 3;
-    if (m_partyBotItemUseId) rejectMask |= 1ull << 4;
-    if (m_IsTriggeredSpell) rejectMask |= 1ull << 5;
-    if (m_triggeredByAuraSpell) rejectMask |= 1ull << 6;
-    if (m_CastItem) rejectMask |= 1ull << 7;
-    if (m_spellScript) rejectMask |= 1ull << 8;
-    if (!m_spellInfo) rejectMask |= 1ull << 9;
-    if (m_spellInfo && m_spellInfo->Id != 118u) rejectMask |= 1ull << 10;
-    if (m_spellInfo && m_spellInfo->ScriptId != 0) rejectMask |= 1ull << 11;
-    if (m_spellInfo && m_spellInfo->speed != 0.0f) rejectMask |= 1ull << 12;
-    if (m_channeled) rejectMask |= 1ull << 13;
-    if (m_autoRepeat) rejectMask |= 1ull << 14;
-    if (m_spellInfo && m_spellInfo->IsAreaOfEffectSpell()) rejectMask |= 1ull << 15;
-    if (m_spellInfo && m_spellInfo->CanTriggerWeaponProcs()) rejectMask |= 1ull << 16;
-    if (m_spellInfo && m_spellInfo->HasDirectThreatIncreaseEffect()) rejectMask |= 1ull << 17;
-    if (m_spellInfo && m_spellInfo->EquippedItemClass != -1) rejectMask |= 1ull << 18;
-    if (m_spellInfo && m_spellInfo->Effect[0] != SPELL_EFFECT_APPLY_AURA) rejectMask |= 1ull << 19;
-    if (m_spellInfo && m_spellInfo->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE) rejectMask |= 1ull << 20;
-    if (m_spellInfo && m_spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY) rejectMask |= 1ull << 21;
-    if (m_spellInfo && m_spellInfo->EffectImplicitTargetB[0] != 0) rejectMask |= 1ull << 22;
-    if (m_spellInfo && m_spellInfo->EffectRadiusIndex[0] != 0) rejectMask |= 1ull << 23;
-    if (m_spellInfo && m_spellInfo->EffectChainTarget[0] > 1) rejectMask |= 1ull << 24;
-    if (m_spellInfo && (m_spellInfo->EffectTriggerSpell[0] ||
-        m_spellInfo->EffectTriggerSpell[1] || m_spellInfo->EffectTriggerSpell[2]))
-        rejectMask |= 1ull << 25;
-    if (m_spellInfo && (m_spellInfo->Effect[1] || m_spellInfo->Effect[2]))
-        rejectMask |= 1ull << 26;
-    if (m_spellInfo && (m_spellInfo->EffectImplicitTargetA[1] ||
-        m_spellInfo->EffectImplicitTargetA[2] || m_spellInfo->EffectImplicitTargetB[1] ||
-        m_spellInfo->EffectImplicitTargetB[2]))
-        rejectMask |= 1ull << 27;
-    if (m_targets.getGOTargetGuid() || m_targets.getItemTargetGuid() ||
+    // Vanilla 1.12 Spell 118 is a three-effect profile, not a single-Aura
+    // spell: Mod Confuse + Transform + Dispel Mechanic. Admit only that exact
+    // profile, with all three effects constrained to the same hostile unit.
+    if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
+        !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
+        !m_partyBotDeferredCrowdControlEffectsRequested ||
+        m_partyBotItemUseId || m_IsTriggeredSpell || m_triggeredByAuraSpell ||
+        m_CastItem || m_spellScript || !m_spellInfo ||
+        m_spellInfo->Id != 118u || m_spellInfo->ScriptId != 0 ||
+        m_spellInfo->speed != 0.0f || m_channeled || m_autoRepeat ||
+        m_spellInfo->IsAreaOfEffectSpell() ||
+        m_spellInfo->CanTriggerWeaponProcs() ||
+        m_spellInfo->HasDirectThreatIncreaseEffect() ||
+        m_spellInfo->EquippedItemClass != -1 ||
+        m_spellInfo->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        m_spellInfo->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        m_spellInfo->Effect[1] != SPELL_EFFECT_APPLY_AURA ||
+        m_spellInfo->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM ||
+        m_spellInfo->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC ||
+        m_spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
+        m_spellInfo->EffectImplicitTargetA[1] != TARGET_UNIT_ENEMY ||
+        m_spellInfo->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY ||
+        m_spellInfo->EffectImplicitTargetB[0] != 0 ||
+        m_spellInfo->EffectImplicitTargetB[1] != 0 ||
+        m_spellInfo->EffectImplicitTargetB[2] != 0 ||
+        m_spellInfo->EffectRadiusIndex[0] != 0 ||
+        m_spellInfo->EffectRadiusIndex[1] != 0 ||
+        m_spellInfo->EffectRadiusIndex[2] != 0 ||
+        m_spellInfo->EffectChainTarget[0] > 1 ||
+        m_spellInfo->EffectChainTarget[1] > 1 ||
+        m_spellInfo->EffectChainTarget[2] > 1 ||
+        m_spellInfo->EffectTriggerSpell[0] != 0 ||
+        m_spellInfo->EffectTriggerSpell[1] != 0 ||
+        m_spellInfo->EffectTriggerSpell[2] != 0 ||
+        m_targets.getGOTargetGuid() || m_targets.getItemTargetGuid() ||
         m_targets.getCorpseTargetGuid())
-        rejectMask |= 1ull << 28;
-    if (m_spellInfo)
-        for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
-            if (m_spellInfo->Reagent[index] || m_spellInfo->ReagentCount[index])
-                rejectMask |= 1ull << 29;
-
-    if (rejectMask)
-    {
-        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSpellAdmission] F66m CC shape audit: mask=0x%llx spell=%u script=%u speed=%.3f aoe=%u weaponProc=%u threat=%u equippedClass=%d effect0=%u aura0=%u targetA0=%u targetB0=%u radius0=%u chain0=%u trigger0=%u trigger1=%u trigger2=%u effect1=%u effect2=%u targetA1=%u targetA2=%u targetB1=%u targetB2=%u reagent0=%d reagentCount0=%d reagent1=%d reagentCount1=%d reagent2=%d reagentCount2=%d triggered=%u triggeredAura=%u castItem=%u spellScript=%u itemUse=%u goTarget=%u itemTarget=%u corpseTarget=%u.",
-            static_cast<unsigned long long>(rejectMask),
-            m_spellInfo ? m_spellInfo->Id : 0u,
-            m_spellInfo ? m_spellInfo->ScriptId : 0u,
-            m_spellInfo ? m_spellInfo->speed : 0.0f,
-            m_spellInfo && m_spellInfo->IsAreaOfEffectSpell() ? 1u : 0u,
-            m_spellInfo && m_spellInfo->CanTriggerWeaponProcs() ? 1u : 0u,
-            m_spellInfo && m_spellInfo->HasDirectThreatIncreaseEffect() ? 1u : 0u,
-            m_spellInfo ? m_spellInfo->EquippedItemClass : -999,
-            m_spellInfo ? m_spellInfo->Effect[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectApplyAuraName[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetA[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetB[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectRadiusIndex[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectChainTarget[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectTriggerSpell[0] : 0u,
-            m_spellInfo ? m_spellInfo->EffectTriggerSpell[1] : 0u,
-            m_spellInfo ? m_spellInfo->EffectTriggerSpell[2] : 0u,
-            m_spellInfo ? m_spellInfo->Effect[1] : 0u,
-            m_spellInfo ? m_spellInfo->Effect[2] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetA[1] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetA[2] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetB[1] : 0u,
-            m_spellInfo ? m_spellInfo->EffectImplicitTargetB[2] : 0u,
-            m_spellInfo ? m_spellInfo->Reagent[0] : 0,
-            m_spellInfo ? m_spellInfo->ReagentCount[0] : 0,
-            m_spellInfo ? m_spellInfo->Reagent[1] : 0,
-            m_spellInfo ? m_spellInfo->ReagentCount[1] : 0,
-            m_spellInfo ? m_spellInfo->Reagent[2] : 0,
-            m_spellInfo ? m_spellInfo->ReagentCount[2] : 0,
-            m_IsTriggeredSpell ? 1u : 0u,
-            m_triggeredByAuraSpell ? 1u : 0u,
-            m_CastItem ? 1u : 0u,
-            m_spellScript ? 1u : 0u,
-            m_partyBotItemUseId ? 1u : 0u,
-            m_targets.getGOTargetGuid() ? 1u : 0u,
-            m_targets.getItemTargetGuid() ? 1u : 0u,
-            m_targets.getCorpseTargetGuid() ? 1u : 0u);
         return false;
-    }
 
-    Unit* target = m_targets.getUnitTarget();
-    Creature* hostile = target ? target->ToCreature() : nullptr;
-    if (!hostile || target != hostile ||
-        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
-        !m_casterUnit->IsHostileTo(hostile) ||
-        !m_casterUnit->CanAttack(hostile))
-        return false;
+    for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+        if (m_spellInfo->Reagent[index] || m_spellInfo->ReagentCount[index])
+            return false;
 
     Unit* target = m_targets.getUnitTarget();
     Creature* hostile = target ? target->ToCreature() : nullptr;
@@ -4251,27 +4195,22 @@ bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets)
     if (!requireResolvedTargets)
         return true;
 
-    PartyBotEngine::ResolvedDirectDamageTarget resolvedTarget;
-    if (!m_UniqueTargetInfo.empty())
-    {
-        TargetInfo const& targetInfo = m_UniqueTargetInfo.front();
-        resolvedTarget.targetGuid = targetInfo.targetGUID.GetRawValue();
-        resolvedTarget.timeDelayMs = targetInfo.timeDelay;
-        resolvedTarget.effectMask = targetInfo.effectMask;
-        resolvedTarget.missCondition = static_cast<uint8>(targetInfo.missCondition);
-        resolvedTarget.reflectResult = static_cast<uint8>(targetInfo.reflectResult);
-        resolvedTarget.deleted = targetInfo.deleted;
-        resolvedTarget.processed = targetInfo.processed;
-    }
+    // The three allowed effects must resolve as one complete row on the
+    // original target. A second target, delayed hit, reflection, miss,
+    // deleted row or already-processed row is rejected.
+    if (m_UniqueTargetInfo.size() != 1u ||
+        !m_UniqueGOTargetInfo.empty() ||
+        !m_UniqueItemInfo.empty())
+        return false;
 
-    return PartyBotEngine::IsExactSingleResolvedDirectDamageTarget(
-        m_partyBotDeferredCrowdControlExpectedTargetGuid,
-        static_cast<uint32>(m_UniqueTargetInfo.size()),
-        static_cast<uint32>(m_UniqueGOTargetInfo.size()),
-        static_cast<uint32>(m_UniqueItemInfo.size()),
-        resolvedTarget, 0u, 0x01u,
-        static_cast<uint8>(SPELL_MISS_NONE),
-        static_cast<uint8>(SPELL_MISS_NONE));
+    TargetInfo const& targetInfo = m_UniqueTargetInfo.front();
+    return targetInfo.targetGUID.GetRawValue() ==
+            m_partyBotDeferredCrowdControlExpectedTargetGuid &&
+        targetInfo.timeDelay == 0u &&
+        targetInfo.effectMask == 0x07u &&
+        targetInfo.missCondition == SPELL_MISS_NONE &&
+        targetInfo.reflectResult == SPELL_MISS_NONE &&
+        !targetInfo.deleted && !targetInfo.processed;
 }
 
 bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const

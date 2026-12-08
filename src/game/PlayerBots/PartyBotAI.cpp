@@ -622,6 +622,11 @@ uint64 PartyBotAI::OnSpellCastPreparing(Spell const* spell, uint32 spellId,
             m_pendingDirectDamageTargetGuid == traceTargetGuid &&
             m_pendingDirectDamageEncounterId == m_activeEngineActionEncounterId)
             m_pendingDirectDamageSpellBound = true;
+        if (m_pendingCrowdControlActionId == m_activeEngineActionId &&
+            m_pendingCrowdControlSpellId == spellId &&
+            m_pendingCrowdControlTargetGuid == traceTargetGuid &&
+            m_pendingCrowdControlEncounterId == m_activeEngineActionEncounterId)
+            m_pendingCrowdControlSpellBound = true;
 
         // Preserve diagnostic cast_terminal correlation if an active encounter
         // and trace window exist. Listener delivery does not depend on this.
@@ -704,6 +709,8 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
 
     if (actionId && actionId == m_pendingDirectDamageActionId)
         ClearPendingDirectDamageAction();
+    if (actionId && actionId == m_pendingCrowdControlActionId)
+        ClearPendingCrowdControlAction();
 
     bool const matchingPendingCast = actionId &&
         actionId == m_pendingCastTraceActionId &&
@@ -1126,9 +1133,231 @@ void PartyBotAI::ClearPendingDirectDamageAction()
     m_pendingDirectDamageSpellBound = false;
 }
 
+void PartyBotAI::ClearPendingCrowdControlAction()
+{
+    m_pendingCrowdControlActionId = 0;
+    m_pendingCrowdControlTargetGuid = 0;
+    m_pendingCrowdControlEncounterId = 0;
+    m_pendingCrowdControlSpellId = 0;
+    m_pendingCrowdControlGroupId = 0;
+    m_pendingCrowdControlMapId = 0;
+    m_pendingCrowdControlInstanceId = 0;
+    m_pendingCrowdControlSpellBound = false;
+}
+
+bool PartyBotAI::CanCastCrowdControl(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
+        spellId != 118u || !targetGuid || !me->GetMap() ||
+        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        m_partyCoordinator->GetEncounterId() != context.coordinator.GetEncounterId() ||
+        m_pendingCrowdControlActionId ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_MAGE ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
+        static_cast<std::uint32_t>(context.nowMs - context.snapshot.capturedAtMs) > 250u)
+        return false;
+
+    PartyMemberSnapshot const* botSnapshot =
+        context.snapshot.FindMember(me->GetObjectGuid().GetRawValue());
+    HostileSnapshot const* hostileSnapshot =
+        context.snapshot.FindHostile(targetGuid);
+    if (!botSnapshot || !hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected ||
+        context.coordinator.HasReservation(
+            ReservationType::CrowdControl, targetGuid, 0u, context.nowMs))
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        group->GetId() != context.coordinator.GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !hostile || targetUnit != hostile ||
+        !hostile->IsInWorld() || !hostile->IsAlive() ||
+        hostile->GetMap() != map ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        IsLiveCrowdControlProtected(hostile) ||
+        !spell || spell->Id != 118u || !me->HasSpell(spellId) ||
+        !SpellMgr::IsSpellValid(spell, me, false) ||
+        spell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        (spell->Mechanic && hostile->IsImmuneToMechanic(
+            static_cast<Mechanics>(spell->Mechanic))) ||
+        !spell->IsTargetInRange(me, hostile) ||
+        !me->IsSpellReady(spell) || me->HasGCD(spell) ||
+        !CanTryToCastSpell(hostile, spell))
+        return false;
+
+    return true;
+}
+
+bool PartyBotAI::StartCrowdControl(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+    PartyBotEngine::ActionId actionId)
+{
+    using namespace PartyBotEngine;
+    if (!actionId || m_activeEngineActionId != actionId ||
+        m_activeEngineActionTargetGuid != targetGuid ||
+        m_activeEngineActionSpellId != spellId ||
+        m_pendingCrowdControlActionId ||
+        !CanCastCrowdControl(context, targetGuid, spellId))
+        return false;
+
+    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    Reservation reservation;
+    reservation.type = ReservationType::CrowdControl;
+    reservation.targetGuid = targetGuid;
+    reservation.ownerGuid = ownerGuid;
+    reservation.expiresAtMs = nowMs + 15000u;
+    reservation.spellId = spellId;
+    reservation.actionId = actionId;
+    if (!context.coordinator.TryReserve(reservation, nowMs))
+        return false;
+
+    m_pendingCrowdControlActionId = actionId;
+    m_pendingCrowdControlTargetGuid = targetGuid;
+    m_pendingCrowdControlEncounterId = context.coordinator.GetEncounterId();
+    m_pendingCrowdControlSpellId = spellId;
+    m_pendingCrowdControlGroupId = context.snapshot.groupId;
+    m_pendingCrowdControlMapId = context.snapshot.mapId;
+    m_pendingCrowdControlInstanceId = context.snapshot.instanceId;
+    m_pendingCrowdControlSpellBound = false;
+
+    me->SetFacingToObject(hostile);
+    me->SetTargetGuid(hostile->GetObjectGuid());
+    if (DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+    {
+        context.coordinator.ReleaseReservation(
+            ReservationType::CrowdControl, targetGuid, ownerGuid,
+            actionId, spellId);
+        ClearPendingCrowdControlAction();
+        return false;
+    }
+
+    context.coordinator.InvalidateSnapshot();
+    m_partyBotEngine.InvalidateDecisionState();
+    return true;
+}
+
+bool PartyBotAI::OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell)
+{
+    using namespace PartyBotEngine;
+    if (!spell || !me || !m_pendingCrowdControlActionId ||
+        !m_pendingCrowdControlSpellBound ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingCrowdControlActionId ||
+        spell->GetPartyBotTraceEncounterId() != m_pendingCrowdControlEncounterId ||
+        spell->GetPartyBotTraceTargetGuid() != m_pendingCrowdControlTargetGuid ||
+        spell->m_casterUnit != me || !spell->m_spellInfo ||
+        spell->m_spellInfo->Id != m_pendingCrowdControlSpellId ||
+        m_pendingCrowdControlSpellId != 118u ||
+        !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
+        !m_partyCoordinator ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != m_pendingCrowdControlEncounterId ||
+        m_pendingCrowdControlMapId != me->GetMapId() ||
+        m_pendingCrowdControlInstanceId != me->GetInstanceId())
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(m_pendingCrowdControlTargetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    if (!group || group->isBGGroup() ||
+        group->GetId() != m_pendingCrowdControlGroupId ||
+        group->GetId() != m_partyCoordinator->GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !hostile || targetUnit != hostile ||
+        spell->m_targets.getUnitTarget() != hostile ||
+        me->GetCurrentSpell(CURRENT_GENERIC_SPELL) != spell ||
+        !hostile->IsInWorld() || !hostile->IsAlive() ||
+        hostile->GetMap() != map ||
+        hostile->GetInstanceId() != m_pendingCrowdControlInstanceId ||
+        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        IsLiveCrowdControlProtected(hostile) ||
+        !spell->m_spellInfo || spell->m_spellInfo->Id != 118u ||
+        spell->m_spellInfo->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->m_spellInfo->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        (spell->m_spellInfo->Mechanic && hostile->IsImmuneToMechanic(
+            static_cast<Mechanics>(spell->m_spellInfo->Mechanic))) ||
+        !spell->m_spellInfo->IsTargetInRange(me, hostile) ||
+        !me->IsSpellReady(spell->m_spellInfo) ||
+        me->HasGCD(spell->m_spellInfo) ||
+        me->GetPower(POWER_MANA) < spell->GetPowerCost())
+        return false;
+
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    m_partyCoordinator->InvalidateSnapshot();
+    PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
+        me, *m_partyCoordinator, nowMs, 0u);
+    if (!snapshot ||
+        static_cast<std::uint32_t>(nowMs - snapshot->capturedAtMs) > 250u ||
+        snapshot->groupId != m_pendingCrowdControlGroupId ||
+        snapshot->mapId != m_pendingCrowdControlMapId ||
+        snapshot->instanceId != m_pendingCrowdControlInstanceId ||
+        !snapshot->hostilesComplete)
+        return false;
+
+    HostileSnapshot const* hostileSnapshot =
+        snapshot->FindHostile(m_pendingCrowdControlTargetGuid);
+    if (!hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    bool ownReservationFound = false;
+    for (Reservation const& row : m_partyCoordinator->GetReservations())
+    {
+        if (row.type != ReservationType::CrowdControl ||
+            row.targetGuid != m_pendingCrowdControlTargetGuid)
+            continue;
+        if (row.ownerGuid != ownerGuid)
+            return false;
+        if (row.actionId == m_pendingCrowdControlActionId &&
+            row.spellId == m_pendingCrowdControlSpellId &&
+            static_cast<std::int32_t>(row.expiresAtMs - nowMs) > 0)
+            ownReservationFound = true;
+    }
+    return ownReservationFound;
+}
+
 PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
     Spell const* spell)
 {
+    if (spell && m_pendingCrowdControlActionId &&
+        spell->IsPartyBotTraceEngineAction() &&
+        spell->GetPartyBotTraceActionId() == m_pendingCrowdControlActionId)
+        return PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact;
+
     if (!spell || !m_pendingDirectDamageActionId ||
         !spell->IsPartyBotTraceEngineAction() ||
         spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId)
@@ -1842,6 +2071,16 @@ void PartyBotAI::OnEngineActionEvent(
     if (m_pendingDirectDamageActionId == event.actionId &&
         !m_pendingDirectDamageSpellBound)
         ClearPendingDirectDamageAction();
+    if (m_pendingCrowdControlActionId == event.actionId &&
+        !m_pendingCrowdControlSpellBound)
+    {
+        context.coordinator.ReleaseReservation(
+            PartyBotEngine::ReservationType::CrowdControl,
+            m_pendingCrowdControlTargetGuid,
+            me ? me->GetObjectGuid().GetRawValue() : 0u,
+            m_pendingCrowdControlActionId, m_pendingCrowdControlSpellId);
+        ClearPendingCrowdControlAction();
+    }
 
     // A Core cast can be rejected before Spell::prepare creates/binds a root
     // Spell object. Do not leave that unbound action in the one-slot pending
@@ -1879,6 +2118,7 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
     else
     {
         ClearPendingDirectDamageAction();
+        ClearPendingCrowdControlAction();
         m_partyBotEngine.ResetDecisionState();
         // Release this Bot's own reservations immediately on its map thread.
         // Do not mutate a retained coordinator from a different Map after a
@@ -2310,6 +2550,7 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     }
 
     m_partyBotEngine.ResetDecisionState();
+    ClearPendingCrowdControlAction();
     PartyBotEngine::Guid const leavingGuid = me->GetObjectGuid().GetRawValue();
     // Reservations targeting this member are stale for every owner once the
     // target leaves the source shard. Heal rows are additive across Bots, so

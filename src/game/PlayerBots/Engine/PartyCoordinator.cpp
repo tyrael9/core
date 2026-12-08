@@ -332,6 +332,12 @@ std::uint32_t PartyCoordinator::GetReservedAmount(ReservationType type, Guid tar
 
 bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
                                                 Guid ownerGuid) {
+    // CC/interrupt/dispel reservations must be released by their exact
+    // Core Spell action/spell terminal, never by owner/target alone.
+    if (type == ReservationType::CrowdControl ||
+        type == ReservationType::Interrupt ||
+        type == ReservationType::Dispel)
+        return false;
     if (!targetGuid || !ownerGuid)
         return false;
     std::size_t const originalSize = m_reservations.size();
@@ -371,7 +377,7 @@ bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
     m_reservations.erase(std::remove_if(m_reservations.begin(), m_reservations.end(),
         [targetGuid, ownerGuid, actionId, spellId](Reservation const& reservation)
         {
-            return reservation.type == ReservationType::Heal &&
+            return reservation.type == type &&
                 reservation.targetGuid == targetGuid &&
                 reservation.ownerGuid == ownerGuid &&
                 reservation.actionId == actionId &&

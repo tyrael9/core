@@ -4786,6 +4786,10 @@ void TestControlReservationsAreActionScopedAndTerminalReleased()
     assert(!coordinator->ReleaseReservation(
         ReservationType::CrowdControl, targetGuid, ownerGuid,
         staleCrowdControlActionId, 118));
+    // The legacy owner/target-only release API cannot bypass action identity.
+    assert(!coordinator->ReleaseReservation(
+        ReservationType::CrowdControl, targetGuid, ownerGuid));
+    assert(coordinator->GetReservations().size() == 3);
 
     ControlReservationTerminalListener listener(ownerGuid, coordinator);
     CoreSpellTerminalEvent event;

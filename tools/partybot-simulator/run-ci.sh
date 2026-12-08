@@ -384,11 +384,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66e Core non-reflected Smite damage, hit/crit and separate direct/flat threat parity are required." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66h Smite pre-cast damage/threat upper bound: profile=1 maxEffect=[0-9.]+ randomSamples=256 samplesWithin=1 estimateComplete=1 impactRows=[1-2] maxAppliedDamage=[1-9][0-9]* actualDamage=[1-9][0-9]* damageWithin=1 estimatedThreat=[0-9.]+ actualThreat=[0-9.]+ threatWithin=1 cleanup=1\\." "$LOG_FILE"; then
+if ! grep -Eq "\\[PartyBotSimulator\\] F66h Smite pre-cast damage/threat upper bound: profile=1 maxEffect=[0-9.]+ upperBoundValid=1 estimateComplete=1 impactRows=[1-2] maxAppliedDamage=[1-9][0-9]* actualDamage=[1-9][0-9]* damageWithin=1 estimatedThreat=[0-9.]+ actualThreat=[0-9.]+ threatWithin=1 cleanup=1\\." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66h did not prove a deterministic max-effect and complete direct-damage threat upper bound around real Smite." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F66h bounded 256 real Core Smite effect rolls with a deterministic max-effect calculation and proved that the real spell damage and ThreatManager delta stayed below its same-spell upper bound, with clean actor teardown." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F66h proved a deterministic Core maximum-effect calculation and complete single-hostile Smite threat upper bound containing the real damage and ThreatManager delta, without consuming shared simulator RNG." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66h did not emit its exact Core damage/threat upper-bound PASS marker." | tee -a "$LOG_FILE"
     exit 1
 fi

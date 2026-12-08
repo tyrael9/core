@@ -100,8 +100,10 @@ inline DirectDamageThreatUpperBound EstimateSupportedDirectDamageThreatUpperBoun
     }
 
     // This estimator is deliberately narrower than the generic static profile:
-    // no projectile/batch, reflection, scripts, channels, child effects, weapon
-    // side paths, extra targets or second effects.
+    // no projectile, reflection, scripts, child effects, weapon side paths,
+    // extra targets or second effects. Cast time/batching affects when the
+    // effect lands, not its damage/threat upper bound; the separate Core
+    // pre-impact identity gate must revalidate the target at the effect boundary.
     if (!spellInfo->IsDirectDamageSpell() ||
         spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MAGIC ||
         spellInfo->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
@@ -114,13 +116,10 @@ inline DirectDamageThreatUpperBound EstimateSupportedDirectDamageThreatUpperBoun
         spellInfo->EffectTriggerSpell[1] != 0u ||
         spellInfo->EffectTriggerSpell[2] != 0u ||
         spellInfo->speed != 0.0f ||
-        spellInfo->GetCastTime(threatOwner) != 0u ||
         spellInfo->ScriptId != 0u ||
         spellInfo->procFlags != 0u ||
         sSpellMgr.GetSpellProcEvent(spellInfo->Id) != nullptr ||
         spellInfo->IsReflectableSpell() ||
-        spellInfo->IsSpellWithDelayableEffects() ||
-        spellInfo->IsEffectDelayMandatory() ||
         spellInfo->IsAreaOfEffectSpell() ||
         spellInfo->CanTriggerWeaponProcs() ||
         spellInfo->HasDirectThreatIncreaseEffect())

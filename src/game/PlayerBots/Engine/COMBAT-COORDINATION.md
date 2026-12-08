@@ -1,4 +1,4 @@
-# Phase 7 — Combat-role and party-coordination architecture
+# Phase 7 — Combat-role and Group/Raid-wide coordination architecture
 
 Status refreshed 2026-12-08 PT. F64a/F64b target ownership, F65a/F65b assist safety, F66b–j bounded direct-damage evidence, F66k late impact denial and F66l action-scoped CC/Interrupt/Dispel reservation infrastructure retain their accepted named scopes. F66m is implemented but not yet Trusted-runtime accepted.
 
@@ -6,7 +6,17 @@ Status refreshed 2026-12-08 PT. F64a/F64b target ownership, F65a/F65b assist saf
 
 F66m adds one test-only Mage Polymorph 118 CoreAction, a separate fail-closed CC deferred-impact Spell contract, exact target/action/spell reservation and terminal correlation, and a simulator-local action/trigger fixture. The fixture is limited to the temporary Engine; ProductionStrategies and default Legacy behavior remain unchanged. F66m stays unaccepted until every marker field, cleanup, GDB/wrapper exits, CoreMapLifecycle, simulator exit code and aggregate Trusted Runtime PASS all succeed.
 
-Phase 7 remains partial. Tank autonomy/class coverage, complete DPS action/rotation policy, broader CC/Interrupt/Dispel execution and HealReservation integration remain gated. After F66m acceptance, continue with narrowly scoped Interrupt/Dispel actions and then Phase 6 HealReservation integration plus the five-Player cross-role fixture.
+Phase 7 remains partial. Tank autonomy/class coverage, complete DPS action/rotation policy, broader CC/Interrupt/Dispel execution and HealReservation integration remain gated. After F66m acceptance, continue with narrowly scoped Interrupt/Dispel actions and Phase 6 HealReservation integration. Keep the five-Player cross-role fixture as a baseline regression, then validate the same global ownership semantics with 20- and 40-member mixed human/Bot rosters.
+
+## Raid-wide coordination decision
+
+All Phase 7 coordination is scoped to the complete Core Group/Raid. The same global roster includes human Players and Bots, all roles, all hostile target relationships and all subgroup metadata. A subgroup is never a separate tactical planner. The 7C coordinator resolves one global answer for MainTank/OffTank/add ownership, DPS assist, healing, CC, interrupt, dispel and mechanic responsibilities; each Bot's local queue only executes its assigned work.
+
+The F64a/F64b five-Player leases and simulator scenes are valid bounded regression evidence for the tested cases. They are not proof of Raid-wide coordination. The current Group/map/instance shards are an implementation partition; before Raid-wide support is claimed, target/add/control/heal/mechanic ownership and reservations must be reconciled through one Group-wide authority. Any map-local shard may cache observations or schedule local execution but cannot make isolated assignment decisions.
+
+Subgroup identity is retained only as game metadata and for mechanics whose real effect is subgroup-limited. Human Main Tanks and human mechanic contributions must be represented in the same global state so Bots do not duplicate their work. The same assignment semantics must hold at 5, 20 and 40 members.
+
+See [ENCOUNTER-ARCHITECTURE.md](ENCOUNTER-ARCHITECTURE.md) for the mechanic contract and Zul'Gurub source-to-capability mapping.
 
 ## F64a — typed hostile ownership foundation (accepted at pure-policy / CI scope)
 
@@ -23,7 +33,7 @@ Both SelectHostileTargetAction and AttackTargetAction verify the exact hostile G
 
 Trusted [#47695467302](https://github.com/tyrael9/core/actions/runs/47695467302) on [055be21](https://github.com/tyrael9/core/commit/055be21e11aeb6fbe819e03178dc5464e61e4ada) passed the full ARM64 / Vanilla 5875 and Core-backed simulator pipeline. In a real five-Player Core Group, one hostile attacked the healer, one attacked the MainTank as a secondary add, and a third was the MainTank's primary target. Two off-tank Bots acquired separate TankPeel/SplitAdd leases; after lease transfer, the prior owner's retained Attack candidate was rejected with unchanged victim/health/threat, while the new owner attacked its assigned SplitAdd. DPS selected the MainTank primary and did not propose the SplitAdd. All 18 F64b fixture fields were 1; F59a–F61d and tankLeaseArbitration were all 1 in the Test-map matrix; simulator passed=1 exitCode=0, GDB/wrapper exit 0 and aggregate Runtime PASS completed. Artifact [#16007501326](https://github.com/tyrael9/core/actions/runs/47695467302/artifacts/16007501326). Matching PR-safe [#47695472753](https://github.com/tyrael9/core/actions/runs/47695472753) passed pure tests, report collection, Configure, ARM64 build and harness syntax; secret-backed runtime was skipped by design.
 
-**Boundary:** F64b closes the named lease-arbitration, MainTank-assist and stale-Select/Attack integration gates. It does not close the sustained Tank decision loop, broad multi-add behaviour across encounters, class rotations, DPS damage/threat-budget policy or complete party-wide CC/interrupt/dispel/healer arbitration. No combat policy is production-registered and no manual test-realm run is required.
+**Boundary:** F64b closes the named lease-arbitration, MainTank-assist and stale-Select/Attack integration gates. It does not close the sustained Tank decision loop, broad multi-add behaviour across encounters, class rotations, DPS damage/threat-budget policy or complete Group/Raid-wide CC/interrupt/dispel/healer arbitration. No combat policy is production-registered and no manual test-realm run is required.
 
 
 ## F65a — DPS assist snapshot closure and ambiguous party-threat fallback (pure-policy accepted; trusted regression passed)
@@ -46,19 +56,15 @@ Trusted [#47750875481](https://github.com/tyrael9/core/actions/runs/47750875481)
 
 
 
-## Architectural decision
+## Role-policy architecture inside one raid-wide system
 
-Phase 7 is three role-policy tracks over the existing PartyBotEngine, not three new engines:
+Phase 7 remains three role-policy tracks over one PartyBotEngine, not three new engines and not independent subgroup AIs:
 
-- **7A — Tank AI:** establish and maintain threat, recognize and recover aggro loss, use defensive tools deliberately, and handle multiple hostile sources.
-- **7B — DPS AI:** select and retain a safe assist target, contribute damage under an explicit threat policy, and execute class/role-appropriate actions without breaking party control or crowd control.
-- **7C — Party Coordination:** arbitrate shared targets and adds, coordinate CC/interrupt/dispel ownership, and reconcile role intents with healer reservations and party-wide safety.
+- **7A — Tank AI:** establish and maintain threat, recognize and recover aggro loss, use defensive tools deliberately, and handle multiple hostile sources against the global Group roster and ownership table.
+- **7B — DPS AI:** select and retain a safe assist target, contribute damage under an explicit threat policy, and execute class/role actions without breaking Group-wide target ownership or crowd control.
+- **7C — Group/Raid-wide Coordination:** arbitrate shared targets/adds, coordinate CC/interrupt/dispel and mechanic ownership, integrate healer reservations, and reconcile all roles and human contributions against the complete Group/Raid.
 
-The shared Engine remains responsible for immutable snapshots, deterministic candidate arbitration, action validation/execution lifecycle, reservations, cache invalidation and terminal results. Tank/DPS/Healer policies produce role-specific intents against those shared contracts. Do not duplicate the scheduler, action lifecycle or Core adapters per role.
-
-The Main Tank designation is the party's assist anchor; it is not proof that the designated member is currently generating sufficient threat, nor does it override a critical survival rescue or a CC veto. The Tank role identifies an actor expected to establish/hold threat; Main Tank is a Group assignment and may be a human Player. Keep those concepts distinct in snapshots and tests.
-
-Phase 6 remains the owner of healer selection, healing spell profiles and heal safety. Phase 7C may coordinate heal reservations and party-wide assignments, but it must not replace or weaken Phase 6's accepted survival-first order: emergency rescue, tank safety, party stabilization, mana efficiency, then threat as a lower-order concern. Unknown/incomplete spell or threat closure continues to fail closed.
+A Bot may own its own state machine, strategy composition, queue and Core executor. It does not own a private copy of encounter truth or a subgroup-specific assignment authority. Coordination may delegate work to a subset of eligible actors, but planning and conflict resolution remain global.
 
 ## Current evidence and honest status
 
@@ -214,7 +220,7 @@ Acceptance gates:
 4. **Threat-aware damage:** use an explicit, current threat budget/owner model for damage actions. Test real damage and resulting threat against Core; do not treat a DPS assist decision as proof that executing every damage ability is safe.
 5. **Role/class action policy:** add resource, cooldown, rotation and interrupt behavior only behind named supported-action profiles and their own pure/Core acceptance. No class rotation is implied by generic attack adapters.
 
-### 7C — Party Coordination: shared primitives exist; end-to-end arbitration remains open
+### 7C — Group/Raid-wide Coordination: shared primitives exist; end-to-end arbitration remains open
 
 Existing snapshots, reservations, action arbitration and F44 assist behavior are building blocks, not a complete encounter coordinator.
 
@@ -265,6 +271,19 @@ Follow-up [f16690a](https://github.com/tyrael9/core/commit/f16690a4c65a5a2209009
 5. **Automated Core simulator acceptance.** F66j now accepts the first real single-target Priest/Smite cast, its MainTank target-drift and interruption denials, actual damage/threat upper-bound containment, terminal reservation cleanup and unrelated-reservation preservation at Trusted runtime scope. F66k now supplies the Trusted-accepted late live-CC and competing ThreatBudget denial cases. F66l supplies pure/CI-accepted exact action-scoped CC/Interrupt/Dispel reservation terminal ownership. F66m is the current executing CC action slice and is awaiting Trusted-runtime acceptance; it must retain no-side-effect late denial, exact action-only reservation release and full cleanup. Keep all combat actions test-only until the broader role/party gates are independently accepted.
 
 **Separate autoattack boundary:** `AttackTargetAction` starts Core's normal autoattack and correctly reports `NoThreat` for that synchronous request; subsequent swings generate damage/threat in Core updates. Do not relabel the attack-start request as a damage event or fabricate a complete impact estimate. A future sustained autoattack budget/brake requires its own swing-timing and damage-bound evidence, separate from F66's spell-impact slice.
+
+## Group/Raid scaling acceptance
+
+Existing five-Player fixtures remain useful for fast lifecycle and policy regression. They are not the final coordination boundary. Raid-wide acceptance must add 20- and 40-member mixed human/Bot scenes and prove that:
+
+- one MainTank/add/CC/interrupt/dispel/heal/mechanic assignment is globally visible and cannot be duplicated by another subgroup;
+- human target changes, threat and observed mechanic work are included before Bot candidates are generated;
+- assignment transfer/cleanup is deterministic after death, disconnect, CC, target despawn, Group removal, map/instance departure and encounter phase changes;
+- subgroup ordering does not change arbitration results;
+- map-local observations reconcile into the same global assignment authority without cross-thread Core pointers;
+- queue/cache/trace/update budgets remain bounded at 40 members.
+
+A passing five-Player fixture must never be described as 20/40-player Raid acceptance. The detailed capability contract is in ENCOUNTER-ARCHITECTURE.md.
 
 ## Completion and rollout rules
 

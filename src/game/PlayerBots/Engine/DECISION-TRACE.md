@@ -2,10 +2,10 @@
 
 ## Purpose
 
-Combat logs are a required part of the new AI, not optional debug decoration. A player must be able to finish a fight, collect one bounded log/report, and provide it for offline diagnosis without having to construct special situations or watch every bot continuously.
+Combat logs are a required part of the new AI, not optional debug decoration. A Group/Raid must be able to finish an encounter, collect one bounded raid-wide log/report and provide it for offline diagnosis without constructing special situations or watching every Bot continuously.
 
 The trace must answer:
-- What encounter and party composition was active?
+- What encounter and complete Group/Raid roster (human Players and Bots, roles and subgroups) was active?
 - What did each bot believe its role, health, mana, target and combat state were?
 - Which triggers fired, which actions were considered, and why were candidates rejected or deprioritized?
 - Which action won arbitration, what was attempted, and what did the Core return?
@@ -19,14 +19,14 @@ Every encounter trace must carry stable correlation keys:
 - trace_version: schema version, incremented when fields or meanings change.
 - encounter_id: unique server-process-local ID for one encounter window.
 - seq: monotonically increasing event sequence within that encounter.
-- group, map, instance: party/coordinator identity.
+- group, group_generation, map, instance: complete Group/Raid identity and the actor/encounter's current locality; group_generation changes when membership identity is rebuilt.
 - boss_guid, boss_entry: primary encounter creature when known; add GUIDs remain event targets.
-- bot: bot GUID for bot-specific events; zero for party/encounter-wide events.
+- bot: Bot GUID for Bot-specific events; zero for Group/Raid/encounter-wide events. Human member GUIDs remain explicit subjects/owners in event fields.
 - tick or snapshot_epoch: decision/update correlation where applicable.
 
 Use GUIDs and numeric IDs rather than localized player names. The normal server log timestamp remains the wall-clock timestamp. Include encounter elapsed milliseconds so events can be ordered even when clocks or log collection boundaries are inconvenient.
 
-An encounter begins when a supported hostile encounter is detected for a party and ends after combat has remained cleared for a configured settle interval, the instance changes, or the party is destroyed. A wipe/death does not immediately end the trace; recovery and regroup decisions belong to the same encounter until the settle condition is met. Re-engaging after a completed settle interval creates a new ID.
+An encounter begins when a supported hostile encounter is detected for the Group/Raid and ends after combat has remained cleared for a configured settle interval, the encounter instance changes or the Group/Raid is destroyed. A wipe/death does not immediately end the trace; recovery and regroup decisions belong to the same encounter until the settle condition is met. Re-engaging after a completed settle interval creates a new ID. Subgroup membership never starts a separate encounter trace.
 
 ## Event vocabulary
 
@@ -39,7 +39,7 @@ Required event families:
 | Event | Required diagnostic content |
 |---|---|
 | encounter_start / encounter_end | Encounter ID, group/map/instance, boss/add identity, reason, duration, outcome when known |
-| party_snapshot | Member GUID/class/role/alive/health/mana/current target; hostile GUID/current victim/health; snapshot age/epoch |
+| party_snapshot | Complete Group/Raid roster including human/Bot GUIDs, subgroup metadata, class/role/alive/health/power/current map/instance/target; relevant hostile GUID/current victim/health; snapshot age/epoch and completeness. The legacy event name is retained for compatibility; its target semantics are raid-wide. |
 | bot_state | Bot role, state-machine state, health/mana, form/stance, current cast, victim and position/range facts relevant to decisions |
 | trigger | Strategy, trigger name, active/inactive result and reason; cadence/cache status |
 | candidate | Strategy, trigger, action, target, priority/channel, Possible/Useful result and rejection reason |
@@ -48,7 +48,13 @@ Required event families:
 | cast_start / cast_result | Spell ID, target, cast result/interruption/failure, GCD/cooldown/resource facts where available |
 | target_change | Old/new victim, target source (assist, peel, threat recovery, encounter, manual) and reason |
 | threat_sample | Hostile GUID, party victim, bot threat and tank/current-victim threat values when the Core exposes valid comparable data; mark unavailable otherwise |
-| reservation | Reservation type, target, owner, amount, expiry and acquire/refresh/release/conflict result |
+| reservation | Reservation type, target, owner (human or Bot), amount, expiry and acquire/refresh/release/conflict result across the whole Group |
+| mechanic_observation | Encounter/mechanic ID, phase, source evidence, affected actors/targets, timing, validity/completeness and observed outcome |
+| mechanic_assignment | Mechanic ID, assignment ID/generation, owner(s), target(s), deadline, lease and assigned/transferred/completed/failed/released state |
+| mechanic_constraint | Constraint ID/type/scope, activation/release evidence and candidate/action suppressed, cancelled or left non-dispatchable |
+| hazard | Hazard identity/geometry, safe/unsafe region, affected member(s), start/expiry and spatial response |
+| world_interaction | GameObject GUID/entry/state, assigned actor, interaction attempt and authoritative Core result/state change |
+| human_contribution | Human member GUID, observed action/target/aura/position and mechanic responsibility satisfied or still uncertain |
 | health_change / death | Bot/member GUID, health transition, source/spell if known, alive/dead state |
 | state_change | Previous/new engine state and transition cause |
 | trace_limit / trace_error | Explicit indication that records were dropped, capped or could not be emitted |
@@ -63,7 +69,7 @@ The target design has configurable levels:
 - decisions: encounter level plus trigger evaluations, eligible candidates, rejected candidates and arbitration explanations.
 - verbose: additional cached-value diagnostics and detailed candidate facts for short targeted investigations.
 
-New Engine Mode on a test realm should normally use encounter or decisions. The initial party-snapshot heartbeat is one compact shared record every 2 seconds during an active encounter. `PlayerBot.EngineEncounterHeartbeatMs` controls the interval (default 2000 ms, positive values are clamped to 1000–60000 ms, nonpositive values disable heartbeats). The map/instance-scoped coordinator owns the interval and sequence, so five bots do not emit five duplicate party snapshots. This is separate from the future per-bot bot-state heartbeat and event-driven action records; the complete event budget still needs load testing.
+New Engine Mode on a test realm should normally use encounter or decisions. The initial Group/Raid roster heartbeat is one compact shared record every 2 seconds during an active encounter. `PlayerBot.EngineEncounterHeartbeatMs` controls the interval (default 2000 ms, positive values are clamped to 1000–60000 ms, nonpositive values disable heartbeats). The target architecture gives the single Group/Raid context ownership of the global interval and sequence, so Bots and map-local observation partitions do not emit duplicate or independently sequenced roster snapshots. The current map/instance-scoped implementation is not yet sufficient for a cross-map Raid-complete heartbeat. This is separate from per-Bot state and event-driven action records; the complete 40-member event budget still needs load testing.
 
 The trace sink must have:
 - a per-encounter event budget and a clear trace_limit marker;
@@ -119,7 +125,7 @@ The F62c acceptance fixture is automated in `RunEngineCoreWarriorTauntEngineActi
 
 ## Current implementation status and remaining gaps
 
-The current structured trace is substantially implemented and is exercised by the fixture-backed simulator: encounter start/end and shared IDs/sequences; party/hostile snapshots; sampled Trigger/candidate observations; target changes; Engine threat reservation outcomes; action-attempt/ActionResult/Core Spell terminal correlation; PartyBotAI per-hit damage and alive-state callbacks; sampled ordinary Group-member health/death/resurrection; party-wide bounded event budgets and overflow markers; shutdown flush; same-map final-PartyBot closure; and a local read-only Markdown/raw-log collector with Python tests.
+The current structured trace is substantially implemented and is exercised by the fixture-backed simulator: encounter start/end and shared IDs/sequences; party/hostile snapshots; sampled Trigger/candidate observations; target changes; Engine threat reservation outcomes; action-attempt/ActionResult/Core Spell terminal correlation; PartyBotAI per-hit damage and alive-state callbacks; sampled ordinary Group-member health/death/resurrection; Group/Raid-wide bounded event budgets and overflow markers; shutdown flush; same-map final-PartyBot closure; and a local read-only Markdown/raw-log collector with Python tests. This is not yet a complete 20/40-member raid-wide trace and does not yet emit the mechanic assignment/constraint/hazard/world-interaction vocabulary defined by ENCOUNTER-ARCHITECTURE.md.
 
 This is bounded diagnostic evidence, not a lossless event stream. Remaining trace gaps are richer class/AI state-machine facts, primary encounter-boss selection, more arbitration detail than the sampled candidates, per-hit health deltas for ordinary non-PlayerBots members, complete cross-map/instance closure and integration of the collector into the deployment diagnostics command. The deployment wrapper integration is in Draft `tyrael9/vmangos-deploy` PR #1; isolated syntax/collector CI passed, but it is unmerged and not live-host validated.
 

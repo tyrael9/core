@@ -4,7 +4,7 @@ Status: design contract and rollout plan, refreshed 2026-12-01. This document do
 
 ## Decision
 
-Build one shared PartyBotEngine healing pipeline with explicit per-class adapters. Do not create four independent healer engines, and do not treat class-neutral infrastructure as proof that every spell is supported.
+Build one shared, Group/Raid-wide PartyBotEngine healing pipeline with explicit per-class adapters. Do not create independent healer engines or subgroup-local healer planners, and do not treat class-neutral infrastructure as proof that every spell is supported. Healer target selection and Heal reservations span the complete Group roster; each healer Bot executes locally against the global assignment state.
 
 Priest remains the first safety vertical slice. Shaman Lesser Healing Wave is the next adapter trial because its six ranks use an ordinary single-target Heal effect that fits the generic profile model. Paladin follows as a separate scripted-heal capability: Holy Light and Flash of Light are not ordinary Heal-effect profiles and require explicit Core script-effect/child-cast auditing before they can enter the shared action path. Druid follows after the direct-heal contract survives another class.
 
@@ -12,9 +12,9 @@ Priest remains the first safety vertical slice. Shaman Lesser Healing Wave is th
 
 The branch already contains useful shared infrastructure:
 
-- `PartySnapshot` carries class/role identity, party health and resources, map/instance identity, in-flight spell data, value-only direct-heal spell rows, bounded periodic-heal forecasts and bounded school-absorb forecasts.
+- `PartySnapshot` carries class/role identity, Group-member health and resources, map/instance identity, in-flight spell data, value-only direct-heal spell rows, bounded periodic-heal forecasts and bounded school-absorb forecasts. Its target semantics are the complete Group/Raid roster, not one subgroup; current five-Player fixture coverage does not yet establish that full scope.
 - `HealingForecast` models ordered Heal/Damage events and lower/upper outcome bounds. HoT tick values preserve Core random-dither bounds rather than inventing an exact future tick.
-- `PartyCoordinator` reservations prevent multiple bots from independently claiming the same uncovered heal deficit.
+- `PartyCoordinator` reservations are intended to prevent multiple healer Bots anywhere in the Group from independently claiming the same uncovered heal deficit; the current map/instance shard implementation must be reconciled to one Group/Raid-wide ownership authority before Raid support is claimed.
 - `Action::EstimateThreatImpact` defaults to `Unknown`; the threat budget accepts only an epoch-matched complete estimate or explicit `NoThreat`. Unknown/incomplete fan-out remains fail-closed.
 - `PlayerAI` exposes generic spell lifecycle/admission hooks, but admission is opt-in and the defaults do not authorize a cast.
 
@@ -56,9 +56,9 @@ The estimate must enumerate every hostile/actual-recipient pair affected by the 
 
 ## Shared pipeline contract
 
-The shared engine owns the lifecycle and party-level math:
+The shared engine owns the lifecycle and Group/Raid-wide math:
 
-1. Build an immutable, value-only party snapshot. Collect supported healer-class direct-heal spell profiles and preserve Core-calculated cost/cast time plus a conservative shape classification. No Core object pointers escape snapshot construction.
+1. Build an immutable, value-only snapshot of the complete Group/Raid roster. Collect supported healer-class direct-heal spell profiles and preserve Core-calculated cost/cast time plus a conservative shape classification. No Core object pointers escape snapshot construction.
 2. Compute each member's raw missing health and supported incoming healing/absorb credit. Use only conservative lower bounds for uncertain future healing.
 3. Subtract current in-flight heals and active Heal reservations without double-counting the acting bot's own reservation.
 4. Produce a triage candidate using generic policy inputs: effective health fraction, uncovered deficit, role priority, and deterministic tie-breaks.

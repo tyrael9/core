@@ -2,7 +2,7 @@
 
 ## 1. Product goal
 
-Build a dependable five-player PartyBot group for the deployed Vanilla 1.12.1 / client build 5875 server. One human player and a small number of PartyBots should coordinate healing, tanking, damage, crowd control, recovery and instance mechanics. Correctness, predictable resource use and diagnosability take priority over maximizing bot count.
+Build a dependable Group/Raid-wide PartyBotEngine for the deployed Vanilla 1.12.1 / client build 5875 server. The same architecture must coordinate a five-member party, a 20-player raid and a 40-player raid as one complete Group. Human Players and Bots participate in one global tactical model for healing, tanking, damage, crowd control, recovery and encounter mechanics. Correctness, predictable resource use and diagnosability take priority over maximizing Bot count.
 
 This is an independent decision engine implemented against the pinned vMaNGOS C++14 Core. It is not a rewrite of the Player/session/group runtime, and it is not a per-role migration that lets old and new policies compete.
 
@@ -29,7 +29,7 @@ An unimplemented behavior is a deliberate no-op. Production NewEngine registrati
 
 ## 4. Decision and execution pipeline
 
-1. Build or reuse a value-only snapshot for the current Group/map/instance.
+1. Build or reuse a value-only observation of the complete Core Group roster and the active encounter; map/instance-local views are observation partitions, not independent planning domains.
 2. Determine bot state, role context and active encounter.
 3. Evaluate due triggers using cached facts and explicit invalidation.
 4. Generate named action candidates with target identity and intent.
@@ -43,15 +43,16 @@ Evaluation is read-only; execution is separate. Snapshot, queue, cache, reservat
 
 ## 5. Ownership and threading
 
-`PartyBotAI` remains the Core lifecycle/map-thread host. `PartyCoordinatorRegistry` shares one coordinator among same-Group/map/instance bots; each bot owns its engine, strategy composition and pending decision work. Snapshots retain only GUIDs and scalar values. No Core `Player`, `Unit`, `Spell` or `Aura` pointer may outlive the map-thread build/execute call.
+`PartyBotAI` remains the Core lifecycle/map-thread host. The target architecture has one authoritative Group/Raid coordinator for the entire Core Group identity and membership generation. It owns global target/add leases, role responsibilities, encounter mechanic assignments and healing/CC/interrupt/dispel reservations across every subgroup and every human/Bot member.
 
-Same-map coordinator mutation stays on its owning Map update context. Cross-map transitions close/release the old shard on the source Map thread and reacquire a destination shard after insertion. Resolve GUIDs again immediately before execution. No database, network or inference work is allowed on map threads.
+Snapshots are immutable GUID/scalar values. Per-map/instance observations and caches may remain local to respect Core thread ownership, but they must reconcile with the same Group-wide assignment authority; they must not become independent tactical coordinators. Cross-map transitions publish only value data, invalidate stale observations and trigger global lease reconciliation. Every Core action executes on the actor's owning map thread and revalidates the exact global assignment before side effects.
 
-Owner reconnect and bot lifetime persistence remain host responsibilities. Their lifecycle tests must stay intact as engine behavior expands.
+The current source still has map/instance PartyCoordinator shards and same-map five-Player fixture coverage. This is an implementation limitation, not the intended architecture and not evidence of 20/40-member Raid support. `PartyCoordinator` is a legacy implementation name; its target semantics are Group/Raid-wide.
 
+Owner reconnect and Bot lifetime persistence remain host responsibilities. Their lifecycle tests must stay intact as engine behavior expands.
 ## 6. Strategy composition
 
-One decision queue composes state, generic safety, class, role, party and encounter strategies. Roles are policy context, not separate executors. A Priest Healer should eventually arbitrate generic, Priest, healer, party and encounter actions in the same queue.
+One decision queue composes state, generic safety, class, role, Group/Raid and encounter strategies. Roles are policy context, not separate executors. A Priest Healer arbitrates generic, Priest, healer and encounter actions in its own queue while its target selection and Heal reservations are coordinated globally across the entire Group.
 
 ## 7. Validation and rollout
 
@@ -72,7 +73,7 @@ Still blocked from production:
 - F56d closes only the tested Lesser Heal SpellScript path; F56e tests only Flash of Light rank 1 and child 19993, while other ScriptEffect/child paths stay fail-closed.
 - Core cast-time acceptance/rejection and complete Succeeded/Failed/Interrupted HealReservation, mana, GCD and cooldown lifecycle are not yet validated. Keep the current `m_timer > 0` deferred-cast veto.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue production strategies remain unimplemented.
-- Party-wide target/threat/CC/interrupt/dispel policy and dungeon/raid encounter strategies remain future phases.
+- Raid-wide target/threat/CC/interrupt/dispel/mechanic policy and dungeon/raid encounter strategies remain future phases; the current five-Player snapshot fixtures do not establish raid-wide behavior.
 
 ## 9. Near-term implementation order
 
@@ -82,8 +83,8 @@ The project has a complete decision-engine foundation, but not a production comb
 2. **Run F66e:** after passive-target F66d passes, execute the isolated non-reflected Smite impact and reconcile direct-damage plus eligible flat SpellThreatEntry threat. Keep it diagnostic-only.
 3. **Close Phase 6 H3:** continue natural Player proc-generation, supported effect/child graph closure, exact successful-recipient threat deltas, live target/threat revalidation for any timed cast, and reservation/resource success/failure/interruption/timeout/teardown closure. Preserve the deferred-cast veto until every boundary is proven.
 4. **Build a minimal production role vertical slice:** implement one bounded class/role action only after its whole-action impact, threat, resource, GCD/cooldown, CC and terminal reservation contracts are closed. No simulator-only action is promoted automatically.
-5. **Complete cross-role coordination:** exclusive CC/interrupt/dispel assignment, integrate Phase 6 HealReservations, then prove Tank + Healer + DPS ownership and final Core state in a five-Player fixture.
-6. **Expand encounter coverage:** after generic role loops are sustained and safe, add Vanilla dungeon/raid encounter strategies and progression-specific mechanics.
+5. **Complete Group/Raid-wide cross-role coordination:** exclusive CC/interrupt/dispel and mechanic assignment, integrate Phase 6 HealReservations, and ensure one global owner across all subgroups. Keep the five-Player fixture as the baseline regression, then add 20- and 40-member mixed human/Bot fixtures using the same decision semantics.
+6. **Establish the encounter mechanic contract before boss work:** implement or prove raid-wide observation, assignment/lease transfer, hard action constraints, spatial tactics, GameObject interaction and trace semantics. Then add Vanilla dungeon/raid encounters against the pinned scripts/DBC/Core. See [ENCOUNTER-ARCHITECTURE.md](ENCOUNTER-ARCHITECTURE.md).
 
 The current NewEngine production boundary remains four generic movement/recovery actions. Tank, Healer and DPS combat remain unregistered. No merge, image publication, production deployment or live-realm change is implied by these milestones.
 

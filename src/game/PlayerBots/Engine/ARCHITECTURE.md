@@ -2,14 +2,15 @@
 
 ## 1. Goal and design authority
 
-Build a complete, independent, party-coordinated AI for the deployed Vanilla 1.12.1 (client build 5875) vMaNGOS Core. Reimplement the decision architecture researched from CMaNGOS PlayerBots and the encounter-strategy ideas researched from active AzerothCore mod-playerbots against the actual vMaNGOS C++14 APIs.
+Build a complete, independent, raid-wide cooperative AI for the deployed Vanilla 1.12.1 (client build 5875) vMaNGOS Core. The tactical domain is the entire Core Group: a five-member party and a 20-/40-player raid use the same model at different roster sizes. Human Players and Bots are participants in one shared model. Each Bot executes locally, but no Bot or subgroup plans independently.
 
-The goal is not to incrementally patch or rename the existing class rotations. In the target runtime, PartyBotEngine is the sole authority for every AI decision it owns. It composes generic, class, role, party and encounter strategies into one decision loop.
+The goal is not to incrementally patch or rename existing class rotations. PartyBotEngine is the sole decision authority for every Bot decision it owns and composes generic, class, role, Group/Raid and encounter strategies into one decision loop.
 
 Research and API boundaries:
 - RESEARCH-CMANGOS.md
 - RESEARCH-AZEROTHCORE.md
 - VMANGOS-API-AUDIT.md
+- ENCOUNTER-ARCHITECTURE.md
 - DECISION-TRACE.md
 
 ## Tank defensive-action contract
@@ -63,11 +64,12 @@ Reusing a low-level API or a safe utility is not reusing Legacy AI policy. Do no
                   |
        PartyCoordinatorRegistry
                   |
-       PartyCoordinator shard
-          /       |         \
-    PartySnapshot |   Reservations
-          \       |         /
-           PartyBotEngine (per bot)
+       Raid-wide GroupCoordinator
+          /          |           \
+ Full GroupRoster  Encounter     Global assignments /
+   + observations  Observation   reservations / leases
+          \          |           /
+        PartyBotEngine (one per Bot)
                   |
        State + Strategy Composition
                   |
@@ -77,15 +79,17 @@ Reusing a low-level API or a safe utility is not reusing Legacy AI policy. Do no
                   |
     Prerequisites / Alternatives / Continuers
                   |
-     Possible / Useful / Multipliers / Arbitration
+     Possible / Useful / Multipliers / Hard Constraints
                   |
        New vMaNGOS Action Executor
                   |
        Authoritative execution result
                   |
-       State/value invalidation + decision trace
+       State/value invalidation + raid-wide trace
 
-One party snapshot/coordinator shard is shared by same-map bots. Each bot owns its active strategy composition and decision queue. Cross-map members are not dereferenced through retained Core pointers.
+There is one tactical coordination domain per complete Core Group/Raid generation. The Group roster includes human Players and Bots across subgroup metadata; each Bot owns its execution queue and map-thread executor, while target ownership, role responsibilities, mechanic assignments and reservations are resolved against the complete roster.
+
+Map/instance-local snapshots or caches may be used to respect Core thread ownership and avoid dereferencing remote Map objects. They are observation/execution partitions only, not independent planners or assignment authorities. A five-member party is simply the five-member case of the same Group model.
 
 ## 5. Strategy composition
 
@@ -95,7 +99,7 @@ A bot's active strategy set is composed from independent dimensions rather than 
 2. Generic strategies: self-preservation, target validity, range, line of sight, resource safety and movement constraints.
 3. Class strategies: class spell book, class resources, forms/stances, damage/healing/utility actions and class-specific constraints.
 4. Role strategies: tank, healer, ranged DPS, melee DPS and support priorities.
-5. Party strategies: shared target assignment, threat recovery, healing/CC/interrupt/dispel/resurrection reservations and formation.
+5. Group/Raid strategies: globally shared target/add ownership, threat recovery, healing/CC/interrupt/dispel/resurrection and mechanic assignments, reservations and formation.
 6. Encounter strategies: boss/add identity, phases, abilities, debuffs, positioning and encounter-specific vetoes/actions.
 
 Strategies may add, modify or veto candidates. A role is context and policy composition, not a separate executor or a migration boundary. A Priest Healer still has one queue and one final arbitration step for its generic, Priest, healer, party and encounter actions.
@@ -104,7 +108,7 @@ Strategies may add, modify or veto candidates. A role is context and policy comp
 
 The target decision loop follows the CMaNGOS Strategy/Trigger/Action/Value/Multiplier model, with vMaNGOS-owned value types and execution adapters.
 
-1. Update context: obtain the current PartySnapshot, bot state and encounter state; refresh only invalidated or expired cached values.
+1. Update context: obtain the complete Group/Raid roster observation, the Bot's local state and the shared EncounterObservation/mechanic state; refresh only invalidated or expired cached values.
 2. Select state and strategies: determine the bot's state and active state/class/role/party/encounter strategies.
 3. Evaluate triggers: run due triggers according to their check cadence; triggers should consume cached values and remain cheap.
 4. Create events and actions: active triggers enqueue named actions with relevance, target and parameters.
@@ -112,7 +116,7 @@ The target decision loop follows the CMaNGOS Strategy/Trigger/Action/Value/Multi
 6. Check Possible: spell known, target valid, alive/attackable, range, LOS, form/stance, cooldown, GCD, mana/resource, movement and Core restrictions.
 7. Check Useful: evaluate whether the action advances the current goal; account for missing health, incoming heals/HoTs, threat risk, CC, interrupt windows, encounter mechanics and resource cost.
 8. Apply multipliers and vetoes: adjust relevance for context; hard safety constraints remain explicit eligibility checks, not soft scores.
-9. Coordinate and arbitrate: acquire/check reservations and select compatible actions across GCD, targeting, movement and utility channels. Party-wide actions must not be decided from isolated per-bot assumptions.
+9. Coordinate and arbitrate against the whole Group/Raid: resolve global assignments and reservations, then select compatible actions across GCD, targeting, movement and utility channels. No per-Bot or per-subgroup tactical decision may bypass the shared context.
 10. Revalidate and execute: resolve GUIDs on the current map and revalidate immediately before calling the vMaNGOS executor.
 11. Consume result: distinguish accepted, failed, impossible, interrupted, cancelled and skipped results. Invalidate affected cached values and schedule next actions when appropriate.
 12. Trace: record why the decision was made and what the Core actually did.
@@ -152,22 +156,30 @@ Implemented cache/scheduler foundation:
 - `Trigger::GetCheckIntervalMs()` defaults to zero, preserving every-update evaluation. Nonzero intervals are gated by a bounded per-bot `TriggerScheduler`; explicit trigger/all invalidation can force an early poll. If the scheduler table is full, an untracked trigger is evaluated every update rather than starved.
 - The Engine attaches its cache to evaluation and execution contexts. Existing Shadow triggers remain every-tick until a concrete strategy opts into a slower cadence. PartyBotAI explicitly invalidates all decision facts and trigger schedules on Core death/resurrection, spell prepare/finish, successful target switches, encounter start/end, owner reconnect/removal and party/map/instance coordinator changes. Coordinator/mode teardown clears the scheduler table; state events force an early next poll. Future state-machine transitions must add their own invalidation calls; the scheduler never guesses that a state change occurred.
 
-## 9. PartySnapshot and coordinator
+## 9. Group/Raid snapshot and global coordinator
 
-### 9.1 Snapshot contents
+### 9.1 Complete Group/Raid observation
 
-Build a read-only same-map snapshot containing, on demand:
-- group/map/instance identity, roster generation and snapshot epoch;
-- bot and party-member GUID, class, role, level, online/alive/combat state, health/mana, form/stance, position, target and cast state;
-- hostile GUIDs attacking party members or currently engaged by them, current victim, health, threat references and relevant aura/control state;
-- spell facts needed by active actions: known spell, GCD/cooldown, resource, range and LOS checks where audited;
-- party assignments, CC marks, encounter identity/phase and active reservations.
+Build an immutable, value-only observation for the complete Core Group roster, not a selected five-member party or raid subgroup. It must include, on demand:
 
-Snapshots contain GUIDs and scalar facts, not live Player/Unit pointers. Resolve GUIDs on the current map immediately before execution. Unknown facts remain explicitly unknown; do not guess role, threat, distance, spell state or encounter phase.
+- Group ID and membership generation, complete roster count/completeness, snapshot epoch and encounter identity;
+- every human/Bot member GUID, subgroup metadata, class, role, level, online/in-world/alive/combat state, health/power, map/instance, position, target/victim, cast and relevant auras/control state;
+- current Main Tank plus global Tank/healer/support responsibilities and all target/add/mechanic assignments;
+- all current encounter hostiles/adds relevant to Group members, their victims, health, threat references and relevant aura/control state;
+- encounter/boss phase, mechanic observations, hazard geometry, GameObject state and active global reservations/leases;
+- spell facts required by active actions where audited: known spell, GCD/cooldown, resource, range and LOS.
 
-### 9.2 Coordinator ownership
+Subgroup is descriptive metadata only. It may be consulted where the actual Vanilla/Core mechanic is subgroup-limited, but it must never reduce the roster scanned for AI coordination or create an independent tactical context. Human members are observed in the same model as Bots. A member outside the current encounter Map/instance remains in the roster with explicit location/availability facts, but is not treated as an eligible local actor.
 
-Coordinator shards are keyed by (groupId, mapId, instanceId). The registry is weakly indexed; PartyBotAI instances retain shared ownership of their current shard. Shard mutation is confined to its owning map update context. Cross-map transitions do not mutate a shard from the wrong map thread; old reservations expire naturally.
+Snapshots contain GUIDs, numeric identifiers and scalar/value facts, not live Player/Unit/Spell/Aura pointers. Unknown, stale, inaccessible and incomplete facts remain explicitly unknown; do not guess role, threat, distance, spell state, mechanic phase or actor availability.
+
+### 9.2 Global coordinator ownership
+
+The target architecture has one authoritative coordinator for the complete Core Group identity and membership generation. It owns raid-wide target/add leases, mechanic assignments, healing/CC/interrupt/dispel reservations, role responsibilities, spatial assignments and encounter lifecycle. Conflicts are resolved once across the whole roster, not independently per five-member subset.
+
+The current map/instance-keyed PartyCoordinator shards are an implementation constraint, not the final tactical boundary. They may remain as map-thread-local observation/cache partitions, but they cannot own mutually unaware target/mechanic assignments or reservations. Those decisions must be globally reconciled through the Group/Raid authority. If multiple Maps update in parallel, exchange only immutable GUID/scalar observations and serialize or otherwise safely arbitrate global ownership; never dereference a Core object from another Map thread.
+
+Each action still executes on the actor's owning Map thread. The executor re-resolves actor/target GUIDs and validates current Group membership, Map/instance, life, range, LOS, aura/control, cast/resource state and the exact global assignment generation immediately before side effects. Cross-map transitions invalidate local observations and make affected assignments unavailable until globally reconciled.
 
 The existing audits of Group roster reads, packet processing, Map resolution, attackers and threat APIs remain the source of truth. Extend VMANGOS-API-AUDIT.md for each new adapter before relying on it.
 
@@ -203,17 +215,20 @@ The state machine must have explicit transition conditions, timeouts and trace e
 
 ## 12. Encounter strategies
 
-Encounter behavior is a composable strategy layer, not hard-coded exceptions inside class rotations. Each supported encounter should document:
-- Vanilla creature entries and spell IDs;
-- phases and transition conditions;
-- tank/add assignments and target priorities;
-- auras/debuffs and response windows;
-- movement/position constraints;
-- interrupts, dispels, CC and immunities;
-- recovery and wipe conditions;
-- vMaNGOS script deviations verified in this exact build.
+Encounter behavior is a composable strategy layer over the raid-wide context, not hard-coded exceptions inside class rotations and not a separate BossAI. Every mechanic must use the shared observation, assignment, hard-constraint, spatial and world-interaction contracts defined in [ENCOUNTER-ARCHITECTURE.md](ENCOUNTER-ARCHITECTURE.md).
 
-AzerothCore WotLK spell/encounter data is design reference only. Every behavior must be validated against Vanilla 1.12.1 data and the deployed Core.
+Each supported encounter should declare:
+- Vanilla creature/GameObject entries, spell IDs and the exact Core/DBC/script source;
+- phase state, activation evidence, timers/windows and transition conditions;
+- affected members, actor eligibility, required actor count and globally owned assignments;
+- success conditions, deadlines, lease/transfer/failure behavior and cleanup;
+- aura/debuff semantics, target eligibility, aura-preservation and dispel/interrupt/CC rules;
+- hard action constraints (NoMove/NoAttack/NoCast/NoDispel/NoInteract and target vetoes);
+- hazard geometry, spread/stack/kite/facing/anchor/path requirements;
+- GameObject/item interaction prerequisites and authoritative completion evidence;
+- wipe/recovery conditions and any incomplete/unsupported script behavior.
+
+AzerothCore WotLK, SoD or external guide data is reference material only. Every behavior must be validated against Vanilla 1.12.1 data and the deployed vMaNGOS Core. An incomplete script or unknown Spell/DBC effect must remain explicitly Unknown rather than being silently treated as absent or supported.
 
 ## 13. Decision and encounter trace
 
@@ -225,7 +240,7 @@ See DECISION-TRACE.md for the implemented encounter event schema and bounded sam
 
 ## 14. Threading, lifetime and performance
 
-MapManager schedules instance maps as separate update tasks; Player::Update invokes its AI within map update context. Same-map bots can share a coordinator shard, while different maps may update in parallel.
+MapManager schedules instance maps as separate update tasks; Player::Update invokes its AI within map update context. The raid-wide coordinator remains the single assignment authority even when observations and action execution are partitioned by Map/instance. Map-local shards are not independent tactical coordinators.
 
 - Keep shard mutation inside its owning map update context.
 - Never retain Core object pointers in snapshots or cross-map state.
@@ -255,7 +270,7 @@ A New Engine milestone is complete when:
 - New Engine mode has one decision authority and no legacy policy fallback;
 - the executor reports authoritative Core outcomes;
 - trace records can reconstruct why an action was chosen and what actually happened;
-- party/map threading and resource bounds are tested;
+- whole-Group coordination is tested with human and Bot members across subgroup boundaries at 5, 20 and 40 members; map-thread safety and resource bounds are tested;
 - owner reconnect/instance persistence regression remains intact;
 - in-game failures are recorded and diagnosed separately from CI.
 
@@ -266,7 +281,7 @@ Experimental combat quality may be poor while features are being built. Runtime 
 Implemented and supported by pure tests and/or fixture-backed Core runtime, as stated in ROADMAP.md:
 
 - C++14 Strategy/Trigger/Action/Value/Multiplier engine, typed per-bot ValueCache and TriggerScheduler, deterministic evaluation/arbitration, bounded immediate/pending dispatch, explicit continuations/dependencies and authoritative Core action results.
-- GUID/scalar-only PartySnapshot, same-map five-Player Group/hostile/threat builder, shared map/instance PartyCoordinator, reservations, stable formation slots and value-only death/resurrection/cast/movement/item lifecycle events.
+- GUID/scalar-only PartySnapshot, same-map five-Player Group/hostile/threat builder, map/instance PartyCoordinator shards, reservations, stable formation slots and value-only death/resurrection/cast/movement/item lifecycle events. This is current five-Player fixture/implementation scope only; it does not yet implement the single Raid-wide assignment authority or prove 20/40-member support.
 - Exclusive NewEngine authority with no Legacy policy fallback. `RegisterInitialNewEngineStrategies` registers four narrow foundation actions: `FollowPartyMemberAction`, `StopFollowingAction`, `AutoResurrectSelfAction` and `ResurrectGroupMemberAction`. They cover movement/resurrection-recovery lifecycle, not Tank/DPS/Healer combat policy; Legacy remains the default runtime mode.
 - Core-backed simulator coverage for follow/formation, leader handoff, five-Player regroup, wipe/death/resurrection, generic action preflight, movement/item-use lifecycle, trace budgets, Priest direct-heal forecast/source audits, F61 multi-add retarget/stale-dispatch safety, F62a Core Taunt lifecycle, F62b's unregistered Warrior Taunt Trigger/Action and F63a's unregistered Warrior Last Stand CoreAction (trusted acceptance pending). Trusted [#47553022522](https://github.com/tyrael9/core/actions/runs/47553022522) passed F62b's GCD-race negative case and positive Core cast; the follow-up [368c73e](https://github.com/tyrael9/core/commit/368c73ec333e90bb40c7aead0bfbcb3fb4dd1d61) then passed live CC snapshot capture and stale select/attack dispatch no-side-effect gates, all-one F59–F62 Test-map matrix and aggregate Runtime PASS in trusted [#47561515300](https://github.com/tyrael9/core/actions/runs/47561515300). Matching PR-safe [#47561522556](https://github.com/tyrael9/core/actions/runs/47561522556) passed public validation. F62b remains a bounded test-accepted slice, not a production Tank policy.
 - Priest Phase 6 remains a test-only vertical slice: target/rank selection, cross-Bot Heal reservations, direct-heal/HoT/absorb snapshots, bounded timeline, ordered damage/heal cases, named proc/target-trigger paths, bounded nested child chains and per-hostile direct-heal threat measurement. F55a–F55f close only their named impact/threat gates. F56a/F56b cover typed fail-closed effect risk and shared Core AuraProc result/charge semantics. F56c's synthetic Core AuraScript dispatch/DealHeal/child-heal fixture passed its named trusted scope; F56d's Lesser Heal SpellScript lifecycle/veto passed trusted runtime; F56e's Flash of Light 19750→19993 ScriptEffect child-heal/threat fixture passed trusted runtime with `17.500/17.500` healer threat and unchanged recipient entries. Natural Player proc generation remains unproven. See ROADMAP.md and HEALER-ARCHITECTURE.md for exact boundaries.
@@ -282,7 +297,7 @@ Still gated:
 - F56e closes only the hard-coded Flash of Light rank-1 ScriptEffect-to-19993 path. Trusted #2484 measured `healGain=70`, both healer threat deltas `17.500`, unchanged recipient threat entries and all callback/ScriptMgr restoration assertions passing. Other ScriptEffect paths, Holy Light, DB script dispatch and arbitrary child graphs remain fail-closed.
 - Core cast-time acceptance/rejection and complete HealReservation, mana, GCD and cooldown behavior across Succeeded/Failed/Interrupted terminals remain unproven.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue class/role strategies are not implemented as production policies.
-- Broader party-wide target/threat/CC/interrupt/dispel coordination and Vanilla dungeon/raid encounter strategies remain future phases.
+- Raid-wide target/threat/CC/interrupt/dispel/mechanic coordination and Vanilla dungeon/raid encounter strategies remain future phases; see ENCOUNTER-ARCHITECTURE.md.
 - The trace/reporting pipeline is bounded and useful; richer AI/boss state, broader arbitration detail, ordinary-member per-hit health deltas, cross-map closure and deployment-diagnostics integration remain explicit gaps.
 
 NewEngine is an exclusive development mode, not a complete/playable combat AI. Missing behavior is a deliberate no-op, never Legacy fallback. CI and trusted simulator fixtures validate only the paths they execute; in-game quality and deployment remain separate gates.
@@ -293,6 +308,6 @@ NewEngine is an exclusive development mode, not a complete/playable combat AI. M
 2. Extend effect-closure tests over supported child graphs and exact successful recipients, including actual per-hostile ThreatManager deltas; track additional natural Player proc configurations separately.
 3. Add Core-backed cast-time acceptance/rejection and impact-time target/threat revalidation.
 4. Verify the real Succeeded/Failed/Interrupted HealReservation lifecycle together with mana, GCD and cooldown commit/rollback.
-6. Reassess and register the Priest direct-heal action only after its exact supported shapes have complete threat and effect closure. Then expand the same contracts to additional classes, party coordination and Vanilla encounter strategies.
+6. Reassess and register the Priest direct-heal action only after its exact supported shapes have complete threat and effect closure. Then expand the same contracts to additional classes within one Group/Raid-wide coordinator; do not use subgroup-local policy as a scaling strategy.
 
 No merge, image publication, production deployment or live-realm change is implied by these milestones.

@@ -1246,3 +1246,20 @@ The pinned profile requires a caster-self SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN ef
 
 Pure regressions cover candidate construction, NoThreat, stale GCD rejection and dispatch failure, the strict 40% health boundary, incomplete/duplicate hostile closure, missing incoming attacker, CC protection, shield/stance/Aura/readiness/GCD/resource and shard rejection. The Core fixture injects a live GCD race and requires no Aura, damage-modifier, threat or victim side effects; after a fresh snapshot, it requires Engine dispatch to apply the real -75 Aura, keep threat/victim unchanged and clean up. F63b4 then compares positive post-mitigation `Unit::CalculateMeleeDamage()` results for the same hostile before/after the real Aura, counting damaging non-normal outcomes and requiring at least 32 positive samples on each side plus a ratio in (0.10, 0.35). No manual test-realm participation is required.
 
+
+
+## Raid-wide coordination and encounter-mechanic acceptance (target gates; not yet implemented)
+
+The product-level coordination domain is the complete Core Group/Raid. Existing five-Player fixtures remain fast regression coverage for specific Core paths; they do not prove raid-wide support. The same semantics must be validated at 5, 20 and 40 members, with Bots and human Players represented in one roster and with subgroup IDs deliberately mixed.
+
+Required test families before claiming Raid-wide acceptance:
+
+1. **Roster and observation completeness:** complete/partial/unknown roster states; member join/leave, offline/death/CC and map/instance departure; current role/MainTank identity; human target, cast, aura and threat changes; all subgroup metadata preserved without creating subgroup coordinators.
+2. **Global assignment arbitration:** competing Tank/add owners, CC, interrupt, dispel, HealReservation and encounter-mechanic assignments across subgroup boundaries; one owner per exclusive mechanic; deterministic tie-breaks; no duplicate Bot action when a human's contribution is observed.
+3. **Assignment lifecycle:** exact action/encounter correlation, lease renewal, stale predecessor terminal, success/failure/interruption/timeout, death/disconnect/map departure, target despawn, phase transition, reassignment and complete cleanup.
+4. **Hard mechanic constraints:** actor/target/Group-scoped NoMove, NoAttack, NoCast, NoDispel, NoInteract, aura-preservation and target-veto rules; ensure new candidates are suppressed and already-pending work is revalidated or safely cancelled before irreversible Core effects.
+5. **Spatial and world interaction:** deterministic point/radius/cone/line/area hazard interpretation; spread/stack/kite/facing/range constraints; stale or missing geometry fails closed; GameObject state observation, exclusive actor assignment, actual Core interaction result and resulting state transition.
+6. **Encounter observations:** phase changes, add spawn/despawn, cast windows, debuff/aura state, marked targets, hazard lifecycle and instance-script state. Fixtures must assert the source-derived observed state and never manufacture success from a guide-only assumption.
+7. **Scale and boundedness:** 5-, 20- and 40-member snapshots, arbitration, queue/cache/reservation/trace budgets and update cost. Reordering subgroup membership must not change a decision unless the actual game mechanic is subgroup-limited. Include 40-member conflict/transfer stress cases.
+
+Zul'Gurub is the initial architecture-validation suite, not a requirement to implement all bosses at once. Start with mechanics that exercise distinct generic capabilities: Mandokir actor-scoped Watch constraints, Jin'do aura-dependent Shade eligibility/aura preservation, Mar'li GameObject-to-add interaction, Jeklik spatial hazard/add ownership, and Hakkar encounter-wide phase/aspect state. Each fixture is simulator/Core-backed and records explicit Unknown outcomes where the pinned script/DBC/Core does not establish behavior. See ENCOUNTER-ARCHITECTURE.md.

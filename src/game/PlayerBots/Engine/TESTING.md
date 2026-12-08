@@ -1,6 +1,6 @@
 ## F66i — Core damage upper-bound admission and action-scoped reservation exclusion (pure-policy accepted)
 
-Commit [aabb4c2](https://github.com/tyrael9/core/commit/aabb4c22ccf347f4e5c7152300d64873497d012d) extends `AssessThreatImpactBudget` with an optional exact `exceptThreatActionId`. During a pre-impact recheck, the current action's own reservation is excluded to avoid double counting; all competing reservations remain in the projected threat total.
+Commit [aabb4c2](https://github.com/tyrael9/core/commit/aabb4c22ccf347f4e5c71504ec4af42c7e32e1cd) extends `AssessThreatImpactBudget` with an optional exact `exceptThreatActionId`. During a pre-impact recheck, the current action's own reservation is excluded to avoid double counting; all competing reservations remain in the projected threat total.
 
 Commit [44145ad](https://github.com/tyrael9/core/commit/44145adb0ca24f5771c2862300d64873497d012d) adds `TestF66iCoreDamageUpperBoundUsesThreatBudgetAndInFlightReservations`. The F66h-shaped input has two separate UpperBound rows (24 direct damage + 6 flat SpellThreat). The test verifies 50 points of ranged headroom admit the 30-point bound; a 30-point own reservation is excluded while a competing 10-point reservation remains; an incorrect/foreign action ID cannot hide the other reservation; action-specific release removes only its own rows; and stale snapshot epoch returns Unknown.
 

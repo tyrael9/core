@@ -22,9 +22,13 @@ public:
     {
         if (!context.snapshot.hostilesComplete ||
             !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-            context.bot.classId != MageClassId ||
+            context.bot.currentSpellId || context.bot.classId != MageClassId ||
             context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
-            candidate.spellId != SpellId || !candidate.targetGuid)
+            candidate.spellId != SpellId ||
+            candidate.channel != ActionChannel::GlobalCooldown ||
+            !candidate.targetGuid || !context.snapshot.groupId ||
+            context.snapshot.mapId != context.bot.mapId ||
+            context.snapshot.instanceId != context.bot.instanceId)
         {
             reason = "mage_polymorph_snapshot_or_spell_unavailable";
             return false;

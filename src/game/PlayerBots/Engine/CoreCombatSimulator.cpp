@@ -31553,7 +31553,6 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         // trigger are deliberately installed only in this local simulator
         // PartyBotEngine. The PartyBotAI receives only the reservation
         // coordinator and exact Core terminal listener.
-        bool f66mCoordinatorReady = false;
         bool f66mActionRegistered = false;
         bool f66mTriggerRegistered = false;
         bool f66mSnapshotValid = false;
@@ -31595,6 +31594,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 engineCrowdControlTarget.creature, true) &&
                 mainTank->GetVictim() == engineCrowdControlTarget.creature;
 
+            std::shared_ptr<PartyCoordinator> const previousCoordinator =
+                actionRuntime->m_partyCoordinator;
+            uint32 const previousCoordinatorMapId =
+                actionRuntime->m_partyCoordinatorMapId;
+            uint32 const previousCoordinatorInstanceId =
+                actionRuntime->m_partyCoordinatorInstanceId;
             std::shared_ptr<PartyCoordinator> f66mCoordinator(
                 new PartyCoordinator());
             actionRuntime->m_partyCoordinator = f66mCoordinator;
@@ -31603,15 +31608,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             std::shared_ptr<ControlReservationTerminalListener> controlListener =
                 actionRuntime->m_controlReservationTerminalListener;
             if (!controlListener)
-            {
                 controlListener.reset(new ControlReservationTerminalListener(
                     botGuid.GetRawValue(), f66mCoordinator));
-                actionRuntime->m_controlReservationTerminalListener = controlListener;
-                actionRuntime->m_partyBotEngine.AddCoreSpellTerminalListener(
-                    controlListener);
-            }
-            else
-                controlListener->SetCoordinator(f66mCoordinator);
+            controlListener->SetCoordinator(f66mCoordinator);
+            actionRuntime->m_controlReservationTerminalListener = controlListener;
+            actionRuntime->m_partyBotEngine.AddCoreSpellTerminalListener(
+                controlListener);
 
             uint32 f66mNow = WorldTimer::getMSTime();
             f66mCoordinator->InvalidateSnapshot();
@@ -31658,25 +31660,6 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 f66mEngine.AddStrategy(f66mStrategy);
                 f66mTriggerRegistered =
                     !f66mStrategy->GetTriggers().empty();
-
-                auto buildF66mContext = [&]() -> std::unique_ptr<DecisionContext>
-                {
-                    uint32 const now = WorldTimer::getMSTime();
-                    f66mCoordinator->InvalidateSnapshot();
-                    PartySnapshot const* built =
-                        PartySnapshotBuilder::GetOrBuild(
-                            bot, *f66mCoordinator, now, 0u);
-                    if (!built)
-                        return std::unique_ptr<DecisionContext>();
-                    PartySnapshot snapshot = *built;
-                    PartyMemberSnapshot const* member =
-                        snapshot.FindMember(botGuid.GetRawValue());
-                    if (!member)
-                        return std::unique_ptr<DecisionContext>();
-                    // DecisionContext intentionally borrows value snapshots;
-                    // keep each backing snapshot alive in the caller instead.
-                    return std::unique_ptr<DecisionContext>();
-                };
 
                 auto findF66mCandidate = [](DecisionReport const& report) -> std::size_t
                 {
@@ -31894,13 +31877,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     !engineCrowdControlTarget.creature->HasAura(118u) &&
                     !engineCrowdControlTarget.creature->HasAura(12824u);
             }
-            actionRuntime->m_partyCoordinator.reset();
-            actionRuntime->m_partyCoordinatorMapId = 0;
-            actionRuntime->m_partyCoordinatorInstanceId = 0;
+            if (controlListener)
+                controlListener->SetCoordinator(previousCoordinator);
+            actionRuntime->m_partyCoordinator = previousCoordinator;
+            actionRuntime->m_partyCoordinatorMapId =
+                previousCoordinatorMapId;
+            actionRuntime->m_partyCoordinatorInstanceId =
+                previousCoordinatorInstanceId;
         }
 
-        f66mPassed = actorsCreated && f66mCoordinatorReady == false &&
-            f66mSnapshotValid && f66mActionRegistered && f66mTriggerRegistered &&
+        f66mPassed = actorsCreated && f66mSnapshotValid &&
+            f66mActionRegistered && f66mTriggerRegistered &&
             f66mSelected && f66mDispatched && f66mSpellBound &&
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
             f66mLateSelected && f66mLateDispatched && f66mLateSpellBound &&

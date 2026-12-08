@@ -36079,14 +36079,34 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jMutableSmite->CastingTimeIndex = 1u;
     }
 
+    // F66j owns fresh Core actors. The preceding F66e/F66g fixtures have
+    // already logged out their Priest and detached their hostile; never reuse
+    // those pointers across fixture teardown boundaries.
+    SimulatorActor f66jHostile;
+    bool const f66jHostileCreated = CreateSimulatorActor(
+        map, *info, unusedHostileFaction, 8.0f, 6.0f, f66jHostile);
+    WorldSession f66jPriestSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f66jPriest = nullptr;
+    bool const f66jPriestCreated = f66jHostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, f66jPriestSession, f66jPriest,
+            0.0f, 6.0f, 4.0f, CLASS_PRIEST, F66C_PRIEST_SMITE_RANK1);
+    sLog.Out(LOG_BASIC,
+        f66jPriestCreated ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j owned actors: hostileCreated=%u priestCreated=%u priestInWorld=%u smiteKnown=%u.",
+        f66jHostileCreated ? 1u : 0u,
+        f66jPriestCreated ? 1u : 0u,
+        f66jPriest && f66jPriest->IsInWorld() ? 1u : 0u,
+        f66jPriest && f66jPriest->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u);
+
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F66j setup phase: before tank WorldSession.");
     WorldSession f66jTankSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F66j setup phase: tank WorldSession created.");
     Player* f66jTank = nullptr;
-    bool const f66jTankPreconditions = f66ePlayer && f66eHostile.creature &&
-        f66ePlayer->IsInWorld() && f66eHostile.creature->IsAlive();
+    bool const f66jTankPreconditions = f66jPriestCreated && f66jHostileCreated &&
+        f66jPriest && f66jHostile.creature && f66jPriest->IsInWorld() &&
+        f66jHostile.creature->IsAlive();
     sLog.Out(LOG_BASIC, f66jTankPreconditions ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F66j setup phase: before Warrior CreateSimulatorPlayer preconditions=%u.",
         f66jTankPreconditions ? 1u : 0u);
@@ -36104,7 +36124,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F66j setup phase: Group allocated.");
     bool f66jGroupRegistered = false;
-    bool const f66jPriestGroupNull = f66ePlayer && !f66ePlayer->GetGroup();
+    bool const f66jPriestGroupNull = f66jPriest && !f66jPriest->GetGroup();
     sLog.Out(LOG_BASIC, f66jPriestGroupNull ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F66j setup phase: before Group::Create tankCreated=%u priestGroupNull=%u.",
         f66jTankCreated ? 1u : 0u, f66jPriestGroupNull ? 1u : 0u);
@@ -36124,9 +36144,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         "[PartyBotSimulator] F66j setup phase: before AddMember groupCreated=%u.",
         f66jGroupCreated ? 1u : 0u);
     bool const f66jMemberAddCall = f66jGroupCreated &&
-        f66jGroup->AddMember(f66ePlayer->GetObjectGuid(), f66ePlayer->GetName());
+        f66jGroup->AddMember(f66jPriest->GetObjectGuid(), f66jPriest->GetName());
     bool const f66jPriestAdded = f66jMemberAddCall &&
-        f66ePlayer->GetGroup() == f66jGroup.get();
+        f66jPriest->GetGroup() == f66jGroup.get();
     sLog.Out(LOG_BASIC, f66jPriestAdded ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F66j setup phase: AddMember called=%u priestAdded=%u members=%u.",
         f66jMemberAddCall ? 1u : 0u,
@@ -36147,20 +36167,20 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jGroup->GetMainTankGuid() == f66jTank->GetObjectGuid();
 
     bool f66jActorsReady = f66jMainTankAssigned &&
-        f66eHostile.creature && f66eHostile.creature->IsAlive() &&
-        f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
+        f66jHostile.creature && f66jHostile.creature->IsAlive() &&
+        f66jPriest->HasSpell(F66C_PRIEST_SMITE_RANK1) &&
         f66jMutableSmite &&
         !f66jMutableSmite->IsReflectableSpell() &&
         !f66jMutableSmite->IsSpellWithDelayableEffects() &&
         !f66jMutableSmite->IsEffectDelayMandatory() &&
-        f66jMutableSmite->GetCastTime(f66ePlayer) == 0u;
+        f66jMutableSmite->GetCastTime(f66jPriest) == 0u;
 
     sLog.Out(LOG_BASIC, f66jActorsReady ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F66j setup: tankCreated=%u tankInWorld=%u priestInWorld=%u priestGroupNull=%u groupCreated=%u groupRegistered=%u priestAdded=%u groupMembers=%u groupId=%u raid=%u mainTankAssigned=%u configuredMainTank=%llu expectedMainTank=%llu hostileAlive=%u smiteKnown=%u spellEntry=%u internal=0x%08X reflectable=%u delayable=%u delayMandatory=%u castTime=%u ready=%u.",
         f66jTankCreated ? 1u : 0u,
         f66jTank && f66jTank->IsInWorld() ? 1u : 0u,
-        f66ePlayer && f66ePlayer->IsInWorld() ? 1u : 0u,
-        f66ePlayer && !f66ePlayer->GetGroup() ? 1u : 0u,
+        f66jPriest && f66jPriest->IsInWorld() ? 1u : 0u,
+        f66jPriest && !f66jPriest->GetGroup() ? 1u : 0u,
         f66jGroupCreated ? 1u : 0u,
         f66jGroupRegistered ? 1u : 0u,
         f66jPriestAdded ? 1u : 0u,
@@ -36172,51 +36192,51 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jGroup ? f66jGroup->GetMainTankGuid().GetRawValue() : 0u),
         static_cast<unsigned long long>(
             f66jTank ? f66jTank->GetObjectGuid().GetRawValue() : 0u),
-        f66eHostile.creature && f66eHostile.creature->IsAlive() ? 1u : 0u,
-        f66ePlayer && f66ePlayer->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u,
+        f66jHostile.creature && f66jHostile.creature->IsAlive() ? 1u : 0u,
+        f66jPriest && f66jPriest->HasSpell(F66C_PRIEST_SMITE_RANK1) ? 1u : 0u,
         f66jMutableSmite ? 1u : 0u,
         f66jMutableSmite ? f66jMutableSmite->Internal : 0u,
         f66jMutableSmite && f66jMutableSmite->IsReflectableSpell() ? 1u : 0u,
         f66jMutableSmite && f66jMutableSmite->IsSpellWithDelayableEffects() ? 1u : 0u,
         f66jMutableSmite && f66jMutableSmite->IsEffectDelayMandatory() ? 1u : 0u,
-        f66jMutableSmite && f66ePlayer
-            ? f66jMutableSmite->GetCastTime(f66ePlayer) : 0u,
+        f66jMutableSmite && f66jPriest
+            ? f66jMutableSmite->GetCastTime(f66jPriest) : 0u,
         f66jActorsReady ? 1u : 0u);
 
     std::unique_ptr<PartyBotAI> f66jAI;
     PlayerAI* const f66jPreviousPriestAI =
-        f66ePlayer ? f66ePlayer->AI() : nullptr;
+        f66jPriest ? f66jPriest->AI() : nullptr;
     if (f66jActorsReady)
     {
         f66jAI.reset(new PartyBotAI(
             f66jTank, nullptr, ROLE_RANGE_DPS,
-            f66ePlayer->GetRace(), f66ePlayer->GetClass(), f66ePlayer->GetLevel(),
+            f66jPriest->GetRace(), f66jPriest->GetClass(), f66jPriest->GetLevel(),
             map.GetId(), map.GetInstanceId(),
-            f66ePlayer->GetPositionX(), f66ePlayer->GetPositionY(),
-            f66ePlayer->GetPositionZ(), f66ePlayer->GetOrientation()));
-        f66jAI->SetPlayer(f66ePlayer);
+            f66jPriest->GetPositionX(), f66jPriest->GetPositionY(),
+            f66jPriest->GetPositionZ(), f66jPriest->GetOrientation()));
+        f66jAI->SetPlayer(f66jPriest);
         f66jAI->m_initialized = true;
         f66jAI->ResetSpellData();
         f66jAI->PopulateSpellData();
-        f66ePlayer->SetAI(f66jAI.get());
+        f66jPriest->SetAI(f66jAI.get());
     }
 
     bool f66jHostileTargetingTank = false;
     bool f66jPassed = false;
     if (f66jActorsReady && f66jAI)
     {
-        f66eHostile.creature->SetFactionTemplateId(unusedHostileFaction);
-        f66eHostile.creature->CombatStop(true);
-        f66eHostile.creature->DeleteThreatList();
+        f66jHostile.creature->SetFactionTemplateId(unusedHostileFaction);
+        f66jHostile.creature->CombatStop(true);
+        f66jHostile.creature->DeleteThreatList();
         bool const tankAttackStarted =
-            f66jTank->Attack(f66eHostile.creature, true) &&
-            f66jTank->GetVictim() == f66eHostile.creature;
-        if (f66eHostile.creature->AI())
-            f66eHostile.creature->AI()->AttackStart(f66jTank);
+            f66jTank->Attack(f66jHostile.creature, true) &&
+            f66jTank->GetVictim() == f66jHostile.creature;
+        if (f66jHostile.creature->AI())
+            f66jHostile.creature->AI()->AttackStart(f66jTank);
         f66jTank->SetInCombatState();
         f66jHostileTargetingTank =
             tankAttackStarted &&
-            f66eHostile.creature->GetVictim() == f66jTank &&
+            f66jHostile.creature->GetVictim() == f66jTank &&
             f66jGroup->GetMainTankGuid() == f66jTank->GetObjectGuid();
 
         // ThreatBudget requires both the current victim's live ThreatEntry and
@@ -36225,17 +36245,17 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         // for the Priest; the snapshot still reads only Core HostileReferences.
         std::uint32_t const f66jTankThreatSeed = f66jHostileTargetingTank
             ? f66jTank->DealDamage(
-                f66eHostile.creature, 100u, nullptr, DIRECT_DAMAGE,
+                f66jHostile.creature, 100u, nullptr, DIRECT_DAMAGE,
                 SPELL_SCHOOL_MASK_NORMAL, nullptr, false)
             : 0u;
         if (f66jHostileTargetingTank && f66jTankThreatSeed)
-            f66eHostile.creature->GetThreatManager().addThreatDirectly(
-                f66ePlayer, 0.0f);
+            f66jHostile.creature->GetThreatManager().addThreatDirectly(
+                f66jPriest, 0.0f);
         bool const f66jThreatRowsSeeded =
             f66jTankThreatSeed > 0u &&
-            f66eHostile.creature->GetThreatManager().getThreat(f66jTank) > 0.0f &&
-            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer) == 0.0f &&
-            f66eHostile.creature->GetVictim() == f66jTank;
+            f66jHostile.creature->GetThreatManager().getThreat(f66jTank) > 0.0f &&
+            f66jHostile.creature->GetThreatManager().getThreat(f66jPriest) == 0.0f &&
+            f66jHostile.creature->GetVictim() == f66jTank;
 
         f66jAI->m_partyCoordinator =
             std::make_shared<PartyCoordinator>();
@@ -36244,7 +36264,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         std::uint32_t const nowMs = WorldTimer::getMSTime();
         PartySnapshot const* initialSnapshot =
             PartySnapshotBuilder::GetOrBuild(
-                f66ePlayer, *f66jAI->m_partyCoordinator, nowMs, 0u);
+                f66jPriest, *f66jAI->m_partyCoordinator, nowMs, 0u);
         EncounterTransition const encounter =
             initialSnapshot
                 ? f66jAI->m_partyCoordinator->ObserveEncounter(
@@ -36254,7 +36274,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
         std::shared_ptr<ThreatReservationTerminalListener> threatListener(
             new ThreatReservationTerminalListener(
-                f66ePlayer->GetObjectGuid().GetRawValue(),
+                f66jPriest->GetObjectGuid().GetRawValue(),
                 f66jAI->m_partyCoordinator));
         std::shared_ptr<F66jTerminalProbe> terminalProbe(
             new F66jTerminalProbe());
@@ -36271,22 +36291,22 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         diagnosticStrategy->AddTrigger(
             std::shared_ptr<Trigger>(new F66jSmiteTrigger(
                 f66jTank->GetObjectGuid().GetRawValue(),
-                f66eHostile.creature->GetObjectGuid().GetRawValue())));
+                f66jHostile.creature->GetObjectGuid().GetRawValue())));
         f66jAI->m_partyBotEngine.AddStrategy(diagnosticStrategy);
 
         PartySnapshot const* liveSnapshot =
             PartySnapshotBuilder::GetOrBuild(
-                f66ePlayer, *f66jAI->m_partyCoordinator,
+                f66jPriest, *f66jAI->m_partyCoordinator,
                 WorldTimer::getMSTime(), 0u);
         PartyMemberSnapshot const* priestMember = liveSnapshot
             ? liveSnapshot->FindMember(
-                f66ePlayer->GetObjectGuid().GetRawValue()) : nullptr;
+                f66jPriest->GetObjectGuid().GetRawValue()) : nullptr;
         PartyMemberSnapshot const* tankMember = liveSnapshot
             ? liveSnapshot->FindMember(
                 f66jTank->GetObjectGuid().GetRawValue()) : nullptr;
         HostileSnapshot const* f66jHostileSnapshot = liveSnapshot
             ? liveSnapshot->FindHostile(
-                f66eHostile.creature->GetObjectGuid().GetRawValue()) : nullptr;
+                f66jHostile.creature->GetObjectGuid().GetRawValue()) : nullptr;
         bool f66jSnapshotHasTankThreat = false;
         bool f66jSnapshotHasPriestThreat = false;
         if (f66jHostileSnapshot)
@@ -36299,7 +36319,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jSnapshotHasTankThreat = f66jSnapshotHasTankThreat ||
                     entry.unitGuid == f66jTank->GetObjectGuid().GetRawValue();
                 f66jSnapshotHasPriestThreat = f66jSnapshotHasPriestThreat ||
-                    entry.unitGuid == f66ePlayer->GetObjectGuid().GetRawValue();
+                    entry.unitGuid == f66jPriest->GetObjectGuid().GetRawValue();
             }
         }
         bool const snapshotReady = liveSnapshot && priestMember && tankMember &&
@@ -36314,21 +36334,21 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             priestMember->isPlayerBot &&
             tankMember->isMainTank &&
             tankMember->victimGuid ==
-                f66eHostile.creature->GetObjectGuid().GetRawValue() &&
+                f66jHostile.creature->GetObjectGuid().GetRawValue() &&
             liveSnapshot->FindHostile(
-                f66eHostile.creature->GetObjectGuid().GetRawValue()) &&
+                f66jHostile.creature->GetObjectGuid().GetRawValue()) &&
             liveSnapshot->FindHostile(
-                f66eHostile.creature->GetObjectGuid().GetRawValue())->victimGuid ==
+                f66jHostile.creature->GetObjectGuid().GetRawValue())->victimGuid ==
                 f66jTank->GetObjectGuid().GetRawValue();
 
         std::uint32_t const unrelatedActionId = 0xF66A1001u;
         ThreatReservation unrelatedReservation;
         unrelatedReservation.ownerGuid =
-            f66ePlayer->GetObjectGuid().GetRawValue();
+            f66jPriest->GetObjectGuid().GetRawValue();
         unrelatedReservation.threatOwnerGuid =
-            f66ePlayer->GetObjectGuid().GetRawValue();
+            f66jPriest->GetObjectGuid().GetRawValue();
         unrelatedReservation.hostileGuid =
-            f66eHostile.creature->GetObjectGuid().GetRawValue();
+            f66jHostile.creature->GetObjectGuid().GetRawValue();
         unrelatedReservation.actionId = unrelatedActionId;
         unrelatedReservation.threatPoints = 0.25f;
         unrelatedReservation.expiresAtMs =
@@ -36372,31 +36392,31 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                                 std::uint32_t& manaBefore) -> bool
         {
             if (!f66jAI || !f66jAI->m_partyCoordinator ||
-                !f66jTank || !f66eHostile.creature ||
-                !f66jTank->IsInWorld() || !f66ePlayer->IsInWorld())
+                !f66jTank || !f66jHostile.creature ||
+                !f66jTank->IsInWorld() || !f66jPriest->IsInWorld())
                 return false;
 
-            f66ePlayer->RemoveSpellCooldown(f66eSmite, false);
+            f66jPriest->RemoveSpellCooldown(f66eSmite, false);
             if (f66eSmite->Category)
-                f66ePlayer->RemoveSpellCategoryCooldown(
+                f66jPriest->RemoveSpellCategoryCooldown(
                     f66eSmite->Category, false);
-            f66ePlayer->ResetGCD(f66eSmite);
-            f66ePlayer->SetPower(
-                POWER_MANA, f66ePlayer->GetMaxPower(POWER_MANA));
-            if (f66jTank->GetVictim() != f66eHostile.creature)
+            f66jPriest->ResetGCD(f66eSmite);
+            f66jPriest->SetPower(
+                POWER_MANA, f66jPriest->GetMaxPower(POWER_MANA));
+            if (f66jTank->GetVictim() != f66jHostile.creature)
             {
                 f66jTank->AttackStop();
-                f66jTank->Attack(f66eHostile.creature, true);
-                if (f66eHostile.creature->AI())
-                    f66eHostile.creature->AI()->AttackStart(f66jTank);
+                f66jTank->Attack(f66jHostile.creature, true);
+                if (f66jHostile.creature->AI())
+                    f66jHostile.creature->AI()->AttackStart(f66jTank);
             }
             f66jAI->m_partyCoordinator->InvalidateSnapshot();
             std::uint32_t const now = WorldTimer::getMSTime();
             PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
-                f66ePlayer, *f66jAI->m_partyCoordinator, now, 0u);
+                f66jPriest, *f66jAI->m_partyCoordinator, now, 0u);
             PartyMemberSnapshot const* botSnapshot = snapshot
                 ? snapshot->FindMember(
-                    f66ePlayer->GetObjectGuid().GetRawValue()) : nullptr;
+                    f66jPriest->GetObjectGuid().GetRawValue()) : nullptr;
             if (!snapshot || !botSnapshot)
                 return false;
 
@@ -36413,10 +36433,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             // ExecuteDecisionCycle's summary counts queued continuations, not
             // the synchronous immediate dispatch result.
             std::size_t const selectedIndex = report.selectedIndices.front();
-            healthBefore = f66eHostile.creature->GetHealth();
-            threatBefore = f66eHostile.creature->GetThreatManager().getThreat(
-                f66ePlayer);
-            manaBefore = f66ePlayer->GetPower(POWER_MANA);
+            healthBefore = f66jHostile.creature->GetHealth();
+            threatBefore = f66jHostile.creature->GetThreatManager().getThreat(
+                f66jPriest);
+            manaBefore = f66jPriest->GetPower(POWER_MANA);
             f66jAI->m_partyBotEngine.ExecuteSelected(context, report);
             CandidateEvaluation const& evaluation =
                 report.candidates[selectedIndex];
@@ -36425,11 +36445,11 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 evaluation.status == CandidateStatus::Executed &&
                 evaluation.actionResult == ActionResult::Success;
             bool const coreSpellPreparing =
-                f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
+                f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
             bool const reservationPresent = actionId &&
                 f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                    f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                    f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                    f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                    f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) > 0.25f;
             bool const exactSpellBinding =
                 f66jAI->m_pendingDirectDamageActionId == actionId &&
@@ -36444,7 +36464,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                  f66jAI && terminalProbe->events.size() < expectedCount &&
                  tick < 80u; ++tick)
             {
-                f66ePlayer->Unit::Update(50u, 50u);
+                f66jPriest->Unit::Update(50u, 50u);
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         };
@@ -36463,16 +36483,16 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jSuccessReservationHeld =
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() >= 2u &&
                     f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                        f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                        f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) > 0.25f;
                 f66jSuccessReady = true;
                 f66jAdvanceTerminal(1u);
             }
-            f66jSuccessHealthAfter = f66eHostile.creature->GetHealth();
+            f66jSuccessHealthAfter = f66jHostile.creature->GetHealth();
             f66jSuccessThreatAfter =
-                f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
-            f66jSuccessManaAfter = f66ePlayer->GetPower(POWER_MANA);
+                f66jHostile.creature->GetThreatManager().getThreat(f66jPriest);
+            f66jSuccessManaAfter = f66jPriest->GetPower(POWER_MANA);
             f66jSuccessTerminal = !terminalProbe->events.empty() &&
                 terminalProbe->events.back().actionId == f66jSuccessActionId &&
                 terminalProbe->events.back().status ==
@@ -36488,8 +36508,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jSuccessReservationReleased =
                 f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
                 std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                    f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                    f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                    f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                    f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) - 0.25f) < 0.001f;
 
             // Pre-impact MainTank target drift must fail the same action after
@@ -36520,20 +36540,20 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     terminalProbe->events.back().status ==
                         CoreSpellTerminalStatus::Failed;
                 f66jFailedNoSideEffects =
-                    f66eHostile.creature->GetHealth() == f66jFailedHealthBefore &&
-                    f66ePlayer->GetPower(POWER_MANA) == f66jFailedManaBefore &&
-                    std::fabs(f66eHostile.creature->GetThreatManager().getThreat(
-                        f66ePlayer) - f66jFailedThreatBefore) < 0.01f;
+                    f66jHostile.creature->GetHealth() == f66jFailedHealthBefore &&
+                    f66jPriest->GetPower(POWER_MANA) == f66jFailedManaBefore &&
+                    std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
+                        f66jPriest) - f66jFailedThreatBefore) < 0.01f;
                 f66jFailedReservationReleased =
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
                     std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                        f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                        f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) - 0.25f) < 0.001f;
                 f66jTank->AttackStop();
-                f66jTank->Attack(f66eHostile.creature, true);
-                if (f66eHostile.creature->AI())
-                    f66eHostile.creature->AI()->AttackStart(f66jTank);
+                f66jTank->Attack(f66jHostile.creature, true);
+                if (f66jHostile.creature->AI())
+                    f66jHostile.creature->AI()->AttackStart(f66jTank);
                 if (replacementCreated)
                 {
                     // Restore the original target before deleting the temporary
@@ -36546,9 +36566,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             // in-flight action. Its Interrupted terminal must release only
             // its own rows, retaining the unrelated reservation again.
             f66jTank->AttackStop();
-            f66jTank->Attack(f66eHostile.creature, true);
-            if (f66eHostile.creature->AI())
-                f66eHostile.creature->AI()->AttackStart(f66jTank);
+            f66jTank->Attack(f66jHostile.creature, true);
+            if (f66jHostile.creature->AI())
+                f66jHostile.creature->AI()->AttackStart(f66jTank);
             std::uint32_t f66jInterruptedHealthBefore = 0;
             float f66jInterruptedThreatBefore = 0.0f;
             std::uint32_t f66jInterruptedManaBefore = 0;
@@ -36559,22 +36579,22 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             {
                 f66jInterruptedReservationHeld =
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u;
-                f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
                 f66jAdvanceTerminal(3u);
                 f66jInterruptedTerminal = terminalProbe->events.size() >= 3u &&
                     terminalProbe->events.back().actionId == f66jInterruptedActionId &&
                     terminalProbe->events.back().status ==
                         CoreSpellTerminalStatus::Interrupted;
                 f66jInterruptedNoSideEffects =
-                    f66eHostile.creature->GetHealth() == f66jInterruptedHealthBefore &&
-                    f66ePlayer->GetPower(POWER_MANA) == f66jInterruptedManaBefore &&
-                    std::fabs(f66eHostile.creature->GetThreatManager().getThreat(
-                        f66ePlayer) - f66jInterruptedThreatBefore) < 0.01f;
+                    f66jHostile.creature->GetHealth() == f66jInterruptedHealthBefore &&
+                    f66jPriest->GetPower(POWER_MANA) == f66jInterruptedManaBefore &&
+                    std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
+                        f66jPriest) - f66jInterruptedThreatBefore) < 0.01f;
                 f66jInterruptedReservationReleased =
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
                     std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                        f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                        f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) - 0.25f) < 0.001f;
             }
         }
@@ -36582,12 +36602,12 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jUnrelatedReservationPreserved =
             f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
             std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                f66eHostile.creature->GetObjectGuid().GetRawValue(),
-                f66ePlayer->GetObjectGuid().GetRawValue(), 0,
+                f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                f66jPriest->GetObjectGuid().GetRawValue(), 0,
                 WorldTimer::getMSTime()) - 0.25f) < 0.001f;
         bool const f66jPendingCleared =
             f66jAI->m_pendingDirectDamageActionId == 0u &&
-            !f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            !f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
         f66jPassed = snapshotReady && unrelatedReserved &&
             threatListenerAdded && terminalProbeAdded && actionRegistered &&
             encounter.kind == EncounterTransitionKind::Started &&
@@ -36643,15 +36663,15 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jPendingCleared ? 1u : 0u);
     }
 
-    if (f66jAI && f66ePlayer)
+    if (f66jAI && f66jPriest)
     {
-        if (f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-            f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-        f66ePlayer->SetAI(f66jPreviousPriestAI);
+        if (f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+        f66jPriest->SetAI(f66jPreviousPriestAI);
         f66jAI->m_partyBotEngine.ClearPolicies();
         if (f66jAI->m_partyCoordinator)
             f66jAI->m_partyCoordinator->ReleaseOwner(
-                f66ePlayer->GetObjectGuid().GetRawValue());
+                f66jPriest->GetObjectGuid().GetRawValue());
         f66jAI.reset();
     }
     if (f66jGroup && f66jGroup->GetId())
@@ -36660,7 +36680,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jGroup->Disband(true, f66jTank ? f66jTank->GetObjectGuid() : ObjectGuid());
         bool const membersUngrouped =
             (!f66jTank || !f66jTank->GetGroup()) &&
-            (!f66ePlayer || !f66ePlayer->GetGroup());
+            (!f66jPriest || !f66jPriest->GetGroup());
         if (f66jGroupRegistered)
         {
             sObjectMgr.RemoveGroup(f66jGroup.get());
@@ -36675,6 +36695,14 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         delete f66jTank;
     bool const f66jTankCleaned = f66jTankSession.GetPlayer() == nullptr;
     f66jPassed = f66jPassed && f66jTankCleaned;
+
+    if (f66jPriestSession.GetPlayer())
+        f66jPriestSession.LogoutPlayer(false);
+    else if (f66jPriest)
+        delete f66jPriest;
+    bool const f66jPriestCleaned = f66jPriestSession.GetPlayer() == nullptr;
+    bool const f66jHostileCleaned = DestroySimulatorActor(map, f66jHostile);
+    f66jPassed = f66jPassed && f66jPriestCleaned && f66jHostileCleaned;
 
     if (f66jMutableSmite)
     {

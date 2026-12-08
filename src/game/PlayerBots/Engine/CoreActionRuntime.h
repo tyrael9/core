@@ -78,6 +78,22 @@ public:
     virtual bool StartDirectHeal(
         DecisionContext const&, Guid, std::uint32_t) { return false; }
 
+    // F66j: the first direct-damage CoreAction is deliberately limited to
+    // Priest Smite (585) on the current Main Tank assist target. Hosts that do
+    // not implement all live checks remain fail-closed.
+    virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(
+        DecisionContext const&, Guid, Guid, std::uint32_t) const
+    {
+        ThreatImpactEstimate estimate;
+        estimate.reason = "core_direct_damage_threat_estimator_unavailable";
+        return estimate;
+    }
+    virtual bool CanCastDirectDamage(
+        DecisionContext const&, Guid, Guid, std::uint32_t) const { return false; }
+    virtual bool StartDirectDamage(
+        DecisionContext const&, Guid, Guid, std::uint32_t,
+        ActionId, ThreatActionId) { return false; }
+
     // F62b: the first class-specific Tank spell adapter is Vanilla Warrior
     // Taunt (355). Hosts that do not implement the live Core preflight remain
     // fail-closed; the snapshot alone can never authorize a cast.

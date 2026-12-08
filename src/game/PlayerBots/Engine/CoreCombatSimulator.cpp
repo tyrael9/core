@@ -36150,6 +36150,24 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66eHostile.creature->GetVictim() == f66jTank &&
             f66jGroup->GetMainTankGuid() == f66jTank->GetObjectGuid();
 
+        // ThreatBudget requires both the current victim's live ThreatEntry and
+        // the candidate DPS member's live ThreatEntry. Seed the Main Tank row
+        // through real Core damage, then create a zero-threat Core reference
+        // for the Priest; the snapshot still reads only Core HostileReferences.
+        std::uint32_t const f66jTankThreatSeed = f66jHostileTargetingTank
+            ? f66jTank->DealDamage(
+                f66eHostile.creature, 100u, nullptr, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false)
+            : 0u;
+        if (f66jHostileTargetingTank && f66jTankThreatSeed)
+            f66eHostile.creature->GetThreatManager().addThreatDirectly(
+                f66ePlayer, 0.0f);
+        bool const f66jThreatRowsSeeded =
+            f66jTankThreatSeed > 0u &&
+            f66eHostile.creature->GetThreatManager().getThreat(f66jTank) > 0.0f &&
+            f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer) == 0.0f &&
+            f66eHostile.creature->GetVictim() == f66jTank;
+
         f66jAI->m_partyCoordinator =
             std::make_shared<PartyCoordinator>();
         f66jAI->m_partyCoordinatorMapId = map.GetId();
@@ -36198,6 +36216,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             ? liveSnapshot->FindMember(
                 f66jTank->GetObjectGuid().GetRawValue()) : nullptr;
         bool const snapshotReady = liveSnapshot && priestMember && tankMember &&
+            f66jThreatRowsSeeded &&
             liveSnapshot->hostilesComplete &&
             liveSnapshot->mapId == map.GetId() &&
             liveSnapshot->instanceId == map.GetInstanceId() &&

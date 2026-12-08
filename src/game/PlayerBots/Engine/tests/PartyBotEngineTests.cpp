@@ -5825,6 +5825,12 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     f.snapshot.capturedAtMs = 1000;
     f.snapshot.hostilesComplete = true;
 
+    PartyMemberSnapshot botMember;
+    ConfigureMember(botMember, f.bot.guid, PartyRole::RangedDamage, 100, 100);
+    botMember.mapId = f.snapshot.mapId;
+    botMember.instanceId = f.snapshot.instanceId;
+    f.snapshot.members.push_back(botMember);
+
     PartyMemberSnapshot tank;
     ConfigureMember(tank, 12, PartyRole::MainTank, 100, 100, true);
     tank.mapId = f.snapshot.mapId;

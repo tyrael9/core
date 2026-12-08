@@ -36133,6 +36133,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     }
 
     bool f66jHostileTargetingTank = false;
+    bool f66jPassed = false;
     if (f66jActorsReady && f66jAI)
     {
         f66eHostile.creature->SetFactionTemplateId(unusedHostileFaction);
@@ -36257,7 +36258,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         bool f66jInterruptedReservationHeld = false;
         bool f66jInterruptedReservationReleased = false;
         bool f66jUnrelatedReservationPreserved = false;
-        bool f66jPassed = false;
 
         auto f66jDispatch = [&](std::uint64_t& actionId,
                                 std::uint32_t& healthBefore,
@@ -36397,8 +36397,13 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 SimulatorActor f66jReplacement;
                 bool const replacementCreated = CreateSimulatorActor(
                     map, *info, unusedHostileFaction, -8.0f, 6.0f, f66jReplacement);
-                bool const replacementAttack = replacementCreated &&
-                    f66jTank->Attack(f66jReplacement.creature, true);
+                if (replacementCreated)
+                {
+                    f66jTank->AttackStop();
+                    bool const replacementAttack =
+                        f66jTank->Attack(f66jReplacement.creature, true);
+                    (void)replacementAttack;
+                }
                 f66jAdvanceTerminal(2u);
                 f66jFailedTerminal = terminalProbe->events.size() >= 2u &&
                     terminalProbe->events.back().actionId == f66jFailedActionId &&

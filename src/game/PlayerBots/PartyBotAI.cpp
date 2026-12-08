@@ -923,6 +923,22 @@ bool PartyBotAI::CanCastDirectHeal(
     return true;
 }
 
+bool PartyBotAI::StartDirectHeal(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (!CanCastDirectHeal(context, targetGuid, spellId))
+        return false;
+
+    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!target || !spell || DoCastSpell(target, spell) != SPELL_CAST_OK)
+        return false;
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
 bool PartyBotAI::CanCastDirectDamage(
     PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::Guid mainTankGuid,

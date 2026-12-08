@@ -1,10 +1,16 @@
-## Latest aggregate gate — F66i code head 44145ad (Trusted and PR-safe CI passed)
+## Latest accepted aggregate gate — F66i code head 44145ad (historical); F66j current head is unvalidated
 
 Trusted push [#48006924020](https://github.com/tyrael9/core/actions/runs/48006924020) on [44145ad](https://github.com/tyrael9/core/commit/44145adb0ca24f5771c2862300d64873497d012d) passed pure Engine tests, report collector tests, Configure, the full Linux ARM64 / Vanilla 5875 server/realm build, simulator harness syntax, trusted fixture-secret preflight, and the Core-backed simulator. The simulator ended `passed=1 exitCode=0`; the final five-Player cleanup, GDB inferior, timeout wrapper and aggregate `Runtime PASS` all succeeded. Artifact [#16144327922](https://github.com/tyrael9/core/actions/runs/48006924020/artifacts/16144327922).
 
 PR-safe [#48006936114](https://github.com/tyrael9/core/actions/runs/48006936114) passed pure Engine tests, report collection, Configure, full ARM64 / Vanilla 5875 build and simulator-harness syntax. The private fixture check and simulator were skipped by PR policy; do not count this as a second simulator pass. Generic CI Build was skipped by its path filter.
 
-F66i's exact action-exclusion test is pure-policy evidence executed by both jobs. The Trusted simulator's aggregate Runtime PASS confirms the existing full regression suite on this head, not a Core-dispatched F66i Smite action: that action remains the next F66j gate. No combat strategy was enabled, no image was published and no server/live realm was changed.
+F66i's exact action-exclusion test is pure-policy evidence executed by both jobs. The Trusted simulator's aggregate Runtime PASS confirms the existing full regression suite on that F66i code head, not a Core-dispatched F66i Smite action.
+
+**Current F66j implementation head:** [da430ad](https://github.com/tyrael9/core/commit/da430adb6aa702ed900f48c76b36b164f04cae50) adds the diagnostic Smite CoreAction, PartyBotAI host adapter, Engine-ID/root-Spell binding, typed pre-impact budget/upper-bound recheck and pure adapter tests. PartyBot Core build [#48028675872](https://github.com/tyrael9/core/actions/runs/48028675872) is running; generic CI Build [#48028676139](https://github.com/tyrael9/core/actions/runs/48028676139) was skipped by the path filter. **No F66j Core-backed simulator scenario has been executed or accepted yet.** The action is not registered in ProductionStrategies; no combat behavior was enabled, no image was published and no server/live realm was changed.
+
+## F66j — implementation scope, not yet runtime-validated
+
+The exact Smite action adapter, live PartyBotAI preflight, root Spell action-ID binding, deferred direct-damage admission, typed pre-impact revalidation, F66i own-reservation exclusion, upper-bound refresh and terminal reservation release are implemented on [da430ad](https://github.com/tyrael9/core/commit/da430adb6aa702ed900f48c76b36b164f04cae50). Pure adapter tests were added. Current-head PartyBot Core CI is pending; the next required artifact is a Trusted simulator marker that dispatches this action through the actual Engine and Core Spell lifecycle, records damage/ThreatManager parity, and proves Succeeded/Failed/Interrupted cleanup plus no-side-effect rejection. Do not treat the F66i aggregate Runtime PASS as F66j evidence.
 
 ## F66i — ThreatBudget upper-bound admission regression (pure-policy accepted)
 

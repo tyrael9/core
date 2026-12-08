@@ -1,3 +1,17 @@
+## F66i — Core damage upper-bound admission and action-scoped reservation exclusion (pure-policy accepted)
+
+Commit [aabb4c2](https://github.com/tyrael9/core/commit/aabb4c22ccf347f4e5c7152300d64873497d012d) extends `AssessThreatImpactBudget` with an optional exact `exceptThreatActionId`. During a pre-impact recheck, the current action's own reservation is excluded to avoid double counting; all competing reservations remain in the projected threat total.
+
+Commit [44145ad](https://github.com/tyrael9/core/commit/44145adb0ca24f5771c2862300d64873497d012d) adds `TestF66iCoreDamageUpperBoundUsesThreatBudgetAndInFlightReservations`. The F66h-shaped input has two separate UpperBound rows (24 direct damage + 6 flat SpellThreat). The test verifies 50 points of ranged headroom admit the 30-point bound; a 30-point own reservation is excluded while a competing 10-point reservation remains; an incorrect/foreign action ID cannot hide the other reservation; action-specific release removes only its own rows; and stale snapshot epoch returns Unknown.
+
+Validation on code head [44145ad](https://github.com/tyrael9/core/commit/44145adb0ca24f5771c2862300d64873497d012d):
+- Trusted [#48006924020](https://github.com/tyrael9/core/actions/runs/48006924020): pure Engine tests, report collector, full Linux ARM64 / Vanilla 5875 build, and the existing Core-backed simulator all passed; top-level `passed=1 exitCode=0`, GDB/wrapper exit 0 and aggregate `Runtime PASS`. Artifact [#16144327922](https://github.com/tyrael9/core/actions/runs/48006924020/artifacts/16144327922).
+- PR-safe [#48006936114](https://github.com/tyrael9/core/actions/runs/48006936114): pure tests and full public ARM64 build passed; private fixture runtime was skipped by policy.
+
+**Boundary:** F66i is accepted as a pure ThreatBudget policy/test plus CI/build slice. The aggregate Trusted simulator passed its existing regression suite, but F66i has no dedicated Core-runtime marker and no real Engine-dispatched Smite cast yet. The numerical bound is not consumed by a production DPS action.
+
+**Next gate — F66j:** implement a diagnostic-only Smite CoreAction that obtains F66h's Core upper bound, passes normal Engine admission, reserves every impact row under the exact Engine action ID, rechecks current target/CC/headroom/resources and the same bound at Core pre-impact, then releases only that action's rows on every Core terminal. Keep unknown, reflected, delayed, multi-recipient, stale, CC-protected and over-budget cases fail-closed; no production strategy registration.
+
 ## F55a — exact resolved single-recipient impact contract (validated)
 
 Code commit [`f7d5201`](https://github.com/tyrael9/core/commit/f7d52013803ad3fa7b34a6330a200f9a54530b25) adds `DirectHealImpactContract.h`, a Core-independent value contract shared by the pure Engine tests and `Spell::IsSafePartyBotDeferredSelfHealShape()`.

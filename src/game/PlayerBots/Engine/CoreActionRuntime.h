@@ -94,6 +94,14 @@ public:
         DecisionContext const&, Guid, Guid, std::uint32_t,
         ActionId, ThreatActionId) { return false; }
 
+    // F66m: one explicitly supported, single-target Mage Polymorph action.
+    // Hosts that do not validate the live target and own an exact reservation
+    // remain fail-closed.
+    virtual bool CanCastCrowdControl(
+        DecisionContext const&, Guid, std::uint32_t) const { return false; }
+    virtual bool StartCrowdControl(
+        DecisionContext const&, Guid, std::uint32_t, ActionId) { return false; }
+
     // F62b: the first class-specific Tank spell adapter is Vanilla Warrior
     // Taunt (355). Hosts that do not implement the live Core preflight remain
     // fail-closed; the snapshot alone can never authorize a cast.

@@ -256,6 +256,7 @@ public:
     bool m_pendingDirectDamageSpellBound = false;
 
     void ClearPendingDirectDamageAction();
+    void ClearPendingCrowdControlAction();
     void UpdatePartyBotEngineShadow();
 };
 

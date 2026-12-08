@@ -100,6 +100,12 @@ class PlayerAI
         {
             return false;
         }
+        // CC is a separate, fail-closed impact contract. The host revalidates
+        // the exact target, immunity/CC state and action-scoped reservation.
+        virtual bool OnCrowdControlSpellCastPreImpactAuthorize(Spell const* /*spell*/)
+        {
+            return false;
+        }
         // Item-use roots aggregate the complete ON_USE fan-out; each child Spell is
         // registered before prepare() so synchronous finishes cannot race registration.
         virtual uint64 OnItemUsePreparing(uint64 /*itemGuid*/, uint32 /*itemEntry*/,

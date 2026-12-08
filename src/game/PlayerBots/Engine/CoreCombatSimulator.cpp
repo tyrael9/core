@@ -33295,6 +33295,10 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
 
     ObjectGuid const tankGuid = tank ? tank->GetObjectGuid() : ObjectGuid();
     ObjectGuid const victimGuid = victim ? victim->GetObjectGuid() : ObjectGuid();
+    std::unique_ptr<Group> group(new Group());
+    bool groupRegistered = false;
+    bool groupReady = false;
+    std::unique_ptr<PartyBotAI> tankAI;
 
     bool defensiveStanceKnown = false;
     bool defensiveStanceCastAccepted = false;
@@ -33340,6 +33344,19 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
     if (playersCreated && tank && victim && hostile.creature &&
         tauntSpell && defensiveStanceSpell)
     {
+        bool const groupCreated = group->Create(
+            victimGuid, victim->GetName());
+        groupReady = groupCreated;
+        if (groupCreated)
+        {
+            sObjectMgr.AddGroup(group.get());
+            groupRegistered = true;
+            groupReady = group->AddMember(tankGuid, tank->GetName()) &&
+                group->GetMembersCount() == 2 &&
+                tank->GetGroup() == group.get() &&
+                victim->GetGroup() == group.get();
+        }
+
         tank->LearnSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID, false);
         defensiveStanceKnown =
             tank->HasSpell(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
@@ -33399,6 +33416,20 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         tank->LearnSpell(WARRIOR_TAUNT_SPELL_ID, false);
         spellKnown = tank->HasSpell(WARRIOR_TAUNT_SPELL_ID);
 
+        if (groupReady)
+        {
+            tankAI.reset(new PartyBotAI(
+                victim, nullptr, ROLE_TANK, RACE_HUMAN, CLASS_WARRIOR,
+                tank->GetLevel(), map.GetId(), map.GetInstanceId(),
+                tank->GetPositionX(), tank->GetPositionY(),
+                tank->GetPositionZ(), tank->GetOrientation()));
+            tankAI->SetPlayer(tank);
+            tankAI->m_initialized = true;
+            tankAI->m_updateTimer.Reset(600000);
+            tank->SetAI(tankAI.get());
+            tankAI->PopulateSpellData();
+        }
+
         bool hasAttackMe = false;
         bool hasTauntAura = false;
         noDamageEffects = true;
@@ -33441,9 +33472,10 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         victimThreatSeeded = victimDamage > 0u && tankDamage > 0u &&
             initialVictimSelected && victimThreatBefore > tankThreatBefore;
 
-        if (defensiveStanceKnown && defensiveStanceCastAccepted &&
-            defensiveStanceApplied && spellKnown && spellShapeValid &&
-            noDamageEffects && victimThreatSeeded)
+        if (groupReady && tankAI && defensiveStanceKnown &&
+            defensiveStanceCastAccepted && defensiveStanceApplied &&
+            spellKnown && spellShapeValid && noDamageEffects &&
+            victimThreatSeeded)
         {
             tank->SetFacingToObject(hostile.creature);
             SpellCastResult const castResult =
@@ -33547,11 +33579,28 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
         {
             tank->AttackStop();
             tank->CombatStop(false);
+            tank->SetAI(nullptr);
         }
         if (victim)
         {
             victim->AttackStop();
             victim->CombatStop(false);
+        }
+        tankAI.reset();
+
+        bool ungrouped = true;
+        if (group && group->GetId())
+        {
+            group->UnbindInstance(map.GetId(), false);
+            group->Disband(true, victimGuid ? victimGuid : tankGuid);
+            ungrouped = (!tank || !tank->GetGroup()) &&
+                (!victim || !victim->GetGroup());
+            if (groupRegistered)
+            {
+                sObjectMgr.RemoveGroup(group.get());
+                groupRegistered = false;
+            }
+            group.reset();
         }
         bool const hostileCleaned = DestroySimulatorActor(map, hostile);
         if (tankSession.GetPlayer())
@@ -33565,17 +33614,18 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
             (!victimGuid || map.GetUnit(victimGuid) == nullptr);
         tank = nullptr;
         victim = nullptr;
-        return hostileCleaned && sessionsCleaned && playersDetached;
+        return ungrouped && hostileCleaned && sessionsCleaned && playersDetached;
     };
     cleaned = cleanup();
 
-    bool const passed = defensiveStanceKnown && defensiveStanceCastAccepted &&
+    bool const passed = groupReady && defensiveStanceKnown && defensiveStanceCastAccepted &&
         defensiveStanceApplied && spellKnown && spellShapeValid && noDamageEffects &&
         victimThreatSeeded && castAccepted && targetSwitched &&
         threatNormalized && auraApplied && auraLifecycleValid &&
         permanentThreatRetained && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: defensiveStanceKnown=%u stanceReadyBeforeReset=%u stanceGcdBeforeReset=%u stanceReadyAfterReset=%u stanceGcdAfterReset=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceForm=%u defensiveStanceMapTicks=%u defensiveStanceApplied=%u tauntReadyBeforeGcdReset=%u tauntGcdBeforeReset=%u tauntReadyAfterGcdReset=%u tauntGcdAfterReset=%u tauntMapTicks=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        "[PartyBotSimulator] F62a Warrior Taunt Core lifecycle: groupReady=%u defensiveStanceKnown=%u stanceReadyBeforeReset=%u stanceGcdBeforeReset=%u stanceReadyAfterReset=%u stanceGcdAfterReset=%u defensiveStanceCastAccepted=%u defensiveStanceCastResult=%u defensiveStanceForm=%u defensiveStanceMapTicks=%u defensiveStanceApplied=%u tauntReadyBeforeGcdReset=%u tauntGcdBeforeReset=%u tauntReadyAfterGcdReset=%u tauntGcdAfterReset=%u tauntMapTicks=%u spellKnown=%u spellShape=%u noDamageEffects=%u victimThreatSeeded=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f victimThreatAfterCast=%.1f auraExpected=%u auraApplied=%u tempThreatAfterCast=%.1f auraRemoved=%u tempThreatAfterRemoval=%.1f permanentThreatRetained=%u cleanup=%u.",
+        groupReady ? 1u : 0u,
         defensiveStanceKnown ? 1u : 0u,
         defensiveStanceReadyBeforeReset ? 1u : 0u,
         defensiveStanceGcdBeforeReset ? 1u : 0u,
@@ -35487,6 +35537,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool f66gAcceptCooldownCommitted = false;
     bool f66gAcceptGcdCommitted = false;
     bool f66gPassed = false;
+    uint32 f66gRejectedAttemptCount = 0u;
+    uint64 f66gRejectedActionId = 0u;
     F66gTrial f66gRejected;
     F66gTrial f66gAccepted;
 
@@ -35635,7 +35687,27 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     if (f66gProfileValid)
     {
-        runF66gTrial(false, 0xF66F0001ULL, f66gRejected);
+        for (uint32 attempt = 0; attempt < 16u; ++attempt)
+        {
+            f66gRejectedAttemptCount = attempt + 1u;
+            f66gRejectedActionId =
+                0xF66F1001ULL + static_cast<uint64>(attempt) * 2u;
+            runF66gTrial(false, f66gRejectedActionId, f66gRejected);
+
+            bool const rejectedBeforeTypedAuthorizeByMiss =
+                f66gRejected.castPrepared &&
+                f66gRejected.terminalCalls == 1u &&
+                f66gRejected.damageAuthorizeCalls == 0u &&
+                f66gRejected.targetInfoObserved &&
+                f66gRejected.missCondition !=
+                    static_cast<uint8>(SPELL_MISS_NONE) &&
+                f66gRejected.healthAfter == f66gRejected.healthBefore &&
+                f66gRejected.manaAfter == f66gRejected.manaBefore &&
+                std::fabs(f66gRejected.threatAfter -
+                          f66gRejected.threatBefore) < 0.01f;
+            if (!rejectedBeforeTypedAuthorizeByMiss)
+                break;
+        }
         f66gRejectNoSideEffects =
             f66gRejected.castPrepared &&
             f66gRejected.prepareCalls == 1u &&
@@ -35643,14 +35715,18 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66gRejected.healAuthorizeCalls == 0u &&
             f66gRejected.damageAuthorizeCalls == 1u &&
             f66gRejected.terminalCalls == 1u &&
-            f66gRejected.terminalActionId == 0xF66F0001ULL &&
-            f66gRejected.terminalEncounterId == 0xF66F0002ULL &&
+            f66gRejected.terminalActionId == f66gRejectedActionId &&
+            f66gRejected.terminalEncounterId == f66gRejectedActionId + 1u &&
             f66gRejected.terminalSpellId == F66C_PRIEST_SMITE_RANK1 &&
             f66gRejected.terminalTargetGuid ==
                 f66eHostile.creature->GetObjectGuid().GetRawValue() &&
             f66gRejected.terminalEngineAction &&
             !f66gRejected.terminalSuccess &&
             !f66gRejected.terminalInterrupted &&
+            f66gRejected.targetInfoObserved &&
+            f66gRejected.missCondition == static_cast<uint8>(SPELL_MISS_NONE) &&
+            f66gRejected.reflectResult == static_cast<uint8>(SPELL_MISS_NONE) &&
+            !f66gRejected.targetInfoDeleted &&
             f66gRejected.spellReadyBefore &&
             f66gRejected.noGcdBefore &&
             f66gRejected.spellReadyAfter &&
@@ -35660,7 +35736,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             std::fabs(f66gRejected.threatAfter -
                       f66gRejected.threatBefore) < 0.01f;
 
-        runF66gTrial(true, 0xF66F0003ULL, f66gAccepted);
+        runF66gTrial(true, 0xF66F2001ULL, f66gAccepted);
         uint32 const f66gAppliedDamage =
             f66gAccepted.healthBefore > f66gAccepted.healthAfter
                 ? f66gAccepted.healthBefore - f66gAccepted.healthAfter : 0u;
@@ -35704,8 +35780,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66gAccepted.healAuthorizeCalls == 0u &&
             f66gAccepted.damageAuthorizeCalls == 1u &&
             f66gAccepted.terminalCalls == 1u &&
-            f66gAccepted.terminalActionId == 0xF66F0003ULL &&
-            f66gAccepted.terminalEncounterId == 0xF66F0004ULL &&
+            f66gAccepted.terminalActionId == 0xF66F2001ULL &&
+            f66gAccepted.terminalEncounterId == 0xF66F2002ULL &&
             f66gAccepted.terminalSpellId == F66C_PRIEST_SMITE_RANK1 &&
             f66gAccepted.terminalTargetGuid ==
                 f66eHostile.creature->GetObjectGuid().GetRawValue() &&
@@ -35849,6 +35925,16 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66gSpellRowRestored ? 1u : 0u,
         f66gGroupCleaned ? 1u : 0u,
         (f66gSpellRowRestored && f66gGroupCleaned) ? 1u : 0u);
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66g negative admission retry diagnostic: attempts=%u action=%llu authorizeCalls=%u targetInfo=%u miss=%u healthUnchanged=%u manaUnchanged=%u threatDelta=%.3f.",
+        f66gRejectedAttemptCount,
+        static_cast<unsigned long long>(f66gRejectedActionId),
+        f66gRejected.damageAuthorizeCalls,
+        f66gRejected.targetInfoObserved ? 1u : 0u,
+        static_cast<uint32>(f66gRejected.missCondition),
+        f66gRejected.healthAfter == f66gRejected.healthBefore ? 1u : 0u,
+        f66gRejected.manaAfter == f66gRejected.manaBefore ? 1u : 0u,
+        f66gRejected.threatAfter - f66gRejected.threatBefore);
     if (!f66gPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

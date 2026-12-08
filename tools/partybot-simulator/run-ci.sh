@@ -384,6 +384,15 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact 
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66e Core non-reflected Smite damage, hit/crit and separate direct/flat threat parity are required." | tee -a "$LOG_FILE"
+if ! grep -Eq "\\[PartyBotSimulator\\] F66h Smite pre-cast damage/threat upper bound: profile=1 maxEffect=[0-9.]+ randomSamples=256 samplesWithin=1 estimateComplete=1 impactRows=[1-2] maxAppliedDamage=[1-9][0-9]* actualDamage=[1-9][0-9]* damageWithin=1 estimatedThreat=[0-9.]+ actualThreat=[0-9.]+ threatWithin=1 cleanup=1\\." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66h did not prove a deterministic max-effect and complete direct-damage threat upper bound around real Smite." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "[PartyBotSimulator] PASS: F66h bounded 256 real Core Smite effect rolls with a deterministic max-effect calculation and proved that the real spell damage and ThreatManager delta stayed below its same-spell upper bound, with clean actor teardown." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66h did not emit its exact Core damage/threat upper-bound PASS marker." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: F66h Core-derived direct damage and threat upper bounds are required." | tee -a "$LOG_FILE"
 if ! grep -Eq "\\[PartyBotSimulator\\] F66g typed direct-damage admission: profile=1 groupMember=1 rejectPrepare=1 rejectIntent=1 rejectDamageAuthorize=1 rejectHealAuthorize=0 rejectTerminal=1 rejectNoEffects=1 rejectHealth=[0-9]+>[0-9]+ rejectMana=[0-9]+>[0-9]+ rejectThreatDelta=[0-9.]+ rejectSpellReady=1>1 rejectNoGcd=1>1 acceptPrepare=1 acceptIntent=1 acceptDamageAuthorize=1 acceptHealAuthorize=0 acceptTerminal=1 acceptTargetInfo=1 acceptProcessed=1 acceptMiss=0 acceptReflect=0 acceptDamage=[1-9][0-9]* acceptMana=[0-9]+>[0-9]+ actualThreatDelta=[0-9.]+ expectedThreatParity=1 cooldownCommitted=1 gcdCommitted=1 spellRowRestored=1 groupCleaned=1 cleanup=1\\." "$LOG_FILE"; then
     echo "[PartyBotSimulator] F66g typed direct-damage admission did not prove exact hostile target, both authorization outcomes, zero rejected side effects, accepted damage/threat parity and teardown." | tee -a "$LOG_FILE"
     exit 1

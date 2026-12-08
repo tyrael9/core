@@ -35377,6 +35377,41 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             SPELL_AURA_REFLECT_SPELLS) == 0 &&
         f66ePlayer->SpellBaseDamageBonusDone(f66eSchoolMask) == 0;
 
+    DirectDamageThreatUpperBound f66hUpperBound;
+    std::uint32_t f66hEffectSamples = 0u;
+    bool f66hEffectSamplesWithinBound = false;
+    bool f66hDamageWithinBound = false;
+    bool f66hThreatWithinBound = false;
+    float f66hMaxEffectValue = 0.0f;
+    float f66hEstimatedThreat = 0.0f;
+    bool f66hPassed = false;
+    if (f66eProfileValid)
+    {
+        int32 const basePoints =
+            f66eSmite->CalculateSimpleValue(EFFECT_INDEX_0);
+        f66hMaxEffectValue = f66ePlayer->CalculateSpellEffectValueUpperBound(
+            f66eHostile.creature, f66eSmite, EFFECT_INDEX_0,
+            &basePoints, nullptr);
+        f66hEffectSamplesWithinBound =
+            std::isfinite(f66hMaxEffectValue) && f66hMaxEffectValue > 0.0f;
+        for (uint32 sample = 0; sample < 256u; ++sample)
+        {
+            float const rolledValue = f66ePlayer->CalculateSpellEffectValue(
+                f66eHostile.creature, f66eSmite, EFFECT_INDEX_0,
+                &basePoints, nullptr);
+            ++f66hEffectSamples;
+            if (!std::isfinite(rolledValue) ||
+                rolledValue > f66hMaxEffectValue + 0.001f)
+                f66hEffectSamplesWithinBound = false;
+        }
+        f66hUpperBound =
+            EstimateSupportedDirectDamageThreatUpperBound(
+                f66ePlayer, f66eHostile.creature, f66eSmite, 1u);
+        for (ThreatImpactEntry const& impact :
+             f66hUpperBound.threatImpact.impacts)
+            f66hEstimatedThreat += impact.threatPoints;
+    }
+
     SpellCastResult f66eCastResult = SPELL_FAILED_SPELL_UNAVAILABLE;
     uint32 f66eHealthBefore = 0u;
     uint32 f66eHealthAfter = 0u;
@@ -35849,6 +35884,47 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     bool const f66eCleanupPassed =
         f66ePlayerCleaned && f66eHostileCleaned;
     bool const f66ePassed = f66eImpactAccepted && f66eCleanupPassed;
+
+    f66hDamageWithinBound =
+        f66hUpperBound.maxAppliedDamage >= f66eAppliedDamage &&
+        f66hUpperBound.maxAppliedDamage > 0u;
+    f66hThreatWithinBound =
+        std::isfinite(f66hEstimatedThreat) &&
+        f66hEstimatedThreat + 0.02f >= f66eActualThreatDelta;
+    f66hPassed = f66eProfileValid &&
+        f66hUpperBound.threatImpact.completeness ==
+            ThreatImpactCompleteness::Complete &&
+        f66hUpperBound.threatImpact.snapshotEpoch == 1u &&
+        f66hUpperBound.threatImpact.reservationDurationMs == 15000u &&
+        f66hEffectSamples == 256u &&
+        f66hEffectSamplesWithinBound &&
+        f66hDamageWithinBound && f66hThreatWithinBound &&
+        f66eCleanupPassed;
+    sLog.Out(LOG_BASIC,
+        f66hPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66h Smite pre-cast damage/threat upper bound: profile=%u maxEffect=%.3f randomSamples=%u samplesWithin=%u estimateComplete=%u impactRows=%u maxAppliedDamage=%u actualDamage=%u damageWithin=%u estimatedThreat=%.3f actualThreat=%.3f threatWithin=%u cleanup=%u.",
+        f66eProfileValid ? 1u : 0u,
+        f66hMaxEffectValue,
+        f66hEffectSamples,
+        f66hEffectSamplesWithinBound ? 1u : 0u,
+        f66hUpperBound.threatImpact.completeness ==
+            ThreatImpactCompleteness::Complete ? 1u : 0u,
+        static_cast<uint32>(f66hUpperBound.threatImpact.impacts.size()),
+        f66hUpperBound.maxAppliedDamage,
+        f66eAppliedDamage,
+        f66hDamageWithinBound ? 1u : 0u,
+        f66hEstimatedThreat,
+        f66eActualThreatDelta,
+        f66hThreatWithinBound ? 1u : 0u,
+        f66eCleanupPassed ? 1u : 0u);
+    if (!f66hPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66h did not prove deterministic maximum Core effect value, complete single-hostile threat estimate and observed damage/threat containment.");
+        return false;
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] PASS: F66h bounded 256 real Core Smite effect rolls with a deterministic max-effect calculation and proved that the real spell damage and ThreatManager delta stayed below its same-spell upper bound, with clean actor teardown.");
 
     sLog.Out(LOG_BASIC,
         f66ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,

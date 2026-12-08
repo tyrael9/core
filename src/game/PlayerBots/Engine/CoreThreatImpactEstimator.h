@@ -11,6 +11,7 @@
 #include "ThreatManager.h"
 #include "Unit.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -65,6 +66,169 @@ inline ThreatImpactEstimate EstimateAppliedDirectDamageComponent(
     estimate.impacts.push_back(impact);
     return estimate;
 }
+
+// A bounded pre-cast estimate for one instant, non-reflectable, direct magic
+// damage spell. It deliberately requires no active Aura holders on either
+// actor and no spell proc/script/child paths; richer combat states stay Unknown.
+// The damage bound uses Core's maximum effect-value calculation, then compares
+// ordinary and critical Core damage. Threat is projected through the same spell
+// multiplier and ThreatCalcHelper used by the eventual DealDamage path.
+struct DirectDamageThreatUpperBound
+{
+    ThreatImpactEstimate threatImpact;
+    std::uint32_t maxAppliedDamage = 0;
+};
+
+inline DirectDamageThreatUpperBound EstimateSupportedDirectDamageThreatUpperBound(
+    Unit* threatOwner, Creature* hostile, SpellEntry const* spellInfo,
+    std::uint32_t snapshotEpoch, std::uint32_t reservationDurationMs = 15000u)
+{
+    DirectDamageThreatUpperBound result;
+    ThreatImpactEstimate& estimate = result.threatImpact;
+    estimate.snapshotEpoch = snapshotEpoch;
+    estimate.reason = "direct_damage_spell_upper_bound_unresolved";
+
+    if (!snapshotEpoch || !reservationDurationMs || !threatOwner || !hostile ||
+        !threatOwner->IsPlayer() || !threatOwner->IsAlive() || !hostile->IsAlive() ||
+        !threatOwner->IsInMap(hostile) || threatOwner->GetMapId() != hostile->GetMapId() ||
+        threatOwner->GetInstanceId() != hostile->GetInstanceId() ||
+        !threatOwner->IsHostileTo(hostile) || !threatOwner->CanAttack(hostile) ||
+        !hostile->CanHaveThreatList() || !spellInfo)
+    {
+        estimate.reason = "direct_damage_spell_missing_or_ineligible_core_state";
+        return result;
+    }
+
+    // This estimator is deliberately narrower than the generic static profile:
+    // no projectile/batch, reflection, scripts, channels, child effects, weapon
+    // side paths, extra targets or second effects.
+    if (!spellInfo->IsDirectDamageSpell() ||
+        spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MAGIC ||
+        spellInfo->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
+        spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
+        spellInfo->EffectImplicitTargetB[0] != 0u ||
+        spellInfo->EffectRadiusIndex[0] != 0u ||
+        spellInfo->EffectChainTarget[0] > 1u ||
+        spellInfo->Effect[1] != 0u || spellInfo->Effect[2] != 0u ||
+        spellInfo->EffectTriggerSpell[0] != 0u ||
+        spellInfo->EffectTriggerSpell[1] != 0u ||
+        spellInfo->EffectTriggerSpell[2] != 0u ||
+        spellInfo->speed != 0.0f ||
+        spellInfo->GetCastTime(threatOwner) != 0u ||
+        spellInfo->ScriptId != 0u ||
+        spellInfo->procFlags != 0u ||
+        sSpellMgr.GetSpellProcEvent(spellInfo->Id) != nullptr ||
+        spellInfo->IsReflectableSpell() ||
+        spellInfo->IsSpellWithDelayableEffects() ||
+        spellInfo->IsEffectDelayMandatory() ||
+        spellInfo->IsAreaOfEffectSpell() ||
+        spellInfo->CanTriggerWeaponProcs() ||
+        spellInfo->HasDirectThreatIncreaseEffect())
+    {
+        estimate.reason = "direct_damage_spell_static_profile_not_closed";
+        return result;
+    }
+
+    // Auras can create scripted/generic procs, damage modifiers, crit modifiers,
+    // absorbs or target-side secondary recipients. Do not guess their closure.
+    if (!threatOwner->GetSpellAuraHolderMap().empty() ||
+        !hostile->GetSpellAuraHolderMap().empty() ||
+        threatOwner->SpellBaseDamageBonusDone(spellInfo->GetSpellSchoolMask()) != 0 ||
+        hostile->SpellBaseDamageBonusTaken(spellInfo->GetSpellSchoolMask()) != 0)
+    {
+        estimate.reason = "direct_damage_spell_active_aura_or_spellpower_risk";
+        return result;
+    }
+
+    SpellSchoolMask const schoolMask = spellInfo->GetSpellSchoolMask();
+    if (!schoolMask)
+    {
+        estimate.reason = "direct_damage_spell_school_unknown";
+        return result;
+    }
+
+    int32 const basePoints = spellInfo->CalculateSimpleValue(EFFECT_INDEX_0);
+    float const maxEffectValue = threatOwner->CalculateSpellEffectValueUpperBound(
+        hostile, spellInfo, EFFECT_INDEX_0, &basePoints, nullptr);
+    if (!std::isfinite(maxEffectValue) || maxEffectValue <= 0.0f ||
+        maxEffectValue > static_cast<float>(std::numeric_limits<std::uint32_t>::max()))
+    {
+        estimate.reason = "direct_damage_spell_effect_upper_bound_invalid";
+        return result;
+    }
+
+    std::uint32_t const maxBaseDamage =
+        static_cast<std::uint32_t>(std::ceil(maxEffectValue));
+    std::uint32_t const maxCriticalDamage =
+        threatOwner->SpellCriticalDamageBonus(
+            spellInfo, maxBaseDamage, hostile, nullptr);
+    result.maxAppliedDamage = std::max(maxBaseDamage, maxCriticalDamage);
+    if (!result.maxAppliedDamage)
+    {
+        estimate.reason = "direct_damage_spell_effect_upper_bound_zero";
+        return result;
+    }
+
+    float const spellThreatMultiplier =
+        sSpellMgr.GetSpellThreatMultiplier(spellInfo);
+    float const rawDamageThreat =
+        static_cast<float>(result.maxAppliedDamage) * spellThreatMultiplier;
+    float const ordinaryThreat = ThreatCalcHelper::CalcThreat(
+        threatOwner, rawDamageThreat, false, schoolMask, spellInfo);
+    float const criticalThreat = ThreatCalcHelper::CalcThreat(
+        threatOwner, rawDamageThreat, true, schoolMask, spellInfo);
+    float const directThreat = std::max(ordinaryThreat, criticalThreat);
+    if (!std::isfinite(spellThreatMultiplier) ||
+        !std::isfinite(directThreat) || directThreat <= 0.0f)
+    {
+        estimate.reason = "direct_damage_spell_threat_upper_bound_invalid";
+        return result;
+    }
+
+    ThreatImpactEntry direct;
+    direct.threatOwnerGuid = threatOwner->GetObjectGuid().GetRawValue();
+    direct.hostileGuid = hostile->GetObjectGuid().GetRawValue();
+    direct.threatPoints = directThreat;
+    direct.source = ThreatImpactSource::DirectDamage;
+    direct.bound = ThreatImpactBound::UpperBound;
+    estimate.impacts.push_back(direct);
+
+    // Flat SpellThreatEntry threat is a separate Core component. Include it
+    // exactly rather than folding it into the damage multiplier.
+    SpellThreatEntry const* const spellThreatEntry =
+        sSpellMgr.GetSpellThreatEntry(spellInfo->Id);
+    if (spellThreatEntry &&
+        spellThreatEntry->CanCauseThreatOnMask(1u << EFFECT_INDEX_0) &&
+        spellThreatEntry->threat > 0u)
+    {
+        float const flatThreat = ThreatCalcHelper::CalcThreat(
+            threatOwner, static_cast<float>(spellThreatEntry->threat),
+            false, schoolMask, spellInfo);
+        if (!std::isfinite(flatThreat) || flatThreat < 0.0f)
+        {
+            estimate.impacts.clear();
+            estimate.reason = "direct_damage_spell_flat_threat_invalid";
+            return result;
+        }
+
+        if (flatThreat > 0.0f)
+        {
+            ThreatImpactEntry flat;
+            flat.threatOwnerGuid = threatOwner->GetObjectGuid().GetRawValue();
+            flat.hostileGuid = hostile->GetObjectGuid().GetRawValue();
+            flat.threatPoints = flatThreat;
+            flat.source = ThreatImpactSource::FlatSpellThreat;
+            flat.bound = ThreatImpactBound::UpperBound;
+            estimate.impacts.push_back(flat);
+        }
+    }
+
+    estimate.completeness = ThreatImpactCompleteness::Complete;
+    estimate.reservationDurationMs = reservationDurationMs;
+    estimate.reason = "single_hostile_direct_damage_core_upper_bound";
+    return result;
+}
+
 
 // Unit::ProcDamageAndSpellFor examines every active holder on both the
 // caster and target. IsTriggeredAtSpellProcEvent calls AuraScript::OnCheckProc

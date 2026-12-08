@@ -993,7 +993,6 @@ bool PartyBotAI::CanCastDirectDamage(
         GetDpsMainTankAssistPreflightRejectionReason(
             context, mainTankGuid, targetGuid) != nullptr ||
         !spell || spell->Id != 585u || !me->HasSpell(spellId) ||
-        !me->IsSpellFitByClassAndRace(spellId) ||
         !SpellMgr::IsSpellValid(spell, me, false) ||
         !spell->IsTargetInRange(me, hostile) ||
         !me->IsWithinLOSInMap(hostile) ||

@@ -27,7 +27,7 @@ Validation on code head [44145ad](https://github.com/tyrael9/core/commit/44145ad
 
 **Boundary:** F66i is accepted as a pure ThreatBudget policy/test plus CI/build slice. The aggregate Trusted simulator passed its existing regression suite, but F66i has no dedicated Core-runtime marker and no real Engine-dispatched Smite cast yet. The numerical bound is not consumed by a production DPS action.
 
-**Next gate — F66j:** implement a diagnostic-only Smite CoreAction that obtains F66h's Core upper bound, passes normal Engine admission, reserves every impact row under the exact Engine action ID, rechecks current target/CC/headroom/resources and the same bound at Core pre-impact, then releases only that action's rows on every Core terminal. Keep unknown, reflected, delayed, multi-recipient, stale, CC-protected and over-budget cases fail-closed; no production strategy registration.
+**F66j acceptance gate:** run the new Trusted Core-backed Engine/Core simulator scenario on the current head; require successful damage/ThreatManager containment, target-drift rejection with no health/Mana/threat side effects, Interrupted with no effects, exact action-scoped release on all three Core terminal states, and preservation of the unrelated reservation. Keep unknown, reflected, delayed, multi-recipient, stale, CC-protected and over-budget cases fail-closed; no production strategy registration.
 
 ## F55a — exact resolved single-recipient impact contract (validated)
 

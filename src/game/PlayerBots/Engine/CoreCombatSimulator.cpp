@@ -36079,28 +36079,69 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jMutableSmite->CastingTimeIndex = 1u;
     }
 
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66j setup phase: before tank WorldSession.");
     WorldSession f66jTankSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66j setup phase: tank WorldSession created.");
     Player* f66jTank = nullptr;
-    bool const f66jTankCreated = f66ePlayer && f66eHostile.creature &&
+    bool const f66jTankPreconditions = f66ePlayer && f66eHostile.creature &&
+        f66ePlayer->IsInWorld() && f66eHostile.creature->IsAlive();
+    sLog.Out(LOG_BASIC, f66jTankPreconditions ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup phase: before Warrior CreateSimulatorPlayer preconditions=%u.",
+        f66jTankPreconditions ? 1u : 0u);
+    bool const f66jTankCreated = f66jTankPreconditions &&
         CreateSimulatorPlayer(map, partyFaction, f66jTankSession, f66jTank,
             -4.0f, 6.0f, 4.0f, CLASS_WARRIOR, 0u);
+    sLog.Out(LOG_BASIC, f66jTankCreated ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup phase: Warrior CreateSimulatorPlayer returned=%u player=%u inWorld=%u.",
+        f66jTankCreated ? 1u : 0u,
+        f66jTank ? 1u : 0u,
+        f66jTank && f66jTank->IsInWorld() ? 1u : 0u);
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66j setup phase: before Group allocation.");
     std::unique_ptr<Group> f66jGroup(new Group());
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66j setup phase: Group allocated.");
     bool f66jGroupRegistered = false;
+    bool const f66jPriestGroupNull = f66ePlayer && !f66ePlayer->GetGroup();
+    sLog.Out(LOG_BASIC, f66jPriestGroupNull ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup phase: before Group::Create tankCreated=%u priestGroupNull=%u.",
+        f66jTankCreated ? 1u : 0u, f66jPriestGroupNull ? 1u : 0u);
     bool const f66jGroupCreated = f66jTankCreated && f66jTank &&
-        f66ePlayer && !f66ePlayer->GetGroup() &&
+        f66jPriestGroupNull &&
         f66jGroup->Create(f66jTank->GetObjectGuid(), f66jTank->GetName());
+    sLog.Out(LOG_BASIC, f66jGroupCreated ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup phase: Group::Create returned=%u groupId=%u.",
+        f66jGroupCreated ? 1u : 0u,
+        f66jGroup ? f66jGroup->GetId() : 0u);
     if (f66jGroupCreated)
     {
         sObjectMgr.AddGroup(f66jGroup.get());
         f66jGroupRegistered = true;
     }
-    bool const f66jPriestAdded = f66jGroupCreated &&
-        f66jGroup->AddMember(f66ePlayer->GetObjectGuid(), f66ePlayer->GetName()) &&
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F66j setup phase: before AddMember groupCreated=%u.",
+        f66jGroupCreated ? 1u : 0u);
+    bool const f66jMemberAddCall = f66jGroupCreated &&
+        f66jGroup->AddMember(f66ePlayer->GetObjectGuid(), f66ePlayer->GetName());
+    bool const f66jPriestAdded = f66jMemberAddCall &&
         f66ePlayer->GetGroup() == f66jGroup.get();
+    sLog.Out(LOG_BASIC, f66jPriestAdded ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F66j setup phase: AddMember called=%u priestAdded=%u members=%u.",
+        f66jMemberAddCall ? 1u : 0u,
+        f66jPriestAdded ? 1u : 0u,
+        f66jGroup ? f66jGroup->GetMembersCount() : 0u);
     if (f66jPriestAdded)
     {
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66j setup phase: before ConvertToRaid.");
         f66jGroup->ConvertToRaid();
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66j setup phase: after ConvertToRaid; before SetMainTank.");
         f66jGroup->SetMainTank(f66jTank->GetObjectGuid());
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] F66j setup phase: after SetMainTank.");
     }
     bool const f66jMainTankAssigned = f66jPriestAdded &&
         f66jGroup->GetMainTankGuid() == f66jTank->GetObjectGuid();

@@ -1,26 +1,31 @@
-## Current validation — F66k runtime accepted / F66l pure reservation lifecycle (2026-12-08 PT)
+## Current validation — F66m implementation in progress (2026-12-08 PT)
 
-**Code head:** [5cd323b](https://github.com/tyrael9/core/commit/5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac).
+**Code head:** [374b11c](https://github.com/tyrael9/core/commit/374b11c83560fdc0882e056af17c4d489e6d5e6a).
 
-Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) completed the full Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator. The simulator returned CoreMapLifecycle=1, passed=1 exitCode=0; GDB inferior and wrapper exited 0; the aggregate result ended Runtime PASS. The workflow artifact is [partybot-simulator-5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac](https://github.com/tyrael9/core/actions/runs/48140057895/artifacts/16205755670). PR-safe [#48140071518](https://github.com/tyrael9/core/actions/runs/48140071518) passed pure tests, report collector, Configure, full ARM64 build and harness syntax; its secret-backed simulator was skipped by policy.
+Trusted push [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) and PR-safe [#48150407754](https://github.com/tyrael9/core/actions/runs/48150407754) are running. Pure Engine tests, report collector and Configure passed; full Linux ARM64 / Vanilla 5875 server+realm compilation is in progress. Head 2a30473 failed on one simulator-scope declaration typo (the local F66m block used a Polymorph SpellEntry outside its scope); 374b11c resolves the Spell 118 entry within the F66m block. F66m has no acceptance marker yet.
 
-### F66k — actual Core impact-boundary denial
+### F66m — real Mage Polymorph Core Spell lifecycle (implementation present; Trusted acceptance pending)
 
-The current trusted log emitted the exact F66k marker:
-- Late CC: ccDispatch=1, ccAuraApplied=1, ccDenied=1, ccNoSideEffects=1, ccGcdCooldownUnchanged=1, ccReservationReleased=1, ccAuraCleaned=1. The fixture applied a real Core Polymorph Aura after Engine selected/dispatched Smite but before the Spell impact. The live pre-impact gate rejected the pending effect, and HP/Mana/GCD/cooldown/ThreatManager remained unchanged.
-- Competing budget: baselineSafe=1, rawHeadroom=86.000, candidateThreat=30.000, competingThreat=56.750, competitorExceeded=1, budgetDenied=1, budgetNoSideEffects=1, ownReservationReleased=1, competitorPreserved=1, competitorCleaned=1. The competing row crossed the actual budget limit after the action was in flight; only the pending action's reservation was released.
+The simulator now creates a separate humanoid hostile for this test and builds a fresh complete five-Player PartySnapshot/encounter. It registers MagePolymorphCrowdControlAction and a target-specific Trigger only in a local test PartyBotEngine; it does not call or modify ProductionStrategies.
 
-F66k is accepted for these two negative real-Core impact races on the existing test-only Smite path. It is not positive CC cast behavior.
+The action and host adapter use one exact Spell 118 cast. PartyBotAI acquires the target-scoped CrowdControl reservation with owner/actionId/spellId before dispatch. The Core Spell pipeline has a dedicated fail-closed CC deferred-impact mode separate from heal and direct damage. It rejects every shape except a non-triggered/non-scripted single-target humanoid Polymorph CONFUSE Aura and captures exact caster/target/Group/map/instance identity at prepare. After Core resolves target information, the impact gate revalidates the current target, CC/immunity state, encounter/shard identity and exact reservation before GCD/cooldown/power/Aura commit. The Polymorph cast timer is retained while irreversible GCD/cooldown/power effects remain deferred.
 
-### F66l — action-scoped CC/Interrupt/Dispel reservation terminal plumbing
+The F66m marker is designed to assert:
+- local test action/trigger registration, complete snapshot, candidate selection and real Core cast dispatch;
+- exact Spell/action correlation and rejection of a competing owner's reservation while the Core Spell remains pending;
+- a real applied Polymorph Aura and exact terminal release;
+- a second in-flight cast denied after live CC state changes, with no health/Mana/GCD/cooldown effect and exact reservation release;
+- temporary Aura, spell/cast, coordinator, Group/map and actor cleanup.
 
-The same current-head run passed the pure TestControlReservationsAreActionScopedAndTerminalReleased regressions and full compile. They cover required action/spell identity, exclusive per-target/type competition, same-owner successor replacement, stale-terminal protection, refusal of owner/target-only release, exact terminal release for CC/Interrupt/Dispel and preservation of unrelated rows. The ControlReservationTerminalListener is attached to PartyBotAI and receives Core Spell terminals even when DecisionTrace is disabled.
+**Evidence boundary:** code implementation and current pending CI are not acceptance. Require the F66m marker with every field true, successful server/realm build, secret-backed Core simulator completion, GDB inferior/wrapper exit 0, passed=1 exitCode=0, cleanup success and aggregate Trusted Runtime PASS. PR-safe's private simulator remains skipped by policy.
 
-**Evidence boundary:** F66l has pure Coordinator/listener coverage and is included in the current-head Trusted/PR-safe test/build paths, but there is no independent F66l Core runtime marker/fixture. The action-level Core CC lifecycle remains the next milestone, F66m.
+### F66k — actual Core impact-boundary denial (accepted)
 
-### F66m — next simulator acceptance
+Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) proved live Polymorph CC protection after Smite dispatch and a competing ThreatBudget hold after baseline headroom measurement. Both real Core Spell impact denials preserved HP/Mana/GCD/cooldown/ThreatManager; only the in-flight action's row was released, and the competing row remained until fixture cleanup. Aggregate Runtime PASS succeeded.
 
-The simulator should dispatch one narrowly allow-listed CC CoreAction through PartyBotAI/Engine and a real non-triggered Core Spell. Require a successful real Aura application and exact terminal cleanup; prove a competing owner cannot reserve the same (target,CrowdControl) row while pending; then introduce a live target-state change between prepare and impact and require a fail-closed denial before irreversible effect commit. The fixture must restore its temporary Aura/SpellEntry/Group/actor state. Keep the action test-only and absent from ProductionStrategies.
+### F66l — action-scoped CC/Interrupt/Dispel reservation terminal plumbing (pure/CI accepted)
+
+The current code's pure regression covers required actionId+spellId, exclusive per-target/type owner competition, same-owner successor replacement, stale terminal safety, exact release and unrelated-row preservation. It is reservation infrastructure, not proof of a CC cast.
 
 ## Historical aggregate baseline — F66i code head 44145ad
 

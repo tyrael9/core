@@ -1,31 +1,28 @@
-## Current head — F66k runtime denial / F66l control reservations (2026-12-08 PT)
+## Current head — F66m CC action implementation in progress (2026-12-08 PT)
 
-Code head [5cd323b](https://github.com/tyrael9/core/commit/5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac) passed both dedicated current-head workflows:
-- Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895): pure tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 server+realm build, simulator harness syntax, fixture-secret preflight, Core-backed simulator and final aggregate Runtime PASS.
-- PR-safe [#48140071518](https://github.com/tyrael9/core/actions/runs/48140071518): public pure/build/harness checks passed. Private fixture/runtime was skipped by policy, not counted as runtime acceptance.
-- Generic CI Build is skipped by PlayerBots path filters; the dedicated PartyBot workflow is authoritative here.
+Code head [374b11c](https://github.com/tyrael9/core/commit/374b11c83560fdc0882e056af17c4d489e6d5e6a). Trusted push [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) and PR-safe [#48150407754](https://github.com/tyrael9/core/actions/runs/48150407754) are running. Pure PartyBotEngine tests, encounter report collector tests and CMake Configure passed on this head; the full Linux ARM64 / Vanilla 5875 server+realm build is still running. The previous head 2a30473 failed only because the F66m simulator block referenced a Polymorph SpellEntry outside its C++ scope; 374b11c resolves Spell 118 inside that block. This is a source fix, not yet a passing build/runtime result.
 
-## F66k — late Core impact denial (Trusted-runtime accepted; test-only)
+## F66m — bounded Mage Polymorph CoreAction (implementation present; runtime acceptance pending)
 
-The F66j real Engine-dispatched Priest Smite Spell fixture now mutates live Core state only after Engine dispatch/root Spell prepare and before advancing the Spell event:
-- **Late CC:** apply a real Core Polymorph Aura to the selected hostile. The typed live pre-impact CC gate denies the pending Smite; HP/Mana/GCD/cooldown/ThreatManager remain unchanged; the action's pending threat reservation is released; the injected Aura is removed during fixture cleanup.
-- **Competing ThreatBudget:** measure raw headroom 86.000 with candidate upper bound 30.000; add a competing same-hostile/same-threat-owner reservation of 56.750 so the candidate is no longer safe. Core pre-impact denies with no side effects, releases only the action's row and preserves the competitor until explicit fixture cleanup.
+The current code implements a single, explicitly allow-listed Mage Polymorph rank 1 (Spell 118) action:
+- MagePolymorphCrowdControlAction derives from CoreAction and is registered only by the simulator-local Engine/Strategy/Trigger. ProductionStrategies is unchanged.
+- PartyBotAI preflight requires a live Mage ranged-DPS PlayerBot, fresh complete hostile snapshot, live same-Group/map/instance humanoid hostile, no current CC/immunity, Spell 118 known/valid/ready, and no existing CrowdControl reservation. Start reserves the exact target/owner/actionId/spellId row before starting the real Core cast.
+- Core Spell admission is a separate fail-closed enum/hook from heal and direct damage. Static shape accepts only non-triggered, non-scripted, single-target Spell 118 applying one CONFUSE Aura to a humanoid hostile; Group/map/instance and target identity are captured at prepare and revalidated after Core resolves its target list. The typed PartyBotAI impact gate additionally rechecks live target/CC/immunity state and the exact current reservation before GCD/cooldown/power/effects commit. Polymorph cast-time is retained; GCD/cooldown/power are deferred until this gate.
+- The simulator fixture aims to prove a real Polymorph Aura and terminal release, a competing owner's reservation rejected while the action is pending, and a late CC state change rejected before irreversible effects with Mana/health/GCD/cooldown unchanged. It also checks reservation and Aura teardown.
 
-Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) emitted ccDispatch=1 ccAuraApplied=1 ccDenied=1 ccNoSideEffects=1 ccGcdCooldownUnchanged=1 ccReservationReleased=1 ccAuraCleaned=1 and budgetDispatch=1 baselineSafe=1 rawHeadroom=86.000 candidateThreat=30.000 competingThreat=56.750 competitorExceeded=1 budgetDenied=1 budgetNoSideEffects=1 budgetGcdCooldownUnchanged=1 ownReservationReleased=1 competitorPreserved=1 competitorCleaned=1. The dedicated F66k PASS marker, CoreMapLifecycle=1, simulator passed=1 exitCode=0, GDB/wrapper exit 0 and aggregate Runtime PASS all succeeded. This validates F66k denial behavior for the existing test-only Smite action; it is not a CC action implementation.
+**Do not mark F66m accepted yet.** The marker is not accepted until 374b11c's complete server/realm build and Trusted Core-backed simulator pass, including the F66m fields, outer simulator gates, GDB/wrapper exits, cleanup and aggregate Runtime PASS. A skipped PR-safe private runtime is not acceptance. No live realm or manual test is required.
 
-## F66l — exclusive action-scoped control reservations (pure/CI accepted; no Core action fixture yet)
+## Current previously accepted evidence — F66k/F66l
 
-PartyCoordinator::TryReserve requires nonzero actionId and spellId for CrowdControl, Interrupt and Dispel; one target/type may have only one owner, while distinct types remain independent. A same-owner successor replaces its prior row. The unscoped (type,target,owner) release API refuses all three control types; exact release requires matching (type,target,owner,actionId,spellId).
+Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) on 5cd323b passed the full Core-backed simulator. F66k verified two late Smite impact denials: a real Polymorph Aura inserted after Engine dispatch, and a competing ThreatBudget reservation added after the baseline headroom measurement. Both denied before HP/Mana/GCD/cooldown/ThreatManager effects, released only the in-flight action's reservation and preserved the unrelated/competing row.
 
-ControlReservationTerminalListener receives real Core spell terminal events and releases the exact CC/Interrupt/Dispel row only when owner/coordinator and encounter identity match. A late terminal for a superseded action cannot release its successor row. TestControlReservationsAreActionScopedAndTerminalReleased covers missing identity, cross-owner contention, same-owner replacement, stale terminal, legacy unscoped-release rejection, exact CC/Interrupt/Dispel cleanup and preservation of unrelated rows. Current-head Trusted/PR-safe workflows passed the full relevant CI path; F66l itself has no dedicated Core Spell runtime scenario or CC executor marker yet.
+F66l's pure regression TestControlReservationsAreActionScopedAndTerminalReleased verifies actionId+spellId requirements for CrowdControl/Interrupt/Dispel, exclusive target/type ownership, same-owner successor replacement, stale-terminal protection, refusal of unscoped releases, exact terminal cleanup and unrelated-row preservation. F66l does not itself execute a CC action.
 
-## F66m — next: real Core CC Spell lifecycle (not yet implemented/accepted)
-
-The required bounded vertical slice is one explicit single-target CC spell and one CoreAction, registered only by the simulator fixture. The action must acquire a CC reservation before the Core cast, and a competing owner must be rejected while it is pending. Core must defer irreversible CC effects until the actual target list is resolved, then revalidate the exact hostile, Group/map/instance and current CC/immunity state. A positive case must apply the real Aura and release only its action-scoped reservation on Core terminal; a late state-change case must reject before GCD/cooldown/power/Aura effects. No live realm or manual test is an acceptance dependency.
-
-**Production/Legacy boundary:** none of F66j/F66k/F66l/F66m authorizes registration in ProductionStrategies; do not change Legacy policy or the four pre-existing movement/recovery foundation registrations.
+**Production/Legacy boundary:** F66j/F66k/F66l/F66m authorize no ProductionStrategies combat registration. Preserve the four pre-existing movement/recovery registrations and the default Legacy runtime path.
 
 ---
+
+
 
 ## F66i — Core damage upper-bound admission and action-scoped reservation exclusion (pure-policy accepted)
 

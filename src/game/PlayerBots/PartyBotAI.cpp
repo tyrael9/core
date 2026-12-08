@@ -1118,18 +1118,10 @@ PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
         spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId)
         return PlayerSpellCastAdmissionPolicy::Unmanaged;
 
-    bool const matchesPending =
-        m_pendingDirectDamageSpellBound &&
-        spell->m_spellInfo &&
-        spell->m_spellInfo->Id == m_pendingDirectDamageSpellId &&
-        spell->GetPartyBotTraceEncounterId() ==
-            m_pendingDirectDamageEncounterId &&
-        spell->GetPartyBotTraceTargetGuid() ==
-            m_pendingDirectDamageTargetGuid &&
-        spell->m_casterUnit == me;
-    if (!matchesPending)
-        return PlayerSpellCastAdmissionPolicy::Unmanaged;
-
+    // Once the exact pending Engine action ID matches, keep this root cast
+    // on the deferred/fail-closed path even if spell/target/encounter metadata
+    // differs. The typed pre-impact hook rejects the mismatch; never let it
+    // fall back to unmanaged Core damage effects.
     return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
 }
 

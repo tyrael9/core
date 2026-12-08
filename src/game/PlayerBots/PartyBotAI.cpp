@@ -1198,7 +1198,7 @@ bool PartyBotAI::OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell)
         !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
         !spellInfo || spellInfo->Id != 585u ||
         !me->IsSpellReady(spellInfo) || me->HasGCD(spellInfo) ||
-        me->GetPower(spellInfo->powerType) < spell->GetPowerCost())
+        me->GetPower(POWER_MANA) < spell->GetPowerCost())
         return false;
 
     DirectDamageThreatUpperBound const upperBound =

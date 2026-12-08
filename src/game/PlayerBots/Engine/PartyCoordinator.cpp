@@ -375,7 +375,7 @@ bool PartyCoordinator::ReleaseReservation(ReservationType type, Guid targetGuid,
         return false;
     std::size_t const originalSize = m_reservations.size();
     m_reservations.erase(std::remove_if(m_reservations.begin(), m_reservations.end(),
-        [targetGuid, ownerGuid, actionId, spellId](Reservation const& reservation)
+        [type, targetGuid, ownerGuid, actionId, spellId](Reservation const& reservation)
         {
             return reservation.type == type &&
                 reservation.targetGuid == targetGuid &&

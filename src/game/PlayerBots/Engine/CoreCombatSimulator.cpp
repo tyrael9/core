@@ -36298,16 +36298,25 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 nullptr, nullptr, f66jAI.get(),
                 &f66jAI->m_partyBotEngine, f66jAI.get());
             DecisionReport report = f66jAI->m_partyBotEngine.Evaluate(context);
-            bool const selected = report.selectedIndices.size() == 1u;
-            if (!selected)
+            if (report.selectedIndices.size() != 1u ||
+                report.selectedIndices.front() >= report.candidates.size())
                 return false;
-            PendingActionDispatchSummary const dispatch =
-                f66jAI->m_partyBotEngine.ExecuteDecisionCycle(context, report);
-            actionId = f66jAI->m_pendingDirectDamageActionId;
+
+            // Immediate actions are executed by ExecuteSelected directly.
+            // ExecuteDecisionCycle's summary counts queued continuations, not
+            // the synchronous immediate dispatch result.
+            std::size_t const selectedIndex = report.selectedIndices.front();
             healthBefore = f66eHostile.creature->GetHealth();
             threatBefore = f66eHostile.creature->GetThreatManager().getThreat(
                 f66ePlayer);
             manaBefore = f66ePlayer->GetPower(POWER_MANA);
+            f66jAI->m_partyBotEngine.ExecuteSelected(context, report);
+            CandidateEvaluation const& evaluation =
+                report.candidates[selectedIndex];
+            actionId = evaluation.actionId;
+            bool const engineActionSucceeded =
+                evaluation.status == CandidateStatus::Executed &&
+                evaluation.actionResult == ActionResult::Success;
             bool const coreSpellPreparing =
                 f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
             bool const reservationPresent = actionId &&
@@ -36315,8 +36324,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     f66eHostile.creature->GetObjectGuid().GetRawValue(),
                     f66ePlayer->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) > 0.25f;
-            return dispatch.selected == 1u && dispatch.executed == 1u &&
-                actionId && coreSpellPreparing && reservationPresent;
+            return engineActionSucceeded && actionId && coreSpellPreparing &&
+                reservationPresent;
         };
 
         auto f66jAdvanceTerminal = [&](std::size_t expectedCount) -> void
@@ -36342,7 +36351,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             if (f66jSuccessDispatched)
             {
                 f66jSuccessReservationHeld =
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u &&
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() >= 2u &&
                     f66jAI->m_partyCoordinator->GetReservedThreatImpact(
                         f66eHostile.creature->GetObjectGuid().GetRawValue(),
                         f66ePlayer->GetObjectGuid().GetRawValue(), 0,

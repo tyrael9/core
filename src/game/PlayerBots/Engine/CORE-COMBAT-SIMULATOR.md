@@ -1,22 +1,26 @@
-## Current F66j validation — Trusted-runtime accepted on code head 7e8d5c3 (2026-12-08 PT)
+## Current validation — F66k runtime accepted / F66l pure reservation lifecycle (2026-12-08 PT)
 
-F66j implements a diagnostic-only Priest Smite 585 CoreAction, live PartyBotAI preflight, Engine action-ID/root-Spell binding, typed pre-impact revalidation, F66i own-reservation exclusion, upper-bound refresh and action-scoped terminal reservation release. Its simulator-only Strategy/Trigger drives the real CoreAction through the Engine and Core Spell lifecycle.
+**Code head:** [5cd323b](https://github.com/tyrael9/core/commit/5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac).
 
-**Trusted evidence:** run [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089) on [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) passed. The exact F66j log proves:
-- `priestAuraBefore=4`, `priestAuraAfter=0`, auras 20597/20598/20599/20864 each logged as passive/positive; `hostileAuraCount=0`, `spellPowerDone=0`, `spellPowerTaken=0`.
-- Engine action 19 success: actual damage 19 within `bound=30`; ThreatManager delta 19.000 within `boundThreat=30.000`; reservation held during cast then released.
-- Engine action 20 target-drift path: Core Failed, no health/Mana/threat side effects, action reservation released.
-- Engine action 21 interruption: Core Interrupted, no health/Mana/threat side effects, action reservation released.
-- `unrelatedPreserved=1`, `pendingCleared=1`, dedicated `PASS: F66j`.
-- top-level `CoreMapLifecycle=1`, simulator `passed=1 exitCode=0`, GDB inferior/wrapper exit 0 and aggregate `Runtime PASS`.
+Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) completed the full Linux ARM64 / Vanilla 5875 server+realm build and Core-backed simulator. The simulator returned CoreMapLifecycle=1, passed=1 exitCode=0; GDB inferior and wrapper exited 0; the aggregate result ended Runtime PASS. The workflow artifact is [partybot-simulator-5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac](https://github.com/tyrael9/core/actions/runs/48140057895/artifacts/16205755670). PR-safe [#48140071518](https://github.com/tyrael9/core/actions/runs/48140071518) passed pure tests, report collector, Configure, full ARM64 build and harness syntax; its secret-backed simulator was skipped by policy.
 
-**PR-safe evidence:** [#48123338550](https://github.com/tyrael9/core/actions/runs/48123338550) passed pure Engine tests, report collection, Configure, full Linux ARM64 / Vanilla 5875 server/realm build and harness syntax. The private fixture-backed simulator is intentionally skipped on PR-safe, so only the Trusted run is runtime acceptance.
+### F66k — actual Core impact-boundary denial
 
-**Fixture history and safety boundary:** [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd) fixed stale F66e actor reuse. Trusted [#48121422961](https://github.com/tyrael9/core/actions/runs/48121422961) then proved the estimator correctly rejected the fresh Priest's four default passive auras; [1e9daf7](https://github.com/tyrael9/core/commit/1e9daf7cdb4fb473c8e128543134e32867df9e14) added diagnostics and [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) clears them only on the disposable simulator Priest and asserts the complete zero-Aura/zero-SpellPower baseline. Production estimator and authorization gates remain unchanged.
+The current trusted log emitted the exact F66k marker:
+- Late CC: ccDispatch=1, ccAuraApplied=1, ccDenied=1, ccNoSideEffects=1, ccGcdCooldownUnchanged=1, ccReservationReleased=1, ccAuraCleaned=1. The fixture applied a real Core Polymorph Aura after Engine selected/dispatched Smite but before the Spell impact. The live pre-impact gate rejected the pending effect, and HP/Mana/GCD/cooldown/ThreatManager remained unchanged.
+- Competing budget: baselineSafe=1, rawHeadroom=86.000, candidateThreat=30.000, competingThreat=56.750, competitorExceeded=1, budgetDenied=1, budgetNoSideEffects=1, ownReservationReleased=1, competitorPreserved=1, competitorCleaned=1. The competing row crossed the actual budget limit after the action was in flight; only the pending action's reservation was released.
 
-F66j is accepted only for one Priest / Smite 585 diagnostic slice. It remains absent from `ProductionStrategies`; it does not enable production DPS or a class rotation.
+F66k is accepted for these two negative real-Core impact races on the existing test-only Smite path. It is not positive CC cast behavior.
 
-**Next F66k:** exercise two live Core denial races after Engine selection but before impact: (1) a target becomes CC-protected; (2) competing threat/reservation pressure removes the remaining ThreatBudget headroom. Require rejection before any HP/Mana/GCD/cooldown/ThreatManager effect, action-only reservation release and preservation of an unrelated reservation.
+### F66l — action-scoped CC/Interrupt/Dispel reservation terminal plumbing
+
+The same current-head run passed the pure TestControlReservationsAreActionScopedAndTerminalReleased regressions and full compile. They cover required action/spell identity, exclusive per-target/type competition, same-owner successor replacement, stale-terminal protection, refusal of owner/target-only release, exact terminal release for CC/Interrupt/Dispel and preservation of unrelated rows. The ControlReservationTerminalListener is attached to PartyBotAI and receives Core Spell terminals even when DecisionTrace is disabled.
+
+**Evidence boundary:** F66l has pure Coordinator/listener coverage and is included in the current-head Trusted/PR-safe test/build paths, but there is no independent F66l Core runtime marker/fixture. The action-level Core CC lifecycle remains the next milestone, F66m.
+
+### F66m — next simulator acceptance
+
+The simulator should dispatch one narrowly allow-listed CC CoreAction through PartyBotAI/Engine and a real non-triggered Core Spell. Require a successful real Aura application and exact terminal cleanup; prove a competing owner cannot reserve the same (target,CrowdControl) row while pending; then introduce a live target-state change between prepare and impact and require a fail-closed denial before irreversible effect commit. The fixture must restore its temporary Aura/SpellEntry/Group/actor state. Keep the action test-only and absent from ProductionStrategies.
 
 ## Historical aggregate baseline — F66i code head 44145ad
 

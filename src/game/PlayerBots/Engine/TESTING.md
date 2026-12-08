@@ -1,28 +1,29 @@
-## F66j — diagnostic Priest Smite CoreAction (Trusted-runtime accepted; test-only)
+## Current head — F66k runtime denial / F66l control reservations (2026-12-08 PT)
 
-Current code head [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) contains:
-- `PriestSmiteDirectDamageAction`, limited to Priest class 5 / Smite 585 / the exact live MainTank-assist hostile in one complete snapshot row.
-- Default-fail-closed `CoreActionRuntime` capabilities and PartyBotAI preflight for Group/shard identity, MainTank victim, hostile closure, CC, spellbook ownership, SpellMgr validation, LOS/range, cooldown/GCD and power.
-- Exact Engine action-ID binding at root Spell prepare, typed pre-impact revalidation, fresh upper-bound estimation with F66i own-reservation exclusion, action-scoped reservation refresh, and terminal release on Core Succeeded/Failed/Interrupted.
-- Pure adapter regressions for target/action identity, changed MainTank victim, incomplete hostile closure, CC protection, wrong role/spell and missing action-scoped reservation ID.
+Code head [5cd323b](https://github.com/tyrael9/core/commit/5cd323b7be0fe50a6e15c9de72f5fdde1c8e60ac) passed both dedicated current-head workflows:
+- Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895): pure tests, report collector, Configure, full Linux ARM64 / Vanilla 5875 server+realm build, simulator harness syntax, fixture-secret preflight, Core-backed simulator and final aggregate Runtime PASS.
+- PR-safe [#48140071518](https://github.com/tyrael9/core/actions/runs/48140071518): public pure/build/harness checks passed. Private fixture/runtime was skipped by policy, not counted as runtime acceptance.
+- Generic CI Build is skipped by PlayerBots path filters; the dedicated PartyBot workflow is authoritative here.
 
-The simulator-only F66j Strategy/Trigger dispatches the real action through PartyBotAI/Engine/Core Spell. Trusted [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089) on code head [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) proves:
-- Fixture baseline: the disposable Priest's default passive Human auras 20597, 20598, 20599 and 20864 were logged/cleared (4 → 0); hostile Aura count 0; caster/recipient Holy SpellPower done/taken 0. The strict production estimator was not relaxed.
-- Real Engine/Core action 19: Smite dealt 19 damage and added 19 ThreatManager points, within a 30 damage / 30 threat UpperBound.
-- Action 20: a MainTank victim change after dispatch caused Core terminal Failed with unchanged target health, Priest Mana and hostile threat.
-- Action 21: explicit interruption caused Core terminal Interrupted with no health/Mana/threat effects.
-- Succeeded/Failed/Interrupted each released only its own action-scoped reservation; an unrelated reservation remained; pending action state was cleared.
-- Dedicated `PASS: F66j` marker, `CoreMapLifecycle=1`, top-level `passed=1 exitCode=0`, GDB/wrapper exit 0 and aggregate `Runtime PASS`.
+## F66k — late Core impact denial (Trusted-runtime accepted; test-only)
 
-**Failure history:** Trusted [#48114743444](https://github.com/tyrael9/core/actions/runs/48114743444) exposed stale F66e actor reuse and SIGILL before dispatch. [b80d9c3](https://github.com/tyrael9/core/commit/b80d9c3f9c0794b99bf02b7c3f4e90e8f06a0dcd) gave F66j owned actors. Trusted [#48121422961](https://github.com/tyrael9/core/actions/runs/48121422961) then exposed the fresh Priest's default passive Aura profile as the conservative estimator's correct Unknown rejection. [1e9daf7](https://github.com/tyrael9/core/commit/1e9daf7cdb4fb473c8e128543134e32867df9e14) added read-only candidate diagnostics; [7e8d5c3](https://github.com/tyrael9/core/commit/7e8d5c3cd9fe6802d55410e6aaf4c9a04a849b16) normalized the disposable fixture only.
+The F66j real Engine-dispatched Priest Smite Spell fixture now mutates live Core state only after Engine dispatch/root Spell prepare and before advancing the Spell event:
+- **Late CC:** apply a real Core Polymorph Aura to the selected hostile. The typed live pre-impact CC gate denies the pending Smite; HP/Mana/GCD/cooldown/ThreatManager remain unchanged; the action's pending threat reservation is released; the injected Aura is removed during fixture cleanup.
+- **Competing ThreatBudget:** measure raw headroom 86.000 with candidate upper bound 30.000; add a competing same-hostile/same-threat-owner reservation of 56.750 so the candidate is no longer safe. Core pre-impact denies with no side effects, releases only the action's row and preserves the competitor until explicit fixture cleanup.
 
-**Current validation:**
-- Trusted [#48123328089](https://github.com/tyrael9/core/actions/runs/48123328089): all 16 checks passed, including the full Linux ARM64 / Vanilla 5875 build, trusted fixture-secret preflight, full Core-backed simulator and aggregate Runtime PASS.
-- PR-safe [#48123338550](https://github.com/tyrael9/core/actions/runs/48123338550): public pure tests, report collector, Configure, full ARM64 / Vanilla 5875 build and harness syntax passed. Private fixture-secret/runtime are skipped by PR policy, not passed.
+Trusted [#48140057895](https://github.com/tyrael9/core/actions/runs/48140057895) emitted ccDispatch=1 ccAuraApplied=1 ccDenied=1 ccNoSideEffects=1 ccGcdCooldownUnchanged=1 ccReservationReleased=1 ccAuraCleaned=1 and budgetDispatch=1 baselineSafe=1 rawHeadroom=86.000 candidateThreat=30.000 competingThreat=56.750 competitorExceeded=1 budgetDenied=1 budgetNoSideEffects=1 budgetGcdCooldownUnchanged=1 ownReservationReleased=1 competitorPreserved=1 competitorCleaned=1. The dedicated F66k PASS marker, CoreMapLifecycle=1, simulator passed=1 exitCode=0, GDB/wrapper exit 0 and aggregate Runtime PASS all succeeded. This validates F66k denial behavior for the existing test-only Smite action; it is not a CC action implementation.
 
-**Boundary:** F66j proves one real Priest Smite CoreAction only. It is intentionally absent from `ProductionStrategies`; no production DPS behavior or class rotation is enabled.
+## F66l — exclusive action-scoped control reservations (pure/CI accepted; no Core action fixture yet)
 
-**Next F66k acceptance:** add Core-backed tests that introduce live CC protection and competing threat-budget pressure after Engine selection but before the real Spell impact. Both paths must fail closed with no health/Mana/GCD/cooldown/ThreatManager side effects, release only the rejected action's reservation and preserve unrelated reservations. Keep delayed, reflected, multi-recipient, stale and unknown impact profiles fail-closed.
+PartyCoordinator::TryReserve requires nonzero actionId and spellId for CrowdControl, Interrupt and Dispel; one target/type may have only one owner, while distinct types remain independent. A same-owner successor replaces its prior row. The unscoped (type,target,owner) release API refuses all three control types; exact release requires matching (type,target,owner,actionId,spellId).
+
+ControlReservationTerminalListener receives real Core spell terminal events and releases the exact CC/Interrupt/Dispel row only when owner/coordinator and encounter identity match. A late terminal for a superseded action cannot release its successor row. TestControlReservationsAreActionScopedAndTerminalReleased covers missing identity, cross-owner contention, same-owner replacement, stale terminal, legacy unscoped-release rejection, exact CC/Interrupt/Dispel cleanup and preservation of unrelated rows. Current-head Trusted/PR-safe workflows passed the full relevant CI path; F66l itself has no dedicated Core Spell runtime scenario or CC executor marker yet.
+
+## F66m — next: real Core CC Spell lifecycle (not yet implemented/accepted)
+
+The required bounded vertical slice is one explicit single-target CC spell and one CoreAction, registered only by the simulator fixture. The action must acquire a CC reservation before the Core cast, and a competing owner must be rejected while it is pending. Core must defer irreversible CC effects until the actual target list is resolved, then revalidate the exact hostile, Group/map/instance and current CC/immunity state. A positive case must apply the real Aura and release only its action-scoped reservation on Core terminal; a late state-change case must reject before GCD/cooldown/power/Aura effects. No live realm or manual test is an acceptance dependency.
+
+**Production/Legacy boundary:** none of F66j/F66k/F66l/F66m authorizes registration in ProductionStrategies; do not change Legacy policy or the four pre-existing movement/recovery foundation registrations.
 
 ---
 

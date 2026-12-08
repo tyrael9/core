@@ -36447,6 +36447,33 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         bool f66jInterruptedReservationReleased = false;
         bool f66jUnrelatedReservationPreserved = false;
 
+        // F66k: mutate real Core state only after Engine dispatch has bound the
+        // pending action, then require the pre-impact gate to deny the effect.
+        std::uint64_t f66kCcActionId = 0;
+        std::uint64_t f66kBudgetActionId = 0;
+        std::uint64_t f66kCompetingActionId = 0;
+        bool f66kCcDispatched = false;
+        bool f66kCcAuraApplied = false;
+        bool f66kCcDenied = false;
+        bool f66kCcNoSideEffects = false;
+        bool f66kCcGcdCooldownUnchanged = false;
+        bool f66kCcReservationReleased = false;
+        bool f66kCcAuraCleaned = false;
+        bool f66kBudgetDispatched = false;
+        bool f66kBudgetBaselineSafe = false;
+        bool f66kCompetingReservationAdded = false;
+        bool f66kCompetingBudgetExceeded = false;
+        bool f66kBudgetDenied = false;
+        bool f66kBudgetNoSideEffects = false;
+        bool f66kBudgetGcdCooldownUnchanged = false;
+        bool f66kBudgetOwnReservationReleased = false;
+        bool f66kCompetingReservationPreserved = false;
+        bool f66kCompetingReservationCleaned = false;
+        float f66kCompetingThreatPoints = 0.0f;
+        float f66kBudgetRawHeadroom = 0.0f;
+        double f66kBudgetCandidateThreat = 0.0;
+        bool f66kPassed = false;
+
         auto f66jDispatch = [&](std::uint64_t& actionId,
                                 std::uint32_t& healthBefore,
                                 float& threatBefore,
@@ -36747,6 +36774,223 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                         f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) - 0.25f) < 0.001f;
             }
+
+            // F66k-A: after Engine selection and root Spell prepare, apply a
+            // real Core Polymorph Aura to the selected hostile before advancing
+            // the caster. The live CC check must reject before any spell effect.
+            std::uint32_t f66kCcHealthBefore = 0;
+            float f66kCcThreatBefore = 0.0f;
+            std::uint32_t f66kCcManaBefore = 0;
+            f66kCcDispatched = f66jDispatch(
+                f66kCcActionId, f66kCcHealthBefore,
+                f66kCcThreatBefore, f66kCcManaBefore);
+            bool f66kCcReadyBeforeImpact = false;
+            bool f66kCcGcdBeforeImpact = true;
+            if (f66kCcDispatched)
+            {
+                f66kCcReadyBeforeImpact = f66jPriest->IsSpellReady(f66eSmite);
+                f66kCcGcdBeforeImpact = f66jPriest->HasGCD(f66eSmite);
+                bool const f66kCcReservationHeld =
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u &&
+                    f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                        WorldTimer::getMSTime()) > 0.25f;
+                SpellAuraHolder* f66kPolymorph = f66jHostile.creature->AddAura(
+                    118u, 0u, f66jPriest);
+                f66kCcAuraApplied = f66kPolymorph &&
+                    f66jHostile.creature->HasAuraType(SPELL_AURA_MOD_CONFUSE) &&
+                    PartyBotEngine::IsLiveCrowdControlProtected(
+                        f66jHostile.creature);
+                if (f66kCcAuraApplied && f66kCcReservationHeld)
+                    f66jAdvanceTerminal(4u);
+
+                f66kCcDenied = f66kCcAuraApplied && f66kCcReservationHeld &&
+                    terminalProbe->events.size() >= 4u &&
+                    terminalProbe->events.back().actionId == f66kCcActionId &&
+                    terminalProbe->events.back().status ==
+                        CoreSpellTerminalStatus::Failed;
+                f66kCcNoSideEffects =
+                    f66jHostile.creature->GetHealth() == f66kCcHealthBefore &&
+                    f66jPriest->GetPower(POWER_MANA) == f66kCcManaBefore &&
+                    std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
+                        f66jPriest) - f66kCcThreatBefore) < 0.01f;
+                f66kCcGcdCooldownUnchanged =
+                    f66kCcReadyBeforeImpact &&
+                    !f66kCcGcdBeforeImpact &&
+                    f66jPriest->IsSpellReady(f66eSmite) ==
+                        f66kCcReadyBeforeImpact &&
+                    f66jPriest->HasGCD(f66eSmite) == f66kCcGcdBeforeImpact;
+                f66kCcReservationReleased =
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
+                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                        WorldTimer::getMSTime()) - 0.25f) < 0.001f;
+                f66jHostile.creature->RemoveAurasDueToSpell(118u);
+                f66kCcAuraCleaned =
+                    !f66jHostile.creature->HasAura(118u) &&
+                    !PartyBotEngine::IsLiveCrowdControlProtected(
+                        f66jHostile.creature);
+            }
+
+            // F66k-B: calculate the exact remaining Core headroom after the
+            // selected action's own reservation is excluded, then reserve just
+            // enough competing same-recipient threat to exceed that headroom.
+            std::uint32_t f66kBudgetHealthBefore = 0;
+            float f66kBudgetThreatBefore = 0.0f;
+            std::uint32_t f66kBudgetManaBefore = 0;
+            f66kBudgetDispatched = f66jDispatch(
+                f66kBudgetActionId, f66kBudgetHealthBefore,
+                f66kBudgetThreatBefore, f66kBudgetManaBefore);
+            bool f66kBudgetReadyBeforeImpact = false;
+            bool f66kBudgetGcdBeforeImpact = true;
+            bool f66kBudgetDeniedTerminal = false;
+            bool f66kCompetingOwnerReservationHeld = false;
+            if (f66kBudgetDispatched)
+            {
+                f66kBudgetReadyBeforeImpact = f66jPriest->IsSpellReady(f66eSmite);
+                f66kBudgetGcdBeforeImpact = f66jPriest->HasGCD(f66eSmite);
+                bool const f66kOwnReservationHeld =
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u &&
+                    f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                        WorldTimer::getMSTime()) > 0.25f;
+
+                f66jAI->m_partyCoordinator->InvalidateSnapshot();
+                std::uint32_t const f66kBudgetNow = WorldTimer::getMSTime();
+                PartySnapshot const* f66kBudgetSnapshot =
+                    PartySnapshotBuilder::GetOrBuild(
+                        f66jPriest, *f66jAI->m_partyCoordinator,
+                        f66kBudgetNow, 0u);
+                DirectDamageThreatUpperBound const f66kUpperBound =
+                    f66kBudgetSnapshot
+                        ? EstimateSupportedDirectDamageThreatUpperBound(
+                            f66jPriest, f66jHostile.creature, f66eSmite,
+                            f66kBudgetSnapshot->epoch)
+                        : DirectDamageThreatUpperBound();
+                ThreatImpactBudgetResult const f66kBaselineBudget =
+                    f66kBudgetSnapshot
+                        ? AssessThreatImpactBudget(
+                            *f66kBudgetSnapshot, f66kUpperBound.threatImpact,
+                            *f66jAI->m_partyCoordinator, f66kBudgetNow,
+                            250u, nullptr,
+                            static_cast<ThreatActionId>(f66kBudgetActionId))
+                        : ThreatImpactBudgetResult();
+                f66kBudgetBaselineSafe =
+                    f66kOwnReservationHeld && f66kBudgetSnapshot &&
+                    f66kBaselineBudget.status == ThreatImpactBudgetStatus::Safe &&
+                    f66kBaselineBudget.rawHeadroom >
+                        static_cast<float>(f66kBaselineBudget.candidateThreat);
+
+                if (f66kBudgetBaselineSafe)
+                {
+                    f66kBudgetRawHeadroom = f66kBaselineBudget.rawHeadroom;
+                    f66kBudgetCandidateThreat = f66kBaselineBudget.candidateThreat;
+                    double const requiredPressure =
+                        static_cast<double>(f66kBaselineBudget.rawHeadroom) -
+                        static_cast<double>(f66kBaselineBudget.alreadyReserved) -
+                        f66kBaselineBudget.candidateThreat + 1.0;
+                    f66kCompetingThreatPoints = static_cast<float>(
+                        std::max(1.0, requiredPressure));
+
+                    ThreatReservation competingReservation;
+                    competingReservation.ownerGuid =
+                        f66jTank->GetObjectGuid().GetRawValue();
+                    competingReservation.threatOwnerGuid =
+                        f66jPriest->GetObjectGuid().GetRawValue();
+                    competingReservation.hostileGuid =
+                        f66jHostile.creature->GetObjectGuid().GetRawValue();
+                    competingReservation.actionId =
+                        f66jAI->m_partyCoordinator->NextThreatActionId();
+                    f66kCompetingActionId = competingReservation.actionId;
+                    competingReservation.threatPoints = f66kCompetingThreatPoints;
+                    competingReservation.expiresAtMs =
+                        f66kBudgetNow + 60000u;
+                    f66kCompetingReservationAdded =
+                        f66kCompetingActionId != f66kBudgetActionId &&
+                        f66kCompetingActionId != unrelatedActionId &&
+                        f66jAI->m_partyCoordinator->TryReserveThreatImpact(
+                            competingReservation, f66kBudgetNow);
+                    f66kCompetingOwnerReservationHeld =
+                        f66kCompetingReservationAdded &&
+                        f66jAI->m_partyCoordinator->GetThreatReservationCount() == 3u;
+
+                    ThreatImpactBudgetResult const f66kPressuredBudget =
+                        f66kCompetingReservationAdded
+                            ? AssessThreatImpactBudget(
+                                *f66kBudgetSnapshot, f66kUpperBound.threatImpact,
+                                *f66jAI->m_partyCoordinator, f66kBudgetNow,
+                                250u, nullptr,
+                                static_cast<ThreatActionId>(f66kBudgetActionId))
+                            : ThreatImpactBudgetResult();
+                    f66kCompetingBudgetExceeded =
+                        f66kPressuredBudget.status ==
+                            ThreatImpactBudgetStatus::Exceeded &&
+                        f66kPressuredBudget.reason ==
+                            "projected_threat_exceeds_core_headroom";
+                }
+
+                // Never let a failed test precondition turn into an unbounded
+                // real hit: advance only when the injected pressure is proved
+                // to cross the same production budget helper's exact threshold.
+                if (f66kCompetingBudgetExceeded)
+                    f66jAdvanceTerminal(5u);
+                else
+                {
+                    f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                    f66jAdvanceTerminal(5u);
+                }
+
+                f66kBudgetDeniedTerminal =
+                    f66kCompetingBudgetExceeded &&
+                    terminalProbe->events.size() >= 5u &&
+                    terminalProbe->events.back().actionId == f66kBudgetActionId &&
+                    terminalProbe->events.back().status ==
+                        CoreSpellTerminalStatus::Failed;
+                f66kBudgetDenied = f66kBudgetDeniedTerminal;
+                f66kBudgetNoSideEffects =
+                    f66jHostile.creature->GetHealth() == f66kBudgetHealthBefore &&
+                    f66jPriest->GetPower(POWER_MANA) == f66kBudgetManaBefore &&
+                    std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
+                        f66jPriest) - f66kBudgetThreatBefore) < 0.01f;
+                f66kBudgetGcdCooldownUnchanged =
+                    f66kBudgetReadyBeforeImpact &&
+                    !f66kBudgetGcdBeforeImpact &&
+                    f66jPriest->IsSpellReady(f66eSmite) ==
+                        f66kBudgetReadyBeforeImpact &&
+                    f66jPriest->HasGCD(f66eSmite) ==
+                        f66kBudgetGcdBeforeImpact;
+
+                // Excluding the competitor should leave only the unrelated
+                // seed row; therefore the just-failed action's reservation is gone.
+                f66kBudgetOwnReservationReleased =
+                    f66kCompetingReservationAdded &&
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u &&
+                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(),
+                        static_cast<ThreatActionId>(f66kCompetingActionId),
+                        WorldTimer::getMSTime()) - 0.25f) < 0.001f;
+                f66kCompetingReservationPreserved =
+                    f66kCompetingReservationAdded &&
+                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                        WorldTimer::getMSTime()) -
+                        (0.25f + f66kCompetingThreatPoints)) < 0.02f;
+                if (f66kCompetingReservationAdded)
+                    f66jAI->m_partyCoordinator->ReleaseThreatAction(
+                        static_cast<ThreatActionId>(f66kCompetingActionId),
+                        f66jTank->GetObjectGuid().GetRawValue());
+                f66kCompetingReservationCleaned =
+                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
+                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                        WorldTimer::getMSTime()) - 0.25f) < 0.001f;
+            }
         }
 
         f66jUnrelatedReservationPreserved =
@@ -36775,6 +37019,19 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jInterruptedReservationHeld &&
             f66jInterruptedReservationReleased &&
             f66jUnrelatedReservationPreserved && f66jPendingCleared;
+
+        f66kPassed = f66kCcDispatched && f66kCcAuraApplied &&
+            f66kCcDenied && f66kCcNoSideEffects &&
+            f66kCcGcdCooldownUnchanged && f66kCcReservationReleased &&
+            f66kCcAuraCleaned &&
+            f66kBudgetDispatched && f66kBudgetBaselineSafe &&
+            f66kCompetingReservationAdded &&
+            f66kCompetingOwnerReservationHeld &&
+            f66kCompetingBudgetExceeded && f66kBudgetDenied &&
+            f66kBudgetNoSideEffects && f66kBudgetGcdCooldownUnchanged &&
+            f66kBudgetOwnReservationReleased &&
+            f66kCompetingReservationPreserved &&
+            f66kCompetingReservationCleaned;
 
         sLog.Out(LOG_BASIC, f66jPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
             "[PartyBotSimulator] F66j Engine-dispatched Smite lifecycle: actor=%u group=%u mtAssigned=%u snapshot=%u encounter=%llu hostileTargetsTank=%u unrelatedSeed=%u successDispatch=%u action=%llu held=%u terminal=%u damage=%u bound=%u threat=%.3f boundThreat=%.3f threatWithin=%u released=%u failedDispatch=%u failedAction=%llu failedTerminal=%u noSideEffects=%u failedHeld=%u failedReleased=%u interruptedDispatch=%u interruptedAction=%llu interruptedTerminal=%u noSideEffects=%u interruptedHeld=%u interruptedReleased=%u unrelatedPreserved=%u pendingCleared=%u.",
@@ -36812,6 +37069,32 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jInterruptedReservationReleased ? 1u : 0u,
             f66jUnrelatedReservationPreserved ? 1u : 0u,
             f66jPendingCleared ? 1u : 0u);
+
+        sLog.Out(LOG_BASIC, f66kPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66k late impact denial: ccDispatch=%u ccAction=%llu ccAuraApplied=%u ccDenied=%u ccNoSideEffects=%u ccGcdCooldownUnchanged=%u ccReservationReleased=%u ccAuraCleaned=%u budgetDispatch=%u budgetAction=%llu baselineSafe=%u rawHeadroom=%.3f candidateThreat=%.3f competingAction=%llu competingThreat=%.3f competitorAdded=%u competitorExceeded=%u budgetDenied=%u budgetNoSideEffects=%u budgetGcdCooldownUnchanged=%u ownReservationReleased=%u competitorPreserved=%u competitorCleaned=%u.",
+            f66kCcDispatched ? 1u : 0u,
+            static_cast<unsigned long long>(f66kCcActionId),
+            f66kCcAuraApplied ? 1u : 0u,
+            f66kCcDenied ? 1u : 0u,
+            f66kCcNoSideEffects ? 1u : 0u,
+            f66kCcGcdCooldownUnchanged ? 1u : 0u,
+            f66kCcReservationReleased ? 1u : 0u,
+            f66kCcAuraCleaned ? 1u : 0u,
+            f66kBudgetDispatched ? 1u : 0u,
+            static_cast<unsigned long long>(f66kBudgetActionId),
+            f66kBudgetBaselineSafe ? 1u : 0u,
+            f66kBudgetRawHeadroom,
+            f66kBudgetCandidateThreat,
+            static_cast<unsigned long long>(f66kCompetingActionId),
+            f66kCompetingThreatPoints,
+            f66kCompetingReservationAdded ? 1u : 0u,
+            f66kCompetingBudgetExceeded ? 1u : 0u,
+            f66kBudgetDenied ? 1u : 0u,
+            f66kBudgetNoSideEffects ? 1u : 0u,
+            f66kBudgetGcdCooldownUnchanged ? 1u : 0u,
+            f66kBudgetOwnReservationReleased ? 1u : 0u,
+            f66kCompetingReservationPreserved ? 1u : 0u,
+            f66kCompetingReservationCleaned ? 1u : 0u);
     }
 
     if (f66jAI && f66jPriest)
@@ -36872,6 +37155,14 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: F66j dispatched the real Priest Smite CoreAction through PartyBotAI/Engine, revalidated the Core impact, contained actual damage and ThreatManager deltas, rejected MainTank target drift without side effects, and released only its own reservations on Succeeded/Failed/Interrupted.");
+    if (!f66kPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F66k failed: late live-CC and competing ThreatBudget denials must remain side-effect-free and release only the rejected action reservation.");
+        return false;
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] PASS: F66k rejected late live CC and competing ThreatBudget pressure before impact, preserved HP/Mana/GCD/cooldown/ThreatManager state, released only the pending action reservations and preserved unrelated reservations.");
 
     return true;
 }

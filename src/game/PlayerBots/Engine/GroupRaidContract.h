@@ -2,8 +2,11 @@
 #define MANGOS_PARTYBOT_GROUP_RAID_CONTRACT_H
 
 #include "DecisionTypes.h"
+#include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace PartyBotEngine {
 namespace GroupRaid {
@@ -211,25 +214,268 @@ inline ObservationApplyResult ApplyObservation(
     if (stamp.membership.value < cursor.membership.value)
         return ObservationApplyResult::StaleMembership;
 
-    if (stamp.membership == cursor.membership)
-    {
-        if (stamp.epoch.value < cursor.epoch.value)
-            return ObservationApplyResult::OutOfOrderEpoch;
-        if (stamp.epoch == cursor.epoch)
-            return ObservationApplyResult::Duplicate;
-    }
-
-    // A higher membership generation may reset the epoch sequence, but may
-    // not move observation time backwards. This prevents delayed partition
-    // publications from regressing freshness after a roster change.
+    // ObservationEpoch is Group-wide publication order, independent of
+    // MembershipGeneration. A roster change must never reset this sequence.
+    // Check sample time first so delayed publications are identified as stale
+    // even if their producer also reused an old epoch.
     if (!ObservationSampleIsNotOlder(stamp.sampledAtMs, cursor.sampledAtMs))
         return ObservationApplyResult::StaleSampleTime;
+    if (stamp.epoch.value < cursor.epoch.value)
+        return ObservationApplyResult::OutOfOrderEpoch;
+    if (stamp.epoch == cursor.epoch)
+        return ObservationApplyResult::Duplicate;
 
     cursor.membership = stamp.membership;
     cursor.epoch = stamp.epoch;
     cursor.completeness = stamp.completeness;
     cursor.sampledAtMs = stamp.sampledAtMs;
     return ObservationApplyResult::Accepted;
+}
+
+// A MemberBindingGeneration identifies one live actor/session binding for
+// a stable roster GUID. It advances on reconnect, AI/session rebind or Map
+// transfer when a new actor binding supersedes the previous one.
+struct MemberBindingGeneration
+{
+    std::uint64_t value = 0;
+    bool IsValid() const { return value != 0; }
+    bool TryAdvance()
+    {
+        if (value == std::numeric_limits<std::uint64_t>::max())
+            return false;
+        ++value;
+        return true;
+    }
+};
+inline bool operator==(MemberBindingGeneration left, MemberBindingGeneration right)
+{ return left.value == right.value; }
+inline bool operator!=(MemberBindingGeneration left, MemberBindingGeneration right)
+{ return !(left == right); }
+
+struct MemberBindingCursor
+{
+    Guid memberGuid = 0;
+    MemberBindingGeneration generation;
+    bool initialized = false;
+};
+
+enum class MemberBindingApplyResult : std::uint8_t
+{
+    Initialized, Rebound, WrongMember, InvalidMember, GenerationExhausted
+};
+
+// Called only when the World-side session/AI/Map binding registry observes a
+// new binding for this stable roster GUID. The GUID is never itself a binding.
+inline MemberBindingApplyResult AdvanceMemberBindingGeneration(
+    MemberBindingCursor& cursor, Guid memberGuid)
+{
+    if (!memberGuid)
+        return MemberBindingApplyResult::InvalidMember;
+    if (!cursor.initialized)
+    {
+        cursor.memberGuid = memberGuid;
+        cursor.generation.value = 1;
+        cursor.initialized = true;
+        return MemberBindingApplyResult::Initialized;
+    }
+    if (cursor.memberGuid != memberGuid)
+        return MemberBindingApplyResult::WrongMember;
+    if (!cursor.generation.TryAdvance())
+        return MemberBindingApplyResult::GenerationExhausted;
+    return MemberBindingApplyResult::Rebound;
+}
+
+enum class GroupRosterType : std::uint8_t { Unknown, Party, Raid };
+enum class GroupParticipantKind : std::uint8_t { Unknown, Human, Bot };
+enum class GroupParticipantProvenance : std::uint8_t
+{
+    Unknown,
+    LiveWorldSession,
+    PlayerBotRegistry,
+    CharacterCache
+};
+
+// Authoritative Core Group metadata only. No online/map/position/health fields
+// appear here, so offline and out-of-shard members remain part of the roster.
+struct GroupRosterMember
+{
+    Guid guid = 0;
+    std::string name;
+    std::uint8_t subgroup = 0;
+    bool assistant = false;
+    GroupParticipantKind participantKind = GroupParticipantKind::Unknown;
+    GroupParticipantProvenance participantProvenance =
+        GroupParticipantProvenance::Unknown;
+
+    bool IsValid(GroupRosterType rosterType) const
+    {
+        if (!guid || subgroup >= 8)
+            return false;
+        if (rosterType == GroupRosterType::Party && subgroup != 0)
+            return false;
+
+        bool const validKind =
+            participantKind == GroupParticipantKind::Unknown ||
+            participantKind == GroupParticipantKind::Human ||
+            participantKind == GroupParticipantKind::Bot;
+        bool const validProvenance =
+            participantProvenance == GroupParticipantProvenance::Unknown ||
+            participantProvenance == GroupParticipantProvenance::LiveWorldSession ||
+            participantProvenance == GroupParticipantProvenance::PlayerBotRegistry ||
+            participantProvenance == GroupParticipantProvenance::CharacterCache;
+        if (!validKind || !validProvenance)
+            return false;
+        if (participantKind == GroupParticipantKind::Unknown)
+            return participantProvenance == GroupParticipantProvenance::Unknown;
+        if (participantKind == GroupParticipantKind::Human)
+            return participantProvenance == GroupParticipantProvenance::LiveWorldSession ||
+                participantProvenance == GroupParticipantProvenance::CharacterCache;
+        return participantProvenance == GroupParticipantProvenance::LiveWorldSession ||
+            participantProvenance == GroupParticipantProvenance::PlayerBotRegistry;
+    }
+};
+
+inline bool GroupRosterMemberGuidLess(
+    GroupRosterMember const& left, GroupRosterMember const& right)
+{ return left.guid < right.guid; }
+
+struct GroupRosterObservation
+{
+    GroupIdentity group;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    GroupRosterType rosterType = GroupRosterType::Unknown;
+    std::vector<GroupRosterMember> members;
+};
+
+enum class GroupRosterApplyResult : std::uint8_t
+{
+    AcceptedComplete,
+    AcceptedIncomplete,
+    Duplicate,
+    InvalidIdentity,
+    WrongGroup,
+    OutOfOrderEpoch,
+    StaleSampleTime,
+    InvalidCompleteness,
+    InvalidRosterType,
+    EmptyRoster,
+    TooManyMembers,
+    PartyRosterTooLarge,
+    InvalidMember,
+    DuplicateMember,
+    MembershipGenerationExhausted
+};
+
+struct GroupRosterCursor
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    GroupRosterType rosterType = GroupRosterType::Unknown;
+    std::vector<GroupRosterMember> members; // Last authoritative Complete roster.
+    bool initialized = false;
+    bool hasCompleteRoster = false;
+};
+
+inline bool IsValidGroupRosterType(GroupRosterType rosterType)
+{
+    return rosterType == GroupRosterType::Unknown ||
+        rosterType == GroupRosterType::Party ||
+        rosterType == GroupRosterType::Raid;
+}
+
+inline bool SameGroupRosterIdentitySet(
+    std::vector<GroupRosterMember> const& left,
+    std::vector<GroupRosterMember> const& right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (std::size_t i = 0; i < left.size(); ++i)
+        if (left[i].guid != right[i].guid)
+            return false;
+    return true;
+}
+
+inline GroupRosterApplyResult ApplyGroupRosterObservation(
+    GroupRosterCursor& cursor, GroupRosterObservation const& observation)
+{
+    if (!observation.group.IsValid() || !observation.epoch.IsValid())
+        return GroupRosterApplyResult::InvalidIdentity;
+    if (!IsValidObservationCompleteness(observation.completeness))
+        return GroupRosterApplyResult::InvalidCompleteness;
+    if (!IsValidGroupRosterType(observation.rosterType))
+        return GroupRosterApplyResult::InvalidRosterType;
+    if (cursor.initialized && observation.group != cursor.group)
+        return GroupRosterApplyResult::WrongGroup;
+
+    if (cursor.initialized)
+    {
+        if (!ObservationSampleIsNotOlder(observation.sampledAtMs, cursor.sampledAtMs))
+            return GroupRosterApplyResult::StaleSampleTime;
+        if (observation.epoch.value < cursor.epoch.value)
+            return GroupRosterApplyResult::OutOfOrderEpoch;
+        if (observation.epoch == cursor.epoch)
+            return GroupRosterApplyResult::Duplicate;
+    }
+
+    // Unknown/Partial publications advance freshness but cannot erase the
+    // last complete GUID set or advance MembershipGeneration.
+    if (observation.completeness != ObservationCompleteness::Complete)
+    {
+        if (!cursor.initialized)
+        {
+            cursor.group = observation.group;
+            cursor.initialized = true;
+        }
+        cursor.epoch = observation.epoch;
+        cursor.sampledAtMs = observation.sampledAtMs;
+        cursor.completeness = observation.completeness;
+        return GroupRosterApplyResult::AcceptedIncomplete;
+    }
+
+    if (observation.members.empty())
+        return GroupRosterApplyResult::EmptyRoster;
+    if (observation.members.size() > 40)
+        return GroupRosterApplyResult::TooManyMembers;
+    if (observation.rosterType == GroupRosterType::Party &&
+        observation.members.size() > 5)
+        return GroupRosterApplyResult::PartyRosterTooLarge;
+
+    std::vector<GroupRosterMember> canonical = observation.members;
+    std::sort(canonical.begin(), canonical.end(), GroupRosterMemberGuidLess);
+    for (std::size_t i = 0; i < canonical.size(); ++i)
+    {
+        if (!canonical[i].IsValid(observation.rosterType))
+            return GroupRosterApplyResult::InvalidMember;
+        if (i && canonical[i - 1].guid == canonical[i].guid)
+            return GroupRosterApplyResult::DuplicateMember;
+    }
+
+    bool const membershipChanged = !cursor.hasCompleteRoster ||
+        !SameGroupRosterIdentitySet(cursor.members, canonical);
+    MembershipGeneration nextMembership = cursor.membership;
+    if (membershipChanged)
+    {
+        if (!nextMembership.IsValid())
+            nextMembership.value = 1;
+        else if (!nextMembership.TryAdvance())
+            return GroupRosterApplyResult::MembershipGenerationExhausted;
+    }
+
+    cursor.group = observation.group;
+    cursor.membership = nextMembership;
+    cursor.epoch = observation.epoch;
+    cursor.sampledAtMs = observation.sampledAtMs;
+    cursor.completeness = ObservationCompleteness::Complete;
+    cursor.rosterType = observation.rosterType;
+    cursor.members.swap(canonical);
+    cursor.initialized = true;
+    cursor.hasCompleteRoster = true;
+    return GroupRosterApplyResult::AcceptedComplete;
 }
 
 enum class AssignmentState : std::uint8_t

@@ -4594,16 +4594,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
 bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     Map& map, bool& tankTauntCorePassed)
 {
-    using PartyBotEngine::GroupRaid::GroupIdentity;
-    using PartyBotEngine::GroupRaid::GroupRosterObservation;
-    using PartyBotEngine::GroupRaid::GroupRosterMember;
-    using PartyBotEngine::GroupRaid::GroupRosterType;
-    using PartyBotEngine::GroupRaid::ObservationCompleteness;
-    using PartyBotEngine::GroupRaid::MapPartitionIdentity;
-    using PartyBotEngine::GroupRaid::MapMemberObservation;
-    using PartyBotEngine::GroupRaid::MapMemberPartitionObservation;
-    using PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
-    using PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
+    using ::PartyBotEngine::GroupRaid::GroupIdentity;
+    using ::PartyBotEngine::GroupRaid::GroupRosterObservation;
+    using ::PartyBotEngine::GroupRaid::GroupRosterMember;
+    using ::PartyBotEngine::GroupRaid::GroupRosterType;
+    using ::PartyBotEngine::GroupRaid::ObservationCompleteness;
+    using ::PartyBotEngine::GroupRaid::MapPartitionIdentity;
+    using ::PartyBotEngine::GroupRaid::MapMemberObservation;
+    using ::PartyBotEngine::GroupRaid::MapMemberPartitionObservation;
+    using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
+    using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
     tankTauntCorePassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;

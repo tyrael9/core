@@ -711,7 +711,24 @@ for expected in "roleInstalled=1" "snapshotValid=1" "hostilesComplete=1" "groupI
 done
 
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
-for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1"; do
+
+phase2c_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c scale:' "$LOG_FILE" | tail -n 1)"
+for expected in "mapCount=4" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
+    if [[ "$phase2c_scale_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Phase 2c 20/40-member multi-Map scale assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+phase2c_elapsed_ms="$(printf '%s\n' "$phase2c_scale_line" | sed -nE 's/.*elapsedMs=([0-9]+).*/\1/p')"
+if [[ -z "$phase2c_elapsed_ms" || "$phase2c_elapsed_ms" -ge 45000 ]]; then
+    echo "[PartyBotSimulator] Phase 2c scale fixture exceeded its 45-second bounded runtime." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four dungeon Maps; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The Group/Raid Phase 2c 20/40-member multi-Map Core PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1" "groupRaidScale=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

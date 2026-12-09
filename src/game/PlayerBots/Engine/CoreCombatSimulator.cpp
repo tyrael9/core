@@ -39858,6 +39858,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     std::vector<std::size_t> ownerMap;
     std::unique_ptr<Group> group(new Group());
     bool groupRegistered = false;
+    bool cleanupRestoredDetachedPlayers = true;
 
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
@@ -40258,7 +40259,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 rows20 = 0, maxRows20 = 0, rows40 = 0, maxRows40 = 0;
     uint32 rowsAfterTransfer = 0, maxRowsAfterTransfer = 0;
     bool cleanupPassed = false;
-    bool cleanupRestoredDetachedPlayers = true;
     bool transferFirstRemoved = false, transferFirstDetached = false;
     bool transferFirstAdded = false, transferSecondRemoved = false;
     bool transferSecondDetached = false, transferSecondAdded = false;

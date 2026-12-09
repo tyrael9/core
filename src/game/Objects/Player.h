@@ -2427,6 +2427,9 @@ class Player final: public Unit
         /*********************************************************/
 
     private:
+        // Nonzero only while attached to a Map. Reassigned at every Map::Add
+        // so transfers and reconnect-created Player objects cannot reuse rows.
+        uint64 m_partyBotBindingGeneration = 0;
         GroupReference m_group;
         GroupReference m_originalGroup;
         Group* m_groupInvite;
@@ -2436,6 +2439,8 @@ class Player final: public Unit
     public:
         Group* GetGroupInvite() const { return m_groupInvite; }
         void SetGroupInvite(Group* group) { m_groupInvite = group; }
+        uint64 GetPartyBotBindingGeneration() const { return m_partyBotBindingGeneration; }
+        void SetPartyBotBindingGeneration(uint64 generation) { m_partyBotBindingGeneration = generation; }
         Group* GetGroup() { return m_group.getTarget(); }
         Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
         GroupReference& GetGroupRef() { return m_group; }

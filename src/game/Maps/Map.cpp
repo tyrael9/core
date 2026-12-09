@@ -57,6 +57,26 @@
 #include "world/world_event_wareffort.h"
 #include "CreatureGroups.h"
 #include "Geometry.h"
+#include <atomic>
+#include <cstdint>
+
+namespace
+{
+// Shared only as a source of opaque, process-local fencing tokens. Map and
+// Player identities are compared within their own contract namespaces.
+std::atomic<std::uint64_t> s_partyBotRuntimeIdentityGeneration(0);
+
+std::uint64_t NextPartyBotRuntimeIdentityGeneration()
+{
+    std::uint64_t generation =
+        s_partyBotRuntimeIdentityGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+    // Reserve zero as "not bound" even when the unsigned counter wraps.
+    if (!generation)
+        generation =
+            s_partyBotRuntimeIdentityGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+    return generation;
+}
+}
 
 Map::~Map()
 {
@@ -122,7 +142,8 @@ void Map::LoadMapAndVMap(int gx, int gy)
 
 Map::Map(uint32 id, time_t expiry, uint32 InstanceId)
     : m_mapEntry(sMapStorage.LookupEntry<MapEntry>(id)),
-      m_id(id), m_instanceId(InstanceId), m_unloadTimer(0),
+      m_id(id), m_instanceId(InstanceId),
+      m_partyBotPartitionGeneration(NextPartyBotRuntimeIdentityGeneration()), m_unloadTimer(0),
       m_visibilityDistance(DEFAULT_VISIBILITY_DISTANCE), m_persistentState(nullptr),
       m_activeNonPlayersIter(m_activeNonPlayers.end()), m_transportsUpdateIter(m_transports.end()),
       m_createTime(time(nullptr)), m_gridExpiry(expiry), m_terrainData(sTerrainMgr.LoadTerrain(id)),
@@ -416,6 +437,9 @@ void Map::LoadGrid(Cell const& cell, bool no_unload)
 
 bool Map::Add(Player* player)
 {
+    // A Player's Map-local binding changes on login/reconnect and on every
+    // Map transfer, even when the character GUID remains unchanged.
+    player->SetPartyBotBindingGeneration(NextPartyBotRuntimeIdentityGeneration());
     player->GetMapRef().link(this, player);
     player->SetMap(this);
 
@@ -1220,6 +1244,10 @@ void Map::Remove(Player* player, bool remove)
     // attached PlayerAI close its old map shard before the Player is detached.
     if (player->AI())
         player->AI()->OnMapLeave(GetId(), GetInstanceId());
+
+    // Invalidate the old Map-local binding before the Player is detached.
+    // A subsequent Add (including a same-map rebind) receives a fresh token.
+    player->SetPartyBotBindingGeneration(0);
 
     if (m_data)
         m_data->OnPlayerLeave(player);

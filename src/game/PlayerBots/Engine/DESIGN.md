@@ -15,7 +15,7 @@ This is an independent decision engine implemented against the pinned vMaNGOS C+
 - No external inference service or new database schema
 - No production image publication, deployment or live-realm modification without explicit approval
 
-The detailed Core API constraints are in `VMANGOS-API-AUDIT.md`; architecture and authority rules are in `ARCHITECTURE.md`; milestone status and evidence are in `ROADMAP.md`.
+The detailed Core API constraints are in `VMANGOS-API-AUDIT.md`; architecture and authority rules are in `ARCHITECTURE.md` and `GROUP-RAID-CONTRACT.md`; encounter capabilities are in `ENCOUNTER-ARCHITECTURE.md`; milestone status and evidence are in `ROADMAP.md`.
 
 ## 3. Runtime authority
 
@@ -62,7 +62,7 @@ A CI pass is not an in-game test. A simulator pass proves only its asserted Core
 
 No merge, image publication, deployment or realm-side change is authorised by CI alone.
 
-## 8. Current implementation position (2026-12-07)
+## 8. Current implementation position (2026-12-08)
 
 Phase 5 death/recovery and generic movement foundations are closed with trusted Core runtime evidence. The first production NewEngine behavior remains narrow Group-leader Follow plus StopFollowing; Legacy is still the default and the other combat policies remain development work.
 
@@ -73,18 +73,18 @@ Still blocked from production:
 - F56d closes only the tested Lesser Heal SpellScript path; F56e tests only Flash of Light rank 1 and child 19993, while other ScriptEffect/child paths stay fail-closed.
 - Core cast-time acceptance/rejection and complete Succeeded/Failed/Interrupted HealReservation, mana, GCD and cooldown lifecycle are not yet validated. Keep the current `m_timer > 0` deferred-cast veto.
 - Druid, Shaman, Paladin, Warrior, Mage, Warlock, Hunter and Rogue production strategies remain unimplemented.
-- Raid-wide target/threat/CC/interrupt/dispel/mechanic policy and dungeon/raid encounter strategies remain future phases; the current five-Player snapshot fixtures do not establish raid-wide behavior.
+- Complete Group/Raid roster observation, one cross-subgroup assignment authority and assignment-bound Bot execution remain unimplemented; the current five-Player snapshot fixtures do not establish raid-wide behavior. Implement GROUP-RAID-CONTRACT.md before expanding CC/interrupt/dispel/heal ownership or encounter mechanics.
 
 ## 9. Near-term implementation order
 
-The project has a complete decision-engine foundation, but not a production combat AI. Priorities are sequenced by the evidence needed to safely execute real actions:
+The project has a mature decision-engine foundation but not a production combat AI. The next stage is intentionally ordered around establishing the global tactical domain before adding more action execution:
 
-1. **Stabilize the current F66 gate:** Trusted [#47892760904](https://github.com/tyrael9/core/actions/runs/47892760904) proved Core `miss=11 / reflectResult=0`, while the runner's unobserved `processed` sample prevented acceptance. Require static `SPELL_INTERNAL_REFLECTABLE`, make the test hostile Passive to exclude melee contamination, and rerun via Trusted [#47895228459](https://github.com/tyrael9/core/actions/runs/47895228459). Keep the independent Test-map fields `playerHeal=1` and `smiteDamage=1`.
-2. **Run F66e:** after passive-target F66d passes, execute the isolated non-reflected Smite impact and reconcile direct-damage plus eligible flat SpellThreatEntry threat. Keep it diagnostic-only.
-3. **Close Phase 6 H3:** continue natural Player proc-generation, supported effect/child graph closure, exact successful-recipient threat deltas, live target/threat revalidation for any timed cast, and reservation/resource success/failure/interruption/timeout/teardown closure. Preserve the deferred-cast veto until every boundary is proven.
-4. **Build a minimal production role vertical slice:** implement one bounded class/role action only after its whole-action impact, threat, resource, GCD/cooldown, CC and terminal reservation contracts are closed. No simulator-only action is promoted automatically.
-5. **Complete Group/Raid-wide cross-role coordination:** exclusive CC/interrupt/dispel and mechanic assignment, integrate Phase 6 HealReservations, and ensure one global owner across all subgroups. Keep the five-Player fixture as the baseline regression, then add 20- and 40-member mixed human/Bot fixtures using the same decision semantics.
-6. **Establish the encounter mechanic contract before boss work:** implement or prove raid-wide observation, assignment/lease transfer, hard action constraints, spatial tactics, GameObject interaction and trace semantics. Then add Vanilla dungeon/raid encounters against the pinned scripts/DBC/Core. See [ENCOUNTER-ARCHITECTURE.md](ENCOUNTER-ARCHITECTURE.md).
+1. **Close F66m first.** Require the aggregate Trusted Core-runtime pass on code head 2148abf: complete F66m and F42 markers, full ARM64 / Vanilla 5875 build, CoreMapLifecycle, simulator/GDB/wrapper exits, cleanup and aggregate Runtime PASS. The F66m scenario marker alone is not sufficient.
+2. **Implement Group/Raid Observation.** Follow GROUP-RAID-CONTRACT.md: authoritative Group identity and membership generation; complete human/Bot roster with unavailable/Unknown states and subgroup metadata; encounter participation as a derived view; immutable map-local observation partitions reduced into one Group/Raid context with explicit freshness/completeness.
+3. **Implement the global Assignment Contract.** One Group-wide authority owns shared target/add, role, healing, CC/interrupt/dispel and mechanic responsibility. Use typed assignment identity/generations, deterministic conflict resolution, idempotent renewal and stale-terminal-safe transfer/cleanup. Observed human contributions suppress duplicate Bot assignment but are never treated as a human-accepted instruction.
+4. **Bind Bot execution to assignments.** Every Bot executes only work addressed to it. Resolve Core actors/targets and revalidate the exact assignment generation on the owning Map thread before side effects; local queues may choose execution details but cannot invent a competing tactical plan. Keep five-member scenes as regression and add 20-/40-member mixed human/Bot fixtures.
+5. **Only after the global contract is accepted**, migrate the existing HealReservation and target/control lease primitives to the shared authority, then add further Interrupt/Dispel/CC actions, hard mechanic constraints, spatial tactics, GameObject interaction and encounter-specific strategies such as Zul'Gurub. Do not make additional five-player combat actions the next milestone.
+
 
 The current NewEngine production boundary remains four generic movement/recovery actions. Tank, Healer and DPS combat remain unregistered. No merge, image publication, production deployment or live-realm change is implied by these milestones.
 

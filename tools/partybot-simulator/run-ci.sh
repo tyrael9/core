@@ -889,13 +889,13 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55p after a real live same-Map Group::
 fi
 
 f55q_line="$(grep -F '[PartyBotSimulator] F55q off-Map Group member HealReservation cleanup:' "$LOG_FILE" | tail -n 1)"
-for expected in "rowsSeeded=1" "freshSnapshotBefore=1" "mapRemoveSucceeded=1" "memberStillGrouped=1" "noPartyBotAI=1" "rosterRebuilt=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "mapRestored=1" "groupPreserved=1" "cleanup=1"; do
+for expected in "rowsSeeded=1" "freshSnapshotBefore=1" "mapRemoveSucceeded=1" "memberStillGrouped=1" "noPartyBotAI=1" "mapIdentityValid=1" "bindingInvalidated=1" "bindingReissued=1" "partitionIdentityStable=1" "rosterRebuilt=1" "targetRowsReleased=1" "leavingOwnerRowsReleased=1" "unrelatedTargetPreserved=1" "mapRestored=1" "groupPreserved=1" "cleanup=1"; do
     if [[ "$f55q_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55q off-Map Group-member assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F55q Map::Remove took a non-PartyBot human member out of the source Map without clearing its Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations, preserved an unrelated target, and restored the member to the same Map and Group." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F55q verified non-PartyBot Map::Remove/Map::Add lifecycle fencing (Map lifetime stayed stable, Player binding cleared on detach and changed on re-add) while preserving the Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations and restored the member to the same Map and Group." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F55q off-Map Group-member PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

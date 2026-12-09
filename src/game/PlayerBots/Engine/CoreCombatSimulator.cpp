@@ -8054,6 +8054,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55qMapRemoveSucceeded = false;
                 bool f55qMemberStillGrouped = false;
                 bool f55qNoPartyBotAI = false;
+                bool f55qMapIdentityValid = false;
+                bool f55qBindingInvalidated = false;
+                bool f55qBindingReissued = false;
+                bool f55qPartitionIdentityStable = false;
                 bool f55qRosterRebuilt = false;
                 bool f55qTargetRowsReleased = false;
                 bool f55qLeavingOwnerRowsReleased = false;
@@ -8065,6 +8069,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 ActionId f55qOtherBotTargetActionId = 0;
                 ActionId f55qLeavingOwnerActionId = 0;
                 ActionId f55qUnrelatedActionId = 0;
+                uint64 f55qMapPartitionGeneration = 0;
+                uint64 f55qBindingGenerationBefore = 0;
+                uint64 f55qBindingGenerationAfter = 0;
 
                 SpellEntry const* const f55qSpell =
                     sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
@@ -8093,6 +8100,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
 
                 if (f55qFixtureReady)
                 {
+                    f55qMapPartitionGeneration =
+                        map.GetPartyBotPartitionGeneration();
+                    f55qBindingGenerationBefore =
+                        tank->GetPartyBotBindingGeneration();
+                    f55qMapIdentityValid =
+                        f55qMapPartitionGeneration != 0 &&
+                        f55qBindingGenerationBefore != 0;
+
                     Reservation f55qPriestTarget;
                     f55qPriestTarget.type = ReservationType::Heal;
                     f55qPriestTarget.targetGuid = f55qLeavingGuid;
@@ -8165,6 +8180,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f55qMapRemoveSucceeded =
                                 !tank->IsInWorld() && tank->FindMap() == nullptr &&
                                 map.GetUnit(f55qLeavingGuid) == nullptr;
+                            f55qBindingInvalidated =
+                                tank->GetPartyBotBindingGeneration() == 0;
                             f55qMemberStillGrouped =
                                 tank->GetGroup() == group.get() &&
                                 group->IsMember(tank->GetObjectGuid()) &&
@@ -8227,6 +8244,20 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         tank->GetMap() == &map &&
                         map.GetUnit(f55qLeavingGuid) == tank;
 
+                if (f55qMapRestored && tank)
+                {
+                    f55qBindingGenerationAfter =
+                        tank->GetPartyBotBindingGeneration();
+                    f55qBindingReissued =
+                        f55qBindingGenerationAfter != 0 &&
+                        f55qBindingGenerationAfter !=
+                            f55qBindingGenerationBefore;
+                    f55qPartitionIdentityStable =
+                        f55qMapPartitionGeneration != 0 &&
+                        map.GetPartyBotPartitionGeneration() ==
+                            f55qMapPartitionGeneration;
+                }
+
                 if (f55qMapRestored && group && tank)
                 {
                     f53bCoordinator->InvalidateSnapshot();
@@ -8288,18 +8319,24 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qFixtureReady && f55qRowsSeeded &&
                     f55qFreshSnapshotBefore && f55qMapRemoveSucceeded &&
                     f55qMemberStillGrouped && f55qNoPartyBotAI &&
+                    f55qMapIdentityValid && f55qBindingInvalidated &&
+                    f55qBindingReissued && f55qPartitionIdentityStable &&
                     f55qRosterRebuilt && f55qTargetRowsReleased &&
                     f55qLeavingOwnerRowsReleased &&
                     f55qUnrelatedTargetPreserved && f55qMapRestored &&
                     f55qGroupPreserved && f55qCleanup;
                 sLog.Out(LOG_BASIC,
                     f55qPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                    "[PartyBotSimulator] F55q off-Map Group member HealReservation cleanup: rowsSeeded=%u freshSnapshotBefore=%u mapRemoveSucceeded=%u memberStillGrouped=%u noPartyBotAI=%u rosterRebuilt=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u mapRestored=%u groupPreserved=%u cleanup=%u.",
+                    "[PartyBotSimulator] F55q off-Map Group member HealReservation cleanup: rowsSeeded=%u freshSnapshotBefore=%u mapRemoveSucceeded=%u memberStillGrouped=%u noPartyBotAI=%u mapIdentityValid=%u bindingInvalidated=%u bindingReissued=%u partitionIdentityStable=%u rosterRebuilt=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u mapRestored=%u groupPreserved=%u cleanup=%u.",
                     f55qRowsSeeded ? 1u : 0u,
                     f55qFreshSnapshotBefore ? 1u : 0u,
                     f55qMapRemoveSucceeded ? 1u : 0u,
                     f55qMemberStillGrouped ? 1u : 0u,
                     f55qNoPartyBotAI ? 1u : 0u,
+                    f55qMapIdentityValid ? 1u : 0u,
+                    f55qBindingInvalidated ? 1u : 0u,
+                    f55qBindingReissued ? 1u : 0u,
+                    f55qPartitionIdentityStable ? 1u : 0u,
                     f55qRosterRebuilt ? 1u : 0u,
                     f55qTargetRowsReleased ? 1u : 0u,
                     f55qLeavingOwnerRowsReleased ? 1u : 0u,
@@ -8309,7 +8346,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qCleanup ? 1u : 0u);
                 if (f55qPassed)
                     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                        "[PartyBotSimulator] PASS: F55q Map::Remove took a non-PartyBot human member out of the source Map without clearing its Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations, preserved an unrelated target, and restored the member to the same Map and Group.");
+                        "[PartyBotSimulator] PASS: F55q verified non-PartyBot Map::Remove/Map::Add lifecycle fencing (Map lifetime stayed stable, Player binding cleared on detach and changed on re-add) while preserving the Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations and restored the member to the same Map and Group.");
             }
 
             priestHealerAI->m_partyCoordinator.reset();

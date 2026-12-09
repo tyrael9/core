@@ -1,27 +1,31 @@
-## Current validation — F66m Mage AI fixture restoration under CI (2026-12-08 PT)
+## Current validation — F66m scenario passes; aggregate Trusted rerun pending (2026-12-08 PT)
 
-**Code head:** [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288).
+**Code under validation:** [2148abf](https://github.com/tyrael9/core/commit/2148abf498b7ea87c3bb26e5b253c9b2a324e598).
 
-The prior Trusted run [#48150391364](https://github.com/tyrael9/core/actions/runs/48150391364) passed pure tests and the ARM64 server/realm build but failed the simulator's outer `CoreMapLifecycle` gate: its F66m marker reported `snapshot=0`. The five-Player fixture had reused the Mage Player as a Tank in earlier F59–F64 stages and had not restored the original ranged-DPS AI adapter before F66m built its snapshot.
+Trusted push [#48206808525](https://github.com/tyrael9/core/actions/runs/48206808525) is revalidating the Linux ARM64 / Vanilla 5875 build and Core-backed simulator. At the latest check it had passed path classification and was still in the full server/realm build; the simulator had not started. PR-safe [#48206816730](https://github.com/tyrael9/core/actions/runs/48206816730) passed public tests/build/harness syntax but skipped fixture-secret preflight and private runtime by policy.
 
-Commit [50b5811](https://github.com/tyrael9/core/commit/50b581178df9ae9372150dcd2df9a41ebdbc6288) reattaches the original Mage ranged-DPS adapter only during the F66m fixture, restores the previously attached AI at exit, and adds `mageRoleInstalled` / `roleRestored` checks to the F66m marker. Trusted push [#48165051939](https://github.com/tyrael9/core/actions/runs/48165051939) remains in progress: pure Engine tests, report collector and Configure passed; ARM64 server/realm compilation is running and the Trusted simulator has not started. PR-safe [#48165066628](https://github.com/tyrael9/core/actions/runs/48165066628) completed successfully with the full public ARM64 build and harness syntax; its fixture-secret preflight and private runtime were skipped by policy.
+The prior Trusted run [#48201919261](https://github.com/tyrael9/core/actions/runs/48201919261) reported every F66m scenario field as 1, including Mage ranged-DPS adapter install/restore, complete snapshot, action/trigger registration, selection, dispatch, exact Spell binding, competing-owner rejection, real Aura application, successful terminal release, late CC denial with no side effects, reservation release and cleanup. The aggregate run failed separately in F42's positive item-use scenario: the potion healed 858→1717, but its item-use consumption/root/child/mutation observations were zero, so Test-map itemUse and outer CoreMapLifecycle failed.
 
-F66m is not accepted until the complete Trusted simulator marker, cleanup, GDB/wrapper exit codes, `CoreMapLifecycle=1`, `passed=1 exitCode=0` and aggregate Runtime PASS all succeed.
+Commit [2148abf](https://github.com/tyrael9/core/commit/2148abf498b7ea87c3bb26e5b253c9b2a324e598) reverts the f8fa43d change that continued Map updates while PendingItemUseCount remained non-zero after the synchronous potion call, and removes the redundant terminal assertion. The original F42 aggregate acceptance conditions remain unchanged: successful root and child terminal, real item mutation/consumption, pending-root cleanup and actor teardown must still pass. Do not infer F66m aggregate acceptance until the new Trusted run completes.
 
-### F66m — real Mage Polymorph Core Spell lifecycle (implementation present; Trusted acceptance pending)
+### F66m — real Mage Polymorph Core Spell lifecycle (implementation present; aggregate Trusted acceptance pending)
 
-The simulator now creates a separate humanoid hostile for this test and builds a fresh complete five-Player PartySnapshot/encounter. It registers MagePolymorphCrowdControlAction and a target-specific Trigger only in a local test PartyBotEngine; it does not call or modify ProductionStrategies. Before building this F66m Mage snapshot, it reattaches the original ranged-DPS PartyBotAI adapter because earlier Tank fixture stages reuse the same Player with a Tank adapter; it restores the prior AI after the test and asserts both transitions in the marker.
+The simulator creates a separate humanoid hostile and a complete five-Player regression snapshot. MagePolymorphCrowdControlAction and its target-specific Trigger are registered only in a local test PartyBotEngine; ProductionStrategies is unchanged. The shared Mage Player is temporarily reattached to its original ranged-DPS PartyBotAI adapter for the F66m snapshot/cast, then restored to the pre-fixture AI. Both transitions are marker-gated.
 
-The action and host adapter use one exact Spell 118 cast. PartyBotAI acquires the target-scoped CrowdControl reservation with owner/actionId/spellId before dispatch. The Core Spell pipeline has a dedicated fail-closed CC deferred-impact mode separate from heal and direct damage. It rejects every shape except a non-triggered/non-scripted single-target humanoid Polymorph CONFUSE Aura and captures exact caster/target/Group/map/instance identity at prepare. After Core resolves target information, the impact gate revalidates the current target, CC/immunity state, encounter/shard identity and exact reservation before GCD/cooldown/power/Aura commit. The Polymorph cast timer is retained while irreversible GCD/cooldown/power effects remain deferred.
+The action reserves the exact target/owner/actionId/spellId before dispatch. Core has a distinct fail-closed CC deferred-impact admission mode, separate from healer and direct-damage paths. Vanilla Spell 118 is constrained as the exact three-effect profile: effect 0 APPLY_AURA/MOD_CONFUSE, effect 1 APPLY_AURA/TRANSFORM, and effect 2 DISPEL_MECHANIC; all three use the same hostile-unit target selector and must resolve as one hostile TargetInfo row with effect mask 0x07, no delay, miss, reflect, deletion or prior processing. Other targets, GO/Item fan-out, scripts, triggers, projectile/AoE/chain effects and extra effects are rejected. Prepare captures exact caster/target/Group/map/instance identity; the resolved-impact gate revalidates that context, live CC/immunity and the exact current reservation before GCD/cooldown/power/Aura commit. Polymorph's cast time is retained.
 
-The F66m marker is designed to assert:
-- local test action/trigger registration, complete snapshot, candidate selection and real Core cast dispatch;
-- exact Spell/action correlation and rejection of a competing owner's reservation while the Core Spell remains pending;
-- a real applied Polymorph Aura and exact terminal release;
-- a second in-flight cast denied after live CC state changes, with no health/Mana/GCD/cooldown effect and exact reservation release;
+The F66m fixture asserts:
+- local test action/trigger registration, fresh complete snapshot, candidate selection and real Core cast dispatch;
+- exact Spell/action correlation and rejection of a competing owner while the Core Spell is pending;
+- real applied Polymorph Aura and exact terminal release;
+- a second in-flight cast denied after live CC changes, with no health/Mana/GCD/cooldown effect and exact reservation release;
 - temporary Aura, spell/cast, coordinator, Group/map and actor cleanup.
 
-**Evidence boundary:** code implementation and current pending CI are not acceptance. Require `mageRoleInstalled=1`, `roleRestored=1`, every F66m marker field true, successful server/realm build, secret-backed Core simulator completion, GDB inferior/wrapper exit 0, `CoreMapLifecycle=1`, `passed=1 exitCode=0`, cleanup success and aggregate Trusted Runtime PASS. PR-safe's private simulator remains skipped by policy.
+**Do not mark F66m accepted yet.** Require every F66m/F42 marker, full server/realm build, secret-backed Core simulator completion, GDB inferior and wrapper exit 0, CoreMapLifecycle=1, simulator passed=1 exitCode=0, cleanup and aggregate Trusted Runtime PASS. PR-safe's skipped private simulator is not acceptance.
+
+### Next Group/Raid implementation stage
+
+After F66m closes, implement the normative [GROUP-RAID-CONTRACT.md](GROUP-RAID-CONTRACT.md) before adding more combat actions: complete global Group roster/encounter Observation; map-local value-only publication into one Group/Raid context; one global, generation-safe Assignment authority; and Bot-local execution of addressed assignments only. Five-member Core fixtures remain fast regressions; 20-/40-member mixed human/Bot rosters establish the product boundary. Interrupt/Dispel expansion, HealReservation integration and encounter mechanics are downstream consumers.
 
 ### F66k — actual Core impact-boundary denial (accepted)
 

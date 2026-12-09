@@ -1,10 +1,12 @@
 # Group/Raid Observation and Assignment Contract
 
-Status: normative implementation contract, refreshed 2026-12-09 PT. This document defines the architecture and staged implementation boundary for one complete Core Group/Raid tactical domain.
+Status: normative implementation contract, refreshed 2026-12-09 PT. One complete Core Group/Raid is the tactical domain; this contract defines the staged path from full roster capture to one global Assignment authority.
 
-**Predecessor gate accepted:** Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the F42 positive Minor Healing Potion path (Spell 439 Succeeded child, exact correlated ItemDestroyed mutation 1→0, item absent, aggregate root closed and no pending use), zero-charge rejection, multi-slot aggregation and real delayed Brimstone/Fireball cancellation before and after Core's charge mutation. F66m passed every Polymorph action marker, including actual Aura application, competing-owner rejection, late-CC denial without side effects, exact reservation release and cleanup. The same Trusted run reported CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior exit 0, GDB/timeout wrapper exit 0 and final aggregate Runtime PASS. This closes the F42/F66m prerequisite and opens Phase 1.
+**F42/F66m predecessor gate accepted:** Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the exact Minor Healing Potion Spell 439 child/mutation aggregate, zero-charge rejection, multi-slot use and delayed pre-/post-mutation cancellation; F66m Polymorph action/late-denial/cleanup acceptance; outer CoreMapLifecycle, simulator/GDB/wrapper exits and final Runtime PASS.
 
-**Phase 1 slice 1 implemented; fresh CI validation pending:** Group/Raid Contract Phase 1 slice 1 is implemented in GroupRaidContract.h: value-only GroupIdentity, MembershipGeneration, EncounterIdentity, ObservationEpoch, AssignmentId and AssignmentGeneration; typed Unknown/Partial/Complete observation completeness; monotonic observation cursor; deterministic assignment transitions with transfer-generation fencing, stale-event rejection, idempotent terminal handling and wrap-safe expiry. Six pure regression tests are registered in the existing PartyBotEngine test suite. This slice does not collect the complete roster, aggregate cross-Map observations, or create the global runtime Assignment authority. No combat mechanics or HealReservation/CC/Interrupt/Dispel migration is part of Phase 1.
+**Group/Raid Contract Phase 1 — pure identity and state-machine contract accepted:** Trusted [#48222383258](https://github.com/tyrael9/core/actions/runs/48222383258) on [517c2e6](https://github.com/tyrael9/core/commit/517c2e63eb344af336baf8d95ad062564c0498a8) passed the complete Phase 1 slice 1 suite, Linux ARM64 / Vanilla 5875 build, fixture preflight and Core-backed simulator; artifact [#16246451670](https://github.com/tyrael9/core/actions/runs/48222383258/artifacts/16246451670) recorded F42/F66m regressions and aggregate Runtime PASS. Trusted [#48228870206](https://github.com/tyrael9/core/actions/runs/48228870206) on [74bf868](https://github.com/tyrael9/core/commit/74bf868fba4ef9abd745c054f49e0973c51387ca) passed the complete Phase 1 slice 2 suite, full ARM64 build, fixture preflight and Core-backed simulator; [#16250035508](https://github.com/tyrael9/core/actions/runs/48228870206/artifacts/16250035508) records F42 Spell 439 success (health 858→969, one correlated ItemDestroyed mutation, item absent), both delayed cancellation paths, F66m gate fields, final Group/session cleanup, CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior/wrapper exit 0 and final Runtime PASS. PR-safe [#48228876798](https://github.com/tyrael9/core/actions/runs/48228876798) also passed pure tests, full public build and harness syntax; private fixture/runtime was skipped by policy.
+
+**Next implementation stage: Phase 2 complete Group roster observation.** The source audit below confirms a clean separation between world-owned roster metadata and Map-owned live actor state. It also explains why the current PartySnapshot is shard-local and cannot be used as a Raid-wide roster.
 
 ## 1. Non-negotiable model
 
@@ -24,20 +26,22 @@ The first Group/Raid contract milestone is foundational infrastructure, not a ne
 The global context must distinguish the lifetime of a Group from the lifetime of its membership and encounter:
 
 - GroupIdentity: Core Group ID plus a generation that changes when the Group is recreated or its identity is otherwise invalidated.
-- MembershipGeneration: monotonically advances for authoritative roster changes (join, leave, removal, relevant reconnect/rebind). A snapshot or assignment created for an older generation cannot silently apply to a newer roster.
+- MembershipGeneration: monotonically advances when the authoritative roster GUID set changes (join, leave, removal, disband/recreate). Subgroup movement/reordering is metadata-only and does not change membership identity. A snapshot or assignment from an older membership generation cannot silently apply to a newer roster.
+- MemberBindingGeneration: a per-member generation that advances when the live Player/Bot actor binding is replaced (disconnect/reconnect, session/AI rebind or Map transfer where the executing actor instance changes). A GUID can remain the same while its actor binding changes; old map observations and late action terminals must not be accepted as current merely because the GUID matches.
 - EncounterIdentity: Group identity plus encounter ID/generation and the active instance/map topology relevant to that encounter.
 - ObservationEpoch: monotonically advances for accepted observation publications. It is not a substitute for MembershipGeneration or EncounterIdentity.
 - AssignmentId and AssignmentGeneration: stable identity for a responsibility and a generation that changes on ownership transfer or materially changed assignment.
 
 All IDs crossing map threads are scalar/value identities (GUIDs, IDs, enums, timestamps, bounded arrays). No Core object pointer, iterator, reference or map-owned container may cross a map-thread boundary.
 
-A GUID alone is not sufficient authority. Every assignment must be scoped to the Group generation and, when encounter-specific, the encounter generation. Map/instance identity is additionally checked by the executing adapter.
+A GUID alone is not sufficient authority. Every assignment is scoped to the Group generation and MembershipGeneration; executable owner work also carries the owner's MemberBindingGeneration. Encounter-specific work includes EncounterIdentity. Map/instance identity is additionally checked by the executing adapter.
 
 ## 3. Group roster observation
 
 The roster is the authoritative membership view, separate from the subset currently eligible to act in an encounter. Each member record must represent, with explicit known/unknown values where applicable:
 
-- GUID and participant kind (human Player or Bot);
+- GUID and participant kind (human Player, Bot or explicitly Unknown) with provenance;
+- MemberBindingGeneration, separate from MembershipGeneration;
 - subgroup metadata, class, level and role with provenance/known state;
 - online, in-world, alive, connected and combat state;
 - current map/instance, position, movement and whether the member is currently in the encounter shard;
@@ -84,6 +88,22 @@ No map thread synchronously inspects objects owned by another Map. Cross-map dat
 
 A Group membership change invalidates all affected membership-derived views and triggers reconciliation. Map transfer invalidates old map-local observations and causes a new partition publication; it does not create a new tactical Group or an independent planner.
 
+### Core 5875 ownership and roster-source audit
+
+The pinned Core already exposes an authoritative, offline-preserving roster surface: `Group::GetMemberSlots()` returns every `MemberSlot`, whose value fields are GUID, name, subgroup and assistant. A missing Player object does not remove that slot. Subgroup changes are handled by `Group::ChangeMembersGroup`, including offline members; they update the slot's subgroup metadata without changing the roster GUID set.
+
+The threading contract is explicit in [PacketProcessing.h](https://github.com/tyrael9/core/blob/work/partybot-engine-foundation/src/game/PacketProcessing.h): `PACKET_PROCESS_GROUP` aliases `PACKET_PROCESS_WORLD`, and the Group packet handlers run in the world-session processing stage. [World::Update](https://github.com/tyrael9/core/blob/work/partybot-engine-foundation/src/game/World.cpp) processes sessions before calling `MapManager::Update`; the MapManager then dispatches Map updates to its worker pools. Core documents Group reads as safe on a Map thread but Group writes as World-thread-only. Therefore roster metadata is stable/read-only during the parallel Map-update pass.
+
+The current [PartySnapshotBuilder](https://github.com/tyrael9/core/blob/work/partybot-engine-foundation/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp) iterates the Group member slots but resolves each GUID via the current `map->GetUnit` and filters to the current map/instance. It is intentionally a shard-local observation, not a complete roster. A Map collector must not compensate by calling [ObjectAccessor::FindPlayer](https://github.com/tyrael9/core/blob/work/partybot-engine-foundation/src/game/ObjectAccessor.h) to dereference another Map's Player: Map-owned live state must be read on its owning Map thread and copied to values.
+
+Implementation consequence:
+- capture/copy the full Group member-slot metadata at the World→Map update boundary, preserving offline and out-of-shard members;
+- classify human/Bot only from an authoritative source with provenance; use Unknown rather than guessing when participant kind is unavailable;
+- each Map publishes live status only for Players it owns, as bounded value records keyed by GroupIdentity, MembershipGeneration, MemberBindingGeneration and partition identity;
+- reduce those publications into one Group context; an absent or delayed partition is Unknown/incomplete, never proof that a member or object disappeared;
+- keep subgroup in the member metadata for verified Vanilla rules, but never use it as a planner, coordinator or assignment namespace.
+
+
 ## 6. Global assignment authority
 
 Only the Group/Raid assignment authority may create, renew, replace, transfer or release a shared assignment. Its namespace is the complete Group generation, not (Group, subgroup), (Bot, map) or a local PartyCoordinator instance.
@@ -94,6 +114,7 @@ An assignment record must carry at least:
 - AssignmentId and AssignmentGeneration;
 - typed responsibility (initial categories include primary target, add ownership/peel, DPS assist target, healer responsibility, CC, interrupt, dispel and encounter mechanic);
 - owner GUID and owner kind (human-observed contribution or Bot execution assignment);
+- owner MemberBindingGeneration for Bot execution, so a terminal from a previous actor/session binding cannot complete successor work;
 - subject/target GUIDs and any anchor/reference GUIDs;
 - required capability/role constraints and action-family constraints;
 - source ObservationEpoch and the exact preconditions used for assignment;
@@ -148,29 +169,33 @@ Reconciliation must be idempotent. Repeating the same observation cannot create 
 The implementation and tests must enforce:
 
 1. One Group identity maps to one tactical context regardless of subgroup count or roster size.
-2. No subgroup, Bot or map-local collector can independently grant shared assignment ownership.
-3. Every human and Bot member is represented in the complete roster, including unavailable members with explicit state.
-4. Subgroup reordering does not change global assignment results unless a verified game rule makes subgroup relevant.
-5. An observed human Main Tank or mechanic contribution prevents duplicate Bot assignment when the evidence is complete and fresh.
-6. An exclusive target/mechanic responsibility has at most one live owner across all subgroups.
-7. Assignment transfer is generation-safe; delayed predecessor events cannot release successor work.
-8. Incomplete/stale data is Unknown, not absence or permission.
-9. Each Bot's Core action executes on its owning map thread and revalidates the global assignment immediately before side effects.
-10. No Core pointers cross map threads; queues, caches, messages, reservations and traces are bounded.
-11. Replaying the same observation and event sequence is deterministic and idempotent.
-12. The same semantics hold for 5-, 20- and 40-member Groups.
+2. MembershipGeneration changes only for roster identity changes; subgroup movement does not split or recreate membership.
+3. A same-GUID actor rebind advances MemberBindingGeneration; prior-binding observations and terminals cannot apply to the new binding.
+4. No subgroup, Bot or map-local collector can independently grant shared assignment ownership.
+5. Every human and Bot member is represented in the complete roster, including unavailable members with explicit state.
+6. Subgroup reordering does not change global assignment results unless a verified game rule makes subgroup relevant.
+7. An observed human Main Tank or mechanic contribution prevents duplicate Bot assignment when the evidence is complete and fresh.
+8. An exclusive target/mechanic responsibility has at most one live owner across all subgroups.
+9. Assignment transfer is generation-safe; delayed predecessor events cannot release successor work.
+10. Incomplete/stale data is Unknown, not absence or permission.
+11. Each Bot's Core action executes on its owning map thread and revalidates the global assignment immediately before side effects.
+12. No Core pointers cross map threads; queues, caches, messages, reservations and traces are bounded.
+13. Replaying the same observation and event sequence is deterministic and idempotent.
+14. The same semantics hold for 5-, 20- and 40-member Groups.
 
 ## 10. Implementation and acceptance sequence
 
-F66m remains the immediate predecessor gate and must first achieve aggregate Trusted Core-runtime acceptance. No later mechanic/action milestone can substitute for that result.
+The Phase 1 pure identity/state-machine contract described above is accepted. Its source types remain deliberately disconnected from Core's live Group/Map objects.
 
-After F66m:
-1. **Contract types and pure state machine:** introduce GroupIdentity, MembershipGeneration, ObservationEpoch, EncounterIdentity, AssignmentId/Generation, typed completeness and assignment state/result types. Add deterministic pure tests for identity drift, Unknown, generation transfer, duplicate/out-of-order observations, idempotency, expiry and stale terminals.
-2. **Complete Group roster collection:** observe human and Bot members across every subgroup, including unavailable members and explicit metadata provenance. Validate 5/20/40 roster cardinalities and stable identity under subgroup reorder.
-3. **Observation aggregation:** publish map-local value partitions and reduce them into one Group/Raid observation. Test membership and map/instance transitions, stale and missing partitions, cross-map safety and bounded scheduling.
-4. **Global assignment arbitration:** move target/add and responsibility ownership behind the one Group authority. Test cross-subgroup competition, human Main Tank evidence, human-observed work, owner transfer, stale terminal and reconnect/death/despawn cleanup.
-5. **Bot execution adapter:** consume addressed assignments only, enforce final map-thread preflight, and return exact generation-correlated Core terminals. A local executor cannot create alternative shared plans.
-6. **Scale acceptance:** retain the existing five-member scenes as regression tests; add 20- and 40-member mixed human/Bot tests for roster completeness, cross-subgroup exclusivity, reassignment and bounded CPU/memory/update/trace cost.
+Next implementation sequence:
+1. **Phase 2a — authoritative roster value model:** define a complete Group roster snapshot containing all MemberSlot GUID/name/subgroup/assistant metadata, participant-kind provenance and explicit completeness. Add pure tests for 5/20/40 members, offline members, duplicate/malformed GUID rows, subgroup reorder and subgroup metadata changes that do not advance MembershipGeneration.
+2. **Phase 2b — Core roster capture and lifetime generations:** publish Group-object lifetime generation and MembershipGeneration at the World→Map boundary. Use the Core member-slot set as the authoritative GUID membership; do not infer roster membership from map visibility.
+3. **Phase 2c — Map-owned member observations:** each Map collector reads only its local Players and emits bounded value rows, with per-member binding generations, timestamps and explicit Unknown/Complete coverage. No cross-Map Player pointer lookup.
+4. **Phase 3 — Group-wide observation reducer:** aggregate the authoritative roster and all map-local value partitions into one Group/Raid view. Reject stale generations and out-of-order samples; missing partitions remain incomplete.
+5. **Phase 4 — one global Assignment authority:** move target/add and responsibility ownership behind one Group-wide authority. Test cross-subgroup competition, human Main Tank evidence, human-observed work, atomic owner transfer, stale terminal, reconnect/death/despawn cleanup.
+6. **Phase 5 — Bot execution adapter and scale:** local executors consume addressed assignments only and revalidate binding/assignment/encounter identity on their owning Map thread. Keep five-member fixtures as regressions; add 20-/40-member mixed human/Bot acceptance and bounded CPU/memory/update/trace measurements.
+
+HealReservation, CC, Interrupt, Dispel and encounter mechanics remain downstream of the Group-wide authority.
 
 Only after these contracts pass should follow-on slices integrate HealReservation with the global authority, add Interrupt/Dispel/CC mechanic execution beyond the bounded F66m proof, implement hard mechanic constraints/spatial tactics/GameObject interaction, and then add encounter-specific strategies such as Zul'Gurub. Do not turn the 5-member fixture into an intermediate product architecture or implement encounter mechanics ahead of global observation and assignment semantics.
 

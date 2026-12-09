@@ -1,10 +1,14 @@
-## Current validation — F42/F66m aggregate accepted; Group/Raid Phase 1 started (2026-12-09 PT)
+## Current validation — F42/F66m and Group/Raid Phase 1 pure contract accepted (2026-12-09 PT)
 
-Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the F42 positive Minor Healing Potion path (Spell 439 Succeeded child, exact correlated ItemDestroyed mutation 1→0, item absent, aggregate root closed and no pending use), zero-charge rejection, multi-slot aggregation and real delayed Brimstone/Fireball cancellation before and after Core's charge mutation. F66m passed every Polymorph action marker, including actual Aura application, competing-owner rejection, late-CC denial without side effects, exact reservation release and cleanup. The same Trusted run reported CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior exit 0, GDB/timeout wrapper exit 0 and final aggregate Runtime PASS.
+F42/F66m predecessor gate: Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the positive Minor Healing Potion child/mutation aggregate, zero-charge rejection, multi-slot fanout and delayed pre-/post-mutation cancellation; F66m's real Polymorph, competition, late-CC denial/no-side-effect and cleanup gates; outer CoreMapLifecycle, simulator/GDB/wrapper exits and aggregate Runtime PASS.
 
-The F42 positive diagnostic line in that successful run was logged at Error level unconditionally, despite the assertion having passed. Follow-up commit 6500035 changed only that diagnostic severity: it now logs Error only when the positive use and aggregate predicates fail. The F42 acceptance predicate and behavior are unchanged.
+**Group/Raid Contract Phase 1 pure contract is fully CI accepted:**
+- Slice 1 [517c2e6](https://github.com/tyrael9/core/commit/517c2e63eb344af336baf8d95ad062564c0498a8), Trusted [#48222383258](https://github.com/tyrael9/core/actions/runs/48222383258), artifact [#16246451670](https://github.com/tyrael9/core/actions/runs/48222383258/artifacts/16246451670).
+- Slice 2 [74bf868](https://github.com/tyrael9/core/commit/74bf868fba4ef9abd745c054f49e0973c51387ca), Trusted [#48228870206](https://github.com/tyrael9/core/actions/runs/48228870206), artifact [#16250035508](https://github.com/tyrael9/core/actions/runs/48228870206/artifacts/16250035508), PR-safe [#48228876798](https://github.com/tyrael9/core/actions/runs/48228876798).
 
-Group/Raid Contract Phase 1 slice 1 is implemented in GroupRaidContract.h: value-only GroupIdentity, MembershipGeneration, EncounterIdentity, ObservationEpoch, AssignmentId and AssignmentGeneration; typed Unknown/Partial/Complete observation completeness; monotonic observation cursor; deterministic assignment transitions with transfer-generation fencing, stale-event rejection, idempotent terminal handling and wrap-safe expiry. Six pure regression tests are registered in the existing PartyBotEngine test suite. This slice does not collect the complete roster, aggregate cross-Map observations, or create the global runtime Assignment authority. The Phase 1 change has its own new CI gate; this document does not claim that its tests or build have passed yet.
+The slice 2 artifact confirms F42 Spell 439 healed 858→969 with one exact correlated ItemDestroyed mutation and no remaining item, F42 delayed cancellation before/after mutation, F66m acceptance gate fields (including initialGcdClear=1), final Group/session cleanup, CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior and wrapper exit 0, and final aggregate Runtime PASS. The F66m pre-reset GCD field is diagnostic precondition data; the actual fixture gate uses the post-reset initial GCD-clear condition.
+
+The pure identity/state-machine contract is now accepted. No complete Group roster collector, cross-Map reducer or global runtime Assignment authority is claimed yet. Phase 2 starts by separating Core Group roster metadata from live state sampled only by each owning Map.
 
 ### F66m — real Mage Polymorph Core Spell lifecycle (aggregate Trusted acceptance passed)
 
@@ -19,7 +23,7 @@ The F66m fixture asserts:
 - a second in-flight cast denied after live CC changes, with no health/Mana/GCD/cooldown effect and exact reservation release;
 - temporary Aura, spell/cast, coordinator, Group/map and actor cleanup.
 
-**Do not mark F66m accepted yet.** Require every F66m/F42 marker, full server/realm build, secret-backed Core simulator completion, GDB inferior and wrapper exit 0, CoreMapLifecycle=1, simulator passed=1 exitCode=0, cleanup and aggregate Trusted Runtime PASS. PR-safe's skipped private simulator is not acceptance.
+**F66m is accepted at aggregate Trusted simulator scope** by [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598). Its standalone scenario and the F42 predecessor gate both passed in the same full run; the private PR-safe simulator remains intentionally skipped by policy.
 
 ### Next Group/Raid implementation stage
 

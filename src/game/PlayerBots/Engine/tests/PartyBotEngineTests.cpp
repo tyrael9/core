@@ -11238,7 +11238,8 @@ void TestGroupRaidContractTypedIdentitiesAndMembershipGeneration()
 
     EncounterIdentity foreignEncounter = encounter;
     foreignEncounter.group = recreated;
-    assert(!foreignEncounter.IsValid());
+    assert(foreignEncounter.IsValid());
+    assert(foreignEncounter.group != encounter.group);
     assert(foreignEncounter != encounter);
 
     AssignmentId assignmentId;

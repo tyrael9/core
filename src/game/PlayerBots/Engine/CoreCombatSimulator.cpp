@@ -19758,6 +19758,32 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         successItemUseCapture->events[0].observedMutationCount == successMutationCount &&
         successMutationCount >= 1 &&
         successAI.m_partyBotEngine.GetPendingItemUseCount() == 0;
+    ItemUseTerminalEvent const* successEvent =
+        successItemUseCapture->events.empty()
+            ? nullptr : &successItemUseCapture->events.front();
+    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+        "[PartyBotSimulator] F42 positive item-use diagnostics: aiAttached=%u listener=%u itemGuid=%llu itemEntry=%u itemUseId=%llu pending=%u eventCount=%u eventId=%llu eventStatus=%u children=%u completed=%u succeeded=%u failed=%u mutations=%u dropped=%u drainedMutations=%u potionPresent=%u potionCharges=%d health=%u>%u currentGeneric=%u.",
+        successPlayer->AI() == &successAI ? 1u : 0u,
+        successListenerAdded ? 1u : 0u,
+        static_cast<unsigned long long>(potionGuid.GetRawValue()),
+        potionPrototype->ItemId,
+        static_cast<unsigned long long>(successItemUseId),
+        static_cast<uint32>(successAI.m_partyBotEngine.GetPendingItemUseCount()),
+        static_cast<uint32>(successItemUseCapture->events.size()),
+        static_cast<unsigned long long>(successEvent ? successEvent->itemUseId : 0u),
+        successEvent ? static_cast<uint32>(successEvent->status) : 255u,
+        successEvent ? successEvent->childCount : 0u,
+        successEvent ? successEvent->completedChildCount : 0u,
+        successEvent ? successEvent->succeededChildCount : 0u,
+        successEvent ? successEvent->failedChildCount : 0u,
+        successEvent ? successEvent->observedMutationCount : 0u,
+        successEvent ? successEvent->droppedMutationCount : 0u,
+        successMutationCount,
+        successPlayer->GetItemByGuid(potionGuid) ? 1u : 0u,
+        successPlayer->GetItemByGuid(potionGuid)
+            ? successPlayer->GetItemByGuid(potionGuid)->GetSpellCharges(spellSlot) : 0,
+        potionHealthBefore, potionHealthAfter,
+        successPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? 1u : 0u);
     successPlayer->SetAI(nullptr);
     successSession.LogoutPlayer(false);
     bool const successPlayerCleaned = successSession.GetPlayer() == nullptr;

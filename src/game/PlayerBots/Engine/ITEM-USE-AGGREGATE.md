@@ -4,17 +4,9 @@
 
 The F42 tracker, Core hooks, synchronous/multi-slot aggregation, delayed cancellation paths, F45 count/reagent mutation cases and F48 real Elixir case retain their previously accepted named scopes. The production item-use action adapter is **not implemented**.
 
-Trusted [#48213278051](https://github.com/tyrael9/core/actions/runs/48213278051) on [eed8916](https://github.com/tyrael9/core/commit/eed8916d33c5b128cb027a905e0e0335142f78a2) passed build and fixture preflight but crashed in the Core simulator before emitting the F42 positive marker. The F42 fixture's PartyBotAI was only an ItemUse listener, not a live Bot: it had no PlayerBotEntry/real Group lifecycle, but its normal decision timer still allowed `UpdateAI` to run on Map updates and enter a branch that assumes that lifecycle exists. Commit [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) resets the decision timer to 600,000 ms for all five passive F42 observer AIs. This suppresses only AI policy/lifecycle ticks; the real Core Map and SpellEvent updates continue, preserving delayed spell and cancellation coverage.
+Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the F42 positive Minor Healing Potion path (Spell 439 Succeeded child, exact correlated ItemDestroyed mutation 1→0, item absent, aggregate root closed and no pending use), zero-charge rejection, multi-slot aggregation and real delayed Brimstone/Fireball cancellation before and after Core's charge mutation. F66m passed every Polymorph action marker, including actual Aura application, competing-owner rejection, late-CC denial without side effects, exact reservation release and cleanup. The same Trusted run reported CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior exit 0, GDB/timeout wrapper exit 0 and final aggregate Runtime PASS.
 
-The new Trusted validation is [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598); as of this document refresh it has passed pure tests, report collection and Configure and is compiling. F42 remains pending until the complete runtime proves Spell 439 Succeeded, one same-item ItemDestroyed mutation (count 1→0/item absent), aggregate root closure, delayed cancellation ordering and all fixture cleanup. Do not weaken child terminal or mutation semantics.
-
-This document is the F42 implementation contract and status. It deliberately separates three lifetimes that the current Core API exposes independently:
-
-1. The root item-use request.
-2. Every Core Spell child created from the item's ON_USE spell slots.
-3. Item charge/count/destruction mutations performed by Core.
-
-A child Spell terminal is not the root request terminal, and neither is proof of item mutation or final effect application.
+F42 status is now **accepted**. The follow-up Phase 1 code commit 6500035 changes the positive diagnostic log severity from unconditional Error to conditional Error on failed predicates; it does not alter item-use behavior or weaken terminal/mutation acceptance.
 
 ## Observed Vanilla 5875 call path
 

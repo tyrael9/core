@@ -713,7 +713,7 @@ done
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
 
 phase2c_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c scale:' "$LOG_FILE" | tail -n 1)"
-for expected in "mapCount=4" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
+for expected in "mapCount=4" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "membershipAdvanced=1" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
     if [[ "$phase2c_scale_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Phase 2c 20/40-member multi-Map scale assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

@@ -148,6 +148,10 @@ public:
             else
             {
                 ++cursor.epoch.value;
+                // Reserve the next process binding token as a tombstone. Any
+                // delayed frame carrying the detached actor's exact token is
+                // rejected; a later Map::Add receives a strictly newer token.
+                member->bindingGeneration.value = expectedBindingGeneration + 1;
                 cursor.completeness = GroupRaid::ObservationCompleteness::Partial;
             }
             cursor.sampledAtMs = sampledAtMs;

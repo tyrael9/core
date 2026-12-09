@@ -1167,10 +1167,10 @@ void Map::PublishPartyBotMemberPartitionFrame()
             continue;
         }
 
-        Guid const memberGuid = player->GetObjectGuid().GetRawValue();
+        PartyBotEngine::Guid const memberGuid = player->GetObjectGuid().GetRawValue();
         auto const rosterMember = std::lower_bound(
             roster.members.begin(), roster.members.end(), memberGuid,
-            [](GroupRosterMember const& member, Guid guid)
+            [](GroupRosterMember const& member, PartyBotEngine::Guid guid)
             { return member.guid < guid; });
         if (rosterMember == roster.members.end() || rosterMember->guid != memberGuid)
         {

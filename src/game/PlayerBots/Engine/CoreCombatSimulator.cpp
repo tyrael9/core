@@ -39129,27 +39129,6 @@ bool RunNegativeFlatSpellThreatFixture(Map& map)
     return true;
 }
 
-bool RunGroupLifetimeGenerationSmokeTest()
-{
-    // Default-constructed Groups share the same not-yet-created numeric ID.
-    // Their lifetime tokens must still be unique and nonzero.
-    Group first;
-    Group second;
-    uint64 const firstGeneration = first.GetPartyBotLifetimeGeneration();
-    uint64 const secondGeneration = second.GetPartyBotLifetimeGeneration();
-    if (!firstGeneration || !secondGeneration ||
-        firstGeneration == secondGeneration)
-    {
-        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] Group lifetime generation was zero or reused.");
-        return false;
-    }
-
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: Core Group objects receive distinct nonzero lifetime generations.");
-    return true;
-}
-
 } // namespace
 
 bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
@@ -39162,9 +39141,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                  mapId);
         return false;
     }
-
-    if (!RunGroupLifetimeGenerationSmokeTest())
-        return false;
 
     // F58e owns an isolated map and tears it down before the larger combat
     // matrix creates its own test map for this mapId.

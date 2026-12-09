@@ -330,6 +330,31 @@ void CaptureHealingForecast(Player* member, Map* map,
             return left.healingPerTick < right.healingPerTick;
         });
 }
+bool SameGroupRosterProjection(
+    GroupRaid::GroupRosterCursor const& left,
+    GroupRaid::GroupRosterCursor const& right)
+{
+    if (left.group != right.group ||
+        left.membership != right.membership ||
+        left.rosterType != right.rosterType ||
+        left.completeness != right.completeness ||
+        left.hasCompleteRoster != right.hasCompleteRoster ||
+        left.members.size() != right.members.size())
+        return false;
+
+    for (std::size_t i = 0; i < left.members.size(); ++i)
+    {
+        GroupRaid::GroupRosterMember const& a = left.members[i];
+        GroupRaid::GroupRosterMember const& b = right.members[i];
+        if (a.guid != b.guid || a.name != b.name ||
+            a.subgroup != b.subgroup || a.assistant != b.assistant ||
+            a.participantKind != b.participantKind ||
+            a.participantProvenance != b.participantProvenance)
+            return false;
+    }
+    return true;
+}
+
 }
 
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordinator& coordinator,
@@ -391,7 +416,8 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
             cached->groupIdentity != currentGroupIdentity ||
             cached->hasCompleteGroupRoster != hasCurrentGroupRoster ||
             (hasCurrentGroupRoster &&
-             cached->groupRoster.epoch != currentGroupRoster.epoch);
+             !SameGroupRosterProjection(
+                 cached->groupRoster, currentGroupRoster));
         if (!rosterChanged)
             return cached;
         coordinator.InvalidateSnapshot();

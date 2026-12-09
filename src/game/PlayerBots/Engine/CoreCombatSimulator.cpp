@@ -14655,154 +14655,7 @@ if (f54mPassed)
             // Core correctly committed its long spell cooldown. Isolate each
             // F54o trial from that prior cast without changing CheckCast or
             // mutating the shared SpellEntry under test.
-            // Run the real cross-Map partition lifecycle before F54u queues a
-        // SpellEvent. Map::Update and the stale-cursor aging interval must not
-        // advance or mutate the independent deferred-spell regression.
-        if (f67aRosterPublished && f54uMember->IsInWorld() &&
-            f54uMember->GetMap() == &map && map.GetUnit(f54uGuid) == f54uMember)
-        {
-            map.Remove(f54uMember, false);
-            bool const f67aDetachedFromSource =
-                !f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr &&
-                map.GetUnit(f54uGuid) == nullptr;
-            bool const f67aGroupPreserved =
-                group->IsMember(f54uGuid) && f54uMember->GetGroup() == group.get() &&
-                group->GetMembersCount() == players.size();
-            bool f67aPreflightAdded = false;
-            if (f67aDetachedFromSource && f67aGroupPreserved)
-                f67aPreflightAdded = f54uDestinationMap->Add(f54uMember);
-            bool const f67aOnDestination = f67aPreflightAdded &&
-                f54uMember->IsInWorld() &&
-                f54uMember->GetMap() == f54uDestinationMap &&
-                f54uDestinationMap->GetUnit(f54uGuid) == f54uMember;
-            if (f67aOnDestination)
-            {
-                // Each Map publishes its own part of this same Group roster.
-                map.Update(0u);
-                f54uDestinationMap->Update(0u);
-                std::vector<MapMemberPartitionCursor> transferred;
-                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
-                        f67aGroupIdentity, transferred) == 2u)
-                {
-                    auto const source = std::find_if(
-                        transferred.begin(), transferred.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aSourcePartition; });
-                    auto const destination = std::find_if(
-                        transferred.begin(), transferred.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aOriginalDestinationPartition; });
-                    f67aTwoMapPartitions =
-                        source != transferred.end() &&
-                        destination != transferred.end() &&
-                        source->partition != destination->partition;
-                    f67aSourceAfterTransferComplete =
-                        source != transferred.end() &&
-                        source->completeness == ObservationCompleteness::Complete &&
-                        source->hasCompleteObservation &&
-                        source->members.size() + 1u == players.size() &&
-                        std::none_of(
-                            source->members.begin(), source->members.end(),
-                            [f54uGuid](MapMemberObservation const& member)
-                            { return member.memberGuid == f54uGuid.GetRawValue(); });
-                    f67aDestinationAfterTransferComplete =
-                        destination != transferred.end() &&
-                        destination->completeness == ObservationCompleteness::Complete &&
-                        destination->hasCompleteObservation &&
-                        destination->members.size() == 1u;
-                    if (source != transferred.end())
-                        f67aSourceEpochAfterTransfer = source->epoch.value;
-                    if (destination != transferred.end())
-                    {
-                        f67aDestinationEpochAfterTransfer = destination->epoch.value;
-                        f67aMovedMemberOnDestination = std::any_of(
-                            destination->members.begin(), destination->members.end(),
-                            [f54uGuid, f54uMember](MapMemberObservation const& member)
-                            {
-                                return member.memberGuid == f54uGuid.GetRawValue() &&
-                                    member.bindingGeneration.value ==
-                                        f54uMember->GetPartyBotBindingGeneration();
-                            });
-                    }
-                }
-
-                // Age both real Core partitions beyond the configured five
-                // seconds and exercise the registry's World-thread stale sweep.
-                std::this_thread::sleep_for(std::chrono::milliseconds(5100));
-                uint32 const expiryNow = WorldTimer::getMSTime();
-                std::size_t const expired =
-                    MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
-                        expiryNow, 5000u);
-                f67aExpiryTriggered = expired >= 2u;
-                std::vector<MapMemberPartitionCursor> expiredCursors;
-                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
-                        f67aGroupIdentity, expiredCursors) == 2u)
-                {
-                    auto const source = std::find_if(
-                        expiredCursors.begin(), expiredCursors.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aSourcePartition; });
-                    auto const destination = std::find_if(
-                        expiredCursors.begin(), expiredCursors.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aOriginalDestinationPartition; });
-                    f67aExpiredUnknown =
-                        source != expiredCursors.end() &&
-                        destination != expiredCursors.end() &&
-                        source->completeness == ObservationCompleteness::Unknown &&
-                        destination->completeness == ObservationCompleteness::Unknown &&
-                        !source->hasCompleteObservation &&
-                        !destination->hasCompleteObservation &&
-                        source->members.empty() && destination->members.empty();
-                }
-
-                // The next real Map ticks must recover Complete without
-                // resetting either partition's monotonically increasing epoch.
-                map.Update(0u);
-                f54uDestinationMap->Update(0u);
-                std::vector<MapMemberPartitionCursor> refreshed;
-                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
-                        f67aGroupIdentity, refreshed) == 2u)
-                {
-                    auto const source = std::find_if(
-                        refreshed.begin(), refreshed.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aSourcePartition; });
-                    auto const destination = std::find_if(
-                        refreshed.begin(), refreshed.end(),
-                        [&](MapMemberPartitionCursor const& cursor)
-                        { return cursor.partition == f67aOriginalDestinationPartition; });
-                    f67aFreshAfterExpiry =
-                        source != refreshed.end() &&
-                        destination != refreshed.end() &&
-                        source->completeness == ObservationCompleteness::Complete &&
-                        destination->completeness == ObservationCompleteness::Complete &&
-                        source->hasCompleteObservation &&
-                        destination->hasCompleteObservation &&
-                        source->epoch.value > f67aSourceEpochAfterTransfer &&
-                        destination->epoch.value > f67aDestinationEpochAfterTransfer;
-                }
-            
-            }
-
-            if (f54uMember->IsInWorld() &&
-                f54uMember->GetMap() == f54uDestinationMap)
-                f54uDestinationMap->Remove(f54uMember, false);
-            if (!f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr)
-                f67aInitialTransferRestored = map.Add(f54uMember);
-            else
-                f67aInitialTransferRestored =
-                    f54uMember->IsInWorld() && f54uMember->GetMap() == &map;
-            f67aInitialTransferRestored = f67aInitialTransferRestored &&
-                group->IsMember(f54uGuid) && f54uMember->GetGroup() == group.get() &&
-                group->GetMembersCount() == players.size() &&
-                map.GetUnit(f54uGuid) == f54uMember;
-        }
-        for (std::size_t index = 0; index < f67aSavedMemberAIs.size(); ++index)
-            if (players[index])
-                players[index]->SetAI(f67aSavedMemberAIs[index]);
-
-        healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+            healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
             if (f54nDesperatePrayer->Category)
                 healer->RemoveSpellCategoryCooldown(
                     f54nDesperatePrayer->Category, false);
@@ -17648,6 +17501,153 @@ if (f54mPassed)
                     source->members.size() == players.size();
             }
         }
+
+        // Run the real cross-Map partition lifecycle before F54u queues a
+        // SpellEvent. Map::Update and the stale-cursor aging interval must not
+        // advance or mutate the independent deferred-spell regression.
+        if (f67aRosterPublished && f54uMember->IsInWorld() &&
+            f54uMember->GetMap() == &map && map.GetUnit(f54uGuid) == f54uMember)
+        {
+            map.Remove(f54uMember, false);
+            bool const f67aDetachedFromSource =
+                !f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr &&
+                map.GetUnit(f54uGuid) == nullptr;
+            bool const f67aGroupPreserved =
+                group->IsMember(f54uGuid) && f54uMember->GetGroup() == group.get() &&
+                group->GetMembersCount() == players.size();
+            bool f67aPreflightAdded = false;
+            if (f67aDetachedFromSource && f67aGroupPreserved)
+                f67aPreflightAdded = f54uDestinationMap->Add(f54uMember);
+            bool const f67aOnDestination = f67aPreflightAdded &&
+                f54uMember->IsInWorld() &&
+                f54uMember->GetMap() == f54uDestinationMap &&
+                f54uDestinationMap->GetUnit(f54uGuid) == f54uMember;
+            if (f67aOnDestination)
+            {
+                // Each Map publishes its own part of this same Group roster.
+                map.Update(0u);
+                f54uDestinationMap->Update(0u);
+                std::vector<MapMemberPartitionCursor> transferred;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, transferred) == 2u)
+                {
+                    auto const source = std::find_if(
+                        transferred.begin(), transferred.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        transferred.begin(), transferred.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aTwoMapPartitions =
+                        source != transferred.end() &&
+                        destination != transferred.end() &&
+                        source->partition != destination->partition;
+                    f67aSourceAfterTransferComplete =
+                        source != transferred.end() &&
+                        source->completeness == ObservationCompleteness::Complete &&
+                        source->hasCompleteObservation &&
+                        source->members.size() + 1u == players.size() &&
+                        std::none_of(
+                            source->members.begin(), source->members.end(),
+                            [f54uGuid](MapMemberObservation const& member)
+                            { return member.memberGuid == f54uGuid.GetRawValue(); });
+                    f67aDestinationAfterTransferComplete =
+                        destination != transferred.end() &&
+                        destination->completeness == ObservationCompleteness::Complete &&
+                        destination->hasCompleteObservation &&
+                        destination->members.size() == 1u;
+                    if (source != transferred.end())
+                        f67aSourceEpochAfterTransfer = source->epoch.value;
+                    if (destination != transferred.end())
+                    {
+                        f67aDestinationEpochAfterTransfer = destination->epoch.value;
+                        f67aMovedMemberOnDestination = std::any_of(
+                            destination->members.begin(), destination->members.end(),
+                            [f54uGuid, f54uMember](MapMemberObservation const& member)
+                            {
+                                return member.memberGuid == f54uGuid.GetRawValue() &&
+                                    member.bindingGeneration.value ==
+                                        f54uMember->GetPartyBotBindingGeneration();
+                            });
+                    }
+                }
+
+                // Age both real Core partitions beyond the configured five
+                // seconds and exercise the registry's World-thread stale sweep.
+                std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+                uint32 const expiryNow = WorldTimer::getMSTime();
+                std::size_t const expired =
+                    MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+                        expiryNow, 5000u);
+                f67aExpiryTriggered = expired >= 2u;
+                std::vector<MapMemberPartitionCursor> expiredCursors;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, expiredCursors) == 2u)
+                {
+                    auto const source = std::find_if(
+                        expiredCursors.begin(), expiredCursors.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        expiredCursors.begin(), expiredCursors.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aExpiredUnknown =
+                        source != expiredCursors.end() &&
+                        destination != expiredCursors.end() &&
+                        source->completeness == ObservationCompleteness::Unknown &&
+                        destination->completeness == ObservationCompleteness::Unknown &&
+                        !source->hasCompleteObservation &&
+                        !destination->hasCompleteObservation &&
+                        source->members.empty() && destination->members.empty();
+                }
+
+                // The next real Map ticks must recover Complete without
+                // resetting either partition's monotonically increasing epoch.
+                map.Update(0u);
+                f54uDestinationMap->Update(0u);
+                std::vector<MapMemberPartitionCursor> refreshed;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, refreshed) == 2u)
+                {
+                    auto const source = std::find_if(
+                        refreshed.begin(), refreshed.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        refreshed.begin(), refreshed.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aFreshAfterExpiry =
+                        source != refreshed.end() &&
+                        destination != refreshed.end() &&
+                        source->completeness == ObservationCompleteness::Complete &&
+                        destination->completeness == ObservationCompleteness::Complete &&
+                        source->hasCompleteObservation &&
+                        destination->hasCompleteObservation &&
+                        source->epoch.value > f67aSourceEpochAfterTransfer &&
+                        destination->epoch.value > f67aDestinationEpochAfterTransfer;
+                }
+            
+            }
+
+            if (f54uMember->IsInWorld() &&
+                f54uMember->GetMap() == f54uDestinationMap)
+                f54uDestinationMap->Remove(f54uMember, false);
+            if (!f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr)
+                f67aInitialTransferRestored = map.Add(f54uMember);
+            else
+                f67aInitialTransferRestored =
+                    f54uMember->IsInWorld() && f54uMember->GetMap() == &map;
+            f67aInitialTransferRestored = f67aInitialTransferRestored &&
+                group->IsMember(f54uGuid) && f54uMember->GetGroup() == group.get() &&
+                group->GetMembersCount() == players.size() &&
+                map.GetUnit(f54uGuid) == f54uMember;
+        }
+        for (std::size_t index = 0; index < f67aSavedMemberAIs.size(); ++index)
+            if (players[index])
+                players[index]->SetAI(f67aSavedMemberAIs[index]);
 
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
         if (f54nDesperatePrayer->Category)

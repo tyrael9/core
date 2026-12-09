@@ -19729,8 +19729,12 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     uint64 const successItemUseId = potion
         ? successPlayer->CastItemUseSpell(potion, validTargets) : 0;
 
+    // ItemUse terminal delivery is independent of the current cast slot.
+    // Instant/batched item effects can clear CURRENT_GENERIC_SPELL before
+    // their aggregate terminal and inventory mutation have been observed.
     for (uint32 tick = 0; tick < 8 &&
-         successPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
+         (successAI.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
+          successPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL)); ++tick)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
         map.Update(250);
@@ -19758,6 +19762,10 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         successItemUseCapture->events[0].observedMutationCount == successMutationCount &&
         successMutationCount >= 1 &&
         successAI.m_partyBotEngine.GetPendingItemUseCount() == 0;
+    bool const successTerminalSettled =
+        successAI.m_partyBotEngine.GetPendingItemUseCount() == 0 &&
+        successItemUseCapture->events.size() == 1 &&
+        successItemUseCapture->events[0].itemUseId == successItemUseId;
     successPlayer->SetAI(nullptr);
     successSession.LogoutPlayer(false);
     bool const successPlayerCleaned = successSession.GetPlayer() == nullptr;
@@ -19801,7 +19809,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         ? rejectedPlayer->CastItemUseSpell(noChargePotion, rejectedTargets) : 0;
 
     for (uint32 tick = 0; tick < 4 &&
-         rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
+         (rejectedAI.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
+          rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL)); ++tick)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
         map.Update(250);
@@ -19813,7 +19822,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         rejectedStillOwned->GetCount() == 1 &&
         rejectedStillOwned->GetSpellCharges(spellSlot) == 0 &&
         rejectedPlayer->GetHealth() == rejectedHealthBefore &&
-        rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+        rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr &&
+        rejectedAI.m_partyBotEngine.GetPendingItemUseCount() == 0;
     bool const rejectedAggregate = rejectedListenerAdded &&
         rejectedItemUseId != 0 &&
         rejectedItemUseCapture->events.size() == 1 &&
@@ -20262,8 +20272,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         delayedTargetCleaned ? 1u : 0u);
 
     bool const passed = successfulUse && rejectedWithoutConsumption &&
-        successfulAggregate && rejectedAggregate &&
-        multiSlotFixturePassed && multiPlayerCleaned &&
+        successfulAggregate && successTerminalSettled &&
+        rejectedAggregate && multiSlotFixturePassed && multiPlayerCleaned &&
         successPlayerCleaned && rejectedPlayerCleaned &&
         delayedCancellationFixturePassed;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,

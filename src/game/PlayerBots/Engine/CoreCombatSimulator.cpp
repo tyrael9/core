@@ -40376,10 +40376,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         mixedParticipants && transferRebind && membershipStable &&
         expiryUnknown && freshEpoch && boundedRows;
 
+    uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
     sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
-        static_cast<uint32>(maps.size()),
+        mapCount,
         roster20 ? 1u : 0u, partitions20 ? 1u : 0u,
         unique20 ? 1u : 0u, subgroups20 ? 1u : 0u,
         roster40 ? 1u : 0u, partitions40 ? 1u : 0u,

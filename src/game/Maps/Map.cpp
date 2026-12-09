@@ -77,13 +77,17 @@ std::atomic<std::uint64_t> s_partyBotRuntimeIdentityGeneration(0);
 
 std::uint64_t NextPartyBotRuntimeIdentityGeneration()
 {
-    std::uint64_t generation =
-        s_partyBotRuntimeIdentityGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
-    // Reserve zero as "not bound" even when the unsigned counter wraps.
-    if (!generation)
-        generation =
-            s_partyBotRuntimeIdentityGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
-    return generation;
+    std::uint64_t generation = s_partyBotRuntimeIdentityGeneration.load(
+        std::memory_order_relaxed);
+    while (generation != std::numeric_limits<std::uint64_t>::max())
+    {
+        if (s_partyBotRuntimeIdentityGeneration.compare_exchange_weak(
+                generation, generation + 1, std::memory_order_relaxed,
+                std::memory_order_relaxed))
+            return generation + 1;
+    }
+    // Exhaustion fails closed: zero remains the invalid/unbound identity.
+    return 0;
 }
 }
 
@@ -1394,11 +1398,15 @@ void Map::Remove(Player* player, bool remove)
     std::uint64_t const oldBindingGeneration = player->GetPartyBotBindingGeneration();
     if (oldBindingGeneration)
     {
+        // Reserve a tombstone from the same process-wide token source, so a
+        // later Map::Add() always gets a strictly greater binding generation.
+        std::uint64_t const tombstoneBindingGeneration =
+            NextPartyBotRuntimeIdentityGeneration();
         PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
             GetId(), GetInstanceId(), GetPartyBotPartitionGeneration() };
         PartyBotEngine::MapMemberPartitionRegistry::Instance().InvalidateMember(
             partition, player->GetObjectGuid().GetRawValue(),
-            oldBindingGeneration, WorldTimer::getMSTime());
+            oldBindingGeneration, tombstoneBindingGeneration, WorldTimer::getMSTime());
     }
     player->SetPartyBotBindingGeneration(0);
 

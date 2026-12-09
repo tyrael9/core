@@ -19695,6 +19695,14 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         std::vector<ItemUseTerminalEvent> events;
     };
 
+    // These Players exercise Core item-use hooks only; they are not registered
+    // PartyBots and have no PlayerBotEntry/real Group lifecycle. Keep their AI
+    // decision timer dormant while Map::Update advances actual Core SpellEvents.
+    auto suppressPassiveItemUseDecisionTicks = [](PartyBotAI& ai)
+    {
+        ai.m_updateTimer.Reset(600000);
+    };
+
     // First Player proves the successful ON_USE path using the same implicit
     // self-target semantics as HandleUseItemOpcode (no explicit unit target).
     WorldSession successSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -19711,11 +19719,10 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     PartyBotAI successAI(successPlayer, map.GetId(), map.GetInstanceId(),
                          successPlayer->GetPositionX(), successPlayer->GetPositionY(),
                          successPlayer->GetPositionZ(), successPlayer->GetOrientation());
-    // This fixture starts after bot bootstrap. Its first UpdateAI initialization
-    // restores health to 100%; allowing that tick to race the in-flight potion
-    // would make the self-heal spell fail its final CheckCast and leave the
-    // item-use child correctly Failed with no consumption.
-    successAI.m_initialized = true;
+    // This is a passive item-use observer, not a running PartyBot. Avoid
+    // bootstrap health refill and all owner/Group lifecycle branches; Core
+    // Map::Update must still advance SpellEvents during the delayed fixtures.
+    suppressPassiveItemUseDecisionTicks(successAI);
     successAI.SetPlayer(successPlayer);
     successPlayer->SetAI(&successAI);
     std::shared_ptr<SimulatorItemUseCapture> successItemUseCapture(
@@ -19829,6 +19836,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     PartyBotAI rejectedAI(rejectedPlayer, map.GetId(), map.GetInstanceId(),
                           rejectedPlayer->GetPositionX(), rejectedPlayer->GetPositionY(),
                           rejectedPlayer->GetPositionZ(), rejectedPlayer->GetOrientation());
+    suppressPassiveItemUseDecisionTicks(rejectedAI);
     rejectedAI.SetPlayer(rejectedPlayer);
     rejectedPlayer->SetAI(&rejectedAI);
     std::shared_ptr<SimulatorItemUseCapture> rejectedItemUseCapture(
@@ -19915,6 +19923,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             PartyBotAI multiAI(multiPlayer, map.GetId(), map.GetInstanceId(),
                                multiPlayer->GetPositionX(), multiPlayer->GetPositionY(),
                                multiPlayer->GetPositionZ(), multiPlayer->GetOrientation());
+            suppressPassiveItemUseDecisionTicks(multiAI);
             multiAI.SetPlayer(multiPlayer);
             multiPlayer->SetAI(&multiAI);
             std::shared_ptr<SimulatorItemUseCapture> multiCapture(
@@ -20086,6 +20095,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 preCancelPlayer, map.GetId(), map.GetInstanceId(),
                 preCancelPlayer->GetPositionX(), preCancelPlayer->GetPositionY(),
                 preCancelPlayer->GetPositionZ(), preCancelPlayer->GetOrientation());
+            suppressPassiveItemUseDecisionTicks(preCancelAI);
             preCancelAI.SetPlayer(preCancelPlayer);
             preCancelPlayer->SetAI(&preCancelAI);
             std::shared_ptr<SimulatorItemUseCapture> capture(
@@ -20162,6 +20172,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 postCancelPlayer, map.GetId(), map.GetInstanceId(),
                 postCancelPlayer->GetPositionX(), postCancelPlayer->GetPositionY(),
                 postCancelPlayer->GetPositionZ(), postCancelPlayer->GetOrientation());
+            suppressPassiveItemUseDecisionTicks(postCancelAI);
             postCancelAI.SetPlayer(postCancelPlayer);
             postCancelPlayer->SetAI(&postCancelAI);
             std::shared_ptr<SimulatorItemUseCapture> capture(

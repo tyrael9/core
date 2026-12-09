@@ -647,6 +647,7 @@ class Map : public GridRefManager<NGridType>
 
         void SendObjectUpdates();
         void UpdateVisibilityForRelocations();
+        void PublishPartyBotMemberPartitionFrame();
 
         bool                    m_processingSendObjUpdates = false;
         uint32                  m_objUpdatesThreads = 0;

@@ -51,7 +51,6 @@
 #include <algorithm>
 #include <cassert>
 #include <atomic>
-#include <thread>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -12206,8 +12205,20 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
     assert(registry.CopyCurrentComplete(group, firstMap, copied));
     assert(copied.members.size() == 1);
     assert(copied.members.front().bindingGeneration.value == 2);
-    assert(registry.PublishFrame(firstMap, 900, frame) ==
-        MapMemberPartitionRegistry::PublishResult::StaleSampleTime);
+
+    // A malformed newer lifetime cannot evict a valid current partition.
+    MapPartitionIdentity malformedMap = firstMap;
+    malformedMap.lifetimeGeneration = 99;
+    MapMemberPartitionObservation malformed = first;
+    malformed.partition = malformedMap;
+    malformed.members.front().validFields |= (1u << 31);
+    std::vector<MapMemberPartitionObservation> malformedFrame(1, malformed);
+    assert(registry.PublishFrame(malformedMap, 5, malformedFrame) ==
+        MapMemberPartitionRegistry::PublishResult::InvalidObservation);
+    assert(registry.CopyCurrentComplete(group, firstMap, copied));
+    assert(copied.members.front().bindingGeneration.value == 2);
+
+    assert(registry.PublishFrame(firstMap, 900, frame) ==        MapMemberPartitionRegistry::PublishResult::StaleSampleTime);
     assert(registry.CopyCurrentComplete(group, firstMap, copied));
     assert(copied.sampledAtMs == 1000);
 

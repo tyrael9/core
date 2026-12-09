@@ -44,32 +44,27 @@ public:
 
         std::lock_guard<std::mutex> lock(m_mutex);
         MapKey const key(partition.mapId, partition.instanceId);
-        PartitionState& state = m_partitions[key];
-        if (state.identity.IsValid())
+        PartitionState previous;
+        auto const current = m_partitions.find(key);
+        if (current != m_partitions.end() && current->second.identity.IsValid())
         {
-            if (partition.lifetimeGeneration < state.identity.lifetimeGeneration)
+            if (partition.lifetimeGeneration < current->second.identity.lifetimeGeneration)
                 return PublishResult::StalePartition;
-            if (partition.lifetimeGeneration == state.identity.lifetimeGeneration)
+            if (partition.lifetimeGeneration == current->second.identity.lifetimeGeneration)
             {
-                if (state.identity != partition)
+                if (current->second.identity != partition)
                     return PublishResult::InvalidPartition;
-                if (state.retired)
+                if (current->second.retired)
                     return PublishResult::RetiredPartition;
-                if (state.hasSample && !GroupRaid::ObservationSampleIsNotOlder(
-                        sampledAtMs, state.sampledAtMs))
+                if (current->second.hasSample && !GroupRaid::ObservationSampleIsNotOlder(
+                        sampledAtMs, current->second.sampledAtMs))
                     return PublishResult::StaleSampleTime;
-            }
-            else
-            {
-                // A new Map object reused this (map, instance) pair. Replace
-                // its frame; delayed writers from the old lifetime are fenced.
-                state = PartitionState();
-                state.identity = partition;
+                previous = current->second;
             }
         }
-        else
-            state.identity = partition;
 
+        // Validate and build the complete replacement off to the side. A bad
+        // frame must never partly mutate/retire an existing Map partition.
         std::map<std::uint32_t, GroupRaid::MapMemberPartitionCursor> nextGroups;
         for (GroupRaid::MapMemberPartitionObservation const& source : observations)
         {
@@ -82,10 +77,10 @@ public:
                 return PublishResult::DuplicateGroup;
 
             GroupRaid::MapMemberPartitionCursor cursor;
-            auto previous = state.groups.find(groupId);
-            if (previous != state.groups.end() && previous->second.group == source.group)
+            auto previousGroup = previous.groups.find(groupId);
+            if (previousGroup != previous.groups.end() && previousGroup->second.group == source.group)
             {
-                cursor = previous->second;
+                cursor = previousGroup->second;
                 if (cursor.epoch.value == std::numeric_limits<std::uint64_t>::max())
                     return PublishResult::EpochExhausted;
             }
@@ -104,9 +99,12 @@ public:
             nextGroups.emplace(groupId, std::move(cursor));
         }
 
-        state.groups.swap(nextGroups);
-        state.sampledAtMs = sampledAtMs;
-        state.hasSample = true;
+        PartitionState replacement;
+        replacement.identity = partition;
+        replacement.sampledAtMs = sampledAtMs;
+        replacement.hasSample = true;
+        replacement.groups.swap(nextGroups);
+        m_partitions[key] = std::move(replacement);
         return PublishResult::Accepted;
     }
 

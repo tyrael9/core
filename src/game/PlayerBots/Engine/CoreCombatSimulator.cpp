@@ -19711,6 +19711,11 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     PartyBotAI successAI(successPlayer, map.GetId(), map.GetInstanceId(),
                          successPlayer->GetPositionX(), successPlayer->GetPositionY(),
                          successPlayer->GetPositionZ(), successPlayer->GetOrientation());
+    // This fixture starts after bot bootstrap. Its first UpdateAI initialization
+    // restores health to 100%; allowing that tick to race the in-flight potion
+    // would make the self-heal spell fail its final CheckCast and leave the
+    // item-use child correctly Failed with no consumption.
+    successAI.m_initialized = true;
     successAI.SetPlayer(successPlayer);
     successPlayer->SetAI(&successAI);
     std::shared_ptr<SimulatorItemUseCapture> successItemUseCapture(
@@ -19755,8 +19760,21 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             ItemUseAggregateStatus::AllSucceeded &&
         successItemUseCapture->events[0].childCount == 1 &&
         successItemUseCapture->events[0].completedChildCount == 1 &&
+        successItemUseCapture->events[0].children[0].spellId ==
+            potionPrototype->Spells[spellSlot].SpellId &&
+        successItemUseCapture->events[0].children[0].status ==
+            ItemUseChildStatus::Succeeded &&
         successItemUseCapture->events[0].observedMutationCount == successMutationCount &&
-        successMutationCount >= 1 &&
+        successMutationCount == 1 &&
+        successMutation.itemUseId == successItemUseId &&
+        successMutation.childId ==
+            successItemUseCapture->events[0].children[0].childId &&
+        successMutation.itemGuid == potionGuid.GetRawValue() &&
+        successMutation.itemEntry == potionPrototype->ItemId &&
+        successMutation.kind == ItemUseMutationKind::ItemDestroyed &&
+        successMutation.phase == ItemUseMutationPhase::BeforeEffects &&
+        successMutation.beforeCount == 1 && successMutation.afterCount == 0 &&
+        !successMutation.itemExistsAfter &&
         successAI.m_partyBotEngine.GetPendingItemUseCount() == 0;
     ItemUseTerminalEvent const* successEvent =
         successItemUseCapture->events.empty()

@@ -12239,12 +12239,12 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
     assert(partitions.front().completeness == ObservationCompleteness::Partial);
 
     MapMemberPartitionObservation rebound = first;
-    rebound.members.front().bindingGeneration.value = 3;
+    rebound.members.front().bindingGeneration.value = 4;
     frame.assign(1, rebound);
     assert(registry.PublishFrame(firstMap, 1300, frame) ==
         MapMemberPartitionRegistry::PublishResult::Accepted);
     assert(registry.CopyCurrentComplete(group, firstMap, copied));
-    assert(copied.members.front().bindingGeneration.value == 3);
+    assert(copied.members.front().bindingGeneration.value == 4);
 
     // A new Map object reusing the same map/instance supersedes the old one.
     MapPartitionIdentity replacementMap = firstMap;

@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_MAP_MEMBER_PARTITION_REGISTRY_H
 
 #include "GroupRaidContract.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -114,6 +115,7 @@ public:
         GroupRaid::MapPartitionIdentity const& partition,
         Guid memberGuid,
         std::uint64_t expectedBindingGeneration,
+        std::uint64_t tombstoneBindingGeneration,
         std::uint32_t sampledAtMs)
     {
         if (!partition.IsValid() || !memberGuid || !expectedBindingGeneration)
@@ -139,8 +141,12 @@ public:
             if (member == cursor.members.end() || member->memberGuid != memberGuid ||
                 member->bindingGeneration.value != expectedBindingGeneration)
                 continue;
-            if (cursor.epoch.value == std::numeric_limits<std::uint64_t>::max())
+            if (cursor.epoch.value == std::numeric_limits<std::uint64_t>::max() ||
+                tombstoneBindingGeneration <= expectedBindingGeneration)
             {
+                // Exhausted epochs/bindings cannot be safely rebound. Freeze
+                // this cursor permanently rather than allowing uint64 wrap.
+                cursor.epoch.value = std::numeric_limits<std::uint64_t>::max();
                 cursor.members.clear();
                 cursor.hasCompleteObservation = false;
                 cursor.completeness = GroupRaid::ObservationCompleteness::Unknown;
@@ -148,10 +154,9 @@ public:
             else
             {
                 ++cursor.epoch.value;
-                // Reserve the next process binding token as a tombstone. Any
-                // delayed frame carrying the detached actor's exact token is
-                // rejected; a later Map::Add receives a strictly newer token.
-                member->bindingGeneration.value = expectedBindingGeneration + 1;
+                // The tombstone is reserved from the same process-wide token
+                // source as Map/Player identities, so the next Add is greater.
+                member->bindingGeneration.value = tombstoneBindingGeneration;
                 cursor.completeness = GroupRaid::ObservationCompleteness::Partial;
             }
             cursor.sampledAtMs = sampledAtMs;
@@ -165,6 +170,50 @@ public:
         return invalidated;
     }
 
+    // World-thread freshness sweep. Expired observations become Unknown,
+    // but Group/Map identity and epoch fences survive so the next fresh Map
+    // frame advances rather than restarting its partition epoch.
+    std::size_t ExpireStalePartitions(std::uint32_t nowMs, std::uint32_t maxAgeMs)
+    {
+        if (maxAgeMs >= 0x80000000u)
+            return 0;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::size_t expiredPartitions = 0;
+        for (auto& partition : m_partitions)
+        {
+            PartitionState& state = partition.second;
+            if (!state.identity.IsValid() || state.retired || !state.hasSample ||
+                state.groups.empty())
+                continue;
+            bool partitionExpired = false;
+            for (auto& group : state.groups)
+            {
+                GroupRaid::MapMemberPartitionCursor& cursor = group.second;
+                bool const clockIsNotOlder = GroupRaid::ObservationSampleIsNotOlder(
+                    nowMs, cursor.sampledAtMs);
+                std::uint32_t const ageMs =
+                    static_cast<std::uint32_t>(nowMs - cursor.sampledAtMs);
+                if (clockIsNotOlder && ageMs <= maxAgeMs)
+                    continue;
+                // Freshness is per (Group, Map) cursor. A removal in one
+                // Group must not refresh another Group on the same Map.
+                cursor.members.clear();
+                cursor.hasCompleteObservation = false;
+                cursor.completeness = GroupRaid::ObservationCompleteness::Unknown;
+                cursor.sampledAtMs = nowMs;
+                partitionExpired = true;
+            }
+            if (partitionExpired)
+            {
+                // Fence frames captured before the sweep; preserve each
+                // cursor epoch so the next frame remains monotonic.
+                state.sampledAtMs = nowMs;
+                state.hasSample = true;
+                ++expiredPartitions;
+            }
+        }
+        return expiredPartitions;
+    }
     // Only the exact Map lifetime may retire a partition. Old cleanup cannot
     // erase a newer Map that reused the same map/instance pair.
     bool RetirePartition(GroupRaid::MapPartitionIdentity const& partition)

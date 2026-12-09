@@ -31,6 +31,7 @@
 #include "Group.h"
 #include "ObjectMgr.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
+#include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
 #include "ZoneScriptMgr.h"
 #include "Map.h"
 #include "BattleGround.h"
@@ -345,8 +346,7 @@ void MapManager::Update(uint32 diff)
         groupRosterFrame.push_back(std::move(observation));
     }
     PartyBotEngine::GroupRosterRegistry::Instance().PublishFrame(groupRosterFrame);
-
-    uint32 mapsDiff = (uint32)i_timer.GetCurrent();
+    // Expire stalled Map observations after the previous fan-out has joined = (uint32)i_timer.GetCurrent();
     asyncMapUpdating = true;
 
     int continentsIdx = 0;

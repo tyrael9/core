@@ -12019,7 +12019,8 @@ void TestMemberBindingGenerationIsIndependentAndMonotonic()
 void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
 {
     using namespace PartyBotEngine::GroupRaid;
-    GroupRosterRegistry& registry = GroupRosterRegistry::Instance();
+    PartyBotEngine::GroupRosterRegistry& registry =
+        PartyBotEngine::GroupRosterRegistry::Instance();
     registry.ClearForTests();
 
     GroupIdentity firstIdentity;

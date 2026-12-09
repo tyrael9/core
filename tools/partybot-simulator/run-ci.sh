@@ -1275,19 +1275,24 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54u kept the queued recipient alive an
     echo "[PartyBotSimulator] F54u cross-Map recipient PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+f54u_line="$(grep -F '[PartyBotSimulator] F54u cross-Map Group recipient:' "$LOG_FILE" | tail -n 1 || true)"
+if [[ "$f54u_line" != *"locationRestored=1"* ]]; then
+    echo "[PartyBotSimulator] F54u did not restore the queued recipient's exact source location." | tee -a "$LOG_FILE"
+    exit 1
+fi
 
 f67a_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c cross-Map partition lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
 if [[ -z "$f67a_line" ]]; then
     echo "[PartyBotSimulator] The Phase 2c cross-Map partition lifecycle summary was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-for expected in "rosterPublished=1" "sourceBeforeComplete=1" "twoMapPartitions=1" "sourceCompleteAfterTransfer=1" "destinationCompleteAfterTransfer=1" "movedMemberOnDestination=1" "expiryTriggered=1" "expiredUnknown=1" "freshAfterExpiry=1" "oldDestinationRetired=1" "mapRecreated=1" "recreatedPartitionCaptured=1" "memberRestored=1" "recreatedMapRetired=1" "cleanup=1"; do
+for expected in "rosterPublished=1" "sourceBeforeComplete=1" "twoMapPartitions=1" "sourceCompleteAfterTransfer=1" "destinationCompleteAfterTransfer=1" "movedMemberOnDestination=1" "expiryTriggered=1" "expiredUnknown=1" "freshAfterExpiry=1" "oldDestinationRetired=1" "mapRecreated=1" "recreatedPartitionCaptured=1" "memberRestored=1" "recreatedMapRetired=1" "positionRestored=1" "cleanup=1"; do
     if [[ "$f67a_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F67a cross-Map lifecycle assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F67a exercised real cross-Map Group observation partitions, verified source/destination ownership after transfer, expired both live cursors to Unknown, observed fresh epoch continuation, retired the destroyed destination Map, recreated a new instance/lifetime for the same map ID, captured the moved member again and restored all actors and bindings." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F67a exercised real cross-Map Group observation partitions, verified source/destination ownership after transfer, expired both live cursors to Unknown, observed fresh epoch continuation, retired the destroyed destination Map, recreated a new instance/lifetime for the same map ID, captured the moved member again, restored its exact source position and all actor/binding state." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The dedicated Phase 2c cross-Map lifecycle PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

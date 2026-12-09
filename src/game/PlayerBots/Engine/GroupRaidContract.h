@@ -378,8 +378,7 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         (event.kind == AssignmentEventKind::Expire &&
          record.state == AssignmentState::Expired) ||
         (event.kind == AssignmentEventKind::Cancel &&
-         record.state == AssignmentState::Cancelled &&
-         (authorityActor || ownerMatches)))
+         record.state == AssignmentState::Cancelled && authorityActor))
         return AssignmentApplyResult::Duplicate;
 
     switch (event.kind)
@@ -454,7 +453,8 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             return AssignmentApplyResult::Applied;
 
         case AssignmentEventKind::Cancel:
-            if (!authorityActor && !ownerMatches)
+            // Shared ownership is released only by the Group/Raid authority.
+            if (!authorityActor)
                 return AssignmentApplyResult::WrongOwner;
             if (!IsActiveAssignmentState(record.state))
                 return AssignmentApplyResult::IllegalTransition;
@@ -462,10 +462,11 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             return AssignmentApplyResult::Applied;
 
         case AssignmentEventKind::Transfer:
+            // Only the one Group/Raid authority may transfer shared ownership.
+            if (!authorityActor)
+                return AssignmentApplyResult::WrongOwner;
             if (record.ownerGuid == 0)
                 return AssignmentApplyResult::MissingOwner;
-            if (!ownerMatches)
-                return AssignmentApplyResult::WrongOwner;
             if (!IsActiveAssignmentState(record.state))
                 return AssignmentApplyResult::IllegalTransition;
             if (event.newOwnerGuid == 0 ||

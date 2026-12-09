@@ -11458,6 +11458,11 @@ void TestGroupRaidAssignmentTransferFencesPredecessorTerminals()
 
     event.kind = AssignmentEventKind::Transfer;
     event.newOwnerGuid = 7002;
+    // The current Bot owner may report action outcomes, but cannot transfer
+    // the Group/Raid-wide assignment authority to another owner.
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::WrongOwner);
+    assert(record.generation.value == 1 && record.ownerGuid == 7001);
+    event.actorGuid = 0; // The global Group/Raid authority commits the transfer.
     assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
     assert(record.generation.value == 2);
     assert(record.ownerGuid == 7002);
@@ -11523,6 +11528,10 @@ void TestGroupRaidAssignmentExpiryUsesWrapSafeTimeAndExplicitEvidence()
         EncounterIdentity(), id, generation, epoch, false, 0));
     event.kind = AssignmentEventKind::Cancel;
     event.nowMs = 0;
+    event.actorGuid = 5001;
+    assert(ApplyAssignmentEvent(cancelled, event) == AssignmentApplyResult::WrongOwner);
+    assert(cancelled.state == AssignmentState::Proposed);
+    event.actorGuid = 0;
     assert(ApplyAssignmentEvent(cancelled, event) == AssignmentApplyResult::Applied);
     assert(cancelled.state == AssignmentState::Cancelled);
 }

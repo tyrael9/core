@@ -17391,6 +17391,27 @@ if (f54mPassed)
     uint32 f54uManaBefore = 0, f54uManaAfter = 0, f54uEventUpdates = 0;
     float f54uThreatDelta = 0.0f;
     bool f54uPassed = false;
+    bool f67aPassed = false;
+    bool f67aRosterPublished = false;
+    bool f67aSourceBeforeComplete = false;
+    bool f67aTwoMapPartitions = false;
+    bool f67aSourceAfterTransferComplete = false;
+    bool f67aDestinationAfterTransferComplete = false;
+    bool f67aMovedMemberOnDestination = false;
+    bool f67aExpiryTriggered = false;
+    bool f67aExpiredUnknown = false;
+    bool f67aFreshAfterExpiry = false;
+    bool f67aOldDestinationRetired = false;
+    bool f67aMapRecreated = false;
+    bool f67aRecreatedPartitionCaptured = false;
+    bool f67aMemberRestoredAfterRecreate = false;
+    bool f67aRecreatedMapRetired = false;
+    bool f67aCleanup = false;
+    MapPartitionIdentity f67aSourcePartition;
+    MapPartitionIdentity f67aOriginalDestinationPartition;
+    MapPartitionIdentity f67aRecreatedDestinationPartition;
+    std::uint64_t f67aSourceEpochAfterTransfer = 0;
+    std::uint64_t f67aDestinationEpochAfterTransfer = 0;
 
     bool const f54uGate =
         f54tPassed && healer && f54uMember && group && f54uDestinationMap &&
@@ -17414,6 +17435,59 @@ if (f54mPassed)
         uint32 const f54uSavedHealerHealth = healer->GetHealth();
         uint32 const f54uSavedHealerMana = healer->GetPower(POWER_MANA);
         uint32 const f54uSavedMemberHealth = f54uMember->GetHealth();
+
+        // Publish the complete Group roster at the World->Map boundary and
+        // capture the real source Map partition before transfer.
+        f67aSourcePartition = {
+            map.GetId(), map.GetInstanceId(), map.GetPartyBotPartitionGeneration() };
+        f67aOriginalDestinationPartition = {
+            f54uDestinationMap->GetId(), f54uDestinationMap->GetInstanceId(),
+            f54uDestinationMap->GetPartyBotPartitionGeneration() };
+        GroupRosterObservation f67aRoster;
+        f67aRoster.group.coreGroupId = group->GetId();
+        f67aRoster.group.generation = group->GetPartyBotLifetimeGeneration();
+        f67aRoster.sampledAtMs = WorldTimer::getMSTime();
+        f67aRoster.completeness = ObservationCompleteness::Complete;
+        f67aRoster.rosterType = group->isRaidGroup()
+            ? GroupRosterType::Raid : GroupRosterType::Party;
+        f67aRoster.members.reserve(group->GetMembersCount());
+        for (Group::MemberSlotList::const_iterator slot =
+                 group->GetMemberSlots().begin();
+             slot != group->GetMemberSlots().end(); ++slot)
+        {
+            GroupRosterMember value;
+            value.guid = slot->guid.GetRawValue();
+            value.name = slot->name;
+            value.subgroup = slot->group;
+            value.assistant = slot->assistant;
+            f67aRoster.members.push_back(std::move(value));
+        }
+        std::vector<GroupRosterObservation> f67aRosterFrame;
+        f67aRosterFrame.push_back(std::move(f67aRoster));
+        f67aRosterPublished =
+            GroupRosterRegistry::Instance().PublishFrame(f67aRosterFrame) == 1u &&
+            f67aSourcePartition.IsValid() &&
+            f67aOriginalDestinationPartition.IsValid();
+
+        GroupIdentity const f67aGroupIdentity = {
+            group->GetId(), group->GetPartyBotLifetimeGeneration() };
+        if (f67aRosterPublished)
+        {
+            map.Update(0u);
+            std::vector<MapMemberPartitionCursor> sourceBefore;
+            if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                    f67aGroupIdentity, sourceBefore) == 1u)
+            {
+                auto const source = std::find_if(
+                    sourceBefore.begin(), sourceBefore.end(),
+                    [&](MapMemberPartitionCursor const& cursor)
+                    { return cursor.partition == f67aSourcePartition; });
+                f67aSourceBeforeComplete = source != sourceBefore.end() &&
+                    source->completeness == ObservationCompleteness::Complete &&
+                    source->hasCompleteObservation &&
+                    source->members.size() == players.size();
+            }
+        }
 
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
         if (f54nDesperatePrayer->Category)
@@ -17508,6 +17582,116 @@ if (f54mPassed)
                 f54uMember->GetMapId() == f54uDestinationMap->GetId() &&
                 f54uMember->GetInstanceId() == f54uDestinationMap->GetInstanceId() &&
                 f54uDestinationMap->GetUnit(f54uGuid) == f54uMember;
+
+            if (f54uLiveOnDestination && f67aRosterPublished)
+            {
+                // Each Map publishes its own part of this same Group roster.
+                map.Update(0u);
+                f54uDestinationMap->Update(0u);
+                std::vector<MapMemberPartitionCursor> transferred;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, transferred) == 2u)
+                {
+                    auto const source = std::find_if(
+                        transferred.begin(), transferred.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        transferred.begin(), transferred.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aTwoMapPartitions =
+                        source != transferred.end() &&
+                        destination != transferred.end() &&
+                        source->partition != destination->partition;
+                    f67aSourceAfterTransferComplete =
+                        source != transferred.end() &&
+                        source->completeness == ObservationCompleteness::Complete &&
+                        source->hasCompleteObservation &&
+                        source->members.size() + 1u == players.size() &&
+                        std::none_of(
+                            source->members.begin(), source->members.end(),
+                            [f54uGuid](MapMemberObservation const& member)
+                            { return member.memberGuid == f54uGuid.GetRawValue(); });
+                    f67aDestinationAfterTransferComplete =
+                        destination != transferred.end() &&
+                        destination->completeness == ObservationCompleteness::Complete &&
+                        destination->hasCompleteObservation &&
+                        destination->members.size() == 1u;
+                    if (source != transferred.end())
+                        f67aSourceEpochAfterTransfer = source->epoch.value;
+                    if (destination != transferred.end())
+                    {
+                        f67aDestinationEpochAfterTransfer = destination->epoch.value;
+                        f67aMovedMemberOnDestination = std::any_of(
+                            destination->members.begin(), destination->members.end(),
+                            [f54uGuid, f54uMember](MapMemberObservation const& member)
+                            {
+                                return member.memberGuid == f54uGuid.GetRawValue() &&
+                                    member.bindingGeneration.value ==
+                                        f54uMember->GetPartyBotBindingGeneration();
+                            });
+                    }
+                }
+
+                // Age both real Core partitions beyond the configured five
+                // seconds and exercise the registry's World-thread stale sweep.
+                std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+                uint32 const expiryNow = WorldTimer::getMSTime();
+                std::size_t const expired =
+                    MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+                        expiryNow, 5000u);
+                f67aExpiryTriggered = expired >= 2u;
+                std::vector<MapMemberPartitionCursor> expiredCursors;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, expiredCursors) == 2u)
+                {
+                    auto const source = std::find_if(
+                        expiredCursors.begin(), expiredCursors.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        expiredCursors.begin(), expiredCursors.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aExpiredUnknown =
+                        source != expiredCursors.end() &&
+                        destination != expiredCursors.end() &&
+                        source->completeness == ObservationCompleteness::Unknown &&
+                        destination->completeness == ObservationCompleteness::Unknown &&
+                        !source->hasCompleteObservation &&
+                        !destination->hasCompleteObservation &&
+                        source->members.empty() && destination->members.empty();
+                }
+
+                // The next real Map ticks must recover Complete without
+                // resetting either partition's monotonically increasing epoch.
+                map.Update(0u);
+                f54uDestinationMap->Update(0u);
+                std::vector<MapMemberPartitionCursor> refreshed;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, refreshed) == 2u)
+                {
+                    auto const source = std::find_if(
+                        refreshed.begin(), refreshed.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aSourcePartition; });
+                    auto const destination = std::find_if(
+                        refreshed.begin(), refreshed.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aOriginalDestinationPartition; });
+                    f67aFreshAfterExpiry =
+                        source != refreshed.end() &&
+                        destination != refreshed.end() &&
+                        source->completeness == ObservationCompleteness::Complete &&
+                        destination->completeness == ObservationCompleteness::Complete &&
+                        source->hasCompleteObservation &&
+                        destination->hasCompleteObservation &&
+                        source->epoch.value > f67aSourceEpochAfterTransfer &&
+                        destination->epoch.value > f67aDestinationEpochAfterTransfer;
+                }
+            }
+
             f54uSourceCannotResolve =
                 map.GetUnit(f54uGuid) == nullptr &&
                 map.GetPlayer(f54uGuid) == nullptr;
@@ -17664,6 +17848,137 @@ if (f54mPassed)
             f54uDestinationMapDeleted = true;
         }
 
+        // Map::~Map must retire the exact live destination partition. Create
+        // another real test Map with the same map ID but a new instance/life.
+        MapMemberPartitionCursor retiredDestinationCursor;
+        bool const oldDestinationStillCurrent =
+            MapMemberPartitionRegistry::Instance().CopyCurrentComplete(
+                f67aGroupIdentity, f67aOriginalDestinationPartition,
+                retiredDestinationCursor);
+        std::vector<MapMemberPartitionCursor> afterOriginalRetire;
+        std::size_t const remainingAfterRetire =
+            MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                f67aGroupIdentity, afterOriginalRetire);
+        f67aOldDestinationRetired =
+            !oldDestinationStillCurrent && remainingAfterRetire == 1u &&
+            afterOriginalRetire.front().partition == f67aSourcePartition;
+
+        Map* const f67aRecreatedMap = sMapMgr.CreateTestMap(
+            F54uDestinationMapId, true, f54uX, f54uY);
+        f67aMapRecreated = f67aOldDestinationRetired &&
+            f67aRecreatedMap &&
+            f67aRecreatedMap->GetId() == f67aOriginalDestinationPartition.mapId &&
+            f67aRecreatedMap->GetInstanceId() !=
+                f67aOriginalDestinationPartition.instanceId &&
+            f67aRecreatedMap->GetPartyBotPartitionGeneration() >
+                f67aOriginalDestinationPartition.lifetimeGeneration;
+
+        bool f67aRecreatedMemberAdded = false;
+        if (f67aMapRecreated && f54uMember->IsInWorld() &&
+            f54uMember->GetMap() == &map)
+        {
+            map.Remove(f54uMember, false);
+            if (!f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr)
+                f67aRecreatedMemberAdded = f67aRecreatedMap->Add(f54uMember);
+            if (f67aRecreatedMemberAdded)
+            {
+                map.Update(0u);
+                f67aRecreatedMap->Update(0u);
+                f67aRecreatedDestinationPartition = {
+                    f67aRecreatedMap->GetId(), f67aRecreatedMap->GetInstanceId(),
+                    f67aRecreatedMap->GetPartyBotPartitionGeneration() };
+                std::vector<MapMemberPartitionCursor> recreated;
+                if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, recreated) == 2u)
+                {
+                    auto const destination = std::find_if(
+                        recreated.begin(), recreated.end(),
+                        [&](MapMemberPartitionCursor const& cursor)
+                        { return cursor.partition == f67aRecreatedDestinationPartition; });
+                    f67aRecreatedPartitionCaptured =
+                        destination != recreated.end() &&
+                        destination->completeness == ObservationCompleteness::Complete &&
+                        destination->hasCompleteObservation &&
+                        destination->members.size() == 1u &&
+                        std::any_of(
+                            destination->members.begin(), destination->members.end(),
+                            [f54uGuid, f54uMember](MapMemberObservation const& member)
+                            {
+                                return member.memberGuid == f54uGuid.GetRawValue() &&
+                                    member.bindingGeneration.value ==
+                                        f54uMember->GetPartyBotBindingGeneration();
+                            });
+                }
+            }
+        }
+
+        if (f67aRecreatedMap)
+        {
+            if (f54uMember->IsInWorld() &&
+                f54uMember->GetMap() == f67aRecreatedMap)
+                f67aRecreatedMap->Remove(f54uMember, false);
+            if (!f54uMember->IsInWorld() && f54uMember->FindMap() == nullptr)
+                f67aMemberRestoredAfterRecreate = map.Add(f54uMember);
+            else
+                f67aMemberRestoredAfterRecreate =
+                    f54uMember->IsInWorld() && f54uMember->GetMap() == &map;
+
+            if (group->GetBoundInstance(f67aRecreatedMap->GetId()))
+                group->UnbindInstance(f67aRecreatedMap->GetId());
+            map.Update(0u);
+            bool const recreatedEmpty =
+                f67aRecreatedMap->GetPlayer(f54uGuid) == nullptr &&
+                (!f54uMember->IsInWorld() ||
+                 f54uMember->GetMap() != f67aRecreatedMap);
+            bool const recreatedUnbound =
+                group->GetBoundInstance(f67aRecreatedMap->GetId()) == nullptr;
+            if (recreatedEmpty && recreatedUnbound)
+            {
+                sMapMgr.DeleteTestMap(f67aRecreatedMap);
+                std::vector<MapMemberPartitionCursor> afterRecreatedRetire;
+                std::size_t const remaining =
+                    MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        f67aGroupIdentity, afterRecreatedRetire);
+                f67aRecreatedMapRetired = remaining == 1u &&
+                    afterRecreatedRetire.front().partition == f67aSourcePartition;
+                f67aCleanup = f67aMemberRestoredAfterRecreate &&
+                    f67aRecreatedMapRetired &&
+                    f54uMember->IsInWorld() && f54uMember->GetMap() == &map &&
+                    map.GetUnit(f54uGuid) == f54uMember;
+            }
+        }
+
+        f67aPassed =
+            f67aRosterPublished && f67aSourceBeforeComplete &&
+            f67aTwoMapPartitions && f67aSourceAfterTransferComplete &&
+            f67aDestinationAfterTransferComplete &&
+            f67aMovedMemberOnDestination && f67aExpiryTriggered &&
+            f67aExpiredUnknown && f67aFreshAfterExpiry &&
+            f67aOldDestinationRetired && f67aMapRecreated &&
+            f67aRecreatedPartitionCaptured &&
+            f67aMemberRestoredAfterRecreate && f67aRecreatedMapRetired &&
+            f67aCleanup;
+        sLog.Out(LOG_BASIC, f67aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+            "[PartyBotSimulator] Group/Raid Phase 2c cross-Map partition lifecycle: rosterPublished=%u sourceBeforeComplete=%u twoMapPartitions=%u sourceCompleteAfterTransfer=%u destinationCompleteAfterTransfer=%u movedMemberOnDestination=%u expiryTriggered=%u expiredUnknown=%u freshAfterExpiry=%u oldDestinationRetired=%u mapRecreated=%u recreatedPartitionCaptured=%u memberRestored=%u recreatedMapRetired=%u cleanup=%u.",
+            f67aRosterPublished ? 1u : 0u,
+            f67aSourceBeforeComplete ? 1u : 0u,
+            f67aTwoMapPartitions ? 1u : 0u,
+            f67aSourceAfterTransferComplete ? 1u : 0u,
+            f67aDestinationAfterTransferComplete ? 1u : 0u,
+            f67aMovedMemberOnDestination ? 1u : 0u,
+            f67aExpiryTriggered ? 1u : 0u,
+            f67aExpiredUnknown ? 1u : 0u,
+            f67aFreshAfterExpiry ? 1u : 0u,
+            f67aOldDestinationRetired ? 1u : 0u,
+            f67aMapRecreated ? 1u : 0u,
+            f67aRecreatedPartitionCaptured ? 1u : 0u,
+            f67aMemberRestoredAfterRecreate ? 1u : 0u,
+            f67aRecreatedMapRetired ? 1u : 0u,
+            f67aCleanup ? 1u : 0u);
+        if (f67aPassed)
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] PASS: F67a exercised real cross-Map Group observation partitions, verified source/destination ownership after transfer, expired both live cursors to Unknown, observed fresh epoch continuation, retired the destroyed destination Map, recreated a new instance/lifetime for the same map ID, captured the moved member again and restored all actors and bindings.");
+
         f54uPassed =
             f54uCastAccepted && f54uQueued && f54uSelectorChanged &&
             f54uTargetChanged && f54uSourceRemoved && f54uGroupPreserved &&
@@ -17679,7 +17994,8 @@ if (f54mPassed)
             f54uLeaderRestored && f54uAssistantRestored &&
             f54uDestinationBindReleased && f54uDestinationMapDeleted &&
             f54uAdapterRestored && f54uAdapterIntactBeforeUpdate &&
-            f54uAdapterIntactAfterUpdate && !f54uGuid.IsEmpty();
+            f54uAdapterIntactAfterUpdate && !f54uGuid.IsEmpty() &&
+            f67aPassed;
     }
 
     sLog.Out(LOG_BASIC, f54uGate ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,

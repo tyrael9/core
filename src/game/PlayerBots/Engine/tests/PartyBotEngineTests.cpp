@@ -11914,7 +11914,7 @@ void TestGroupRosterRejectsMalformedDuplicateAndOversizedRows()
     assert(!cursor.initialized);
 
     invalid = observation;
-    invalid.members.push_back(invalid.members.front());
+    invalid.members[1].guid = invalid.members[0].guid;
     assert(ApplyGroupRosterObservation(cursor, invalid) ==
         GroupRosterApplyResult::DuplicateMember);
 

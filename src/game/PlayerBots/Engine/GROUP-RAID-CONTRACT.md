@@ -2,6 +2,8 @@
 
 Status: normative implementation contract, 2026-12-08. This document turns the Group/Raid-wide architecture in ARCHITECTURE.md, COMBAT-COORDINATION.md and ENCOUNTER-ARCHITECTURE.md into the first implementation boundary after F66m. It specifies required semantics; it does not claim that the current source already satisfies them.
 
+Current prerequisite gate: F66m remains pending holistic Trusted acceptance because the aggregate run failed F42; its standalone Polymorph marker is not sufficient. The first code slice in this contract must not start until that aggregate gate passes. When opened, Phase 1 is limited to typed Group/Encounter/Observation/Assignment identities, MembershipGeneration and a pure deterministic state machine. Complete roster observation, cross-map aggregation and the single global Assignment authority are subsequent, separately tested phases. No combat mechanics or HealReservation/CC/Interrupt/Dispel migration is part of Phase 1.
+
 ## 1. Non-negotiable model
 
 One complete Core Group is one tactical domain, whether its current roster is a five-player party, a 20-player raid or a 40-player raid.

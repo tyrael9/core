@@ -4594,6 +4594,16 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
 bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     Map& map, bool& tankTauntCorePassed)
 {
+    using PartyBotEngine::GroupRaid::GroupIdentity;
+    using PartyBotEngine::GroupRaid::GroupRosterObservation;
+    using PartyBotEngine::GroupRaid::GroupRosterMember;
+    using PartyBotEngine::GroupRaid::GroupRosterType;
+    using PartyBotEngine::GroupRaid::ObservationCompleteness;
+    using PartyBotEngine::GroupRaid::MapPartitionIdentity;
+    using PartyBotEngine::GroupRaid::MapMemberObservation;
+    using PartyBotEngine::GroupRaid::MapMemberPartitionObservation;
+    using PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
+    using PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
     tankTauntCorePassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
@@ -8051,7 +8061,6 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             // that member, GetOrBuild must still reconcile target/owner Heal
             // reservations from the live same-Map roster before cache reuse.
             {
-                using namespace PartyBotEngine::GroupRaid;
                 bool f55qRowsSeeded = false;
                 bool f55qFreshSnapshotBefore = false;
                 bool f55qMapRemoveSucceeded = false;

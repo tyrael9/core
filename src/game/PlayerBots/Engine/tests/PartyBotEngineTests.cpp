@@ -12016,9 +12016,11 @@ void TestMemberBindingGenerationIsIndependentAndMonotonic()
 }
 
 
-MapMemberObservation MakeMapMemberObservation(
-    Guid guid, std::uint64_t binding, std::uint32_t validFields)
+PartyBotEngine::GroupRaid::MapMemberObservation MakeMapMemberObservation(
+    PartyBotEngine::GroupRaid::Guid guid,
+    std::uint64_t binding, std::uint32_t validFields)
 {
+    using namespace PartyBotEngine::GroupRaid;
     MapMemberObservation observation;
     observation.memberGuid = guid;
     observation.bindingGeneration.value = binding;

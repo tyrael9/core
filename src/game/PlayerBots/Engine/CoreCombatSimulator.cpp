@@ -17998,8 +17998,7 @@ if (f54mPassed)
             f54uLeaderRestored && f54uAssistantRestored &&
             f54uDestinationBindReleased && f54uDestinationMapDeleted &&
             f54uAdapterRestored && f54uAdapterIntactBeforeUpdate &&
-            f54uAdapterIntactAfterUpdate && !f54uGuid.IsEmpty() &&
-            f67aPassed;
+            f54uAdapterIntactAfterUpdate && !f54uGuid.IsEmpty();
     }
 
     sLog.Out(LOG_BASIC, f54uGate ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
@@ -20133,7 +20132,7 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f57aPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");

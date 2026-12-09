@@ -12016,6 +12016,162 @@ void TestMemberBindingGenerationIsIndependentAndMonotonic()
 }
 
 
+MapMemberObservation MakeMapMemberObservation(
+    Guid guid, std::uint64_t binding, std::uint32_t validFields)
+{
+    MapMemberObservation observation;
+    observation.memberGuid = guid;
+    observation.bindingGeneration.value = binding;
+    observation.validFields = validFields;
+    if (validFields & MemberFieldHealthResources)
+    {
+        observation.health = 80;
+        observation.maxHealth = 100;
+        observation.power = 30;
+        observation.maxPower = 60;
+    }
+    if (validFields & MemberFieldPosition)
+    {
+        observation.x = 1.0f;
+        observation.y = 2.0f;
+        observation.z = 3.0f;
+        observation.orientation = 0.5f;
+    }
+    if (validFields & MemberFieldCombat)
+    {
+        observation.alive = true;
+        observation.inCombat = false;
+    }
+    return observation;
+}
+
+void TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 72100;
+    group.generation = 3;
+    MapPartitionIdentity partition;
+    partition.mapId = 0;
+    partition.instanceId = 0;
+    partition.lifetimeGeneration = 9;
+
+    MapMemberPartitionObservation observation;
+    observation.group = group;
+    observation.membership.value = 4;
+    observation.partition = partition;
+    observation.epoch.value = 1;
+    observation.sampledAtMs = 100;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.members.push_back(MakeMapMemberObservation(
+        90002, 1, MemberFieldHealthResources | MemberFieldCombat));
+    observation.members.push_back(MakeMapMemberObservation(
+        90001, 1, MemberFieldHealthResources | MemberFieldPosition));
+
+    MapMemberPartitionCursor cursor;
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::AcceptedComplete);
+    assert(cursor.hasCompleteObservation && cursor.members.size() == 2);
+    assert(cursor.members.front().memberGuid == 90001);
+
+    // Unknown/Partial means missing local fields are not absent members.
+    // Preserve the last complete local partition while advancing freshness.
+    observation.epoch.value = 2;
+    observation.sampledAtMs = 200;
+    observation.completeness = ObservationCompleteness::Partial;
+    observation.members.clear();
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::AcceptedIncomplete);
+    assert(cursor.hasCompleteObservation && cursor.members.size() == 2);
+    assert(cursor.epoch.value == 2);
+
+    // A new membership generation invalidates every previously complete row,
+    // even when the new publication is incomplete.
+    observation.membership.value = 5;
+    observation.epoch.value = 3;
+    observation.sampledAtMs = 300;
+    observation.completeness = ObservationCompleteness::Unknown;
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::AcceptedIncomplete);
+    assert(!cursor.hasCompleteObservation && cursor.members.empty());
+
+    MapMemberPartitionObservation stale = observation;
+    stale.membership.value = 4;
+    stale.epoch.value = 4;
+    stale.sampledAtMs = 400;
+    assert(ApplyMapMemberPartitionObservation(cursor, stale) ==
+        MapMemberPartitionApplyResult::StaleMembership);
+
+    MapMemberPartitionObservation foreign = observation;
+    foreign.membership.value = 5;
+    foreign.partition.lifetimeGeneration = 10;
+    foreign.epoch.value = 4;
+    foreign.sampledAtMs = 400;
+    assert(ApplyMapMemberPartitionObservation(cursor, foreign) ==
+        MapMemberPartitionApplyResult::WrongPartition);
+
+    MapMemberPartitionObservation outOfOrder = observation;
+    outOfOrder.membership.value = 5;
+    outOfOrder.epoch.value = 2;
+    outOfOrder.sampledAtMs = 500;
+    assert(ApplyMapMemberPartitionObservation(cursor, outOfOrder) ==
+        MapMemberPartitionApplyResult::OutOfOrderEpoch);
+}
+
+void TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 72101;
+    group.generation = 1;
+    MapPartitionIdentity partition;
+    partition.mapId = 1;
+    partition.instanceId = 77;
+    partition.lifetimeGeneration = 2;
+
+    MapMemberPartitionObservation observation;
+    observation.group = group;
+    observation.membership.value = 1;
+    observation.partition = partition;
+    observation.epoch.value = 1;
+    observation.sampledAtMs = 100;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.members.push_back(MakeMapMemberObservation(
+        91001, 2, MemberFieldHealthResources));
+
+    MapMemberPartitionCursor cursor;
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::AcceptedComplete);
+
+    observation.epoch.value = 2;
+    observation.sampledAtMs = 200;
+    observation.members.front().bindingGeneration.value = 1;
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::StaleBinding);
+
+    observation.epoch.value = 3;
+    observation.sampledAtMs = 300;
+    observation.members.front().bindingGeneration.value = 3;
+    observation.members.push_back(observation.members.front());
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::DuplicateMember);
+
+    observation.members.pop_back();
+    observation.epoch.value = 4;
+    observation.sampledAtMs = 400;
+    observation.members.front().validFields |= (1u << 31);
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::InvalidMember);
+
+    observation.members.front().validFields = MemberFieldPosition;
+    observation.members.front().bindingGeneration.value = 3;
+    observation.members.front().x = std::numeric_limits<float>::quiet_NaN();
+    observation.epoch.value = 5;
+    observation.sampledAtMs = 500;
+    assert(ApplyMapMemberPartitionObservation(cursor, observation) ==
+        MapMemberPartitionApplyResult::InvalidMember);
+}
+
 void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
 {
     using namespace PartyBotEngine::GroupRaid;
@@ -12057,6 +12213,8 @@ void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
 }
 
 int main() {
+    TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
+    TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
     TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration();
     TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
     TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();

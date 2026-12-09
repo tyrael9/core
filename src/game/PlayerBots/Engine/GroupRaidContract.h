@@ -3,6 +3,7 @@
 
 #include "DecisionTypes.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -476,6 +477,216 @@ inline GroupRosterApplyResult ApplyGroupRosterObservation(
     cursor.initialized = true;
     cursor.hasCompleteRoster = true;
     return GroupRosterApplyResult::AcceptedComplete;
+}
+
+// One Map object/instance lifetime. The generation distinguishes a newly
+// created Map object that reuses the same (mapId, instanceId) pair.
+struct MapPartitionIdentity
+{
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t lifetimeGeneration = 0;
+
+    bool IsValid() const { return lifetimeGeneration != 0; }
+};
+inline bool operator==(MapPartitionIdentity const& left,
+                       MapPartitionIdentity const& right)
+{
+    return left.mapId == right.mapId &&
+        left.instanceId == right.instanceId &&
+        left.lifetimeGeneration == right.lifetimeGeneration;
+}
+inline bool operator!=(MapPartitionIdentity const& left,
+                       MapPartitionIdentity const& right)
+{ return !(left == right); }
+
+enum MemberObservationField : std::uint32_t
+{
+    MemberFieldHealthResources = 1u << 0,
+    MemberFieldPosition = 1u << 1,
+    MemberFieldCombat = 1u << 2,
+    MemberFieldTarget = 1u << 3,
+    MemberFieldCurrentSpell = 1u << 4
+};
+inline std::uint32_t KnownMemberObservationFieldMask()
+{
+    return MemberFieldHealthResources | MemberFieldPosition |
+        MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell;
+}
+
+// Values copied on the owning Map thread only. Fields are independently
+// optional; consumers must inspect validFields before using a family.
+struct MapMemberObservation
+{
+    Guid memberGuid = 0;
+    MemberBindingGeneration bindingGeneration;
+    std::uint32_t validFields = 0;
+
+    std::uint32_t health = 0;
+    std::uint32_t maxHealth = 0;
+    std::uint32_t power = 0;
+    std::uint32_t maxPower = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float orientation = 0.0f;
+    Guid victimGuid = 0;
+    std::uint32_t currentSpellId = 0;
+    std::uint32_t currentSpellState = 0;
+    bool alive = false;
+    bool inCombat = false;
+
+    bool IsValid() const
+    {
+        if (!memberGuid || !bindingGeneration.IsValid() ||
+            !validFields || (validFields & ~KnownMemberObservationFieldMask()))
+            return false;
+        if ((validFields & MemberFieldHealthResources) &&
+            (!maxHealth || health > maxHealth))
+            return false;
+        if ((validFields & MemberFieldPosition) &&
+            (!std::isfinite(x) || !std::isfinite(y) ||
+             !std::isfinite(z) || !std::isfinite(orientation)))
+            return false;
+        return true;
+    }
+};
+
+struct MapMemberPartitionObservation
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    MapPartitionIdentity partition;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    std::vector<MapMemberObservation> members;
+};
+
+enum class MapMemberPartitionApplyResult : std::uint8_t
+{
+    AcceptedComplete,
+    AcceptedIncomplete,
+    InvalidIdentity,
+    WrongGroup,
+    WrongPartition,
+    StaleMembership,
+    OutOfOrderEpoch,
+    Duplicate,
+    StaleSampleTime,
+    InvalidCompleteness,
+    InvalidMember,
+    DuplicateMember,
+    StaleBinding
+};
+
+// One cursor per (GroupIdentity, MapPartitionIdentity). A partial publication
+// advances freshness but retains the last complete partition only while the
+// MembershipGeneration is unchanged. A roster generation change invalidates
+// old rows immediately; an empty Complete partition is a valid local result.
+struct MapMemberPartitionCursor
+{
+    GroupIdentity group;
+    MembershipGeneration membership;
+    MapPartitionIdentity partition;
+    ObservationEpoch epoch;
+    std::uint32_t sampledAtMs = 0;
+    ObservationCompleteness completeness = ObservationCompleteness::Unknown;
+    std::vector<MapMemberObservation> members;
+    bool initialized = false;
+    bool hasCompleteObservation = false;
+};
+
+inline MapMemberPartitionApplyResult ApplyMapMemberPartitionObservation(
+    MapMemberPartitionCursor& cursor,
+    MapMemberPartitionObservation const& observation)
+{
+    if (!observation.group.IsValid() || !observation.membership.IsValid() ||
+        !observation.partition.IsValid() || !observation.epoch.IsValid())
+        return MapMemberPartitionApplyResult::InvalidIdentity;
+    if (!IsValidObservationCompleteness(observation.completeness))
+        return MapMemberPartitionApplyResult::InvalidCompleteness;
+
+    if (cursor.initialized)
+    {
+        if (observation.group != cursor.group)
+            return MapMemberPartitionApplyResult::WrongGroup;
+        if (observation.partition != cursor.partition)
+            return MapMemberPartitionApplyResult::WrongPartition;
+        if (observation.membership.value < cursor.membership.value)
+            return MapMemberPartitionApplyResult::StaleMembership;
+        if (!ObservationSampleIsNotOlder(
+                observation.sampledAtMs, cursor.sampledAtMs))
+            return MapMemberPartitionApplyResult::StaleSampleTime;
+        if (observation.epoch.value < cursor.epoch.value)
+            return MapMemberPartitionApplyResult::OutOfOrderEpoch;
+        if (observation.epoch == cursor.epoch)
+            return MapMemberPartitionApplyResult::Duplicate;
+    }
+
+    bool const membershipChanged = cursor.initialized &&
+        observation.membership != cursor.membership;
+    if (observation.completeness != ObservationCompleteness::Complete)
+    {
+        if (!cursor.initialized)
+        {
+            cursor.group = observation.group;
+            cursor.partition = observation.partition;
+            cursor.initialized = true;
+        }
+        if (membershipChanged)
+        {
+            cursor.members.clear();
+            cursor.hasCompleteObservation = false;
+        }
+        cursor.membership = observation.membership;
+        cursor.epoch = observation.epoch;
+        cursor.sampledAtMs = observation.sampledAtMs;
+        cursor.completeness = observation.completeness;
+        return MapMemberPartitionApplyResult::AcceptedIncomplete;
+    }
+
+    std::vector<MapMemberObservation> canonical = observation.members;
+    std::sort(canonical.begin(), canonical.end(),
+        [](MapMemberObservation const& left, MapMemberObservation const& right)
+        { return left.memberGuid < right.memberGuid; });
+
+    for (std::size_t i = 0; i < canonical.size(); ++i)
+    {
+        if (!canonical[i].IsValid())
+            return MapMemberPartitionApplyResult::InvalidMember;
+        if (i && canonical[i - 1].memberGuid == canonical[i].memberGuid)
+            return MapMemberPartitionApplyResult::DuplicateMember;
+    }
+
+    // Within one unchanged membership/Map partition, a lower actor binding
+    // can never overwrite a newer reconnect or local actor rebind.
+    if (!membershipChanged && cursor.hasCompleteObservation)
+    {
+        for (MapMemberObservation const& incoming : canonical)
+        {
+            auto previous = std::lower_bound(cursor.members.begin(),
+                cursor.members.end(), incoming.memberGuid,
+                [](MapMemberObservation const& member, Guid guid)
+                { return member.memberGuid < guid; });
+            if (previous != cursor.members.end() &&
+                previous->memberGuid == incoming.memberGuid &&
+                incoming.bindingGeneration.value <
+                    previous->bindingGeneration.value)
+                return MapMemberPartitionApplyResult::StaleBinding;
+        }
+    }
+
+    cursor.group = observation.group;
+    cursor.membership = observation.membership;
+    cursor.partition = observation.partition;
+    cursor.epoch = observation.epoch;
+    cursor.sampledAtMs = observation.sampledAtMs;
+    cursor.completeness = ObservationCompleteness::Complete;
+    cursor.members.swap(canonical);
+    cursor.initialized = true;
+    cursor.hasCompleteObservation = true;
+    return MapMemberPartitionApplyResult::AcceptedComplete;
 }
 
 enum class AssignmentState : std::uint8_t

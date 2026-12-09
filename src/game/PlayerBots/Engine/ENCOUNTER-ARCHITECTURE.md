@@ -1,6 +1,6 @@
 # Raid-wide encounter and mechanic architecture
 
-Status: target architecture decision, 2026-12-08. This document defines capabilities required before encounter-specific AI can be considered complete. It does not claim that the current implementation already provides raid-wide coordination or Zul'Gurub boss support.
+Status: target architecture decision, 2026-12-08. This document defines capabilities required before encounter-specific AI can be considered complete. It does not claim that the current implementation already provides raid-wide coordination or Zul'Gurub boss support. The first post-F66m implementation gate is the normative [GROUP-RAID-CONTRACT.md](GROUP-RAID-CONTRACT.md), which specifies Group/Raid roster observation, value-only aggregation, global assignment generations and assignment-bound Bot execution. This document defines the downstream generic mechanic/spatial/world-interaction and encounter strategy requirements.
 
 ## 1. Architectural decision
 

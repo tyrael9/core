@@ -27,7 +27,7 @@ The F66m fixture asserts:
 
 ### Next Group/Raid implementation stage
 
-After F66m closes, implement the normative [GROUP-RAID-CONTRACT.md](GROUP-RAID-CONTRACT.md) before adding more combat actions: complete global Group roster/encounter Observation; map-local value-only publication into one Group/Raid context; one global, generation-safe Assignment authority; and Bot-local execution of addressed assignments only. Five-member Core fixtures remain fast regressions; 20-/40-member mixed human/Bot rosters establish the product boundary. Interrupt/Dispel expansion, HealReservation integration and encounter mechanics are downstream consumers.
+Group/Raid Phases 1/2a are accepted at pure/CI scope. Phase 2b static roster publication is implemented and Trusted-validated: [#48243435261](https://github.com/tyrael9/core/actions/runs/48243435261) includes the Group lifetime smoke marker, CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB/wrapper exit 0 and aggregate Runtime PASS; PR-safe [#48243444711](https://github.com/tyrael9/core/actions/runs/48243444711) passed public validation. The fixture does not execute a live ObjectMgr-to-registry roster capture or 20/40-member cross-Map state aggregation. The next stage is Phase 2c Map-owned value-only live member partitions, then the Group-wide reducer, one global generation-safe Assignment authority and Bot-local execution of addressed assignments only. Five-member Core fixtures remain regressions; 20-/40-member mixed human/Bot rosters establish the product boundary. Interrupt/Dispel expansion, HealReservation integration and encounter mechanics remain downstream.
 
 ### F66k — actual Core impact-boundary denial (accepted)
 

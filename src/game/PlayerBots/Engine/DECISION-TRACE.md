@@ -36,6 +36,8 @@ Values must be escaped or encoded so one event remains one parseable log line. M
 
 Required event families:
 
+Phase 2b currently emits the complete static Group roster metadata through the World-thread registry and carries a value copy in `PartySnapshot`; live health/position/power/target fields still come from the owning Map's local snapshot only. The `party_snapshot` row below defines the target diagnostic semantics, not current proof that every cross-Map field is populated or reduced.
+
 | Event | Required diagnostic content |
 |---|---|
 | encounter_start / encounter_end | Encounter ID, group/map/instance, boss/add identity, reason, duration, outcome when known |

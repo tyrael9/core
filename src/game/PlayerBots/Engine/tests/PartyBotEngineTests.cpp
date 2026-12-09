@@ -11287,12 +11287,17 @@ void TestGroupRaidObservationCursorIsMonotonicAndFailClosed()
     assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::StaleMembership);
     assert(cursor.membership.value == 4 && cursor.epoch.value == 12);
 
-    // A roster generation change starts a fresh observation-epoch sequence.
+    // MembershipGeneration changes, but the Group-wide ObservationEpoch
+    // remains strictly monotonic and is never reset.
     stamp.membership.value = 5;
     stamp.epoch.value = 1;
     stamp.completeness = ObservationCompleteness::Unknown;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::OutOfOrderEpoch);
+    assert(cursor.membership.value == 4 && cursor.epoch.value == 12);
+    stamp.epoch.value = 13;
+    stamp.sampledAtMs = 200;
     assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
-    assert(cursor.membership.value == 5 && cursor.epoch.value == 1);
+    assert(cursor.membership.value == 5 && cursor.epoch.value == 13);
     assert(!CanTreatMissingAsAbsent(cursor.completeness));
 
     GroupIdentity replacedGroup = group;
@@ -11560,13 +11565,14 @@ void TestGroupRaidObservationCursorRejectsStaleSampleTimesAndInvalidCompleteness
     stamp.sampledAtMs = 998;
     assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::StaleSampleTime);
     assert(cursor.membership.value == 1 && cursor.epoch.value == 1);
-    stamp.sampledAtMs = 1000;
-    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
-    assert(cursor.membership.value == 2 && cursor.epoch.value == 1);
     stamp.epoch.value = 2;
     stamp.sampledAtMs = 1000;
     assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    assert(cursor.membership.value == 2 && cursor.epoch.value == 2);
     stamp.epoch.value = 3;
+    stamp.sampledAtMs = 1000;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    stamp.epoch.value = 4;
     stamp.sampledAtMs = 999;
     assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::StaleSampleTime);
 
@@ -11727,7 +11733,295 @@ void TestGroupRaidAssignmentOwnerFailureAndInterruptionTerminals()
     assert(ApplyAssignmentEvent(interrupted, event) == AssignmentApplyResult::Duplicate);
 }
 
+
+GroupRaid::GroupRosterObservation MakeGroupRosterObservation(
+    GroupRaid::GroupIdentity const& group, std::uint64_t epoch,
+    std::uint32_t sampledAtMs, GroupRaid::GroupRosterType rosterType,
+    std::size_t memberCount)
+{
+    using namespace GroupRaid;
+    GroupRosterObservation observation;
+    observation.group = group;
+    observation.epoch.value = epoch;
+    observation.sampledAtMs = sampledAtMs;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.rosterType = rosterType;
+    for (std::size_t i = 0; i < memberCount; ++i)
+    {
+        GroupRosterMember member;
+        member.guid = static_cast<Guid>(100000 + i + 1);
+        member.name = "Member" + std::to_string(i + 1);
+        member.subgroup = rosterType == GroupRosterType::Party
+            ? 0 : static_cast<std::uint8_t>(i / 5);
+        member.assistant = (i % 7) == 0;
+        switch (i % 3)
+        {
+            case 0:
+                member.participantKind = GroupParticipantKind::Human;
+                member.participantProvenance = GroupParticipantProvenance::CharacterCache;
+                break;
+            case 1:
+                member.participantKind = GroupParticipantKind::Bot;
+                member.participantProvenance = GroupParticipantProvenance::PlayerBotRegistry;
+                break;
+            default:
+                member.participantKind = GroupParticipantKind::Unknown;
+                member.participantProvenance = GroupParticipantProvenance::Unknown;
+                break;
+        }
+        observation.members.push_back(member);
+    }
+    return observation;
+}
+
+void TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    const std::size_t counts[] = {5, 20, 40};
+    for (std::size_t n = 0; n < sizeof(counts) / sizeof(counts[0]); ++n)
+    {
+        GroupIdentity group;
+        group.coreGroupId = static_cast<std::uint32_t>(71100 + n);
+        group.generation = 1;
+        GroupRosterType const type = counts[n] == 5
+            ? GroupRosterType::Party : GroupRosterType::Raid;
+        GroupRosterObservation observation = MakeGroupRosterObservation(
+            group, 1, 100, type, counts[n]);
+
+        std::reverse(observation.members.begin(), observation.members.end());
+        GroupRosterCursor cursor;
+        assert(ApplyGroupRosterObservation(cursor, observation) ==
+            GroupRosterApplyResult::AcceptedComplete);
+        assert(cursor.hasCompleteRoster);
+        assert(cursor.members.size() == counts[n]);
+        assert(cursor.membership.value == 1);
+        for (std::size_t i = 1; i < cursor.members.size(); ++i)
+            assert(cursor.members[i - 1].guid < cursor.members[i].guid);
+
+        bool foundUnknown = false;
+        for (auto const& member : cursor.members)
+            if (member.participantKind == GroupParticipantKind::Unknown)
+            {
+                foundUnknown = true;
+                assert(member.participantProvenance ==
+                    GroupParticipantProvenance::Unknown);
+            }
+        assert(foundUnknown);
+    }
+}
+
+void TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71110;
+    group.generation = 1;
+    GroupRosterCursor cursor;
+    GroupRosterObservation observation = MakeGroupRosterObservation(
+        group, 1, 100, GroupRosterType::Raid, 20);
+    assert(ApplyGroupRosterObservation(cursor, observation) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    assert(cursor.membership.value == 1);
+
+    std::reverse(observation.members.begin(), observation.members.end());
+    observation.epoch.value = 2;
+    observation.sampledAtMs = 200;
+    for (auto& member : observation.members)
+        member.subgroup = static_cast<std::uint8_t>((member.subgroup + 1) % 8);
+    assert(ApplyGroupRosterObservation(cursor, observation) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    assert(cursor.membership.value == 1);
+    assert(cursor.epoch.value == 2);
+    assert(cursor.members.front().guid == 100001);
+    assert(cursor.members.front().subgroup == 1);
+
+    observation.epoch.value = 3;
+    observation.sampledAtMs = 300;
+    GroupRosterMember joined = observation.members.back();
+    joined.guid = 200001;
+    joined.name = "JoinedMember";
+    observation.members.push_back(joined);
+    assert(ApplyGroupRosterObservation(cursor, observation) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    assert(cursor.membership.value == 2 && cursor.members.size() == 21);
+
+    observation.epoch.value = 4;
+    observation.sampledAtMs = 400;
+    observation.members.erase(
+        std::find_if(observation.members.begin(), observation.members.end(),
+            [](GroupRosterMember const& member) { return member.guid == 100001; }));
+    assert(ApplyGroupRosterObservation(cursor, observation) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    assert(cursor.membership.value == 3 && cursor.members.size() == 20);
+}
+
+void TestGroupRosterIncompleteObservationNeverErasesLastCompleteRoster()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71111;
+    group.generation = 1;
+    GroupRosterCursor cursor;
+    GroupRosterObservation complete = MakeGroupRosterObservation(
+        group, 1, 100, GroupRosterType::Raid, 40);
+    assert(ApplyGroupRosterObservation(cursor, complete) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    std::vector<GroupRosterMember> const lastComplete = cursor.members;
+
+    GroupRosterObservation partial = complete;
+    partial.epoch.value = 2;
+    partial.sampledAtMs = 200;
+    partial.completeness = ObservationCompleteness::Partial;
+    partial.members.resize(5);
+    assert(ApplyGroupRosterObservation(cursor, partial) ==
+        GroupRosterApplyResult::AcceptedIncomplete);
+    assert(cursor.completeness == ObservationCompleteness::Partial);
+    assert(cursor.membership.value == 1);
+    assert(cursor.members.size() == 40);
+    assert(SameGroupRosterIdentitySet(cursor.members, lastComplete));
+
+    GroupRosterObservation unknown = complete;
+    unknown.epoch.value = 3;
+    unknown.sampledAtMs = 300;
+    unknown.completeness = ObservationCompleteness::Unknown;
+    unknown.members.clear();
+    assert(ApplyGroupRosterObservation(cursor, unknown) ==
+        GroupRosterApplyResult::AcceptedIncomplete);
+    assert(cursor.membership.value == 1 && cursor.members.size() == 40);
+    assert(cursor.completeness == ObservationCompleteness::Unknown);
+
+    GroupRosterObservation next = MakeGroupRosterObservation(
+        group, 4, 400, GroupRosterType::Raid, 21);
+    assert(ApplyGroupRosterObservation(cursor, next) ==
+        GroupRosterApplyResult::AcceptedComplete);
+    assert(cursor.membership.value == 2 && cursor.members.size() == 21);
+}
+
+void TestGroupRosterRejectsMalformedDuplicateAndOversizedRows()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71112;
+    group.generation = 1;
+    GroupRosterCursor cursor;
+    GroupRosterObservation observation = MakeGroupRosterObservation(
+        group, 1, 100, GroupRosterType::Party, 5);
+
+    GroupRosterObservation invalid = observation;
+    invalid.members.clear();
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::EmptyRoster);
+    assert(!cursor.initialized);
+
+    invalid = observation;
+    invalid.members.push_back(invalid.members.front());
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::DuplicateMember);
+
+    invalid = observation;
+    invalid.members[0].guid = 0;
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::InvalidMember);
+
+    invalid = observation;
+    invalid.members[0].subgroup = 1;
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::InvalidMember);
+
+    invalid = MakeGroupRosterObservation(
+        group, 1, 100, GroupRosterType::Party, 6);
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::PartyRosterTooLarge);
+
+    invalid = MakeGroupRosterObservation(
+        group, 1, 100, GroupRosterType::Raid, 41);
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::TooManyMembers);
+
+    invalid = observation;
+    invalid.members[0].participantKind = GroupParticipantKind::Bot;
+    invalid.members[0].participantProvenance = GroupParticipantProvenance::CharacterCache;
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::InvalidMember);
+
+    invalid = observation;
+    invalid.rosterType = static_cast<GroupRosterType>(255);
+    assert(ApplyGroupRosterObservation(cursor, invalid) ==
+        GroupRosterApplyResult::InvalidRosterType);
+    assert(!cursor.initialized);
+}
+
+void TestGroupRosterRejectsWrongGroupStaleEpochAndStaleTimeAtomically()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71113;
+    group.generation = 1;
+    GroupRosterCursor cursor;
+    GroupRosterObservation observation = MakeGroupRosterObservation(
+        group, 10, 0xfffffffeu, GroupRosterType::Raid, 5);
+    assert(ApplyGroupRosterObservation(cursor, observation) ==
+        GroupRosterApplyResult::AcceptedComplete);
+
+    GroupRosterObservation delayed = observation;
+    delayed.epoch.value = 11;
+    delayed.sampledAtMs = 0xfffffffdu;
+    assert(ApplyGroupRosterObservation(cursor, delayed) ==
+        GroupRosterApplyResult::StaleSampleTime);
+    assert(cursor.epoch.value == 10 && cursor.membership.value == 1);
+
+    GroupRosterObservation wrapped = observation;
+    wrapped.epoch.value = 11;
+    wrapped.sampledAtMs = 1;
+    assert(ApplyGroupRosterObservation(cursor, wrapped) ==
+        GroupRosterApplyResult::AcceptedComplete);
+
+    GroupRosterObservation oldEpoch = wrapped;
+    oldEpoch.epoch.value = 10;
+    oldEpoch.sampledAtMs = 2;
+    assert(ApplyGroupRosterObservation(cursor, oldEpoch) ==
+        GroupRosterApplyResult::OutOfOrderEpoch);
+    assert(cursor.epoch.value == 11 && cursor.sampledAtMs == 1);
+
+    GroupRosterObservation foreign = wrapped;
+    foreign.group.generation = 2;
+    foreign.epoch.value = 12;
+    foreign.sampledAtMs = 2;
+    assert(ApplyGroupRosterObservation(cursor, foreign) ==
+        GroupRosterApplyResult::WrongGroup);
+    assert(cursor.group.generation == 1);
+}
+
+void TestMemberBindingGenerationIsIndependentAndMonotonic()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    MemberBindingCursor cursor;
+    assert(AdvanceMemberBindingGeneration(cursor, 88001) ==
+        MemberBindingApplyResult::Initialized);
+    assert(cursor.generation.value == 1);
+    assert(AdvanceMemberBindingGeneration(cursor, 88001) ==
+        MemberBindingApplyResult::Rebound);
+    assert(cursor.generation.value == 2);
+    assert(AdvanceMemberBindingGeneration(cursor, 88002) ==
+        MemberBindingApplyResult::WrongMember);
+    assert(cursor.generation.value == 2);
+
+    cursor.generation.value = std::numeric_limits<std::uint64_t>::max();
+    assert(AdvanceMemberBindingGeneration(cursor, 88001) ==
+        MemberBindingApplyResult::GenerationExhausted);
+    assert(cursor.generation.value == std::numeric_limits<std::uint64_t>::max());
+    assert(AdvanceMemberBindingGeneration(cursor, 0) ==
+        MemberBindingApplyResult::InvalidMember);
+}
+
+
 int main() {
+    TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
+    TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();
+    TestGroupRosterIncompleteObservationNeverErasesLastCompleteRoster();
+    TestGroupRosterRejectsMalformedDuplicateAndOversizedRows();
+    TestGroupRosterRejectsWrongGroupStaleEpochAndStaleTimeAtomically();
+    TestMemberBindingGenerationIsIndependentAndMonotonic();
     TestGroupRaidObservationCursorRejectsStaleSampleTimesAndInvalidCompleteness();
     TestGroupRaidAssignmentAuthorityChecksAreAppliedBeforeDuplicateResults();
     TestGroupRaidAssignmentRejectsInvalidAndExhaustedTransfers();

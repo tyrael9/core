@@ -1,4 +1,16 @@
-## Current validation — F66m Core scenario passes; aggregate Trusted rerun pending (2026-12-08 PT)
+## Current Group/Raid Phase 2c validation — lifecycle identity slice (2026-12-08 PT)
+
+Code head: [df7725a](https://github.com/tyrael9/core/commit/df7725a904f8f1362442381f7510e6221a2a9e65), following [be5ee77](https://github.com/tyrael9/core/commit/be5ee7738b3373eb572ac7fe582be3a3beaf97bb). The pure Map partition cursor/model and its malformed, duplicate, stale membership/epoch/sample and stale-binding tests predate this slice. The Core hooks assign a nonzero lifetime generation to each Map object, assign a fresh Player binding generation at `Map::Add()`, and clear that binding at `Map::Remove()` before detachment.
+
+The existing real F55q Core fixture now additionally requires: a nonzero Map lifetime identity; a nonzero initial Player binding; binding invalidation to zero after Map removal; a nonzero, different binding after re-add; and an unchanged Map lifetime identity across that Player rebind. `tools/partybot-simulator/run-ci.sh` enforces the four identity assertions as mandatory log fields and requires the exact F55q PASS marker.
+
+Trusted push [#48252830776](https://github.com/tyrael9/core/actions/runs/48252830776) and PR-safe [#48252841782](https://github.com/tyrael9/core/actions/runs/48252841782) are pending at the time of this update. The prior identity-only build attempt was superseded before completion by the expanded F55q fixture. Do not mark the lifecycle hook accepted until the current Trusted run completes the ARM64 / Vanilla 5875 build, F55q assertions, simulator cleanup and aggregate `Runtime PASS`; PR-safe must pass its public test/build/harness path. The top-level generic `CI Build` workflow is skipped by path filtering and is not a failure.
+
+**Phase boundary:** this validates only Map/Player lifetime fencing. The Map-owned `Map::Update()` live-state collector, runtime partition registry and cleanup, cross-Map stale-writer/concurrency regressions and Group-wide reducer remain unimplemented. No Phase 3/4/5 authority or production registration is being introduced.
+
+---
+
+## Historical validation snapshot — F66m Core scenario (2026-12-08 PT)
 
 Code under validation: [2148abf](https://github.com/tyrael9/core/commit/2148abf498b7ea87c3bb26e5b253c9b2a324e598). Trusted push [#48206808525](https://github.com/tyrael9/core/actions/runs/48206808525) has passed pure tests, report collection, Configure, the full Linux ARM64 / Vanilla 5875 server+realm build, simulator harness syntax and fixture-secret preflight; the Core-backed simulator runtime step is in progress and has not returned its aggregate result. PR-safe [#48206816730](https://github.com/tyrael9/core/actions/runs/48206816730) passed public validation but skips the secret-backed simulator by policy. Generic CI Build is skipped by the path filter.
 
@@ -18,9 +30,9 @@ The current code implements one explicitly allow-listed Mage Polymorph rank 1 (S
 - The simulator fixture checks a real Polymorph Aura and exact terminal release, a competing owner's reservation rejected while the action is pending, and a late CC state change rejected before irreversible effects with Mana/health/GCD/cooldown unchanged. It also checks reservation and Aura teardown.
 - Earlier Tank fixture stages temporarily reuse the Mage Player with a Tank adapter. F66m explicitly reattaches its original ranged-DPS adapter for the snapshot/cast test, then restores the previous AI; the marker checks both transitions.
 
-## F66m acceptance boundary and next stage
+## F66m acceptance boundary and Group/Raid sequencing
 
-F66m remains simulator-local and must not be registered in ProductionStrategies; its bounded aggregate Trusted acceptance is recorded above. Group/Raid Phase 1/2a pure contracts are accepted. Phase 2b Core Group lifetime and World-thread static roster publication are implemented and Trusted-validated by [#48243435261](https://github.com/tyrael9/core/actions/runs/48243435261), including the lifetime marker, CoreMapLifecycle=1 and aggregate Runtime PASS; PR-safe [#48243444711](https://github.com/tyrael9/core/actions/runs/48243444711) passed the public build path. This is not a 20/40-member cross-Map dynamic-state fixture. The next implementation phase is Phase 2c in [GROUP-RAID-CONTRACT.md](GROUP-RAID-CONTRACT.md): publish Map-owned live member values with binding generations, timestamps and explicit field-family completeness; then implement one Group-wide reducer, one global Assignment authority and addressed Bot execution. Retain five-member fixtures as regressions and add 20-/40-member mixed human/Bot acceptance. Interrupt/Dispel, HealReservation and encounter mechanics remain downstream.
+F66m remains simulator-local and must not be registered in ProductionStrategies; its bounded aggregate Trusted acceptance is recorded above. Group/Raid Phase 1/2a pure contracts are accepted, and Phase 2b Core Group lifetime / World-thread static roster publication passed Trusted validation in [#48243435261](https://github.com/tyrael9/core/actions/runs/48243435261). Phase 2c now contains the pure Map partition contract and Map/Player lifetime identity hooks; see the current validation block at the top of this file. The runtime Map::Update collector, partition registry/cleanup and cross-Map concurrency/stale-writer regressions are still outstanding. Only after Phase 2c is accepted should Phase 3 build one Group-wide reducer, Phase 4 one global Assignment authority, and Phase 5 addressed Bot execution. Retain five-member fixtures as regressions and require mixed human/Bot 20-/40-member acceptance. Interrupt/Dispel, HealReservation and encounter mechanics remain downstream.
 
 ## Current previously accepted evidence — F66k/F66l
 

@@ -14,6 +14,10 @@ Research and API boundaries:
 - GROUP-RAID-CONTRACT.md
 - DECISION-TRACE.md
 
+## Current Group/Raid implementation status (2026-12-08 PT)
+
+The product boundary is one complete Core Group/Raid across all subgroups, not a set of independently coordinated parties. Phase 1 identity/state-machine, Phase 2a complete-roster modeling and Phase 2b World-thread static roster publication are accepted at their documented evidence scopes. Phase 2c is in progress: the pure Map partition value contract exists, and Map/Player lifetime generations are now assigned/invalidate at the Core Map Add/Remove boundaries. The new F55q Core simulator fixture checks binding clear/reissue and Map lifetime stability. This remains lifecycle fencing only: live collection/publication in each owning `Map::Update()`, the runtime partition registry and cross-Map stale-writer/concurrency tests are not yet implemented. Phase 3 reducer, Phase 4 global Assignment authority and Phase 5 addressed Bot execution remain unstarted. See the normative GROUP-RAID-CONTRACT.md for the acceptance sequence.
+
 ## Tank defensive-action contract
 
 Tank defensive actions share the existing Engine scheduler and CoreAction lifecycle; they do not create a separate combat loop. Snapshot policy nominates a candidate only from complete, same-shard value data. Final execution rechecks mutable health, attacker, equipment, stance, spellbook, Aura, cooldown/GCD and Core castability on the map thread. A self-target defensive Aura may be declared NoThreat only when the exact supported DBC profile proves no hostile ThreatManager effect. Simulator acceptance remains bounded to the assertions it actually measures and never authorizes production registration.

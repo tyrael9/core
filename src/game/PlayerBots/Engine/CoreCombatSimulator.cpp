@@ -97,6 +97,7 @@
 #include <chrono>
 #include <limits>
 #include <cmath>
+#include <iterator>
 #include <thread>
 #include <vector>
 
@@ -39898,17 +39899,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         botEntries.clear();
 
         bool mapsDeleted = true;
-        for (std::size_t index = 1; index < maps.size(); ++index)
+        for (Map* map : maps)
         {
-            if (!maps[index])
+            if (!map)
             {
                 mapsDeleted = false;
                 continue;
             }
-            sMapMgr.DeleteTestMap(maps[index]);
+            sMapMgr.DeleteTestMap(map);
         }
-        if (!maps.empty())
-            maps[0] = nullptr;
         maps.clear();
 
         GroupRosterRegistry::Instance().ClearForTests();
@@ -40377,8 +40376,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         mixedParticipants && transferRebind && membershipStable &&
         expiryUnknown && freshEpoch && boundedRows;
 
-    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
+    cleanupPassed = cleanup();
+    sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         static_cast<uint32>(maps.size()),
         roster20 ? 1u : 0u, partitions20 ? 1u : 0u,
         unique20 ? 1u : 0u, subgroups20 ? 1u : 0u,
@@ -40387,11 +40387,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         mixedParticipants ? 20u : 0u, mixedParticipants ? 20u : 0u,
         transferRebind ? 1u : 0u, membershipStable ? 1u : 0u,
         expiryUnknown ? 1u : 0u, freshEpoch ? 1u : 0u,
-        boundedRows ? 1u : 0u, rows20, rows40, rowsAfterTransfer,
+        boundedRows ? 1u : 0u, cleanupPassed ? 1u : 0u,
+        rows20, rows40, rowsAfterTransfer,
         std::max(maxRows20, std::max(maxRows40, maxRowsAfterTransfer)),
         elapsedMs);
 
-    cleanupPassed = cleanup();
     if (passed && cleanupPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
@@ -40549,6 +40549,9 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     if (warriorTauntEngineMap)
         sMapMgr.DeleteTestMap(warriorTauntEngineMap);
 
+    bool const groupRaidScalePassed =
+        RunGroupRaidPhase2cScaleSmokeTest(mapId);
+
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
                               creatureHealPassed && playerHealPassed && smiteDamagePassed &&
@@ -40575,10 +40578,11 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               playerFollowCastSafetyPassed && followRetargetPassed &&
                               playerHealRevalidationPassed && playerHealLosPassed &&
                               movePointControlSafetyPassed && movementInterruptPassed &&
-                              realGroupThreatSnapshotPassed;
+                              realGroupThreatSnapshotPassed &&
+                              groupRaidScalePassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -40623,7 +40627,8 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              playerHealLosPassed ? 1u : 0u,
              movePointControlSafetyPassed ? 1u : 0u,
              movementInterruptPassed ? 1u : 0u,
-             realGroupThreatSnapshotPassed ? 1u : 0u);
+             realGroupThreatSnapshotPassed ? 1u : 0u,
+             groupRaidScalePassed ? 1u : 0u);
 
     sMapMgr.DeleteTestMap(map);
 

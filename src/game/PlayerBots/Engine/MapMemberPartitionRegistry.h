@@ -112,7 +112,7 @@ public:
     // last binding as a stale-writer fence, but mark the partition Partial.
     bool InvalidateMember(
         GroupRaid::MapPartitionIdentity const& partition,
-        GroupRaid::Guid memberGuid,
+        Guid memberGuid,
         std::uint64_t expectedBindingGeneration,
         std::uint32_t sampledAtMs)
     {
@@ -134,7 +134,7 @@ public:
             GroupRaid::MapMemberPartitionCursor& cursor = group.second;
             auto member = std::lower_bound(
                 cursor.members.begin(), cursor.members.end(), memberGuid,
-                [](GroupRaid::MapMemberObservation const& value, GroupRaid::Guid guid)
+                [](GroupRaid::MapMemberObservation const& value, Guid guid)
                 { return value.memberGuid < guid; });
             if (member == cursor.members.end() || member->memberGuid != memberGuid ||
                 member->bindingGeneration.value != expectedBindingGeneration)

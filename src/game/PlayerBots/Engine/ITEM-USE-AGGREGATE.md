@@ -2,7 +2,9 @@
 
 ## Status
 
-F40 completed the source audit and single-slot potion baseline. F42 implements the bounded typed aggregate source and pure tests, the synthetic two-ON_USE-slot fixture using real Core Spell objects, and the real delayed Brimstone/Fireball cancellation-before/after-charge-mutation fixture. The production item-use action adapter is **not implemented**. Required F42 runtime coverage is closed; count-based expendable-item and item-as-reagent fixtures remain additional coverage.
+The F42 tracker, Core hooks, synchronous/multi-slot aggregation, delayed cancellation paths, F45 count/reagent mutation cases and F48 real Elixir case retain their previously accepted named scopes. The production item-use action adapter is **not implemented**.
+
+The current aggregate Trusted regression gate reopened the positive Minor Healing Potion (item 118 / Spell 439) scenario: Trusted [#48208933739](https://github.com/tyrael9/core/actions/runs/48208933739) received a Failed child, left the potion present and observed no mutation. The logged health delta 858→1717 was not a heal; first-time PartyBotAI initialization calls `SetHealthPercent(100.0f)` and raced the half-health fixture setup. Commit [eed8916](https://github.com/tyrael9/core/commit/eed8916d33c5b128cb027a905e0e0335142f78a2) marks only this isolated test AI as already bootstrapped and strengthens positive acceptance to require the exact successful Spell 439 child and one matching `ItemDestroyed` event for the same item GUID (count 1→0, item absent), plus root closure. This correction is **pending complete Trusted runtime validation**; child failure and absent mutation remain real failures and must not be masked.
 
 This document is the F42 implementation contract and status. It deliberately separates three lifetimes that the current Core API exposes independently:
 

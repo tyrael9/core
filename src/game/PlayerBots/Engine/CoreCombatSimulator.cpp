@@ -17870,6 +17870,13 @@ if (f54mPassed)
         else
             f54uMapRestored = f54uMember->IsInWorld() &&
                 f54uMember->GetMap() == &map;
+        // Rebind the Player to the original source Map, then restore its
+        // exact pre-transfer world position through the owning Map API. A
+        // successful Map::Add() alone only restores Map membership; it does
+        // not guarantee that the Player's source grid/cell position matches
+        // the snapshot captured before the cross-instance round trip.
+        if (f54uMapRestored)
+            map.PlayerRelocation(f54uMember, f54uX, f54uY, f54uZ, f54uO);
         f54uWorldRestored = f54uMapRestored &&
             f54uMember->IsInWorld() &&
             f54uMember->FindMap() == &map &&
@@ -18006,6 +18013,18 @@ if (f54mPassed)
             else
                 f67aMemberRestoredAfterRecreate =
                     f54uMember->IsInWorld() && f54uMember->GetMap() == &map;
+            if (f67aMemberRestoredAfterRecreate)
+            {
+                // The recreated-instance cycle is a second real Map
+                // round trip. Validate the exact source position after
+                // restoring the original Map, not just the Map pointer.
+                map.PlayerRelocation(f54uMember, f54uX, f54uY, f54uZ, f54uO);
+                f67aPositionRestored = f67aPositionRestored &&
+                    std::fabs(f54uMember->GetPositionX() - f54uX) < 0.01f &&
+                    std::fabs(f54uMember->GetPositionY() - f54uY) < 0.01f &&
+                    std::fabs(f54uMember->GetPositionZ() - f54uZ) < 0.01f &&
+                    std::fabs(f54uMember->GetOrientation() - f54uO) < 0.01f;
+            }
 
             if (group->GetBoundInstance(f67aRecreatedMap->GetId()))
                 group->UnbindInstance(f67aRecreatedMap->GetId());

@@ -33258,6 +33258,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     std::string liveGcdRejectedReason = "not_attempted";
     bool refreshedCandidateSelected = false;
     bool castAccepted = false;
+    bool castStillPendingAfterObservation = false;
+    uint32 tauntObservationTicks = 0u;
     bool targetSwitched = false;
     bool threatNormalized = false;
     bool auraApplied = false;
@@ -34284,6 +34286,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         tauntCastResult = static_cast<uint32>(SPELL_CAST_OK);
                 }
 
+                // Advance Core through the owning DungeonMap rather than
+                // calling only Player::Update: Map::Update sets the current Map
+                // clock and runs the normal Player/SpellEvent/Creature update
+                // ordering used by the server. This test owns a fresh isolated
+                // Map, so no unrelated fixture actors share this tick.
                 for (uint32 tick = 0; tick < 20u; ++tick)
                 {
                     bool const switched = hostile.creature->SelectHostileTarget() &&
@@ -34292,8 +34299,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     if (switched && aura)
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    tank->Update(50u, 50u);
+                    map.Update(50u);
+                    ++tauntObservationTicks;
                 }
+                castStillPendingAfterObservation =
+                    tank->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
 
                 targetSwitched = castAccepted &&
                     hostile.creature->SelectHostileTarget() &&
@@ -34352,7 +34362,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     tankShieldBlockProfileAuditPassed = shieldBlockProfileAuditPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
+        "[PartyBotSimulator] F62b Warrior Taunt Engine action: hostileCreated=%u tankPlayerCreated=%u victimPlayerCreated=%u groupCreateAttempted=%u groupCreated=%u tankMemberAddAttempted=%u tankMemberAdded=%u groupMembers=%u groupReady=%u defensiveStanceAccepted=%u defensiveStanceApplied=%u snapshotValid=%u spellProfileValid=%u initialVictimSelected=%u candidateSelected=%u tauntGcdCategory=%u tauntDbcGcdMs=%u gcdInjected=%u liveGcdRejected=%u rejectedStatus=%u rejectedResult=%u rejectedReason=%s rejectionNoSideEffect=%u refreshedCandidateSelected=%u castAccepted=%u castResult=%u observationTicks=%u castStillPending=%u targetSwitched=%u threatNormalized=%u auraApplied=%u auraRemoved=%u permanentThreatRetained=%u tankThreatBefore=%.1f victimThreatBefore=%.1f tankThreatAfterCast=%.1f tankThreatAfterAuraRemoval=%.1f tempThreatAfterRemoval=%.1f cleanup=%u.",
         hostileCreated ? 1u : 0u, tankPlayerCreated ? 1u : 0u,
         victimPlayerCreated ? 1u : 0u, groupCreateAttempted ? 1u : 0u,
         groupCreated ? 1u : 0u, tankMemberAddAttempted ? 1u : 0u,
@@ -34367,6 +34377,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         liveGcdRejectedResult, liveGcdRejectedReason.c_str(),
         rejectionNoSideEffect ? 1u : 0u, refreshedCandidateSelected ? 1u : 0u,
         castAccepted ? 1u : 0u, tauntCastResult,
+        tauntObservationTicks,
+        castStillPendingAfterObservation ? 1u : 0u,
         targetSwitched ? 1u : 0u, threatNormalized ? 1u : 0u,
         auraApplied ? 1u : 0u, auraRemoved ? 1u : 0u,
         permanentThreatRetained ? 1u : 0u,
@@ -39860,6 +39872,37 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool groupRegistered = false;
     bool cleanupRestoredDetachedPlayers = true;
 
+    // These scale-fixture entries deliberately have no PlayerBotAI: the test
+    // exercises WorldSession provenance and Map-owned observations only. Core's
+    // PlayerBotMgr::OnPlayerInWorld assumes a non-null AI whenever a Bot marker
+    // is present, so suspend only these test-only markers during Map::Add().
+    auto addFixturePlayerToMap = [&](Map& destination, Player* player) -> bool
+    {
+        if (!player || !player->GetSession())
+            return false;
+
+        PlayerBotEntry* const marker = player->GetSession()->GetBot();
+        std::shared_ptr<PlayerBotEntry> retainedMarker;
+        if (marker && !marker->ai)
+        {
+            for (std::shared_ptr<PlayerBotEntry> const& entry : botEntries)
+                if (entry.get() == marker)
+                {
+                    retainedMarker = entry;
+                    break;
+                }
+            if (!retainedMarker)
+                return false;
+            player->GetSession()->SetBot(
+                std::shared_ptr<PlayerBotEntry>());
+        }
+
+        bool const added = destination.Add(player);
+        if (retainedMarker)
+            player->GetSession()->SetBot(retainedMarker);
+        return added;
+    };
+
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
 
@@ -39896,8 +39939,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             Map* const restoreMap = restoreIndex < maps.size()
                 ? maps[restoreIndex] : nullptr;
             bool const restored = restoreMap && player->FindMap() == nullptr &&
-                restoreMap->Add(player) && player->IsInWorld() &&
-                player->GetMap() == restoreMap;
+                addFixturePlayerToMap(*restoreMap, player) &&
+                player->IsInWorld() && player->GetMap() == restoreMap;
             cleanupRestoredDetachedPlayers =
                 restored && cleanupRestoredDetachedPlayers;
         }
@@ -40328,8 +40371,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferFirstDetached = transferFirstRemoved &&
             !players[0]->IsInWorld() && players[0]->FindMap() == nullptr;
         transferFirstAdded = transferFirstDetached &&
-            maps[1]->Add(players[0]) && players[0]->IsInWorld() &&
-            players[0]->GetMap() == maps[1];
+            addFixturePlayerToMap(*maps[1], players[0]) &&
+            players[0]->IsInWorld() && players[0]->GetMap() == maps[1];
 
         transferSecondRemoved =
             maps[1]->GetUnit(playerGuids[1]) == players[1];
@@ -40338,8 +40381,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferSecondDetached = transferSecondRemoved &&
             !players[1]->IsInWorld() && players[1]->FindMap() == nullptr;
         transferSecondAdded = transferSecondDetached &&
-            maps[2]->Add(players[1]) && players[1]->IsInWorld() &&
-            players[1]->GetMap() == maps[2];
+            addFixturePlayerToMap(*maps[2], players[1]) &&
+            players[1]->IsInWorld() && players[1]->GetMap() == maps[2];
 
         if (transferFirstAdded && transferSecondAdded)
         {

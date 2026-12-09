@@ -17408,6 +17408,7 @@ if (f54mPassed)
     bool f67aRecreatedMapRetired = false;
     bool f67aCleanup = false;
     bool f67aInitialTransferRestored = false;
+    bool f67aPositionRestored = false;
     MapPartitionIdentity f67aSourcePartition;
     MapPartitionIdentity f67aOriginalDestinationPartition;
     MapPartitionIdentity f67aRecreatedDestinationPartition;
@@ -17640,7 +17641,19 @@ if (f54mPassed)
             else
                 f67aInitialTransferRestored =
                     f54uMember->IsInWorld() && f54uMember->GetMap() == &map;
+            // A real Map round trip and aging interval must leave the member
+            // at the exact pre-fixture source position before F54u begins.
+            if (f67aInitialTransferRestored)
+            {
+                map.PlayerRelocation(f54uMember, f54uX, f54uY, f54uZ, f54uO);
+                f67aPositionRestored =
+                    std::fabs(f54uMember->GetPositionX() - f54uX) < 0.01f &&
+                    std::fabs(f54uMember->GetPositionY() - f54uY) < 0.01f &&
+                    std::fabs(f54uMember->GetPositionZ() - f54uZ) < 0.01f &&
+                    std::fabs(f54uMember->GetOrientation() - f54uO) < 0.01f;
+            }
             f67aInitialTransferRestored = f67aInitialTransferRestored &&
+                f67aPositionRestored &&
                 group->IsMember(f54uGuid) && f54uMember->GetGroup() == group.get() &&
                 group->GetMembersCount() == players.size() &&
                 map.GetUnit(f54uGuid) == f54uMember;
@@ -18013,6 +18026,7 @@ if (f54mPassed)
                 f67aRecreatedMapRetired = remaining == 1u &&
                     afterRecreatedRetire.front().partition == f67aSourcePartition;
                 f67aCleanup = f67aInitialTransferRestored &&
+                    f67aPositionRestored &&
                     f67aMemberRestoredAfterRecreate &&
                     f67aRecreatedMapRetired &&
                     f54uMember->IsInWorld() && f54uMember->GetMap() == &map &&
@@ -18031,7 +18045,7 @@ if (f54mPassed)
             f67aMemberRestoredAfterRecreate && f67aRecreatedMapRetired &&
             f67aCleanup;
         sLog.Out(LOG_BASIC, f67aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] Group/Raid Phase 2c cross-Map partition lifecycle: rosterPublished=%u sourceBeforeComplete=%u twoMapPartitions=%u sourceCompleteAfterTransfer=%u destinationCompleteAfterTransfer=%u movedMemberOnDestination=%u expiryTriggered=%u expiredUnknown=%u freshAfterExpiry=%u oldDestinationRetired=%u mapRecreated=%u recreatedPartitionCaptured=%u memberRestored=%u recreatedMapRetired=%u cleanup=%u.",
+            "[PartyBotSimulator] Group/Raid Phase 2c cross-Map partition lifecycle: rosterPublished=%u sourceBeforeComplete=%u twoMapPartitions=%u sourceCompleteAfterTransfer=%u destinationCompleteAfterTransfer=%u movedMemberOnDestination=%u expiryTriggered=%u expiredUnknown=%u freshAfterExpiry=%u oldDestinationRetired=%u mapRecreated=%u recreatedPartitionCaptured=%u memberRestored=%u recreatedMapRetired=%u positionRestored=%u cleanup=%u.",
             f67aRosterPublished ? 1u : 0u,
             f67aSourceBeforeComplete ? 1u : 0u,
             f67aTwoMapPartitions ? 1u : 0u,
@@ -18046,10 +18060,11 @@ if (f54mPassed)
             f67aRecreatedPartitionCaptured ? 1u : 0u,
             f67aMemberRestoredAfterRecreate ? 1u : 0u,
             f67aRecreatedMapRetired ? 1u : 0u,
+            f67aPositionRestored ? 1u : 0u,
             f67aCleanup ? 1u : 0u);
         if (f67aPassed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                "[PartyBotSimulator] PASS: F67a exercised real cross-Map Group observation partitions, verified source/destination ownership after transfer, expired both live cursors to Unknown, observed fresh epoch continuation, retired the destroyed destination Map, recreated a new instance/lifetime for the same map ID, captured the moved member again and restored all actors and bindings.");
+                "[PartyBotSimulator] PASS: F67a exercised real cross-Map Group observation partitions, verified source/destination ownership after transfer, expired both live cursors to Unknown, observed fresh epoch continuation, retired the destroyed destination Map, recreated a new instance/lifetime for the same map ID, captured the moved member again, restored its exact source position and all actor/binding state.");
 
         f54uPassed =
             f54uCastAccepted && f54uQueued && f54uSelectorChanged &&

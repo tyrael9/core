@@ -713,18 +713,23 @@ done
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
 
 phase2c_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c scale:' "$LOG_FILE" | tail -n 1)"
-for expected in "mapCount=4" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "membershipAdvanced=1" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
+for expected in "mapCount=4" "mapCapacitySafe=1" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "membershipAdvanced=1" "firstRemoved=1" "firstDetached=1" "firstAdded=1" "secondRemoved=1" "secondDetached=1" "secondAdded=1" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "cleanupRestore=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
     if [[ "$phase2c_scale_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Phase 2c 20/40-member multi-Map scale assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
+phase2c_min_map_capacity="$(printf '%s\n' "$phase2c_scale_line" | sed -nE 's/.*minMapCapacity=([0-9]+).*/\1/p')"
+if [[ -z "$phase2c_min_map_capacity" || "$phase2c_min_map_capacity" -lt 11 ]]; then
+    echo "[PartyBotSimulator] Phase 2c scale fixture did not prove at least eleven player slots on every Map." | tee -a "$LOG_FILE"
+    exit 1
+fi
 phase2c_elapsed_ms="$(printf '%s\n' "$phase2c_scale_line" | sed -nE 's/.*elapsedMs=([0-9]+).*/\1/p')"
 if [[ -z "$phase2c_elapsed_ms" || "$phase2c_elapsed_ms" -ge 45000 ]]; then
     echo "[PartyBotSimulator] Phase 2c scale fixture exceeded its 45-second bounded runtime." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four dungeon Maps; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four raid Maps with at least eleven player slots each; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The Group/Raid Phase 2c 20/40-member multi-Map Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

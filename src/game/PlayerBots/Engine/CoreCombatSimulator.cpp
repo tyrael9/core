@@ -39880,6 +39880,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             group.reset();
         }
 
+        // A failed transfer can leave a Player detached between Map::Remove
+        // and a rejected destination Map::Add. Restore any such fixture actor
+        // to its original partition before logout, avoiding the out-of-world
+        // logout path and preserving deterministic teardown on assertion failure.
+        cleanupRestoredDetachedPlayers = true;
+        for (std::size_t i = 0; i < players.size(); ++i)
+        {
+            Player* player = players[i];
+            if (!player || player->IsInWorld())
+                continue;
+            std::size_t const restoreIndex =
+                i < ownerMap.size() ? ownerMap[i] : maps.size();
+            Map* const restoreMap = restoreIndex < maps.size()
+                ? maps[restoreIndex] : nullptr;
+            bool const restored = restoreMap && player->FindMap() == nullptr &&
+                restoreMap->Add(player) && player->IsInWorld() &&
+                player->GetMap() == restoreMap;
+            cleanupRestoredDetachedPlayers =
+                restored && cleanupRestoredDetachedPlayers;
+        }
+
         // These fixture sessions carry a Core bot-session identity only; they
         // intentionally have no production AI attached. Clear the marker
         // before logout so normal disposable-player cleanup is used.
@@ -39922,14 +39943,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
         GroupRosterRegistry::Instance().ClearForTests();
         MapMemberPartitionRegistry::Instance().ClearForTests();
-        return ungrouped && sessionsCleaned && playersDetached && mapsDeleted;
+        return ungrouped && cleanupRestoredDetachedPlayers &&
+            sessionsCleaned && playersDetached && mapsDeleted;
     };
 
+    // Use distinct Vanilla raid MapIds with room for the 11-member post-transfer
+    // partition. Ordinary dungeon instances in the fallback list may cap at ten;
+    // filling those maps to ten and then transferring a member in must be rejected
+    // by the real DungeonMap::CanEnter player-cap check.
     std::vector<uint32> candidates;
+    uint32 const raidScaleMapIds[] = {
+        249u, 309u, 409u, 469u, 509u, 531u
+    };
+    candidates.insert(candidates.end(), std::begin(raidScaleMapIds), std::end(raidScaleMapIds));
     candidates.push_back(preferredMapId);
     uint32 const fallbackIds[] = {
         33, 34, 35, 36, 37, 38, 39, 40, 43, 44, 47, 48,
-        70, 90, 109, 129, 189, 209, 229, 249
+        70, 90, 109, 129, 189, 209, 229
     };
     candidates.insert(candidates.end(), std::begin(fallbackIds), std::end(fallbackIds));
     for (uint32 mapId : candidates)
@@ -39937,7 +39967,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (std::find(mapIds.begin(), mapIds.end(), mapId) != mapIds.end())
             continue;
         MapEntry const* entry = sMapStorage.LookupEntry<MapEntry>(mapId);
-        if (!entry || !entry->IsDungeon())
+        if (!entry || !entry->IsRaid() || entry->maxPlayers < 11u)
             continue;
         mapIds.push_back(mapId);
         if (mapIds.size() == 4u)
@@ -39950,15 +39980,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         for (uint32 mapId : mapIds)
         {
             Map* map = sMapMgr.CreateTestMap(mapId, true, 0.0f, 0.0f);
-            if (!map)
+            if (!map || !map->IsRaid() || !map->GetMapEntry() ||
+                map->GetMapEntry()->maxPlayers < 11u)
             {
+                if (map)
+                    sMapMgr.DeleteTestMap(map);
                 mapsCreated = false;
                 break;
             }
             maps.push_back(map);
         }
     }
-    if (!mapsCreated || maps.size() != 4u)
+    uint32 minMapCapacity = 0u;
+    for (Map* map : maps)
+    {
+        MapEntry const* entry = map ? map->GetMapEntry() : nullptr;
+        if (entry && (!minMapCapacity || entry->maxPlayers < minMapCapacity))
+            minMapCapacity = entry->maxPlayers;
+    }
+    bool const mapCapacitySafe = mapsCreated && maps.size() == 4u &&
+        minMapCapacity >= 11u;
+    if (!mapsCreated || !mapCapacitySafe || maps.size() != 4u)
     {
         bool const cleaned = cleanup();
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -40216,6 +40258,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 rows20 = 0, maxRows20 = 0, rows40 = 0, maxRows40 = 0;
     uint32 rowsAfterTransfer = 0, maxRowsAfterTransfer = 0;
     bool cleanupPassed = false;
+    bool cleanupRestoredDetachedPlayers = true;
+    bool transferFirstRemoved = false, transferFirstDetached = false;
+    bool transferFirstAdded = false, transferSecondRemoved = false;
+    bool transferSecondDetached = false, transferSecondAdded = false;
 
     if (roster20MembersAdded && verifySubgroups(20u))
     {
@@ -40275,18 +40321,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             players[0]->GetPartyBotBindingGeneration();
         std::uint64_t const secondBinding =
             players[1]->GetPartyBotBindingGeneration();
-        bool const firstRemoved = maps[0]->GetUnit(playerGuids[0]) == players[0];
-        if (firstRemoved)
+        transferFirstRemoved =
+            maps[0]->GetUnit(playerGuids[0]) == players[0];
+        if (transferFirstRemoved)
             maps[0]->Remove(players[0], false);
-        bool const firstAdded = firstRemoved &&
-            !players[0]->IsInWorld() && maps[1]->Add(players[0]);
-        bool const secondRemoved =
+        transferFirstDetached = transferFirstRemoved &&
+            !players[0]->IsInWorld() && players[0]->FindMap() == nullptr;
+        transferFirstAdded = transferFirstDetached &&
+            maps[1]->Add(players[0]) && players[0]->IsInWorld() &&
+            players[0]->GetMap() == maps[1];
+
+        transferSecondRemoved =
             maps[1]->GetUnit(playerGuids[1]) == players[1];
-        if (secondRemoved)
+        if (transferSecondRemoved)
             maps[1]->Remove(players[1], false);
-        bool const secondAdded = secondRemoved &&
-            !players[1]->IsInWorld() && maps[2]->Add(players[1]);
-        if (firstAdded && secondAdded)
+        transferSecondDetached = transferSecondRemoved &&
+            !players[1]->IsInWorld() && players[1]->FindMap() == nullptr;
+        transferSecondAdded = transferSecondDetached &&
+            maps[2]->Add(players[1]) && players[1]->IsInWorld() &&
+            players[1]->GetMap() == maps[2];
+
+        if (transferFirstAdded && transferSecondAdded)
         {
             ownerMap[0] = 1u;
             ownerMap[1] = 2u;
@@ -40382,26 +40437,42 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         maxRows40 == 10u && maxRowsAfterTransfer == 11u &&
         elapsedMs < 45000u;
 
-    bool const passed = mapsCreated && playersCreated && groupCreated &&
-        roster20 && partitions20 && unique20 && subgroups20 &&
-        roster40 && partitions40 && unique40 && subgroups40 &&
-        mixedParticipants && membershipAdvanced && transferRebind &&
-        membershipStable && expiryUnknown && freshEpoch && boundedRows;
+    bool const passed = mapsCreated && mapCapacitySafe &&
+        playersCreated && groupCreated && roster20 && partitions20 &&
+        unique20 && subgroups20 && roster40 && partitions40 && unique40 &&
+        subgroups40 && mixedParticipants && membershipAdvanced &&
+        transferFirstRemoved && transferFirstDetached && transferFirstAdded &&
+        transferSecondRemoved && transferSecondDetached && transferSecondAdded &&
+        transferRebind && membershipStable && expiryUnknown && freshEpoch &&
+        boundedRows;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
     sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,
+        mapIds.size() > 0u ? mapIds[0] : 0u,
+        mapIds.size() > 1u ? mapIds[1] : 0u,
+        mapIds.size() > 2u ? mapIds[2] : 0u,
+        mapIds.size() > 3u ? mapIds[3] : 0u,
+        minMapCapacity, mapCapacitySafe ? 1u : 0u,
         roster20 ? 1u : 0u, partitions20 ? 1u : 0u,
         unique20 ? 1u : 0u, subgroups20 ? 1u : 0u,
         roster40 ? 1u : 0u, partitions40 ? 1u : 0u,
         unique40 ? 1u : 0u, subgroups40 ? 1u : 0u,
         mixedParticipants ? 20u : 0u, mixedParticipants ? 20u : 0u,
         membershipAdvanced ? 1u : 0u,
+        transferFirstRemoved ? 1u : 0u,
+        transferFirstDetached ? 1u : 0u,
+        transferFirstAdded ? 1u : 0u,
+        transferSecondRemoved ? 1u : 0u,
+        transferSecondDetached ? 1u : 0u,
+        transferSecondAdded ? 1u : 0u,
         transferRebind ? 1u : 0u, membershipStable ? 1u : 0u,
         expiryUnknown ? 1u : 0u, freshEpoch ? 1u : 0u,
-        boundedRows ? 1u : 0u, cleanupPassed ? 1u : 0u,
+        boundedRows ? 1u : 0u,
+        cleanupRestoredDetachedPlayers ? 1u : 0u,
+        cleanupPassed ? 1u : 0u,
         rows20, rows40, rowsAfterTransfer,
         std::max(maxRows20, std::max(maxRows40, maxRowsAfterTransfer)),
         elapsedMs);
@@ -40409,7 +40480,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (passed && cleanupPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four dungeon Maps; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up.");
+            "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four raid Maps with at least eleven player slots each; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up.");
         return true;
     }
 

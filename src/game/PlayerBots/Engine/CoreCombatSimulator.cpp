@@ -8051,6 +8051,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             // that member, GetOrBuild must still reconcile target/owner Heal
             // reservations from the live same-Map roster before cache reuse.
             {
+                using namespace PartyBotEngine::GroupRaid;
                 bool f55qRowsSeeded = false;
                 bool f55qFreshSnapshotBefore = false;
                 bool f55qMapRemoveSucceeded = false;
@@ -8122,7 +8123,6 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     // the simulator Group, so it writes that Group's captured
                     // MemberSlot values explicitly before exercising the real
                     // Map::Update collector.
-                    using namespace PartyBotEngine::GroupRaid;
                     GroupRosterObservation f55qRosterObservation;
                     f55qRosterObservation.group.coreGroupId = group->GetId();
                     f55qRosterObservation.group.generation =

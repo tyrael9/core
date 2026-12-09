@@ -3,6 +3,7 @@
 #include "CombatBotBaseAI.h"
 #include "Creature.h"
 #include "Group.h"
+#include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "Map.h"
 #include "MovementGenerator.h"
 #include "PointMovementGenerator.h"
@@ -367,8 +368,34 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
         }
     }
 
+    GroupRaid::GroupIdentity currentGroupIdentity;
+    GroupRaid::GroupRosterCursor currentGroupRoster;
+    bool hasCurrentGroupRoster = false;
+    if (bot && bot->IsInWorld())
+    {
+        Group* const currentGroup = bot->GetGroup();
+        if (currentGroup && !currentGroup->isBGGroup() && currentGroup->GetId())
+        {
+            currentGroupIdentity.coreGroupId = currentGroup->GetId();
+            currentGroupIdentity.generation =
+                currentGroup->GetPartyBotLifetimeGeneration();
+            hasCurrentGroupRoster =
+                GroupRosterRegistry::Instance().CopyCurrentComplete(
+                    currentGroupIdentity, currentGroupRoster);
+        }
+    }
+
     if (PartySnapshot const* cached = coordinator.GetSnapshotIfFresh(nowMs, maxAgeMs))
-        return cached;
+    {
+        bool const rosterChanged =
+            cached->groupIdentity != currentGroupIdentity ||
+            cached->hasCompleteGroupRoster != hasCurrentGroupRoster ||
+            (hasCurrentGroupRoster &&
+             cached->groupRoster.epoch != currentGroupRoster.epoch);
+        if (!rosterChanged)
+            return cached;
+        coordinator.InvalidateSnapshot();
+    }
     PartySnapshot snapshot;
     if (!Build(bot, snapshot, coordinator.NextSnapshotEpoch(), nowMs))
         return nullptr;
@@ -389,6 +416,13 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         return false;
 
     snapshot.groupId = group->GetId();
+    snapshot.groupIdentity.coreGroupId = group->GetId();
+    snapshot.groupIdentity.generation = group->GetPartyBotLifetimeGeneration();
+    if (!snapshot.groupIdentity.IsValid())
+        return false;
+    snapshot.hasCompleteGroupRoster =
+        GroupRosterRegistry::Instance().CopyCurrentComplete(
+            snapshot.groupIdentity, snapshot.groupRoster);
     snapshot.groupLeaderGuid = group->GetLeaderGuid().GetRawValue();
     snapshot.mapId = bot->GetMapId();
     snapshot.instanceId = bot->GetInstanceId();

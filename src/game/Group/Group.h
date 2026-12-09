@@ -229,6 +229,7 @@ class Group
 
         // properties accessories
         uint32 GetId() const { return m_Id; }
+        uint64 GetPartyBotLifetimeGeneration() const { return m_partyBotLifetimeGeneration; }
         bool IsFull() const { return (m_groupType==GROUPTYPE_NORMAL) ? (m_memberSlots.size()>=MAX_GROUP_SIZE) : (m_memberSlots.size()>=MAX_RAID_SIZE); }
         bool isRaidGroup() const { return m_groupType==GROUPTYPE_RAID; }
         bool isBGGroup()   const { return m_bgGroup != nullptr; }
@@ -462,5 +463,8 @@ class Group
         uint8*              m_subGroupsCounts;
         Team                m_groupTeam; // ALLIANCE / HORDE / TEAM_NONE / TEAM_CROSSFACTION
         uint32              m_LFGAreaId;
+        // Unique per Group object lifetime; prevents stale cross-thread roster values
+        // from being accepted if a numeric Group ID is ever reused.
+        uint64              m_partyBotLifetimeGeneration;
 };
 #endif

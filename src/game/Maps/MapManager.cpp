@@ -29,6 +29,8 @@
 #include "World.h"
 #include "Player.h"
 #include "Group.h"
+#include "ObjectMgr.h"
+#include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "ZoneScriptMgr.h"
 #include "Map.h"
 #include "BattleGround.h"
@@ -301,6 +303,48 @@ void MapManager::Update(uint32 diff)
     // Execute any teleports scheduled in the main thread prior to map update
     // eg. area triggers, world port acks
     ExecuteDelayedPlayerTeleports();
+
+    // Group::MemberSlot is the authoritative offline-preserving roster. Copy
+    // only scalar/string values here on the World thread, before Map updates
+    // fan out to worker threads; never publish GroupReference Player pointers.
+    std::vector<PartyBotEngine::GroupRaid::GroupRosterObservation> groupRosterFrame;
+    uint32 const rosterSampledAtMs = WorldTimer::getMSTime();
+    for (auto groupItr = sObjectMgr.GetGroupMapBegin();
+         groupItr != sObjectMgr.GetGroupMapEnd(); ++groupItr)
+    {
+        Group* const group = groupItr->second;
+        if (!group || group->isBGGroup() || !group->GetId() ||
+            !group->GetPartyBotLifetimeGeneration())
+            continue;
+
+        PartyBotEngine::GroupRaid::GroupRosterObservation observation;
+        observation.group.coreGroupId = group->GetId();
+        observation.group.generation = group->GetPartyBotLifetimeGeneration();
+        observation.sampledAtMs = rosterSampledAtMs;
+        observation.completeness =
+            PartyBotEngine::GroupRaid::ObservationCompleteness::Complete;
+        observation.rosterType = group->isRaidGroup()
+            ? PartyBotEngine::GroupRaid::GroupRosterType::Raid
+            : PartyBotEngine::GroupRaid::GroupRosterType::Party;
+        observation.members.reserve(group->GetMembersCount());
+
+        for (Group::MemberSlotList::const_iterator member =
+                 group->GetMemberSlots().begin();
+             member != group->GetMemberSlots().end(); ++member)
+        {
+            PartyBotEngine::GroupRaid::GroupRosterMember value;
+            value.guid = member->guid.GetRawValue();
+            value.name = member->name;
+            value.subgroup = member->group;
+            value.assistant = member->assistant;
+            // Human/Bot provenance is deliberately Unknown until the relevant
+            // authoritative source is joined; online state is not provenance.
+            observation.members.push_back(std::move(value));
+        }
+
+        groupRosterFrame.push_back(std::move(observation));
+    }
+    PartyBotEngine::GroupRosterRegistry::Instance().PublishFrame(groupRosterFrame);
 
     uint32 mapsDiff = (uint32)i_timer.GetCurrent();
     asyncMapUpdating = true;

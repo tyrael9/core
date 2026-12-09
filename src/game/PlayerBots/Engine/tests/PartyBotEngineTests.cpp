@@ -1,5 +1,6 @@
 #include "PartyBotEngine.h"
 #include "GroupRaidContract.h"
+#include "GroupRosterRegistry.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
@@ -12015,7 +12016,48 @@ void TestMemberBindingGenerationIsIndependentAndMonotonic()
 }
 
 
+void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupRosterRegistry& registry = GroupRosterRegistry::Instance();
+    registry.ClearForTests();
+
+    GroupIdentity firstIdentity;
+    firstIdentity.coreGroupId = 71300;
+    firstIdentity.generation = 1;
+    GroupRosterObservation first = MakeGroupRosterObservation(
+        firstIdentity, 1, 100, GroupRosterType::Party, 5);
+    std::vector<GroupRosterObservation> frame;
+    frame.push_back(first);
+    assert(registry.PublishFrame(frame) == 1);
+
+    GroupRosterCursor current;
+    assert(registry.CopyCurrentComplete(firstIdentity, current));
+    assert(current.hasCompleteRoster && current.members.size() == 5);
+    assert(current.membership.value == 1);
+
+    GroupIdentity replacementIdentity = firstIdentity;
+    replacementIdentity.generation = 2;
+    GroupRosterObservation replacement = MakeGroupRosterObservation(
+        replacementIdentity, 1, 200, GroupRosterType::Party, 5);
+    frame.clear();
+    frame.push_back(replacement);
+    assert(registry.PublishFrame(frame) == 1);
+    assert(!registry.CopyCurrentComplete(firstIdentity, current));
+    assert(registry.CopyCurrentComplete(replacementIdentity, current));
+    assert(current.group == replacementIdentity);
+    assert(current.membership.value == 1);
+
+    // A Group absent from the next World capture is removed rather than
+    // leaving a stale roster visible to Map workers.
+    frame.clear();
+    assert(registry.PublishFrame(frame) == 0);
+    assert(!registry.CopyCurrentComplete(replacementIdentity, current));
+    registry.ClearForTests();
+}
+
 int main() {
+    TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration();
     TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
     TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();
     TestGroupRosterIncompleteObservationNeverErasesLastCompleteRoster();

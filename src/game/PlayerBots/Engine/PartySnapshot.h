@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_SNAPSHOT_H
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_H
 #include "DecisionTypes.h"
+#include "GroupRaidContract.h"
 #include <cstddef>
 #include <vector>
 namespace PartyBotEngine {
@@ -185,6 +186,9 @@ struct HostileSnapshot {
 // Immutable-by-convention value data. Never store live Core object pointers here.
 struct PartySnapshot {
     std::uint32_t groupId = 0, mapId = 0, instanceId = 0, epoch = 0, capturedAtMs = 0;
+    GroupRaid::GroupIdentity groupIdentity;
+    GroupRaid::GroupRosterCursor groupRoster;
+    bool hasCompleteGroupRoster = false;
     Guid groupLeaderGuid = 0;
     std::vector<PartyMemberSnapshot> members;
     std::vector<PartyCompanionSnapshot> companions;

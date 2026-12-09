@@ -40,6 +40,27 @@
 #include "Utilities/Random.h"
 
 #include <array>
+#include <atomic>
+#include <limits>
+
+namespace
+{
+std::atomic<uint64> s_nextPartyBotGroupLifetimeGeneration(0);
+
+uint64 NextPartyBotGroupLifetimeGeneration()
+{
+    uint64 current = s_nextPartyBotGroupLifetimeGeneration.load(std::memory_order_relaxed);
+    while (current != std::numeric_limits<uint64>::max())
+    {
+        if (s_nextPartyBotGroupLifetimeGeneration.compare_exchange_weak(
+                current, current + 1, std::memory_order_relaxed))
+            return current + 1;
+    }
+
+    // Exhaustion fails closed. A zero token is never a valid Group identity.
+    return 0;
+}
+}
 
 
 GroupMemberStatus GetGroupMemberStatus(Player const* member = nullptr)
@@ -82,7 +103,8 @@ void Roll::targetObjectBuildLink()
 
 Group::Group() : m_Id(0), m_leaderLastOnline(0), m_groupType(GROUPTYPE_NORMAL),
                  m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-                 m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0)
+                 m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0),
+                 m_partyBotLifetimeGeneration(NextPartyBotGroupLifetimeGeneration())
 {
 }
 

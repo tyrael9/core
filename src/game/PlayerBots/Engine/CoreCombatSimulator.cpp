@@ -17804,6 +17804,10 @@ if (f54mPassed)
         else
             f54uMapRestored = f54uMember->IsInWorld() &&
                 f54uMember->GetMap() == &map;
+        // Re-publish the restored source membership before the subsequent
+        // F67a transfer so Map::Remove invalidates a live source observation.
+        if (f54uMapRestored)
+            map.Update(0u);
         f54uWorldRestored = f54uMapRestored &&
             f54uMember->IsInWorld() &&
             f54uMember->FindMap() == &map &&

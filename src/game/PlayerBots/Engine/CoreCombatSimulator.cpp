@@ -19786,7 +19786,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     ItemUseTerminalEvent const* successEvent =
         successItemUseCapture->events.empty()
             ? nullptr : &successItemUseCapture->events.front();
-    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+    sLog.Out(LOG_BASIC, successfulUse && successfulAggregate
+        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F42 positive item-use diagnostics: aiAttached=%u listener=%u itemGuid=%llu itemEntry=%u itemUseId=%llu pending=%u eventCount=%u eventId=%llu eventStatus=%u children=%u completed=%u succeeded=%u failed=%u mutations=%u dropped=%u drainedMutations=%u potionPresent=%u potionCharges=%d health=%u>%u currentGeneric=%u.",
         successPlayer->AI() == &successAI ? 1u : 0u,
         successListenerAdded ? 1u : 0u,

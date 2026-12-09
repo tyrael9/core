@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "GroupRaidContract.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
@@ -11208,7 +11209,330 @@ void TestProductionFollowTriggersRetargetStopAndRecover() {
     assert(candidates.size() == 1 && candidates[0].actionName == "core_stop_following");
 }
 
+
+void TestGroupRaidContractTypedIdentitiesAndMembershipGeneration()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71001;
+    group.generation = 1;
+    assert(group.IsValid());
+
+    GroupIdentity recreated = group;
+    recreated.generation = 2;
+    assert(recreated.IsValid() && recreated != group);
+
+    MembershipGeneration membership;
+    membership.value = 1;
+    assert(membership.IsValid() && membership.TryAdvance());
+    assert(membership.value == 2);
+    membership.value = std::numeric_limits<std::uint64_t>::max();
+    assert(!membership.TryAdvance());
+    assert(membership.value == std::numeric_limits<std::uint64_t>::max());
+
+    EncounterIdentity encounter;
+    encounter.group = group;
+    encounter.encounterId = 17;
+    encounter.generation = 3;
+    assert(encounter.IsValid());
+
+    EncounterIdentity foreignEncounter = encounter;
+    foreignEncounter.group = recreated;
+    assert(!foreignEncounter.IsValid());
+    assert(foreignEncounter != encounter);
+
+    AssignmentId assignmentId;
+    assignmentId.value = 91;
+    AssignmentGeneration assignmentGeneration;
+    assignmentGeneration.value = 1;
+    assert(assignmentId.IsValid() && assignmentGeneration.IsValid());
+}
+
+void TestGroupRaidObservationCursorIsMonotonicAndFailClosed()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71002;
+    group.generation = 1;
+
+    GroupObservationCursor cursor;
+    GroupObservationStamp stamp;
+    stamp.group = group;
+    stamp.membership.value = 4;
+    stamp.epoch.value = 10;
+    stamp.completeness = ObservationCompleteness::Unknown;
+    stamp.sampledAtMs = 100;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    assert(cursor.initialized);
+    assert(!CanTreatMissingAsAbsent(cursor.completeness));
+
+    stamp.epoch.value = 11;
+    stamp.completeness = ObservationCompleteness::Partial;
+    stamp.sampledAtMs = 200;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    assert(!CanTreatMissingAsAbsent(cursor.completeness));
+
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Duplicate);
+    stamp.epoch.value = 9;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::OutOfOrderEpoch);
+
+    stamp.epoch.value = 12;
+    stamp.completeness = ObservationCompleteness::Complete;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    assert(CanTreatMissingAsAbsent(cursor.completeness));
+
+    stamp.membership.value = 3;
+    stamp.epoch.value = 99;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::StaleMembership);
+    assert(cursor.membership.value == 4 && cursor.epoch.value == 12);
+
+    // A roster generation change starts a fresh observation-epoch sequence.
+    stamp.membership.value = 5;
+    stamp.epoch.value = 1;
+    stamp.completeness = ObservationCompleteness::Unknown;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::Accepted);
+    assert(cursor.membership.value == 5 && cursor.epoch.value == 1);
+    assert(!CanTreatMissingAsAbsent(cursor.completeness));
+
+    GroupIdentity replacedGroup = group;
+    replacedGroup.generation = 2;
+    stamp.group = replacedGroup;
+    stamp.membership.value = 1;
+    stamp.epoch.value = 1;
+    assert(ApplyObservation(cursor, stamp) == ObservationApplyResult::WrongGroup);
+
+    GroupObservationStamp invalid;
+    assert(ApplyObservation(cursor, invalid) == ObservationApplyResult::InvalidIdentity);
+}
+
+void TestGroupRaidAssignmentLifecycleIsDeterministicAndIdempotent()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71003;
+    group.generation = 2;
+    MembershipGeneration membership;
+    membership.value = 7;
+    EncounterIdentity encounter;
+    encounter.group = group;
+    encounter.encounterId = 31;
+    encounter.generation = 5;
+    AssignmentId id;
+    id.value = 101;
+    AssignmentGeneration generation;
+    generation.value = 1;
+    ObservationEpoch sourceEpoch;
+    sourceEpoch.value = 22;
+
+    AssignmentRecord record;
+    assert(InitializeAssignmentProposal(record, group, membership, true,
+        encounter, id, generation, sourceEpoch, false, 0));
+    assert(record.IsValid() && record.state == AssignmentState::Proposed);
+
+    AssignmentEvent event;
+    event.group = group;
+    event.membership = membership;
+    event.hasEncounter = true;
+    event.encounter = encounter;
+    event.id = id;
+    event.generation = generation;
+    event.kind = AssignmentEventKind::Assign;
+    event.newOwnerGuid = 5001;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.state == AssignmentState::Assigned && record.ownerGuid == 5001);
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Duplicate);
+
+    event.kind = AssignmentEventKind::Start;
+    event.actorGuid = 5001;
+    event.newOwnerGuid = 0;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.state == AssignmentState::InFlight);
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Duplicate);
+
+    event.kind = AssignmentEventKind::Succeed;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.state == AssignmentState::Satisfied);
+    assert(IsTerminalAssignmentState(record.state));
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Duplicate);
+
+    // A terminal assignment cannot be reopened by another local actor.
+    event.kind = AssignmentEventKind::Start;
+    event.actorGuid = 5001;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::IllegalTransition);
+}
+
+void TestGroupRaidAssignmentRejectsForeignAndStaleIdentities()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71004;
+    group.generation = 1;
+    MembershipGeneration membership;
+    membership.value = 1;
+    EncounterIdentity encounter;
+    encounter.group = group;
+    encounter.encounterId = 44;
+    encounter.generation = 1;
+    AssignmentId id;
+    id.value = 201;
+    AssignmentGeneration generation;
+    generation.value = 1;
+    ObservationEpoch epoch;
+    epoch.value = 1;
+
+    AssignmentRecord record;
+    assert(InitializeAssignmentProposal(record, group, membership, true,
+        encounter, id, generation, epoch, false, 0));
+
+    AssignmentEvent event;
+    event.kind = AssignmentEventKind::Assign;
+    event.group = group;
+    event.membership = membership;
+    event.hasEncounter = true;
+    event.encounter = encounter;
+    event.id = id;
+    event.generation = generation;
+    event.newOwnerGuid = 6001;
+
+    event.group.generation = 2;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::WrongGroup);
+    event.group = group;
+
+    event.membership.value = 2;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::StaleMembership);
+    event.membership = membership;
+
+    event.encounter.generation = 2;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::StaleEncounter);
+    event.encounter = encounter;
+    event.hasEncounter = false;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::StaleEncounter);
+    event.hasEncounter = true;
+
+    event.id.value = 202;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::StaleAssignmentId);
+    event.id = id;
+
+    event.generation.value = 2;
+    assert(ApplyAssignmentEvent(record, event) ==
+        AssignmentApplyResult::StaleAssignmentGeneration);
+    assert(record.state == AssignmentState::Proposed && record.ownerGuid == 0);
+}
+
+void TestGroupRaidAssignmentTransferFencesPredecessorTerminals()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71005;
+    group.generation = 1;
+    MembershipGeneration membership;
+    membership.value = 8;
+    AssignmentId id;
+    id.value = 301;
+    AssignmentGeneration generation;
+    generation.value = 1;
+    ObservationEpoch epoch;
+    epoch.value = 4;
+
+    AssignmentRecord record;
+    assert(InitializeAssignmentProposal(record, group, membership, false,
+        EncounterIdentity(), id, generation, epoch, false, 0));
+
+    AssignmentEvent event;
+    event.group = group;
+    event.membership = membership;
+    event.id = id;
+    event.generation = generation;
+    event.kind = AssignmentEventKind::Assign;
+    event.newOwnerGuid = 7001;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+
+    event.kind = AssignmentEventKind::Start;
+    event.actorGuid = 7001;
+    event.newOwnerGuid = 0;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+
+    AssignmentEvent predecessorTerminal = event;
+    predecessorTerminal.kind = AssignmentEventKind::Succeed;
+
+    event.kind = AssignmentEventKind::Transfer;
+    event.newOwnerGuid = 7002;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.generation.value == 2);
+    assert(record.ownerGuid == 7002);
+    assert(record.state == AssignmentState::Transferred);
+
+    // A delayed terminal from the previous owner/generation cannot release or
+    // otherwise mutate the successor's assignment.
+    assert(ApplyAssignmentEvent(record, predecessorTerminal) ==
+        AssignmentApplyResult::StaleAssignmentGeneration);
+    assert(record.ownerGuid == 7002 &&
+        record.state == AssignmentState::Transferred);
+
+    event.generation = record.generation;
+    event.actorGuid = 7002;
+    event.newOwnerGuid = 0;
+    event.kind = AssignmentEventKind::Start;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    event.kind = AssignmentEventKind::Succeed;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.state == AssignmentState::Satisfied);
+}
+
+void TestGroupRaidAssignmentExpiryUsesWrapSafeTimeAndExplicitEvidence()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupIdentity group;
+    group.coreGroupId = 71006;
+    group.generation = 1;
+    MembershipGeneration membership;
+    membership.value = 1;
+    AssignmentId id;
+    id.value = 401;
+    AssignmentGeneration generation;
+    generation.value = 1;
+    ObservationEpoch epoch;
+    epoch.value = 1;
+
+    AssignmentRecord record;
+    assert(InitializeAssignmentProposal(record, group, membership, false,
+        EncounterIdentity(), id, generation, epoch, true, 3));
+
+    AssignmentEvent event;
+    event.kind = AssignmentEventKind::Expire;
+    event.group = group;
+    event.membership = membership;
+    event.id = id;
+    event.generation = generation;
+    event.nowMs = 0xfffffffeu;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::NotExpired);
+    assert(record.state == AssignmentState::Proposed);
+
+    event.nowMs = 3;
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Applied);
+    assert(record.state == AssignmentState::Expired);
+    assert(ApplyAssignmentEvent(record, event) == AssignmentApplyResult::Duplicate);
+
+    // Unknown/partial observations never expire an assignment by implication.
+    assert(!CanTreatMissingAsAbsent(ObservationCompleteness::Unknown));
+    assert(!CanTreatMissingAsAbsent(ObservationCompleteness::Partial));
+
+    AssignmentRecord cancelled;
+    assert(InitializeAssignmentProposal(cancelled, group, membership, false,
+        EncounterIdentity(), id, generation, epoch, false, 0));
+    event.kind = AssignmentEventKind::Cancel;
+    event.nowMs = 0;
+    assert(ApplyAssignmentEvent(cancelled, event) == AssignmentApplyResult::Applied);
+    assert(cancelled.state == AssignmentState::Cancelled);
+}
+
 int main() {
+    TestGroupRaidContractTypedIdentitiesAndMembershipGeneration();
+    TestGroupRaidObservationCursorIsMonotonicAndFailClosed();
+    TestGroupRaidAssignmentLifecycleIsDeterministicAndIdempotent();
+    TestGroupRaidAssignmentRejectsForeignAndStaleIdentities();
+    TestGroupRaidAssignmentTransferFencesPredecessorTerminals();
+    TestGroupRaidAssignmentExpiryUsesWrapSafeTimeAndExplicitEvidence();
     TestActionCandidatePreservesStableItemIdentity();
     TestClearPoliciesRemovesStrategiesActionsAndPendingWork();
     TestFormationAssignmentsRemainStableAcrossRosterAndLeaderChanges();

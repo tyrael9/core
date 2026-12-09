@@ -12224,14 +12224,14 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
     assert(copied.sampledAtMs == 1000);
 
     // Map::Remove makes this shard incomplete while retaining a binding fence.
-    assert(registry.InvalidateMember(firstMap, 92001, 2, 1100));
+    assert(registry.InvalidateMember(firstMap, 92001, 2, 3, 1100));
     std::vector<MapMemberPartitionCursor> partitions;
     assert(registry.CopyPartitionsForGroup(group, partitions) == 1);
     assert(partitions.front().completeness == ObservationCompleteness::Partial);
     assert(partitions.front().members.front().bindingGeneration.value == 3);
 
     MapMemberPartitionObservation staleBinding = first;
-    staleBinding.members.front().bindingGeneration.value = 1;
+    staleBinding.members.front().bindingGeneration.value = 2;
     frame.assign(1, staleBinding);
     assert(registry.PublishFrame(firstMap, 1200, frame) ==
         MapMemberPartitionRegistry::PublishResult::StaleBinding);
@@ -12349,6 +12349,97 @@ void TestMapMemberPartitionRegistryRetainsIndependentConcurrentMapFrames()
     assert(partitions.front().partition == secondMap);
     registry.ClearForTests();
 }
+void TestMapMemberPartitionRegistryExpiresStaleFramesAcrossClockWrap()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    MapMemberPartitionRegistry& registry = MapMemberPartitionRegistry::Instance();
+    registry.ClearForTests();
+    GroupIdentity group;
+    group.coreGroupId = 73202;
+    group.generation = 1;
+    MapPartitionIdentity partition;
+    partition.mapId = 33;
+    partition.instanceId = 88;
+    partition.lifetimeGeneration = 300;
+    MapMemberPartitionObservation observation;
+    observation.group = group;
+    observation.membership.value = 1;
+    observation.partition = partition;
+    observation.completeness = ObservationCompleteness::Complete;
+    observation.members.push_back(MakeMapMemberObservation(
+        94001, 10, KnownMemberObservationFieldMask()));
+    std::vector<MapMemberPartitionObservation> frame(1, observation);
+    assert(registry.PublishFrame(partition, 0xfffffff0u, frame) ==
+        MapMemberPartitionRegistry::PublishResult::Accepted);
+    assert(registry.ExpireStalePartitions(0x20u, 100u) == 0);
+    std::vector<MapMemberPartitionCursor> partitions;
+    assert(registry.CopyPartitionsForGroup(group, partitions) == 1);
+    assert(partitions.front().completeness == ObservationCompleteness::Complete);
+    assert(partitions.front().epoch.value == 1);
+    assert(registry.ExpireStalePartitions(0x90u, 100u) == 1);
+    assert(registry.CopyPartitionsForGroup(group, partitions) == 1);
+    assert(partitions.front().completeness == ObservationCompleteness::Unknown);
+    assert(!partitions.front().hasCompleteObservation);
+    assert(partitions.front().members.empty());
+    assert(partitions.front().epoch.value == 1);
+    assert(partitions.front().sampledAtMs == 0x90u);
+    assert(registry.PublishFrame(partition, 0x80u, frame) ==
+        MapMemberPartitionRegistry::PublishResult::StaleSampleTime);
+    assert(registry.ExpireStalePartitions(0x91u, 0x80000000u) == 0);
+    assert(registry.PublishFrame(partition, 0x91u, frame) ==
+        MapMemberPartitionRegistry::PublishResult::Accepted);
+    MapMemberPartitionCursor current;
+    assert(registry.CopyCurrentComplete(group, partition, current));
+    assert(current.epoch.value == 2);
+    assert(current.members.size() == 1);
+    registry.ClearForTests();
+}
+void TestMapMemberPartitionRegistryExpiresEachGroupCursorIndependently()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    MapMemberPartitionRegistry& registry = MapMemberPartitionRegistry::Instance();
+    registry.ClearForTests();
+    MapPartitionIdentity partition;
+    partition.mapId = 33;
+    partition.instanceId = 89;
+    partition.lifetimeGeneration = 301;
+    GroupIdentity firstGroup;
+    firstGroup.coreGroupId = 73203;
+    firstGroup.generation = 1;
+    GroupIdentity secondGroup;
+    secondGroup.coreGroupId = 73204;
+    secondGroup.generation = 1;
+    MapMemberPartitionObservation first;
+    first.group = firstGroup;
+    first.membership.value = 1;
+    first.partition = partition;
+    first.completeness = ObservationCompleteness::Complete;
+    first.members.push_back(MakeMapMemberObservation(
+        94002, 20, KnownMemberObservationFieldMask()));
+    MapMemberPartitionObservation second = first;
+    second.group = secondGroup;
+    second.members.clear();
+    second.members.push_back(MakeMapMemberObservation(
+        94003, 30, KnownMemberObservationFieldMask()));
+    std::vector<MapMemberPartitionObservation> frame;
+    frame.push_back(first);
+    frame.push_back(second);
+    assert(registry.PublishFrame(partition, 1000u, frame) ==
+        MapMemberPartitionRegistry::PublishResult::Accepted);
+    assert(registry.InvalidateMember(partition, 94002, 20, 21, 5500u));
+    assert(registry.ExpireStalePartitions(6101u, 5000u) == 1);
+    std::vector<MapMemberPartitionCursor> firstPartitions;
+    std::vector<MapMemberPartitionCursor> secondPartitions;
+    assert(registry.CopyPartitionsForGroup(firstGroup, firstPartitions) == 1);
+    assert(firstPartitions.front().completeness == ObservationCompleteness::Partial);
+    assert(firstPartitions.front().sampledAtMs == 5500u);
+    assert(registry.CopyPartitionsForGroup(secondGroup, secondPartitions) == 1);
+    assert(secondPartitions.front().completeness == ObservationCompleteness::Unknown);
+    assert(!secondPartitions.front().hasCompleteObservation);
+    assert(secondPartitions.front().members.empty());
+    assert(secondPartitions.front().sampledAtMs == 6101u);
+    registry.ClearForTests();
+}
 void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
 {
     using namespace PartyBotEngine::GroupRaid;
@@ -12394,6 +12485,8 @@ int main() {
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
     TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters();
     TestMapMemberPartitionRegistryRetainsIndependentConcurrentMapFrames();
+    TestMapMemberPartitionRegistryExpiresStaleFramesAcrossClockWrap();
+    TestMapMemberPartitionRegistryExpiresEachGroupCursorIndependently();
     TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration();
     TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
     TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();

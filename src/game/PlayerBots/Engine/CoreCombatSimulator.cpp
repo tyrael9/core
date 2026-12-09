@@ -83,6 +83,7 @@
 #include "Player.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
+#include "PlayerBots/PlayerBotMgr.h"
 #include "Spell.h"
 #include "SpellCastTargetsInfo.h"
 #include "SpellAuras.h"
@@ -39829,6 +39830,581 @@ bool RunGroupLifetimeGenerationSmokeTest()
              "[PartyBotSimulator] PASS: Core Group objects receive distinct nonzero lifetime generations.");
     return true;
 }
+
+
+bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
+{
+    using namespace PartyBotEngine::GroupRaid;
+
+    std::chrono::steady_clock::time_point const started =
+        std::chrono::steady_clock::now();
+    std::vector<Map*> maps;
+    std::vector<uint32> mapIds;
+    std::vector<std::unique_ptr<WorldSession>> sessions;
+    std::vector<std::shared_ptr<PlayerBotEntry>> botEntries;
+    std::vector<Player*> players;
+    std::vector<ObjectGuid> playerGuids;
+    std::vector<std::size_t> ownerMap;
+    std::unique_ptr<Group> group(new Group());
+    bool groupRegistered = false;
+
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+
+    auto cleanup = [&]() -> bool
+    {
+        bool ungrouped = true;
+        if (group && group->GetId())
+        {
+            ObjectGuid const initiator = group->GetLeaderGuid();
+            group->Disband(true, initiator);
+            for (Player* player : players)
+                if (player && player->GetGroup())
+                    ungrouped = false;
+            if (groupRegistered)
+            {
+                sObjectMgr.RemoveGroup(group.get());
+                groupRegistered = false;
+            }
+            group.reset();
+        }
+
+        // These fixture sessions carry a Core bot-session identity only; they
+        // intentionally have no production AI attached. Clear the marker
+        // before logout so normal disposable-player cleanup is used.
+        for (std::unique_ptr<WorldSession>& session : sessions)
+            if (session && session->GetBot())
+                session->SetBot(std::shared_ptr<PlayerBotEntry>());
+
+        bool sessionsCleaned = true;
+        for (std::unique_ptr<WorldSession>& session : sessions)
+        {
+            if (session && session->GetPlayer())
+                session->LogoutPlayer(false);
+            if (session && session->GetPlayer())
+                sessionsCleaned = false;
+        }
+
+        bool playersDetached = true;
+        for (ObjectGuid const& guid : playerGuids)
+            for (Map* map : maps)
+                if (map && map->GetUnit(guid))
+                    playersDetached = false;
+
+        players.clear();
+        playerGuids.clear();
+        ownerMap.clear();
+        sessions.clear();
+        botEntries.clear();
+
+        bool mapsDeleted = true;
+        for (std::size_t index = 1; index < maps.size(); ++index)
+        {
+            if (!maps[index])
+            {
+                mapsDeleted = false;
+                continue;
+            }
+            sMapMgr.DeleteTestMap(maps[index]);
+        }
+        if (!maps.empty())
+            maps[0] = nullptr;
+        maps.clear();
+
+        GroupRosterRegistry::Instance().ClearForTests();
+        MapMemberPartitionRegistry::Instance().ClearForTests();
+        return ungrouped && sessionsCleaned && playersDetached && mapsDeleted;
+    };
+
+    std::vector<uint32> candidates;
+    candidates.push_back(preferredMapId);
+    uint32 const fallbackIds[] = {
+        33, 34, 35, 36, 37, 38, 39, 40, 43, 44, 47, 48,
+        70, 90, 109, 129, 189, 209, 229, 249
+    };
+    candidates.insert(candidates.end(), std::begin(fallbackIds), std::end(fallbackIds));
+    for (uint32 mapId : candidates)
+    {
+        if (std::find(mapIds.begin(), mapIds.end(), mapId) != mapIds.end())
+            continue;
+        MapEntry const* entry = sMapStorage.LookupEntry<MapEntry>(mapId);
+        if (!entry || !entry->IsDungeon())
+            continue;
+        mapIds.push_back(mapId);
+        if (mapIds.size() == 4u)
+            break;
+    }
+
+    bool mapsCreated = mapIds.size() == 4u;
+    if (mapsCreated)
+    {
+        for (uint32 mapId : mapIds)
+        {
+            Map* map = sMapMgr.CreateTestMap(mapId, true, 0.0f, 0.0f);
+            if (!map)
+            {
+                mapsCreated = false;
+                break;
+            }
+            maps.push_back(map);
+        }
+    }
+    if (!mapsCreated || maps.size() != 4u)
+    {
+        bool const cleaned = cleanup();
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Group/Raid Phase 2c scale could not create four distinct dungeon Maps (cleanup=%u).",
+            cleaned ? 1u : 0u);
+        return false;
+    }
+
+    uint32 partyFaction = 0, hostileFaction = 0;
+    bool const factionPairFound =
+        FindMutuallyHostileFactions(partyFaction, hostileFaction);
+    if (!factionPairFound)
+    {
+        bool const cleaned = cleanup();
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Group/Raid Phase 2c scale could not resolve Core factions (cleanup=%u).",
+            cleaned ? 1u : 0u);
+        return false;
+    }
+
+    bool playersCreated = true;
+    std::vector<uint32> localOrdinals(4u, 0u);
+    for (uint32 index = 0; index < 40u; ++index)
+    {
+        std::size_t const mapIndex = index % maps.size();
+        uint32 const localIndex = localOrdinals[mapIndex]++;
+        std::unique_ptr<WorldSession> session(
+            new WorldSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS));
+        Player* player = nullptr;
+        bool const created = CreateSimulatorPlayer(
+            *maps[mapIndex], partyFaction, *session, player,
+            4.0f + static_cast<float>(localIndex) * 2.0f,
+            6.0f + static_cast<float>(localIndex % 3u) * 2.0f,
+            0.0f, CLASS_PRIEST, 0u);
+        sessions.push_back(std::move(session));
+        if (!created || !player || !player->IsInWorld())
+        {
+            playersCreated = false;
+            break;
+        }
+
+        // Alternate actual Core WorldSession identities: odd slots have a
+        // PlayerBotEntry marker (Player::IsBot() reads Session::GetBot()),
+        // even slots remain ordinary human sessions. No AI policy runs here.
+        if (index % 2u == 1u)
+        {
+            std::shared_ptr<PlayerBotEntry> entry(new PlayerBotEntry(
+                player->GetGUIDLow(), 0u, 100u));
+            entry->state = PB_STATE_ONLINE;
+            sessions.back()->SetBot(entry);
+            botEntries.push_back(std::move(entry));
+        }
+
+        players.push_back(player);
+        playerGuids.push_back(player->GetObjectGuid());
+        ownerMap.push_back(mapIndex);
+    }
+
+    bool groupCreated = playersCreated && players.size() == 40u &&
+        group->Create(players[0]->GetObjectGuid(), players[0]->GetName());
+    if (groupCreated)
+    {
+        sObjectMgr.AddGroup(group.get());
+        groupRegistered = true;
+    }
+
+    bool firstPartyAdded = groupCreated && group->GetMembersCount() == 1u;
+    for (uint32 index = 1; firstPartyAdded && index < MAX_GROUP_SIZE; ++index)
+        firstPartyAdded = group->AddMember(
+            players[index]->GetObjectGuid(), players[index]->GetName());
+    if (firstPartyAdded)
+        group->ConvertToRaid();
+
+    bool roster20MembersAdded = firstPartyAdded;
+    for (uint32 index = MAX_GROUP_SIZE;
+         roster20MembersAdded && index < 20u; ++index)
+        roster20MembersAdded = group->AddMember(
+            players[index]->GetObjectGuid(), players[index]->GetName());
+
+    GroupIdentity const identity = {
+        group ? group->GetId() : 0u,
+        group ? group->GetPartyBotLifetimeGeneration() : 0u
+    };
+    auto publishRoster = [&](GroupRosterCursor& cursor) -> bool
+    {
+        if (!group || !identity.IsValid())
+            return false;
+        GroupRosterObservation observation;
+        observation.group = identity;
+        observation.sampledAtMs = WorldTimer::getMSTime();
+        observation.completeness = ObservationCompleteness::Complete;
+        observation.rosterType = GroupRosterType::Raid;
+        observation.members.reserve(group->GetMembersCount());
+        for (Group::MemberSlotList::const_iterator slot =
+                 group->GetMemberSlots().begin();
+             slot != group->GetMemberSlots().end(); ++slot)
+        {
+            Player* actor = nullptr;
+            for (Player* candidate : players)
+                if (candidate && candidate->GetObjectGuid() == slot->guid)
+                {
+                    actor = candidate;
+                    break;
+                }
+            if (!actor || !actor->IsInWorld())
+                return false;
+
+            GroupRosterMember member;
+            member.guid = slot->guid.GetRawValue();
+            member.name = slot->name;
+            member.subgroup = slot->group;
+            member.assistant = slot->assistant;
+            member.participantKind = actor->IsBot()
+                ? GroupParticipantKind::Bot : GroupParticipantKind::Human;
+            member.participantProvenance =
+                GroupParticipantProvenance::LiveWorldSession;
+            observation.members.push_back(std::move(member));
+        }
+        std::vector<GroupRosterObservation> frame;
+        frame.push_back(std::move(observation));
+        return GroupRosterRegistry::Instance().PublishFrame(frame) == 1u &&
+            GroupRosterRegistry::Instance().CopyCurrentComplete(identity, cursor);
+    };
+
+    auto verifySubgroups = [&](uint32 expectedMembers) -> bool
+    {
+        if (!group || !group->isRaidGroup() ||
+            group->GetMembersCount() != expectedMembers)
+            return false;
+        std::vector<uint32> counts(MAX_RAID_SUBGROUPS, 0u);
+        for (Group::MemberSlotList::const_iterator slot =
+                 group->GetMemberSlots().begin();
+             slot != group->GetMemberSlots().end(); ++slot)
+        {
+            if (slot->group >= MAX_RAID_SUBGROUPS)
+                return false;
+            ++counts[slot->group];
+        }
+        uint32 const expectedGroups = expectedMembers / MAX_GROUP_SIZE;
+        for (uint32 subgroup = 0; subgroup < MAX_RAID_SUBGROUPS; ++subgroup)
+        {
+            uint32 const expected = subgroup < expectedGroups
+                ? MAX_GROUP_SIZE : 0u;
+            if (counts[subgroup] != expected)
+                return false;
+        }
+        return true;
+    };
+
+    auto verifyPartitions = [&](uint32 expectedMembers,
+                                std::vector<std::size_t> const& expectedRows,
+                                GroupRosterCursor const& roster,
+                                uint32& totalRows,
+                                uint32& maxRows) -> bool
+    {
+        totalRows = 0;
+        maxRows = 0;
+        if (!roster.initialized || !roster.hasCompleteRoster ||
+            roster.completeness != ObservationCompleteness::Complete ||
+            roster.rosterType != GroupRosterType::Raid ||
+            roster.members.size() != expectedMembers)
+            return false;
+
+        uint32 humanCount = 0, botCount = 0;
+        for (GroupRosterMember const& member : roster.members)
+        {
+            if (member.participantKind == GroupParticipantKind::Human &&
+                member.participantProvenance ==
+                    GroupParticipantProvenance::LiveWorldSession)
+                ++humanCount;
+            else if (member.participantKind == GroupParticipantKind::Bot &&
+                member.participantProvenance ==
+                    GroupParticipantProvenance::LiveWorldSession)
+                ++botCount;
+            else
+                return false;
+        }
+        if (humanCount != expectedMembers / 2u ||
+            botCount != expectedMembers / 2u)
+            return false;
+
+        std::vector<MapMemberPartitionCursor> cursors;
+        if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                identity, cursors) != maps.size())
+            return false;
+        std::vector<uint8> occurrences(players.size(), 0u);
+        std::vector<bool> mapFound(maps.size(), false);
+        for (MapMemberPartitionCursor const& cursor : cursors)
+        {
+            std::size_t mapIndex = maps.size();
+            for (std::size_t i = 0; i < maps.size(); ++i)
+                if (maps[i] &&
+                    cursor.partition.mapId == maps[i]->GetId() &&
+                    cursor.partition.instanceId == maps[i]->GetInstanceId() &&
+                    cursor.partition.lifetimeGeneration ==
+                        maps[i]->GetPartyBotPartitionGeneration())
+                {
+                    mapIndex = i;
+                    break;
+                }
+            if (mapIndex == maps.size() || mapFound[mapIndex] ||
+                cursor.group != identity ||
+                cursor.membership != roster.membership ||
+                cursor.completeness != ObservationCompleteness::Complete ||
+                !cursor.hasCompleteObservation ||
+                cursor.members.size() != expectedRows[mapIndex])
+                return false;
+            mapFound[mapIndex] = true;
+            totalRows += static_cast<uint32>(cursor.members.size());
+            maxRows = std::max(maxRows,
+                static_cast<uint32>(cursor.members.size()));
+
+            for (MapMemberObservation const& member : cursor.members)
+            {
+                if (!member.IsValid() ||
+                    member.validFields != KnownMemberObservationFieldMask())
+                    return false;
+                std::size_t playerIndex = players.size();
+                for (std::size_t i = 0; i < playerGuids.size(); ++i)
+                    if (playerGuids[i].GetRawValue() == member.memberGuid)
+                    {
+                        playerIndex = i;
+                        break;
+                    }
+                if (playerIndex >= expectedMembers ||
+                    ownerMap[playerIndex] != mapIndex ||
+                    ++occurrences[playerIndex] != 1u ||
+                    !players[playerIndex] ||
+                    !players[playerIndex]->IsInWorld() ||
+                    players[playerIndex]->GetMap() != maps[mapIndex] ||
+                    players[playerIndex]->GetPartyBotBindingGeneration() !=
+                        member.bindingGeneration.value ||
+                    maps[mapIndex]->GetUnit(playerGuids[playerIndex]) !=
+                        players[playerIndex])
+                    return false;
+            }
+        }
+
+        if (std::find(mapFound.begin(), mapFound.end(), false) != mapFound.end() ||
+            totalRows != expectedMembers || maxRows > 11u)
+            return false;
+        for (std::size_t i = 0; i < expectedMembers; ++i)
+            if (occurrences[i] != 1u)
+                return false;
+        return true;
+    };
+
+    bool roster20 = false, partitions20 = false, unique20 = false;
+    bool subgroups20 = false, roster40 = false, partitions40 = false;
+    bool unique40 = false, subgroups40 = false, mixedParticipants = false;
+    bool transferRebind = false, membershipStable = false;
+    bool expiryUnknown = false, freshEpoch = false, boundedRows = false;
+    uint64 membership20 = 0, membership40 = 0;
+    uint32 rows20 = 0, maxRows20 = 0, rows40 = 0, maxRows40 = 0;
+    uint32 rowsAfterTransfer = 0, maxRowsAfterTransfer = 0;
+    bool cleanupPassed = false;
+
+    if (roster20MembersAdded && verifySubgroups(20u))
+    {
+        GroupRosterCursor roster;
+        roster20 = publishRoster(roster);
+        membership20 = roster.membership.value;
+        std::vector<std::size_t> expectedRows(4u, 5u);
+        if (roster20)
+        {
+            for (Map* map : maps)
+                map->Update(0u);
+            partitions20 = verifyPartitions(
+                20u, expectedRows, roster, rows20, maxRows20);
+            unique20 = partitions20 && rows20 == 20u;
+            subgroups20 = verifySubgroups(20u);
+        }
+    }
+
+    bool addedTo40 = roster20 && partitions20 && unique20 && subgroups20;
+    for (uint32 index = 20u; addedTo40 && index < 40u; ++index)
+        addedTo40 = group->AddMember(
+            players[index]->GetObjectGuid(), players[index]->GetName());
+    if (addedTo40 && verifySubgroups(40u))
+    {
+        GroupRosterCursor roster;
+        roster40 = publishRoster(roster);
+        membership40 = roster.membership.value;
+        std::vector<std::size_t> expectedRows(4u, 10u);
+        if (roster40)
+        {
+            for (Map* map : maps)
+                map->Update(0u);
+            partitions40 = verifyPartitions(
+                40u, expectedRows, roster, rows40, maxRows40);
+            unique40 = partitions40 && rows40 == 40u;
+            subgroups40 = verifySubgroups(40u);
+            uint32 humans = 0, bots = 0;
+            for (Player* player : players)
+            {
+                if (player && player->IsBot())
+                    ++bots;
+                else if (player)
+                    ++humans;
+            }
+            mixedParticipants = humans == 20u && bots == 20u;
+        }
+    }
+
+    std::vector<std::uint64_t> epochsBeforeExpiry;
+    std::vector<MapMemberPartitionCursor> beforeExpiry;
+    if (roster40 && partitions40 && mixedParticipants)
+    {
+        // Two simultaneous cross-Map binding changes must not alter the
+        // Group membership generation or duplicate either roster member.
+        std::uint64_t const firstBinding =
+            players[0]->GetPartyBotBindingGeneration();
+        std::uint64_t const secondBinding =
+            players[1]->GetPartyBotBindingGeneration();
+        bool const firstRemoved = maps[0]->GetUnit(playerGuids[0]) == players[0];
+        if (firstRemoved)
+            maps[0]->Remove(players[0], false);
+        bool const firstAdded = firstRemoved &&
+            !players[0]->IsInWorld() && maps[1]->Add(players[0]);
+        bool const secondRemoved =
+            maps[1]->GetUnit(playerGuids[1]) == players[1];
+        if (secondRemoved)
+            maps[1]->Remove(players[1], false);
+        bool const secondAdded = secondRemoved &&
+            !players[1]->IsInWorld() && maps[2]->Add(players[1]);
+        if (firstAdded && secondAdded)
+        {
+            ownerMap[0] = 1u;
+            ownerMap[1] = 2u;
+            transferRebind =
+                players[0]->GetPartyBotBindingGeneration() > firstBinding &&
+                players[1]->GetPartyBotBindingGeneration() > secondBinding &&
+                players[0]->GetMap() == maps[1] &&
+                players[1]->GetMap() == maps[2];
+            for (Map* map : maps)
+                map->Update(0u);
+            GroupRosterCursor rosterAfterTransfer;
+            std::vector<std::size_t> expectedRows(4u, 10u);
+            expectedRows[0] = 9u;
+            expectedRows[1] = 10u;
+            expectedRows[2] = 11u;
+            expectedRows[3] = 10u;
+            membershipStable =
+                GroupRosterRegistry::Instance().CopyCurrentComplete(
+                    identity, rosterAfterTransfer) &&
+                rosterAfterTransfer.membership.value == membership40;
+            transferRebind = transferRebind && membershipStable &&
+                verifyPartitions(40u, expectedRows, rosterAfterTransfer,
+                    rowsAfterTransfer, maxRowsAfterTransfer) &&
+                rowsAfterTransfer == 40u && maxRowsAfterTransfer == 11u;
+        }
+
+        if (transferRebind)
+        {
+            std::vector<MapMemberPartitionCursor> current;
+            if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                    identity, current) == maps.size())
+            {
+                for (MapMemberPartitionCursor const& cursor : current)
+                    epochsBeforeExpiry.push_back(cursor.epoch.value);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+                uint32 const now = WorldTimer::getMSTime();
+                std::size_t const expired =
+                    MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+                        now, 5000u);
+                std::vector<MapMemberPartitionCursor> expiredCursors;
+                if (expired == maps.size() &&
+                    MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        identity, expiredCursors) == maps.size())
+                {
+                    expiryUnknown = true;
+                    for (MapMemberPartitionCursor const& cursor : expiredCursors)
+                        expiryUnknown = expiryUnknown &&
+                            cursor.completeness == ObservationCompleteness::Unknown &&
+                            !cursor.hasCompleteObservation && cursor.members.empty();
+                }
+
+                for (Map* map : maps)
+                    map->Update(0u);
+                std::vector<MapMemberPartitionCursor> refreshed;
+                freshEpoch =
+                    MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                        identity, refreshed) == maps.size() &&
+                    refreshed.size() == epochsBeforeExpiry.size();
+                for (MapMemberPartitionCursor const& cursor : refreshed)
+                {
+                    auto before = std::find_if(
+                        current.begin(), current.end(),
+                        [&](MapMemberPartitionCursor const& value)
+                        { return value.partition == cursor.partition; });
+                    freshEpoch = freshEpoch &&
+                        cursor.completeness == ObservationCompleteness::Complete &&
+                        cursor.hasCompleteObservation &&
+                        before != current.end() &&
+                        cursor.epoch.value > before->epoch.value &&
+                        cursor.members.size() > 0u;
+                }
+                GroupRosterCursor rosterAfterRefresh;
+                std::vector<std::size_t> expectedRows(4u, 10u);
+                expectedRows[0] = 9u;
+                expectedRows[1] = 10u;
+                expectedRows[2] = 11u;
+                expectedRows[3] = 10u;
+                freshEpoch = freshEpoch &&
+                    GroupRosterRegistry::Instance().CopyCurrentComplete(
+                        identity, rosterAfterRefresh) &&
+                    rosterAfterRefresh.membership.value == membership40 &&
+                    verifyPartitions(40u, expectedRows, rosterAfterRefresh,
+                        rowsAfterTransfer, maxRowsAfterTransfer);
+            }
+        }
+    }
+
+    uint32 const elapsedMs = static_cast<uint32>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count());
+    boundedRows = rows20 == 20u && rows40 == 40u &&
+        rowsAfterTransfer == 40u && maxRows20 == 5u &&
+        maxRows40 == 10u && maxRowsAfterTransfer == 11u &&
+        elapsedMs < 45000u;
+
+    bool const passed = mapsCreated && playersCreated && groupCreated &&
+        roster20 && partitions20 && unique20 && subgroups20 &&
+        roster40 && partitions40 && unique40 && subgroups40 &&
+        mixedParticipants && transferRebind && membershipStable &&
+        expiryUnknown && freshEpoch && boundedRows;
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
+        static_cast<uint32>(maps.size()),
+        roster20 ? 1u : 0u, partitions20 ? 1u : 0u,
+        unique20 ? 1u : 0u, subgroups20 ? 1u : 0u,
+        roster40 ? 1u : 0u, partitions40 ? 1u : 0u,
+        unique40 ? 1u : 0u, subgroups40 ? 1u : 0u,
+        mixedParticipants ? 20u : 0u, mixedParticipants ? 20u : 0u,
+        transferRebind ? 1u : 0u, membershipStable ? 1u : 0u,
+        expiryUnknown ? 1u : 0u, freshEpoch ? 1u : 0u,
+        boundedRows ? 1u : 0u, rows20, rows40, rowsAfterTransfer,
+        std::max(maxRows20, std::max(maxRows40, maxRowsAfterTransfer)),
+        elapsedMs);
+
+    cleanupPassed = cleanup();
+    if (passed && cleanupPassed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four dungeon Maps; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up.");
+        return true;
+    }
+
+    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+        "[PartyBotSimulator] Phase 2c scale fixture failed (passed=%u cleanup=%u).",
+        passed ? 1u : 0u, cleanupPassed ? 1u : 0u);
+    return false;
+}
+
 
 } // namespace
 

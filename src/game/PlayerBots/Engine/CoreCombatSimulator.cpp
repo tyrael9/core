@@ -59,6 +59,8 @@
 #include "PlayerBots/Engine/PartySnapshotBuilder.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
+#include "PlayerBots/Engine/GroupRosterRegistry.h"
+#include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
 #include "PlayerBots/Engine/HostileDamageSourcePolicy.h"
 #include "PlayerBots/Engine/ObservedDamageRatePolicy.h"
 #include "PlayerBots/Engine/ObservedSpellDamageRatePolicy.h"
@@ -8058,6 +8060,13 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55qBindingInvalidated = false;
                 bool f55qBindingReissued = false;
                 bool f55qPartitionIdentityStable = false;
+                bool f55qPartitionCapturedBefore = false;
+                bool f55qPartitionValuesMatch = false;
+                bool f55qPartitionPartialOnDetach = false;
+                bool f55qPartitionFreshAfterRebind = false;
+                bool f55qStaleBindingRejected = false;
+                uint64 f55qPartitionEpochBefore = 0;
+                uint64 f55qPartitionEpochAfterDetach = 0;
                 bool f55qRosterRebuilt = false;
                 bool f55qTargetRowsReleased = false;
                 bool f55qLeavingOwnerRowsReleased = false;
@@ -8107,6 +8116,103 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qMapIdentityValid =
                         f55qMapPartitionGeneration != 0 &&
                         f55qBindingGenerationBefore != 0;
+
+                    // Publish the same value-only full roster that MapManager
+                    // publishes at the World->Map boundary. This fixture owns
+                    // the simulator Group, so it writes that Group's captured
+                    // MemberSlot values explicitly before exercising the real
+                    // Map::Update collector.
+                    using namespace PartyBotEngine::GroupRaid;
+                    GroupRosterObservation f55qRosterObservation;
+                    f55qRosterObservation.group.coreGroupId = group->GetId();
+                    f55qRosterObservation.group.generation =
+                        group->GetPartyBotLifetimeGeneration();
+                    f55qRosterObservation.sampledAtMs = WorldTimer::getMSTime();
+                    f55qRosterObservation.completeness =
+                        ObservationCompleteness::Complete;
+                    f55qRosterObservation.rosterType = group->isRaidGroup()
+                        ? GroupRosterType::Raid : GroupRosterType::Party;
+                    f55qRosterObservation.members.reserve(group->GetMembersCount());
+                    for (Group::MemberSlotList::const_iterator slot =
+                             group->GetMemberSlots().begin();
+                         slot != group->GetMemberSlots().end(); ++slot)
+                    {
+                        GroupRosterMember value;
+                        value.guid = slot->guid.GetRawValue();
+                        value.name = slot->name;
+                        value.subgroup = slot->group;
+                        value.assistant = slot->assistant;
+                        f55qRosterObservation.members.push_back(std::move(value));
+                    }
+                    std::vector<GroupRosterObservation> f55qRosterFrame;
+                    f55qRosterFrame.push_back(std::move(f55qRosterObservation));
+                    bool const f55qRosterPublished =
+                        GroupRosterRegistry::Instance().PublishFrame(f55qRosterFrame) == 1u;
+                    if (f55qRosterPublished && f55qMapIdentityValid)
+                    {
+                        // This is the real Core Map tick; the collector runs at
+                        // the end of Map::Update on this Map's owning thread.
+                        map.Update(0u);
+                        GroupIdentity const f55qGroupIdentity = {
+                            group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                        std::vector<MapMemberPartitionCursor> partitionsBefore;
+                        if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                                f55qGroupIdentity, partitionsBefore) == 1u)
+                        {
+                            MapMemberPartitionCursor const& cursor = partitionsBefore.front();
+                            MapPartitionIdentity const expectedPartition = {
+                                map.GetId(), map.GetInstanceId(),
+                                map.GetPartyBotPartitionGeneration() };
+                            f55qPartitionCapturedBefore =
+                                cursor.initialized && cursor.hasCompleteObservation &&
+                                cursor.completeness == ObservationCompleteness::Complete &&
+                                cursor.group == f55qGroupIdentity &&
+                                cursor.partition == expectedPartition &&
+                                cursor.membership.IsValid() &&
+                                cursor.members.size() == players.size();
+                            f55qPartitionEpochBefore = cursor.epoch.value;
+                            bool valuesMatch = f55qPartitionCapturedBefore;
+                            for (Player* observedPlayer : players)
+                            {
+                                if (!observedPlayer)
+                                {
+                                    valuesMatch = false;
+                                    continue;
+                                }
+                                Guid const memberGuid =
+                                    observedPlayer->GetObjectGuid().GetRawValue();
+                                auto const member = std::find_if(
+                                    cursor.members.begin(), cursor.members.end(),
+                                    [memberGuid](MapMemberObservation const& value)
+                                    { return value.memberGuid == memberGuid; });
+                                if (member == cursor.members.end())
+                                {
+                                    valuesMatch = false;
+                                    continue;
+                                }
+                                Unit* const liveVictim = observedPlayer->GetVictim();
+                                valuesMatch = valuesMatch &&
+                                    member->bindingGeneration.value ==
+                                        observedPlayer->GetPartyBotBindingGeneration() &&
+                                    member->validFields == KnownMemberObservationFieldMask() &&
+                                    member->health == observedPlayer->GetHealth() &&
+                                    member->maxHealth == observedPlayer->GetMaxHealth() &&
+                                    member->power == observedPlayer->GetPower(
+                                        observedPlayer->GetPowerType()) &&
+                                    member->maxPower == observedPlayer->GetMaxPower(
+                                        observedPlayer->GetPowerType()) &&
+                                    member->x == observedPlayer->GetPositionX() &&
+                                    member->y == observedPlayer->GetPositionY() &&
+                                    member->z == observedPlayer->GetPositionZ() &&
+                                    member->orientation == observedPlayer->GetOrientation() &&
+                                    member->alive == observedPlayer->IsAlive() &&
+                                    member->inCombat == observedPlayer->IsInCombat() &&
+                                    member->victimGuid == (liveVictim
+                                        ? liveVictim->GetObjectGuid().GetRawValue() : 0);
+                            }
+                            f55qPartitionValuesMatch = valuesMatch;
+                        }
+                    }
 
                     Reservation f55qPriestTarget;
                     f55qPriestTarget.type = ReservationType::Heal;
@@ -8182,6 +8288,27 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 map.GetUnit(f55qLeavingGuid) == nullptr;
                             f55qBindingInvalidated =
                                 tank->GetPartyBotBindingGeneration() == 0;
+                            std::vector<MapMemberPartitionCursor> partitionsAfterDetach;
+                            GroupIdentity const f55qDetachedGroupIdentity = {
+                                group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                            if (f55qPartitionCapturedBefore &&
+                                MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                                    f55qDetachedGroupIdentity, partitionsAfterDetach) == 1u)
+                            {
+                                MapMemberPartitionCursor const& detached =
+                                    partitionsAfterDetach.front();
+                                auto const detachedMember = std::find_if(
+                                    detached.members.begin(), detached.members.end(),
+                                    [f55qLeavingGuid](MapMemberObservation const& value)
+                                    { return value.memberGuid == f55qLeavingGuid; });
+                                f55qPartitionEpochAfterDetach = detached.epoch.value;
+                                f55qPartitionPartialOnDetach =
+                                    detached.completeness == ObservationCompleteness::Partial &&
+                                    detached.epoch.value > f55qPartitionEpochBefore &&
+                                    detachedMember != detached.members.end() &&
+                                    detachedMember->bindingGeneration.value >
+                                        f55qBindingGenerationBefore;
+                            }
                             f55qMemberStillGrouped =
                                 tank->GetGroup() == group.get() &&
                                 group->IsMember(tank->GetObjectGuid()) &&
@@ -8246,6 +8373,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
 
                 if (f55qMapRestored && tank)
                 {
+                    // Re-publish the complete Map-owned values after Map::Add
+                    // assigns the Player a fresh binding generation.
+                    map.Update(0u);
                     f55qBindingGenerationAfter =
                         tank->GetPartyBotBindingGeneration();
                     f55qBindingReissued =
@@ -8256,6 +8386,81 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55qMapPartitionGeneration != 0 &&
                         map.GetPartyBotPartitionGeneration() ==
                             f55qMapPartitionGeneration;
+
+                    GroupIdentity const f55qRestoredGroupIdentity = {
+                        group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                    std::vector<MapMemberPartitionCursor> partitionsAfterRebind;
+                    if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                            f55qRestoredGroupIdentity, partitionsAfterRebind) == 1u)
+                    {
+                        MapMemberPartitionCursor const& rebound =
+                            partitionsAfterRebind.front();
+                        auto const reboundMember = std::find_if(
+                            rebound.members.begin(), rebound.members.end(),
+                            [f55qLeavingGuid](MapMemberObservation const& value)
+                            { return value.memberGuid == f55qLeavingGuid; });
+                        f55qPartitionFreshAfterRebind =
+                            rebound.initialized && rebound.hasCompleteObservation &&
+                            rebound.completeness == ObservationCompleteness::Complete &&
+                            rebound.partition.mapId == map.GetId() &&
+                            rebound.partition.instanceId == map.GetInstanceId() &&
+                            rebound.partition.lifetimeGeneration ==
+                                map.GetPartyBotPartitionGeneration() &&
+                            rebound.members.size() == players.size() &&
+                            rebound.epoch.value > f55qPartitionEpochAfterDetach &&
+                            reboundMember != rebound.members.end() &&
+                            reboundMember->bindingGeneration.value ==
+                                f55qBindingGenerationAfter &&
+                            reboundMember->bindingGeneration.value >
+                                f55qBindingGenerationBefore;
+
+                        if (f55qPartitionFreshAfterRebind)
+                        {
+                            MapMemberPartitionObservation staleFrame;
+                            staleFrame.group = rebound.group;
+                            staleFrame.membership = rebound.membership;
+                            staleFrame.partition = rebound.partition;
+                            staleFrame.completeness =
+                                ObservationCompleteness::Complete;
+                            staleFrame.members = rebound.members;
+                            auto staleMember = std::find_if(
+                                staleFrame.members.begin(), staleFrame.members.end(),
+                                [f55qLeavingGuid](MapMemberObservation const& value)
+                                { return value.memberGuid == f55qLeavingGuid; });
+                            if (staleMember != staleFrame.members.end())
+                            {
+                                staleMember->bindingGeneration.value =
+                                    f55qBindingGenerationBefore;
+                                std::vector<MapMemberPartitionObservation> staleFrames(
+                                    1, staleFrame);
+                                uint32 const staleSampleTime =
+                                    WorldTimer::getMSTime() + 1u;
+                                bool const staleRejected =
+                                    MapMemberPartitionRegistry::Instance().PublishFrame(
+                                        rebound.partition, staleSampleTime, staleFrames) ==
+                                        MapMemberPartitionRegistry::PublishResult::StaleBinding;
+                                std::vector<MapMemberPartitionCursor> afterStaleWrite;
+                                bool const currentPreserved =
+                                    MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                                        f55qRestoredGroupIdentity, afterStaleWrite) == 1u &&
+                                    afterStaleWrite.front().completeness ==
+                                        ObservationCompleteness::Complete &&
+                                    afterStaleWrite.front().epoch == rebound.epoch &&
+                                    std::any_of(
+                                        afterStaleWrite.front().members.begin(),
+                                        afterStaleWrite.front().members.end(),
+                                        [f55qLeavingGuid, f55qBindingGenerationAfter](
+                                            MapMemberObservation const& value)
+                                        {
+                                            return value.memberGuid == f55qLeavingGuid &&
+                                                value.bindingGeneration.value ==
+                                                    f55qBindingGenerationAfter;
+                                        });
+                                f55qStaleBindingRejected =
+                                    staleRejected && currentPreserved;
+                            }
+                        }
+                    }
                 }
 
                 if (f55qMapRestored && group && tank)
@@ -8321,13 +8526,16 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qMemberStillGrouped && f55qNoPartyBotAI &&
                     f55qMapIdentityValid && f55qBindingInvalidated &&
                     f55qBindingReissued && f55qPartitionIdentityStable &&
+                    f55qPartitionCapturedBefore && f55qPartitionValuesMatch &&
+                    f55qPartitionPartialOnDetach && f55qPartitionFreshAfterRebind &&
+                    f55qStaleBindingRejected &&
                     f55qRosterRebuilt && f55qTargetRowsReleased &&
                     f55qLeavingOwnerRowsReleased &&
                     f55qUnrelatedTargetPreserved && f55qMapRestored &&
                     f55qGroupPreserved && f55qCleanup;
                 sLog.Out(LOG_BASIC,
                     f55qPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                    "[PartyBotSimulator] F55q off-Map Group member HealReservation cleanup: rowsSeeded=%u freshSnapshotBefore=%u mapRemoveSucceeded=%u memberStillGrouped=%u noPartyBotAI=%u mapIdentityValid=%u bindingInvalidated=%u bindingReissued=%u partitionIdentityStable=%u rosterRebuilt=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u mapRestored=%u groupPreserved=%u cleanup=%u.",
+                    "[PartyBotSimulator] Group/Raid Phase 2c Map collector: rowsSeeded=%u freshSnapshotBefore=%u mapRemoveSucceeded=%u memberStillGrouped=%u noPartyBotAI=%u mapIdentityValid=%u bindingInvalidated=%u bindingReissued=%u partitionIdentityStable=%u partitionCaptured=%u valuesMatch=%u partialOnDetach=%u freshAfterRebind=%u staleBindingRejected=%u rosterRebuilt=%u targetRowsReleased=%u leavingOwnerRowsReleased=%u unrelatedTargetPreserved=%u mapRestored=%u groupPreserved=%u cleanup=%u.",
                     f55qRowsSeeded ? 1u : 0u,
                     f55qFreshSnapshotBefore ? 1u : 0u,
                     f55qMapRemoveSucceeded ? 1u : 0u,
@@ -8337,6 +8545,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qBindingInvalidated ? 1u : 0u,
                     f55qBindingReissued ? 1u : 0u,
                     f55qPartitionIdentityStable ? 1u : 0u,
+                    f55qPartitionCapturedBefore ? 1u : 0u,
+                    f55qPartitionValuesMatch ? 1u : 0u,
+                    f55qPartitionPartialOnDetach ? 1u : 0u,
+                    f55qPartitionFreshAfterRebind ? 1u : 0u,
+                    f55qStaleBindingRejected ? 1u : 0u,
                     f55qRosterRebuilt ? 1u : 0u,
                     f55qTargetRowsReleased ? 1u : 0u,
                     f55qLeavingOwnerRowsReleased ? 1u : 0u,
@@ -8346,7 +8559,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55qCleanup ? 1u : 0u);
                 if (f55qPassed)
                     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                        "[PartyBotSimulator] PASS: F55q verified non-PartyBot Map::Remove/Map::Add lifecycle fencing (Map lifetime stayed stable, Player binding cleared on detach and changed on re-add) while preserving the Group slot; PartySnapshotBuilder rebuilt the live Map roster, released cross-owner target/owner HealReservations and restored the member to the same Map and Group.");
+                        "[PartyBotSimulator] PASS: Group/Raid Phase 2c exercised the real Core Map::Update collector: all five Group members' value observations matched their live Players, Map::Remove made only the departing binding Partial/tombstoned, Map::Add issued a fresh binding and complete frame, and a delayed old-binding frame was rejected without replacing the fresh partition; the Group slot remained intact and all fixture state was restored.");
             }
 
             priestHealerAI->m_partyCoordinator.reset();

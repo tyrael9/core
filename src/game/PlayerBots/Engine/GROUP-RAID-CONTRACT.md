@@ -181,3 +181,16 @@ Only after these contracts pass should follow-on slices integrate HealReservatio
 - No manual test-realm dependency, merge, image publication or deployment authorization.
 
 The contract milestone is accepted only when its pure, Core-backed and scale-specific assertions all pass at their stated evidence levels. A five-member runtime pass alone cannot establish Group/Raid-wide support.
+
+## 12. Current source gap map (audited 2026-12-08)
+
+The existing implementation is useful input to the migration, but it does not yet satisfy this contract:
+
+- `PartySnapshot` currently carries scalar `groupId/mapId/instanceId/epoch/capturedAtMs`, member/companion/hostile vectors and a hostile-scan completeness flag. It has no Group generation, MembershipGeneration, ObservationEpoch with cross-partition ordering, subgroup identity/provenance or field-family completeness for the full roster.
+- `PartySnapshotBuilder.cpp` enumerates `Group::MemberSlots`, then resolves each member only through the current `Map::GetUnit(guid)`. Members not resolvable on that Map are omitted from the snapshot. This is a same-map observation partition; it is not a complete roster observation. The builder must not be widened by dereferencing foreign-map Player pointers from another Map thread.
+- The current member vector carries value fields for members that are live/resolvable on the builder's Map, and derives `isPlayerBot` from the local CombatBot AI. It does not preserve unavailable/out-of-shard members as roster entries with explicit availability/Unknown state, and the current member record does not carry subgroup metadata.
+- `PartyCoordinatorRegistry` is explicitly keyed by `(groupId,mapId,instanceId)`. Its coordinator owns local snapshots, reservations, encounter IDs and hostile leases. Its encounter identity currently records Group ID plus one map/instance, and reconciliation rejects snapshots from another shard. This is valid map-thread ownership for local collection/execution, but it is not the required global assignment authority.
+- Existing hostile lease IDs and action IDs already provide useful stale-terminal protection within their bounded scopes. They are not substitutes for Group generation, membership generation, a global assignment namespace or cross-shard atomic ownership transfer.
+- Existing F64 target/add leases, F66l action-scoped control reservations and Phase 6 HealReservation primitives should be treated as migration inputs. Do not duplicate their policy or introduce parallel ledgers; reconcile them behind one Group-wide authority after the observation and assignment contract has landed.
+
+The first code change after F66m must therefore be additive and value-oriented: define the typed Group/observation/assignment identities and pure deterministic state machine without changing the current shard's Core object access. Next, add complete roster/partition collection and reduction; only then move shared ownership state behind the Group authority. Preserve the existing local Map-thread executor boundary throughout.

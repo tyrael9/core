@@ -73,6 +73,7 @@ For authoritative phase status, remaining acceptance gates, and the F58c/F58d ev
 See [ROADMAP.md](ROADMAP.md) for the full Phase 0–8 status matrix and acceptance gaps.
 
 - **Phases 0–2.5:** pinned baseline, lifecycle-host foundation, generic decision engine and Core-backed fixture infrastructure are established.
+- **Group/Raid coordination:** Phase 1 identity/state-machine and Phase 2a complete roster value model are accepted at pure/CI scope (Trusted [#48231236560](https://github.com/tyrael9/core/actions/runs/48231236560), PR-safe [#48231244273](https://github.com/tyrael9/core/actions/runs/48231244273)). This is not live 20/40-member roster capture or cross-Map integration. Phase 2b next adds Core Group lifetime generation and World-thread value publication before parallel Map updates; see ROADMAP.md and GROUP-RAID-CONTRACT.md.
 - **Phase 3:** trace/reporting is useful but intentionally bounded; richer AI/Boss state and deployment-side integration remain open.
 - **Phase 4:** exclusive NewEngine execution and 17 generic CoreAction adapters are tested. ProductionStrategies registers four narrow foundation actions: FollowPartyMember, StopFollowing, AutoResurrectSelf and ResurrectGroupMember; generic combat adapters remain unregistered.
 - **Phase 5:** party formation and death/resurrection/map-instance lifecycle slice is closed.

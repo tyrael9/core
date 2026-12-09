@@ -12208,7 +12208,7 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
 
     // A malformed newer lifetime cannot evict a valid current partition.
     MapPartitionIdentity malformedMap = firstMap;
-    malformedMap.lifetimeGeneration = 99;
+    malformedMap.lifetimeGeneration = 101;
     MapMemberPartitionObservation malformed = first;
     malformed.partition = malformedMap;
     malformed.members.front().validFields |= (1u << 31);
@@ -12218,7 +12218,8 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
     assert(registry.CopyCurrentComplete(group, firstMap, copied));
     assert(copied.members.front().bindingGeneration.value == 2);
 
-    assert(registry.PublishFrame(firstMap, 900, frame) ==        MapMemberPartitionRegistry::PublishResult::StaleSampleTime);
+    assert(registry.PublishFrame(firstMap, 900, frame) ==
+        MapMemberPartitionRegistry::PublishResult::StaleSampleTime);
     assert(registry.CopyCurrentComplete(group, firstMap, copied));
     assert(copied.sampledAtMs == 1000);
 
@@ -12227,7 +12228,7 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
     std::vector<MapMemberPartitionCursor> partitions;
     assert(registry.CopyPartitionsForGroup(group, partitions) == 1);
     assert(partitions.front().completeness == ObservationCompleteness::Partial);
-    assert(partitions.front().members.front().bindingGeneration.value == 2);
+    assert(partitions.front().members.front().bindingGeneration.value == 3);
 
     MapMemberPartitionObservation staleBinding = first;
     staleBinding.members.front().bindingGeneration.value = 1;
@@ -12247,7 +12248,7 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
 
     // A new Map object reusing the same map/instance supersedes the old one.
     MapPartitionIdentity replacementMap = firstMap;
-    replacementMap.lifetimeGeneration = 101;
+    replacementMap.lifetimeGeneration = 102;
     MapMemberPartitionObservation replacement = first;
     replacement.partition = replacementMap;
     replacement.members.front().bindingGeneration.value = 4;
@@ -12266,7 +12267,7 @@ void TestMapMemberPartitionRegistryFencesStaleFramesAndRetiredMapWriters()
         MapMemberPartitionRegistry::PublishResult::RetiredPartition);
 
     MapPartitionIdentity thirdMap = replacementMap;
-    thirdMap.lifetimeGeneration = 102;
+    thirdMap.lifetimeGeneration = 103;
     MapMemberPartitionObservation third = replacement;
     third.partition = thirdMap;
     third.members.front().bindingGeneration.value = 5;

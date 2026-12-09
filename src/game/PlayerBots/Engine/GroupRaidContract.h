@@ -123,9 +123,26 @@ enum class ObservationCompleteness : std::uint8_t
     Complete
 };
 
+inline bool IsValidObservationCompleteness(ObservationCompleteness completeness)
+{
+    return completeness == ObservationCompleteness::Unknown ||
+        completeness == ObservationCompleteness::Partial ||
+        completeness == ObservationCompleteness::Complete;
+}
+
 inline bool CanTreatMissingAsAbsent(ObservationCompleteness completeness)
 {
     return completeness == ObservationCompleteness::Complete;
+}
+
+// Core's uint32 millisecond clock wraps. A sample is not older when it is
+// equal to, or less than half the serial-number space ahead of, the previous
+// sample. Publishers must keep observation delay below 2^31 milliseconds.
+inline bool ObservationSampleIsNotOlder(std::uint32_t sampleAtMs,
+                                         std::uint32_t previousSampleAtMs)
+{
+    return static_cast<std::uint32_t>(sampleAtMs - previousSampleAtMs) <
+        0x80000000u;
 }
 
 struct GroupObservationStamp
@@ -138,7 +155,8 @@ struct GroupObservationStamp
 
     bool IsValid() const
     {
-        return group.IsValid() && membership.IsValid() && epoch.IsValid();
+        return group.IsValid() && membership.IsValid() && epoch.IsValid() &&
+            IsValidObservationCompleteness(completeness);
     }
 };
 
@@ -149,7 +167,9 @@ enum class ObservationApplyResult : std::uint8_t
     InvalidIdentity,
     WrongGroup,
     StaleMembership,
-    OutOfOrderEpoch
+    OutOfOrderEpoch,
+    StaleSampleTime,
+    InvalidCompleteness
 };
 
 // This cursor orders publications for one Group identity. A newer membership
@@ -168,8 +188,11 @@ struct GroupObservationCursor
 inline ObservationApplyResult ApplyObservation(
     GroupObservationCursor& cursor, GroupObservationStamp const& stamp)
 {
-    if (!stamp.IsValid())
+    if (!stamp.group.IsValid() || !stamp.membership.IsValid() ||
+        !stamp.epoch.IsValid())
         return ObservationApplyResult::InvalidIdentity;
+    if (!IsValidObservationCompleteness(stamp.completeness))
+        return ObservationApplyResult::InvalidCompleteness;
 
     if (!cursor.initialized)
     {
@@ -188,20 +211,21 @@ inline ObservationApplyResult ApplyObservation(
     if (stamp.membership.value < cursor.membership.value)
         return ObservationApplyResult::StaleMembership;
 
-    if (stamp.membership.value > cursor.membership.value)
+    if (stamp.membership == cursor.membership)
     {
-        cursor.membership = stamp.membership;
-        cursor.epoch = stamp.epoch;
-        cursor.completeness = stamp.completeness;
-        cursor.sampledAtMs = stamp.sampledAtMs;
-        return ObservationApplyResult::Accepted;
+        if (stamp.epoch.value < cursor.epoch.value)
+            return ObservationApplyResult::OutOfOrderEpoch;
+        if (stamp.epoch == cursor.epoch)
+            return ObservationApplyResult::Duplicate;
     }
 
-    if (stamp.epoch.value < cursor.epoch.value)
-        return ObservationApplyResult::OutOfOrderEpoch;
-    if (stamp.epoch == cursor.epoch)
-        return ObservationApplyResult::Duplicate;
+    // A higher membership generation may reset the epoch sequence, but may
+    // not move observation time backwards. This prevents delayed partition
+    // publications from regressing freshness after a roster change.
+    if (!ObservationSampleIsNotOlder(stamp.sampledAtMs, cursor.sampledAtMs))
+        return ObservationApplyResult::StaleSampleTime;
 
+    cursor.membership = stamp.membership;
     cursor.epoch = stamp.epoch;
     cursor.completeness = stamp.completeness;
     cursor.sampledAtMs = stamp.sampledAtMs;
@@ -221,6 +245,20 @@ enum class AssignmentState : std::uint8_t
     Expired,
     Cancelled
 };
+
+inline bool IsValidAssignmentState(AssignmentState state)
+{
+    return state == AssignmentState::Proposed ||
+        state == AssignmentState::Assigned ||
+        state == AssignmentState::Transferred ||
+        state == AssignmentState::InFlight ||
+        state == AssignmentState::Satisfied ||
+        state == AssignmentState::Rejected ||
+        state == AssignmentState::Failed ||
+        state == AssignmentState::Interrupted ||
+        state == AssignmentState::Expired ||
+        state == AssignmentState::Cancelled;
+}
 
 enum class AssignmentEventKind : std::uint8_t
 {
@@ -249,7 +287,9 @@ enum class AssignmentApplyResult : std::uint8_t
     WrongOwner,
     IllegalTransition,
     NotExpired,
-    GenerationExhausted
+    GenerationExhausted,
+    InvalidState,
+    InvalidNewOwner
 };
 
 struct AssignmentRecord
@@ -270,6 +310,7 @@ struct AssignmentRecord
     {
         return group.IsValid() && membership.IsValid() && id.IsValid() &&
             generation.IsValid() && sourceObservationEpoch.IsValid() &&
+            IsValidAssignmentState(state) &&
             (!hasEncounter || (encounter.IsValid() && encounter.group == group));
     }
 };
@@ -345,9 +386,10 @@ inline bool AssignmentDeadlineReached(std::uint32_t nowMs,
 inline AssignmentApplyResult ApplyAssignmentEvent(
     AssignmentRecord& record, AssignmentEvent const& event)
 {
-    if (!record.IsValid() || !event.group.IsValid() ||
-        !event.membership.IsValid() || !event.id.IsValid() ||
-        !event.generation.IsValid())
+    if (!record.IsValid())
+        return AssignmentApplyResult::InvalidState;
+    if (!event.group.IsValid() || !event.membership.IsValid() ||
+        !event.id.IsValid() || !event.generation.IsValid())
         return AssignmentApplyResult::InvalidIdentity;
 
     if (event.group != record.group)
@@ -365,6 +407,9 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
     bool const ownerMatches = record.ownerGuid != 0 &&
         event.actorGuid == record.ownerGuid;
     bool const authorityActor = event.actorGuid == 0;
+    if (static_cast<std::uint8_t>(event.kind) >
+        static_cast<std::uint8_t>(AssignmentEventKind::Transfer))
+        return AssignmentApplyResult::IllegalTransition;
 
     // Exact replay of terminal facts is harmless and does not mutate state.
     if ((event.kind == AssignmentEventKind::Succeed &&
@@ -376,7 +421,7 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         (event.kind == AssignmentEventKind::Interrupt &&
          record.state == AssignmentState::Interrupted && ownerMatches) ||
         (event.kind == AssignmentEventKind::Expire &&
-         record.state == AssignmentState::Expired) ||
+         record.state == AssignmentState::Expired && authorityActor) ||
         (event.kind == AssignmentEventKind::Cancel &&
          record.state == AssignmentState::Cancelled && authorityActor))
         return AssignmentApplyResult::Duplicate;
@@ -384,11 +429,13 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
     switch (event.kind)
     {
         case AssignmentEventKind::Assign:
+            if (!authorityActor)
+                return AssignmentApplyResult::WrongOwner;
             if (record.state == AssignmentState::Assigned &&
                 record.ownerGuid != 0 &&
                 record.ownerGuid == event.newOwnerGuid)
                 return AssignmentApplyResult::Duplicate;
-            if (record.state != AssignmentState::Proposed || !authorityActor)
+            if (record.state != AssignmentState::Proposed)
                 return AssignmentApplyResult::IllegalTransition;
             if (event.newOwnerGuid == 0)
                 return AssignmentApplyResult::MissingOwner;
@@ -471,7 +518,7 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
                 return AssignmentApplyResult::IllegalTransition;
             if (event.newOwnerGuid == 0 ||
                 event.newOwnerGuid == record.ownerGuid)
-                return AssignmentApplyResult::MissingOwner;
+                return AssignmentApplyResult::InvalidNewOwner;
             if (record.generation.value ==
                 std::numeric_limits<std::uint64_t>::max())
                 return AssignmentApplyResult::GenerationExhausted;

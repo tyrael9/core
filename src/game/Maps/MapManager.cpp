@@ -346,7 +346,12 @@ void MapManager::Update(uint32 diff)
         groupRosterFrame.push_back(std::move(observation));
     }
     PartyBotEngine::GroupRosterRegistry::Instance().PublishFrame(groupRosterFrame);
-    // Expire stalled Map observations after the previous fan-out has joined = (uint32)i_timer.GetCurrent();
+    // Expire stalled Map observations after the previous fan-out has joined
+    // and before the next one starts. Map/Group cursors retain epoch fencing.
+    PartyBotEngine::MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+        rosterSampledAtMs, 5000u);
+
+    uint32 mapsDiff = (uint32)i_timer.GetCurrent();
     asyncMapUpdating = true;
 
     int continentsIdx = 0;

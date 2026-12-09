@@ -39835,7 +39835,17 @@ bool RunGroupLifetimeGenerationSmokeTest()
 
 bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 {
-    using namespace PartyBotEngine::GroupRaid;
+    using ::PartyBotEngine::GroupRaid::GroupIdentity;
+    using ::PartyBotEngine::GroupRaid::GroupRosterCursor;
+    using ::PartyBotEngine::GroupRaid::GroupRosterMember;
+    using ::PartyBotEngine::GroupRaid::GroupRosterObservation;
+    using ::PartyBotEngine::GroupRaid::GroupRosterType;
+    using ::PartyBotEngine::GroupRaid::GroupParticipantKind;
+    using ::PartyBotEngine::GroupRaid::GroupParticipantProvenance;
+    using ::PartyBotEngine::GroupRaid::ObservationCompleteness;
+    using ::PartyBotEngine::GroupRaid::MapMemberObservation;
+    using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
+    using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
 
     std::chrono::steady_clock::time_point const started =
         std::chrono::steady_clock::now();
@@ -40199,7 +40209,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool roster20 = false, partitions20 = false, unique20 = false;
     bool subgroups20 = false, roster40 = false, partitions40 = false;
     bool unique40 = false, subgroups40 = false, mixedParticipants = false;
-    bool transferRebind = false, membershipStable = false;
+    bool transferRebind = false, membershipAdvanced = false;
+    bool membershipStable = false;
     bool expiryUnknown = false, freshEpoch = false, boundedRows = false;
     uint64 membership20 = 0, membership40 = 0;
     uint32 rows20 = 0, maxRows20 = 0, rows40 = 0, maxRows40 = 0;
@@ -40232,6 +40243,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         GroupRosterCursor roster;
         roster40 = publishRoster(roster);
         membership40 = roster.membership.value;
+        membershipAdvanced = membership20 != 0u && membership40 > membership20;
         std::vector<std::size_t> expectedRows(4u, 10u);
         if (roster40)
         {
@@ -40373,19 +40385,20 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool const passed = mapsCreated && playersCreated && groupCreated &&
         roster20 && partitions20 && unique20 && subgroups20 &&
         roster40 && partitions40 && unique40 && subgroups40 &&
-        mixedParticipants && transferRebind && membershipStable &&
-        expiryUnknown && freshEpoch && boundedRows;
+        mixedParticipants && membershipAdvanced && transferRebind &&
+        membershipStable && expiryUnknown && freshEpoch && boundedRows;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
     sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,
         roster20 ? 1u : 0u, partitions20 ? 1u : 0u,
         unique20 ? 1u : 0u, subgroups20 ? 1u : 0u,
         roster40 ? 1u : 0u, partitions40 ? 1u : 0u,
         unique40 ? 1u : 0u, subgroups40 ? 1u : 0u,
         mixedParticipants ? 20u : 0u, mixedParticipants ? 20u : 0u,
+        membershipAdvanced ? 1u : 0u,
         transferRebind ? 1u : 0u, membershipStable ? 1u : 0u,
         expiryUnknown ? 1u : 0u, freshEpoch ? 1u : 0u,
         boundedRows ? 1u : 0u, cleanupPassed ? 1u : 0u,

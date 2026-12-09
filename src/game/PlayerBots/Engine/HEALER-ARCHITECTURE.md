@@ -1,12 +1,12 @@
 # Cross-class healer architecture
 
-Status: design contract and rollout plan, refreshed 2026-12-01. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter.
+Status: design contract and rollout plan, refreshed 2026-12-08. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter. Cross-Group reservation integration is downstream of GROUP-RAID-CONTRACT.md.
 
 ## Decision
 
 Build one shared, Group/Raid-wide PartyBotEngine healing pipeline with explicit per-class adapters. Do not create independent healer engines or subgroup-local healer planners, and do not treat class-neutral infrastructure as proof that every spell is supported. Healer target selection and Heal reservations span the complete Group roster; each healer Bot executes locally against the global assignment state.
 
-Priest remains the first safety vertical slice. Shaman Lesser Healing Wave is the next adapter trial because its six ranks use an ordinary single-target Heal effect that fits the generic profile model. Paladin follows as a separate scripted-heal capability: Holy Light and Flash of Light are not ordinary Heal-effect profiles and require explicit Core script-effect/child-cast auditing before they can enter the shared action path. Druid follows after the direct-heal contract survives another class.
+Priest remains the first safety vertical slice. Additional class adapters (Shaman, Paladin and Druid) and any expansion of shared HealReservation ownership are deferred until the Group/Raid Observation and Assignment Contract is implemented and accepted. That contract establishes the single cross-subgroup assignment authority; healer policy must consume it rather than introduce a parallel healer planner. When adapter work resumes, Shaman Lesser Healing Wave remains the next profile trial; Paladin's scripted Holy Light/Flash of Light and Druid paths retain their separate Core effect/child-cast audits.
 
 ## Verified current state
 

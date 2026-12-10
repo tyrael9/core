@@ -324,6 +324,7 @@ void TestInFlightLeaseRenewalAndOwnerOutcomes() {
           "owner cannot extend the lease beyond the bounded maximum");
     AssignmentEvent wrongOwner = renew;
     wrongOwner.actorGuid = 200;
+    wrongOwner.actorBinding.value = 1;
     wrongOwner.nowMs = 131;
     wrongOwner.leaseUntilMs = 230;
     Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,

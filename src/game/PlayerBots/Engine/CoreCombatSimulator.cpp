@@ -41089,7 +41089,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     break;
 
                 failureStage = 10u;
-                failureStage = 12u;
                 phase5BotAI->m_updateTimer.Reset(1000u);
                 phase5BotAI->UpdateAI(1000u);
                 AuthorizedAssignment inFlight;
@@ -41109,6 +41108,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 if (lethalDamage == 0u || target->IsAlive() || !target->IsInWorld())
                     break;
 
+                failureStage = 12u;
                 phase5BotAI->m_updateTimer.Reset(1000u);
                 phase5BotAI->UpdateAI(1000u);
                 AuthorizedAssignment succeeded;

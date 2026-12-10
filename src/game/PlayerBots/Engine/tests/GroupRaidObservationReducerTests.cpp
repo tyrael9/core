@@ -282,7 +282,7 @@ void TestWorldRegistryPublishesOneCurrentGroupFrame()
         "World registry accepts one complete Group observation");
 
     GroupRaidObservation copied;
-    Check(registry.CopyCurrent(roster.group, 1000, 500, copied),
+    Check(registry.CopyCurrent(roster.group, roster.membership, 1000, 500, copied),
         "Map reader can copy current Group observation");
     Check(copied.epoch.value == 1 && copied.members.size() == 2 &&
         copied.completeness == ObservationCompleteness::Complete,
@@ -297,16 +297,16 @@ void TestWorldRegistryPublishesOneCurrentGroupFrame()
     registry.EndFrame();
     Check(result == GroupRaidReductionResult::AcceptedComplete,
         "new membership generation is accepted by global reducer");
-    Check(registry.CopyCurrent(roster.group, 1010, 500, copied) &&
+    Check(registry.CopyCurrent(roster.group, roster.membership, 1010, 500, copied) &&
         copied.membership.value == 2 && copied.epoch.value == 2,
         "membership change advances one Group-wide observation epoch");
 
-    Check(!registry.CopyCurrent(roster.group, 1600, 500, copied),
+    Check(!registry.CopyCurrent(roster.group, roster.membership, 1600, 500, copied),
         "expired Group observation is not returned to a Map reader");
 
     registry.BeginFrame();
     registry.EndFrame();
-    Check(!registry.CopyCurrent(roster.group, 1610, 500, copied),
+    Check(!registry.CopyCurrent(roster.group, roster.membership, 1610, 500, copied),
         "Group absent from next World frame is retired");
     registry.ClearForTests();
 }

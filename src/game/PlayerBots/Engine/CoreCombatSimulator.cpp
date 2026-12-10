@@ -41534,13 +41534,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     ? players[2] : nullptr;
                 uint32 const membershipCountBefore = group->GetMembersCount();
                 AuthorizedAssignment membershipInFlight;
+                phase5MembershipRetiredAssignmentId = phase5RebindAssignmentId;
                 bool const membershipOwnerReady = phase5RebindReady &&
                     membershipDeparting && membershipDeparting->IsInWorld() &&
                     membershipDeparting->GetGroup() == group.get() &&
                     group->GetLeaderGuid() !=
                         membershipDeparting->GetObjectGuid() &&
                     phase4Authority->CopyAssignment(
-                        phase5RebindAssignmentId, membershipInFlight) &&
+                        phase5MembershipRetiredAssignmentId, membershipInFlight) &&
                     membershipInFlight.lifecycle.state == AssignmentState::InFlight &&
                     membershipInFlight.lifecycle.membership.value == membership40;
                 uint32 const membershipRemoveResult = membershipOwnerReady
@@ -41589,7 +41590,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 AuthorizedAssignment membershipRetiredAssignment;
                 phase5MembershipRetired = departedMembershipApplied &&
                     phase4Authority->CopyAssignment(
-                        phase5RebindAssignmentId, membershipRetiredAssignment) &&
+                        phase5MembershipRetiredAssignmentId, membershipRetiredAssignment) &&
                     membershipRetiredAssignment.lifecycle.state ==
                         AssignmentState::Cancelled &&
                     membershipRetiredAssignment.lifecycle.membership ==
@@ -41606,7 +41607,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 staleMembershipSuccess.encounter =
                     membershipRetiredAssignment.lifecycle.encounter;
                 staleMembershipSuccess.id =
-                    membershipRetiredAssignment.lifecycle.id;
+                    phase5MembershipRetiredAssignmentId;
                 staleMembershipSuccess.generation =
                     membershipRetiredAssignment.lifecycle.generation;
                 staleMembershipSuccess.actorGuid = phase5OwnerGuid;
@@ -42153,14 +42154,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool const phase5bPassed = phase5AssignmentRejected &&
         phase5LeaseRenewal && phase5LeaseExpiry &&
         phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
-        phase5bTerminalsPassed;
+        phase5MembershipRetired && phase5MembershipStaleTerminalRejected &&
+        phase5MembershipRestored && phase5bTerminalsPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: ownerPreflightRejected=%u leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u coreTerminals=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: ownerPreflightRejected=%u leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u membershipRetired=%u staleMembershipTerminalRejected=%u membershipRestored=%u coreTerminals=%u.",
         phase5AssignmentRejected ? 1u : 0u,
         phase5LeaseRenewal ? 1u : 0u,
         phase5LeaseExpiry ? 1u : 0u,
         phase5ExpiredTerminalRejected ? 1u : 0u,
         phase5PostExpiryReacquired ? 1u : 0u,
+        phase5MembershipRetired ? 1u : 0u,
+        phase5MembershipStaleTerminalRejected ? 1u : 0u,
+        phase5MembershipRestored ? 1u : 0u,
         phase5bTerminalsPassed ? 1u : 0u);
     if (phase5bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

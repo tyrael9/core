@@ -410,11 +410,13 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
             hasCurrentGroupRoster =
                 GroupRosterRegistry::Instance().CopyCurrentComplete(
                     currentGroupIdentity, currentGroupRoster);
-            hasCurrentGroupRaidObservation =
-                GroupRaidObservationRegistry::Instance().CopyCurrent(
-                    currentGroupIdentity, nowMs,
-                    GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-                    currentGroupRaidObservation);
+            if (hasCurrentGroupRoster)
+                hasCurrentGroupRaidObservation =
+                    GroupRaidObservationRegistry::Instance().CopyCurrent(
+                        currentGroupIdentity, currentGroupRoster.membership,
+                        nowMs,
+                        GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                        currentGroupRaidObservation);
         }
     }
 
@@ -461,9 +463,9 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
     snapshot.hasCompleteGroupRoster =
         GroupRosterRegistry::Instance().CopyCurrentComplete(
             snapshot.groupIdentity, snapshot.groupRoster);
-    snapshot.hasGroupRaidObservation =
+    snapshot.hasGroupRaidObservation = snapshot.hasCompleteGroupRoster &&
         GroupRaidObservationRegistry::Instance().CopyCurrent(
-            snapshot.groupIdentity, nowMs,
+            snapshot.groupIdentity, snapshot.groupRoster.membership, nowMs,
             GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
             snapshot.groupRaidObservation);
     snapshot.groupLeaderGuid = group->GetLeaderGuid().GetRawValue();

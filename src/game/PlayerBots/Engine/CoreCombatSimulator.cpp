@@ -41157,9 +41157,20 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             return slicePassed && phase5ScaleHostileCleaned;
         };
 
-        bool const scaleReady = phase5BotAI && owner->IsBot() &&
+        bool const scaleRosterReady = resizeOwnerScaleRoster(5u);
+        bool const scaleReady = phase5BotAI && owner && owner->IsBot() &&
             owner->GetMap() == maps[0] && owner->IsInWorld() &&
-            resizeOwnerScaleRoster(5u);
+            scaleRosterReady;
+        if (!scaleReady)
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                "[PartyBotSimulator] Group/Raid owner scale setup failed: rosterReady=%u groupMembers=%u ownerPresent=%u ownerBot=%u ownerInWorld=%u ownerMap=%u ownerAI=%u mapCount=%u.",
+                scaleRosterReady ? 1u : 0u,
+                group ? group->GetMembersCount() : 0u,
+                owner ? 1u : 0u, owner && owner->IsBot() ? 1u : 0u,
+                owner && owner->IsInWorld() ? 1u : 0u,
+                owner && !maps.empty() && owner->GetMap() == maps[0] ? 1u : 0u,
+                phase5BotAI && owner && owner->AI() == phase5BotAI ? 1u : 0u,
+                static_cast<uint32>(maps.size()));
         if (scaleReady)
         {
             phase5OwnerScaleFive = runOwnerScaleSlice(

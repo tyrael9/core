@@ -504,7 +504,11 @@ public:
                 itr->second.authority->Retire();
                 ++retired;
             }
-            itr = m_entries.erase(itr);
+            // Keep a lightweight generation tombstone. Dropping the authority
+            // releases all assignments, while retaining the high-water mark
+            // prevents a stale caller from reacquiring this exact Group lifetime.
+            itr->second.authority.reset();
+            ++itr;
         }
         return retired;
     }

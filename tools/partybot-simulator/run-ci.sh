@@ -713,12 +713,34 @@ done
 test_map_stage_line="$(grep -F '[PartyBotSimulator] Test-map stage matrix:' "$LOG_FILE" | tail -n 1)"
 
 phase2c_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c scale:' "$LOG_FILE" | tail -n 1)"
-for expected in "mapCount=4" "mapCapacitySafe=1" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "membershipAdvanced=1" "firstRemoved=1" "firstDetached=1" "firstAdded=1" "secondRemoved=1" "secondDetached=1" "secondAdded=1" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "reducer20=1" "reducer40=1" "reducerTransfer=1" "reducerExpiry=1" "reducerRecovery=1" "reducerEpoch20=1" "reducerEpoch40=2" "reducerEpochTransfer=4" "reducerEpochExpiry=5" "reducerEpochRecovery=6" "botSnapshots20=1" "botSnapshots40=1" "botSnapshotsTransfer=1" "botSnapshotsPartialExpiry=1" "botSnapshotsRecovery=1" "cleanupRestore=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
+for expected in "mapCount=4" "mapCapacitySafe=1" "roster20=1" "partitions20=1" "unique20=1" "subgroups20=1" "roster40=1" "partitions40=1" "unique40=1" "subgroups40=1" "humans40=20" "bots40=20" "membershipAdvanced=1" "firstRemoved=1" "firstDetached=1" "firstAdded=1" "secondRemoved=1" "secondDetached=1" "secondAdded=1" "transferRebind=1" "membershipStable=1" "expiryUnknown=1" "freshEpoch=1" "boundedRows=1" "reducer20=1" "reducer40=1" "reducerTransfer=1" "reducerExpiry=1" "reducerRecovery=1" "botSnapshots20=1" "botSnapshots40=1" "botSnapshotsTransfer=1" "botSnapshotsPartialExpiry=1" "botSnapshotsRecovery=1" "cleanupRestore=1" "cleanup=1" "rows20=20" "rows40=40" "rowsAfterTransfer=40"; do
     if [[ "$phase2c_scale_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Phase 2c 20/40-member multi-Map scale assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
+
+# Epoch values are globally monotonic, but their absolute numbers may advance
+# when another valid Group/Raid fixture publishes observations earlier in the
+# same simulator process. Assert ordering, not historical fixture ordinals.
+phase2c_epoch20="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpoch20=[0-9]+' | cut -d= -f2)"
+phase2c_epoch40="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpoch40=[0-9]+' | cut -d= -f2)"
+phase2c_epoch_transfer="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochTransfer=[0-9]+' | cut -d= -f2)"
+phase2c_epoch_expiry="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochExpiry=[0-9]+' | cut -d= -f2)"
+phase2c_epoch_recovery="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochRecovery=[0-9]+' | cut -d= -f2)"
+for epoch in "$phase2c_epoch20" "$phase2c_epoch40" "$phase2c_epoch_transfer" "$phase2c_epoch_expiry" "$phase2c_epoch_recovery"; do
+    if [[ ! "$epoch" =~ ^[1-9][0-9]*$ ]]; then
+        echo "[PartyBotSimulator] Phase 2c emitted a missing or invalid reducer epoch: '$epoch'." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if (( phase2c_epoch20 >= phase2c_epoch40 ||
+      phase2c_epoch40 >= phase2c_epoch_transfer ||
+      phase2c_epoch_transfer >= phase2c_epoch_expiry ||
+      phase2c_epoch_expiry >= phase2c_epoch_recovery )); then
+    echo "[PartyBotSimulator] Phase 2c reducer epochs are not strictly increasing: 20=$phase2c_epoch20 40=$phase2c_epoch40 transfer=$phase2c_epoch_transfer expiry=$phase2c_epoch_expiry recovery=$phase2c_epoch_recovery." | tee -a "$LOG_FILE"
+    exit 1
+fi
 phase4_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration:' "$LOG_FILE" | tail -n 1)"
 for expected in "authority20=1" "candidates20=8" "partitions20=4" "assignments20=2" "authority40=1" "candidates40=20" "partitions40=4" "assignments40=2" "singleAuthority=1" "transferRebind=1" "partialFailClosed=1" "recovery=1" "retired=1"; do
     if [[ "$phase4_scale_line" != *"$expected"* ]]; then

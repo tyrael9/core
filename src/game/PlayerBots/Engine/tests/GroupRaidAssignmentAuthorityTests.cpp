@@ -132,6 +132,36 @@ void TestWrongGroupAndBindingDrift() {
           "same roster with a rebound actor publishes a new observation");
     Check(authority.ActiveCount() == 0,
           "old actor binding is cancelled and cannot retain assignment ownership");
+
+    // A stable GUID is not proof that the event came from the current actor.
+    // Simulate a new assignment to the rebound GUID, then submit a delayed
+    // event carrying the previous session's binding generation.
+    GroupRaidAssignmentAuthority reboundAuthority(MakeGroup());
+    reboundAuthority.PublishObservation(MakeObservation(
+        1, 1, ObservationCompleteness::Complete, 2));
+    AssignmentCandidate reboundCandidate = MakeCandidate(100, 908, 20);
+    reboundCandidate.ownerBinding.value = 2;
+    std::vector<AuthorizedAssignment> reboundAccepted;
+    Check(reboundAuthority.Arbitrate({reboundCandidate}, 100, reboundAccepted) ==
+          AuthorityResult::Accepted && reboundAccepted.size() == 1,
+          "rebound actor receives work under its new binding");
+    if (!reboundAccepted.empty()) {
+        AssignmentEvent staleActorStart;
+        staleActorStart.kind = AssignmentEventKind::Start;
+        staleActorStart.group = reboundAccepted[0].lifecycle.group;
+        staleActorStart.membership = reboundAccepted[0].lifecycle.membership;
+        staleActorStart.id = reboundAccepted[0].lifecycle.id;
+        staleActorStart.generation = reboundAccepted[0].lifecycle.generation;
+        staleActorStart.actorGuid = 100;
+        staleActorStart.actorBinding.value = 1;
+        staleActorStart.nowMs = 101;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) ==
+              AuthorityResult::StaleOwnerBinding,
+              "same GUID with a superseded actor binding cannot start successor work");
+        staleActorStart.actorBinding.value = 2;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) == AuthorityResult::Accepted,
+              "the exact current actor binding can start successor work");
+    }
 }
 
 void TestExpiryAndDeterministicBatchBoundary() {
@@ -191,6 +221,7 @@ void TestAddressedAssignmentDeliveryAndOwnerLifecycle() {
     start.id = assignment.lifecycle.id;
     start.generation = assignment.lifecycle.generation;
     start.actorGuid = 100;
+    start.actorBinding = binding;
     start.nowMs = 102;
     Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
           "only the addressed current Bot can start the assignment");
@@ -240,12 +271,13 @@ void TestInFlightLeaseRenewalAndOwnerOutcomes() {
     start.id = original.lifecycle.id;
     start.generation = original.lifecycle.generation;
     start.actorGuid = 100;
+    MemberBindingGeneration ownerBinding; ownerBinding.value = 1;
+    start.actorBinding = ownerBinding;
     start.nowMs = 110;
     Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
           "owner starts the expiring assignment");
 
     std::vector<AuthorizedAssignment> inflight;
-    MemberBindingGeneration ownerBinding; ownerBinding.value = 1;
     Check(authority.CopyInFlightAssignmentsForOwner(100, ownerBinding, 120, inflight) &&
           inflight.size() == 1 &&
           inflight[0].lifecycle.id == original.lifecycle.id,
@@ -341,6 +373,7 @@ void TestOwnerTypedTerminalOutcomes() {
         start.id = original.id;
         start.generation = original.generation;
         start.actorGuid = 100;
+        start.actorBinding.value = 1;
         start.nowMs = 110;
         Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
               "typed terminal owner first enters InFlight");
@@ -348,6 +381,7 @@ void TestOwnerTypedTerminalOutcomes() {
         AssignmentEvent wrongOwner = start;
         wrongOwner.kind = cases[index].event;
         wrongOwner.actorGuid = 200;
+        wrongOwner.actorBinding.value = 1;
         wrongOwner.nowMs = 120;
         Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,
               "non-owner cannot report a typed terminal");

@@ -289,7 +289,7 @@ void TestWorldRegistryPublishesOneCurrentGroupFrame()
         "published Group frame is copied as one immutable value");
 
     roster.membership.value = 2;
-    Check(!registry.CopyCurrent(roster.group, roster.membership, 1005, copied),
+    Check(!registry.CopyCurrent(roster.group, roster.membership, 1005, 500, copied),
         "old Group observation is hidden as soon as membership advances");
     roster.sampledAtMs = 1010;
     partitions[0].membership = roster.membership;

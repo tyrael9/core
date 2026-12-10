@@ -6,7 +6,7 @@ Phase 3 now has an initial pure value-only reducer in GroupRaidObservationReduce
 
 This pure reducer is not yet wired to a serialized post-Map-fan-out World-thread publication, and no Bot consumes a shared Group/Raid tactical snapshot. Phase 3 is therefore in progress, not accepted. Phase 4 global Assignment authority and Phase 5 addressed local Bot execution remain not started. No Zul'Gurub encounter support or combat-role production registration is implied.
 
-## Current validation — F42/F66m and Group/Raid Phase 1 pure contract accepted (2026-12-09 PT)
+## Historical validation record — F42/F66m and Group/Raid Phase 1 pure contract accepted (2026-12-09 PT)
 
 F42/F66m predecessor gate: Trusted [#48218655598](https://github.com/tyrael9/core/actions/runs/48218655598) on [d7fc17a](https://github.com/tyrael9/core/commit/d7fc17aae68d176d07fd9aae6d26960e20af9199) passed the positive Minor Healing Potion child/mutation aggregate, zero-charge rejection, multi-slot fanout and delayed pre-/post-mutation cancellation; F66m's real Polymorph, competition, late-CC denial/no-side-effect and cleanup gates; outer CoreMapLifecycle, simulator/GDB/wrapper exits and aggregate Runtime PASS.
 
@@ -16,7 +16,7 @@ F42/F66m predecessor gate: Trusted [#48218655598](https://github.com/tyrael9/cor
 
 The slice 2 artifact confirms F42 Spell 439 healed 858→969 with one exact correlated ItemDestroyed mutation and no remaining item, F42 delayed cancellation before/after mutation, F66m acceptance gate fields (including initialGcdClear=1), final Group/session cleanup, CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB inferior and wrapper exit 0, and final aggregate Runtime PASS. The F66m pre-reset GCD field is diagnostic precondition data; the actual fixture gate uses the post-reset initial GCD-clear condition.
 
-The pure identity/state-machine contract and static Group roster publication are accepted at their stated scopes. Phase 2c's live Map collector/partition lifecycle is accepted for five-member same-/cross-Map scenarios and the mixed 20/40-member four-Raid-Map scale fixture by Trusted [#48428086661](https://github.com/tyrael9/core/actions/runs/48428086661), including transfer/rebind, stale expiry/recovery and cleanup. The new pure Phase 3 reducer is in progress but not yet wired to the post-Map-fan-out runtime publication point; no global runtime Assignment authority exists. Map shards remain data-collection/execution boundaries only.
+Historical statement superseded by the current status at the top of this document: Phases 2c/3/4/5a have since been accepted at their stated Trusted-runtime boundaries. Map shards remain data-collection/execution boundaries only.
 
 ### F66m — real Mage Polymorph Core Spell lifecycle (aggregate Trusted acceptance passed)
 

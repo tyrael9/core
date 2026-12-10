@@ -291,6 +291,7 @@ namespace
             startEvent.id = assignment.lifecycle.id;
             startEvent.generation = assignment.lifecycle.generation;
             startEvent.actorGuid = ownerGuid;
+            startEvent.actorBinding = currentBinding;
             startEvent.nowMs = nowMs;
             if (authority->ApplyEvent(startEvent) == AuthorityResult::Accepted)
                 ++progress.started;
@@ -335,6 +336,7 @@ namespace
             ownerEvent.id = assignment.lifecycle.id;
             ownerEvent.generation = assignment.lifecycle.generation;
             ownerEvent.actorGuid = ownerGuid;
+            ownerEvent.actorBinding = currentBinding;
             ownerEvent.nowMs = nowMs;
 
             if (!localSubject->IsAlive())

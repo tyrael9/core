@@ -40691,6 +40691,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase4TransferRebind = false, phase4PartialFailClosed = false;
     bool phase4Recovery = false, phase4SingleAuthority = false;
     bool phase4TransferAssignmentsRefreshed = false;
+    bool phase4TransferOwnerFound = false;
     uint32 phase4Candidates20 = 0, phase4Candidates40 = 0;
     uint32 phase4Partitions20 = 0, phase4Partitions40 = 0;
     uint32 phase4Assignments20 = 0, phase4Assignments40 = 0;
@@ -41908,10 +41909,16 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             currentAssignment.lifecycle.state) ||
                         currentAssignment.lifecycle.ownerGuid !=
                             playerGuids[4].GetRawValue() ||
-                        currentAssignment.ownerBinding.value !=
-                            players[4]->GetPartyBotBindingGeneration())
+                        // The transfer has already advanced the Player's live
+                        // binding generation. Match the assignment against the
+                        // pre-Remove generation captured above; the subsequent
+                        // fresh Group observation must then cancel this exact
+                        // old-binding row. Comparing against the new live value
+                        // skips the stale assignment this gate must prove.
+                        currentAssignment.ownerBinding.value != firstBinding)
                         continue;
                     transferredBotPreviouslyOwned = true;
+                    phase4TransferOwnerFound = true;
                     phase4TransferredAssignment = currentAssignment.lifecycle.id;
                     break;
                 }
@@ -42178,12 +42185,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the owning-Map Bot rejected stale pre-start work after a live victim change, reacquired the slot through fresh Group/Raid arbitration, renewed then safely expired an InFlight lease, rejected late Succeeded terminals after expiry and membership retirement, rejoined the complete 40-member roster with a new membership generation, and retained a fresh InFlight owner assignment for the separate cross-Map binding fence; Core target-death/target-drift terminals passed, while Failed remains deferred until an actual Core action is correlated.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferLeaseRefreshed=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferLeaseRefreshed=%u transferOwnerFound=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,
         phase4Assignments20, phase4Authority40 ? 1u : 0u,
         phase4Candidates40, phase4Partitions40, phase4Assignments40,
         phase4SingleAuthority ? 1u : 0u,
         phase4TransferAssignmentsRefreshed ? 1u : 0u,
+        phase4TransferOwnerFound ? 1u : 0u,
         phase4TransferRebind ? 1u : 0u,
         phase4PartialFailClosed ? 1u : 0u, phase4Recovery ? 1u : 0u,
         phase4AuthorityRetired ? 1u : 0u);

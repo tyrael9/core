@@ -356,7 +356,7 @@ void TestOwnerTypedTerminalOutcomes() {
         terminal.kind = cases[index].event;
         terminal.nowMs = 121;
         Check(authority.ApplyEvent(terminal) == AuthorityResult::Accepted,
-              "owner reports a typed " + std::string(cases[index].name) + " terminal");
+              "owner reports the selected typed terminal outcome");
         Check(authority.ApplyEvent(terminal) == AuthorityResult::Duplicate,
               "duplicate typed terminal replay is idempotent");
 

@@ -40368,7 +40368,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         playerIndex = i;
                         break;
                     }
-                if (playerIndex >= expectedMembers ||
+                bool const belongsToCurrentRoster =
+                    std::find_if(roster.members.begin(), roster.members.end(),
+                        [&](GroupRosterMember const& rosterMember) {
+                            return rosterMember.guid == member.memberGuid;
+                        }) != roster.members.end();
+                if (playerIndex >= players.size() || !belongsToCurrentRoster ||
                     ownerMap[playerIndex] != mapIndex ||
                     ++occurrences[playerIndex] != 1u ||
                     !players[playerIndex] ||
@@ -40385,9 +40390,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (std::find(mapFound.begin(), mapFound.end(), false) != mapFound.end() ||
             totalRows != expectedMembers || maxRows > 11u)
             return false;
-        for (std::size_t i = 0; i < expectedMembers; ++i)
-            if (occurrences[i] != 1u)
-                return false;
+        uint32 const observedPlayerCount = static_cast<uint32>(
+            std::count(occurrences.begin(), occurrences.end(), 1u));
+        if (observedPlayerCount != expectedMembers)
+            return false;
         return true;
     };
 
@@ -40466,17 +40472,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             partitionSeen.end())
             return false;
 
-        std::vector<bool> memberSeen(expectedMembers, false);
+        std::vector<bool> memberSeen(players.size(), false);
         for (auto const& member : observation.members)
         {
-            std::size_t playerIndex = expectedMembers;
-            for (std::size_t i = 0; i < expectedMembers; ++i)
+            std::size_t playerIndex = players.size();
+            for (std::size_t i = 0; i < playerGuids.size(); ++i)
                 if (playerGuids[i].GetRawValue() == member.rosterMember.guid)
                 {
                     playerIndex = i;
                     break;
                 }
-            if (playerIndex == expectedMembers || memberSeen[playerIndex])
+            bool const belongsToCurrentRoster =
+                std::find_if(roster.members.begin(), roster.members.end(),
+                    [&](GroupRosterMember const& rosterMember) {
+                        return rosterMember.guid == member.rosterMember.guid;
+                    }) != roster.members.end();
+            if (playerIndex >= players.size() || !belongsToCurrentRoster ||
+                memberSeen[playerIndex])
                 return false;
             memberSeen[playerIndex] = true;
             if (!expectComplete)
@@ -40503,8 +40515,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     players[playerIndex]->GetPartyBotBindingGeneration())
                 return false;
         }
-        return std::find(memberSeen.begin(), memberSeen.end(), false) ==
-            memberSeen.end();
+        uint32 const observedPlayerCount = static_cast<uint32>(
+            std::count(memberSeen.begin(), memberSeen.end(), true));
+        return observedPlayerCount == expectedMembers;
     };
 
     // Verify the published Group/Raid value flows through each Map-local

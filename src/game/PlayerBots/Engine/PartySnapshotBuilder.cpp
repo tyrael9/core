@@ -4,6 +4,7 @@
 #include "Creature.h"
 #include "Group.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
+#include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
 #include "Map.h"
 #include "MovementGenerator.h"
 #include "PointMovementGenerator.h"
@@ -396,6 +397,8 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
     GroupRaid::GroupIdentity currentGroupIdentity;
     GroupRaid::GroupRosterCursor currentGroupRoster;
     bool hasCurrentGroupRoster = false;
+    GroupRaid::GroupRaidObservation currentGroupRaidObservation;
+    bool hasCurrentGroupRaidObservation = false;
     if (bot && bot->IsInWorld())
     {
         Group* const currentGroup = bot->GetGroup();
@@ -407,6 +410,11 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
             hasCurrentGroupRoster =
                 GroupRosterRegistry::Instance().CopyCurrentComplete(
                     currentGroupIdentity, currentGroupRoster);
+            hasCurrentGroupRaidObservation =
+                GroupRaidObservationRegistry::Instance().CopyCurrent(
+                    currentGroupIdentity, nowMs,
+                    GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                    currentGroupRaidObservation);
         }
     }
 
@@ -417,7 +425,11 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
             cached->hasCompleteGroupRoster != hasCurrentGroupRoster ||
             (hasCurrentGroupRoster &&
              !SameGroupRosterProjection(
-                 cached->groupRoster, currentGroupRoster));
+                 cached->groupRoster, currentGroupRoster)) ||
+            cached->hasGroupRaidObservation != hasCurrentGroupRaidObservation ||
+            (hasCurrentGroupRaidObservation &&
+             cached->groupRaidObservation.epoch !=
+                 currentGroupRaidObservation.epoch);
         if (!rosterChanged)
             return cached;
         coordinator.InvalidateSnapshot();
@@ -449,6 +461,11 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
     snapshot.hasCompleteGroupRoster =
         GroupRosterRegistry::Instance().CopyCurrentComplete(
             snapshot.groupIdentity, snapshot.groupRoster);
+    snapshot.hasGroupRaidObservation =
+        GroupRaidObservationRegistry::Instance().CopyCurrent(
+            snapshot.groupIdentity, nowMs,
+            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            snapshot.groupRaidObservation);
     snapshot.groupLeaderGuid = group->GetLeaderGuid().GetRawValue();
     snapshot.mapId = bot->GetMapId();
     snapshot.instanceId = bot->GetInstanceId();

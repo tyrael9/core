@@ -217,6 +217,163 @@ void TestAddressedAssignmentDeliveryAndOwnerLifecycle() {
           "old actor binding cannot poll assignments after rebind");
 }
 
+void TestInFlightLeaseRenewalAndOwnerOutcomes() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "lease renewal starts from a complete Group observation");
+
+    AssignmentCandidate candidate = MakeCandidate(100, 950, 50);
+    candidate.hasExpiry = true;
+    candidate.expiresAtMs = 200;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+          accepted.size() == 1,
+          "expiring AddOwnership proposal receives its Group-wide slot");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const original = accepted[0];
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = original.lifecycle.group;
+    start.membership = original.lifecycle.membership;
+    start.id = original.lifecycle.id;
+    start.generation = original.lifecycle.generation;
+    start.actorGuid = 100;
+    start.nowMs = 110;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "owner starts the expiring assignment");
+
+    std::vector<AuthorizedAssignment> inflight;
+    MemberBindingGeneration ownerBinding; ownerBinding.value = 1;
+    Check(authority.CopyInFlightAssignmentsForOwner(100, ownerBinding, 120, inflight) &&
+          inflight.size() == 1 &&
+          inflight[0].lifecycle.id == original.lifecycle.id,
+          "exact owner binding can poll its InFlight work");
+    Check(authority.CopyInFlightAssignmentsForOwner(200, ownerBinding, 120, inflight) &&
+          inflight.empty(),
+          "another current Bot cannot poll the InFlight assignment");
+
+    AssignmentEvent renew = start;
+    renew.kind = AssignmentEventKind::RenewLease;
+    renew.nowMs = 120;
+    renew.leaseUntilMs = 220;
+    Check(authority.ApplyEvent(renew) == AuthorityResult::Accepted,
+          "current owner extends an InFlight lease within the five-second bound");
+    AuthorizedAssignment renewed;
+    Check(authority.CopyAssignment(original.lifecycle.id, renewed) &&
+          renewed.lifecycle.expiresAtMs == 220 &&
+          renewed.lifecycle.generation == original.lifecycle.generation &&
+          renewed.lifecycle.state == AssignmentState::InFlight,
+          "renewal extends only the deadline and preserves assignment generation/state");
+    Check(authority.ApplyEvent(renew) == AuthorityResult::Duplicate,
+          "exact lease-renewal replay is idempotent");
+
+    AssignmentEvent shorter = renew;
+    shorter.nowMs = 130;
+    shorter.leaseUntilMs = 210;
+    Check(authority.ApplyEvent(shorter) == AuthorityResult::StaleLease,
+          "an older/shorter deadline cannot roll an active lease backwards");
+    AssignmentEvent overlong = renew;
+    overlong.nowMs = 130;
+    overlong.leaseUntilMs = 130 + MaxAssignmentLeaseDurationMs + 1u;
+    Check(authority.ApplyEvent(overlong) == AuthorityResult::InvalidLease,
+          "owner cannot extend the lease beyond the bounded maximum");
+    AssignmentEvent wrongOwner = renew;
+    wrongOwner.actorGuid = 200;
+    wrongOwner.nowMs = 131;
+    wrongOwner.leaseUntilMs = 230;
+    Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,
+          "a different Bot cannot renew the lease");
+    AssignmentEvent staleGeneration = renew;
+    ++staleGeneration.generation.value;
+    staleGeneration.nowMs = 132;
+    staleGeneration.leaseUntilMs = 232;
+    Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
+          "a stale assignment generation cannot renew the lease");
+
+    AssignmentEvent expiredRenewal = renew;
+    expiredRenewal.nowMs = 220;
+    expiredRenewal.leaseUntilMs = 320;
+    Check(authority.ApplyEvent(expiredRenewal) == AuthorityResult::Expired,
+          "an expired InFlight lease cannot be revived by a late owner renewal");
+    AuthorizedAssignment expired;
+    Check(authority.CopyAssignment(original.lifecycle.id, expired) &&
+          expired.lifecycle.state == AssignmentState::Expired &&
+          authority.ActiveCount() == 0,
+          "lease expiry is terminal and releases the shared slot");
+}
+
+void TestOwnerTypedTerminalOutcomes() {
+    struct OutcomeCase {
+        AssignmentEventKind event;
+        AssignmentState state;
+        const char* name;
+    };
+    OutcomeCase const cases[] = {
+        {AssignmentEventKind::Succeed, AssignmentState::Satisfied, "Succeeded"},
+        {AssignmentEventKind::Reject, AssignmentState::Rejected, "Rejected"},
+        {AssignmentEventKind::Fail, AssignmentState::Failed, "Failed"},
+        {AssignmentEventKind::Interrupt, AssignmentState::Interrupted, "Interrupted"}
+    };
+
+    for (std::size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        GroupRaidAssignmentAuthority authority(MakeGroup());
+        Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+              "typed terminal scenario publishes a complete observation");
+
+        AssignmentCandidate candidate = MakeCandidate(
+            100, static_cast<Guid>(960 + index), 50);
+        candidate.hasExpiry = true;
+        candidate.expiresAtMs = 500;
+        std::vector<AuthorizedAssignment> accepted;
+        Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+              accepted.size() == 1,
+              "typed terminal scenario arbitrates one owner-addressed row");
+        if (accepted.empty())
+            continue;
+
+        AssignmentRecord const original = accepted[0].lifecycle;
+        AssignmentEvent start;
+        start.kind = AssignmentEventKind::Start;
+        start.group = original.group;
+        start.membership = original.membership;
+        start.id = original.id;
+        start.generation = original.generation;
+        start.actorGuid = 100;
+        start.nowMs = 110;
+        Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+              "typed terminal owner first enters InFlight");
+
+        AssignmentEvent wrongOwner = start;
+        wrongOwner.kind = cases[index].event;
+        wrongOwner.actorGuid = 200;
+        wrongOwner.nowMs = 120;
+        Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,
+              "non-owner cannot report a typed terminal");
+
+        AssignmentEvent terminal = start;
+        terminal.kind = cases[index].event;
+        terminal.nowMs = 121;
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Accepted,
+              "owner reports a typed " + std::string(cases[index].name) + " terminal");
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Duplicate,
+              "duplicate typed terminal replay is idempotent");
+
+        AuthorizedAssignment completed;
+        Check(authority.CopyAssignment(original.id, completed) &&
+              completed.lifecycle.state == cases[index].state &&
+              authority.ActiveCount() == 0,
+              "typed terminal is retained and releases the Group-wide slot");
+
+        AssignmentEvent stale = terminal;
+        ++stale.generation.value;
+        stale.nowMs = 122;
+        Check(authority.ApplyEvent(stale) == AuthorityResult::LifecycleRejected,
+              "terminal replay with a stale generation is fenced");
+    }
+}
+
 void TestProcessWideRegistryAndLifetimeFencing() {
     GroupRaidAssignmentAuthorityRegistry& registry =
         GroupRaidAssignmentAuthorityRegistry::Instance();
@@ -293,6 +450,8 @@ int main() {
     TestWrongGroupAndBindingDrift();
     TestExpiryAndDeterministicBatchBoundary();
     TestAddressedAssignmentDeliveryAndOwnerLifecycle();
+    TestInFlightLeaseRenewalAndOwnerOutcomes();
+    TestOwnerTypedTerminalOutcomes();
     TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid global Assignment authority tests" << std::endl;

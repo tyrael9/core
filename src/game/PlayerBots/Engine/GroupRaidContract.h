@@ -790,7 +790,7 @@ struct AssignmentEvent
     AssignmentId id;
     AssignmentGeneration generation;
     // actorGuid is the current owner for owner-originated events. Zero
-    // represents the global authority for Assign/Reject/Expire/Cancel.
+    // represents the global authority for Assign/Expire/Cancel and pre-assignment Reject.
     Guid actorGuid = 0;
     Guid newOwnerGuid = 0;
     std::uint32_t nowMs = 0;
@@ -1013,6 +1013,8 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
 
         case AssignmentEventKind::RenewLease:
         {
+            // Renewals are heartbeats, not new work: keep the same assignment
+            // generation and require a strictly later, bounded deadline.
             if (!ownerMatches)
                 return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
                     AssignmentApplyResult::MissingOwner;

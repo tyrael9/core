@@ -1,0 +1,287 @@
+#include "GroupRaidObservationReducer.h"
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+using namespace PartyBotEngine::GroupRaid;
+
+namespace {
+int failures = 0;
+
+void Check(bool condition, char const* name)
+{
+    if (condition)
+        return;
+    std::cerr << "FAIL: " << name << std::endl;
+    ++failures;
+}
+
+GroupRosterCursor MakeRoster(std::size_t count, std::uint32_t sampledAtMs = 1000)
+{
+    GroupRosterCursor roster;
+    roster.group.coreGroupId = 77;
+    roster.group.generation = 3;
+    roster.membership.value = 1;
+    roster.epoch.value = 1;
+    roster.sampledAtMs = sampledAtMs;
+    roster.completeness = ObservationCompleteness::Complete;
+    roster.rosterType = GroupRosterType::Raid;
+    roster.initialized = true;
+    roster.hasCompleteRoster = true;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        GroupRosterMember member;
+        member.guid = static_cast<Guid>(100 + i);
+        member.subgroup = static_cast<std::uint8_t>(i / 5);
+        roster.members.push_back(member);
+    }
+    return roster;
+}
+
+MapMemberObservation MakeMember(Guid guid, std::uint64_t binding = 1)
+{
+    MapMemberObservation member;
+    member.memberGuid = guid;
+    member.bindingGeneration.value = binding;
+    member.validFields = MemberFieldHealthResources |
+        MemberFieldPosition | MemberFieldCombat | MemberFieldTarget;
+    member.health = 800;
+    member.maxHealth = 1000;
+    member.x = static_cast<float>(guid % 17);
+    member.y = 2.0f;
+    member.z = 3.0f;
+    member.orientation = 0.5f;
+    member.alive = true;
+    member.inCombat = true;
+    return member;
+}
+
+MapMemberPartitionCursor MakePartition(
+    GroupRosterCursor const& roster, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t lifetime,
+    std::vector<Guid> const& guids, std::uint32_t sampledAtMs = 1000)
+{
+    MapMemberPartitionCursor partition;
+    partition.group = roster.group;
+    partition.membership = roster.membership;
+    partition.partition.mapId = mapId;
+    partition.partition.instanceId = instanceId;
+    partition.partition.lifetimeGeneration = lifetime;
+    partition.epoch.value = 1;
+    partition.sampledAtMs = sampledAtMs;
+    partition.completeness = ObservationCompleteness::Complete;
+    partition.initialized = true;
+    partition.hasCompleteObservation = true;
+    for (Guid guid : guids)
+        partition.members.push_back(MakeMember(guid));
+    return partition;
+}
+
+bool HasMemberObservation(
+    GroupRaidObservation const& observation, Guid guid)
+{
+    for (GroupRaidObservationMember const& member : observation.members)
+        if (member.rosterMember.guid == guid)
+            return member.hasMapObservation;
+    return false;
+}
+
+void TestCompleteTwoMapReductionAndPublicationEpoch()
+{
+    GroupRosterCursor roster = MakeRoster(4);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100, 101}));
+    partitions.push_back(MakePartition(roster, 2, 22, 2, {102, 103}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedComplete,
+        "complete two-Map reduction accepted");
+    Check(observation.completeness == ObservationCompleteness::Complete,
+        "complete reduction has Complete state");
+    Check(observation.members.size() == 4 && observation.partitions.size() == 2,
+        "complete reduction retains roster and partition coverage");
+    Check(HasMemberObservation(observation, 100) &&
+        HasMemberObservation(observation, 103),
+        "members from both Map partitions are present");
+    Check(observation.epoch.value == 1 && cursor.epoch.value == 1,
+        "first Group-wide publication starts at epoch one");
+
+    roster.sampledAtMs = 1010;
+    partitions[0].sampledAtMs = 1010;
+    partitions[1].sampledAtMs = 1010;
+    result = ReduceGroupRaidObservation(
+        roster, partitions, 1010, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedComplete &&
+        observation.epoch.value == 2 && cursor.epoch.value == 2,
+        "Group-wide epoch advances monotonically");
+}
+
+void TestMissingMemberRemainsUnknownAndPartial()
+{
+    GroupRosterCursor roster = MakeRoster(3);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100, 101}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial,
+        "missing member yields accepted Partial reduction");
+    Check(HasGroupRaidObservationIssue(observation, GroupRaidIssueMissingMember),
+        "missing member is diagnosed");
+    Check(!HasMemberObservation(observation, 102),
+        "missing roster member is not invented or marked empty");
+    Check(observation.members.size() == 3,
+        "missing member remains in the authoritative roster projection");
+}
+
+void TestPartialPartitionNeverContributesRetainedRows()
+{
+    GroupRosterCursor roster = MakeRoster(3);
+    std::vector<MapMemberPartitionCursor> partitions;
+    MapMemberPartitionCursor partial =
+        MakePartition(roster, 1, 11, 1, {100, 101});
+    partial.completeness = ObservationCompleteness::Partial;
+    partial.hasCompleteObservation = false;
+    partitions.push_back(partial);
+    partitions.push_back(MakePartition(roster, 2, 22, 2, {102}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial,
+        "Partial Map cursor makes Group view Partial");
+    Check(HasGroupRaidObservationIssue(
+        observation, GroupRaidIssueIncompletePartition),
+        "incomplete partition issue is retained");
+    Check(!HasMemberObservation(observation, 100) &&
+        !HasMemberObservation(observation, 101),
+        "historical rows in Partial cursor are never consumed");
+    Check(HasMemberObservation(observation, 102),
+        "independent complete partition remains observable");
+}
+
+void TestDuplicateMemberAcrossMapsIsAmbiguous()
+{
+    GroupRosterCursor roster = MakeRoster(3);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100, 101}));
+    partitions.push_back(MakePartition(roster, 2, 22, 2, {101, 102}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial,
+        "duplicate ownership makes Group view Partial");
+    Check(HasGroupRaidObservationIssue(observation, GroupRaidIssueDuplicateMember),
+        "duplicate member ownership is diagnosed");
+    Check(!HasMemberObservation(observation, 101),
+        "duplicate member observation is rejected, not arbitrarily selected");
+    Check(HasMemberObservation(observation, 100) &&
+        HasMemberObservation(observation, 102),
+        "unambiguous members remain available");
+}
+
+void TestStalePartitionAndSampleSkewFailClosed()
+{
+    GroupRosterCursor roster = MakeRoster(4);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100, 101}, 1000));
+    partitions.push_back(MakePartition(roster, 2, 22, 2, {102, 103}, 700));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 100, 50, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial,
+        "stale partition still publishes a Partial Group epoch");
+    Check(HasGroupRaidObservationIssue(observation, GroupRaidIssueStalePartition),
+        "stale partition is diagnosed");
+    Check(!HasMemberObservation(observation, 102) &&
+        !HasMemberObservation(observation, 103),
+        "stale partition rows are not consumed");
+
+    partitions[1] = MakePartition(roster, 2, 22, 2, {102, 103}, 900);
+    result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 50, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial,
+        "excessive inter-Map sample skew publishes Partial");
+    Check(HasGroupRaidObservationIssue(
+        observation, GroupRaidIssueSampleSkewExceeded),
+        "sample skew is explicit");
+    Check(!HasMemberObservation(observation, 100) &&
+        !HasMemberObservation(observation, 103),
+        "incoherent cross-Map frame exposes no member rows");
+}
+
+void TestFourPartitionFortyMemberScale()
+{
+    GroupRosterCursor roster = MakeRoster(40);
+    std::vector<MapMemberPartitionCursor> partitions;
+    for (std::uint32_t p = 0; p < 4; ++p)
+    {
+        std::vector<Guid> guids;
+        for (std::uint32_t i = 0; i < 10; ++i)
+            guids.push_back(static_cast<Guid>(100 + p * 10 + i));
+        partitions.push_back(MakePartition(
+            roster, 200 + p, 300 + p, p + 1, guids));
+    }
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedComplete,
+        "40-member four-Map reduction accepted");
+    Check(observation.members.size() == 40 && observation.partitions.size() == 4,
+        "40-member reduction preserves complete cardinality");
+    for (Guid guid = 100; guid < 140; ++guid)
+        Check(HasMemberObservation(observation, guid),
+            "every one of 40 members has exactly one observation");
+}
+
+void TestConflictingMapLifetimeAndInvalidWindow()
+{
+    GroupRosterCursor roster = MakeRoster(1);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100}));
+    partitions.push_back(MakePartition(roster, 1, 11, 2, {100}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial &&
+        HasGroupRaidObservationIssue(observation, GroupRaidIssueDuplicatePartition),
+        "two lifetimes for one Map/instance are rejected as ambiguous");
+
+    result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 0x80000000u, 0, cursor, observation);
+    Check(result == GroupRaidReductionResult::InvalidTimeWindow,
+        "serial-time window outside half range is rejected");
+}
+}
+
+int main()
+{
+    TestCompleteTwoMapReductionAndPublicationEpoch();
+    TestMissingMemberRemainsUnknownAndPartial();
+    TestPartialPartitionNeverContributesRetainedRows();
+    TestDuplicateMemberAcrossMapsIsAmbiguous();
+    TestStalePartitionAndSampleSkewFailClosed();
+    TestFourPartitionFortyMemberScale();
+    TestConflictingMapLifetimeAndInvalidWindow();
+
+    if (failures)
+    {
+        std::cerr << failures << " Group/Raid observation reducer test(s) failed."
+                  << std::endl;
+        return EXIT_FAILURE;
+    }
+    std::cout << "PASS: Group/Raid observation reducer pure contract." << std::endl;
+    return EXIT_SUCCESS;
+}

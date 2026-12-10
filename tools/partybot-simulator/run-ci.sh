@@ -766,17 +766,17 @@ if ! grep -Fq "[PartyBotSimulator] PASS: a real Core Bot received only its own A
     echo "[PartyBotSimulator] Phase 5a Core-backed owner-delivery PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-# Phase 5b proves that an actual owning-Map NewEngine tick renews the
-# InFlight owner lease without changing the assignment generation.
-phase5b_lease_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 5b InFlight lease renewal:' "$LOG_FILE" | tail -n 1)"
-for expected in "renewed=1" "sameGeneration=1" "boundedByMaxLease=1"; do
-    if [[ "$phase5b_lease_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] Phase 5b InFlight lease-renewal assertion missing $expected." | tee -a "$LOG_FILE"
+# Phase 5b's current simulator summary combines the owning-Map
+# lease-renewal slice with the Core-backed Succeeded/Interrupted terminals.
+phase5b_owner_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices:' "$LOG_FILE" | tail -n 1)"
+for expected in "leaseRenewal=1" "coreTerminals=1"; do
+    if [[ "$phase5b_owner_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Phase 5b owner-lifecycle assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: the owning-Map NewEngine host renewed its exact InFlight AddOwnership lease after live same-Map victim validation without changing the AssignmentGeneration." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] Phase 5b owner lease-renewal PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: bounded owning-Map lease renewal and Core-backed target-death/target-drift terminal slices passed; broader Phase 5b retirement, expiry, failure and scale gates remain open." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] Phase 5b owner-lifecycle PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 phase5_final_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 5 lifecycle result:' "$LOG_FILE" | tail -n 1)"

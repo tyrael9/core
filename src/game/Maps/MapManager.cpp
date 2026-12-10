@@ -505,7 +505,7 @@ void MapManager::Update(uint32 diff)
     // Map partitions and submits it once to the process-wide Group authority.
     std::vector<PartyBotEngine::GroupRaid::GroupIdentity> activeGroupIdentities;
     activeGroupIdentities.reserve(currentGroupRosters.size());
-    PartyBotEngine::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
+    PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
         PartyBotEngine::GroupRaidAssignmentAuthorityRegistry::Instance();
     for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
          currentGroupRosters)

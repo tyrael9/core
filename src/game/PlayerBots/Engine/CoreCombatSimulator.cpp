@@ -33282,6 +33282,12 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         sSpellMgr.GetSpellEntry(WARRIOR_DEFENSIVE_STANCE_SPELL_ID);
     SpellEntry const* const tauntSpell =
         sSpellMgr.GetSpellEntry(WARRIOR_TAUNT_SPELL_ID);
+    bool tauntAuraExpected = false;
+    if (tauntSpell)
+        for (uint8 effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+            tauntAuraExpected = tauntAuraExpected ||
+                (tauntSpell->Effect[effect] == SPELL_EFFECT_APPLY_AURA &&
+                 tauntSpell->EffectApplyAuraName[effect] == SPELL_AURA_MOD_TAUNT);
     // Setup/cleanup is intentionally local: this fixture runs after the prior
     // five-Player Group fixture has fully detached its Group and sessions.
     auto cleanup = [&]() -> bool
@@ -34303,7 +34309,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     bool const switched = hostile.creature->SelectHostileTarget() &&
                         hostile.creature->GetVictim() == tank;
                     bool const aura = hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
-                    if (switched && (!auraExpected || aura))
+                    if (switched && (!tauntAuraExpected || aura))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
                     tank->Update(50u, 50u);

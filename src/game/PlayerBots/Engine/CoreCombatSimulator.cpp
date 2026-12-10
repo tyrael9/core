@@ -40445,7 +40445,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     actor, mapCoordinator, nowMs, 0u);
             if (!localSnapshot ||
                 localSnapshot->groupIdentity != expected.group ||
-                localSnapshot->membership != expected.membership ||
+                localSnapshot->groupRoster.membership != expected.membership ||
                 localSnapshot->mapId != maps[mapIndex]->GetId() ||
                 localSnapshot->instanceId != maps[mapIndex]->GetInstanceId() ||
                 !localSnapshot->hasCompleteGroupRoster ||

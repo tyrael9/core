@@ -221,9 +221,16 @@ public:
         if (event.kind != AssignmentEventKind::Expire &&
             ExpireAssignmentLocked(assignment, event.nowMs))
             return AuthorityResult::Expired;
-        if (event.actorGuid &&
-            !OwnerIsCurrentBot(event.actorGuid, assignment.ownerBinding))
-            return AuthorityResult::StaleOwnerBinding;
+        if (event.actorGuid) {
+            if (!event.actorBinding.IsValid() ||
+                event.actorBinding != assignment.ownerBinding ||
+                !OwnerIsCurrentBot(event.actorGuid, event.actorBinding))
+                return AuthorityResult::StaleOwnerBinding;
+        } else if (event.actorBinding.IsValid()) {
+            // Authority-originated transitions must not impersonate a Bot
+            // actor binding (including stale bindings from an earlier session).
+            return AuthorityResult::LifecycleRejected;
+        }
         AssignmentRecord next = assignment.lifecycle;
         AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
         if (result == AssignmentApplyResult::Duplicate)

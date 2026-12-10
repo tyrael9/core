@@ -159,6 +159,64 @@ void TestExpiryAndDeterministicBatchBoundary() {
     Check(authority.ActiveCount() == 1, "replacement assignment is the only active slot");
 }
 
+void TestAddressedAssignmentDeliveryAndOwnerLifecycle() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "addressed delivery starts from a complete Group observation");
+
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 909, 50)}, 100, accepted) ==
+          AuthorityResult::Accepted && accepted.size() == 1,
+          "global arbitration creates one owner-addressed assignment");
+    if (accepted.empty())
+        return;
+
+    MemberBindingGeneration binding; binding.value = 1;
+    std::vector<AuthorizedAssignment> pending;
+    Check(authority.CopyPendingAssignmentsForOwner(200, binding, 101, pending) &&
+          pending.empty(),
+          "another Bot cannot read an assignment addressed to this owner");
+    Check(authority.CopyPendingAssignmentsForOwner(100, binding, 101, pending) &&
+          pending.size() == 1 &&
+          pending[0].lifecycle.id == accepted[0].lifecycle.id,
+          "current owner binding receives the pending assignment value");
+
+    AuthorizedAssignment const assignment = pending[0];
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.hasEncounter = assignment.lifecycle.hasEncounter;
+    start.encounter = assignment.lifecycle.encounter;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100;
+    start.nowMs = 102;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "only the addressed current Bot can start the assignment");
+    Check(authority.CopyPendingAssignmentsForOwner(100, binding, 103, pending) &&
+          pending.empty(),
+          "InFlight assignment is not delivered a second time");
+
+    AssignmentEvent succeed = start;
+    succeed.kind = AssignmentEventKind::Succeed;
+    succeed.nowMs = 104;
+    Check(authority.ApplyEvent(succeed) == AuthorityResult::Accepted,
+          "addressed Bot can complete the exact assignment generation");
+    AuthorizedAssignment completed;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, completed) &&
+          completed.lifecycle.state == AssignmentState::Satisfied,
+          "owner completion is retained as a typed terminal");
+    Check(authority.ApplyEvent(succeed) == AuthorityResult::Duplicate,
+          "duplicate owner completion is idempotent");
+
+    Check(authority.PublishObservation(MakeObservation(2, 1,
+          ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "a fresh observation can publish a replacement Bot binding");
+    Check(!authority.CopyPendingAssignmentsForOwner(100, binding, 105, pending),
+          "old actor binding cannot poll assignments after rebind");
+}
+
 void TestProcessWideRegistryAndLifetimeFencing() {
     GroupRaidAssignmentAuthorityRegistry& registry =
         GroupRaidAssignmentAuthorityRegistry::Instance();
@@ -234,6 +292,7 @@ int main() {
     TestMembershipAndPartialFencing();
     TestWrongGroupAndBindingDrift();
     TestExpiryAndDeterministicBatchBoundary();
+    TestAddressedAssignmentDeliveryAndOwnerLifecycle();
     TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid global Assignment authority tests" << std::endl;

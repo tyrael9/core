@@ -9,6 +9,7 @@ int failures = 0;
 void Check(bool ok, char const* name) {
     if (!ok) { std::cerr << "FAIL: " << name << std::endl; ++failures; }
 }
+GroupIdentity MakeGroup() { GroupIdentity g; g.coreGroupId=77; g.generation=9; return g; }
 GroupRaidObservation MakeObservation(std::uint64_t epoch, std::uint64_t membership = 1,
                                      ObservationCompleteness completeness = ObservationCompleteness::Complete) {
     GroupRaidObservation o;
@@ -39,7 +40,7 @@ AssignmentCandidate Candidate(Guid owner, Guid subject, std::uint32_t priority) 
     return c;
 }
 void TestGroupIdentityAndGlobalConflict() {
-    GroupRaidAssignmentAuthority authority(GroupIdentity{77, 9});
+    GroupRaidAssignmentAuthority authority(MakeGroup());
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
           "complete Group observation accepted");
     std::vector<AuthorizedAssignment> accepted;

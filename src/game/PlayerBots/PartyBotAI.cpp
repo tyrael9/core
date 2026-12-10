@@ -376,6 +376,7 @@ namespace
         }
         return progress;
     }
+}
 
 bool PartyBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {

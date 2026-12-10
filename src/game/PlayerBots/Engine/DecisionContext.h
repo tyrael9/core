@@ -91,6 +91,15 @@ struct DecisionContext {
     PartySnapshot const& snapshot;
     PartyMemberSnapshot const& bot;
     PartyCoordinator& coordinator;
+
+    // Returns the same reduced Group/Raid value carried by every Map-local
+    // snapshot. Partial observations remain Partial; callers must not treat
+    // missing/Unknown rows as empty or complete.
+    GroupRaid::GroupRaidObservation const* GetGroupRaidObservation() const
+    {
+        return snapshot.hasGroupRaidObservation
+            ? &snapshot.groupRaidObservation : nullptr;
+    }
     std::uint32_t nowMs;
     ReservationTraceSink* reservationTrace;
     ValueCache* valueCache;

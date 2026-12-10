@@ -32,3 +32,8 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidObservationReducerTests.cpp" \
     -o "$OUT_RAID_REDUCER"
 "$OUT_RAID_REDUCER"
+
+OUT_RAID_AUTHORITY="$(mktemp /tmp/partybot-raid-authority-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY"' EXIT
+c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/Engine" "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityTests.cpp" -o "$OUT_RAID_AUTHORITY"
+"$OUT_RAID_AUTHORITY"

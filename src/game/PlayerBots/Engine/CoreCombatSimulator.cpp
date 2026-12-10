@@ -39937,16 +39937,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     PartyBotAI* phase5BotAI = nullptr;
     PlayerAI* phase5PreviousBotAI = nullptr;
     SimulatorActor phase5Hostile;
+    SimulatorActor phase5DriftHostile;
     AssignmentId phase5AssignmentId;
+    AssignmentId phase5DriftAssignmentId;
     MemberBindingGeneration phase5OwnerBinding;
     Guid phase5OwnerGuid = 0;
     bool phase5Prepared = false;
     bool phase5WrongOwnerRejected = false;
     bool phase5OwnerDelivery = false;
     bool phase5LeaseRenewal = false;
+    bool phase5TargetDeathSucceeded = false;
+    bool phase5SuccessReplayDuplicate = false;
+    bool phase5VictimDriftInterrupted = false;
+    bool phase5InterruptReplayDuplicate = false;
     bool phase5RebindCancelled = false;
     bool phase5StaleBindingRejected = false;
     bool phase5HostileCleaned = true;
+    bool phase5DriftHostileCleaned = true;
 
     auto cleanup = [&]() -> bool
     {
@@ -39966,6 +39973,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (phase5Hostile.creature && !maps.empty())
             phase5HostileCleaned =
                 DestroySimulatorActor(*maps[0], phase5Hostile);
+        phase5DriftHostileCleaned = !phase5DriftHostile.creature;
+        if (phase5DriftHostile.creature && !maps.empty())
+            phase5DriftHostileCleaned =
+                DestroySimulatorActor(*maps[0], phase5DriftHostile);
 
         bool ungrouped = true;
         if (group && group->GetId())
@@ -40064,7 +40075,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         GroupRaidObservationRegistry::Instance().ClearForTests();
         return ungrouped && cleanupRestoredDetachedPlayers &&
             sessionsCleaned && playersDetached && mapsDeleted &&
-            phase5HostileCleaned &&
+            phase5HostileCleaned && phase5DriftHostileCleaned &&
             (!phase4Identity.IsValid() || phase4AuthorityRetired);
     };
 
@@ -40937,6 +40948,218 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         startedAssignment.lifecycle.generation &&
                     renewalExtended && renewalRemaining > 0u &&
                     renewalRemaining <= MaxAssignmentLeaseDurationMs;
+
+                // Exercise the real owning-Map executor terminal, not a
+                // hand-authored Authority event: Core kills the assigned
+                // hostile, then PartyBotAI observes the dead local subject
+                // and reports Succeeded with its exact actor binding.
+                if (phase5LeaseRenewal && phase5Hostile.creature &&
+                    phase5Hostile.creature->IsInWorld() &&
+                    phase5Hostile.creature->IsAlive())
+                {
+                    uint32 const hostileHealthBefore = phase5Hostile.creature->GetHealth();
+                    uint32 const lethalDamage = owner->DealDamage(
+                        phase5Hostile.creature, hostileHealthBefore, nullptr,
+                        DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+                    bool const coreKilledAssignedHostile = lethalDamage > 0u &&
+                        !phase5Hostile.creature->IsAlive() &&
+                        phase5Hostile.creature->IsInWorld();
+                    if (coreKilledAssignedHostile)
+                    {
+                        phase5BotAI->m_updateTimer.Reset(1000u);
+                        phase5BotAI->UpdateAI(1000u);
+                        AuthorizedAssignment succeededAssignment;
+                        phase5TargetDeathSucceeded =
+                            phase4Authority->CopyAssignment(
+                                phase5AssignmentId, succeededAssignment) &&
+                            succeededAssignment.lifecycle.state ==
+                                AssignmentState::Satisfied &&
+                            succeededAssignment.lifecycle.ownerGuid == phase5OwnerGuid &&
+                            succeededAssignment.ownerBinding == phase5OwnerBinding &&
+                            succeededAssignment.lifecycle.generation ==
+                                renewedAssignment.lifecycle.generation;
+
+                        if (phase5TargetDeathSucceeded)
+                        {
+                            AssignmentEvent successReplay;
+                            successReplay.kind = AssignmentEventKind::Succeed;
+                            successReplay.group = identity;
+                            successReplay.membership = succeededAssignment.lifecycle.membership;
+                            successReplay.hasEncounter = succeededAssignment.lifecycle.hasEncounter;
+                            successReplay.encounter = succeededAssignment.lifecycle.encounter;
+                            successReplay.id = succeededAssignment.lifecycle.id;
+                            successReplay.generation = succeededAssignment.lifecycle.generation;
+                            successReplay.actorGuid = phase5OwnerGuid;
+                            successReplay.actorBinding = phase5OwnerBinding;
+                            successReplay.nowMs = WorldTimer::getMSTime();
+                            phase5SuccessReplayDuplicate =
+                                phase4Authority->ApplyEvent(successReplay) ==
+                                    AuthorityResult::Duplicate;
+                        }
+                    }
+                }
+
+                // A distinct live target creates a second addressed assignment.
+                // Once it is InFlight, clearing only the Bot's live victim must
+                // drive the real executor to Interrupted, and exact replay must
+                // be idempotent at the same global authority.
+                if (phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate)
+                {
+                    owner->AttackStop();
+                    owner->CombatStop(false);
+                    bool const driftHostileCreated =
+                        CreateSimulatorHumanoidCrowdControlActor(
+                            *maps[0], hostileFaction,
+                            owner->GetPositionX() + 8.0f,
+                            owner->GetPositionY() + 2.0f, phase5DriftHostile);
+                    bool const driftAttackStarted = driftHostileCreated &&
+                        owner->Attack(phase5DriftHostile.creature, true) &&
+                        owner->GetVictim() == phase5DriftHostile.creature;
+                    if (driftAttackStarted)
+                    {
+                        owner->SetInCombatWith(phase5DriftHostile.creature);
+                        if (phase5DriftHostile.creature->AI())
+                            phase5DriftHostile.creature->AI()->AttackStart(owner);
+
+                        for (Map* map : maps)
+                            map->Update(0u);
+
+                        GroupRosterCursor driftRoster;
+                        std::vector<std::size_t> driftExpectedRows(4u, 10u);
+                        uint64 driftRows = 0u;
+                        uint32 driftMaxRows = 0u;
+                        bool const driftRosterFresh =
+                            publishRoster(driftRoster) &&
+                            driftRoster.membership.value == membership40 &&
+                            verifyPartitions(
+                                40u, driftExpectedRows, driftRoster,
+                                driftRows, driftMaxRows) &&
+                            driftRows == 40u;
+
+                        GroupRaidObservation driftObservation;
+                        GroupRaidReductionResult driftReduction =
+                            GroupRaidReductionResult::InvalidRoster;
+                        bool const driftObservationReady = driftRosterFresh &&
+                            reduceCurrentRaidView(
+                                driftRoster, driftObservation, driftReduction) &&
+                            driftReduction == GroupRaidReductionResult::AcceptedComplete &&
+                            verifyReducedRaidView(
+                                driftRoster, driftObservation, 40u,
+                                driftExpectedRows, true);
+
+                        GroupRaidObservationMember const* driftOwnerObservation = nullptr;
+                        if (driftObservationReady)
+                            for (GroupRaidObservationMember const& member :
+                                 driftObservation.members)
+                                if (member.rosterMember.guid == phase5OwnerGuid)
+                                {
+                                    driftOwnerObservation = &member;
+                                    break;
+                                }
+
+                        bool const driftOwnerObserved = driftOwnerObservation &&
+                            driftOwnerObservation->rosterMember.participantKind ==
+                                GroupParticipantKind::Bot &&
+                            driftOwnerObservation->hasMapObservation &&
+                            driftOwnerObservation->mapObservation.alive &&
+                            driftOwnerObservation->mapObservation.inCombat &&
+                            driftOwnerObservation->mapObservation.victimGuid ==
+                                phase5DriftHostile.creature->GetObjectGuid().GetRawValue() &&
+                            driftOwnerObservation->mapObservation.bindingGeneration ==
+                                phase5OwnerBinding &&
+                            driftOwnerObservation->partition.mapId == maps[0]->GetId() &&
+                            driftOwnerObservation->partition.instanceId ==
+                                maps[0]->GetInstanceId();
+
+                        bool const driftObservationPublished = driftOwnerObserved &&
+                            phase4Authority->PublishObservation(driftObservation) ==
+                                AuthorityResult::Accepted;
+                        GroupRaidCandidateBatch driftBatch;
+                        CandidateProductionResult const driftProduced =
+                            driftObservationPublished
+                                ? BuildGroupRaidCandidateBatch(
+                                    driftObservation, WorldTimer::getMSTime(),
+                                    4000u, driftBatch)
+                                : CandidateProductionResult::InvalidObservation;
+                        bool const driftCandidateValid = driftProduced ==
+                                CandidateProductionResult::Produced &&
+                            driftBatch.candidates.size() == 1u &&
+                            driftBatch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                            driftBatch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                            driftBatch.candidates[0].slot.responsibility ==
+                                AssignmentResponsibility::AddOwnership &&
+                            driftBatch.candidates[0].slot.subjectGuid ==
+                                phase5DriftHostile.creature->GetObjectGuid().GetRawValue();
+
+                        std::vector<AuthorizedAssignment> driftAccepted;
+                        bool const driftAssignmentAccepted = driftCandidateValid &&
+                            phase4Authority->Arbitrate(
+                                driftBatch.candidates, WorldTimer::getMSTime(),
+                                driftAccepted) == AuthorityResult::Accepted &&
+                            driftAccepted.size() == 1u &&
+                            driftAccepted[0].lifecycle.ownerGuid == phase5OwnerGuid &&
+                            driftAccepted[0].ownerBinding == phase5OwnerBinding &&
+                            driftAccepted[0].slot.subjectGuid ==
+                                phase5DriftHostile.creature->GetObjectGuid().GetRawValue();
+                        if (driftAssignmentAccepted)
+                            phase5DriftAssignmentId = driftAccepted[0].lifecycle.id;
+
+                        if (driftAssignmentAccepted)
+                        {
+                            phase5BotAI->m_updateTimer.Reset(1000u);
+                            phase5BotAI->UpdateAI(1000u);
+                            AuthorizedAssignment driftInFlight;
+                            bool const driftStarted = phase4Authority->CopyAssignment(
+                                    phase5DriftAssignmentId, driftInFlight) &&
+                                driftInFlight.lifecycle.state == AssignmentState::InFlight &&
+                                driftInFlight.ownerBinding == phase5OwnerBinding &&
+                                driftInFlight.lifecycle.ownerGuid == phase5OwnerGuid;
+                            if (driftStarted)
+                            {
+                                owner->AttackStop();
+                                phase5BotAI->m_updateTimer.Reset(1000u);
+                                phase5BotAI->UpdateAI(1000u);
+
+                                AuthorizedAssignment interruptedAssignment;
+                                phase5VictimDriftInterrupted =
+                                    phase4Authority->CopyAssignment(
+                                        phase5DriftAssignmentId,
+                                        interruptedAssignment) &&
+                                    interruptedAssignment.lifecycle.state ==
+                                        AssignmentState::Interrupted &&
+                                    interruptedAssignment.lifecycle.ownerGuid ==
+                                        phase5OwnerGuid &&
+                                    interruptedAssignment.ownerBinding ==
+                                        phase5OwnerBinding &&
+                                    interruptedAssignment.lifecycle.generation ==
+                                        driftInFlight.lifecycle.generation;
+
+                                if (phase5VictimDriftInterrupted)
+                                {
+                                    AssignmentEvent interruptReplay;
+                                    interruptReplay.kind = AssignmentEventKind::Interrupt;
+                                    interruptReplay.group = identity;
+                                    interruptReplay.membership =
+                                        interruptedAssignment.lifecycle.membership;
+                                    interruptReplay.hasEncounter =
+                                        interruptedAssignment.lifecycle.hasEncounter;
+                                    interruptReplay.encounter =
+                                        interruptedAssignment.lifecycle.encounter;
+                                    interruptReplay.id =
+                                        interruptedAssignment.lifecycle.id;
+                                    interruptReplay.generation =
+                                        interruptedAssignment.lifecycle.generation;
+                                    interruptReplay.actorGuid = phase5OwnerGuid;
+                                    interruptReplay.actorBinding = phase5OwnerBinding;
+                                    interruptReplay.nowMs = WorldTimer::getMSTime();
+                                    phase5InterruptReplayDuplicate =
+                                        phase4Authority->ApplyEvent(interruptReplay) ==
+                                            AuthorityResult::Duplicate;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -41200,7 +41423,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u &&
         phase5Prepared && phase5WrongOwnerRejected && phase5OwnerDelivery &&
-        phase5LeaseRenewal && phase5RebindCancelled && phase5StaleBindingRejected;
+        phase5LeaseRenewal && phase5TargetDeathSucceeded &&
+        phase5SuccessReplayDuplicate && phase5VictimDriftInterrupted &&
+        phase5InterruptReplayDuplicate && phase5RebindCancelled &&
+        phase5StaleBindingRejected;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -41225,15 +41451,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected the stale binding.");
 
-    bool const phase5bPassed = phase5LeaseRenewal;
+    bool const phase5bTerminalsPassed =
+        phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate &&
+        phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
+    sLog.Out(LOG_BASIC, phase5bTerminalsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 5b Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
+        phase5TargetDeathSucceeded ? 1u : 0u,
+        phase5SuccessReplayDuplicate ? 1u : 0u,
+        phase5VictimDriftInterrupted ? 1u : 0u,
+        phase5InterruptReplayDuplicate ? 1u : 0u);
+    if (phase5bTerminalsPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the real owning-Map NewEngine host translated Core target death into Succeeded and live victim drift into Interrupted; exact current-binding terminal replays were idempotent at the Group/Raid authority.");
+
+    bool const phase5bPassed = phase5LeaseRenewal && phase5bTerminalsPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b InFlight lease renewal: renewed=%u sameGeneration=%u boundedByMaxLease=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: leaseRenewal=%u coreTerminals=%u.",
         phase5LeaseRenewal ? 1u : 0u,
-        phase5LeaseRenewal ? 1u : 0u,
-        phase5LeaseRenewal ? 1u : 0u);
+        phase5bTerminalsPassed ? 1u : 0u);
     if (phase5bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the owning-Map NewEngine host renewed its exact InFlight AddOwnership lease after live same-Map victim validation without changing the AssignmentGeneration.");
+            "[PartyBotSimulator] PASS: bounded owning-Map lease renewal and Core-backed target-death/target-drift terminal slices passed; broader Phase 5b retirement, expiry, failure and scale gates remain open.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,

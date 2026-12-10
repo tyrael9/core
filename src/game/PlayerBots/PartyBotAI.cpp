@@ -207,7 +207,7 @@ namespace
         if (!currentBinding.IsValid())
             return 0;
 
-        Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
+        PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
         GroupRaidAssignmentAuthorityRegistry& registry =
             GroupRaidAssignmentAuthorityRegistry::Instance();
         std::shared_ptr<GroupRaidAssignmentAuthority> authority =
@@ -248,8 +248,8 @@ namespace
                     currentObservation.epoch.value)
                 continue;
 
-            Guid const subjectGuid = assignment.slot.subjectGuid;
-            HostileSnapshot const* hostile = snapshot.FindHostile(subjectGuid);
+            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+            PartyBotEngine::HostileSnapshot const* hostile = snapshot.FindHostile(subjectGuid);
             Unit* const liveVictim = actor->GetVictim();
             Unit* const localSubject = actor->GetMap()->GetUnit(
                 ObjectGuid(subjectGuid));

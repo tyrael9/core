@@ -39939,6 +39939,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     SimulatorActor phase5Hostile;
     SimulatorActor phase5DriftHostile;
     AssignmentId phase5AssignmentId;
+    AssignmentId phase5RebindAssignmentId;
+    bool phase5RebindReady = false;
     AssignmentId phase5DriftAssignmentId;
     MemberBindingGeneration phase5OwnerBinding;
     Guid phase5OwnerGuid = 0;
@@ -41163,6 +41165,120 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             }
         }
 
+        // The Core terminal checks above intentionally complete the first
+        // assignment. Keep transfer/rebind fencing independent: re-engage the
+        // same Bot against the still-live drift target and create a fresh
+        // InFlight AddOwnership row that the later cross-Map transfer must cancel.
+        if (phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate &&
+            phase5BotAI && owner && owner->IsInWorld() &&
+            phase5DriftHostile.creature && phase5DriftHostile.creature->IsInWorld() &&
+            phase5DriftHostile.creature->IsAlive())
+        {
+            bool const rebindAttackStarted =
+                owner->Attack(phase5DriftHostile.creature, true) &&
+                owner->GetVictim() == phase5DriftHostile.creature;
+            if (rebindAttackStarted)
+            {
+                owner->SetInCombatWith(phase5DriftHostile.creature);
+                if (phase5DriftHostile.creature->AI())
+                    phase5DriftHostile.creature->AI()->AttackStart(owner);
+
+                for (Map* map : maps)
+                    map->Update(0u);
+
+                GroupRosterCursor rebindRoster;
+                std::vector<std::size_t> rebindExpectedRows(4u, 10u);
+                uint32 rebindRows = 0u;
+                uint32 rebindMaxRows = 0u;
+                bool const rebindRosterReady =
+                    publishRoster(rebindRoster) &&
+                    rebindRoster.membership.value == membership40 &&
+                    verifyPartitions(
+                        40u, rebindExpectedRows, rebindRoster,
+                        rebindRows, rebindMaxRows) &&
+                    rebindRows == 40u;
+
+                GroupRaidObservation rebindObservation;
+                GroupRaidReductionResult rebindReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const rebindObservationReady = rebindRosterReady &&
+                    reduceCurrentRaidView(
+                        rebindRoster, rebindObservation, rebindReduction) &&
+                    rebindReduction == GroupRaidReductionResult::AcceptedComplete &&
+                    verifyReducedRaidView(
+                        rebindRoster, rebindObservation,
+                        40u, rebindExpectedRows, true);
+
+                GroupRaidObservationMember const* rebindOwnerObservation = nullptr;
+                if (rebindObservationReady)
+                    for (GroupRaidObservationMember const& member :
+                         rebindObservation.members)
+                        if (member.rosterMember.guid == phase5OwnerGuid)
+                        {
+                            rebindOwnerObservation = &member;
+                            break;
+                        }
+
+                bool const rebindOwnerObserved = rebindOwnerObservation &&
+                    rebindOwnerObservation->rosterMember.participantKind ==
+                        GroupParticipantKind::Bot &&
+                    rebindOwnerObservation->hasMapObservation &&
+                    rebindOwnerObservation->mapObservation.alive &&
+                    rebindOwnerObservation->mapObservation.inCombat &&
+                    rebindOwnerObservation->mapObservation.victimGuid ==
+                        phase5DriftHostile.creature->GetObjectGuid().GetRawValue() &&
+                    rebindOwnerObservation->mapObservation.bindingGeneration ==
+                        phase5OwnerBinding &&
+                    rebindOwnerObservation->partition.mapId == maps[0]->GetId() &&
+                    rebindOwnerObservation->partition.instanceId ==
+                        maps[0]->GetInstanceId();
+
+                bool const rebindObservationPublished = rebindOwnerObserved &&
+                    phase4Authority->PublishObservation(rebindObservation) ==
+                        AuthorityResult::Accepted;
+                GroupRaidCandidateBatch rebindBatch;
+                CandidateProductionResult const rebindProduced =
+                    rebindObservationPublished
+                        ? BuildGroupRaidCandidateBatch(
+                            rebindObservation, WorldTimer::getMSTime(),
+                            4000u, rebindBatch)
+                        : CandidateProductionResult::InvalidObservation;
+                bool const rebindCandidateValid = rebindProduced ==
+                        CandidateProductionResult::Produced &&
+                    rebindBatch.candidates.size() == 1u &&
+                    rebindBatch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                    rebindBatch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                    rebindBatch.candidates[0].slot.responsibility ==
+                        AssignmentResponsibility::AddOwnership &&
+                    rebindBatch.candidates[0].slot.subjectGuid ==
+                        phase5DriftHostile.creature->GetObjectGuid().GetRawValue();
+
+                std::vector<AuthorizedAssignment> rebindAccepted;
+                bool const rebindAssignmentAccepted = rebindCandidateValid &&
+                    phase4Authority->Arbitrate(
+                        rebindBatch.candidates, WorldTimer::getMSTime(),
+                        rebindAccepted) == AuthorityResult::Accepted &&
+                    rebindAccepted.size() == 1u &&
+                    rebindAccepted[0].lifecycle.ownerGuid == phase5OwnerGuid &&
+                    rebindAccepted[0].ownerBinding == phase5OwnerBinding &&
+                    rebindAccepted[0].slot.subjectGuid ==
+                        phase5DriftHostile.creature->GetObjectGuid().GetRawValue();
+                if (rebindAssignmentAccepted)
+                {
+                    phase5RebindAssignmentId = rebindAccepted[0].lifecycle.id;
+                    phase5BotAI->m_updateTimer.Reset(1000u);
+                    phase5BotAI->UpdateAI(1000u);
+                    AuthorizedAssignment rebindInFlight;
+                    phase5RebindReady =
+                        phase4Authority->CopyAssignment(
+                            phase5RebindAssignmentId, rebindInFlight) &&
+                        rebindInFlight.lifecycle.state == AssignmentState::InFlight &&
+                        rebindInFlight.lifecycle.ownerGuid == phase5OwnerGuid &&
+                        rebindInFlight.ownerBinding == phase5OwnerBinding;
+                }
+            }
+        }
+
         // Detach the test AI before the transfer fixture. The WorldSession Bot
         // marker remains, but its AI is reset so the transfer helper can use
         // its intentionally callback-free Map::Add path.
@@ -41265,9 +41381,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
                 AuthorizedAssignment phase5ReboundAssignment;
                 std::vector<AuthorizedAssignment> staleBindingRows;
-                phase5RebindCancelled = phase5OwnerDelivery &&
+                phase5RebindCancelled = phase5RebindReady &&
                     phase4Authority->CopyAssignment(
-                        phase5AssignmentId, phase5ReboundAssignment) &&
+                        phase5RebindAssignmentId, phase5ReboundAssignment) &&
                     phase5ReboundAssignment.lifecycle.state ==
                         AssignmentState::Cancelled;
                 phase5StaleBindingRejected = phase5RebindCancelled &&
@@ -41437,13 +41553,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u;
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
-        phase5OwnerDelivery && phase5RebindCancelled &&
+        phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5HostileCleaned;
     sLog.Out(LOG_BASIC, phase5aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindCancelled=%u staleBindingRejected=%u hostileCleaned=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindPrepared=%u rebindCancelled=%u staleBindingRejected=%u hostileCleaned=%u.",
         phase5Prepared ? 1u : 0u, phase5WrongOwnerRejected ? 1u : 0u,
         phase5OwnerDelivery ? 1u : 0u,
         phase5OwnerDelivery ? 1u : 0u,
+        phase5RebindReady ? 1u : 0u,
         phase5RebindCancelled ? 1u : 0u,
         phase5StaleBindingRejected ? 1u : 0u,
         phase5HostileCleaned ? 1u : 0u);

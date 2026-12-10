@@ -39946,6 +39946,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     Guid phase5OwnerGuid = 0;
     bool phase5Prepared = false;
     bool phase5WrongOwnerRejected = false;
+    bool phase5AssignmentRejected = false;
     bool phase5OwnerDelivery = false;
     bool phase5LeaseRenewal = false;
     bool phase5LeaseExpiry = false;
@@ -40923,16 +40924,57 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
             if (phase5Prepared && phase5WrongOwnerRejected)
             {
+                // The proposal was valid when produced, but the owner changes
+                // its live victim before receipt. The real owning-Map Bot must
+                // reject that exact addressed row, release the slot, and then
+                // be able to accept the same work after it reacquires the
+                // observed victim.
+                owner->AttackStop();
+                phase5BotAI->m_updateTimer.Reset(1000u);
+                phase5BotAI->UpdateAI(1000u);
+                AuthorizedAssignment rejectedAssignment;
+                phase5AssignmentRejected =
+                    phase4Authority->CopyAssignment(
+                        phase5AssignmentId, rejectedAssignment) &&
+                    rejectedAssignment.lifecycle.state == AssignmentState::Rejected &&
+                    rejectedAssignment.lifecycle.ownerGuid == phase5OwnerGuid &&
+                    rejectedAssignment.ownerBinding == phase5OwnerBinding;
+
+                bool const retryAttackStarted = phase5AssignmentRejected &&
+                    owner->Attack(phase5Hostile.creature, true) &&
+                    owner->GetVictim() == phase5Hostile.creature;
+                if (retryAttackStarted)
+                {
+                    owner->SetInCombatWith(phase5Hostile.creature);
+                    if (phase5Hostile.creature->AI())
+                        phase5Hostile.creature->AI()->AttackStart(owner);
+                }
+                std::vector<AuthorizedAssignment> retryAccepted;
+                bool const retryArbitrated = retryAttackStarted &&
+                    phase4Authority->Arbitrate(
+                        phase5Batch.candidates, WorldTimer::getMSTime(),
+                        retryAccepted) == AuthorityResult::Accepted &&
+                    retryAccepted.size() == 1u &&
+                    retryAccepted[0].lifecycle.ownerGuid == phase5OwnerGuid &&
+                    retryAccepted[0].ownerBinding == phase5OwnerBinding &&
+                    retryAccepted[0].slot.subjectGuid ==
+                        phase5Hostile.creature->GetObjectGuid().GetRawValue();
+                if (retryArbitrated)
+                {
+                    phase5Accepted = retryAccepted;
+                    phase5AssignmentId = retryAccepted[0].lifecycle.id;
+                }
+
                 phase5BotAI->m_updateTimer.Reset(1000u);
                 phase5BotAI->UpdateAI(1000u);
                 AuthorizedAssignment startedAssignment;
-                phase5OwnerDelivery =
+                phase5OwnerDelivery = retryArbitrated &&
                     phase4Authority->CopyAssignment(
                         phase5AssignmentId, startedAssignment) &&
                     startedAssignment.lifecycle.state == AssignmentState::InFlight &&
                     startedAssignment.lifecycle.ownerGuid == phase5OwnerGuid &&
                     startedAssignment.ownerBinding == phase5OwnerBinding &&
-                    phase5BotAI->m_simulatorNewEngineTickCount > 0u;
+                    phase5BotAI->m_simulatorNewEngineTickCount > 1u;
 
                 AuthorizedAssignment renewedAssignment;
                 bool const copiedRenewedAssignment = phase4Authority->CopyAssignment(
@@ -41727,11 +41769,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real owning-Map NewEngine host translated Core target death into Succeeded and live victim drift into Interrupted; exact current-binding terminal replays were idempotent at the Group/Raid authority.");
 
-    bool const phase5bPassed = phase5LeaseRenewal && phase5LeaseExpiry &&
+    bool const phase5bPassed = phase5AssignmentRejected &&
+        phase5LeaseRenewal && phase5LeaseExpiry &&
         phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
         phase5bTerminalsPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u coreTerminals=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: ownerPreflightRejected=%u leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u coreTerminals=%u.",
+        phase5AssignmentRejected ? 1u : 0u,
         phase5LeaseRenewal ? 1u : 0u,
         phase5LeaseExpiry ? 1u : 0u,
         phase5ExpiredTerminalRejected ? 1u : 0u,
@@ -41739,7 +41783,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5bTerminalsPassed ? 1u : 0u);
     if (phase5bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the owning-Map Bot renewed then safely expired an InFlight lease, rejected a late Succeeded terminal, reacquired the released slot, and passed Core-backed target-death/target-drift terminals; broader Phase 5b failure and retirement/scale gates remain open.");
+            "[PartyBotSimulator] PASS: the owning-Map Bot rejected stale pre-start work after a live victim change, reacquired the slot through Group/Raid arbitration, renewed then safely expired an InFlight lease, rejected a late Succeeded terminal, and passed Core-backed target-death/target-drift terminals; Failed remains deferred until an actual Core action is correlated.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,

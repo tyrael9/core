@@ -41055,7 +41055,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     !batch.IsFor(observation) ||
                     batch.observedBotMembers != expectedBots ||
                     batch.eligibleBotMembers != 1u ||
-                    batch.sourcePartitionCount != maps.size() ||
+                    // All four Map observations were checked above. This
+                    // narrow owner lifecycle slice intentionally has one
+                    // eligible in-combat Bot, so only its Map contributes a
+                    // candidate source partition.
+                    batch.sourcePartitionCount != 1u ||
                     batch.candidates.size() != 1u ||
                     batch.candidates[0].ownerGuid != phase5OwnerGuid ||
                     batch.candidates[0].ownerBinding != phase5OwnerBinding ||

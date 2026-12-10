@@ -39923,12 +39923,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
     auto cleanup = [&]() -> bool
     {
-        if (phase4Authority && phase4Identity.IsValid())
-        {
-            phase4AuthorityRetired =
-                GroupRaidAssignmentAuthorityRegistry::Instance().Retire(phase4Identity);
-            phase4Authority.reset();
-        }
         bool ungrouped = true;
         if (group && group->GetId())
         {
@@ -39943,6 +39937,21 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 groupRegistered = false;
             }
             group.reset();
+        }
+
+        if (phase4Authority && phase4Identity.IsValid())
+        {
+            // The fixture Group has left the authoritative roster frame.
+            std::vector<GroupIdentity> noActiveGroups;
+            GroupRaidAssignmentAuthorityRegistry::Instance().RetireAbsentGroups(
+                noActiveGroups);
+            std::vector<AssignmentCandidate> noCandidates;
+            std::vector<AuthorizedAssignment> retiredProbe;
+            phase4AuthorityRetired =
+                phase4Authority->Arbitrate(
+                    noCandidates, WorldTimer::getMSTime(), retiredProbe) ==
+                    AuthorityResult::Retired;
+            phase4Authority.reset();
         }
 
         // A failed transfer can leave a Player detached between Map::Remove

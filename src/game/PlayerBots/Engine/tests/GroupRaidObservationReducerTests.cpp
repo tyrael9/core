@@ -4,6 +4,7 @@
 #include <vector>
 
 using namespace PartyBotEngine::GroupRaid;
+using PartyBotEngine::Guid;
 
 namespace {
 int failures = 0;
@@ -245,6 +246,23 @@ void TestFourPartitionFortyMemberScale()
             "every one of 40 members has exactly one observation");
 }
 
+
+void TestDuplicateWorldMapInstanceZero()
+{
+    GroupRosterCursor roster = MakeRoster(1);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 0, 0, 1, {100}));
+    partitions.push_back(MakePartition(roster, 0, 0, 2, {100}));
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+
+    GroupRaidReductionResult result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedPartial &&
+        HasGroupRaidObservationIssue(observation, GroupRaidIssueDuplicatePartition),
+        "instance-zero Map lifetime collision is rejected as ambiguous");
+}
+
 void TestConflictingMapLifetimeAndInvalidWindow()
 {
     GroupRosterCursor roster = MakeRoster(1);
@@ -275,6 +293,7 @@ int main()
     TestStalePartitionAndSampleSkewFailClosed();
     TestFourPartitionFortyMemberScale();
     TestConflictingMapLifetimeAndInvalidWindow();
+    TestDuplicateWorldMapInstanceZero();
 
     if (failures)
     {

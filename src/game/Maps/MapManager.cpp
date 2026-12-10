@@ -506,7 +506,7 @@ void MapManager::Update(uint32 diff)
     std::vector<PartyBotEngine::GroupRaid::GroupIdentity> activeGroupIdentities;
     activeGroupIdentities.reserve(currentGroupRosters.size());
     PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
-        PartyBotEngine::GroupRaidAssignmentAuthorityRegistry::Instance();
+        PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry::Instance();
     for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
          currentGroupRosters)
     {

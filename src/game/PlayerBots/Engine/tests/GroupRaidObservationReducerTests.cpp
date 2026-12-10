@@ -1,4 +1,4 @@
-#include "GroupRaidObservationReducer.h"
+#include "GroupRaidObservationRegistry.h"
 #include <cstdlib>
 #include <iostream>
 #include <vector>
@@ -263,6 +263,54 @@ void TestDuplicateWorldMapInstanceZero()
         "instance-zero Map lifetime collision is rejected as ambiguous");
 }
 
+
+void TestWorldRegistryPublishesOneCurrentGroupFrame()
+{
+    PartyBotEngine::GroupRaidObservationRegistry& registry =
+        PartyBotEngine::GroupRaidObservationRegistry::Instance();
+    registry.ClearForTests();
+
+    GroupRosterCursor roster = MakeRoster(2, 1000);
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(MakePartition(roster, 1, 11, 1, {100, 101}, 1000));
+
+    registry.BeginFrame();
+    GroupRaidReductionResult result = registry.ReduceAndPublish(
+        roster, partitions, 1000, 500, 100);
+    registry.EndFrame();
+    Check(result == GroupRaidReductionResult::AcceptedComplete,
+        "World registry accepts one complete Group observation");
+
+    GroupRaidObservation copied;
+    Check(registry.CopyCurrent(roster.group, 1000, 500, copied),
+        "Map reader can copy current Group observation");
+    Check(copied.epoch.value == 1 && copied.members.size() == 2 &&
+        copied.completeness == ObservationCompleteness::Complete,
+        "published Group frame is copied as one immutable value");
+
+    roster.membership.value = 2;
+    roster.sampledAtMs = 1010;
+    partitions[0].membership = roster.membership;
+    partitions[0].sampledAtMs = 1010;
+    registry.BeginFrame();
+    result = registry.ReduceAndPublish(roster, partitions, 1010, 500, 100);
+    registry.EndFrame();
+    Check(result == GroupRaidReductionResult::AcceptedComplete,
+        "new membership generation is accepted by global reducer");
+    Check(registry.CopyCurrent(roster.group, 1010, 500, copied) &&
+        copied.membership.value == 2 && copied.epoch.value == 2,
+        "membership change advances one Group-wide observation epoch");
+
+    Check(!registry.CopyCurrent(roster.group, 1600, 500, copied),
+        "expired Group observation is not returned to a Map reader");
+
+    registry.BeginFrame();
+    registry.EndFrame();
+    Check(!registry.CopyCurrent(roster.group, 1610, 500, copied),
+        "Group absent from next World frame is retired");
+    registry.ClearForTests();
+}
+
 void TestConflictingMapLifetimeAndInvalidWindow()
 {
     GroupRosterCursor roster = MakeRoster(1);
@@ -294,6 +342,7 @@ int main()
     TestFourPartitionFortyMemberScale();
     TestConflictingMapLifetimeAndInvalidWindow();
     TestDuplicateWorldMapInstanceZero();
+    TestWorldRegistryPublishesOneCurrentGroupFrame();
 
     if (failures)
     {

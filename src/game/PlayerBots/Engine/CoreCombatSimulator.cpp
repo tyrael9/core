@@ -40544,9 +40544,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 AuthorityResult::Accepted)
             return false;
 
+        // This synthetic Phase 4 arbitration fixture measures owner-binding
+        // cancellation, not lease timeout. Keep its proposals live across the
+        // additional owning-Map lifecycle scenarios that run before transfer;
+        // Phase 5b has separate short-lease expiry coverage using real Bot work.
         CandidateProductionResult const produced =
             BuildGroupRaidCandidateBatch(
-                candidateObservation, WorldTimer::getMSTime(), 5000u, batch);
+                candidateObservation, WorldTimer::getMSTime(), 30000u, batch);
         if (produced != CandidateProductionResult::Produced ||
             !batch.IsFor(candidateObservation) ||
             batch.observedBotMembers != expectedBots ||

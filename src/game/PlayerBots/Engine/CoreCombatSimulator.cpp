@@ -41550,7 +41550,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 transferLeaseExpectedRows, true);
 
         std::set<AssignmentSlot> protectedSyntheticSlots;
-        std::uint32 const refreshNow = WorldTimer::getMSTime();
+        uint32 const refreshNow = WorldTimer::getMSTime();
         for (AuthorizedAssignment const& prior : phase4Accepted40)
         {
             AuthorizedAssignment current;

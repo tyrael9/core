@@ -40544,13 +40544,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 AuthorityResult::Accepted)
             return false;
 
-        // This synthetic Phase 4 arbitration fixture measures owner-binding
-        // cancellation, not lease timeout. Keep its proposals live across the
-        // additional owning-Map lifecycle scenarios that run before transfer;
-        // Phase 5b has separate short-lease expiry coverage using real Bot work.
         CandidateProductionResult const produced =
             BuildGroupRaidCandidateBatch(
-                candidateObservation, WorldTimer::getMSTime(), 30000u, batch);
+                candidateObservation, WorldTimer::getMSTime(), 5000u, batch);
         if (produced != CandidateProductionResult::Produced ||
             !batch.IsFor(candidateObservation) ||
             batch.observedBotMembers != expectedBots ||
@@ -40565,7 +40561,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 batch.candidates, WorldTimer::getMSTime(), accepted) !=
                 AuthorityResult::Accepted ||
             accepted.size() != expectedNewAssignments ||
-            phase4Authority->ActiveCount() != expectedActiveAssignments)
+            (expectedActiveAssignments != 0xFFFFFFFFu &&
+             phase4Authority->ActiveCount() != expectedActiveAssignments))
             return false;
 
         std::set<AssignmentSlot> acceptedSlots;
@@ -40670,6 +40667,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase4Authority20 = false, phase4Authority40 = false;
     bool phase4TransferRebind = false, phase4PartialFailClosed = false;
     bool phase4Recovery = false, phase4SingleAuthority = false;
+    bool phase4TransferAssignmentsRefreshed = false;
     uint32 phase4Candidates20 = 0, phase4Candidates40 = 0;
     uint32 phase4Partitions20 = 0, phase4Partitions40 = 0;
     uint32 phase4Assignments20 = 0, phase4Assignments40 = 0;
@@ -41515,6 +41513,107 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (phase5BotEntry)
             phase5BotEntry->ai.reset();
         phase5BotAI = nullptr;
+    }
+
+    // The additional real-Bot lifecycle fixture above performs several
+    // complete Group/Raid reductions and can consume most of the intentionally
+    // short 5s Phase 4 candidate lease. Refresh the two synthetic contention
+    // slots from a fresh complete epoch immediately before the transfer gate.
+    // This keeps the transfer test about owner-binding cancellation, while the
+    // dedicated Phase 5b owner assignment continues to test real short expiry.
+    if (roster40 && partitions40 && mixedParticipants && phase4Authority)
+    {
+        GroupRosterCursor transferLeaseRoster;
+        std::vector<std::size_t> transferLeaseExpectedRows(4u, 10u);
+        uint32 transferLeaseRows = 0u;
+        uint32 transferLeaseMaxRows = 0u;
+        bool const freshTransferLeaseRoster = publishRoster(transferLeaseRoster) &&
+            transferLeaseRoster.membership.value == membership40;
+        if (freshTransferLeaseRoster)
+            for (Map* map : maps)
+                map->Update(0u);
+        bool const freshTransferLeasePartitions = freshTransferLeaseRoster &&
+            verifyPartitions(40u, transferLeaseExpectedRows, transferLeaseRoster,
+                transferLeaseRows, transferLeaseMaxRows) &&
+            transferLeaseRows == 40u;
+        GroupRaidObservation transferLeaseObservation;
+        GroupRaidReductionResult transferLeaseReduction =
+            GroupRaidReductionResult::InvalidRoster;
+        bool const freshTransferLeaseObservation =
+            freshTransferLeasePartitions &&
+            reduceCurrentRaidView(
+                transferLeaseRoster, transferLeaseObservation,
+                transferLeaseReduction) &&
+            transferLeaseReduction == GroupRaidReductionResult::AcceptedComplete &&
+            verifyReducedRaidView(
+                transferLeaseRoster, transferLeaseObservation, 40u,
+                transferLeaseExpectedRows, true);
+
+        std::set<AssignmentSlot> protectedSyntheticSlots;
+        std::uint32 const refreshNow = WorldTimer::getMSTime();
+        for (AuthorizedAssignment const& prior : phase4Accepted40)
+        {
+            AuthorizedAssignment current;
+            if (!phase4Authority->CopyAssignment(
+                    prior.lifecycle.id, current) ||
+                !IsActiveAssignmentState(current.lifecycle.state) ||
+                !current.lifecycle.hasExpiry ||
+                AssignmentDeadlineReached(
+                    refreshNow + 250u, current.lifecycle.expiresAtMs))
+                continue;
+            if (current.slot.responsibility == AssignmentResponsibility::AddOwnership &&
+                (current.slot.subjectGuid == 0xF000000000000000ULL ||
+                 current.slot.subjectGuid == 0xF000000000000001ULL))
+                protectedSyntheticSlots.insert(current.slot);
+        }
+        uint32 const expectedRefreshedAssignments =
+            2u - static_cast<uint32>(protectedSyntheticSlots.size());
+        std::vector<AuthorizedAssignment> refreshedPhase4Assignments;
+        GroupRaidCandidateBatch refreshedPhase4Batch;
+        phase4TransferAssignmentsRefreshed =
+            freshTransferLeaseObservation &&
+            protectedSyntheticSlots.size() <= 2u &&
+            runPhase4CandidateBatch(
+                transferLeaseObservation, 40u, 20u,
+                expectedRefreshedAssignments, 0xFFFFFFFFu,
+                refreshedPhase4Assignments, refreshedPhase4Batch);
+        if (phase4TransferAssignmentsRefreshed)
+        {
+            phase4Accepted40.insert(
+                phase4Accepted40.end(),
+                refreshedPhase4Assignments.begin(),
+                refreshedPhase4Assignments.end());
+            std::set<AssignmentSlot> liveTransferSlots;
+            bool ownerFourStillOwnsLiveTransferWork = false;
+            for (AuthorizedAssignment const& prior : phase4Accepted40)
+            {
+                AuthorizedAssignment current;
+                if (!phase4Authority->CopyAssignment(
+                        prior.lifecycle.id, current) ||
+                    !IsActiveAssignmentState(current.lifecycle.state) ||
+                    !current.lifecycle.hasExpiry ||
+                    AssignmentDeadlineReached(
+                        WorldTimer::getMSTime(), current.lifecycle.expiresAtMs))
+                    continue;
+                if (current.slot.responsibility !=
+                        AssignmentResponsibility::AddOwnership)
+                    continue;
+                if (current.slot.subjectGuid == 0xF000000000000000ULL ||
+                    current.slot.subjectGuid == 0xF000000000000001ULL)
+                {
+                    liveTransferSlots.insert(current.slot);
+                    ownerFourStillOwnsLiveTransferWork =
+                        ownerFourStillOwnsLiveTransferWork ||
+                        (current.lifecycle.ownerGuid ==
+                            playerGuids[4].GetRawValue() &&
+                         current.ownerBinding.value ==
+                            players[4]->GetPartyBotBindingGeneration());
+                }
+            }
+            phase4TransferAssignmentsRefreshed =
+                liveTransferSlots.size() == 2u &&
+                ownerFourStillOwnsLiveTransferWork;
+        }
     }
 
     std::vector<std::uint64_t> epochsBeforeExpiry;

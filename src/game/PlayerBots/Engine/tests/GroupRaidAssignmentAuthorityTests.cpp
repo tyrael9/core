@@ -3,6 +3,7 @@
 #include <iostream>
 
 using namespace PartyBotEngine::GroupRaid;
+using PartyBotEngine::Guid;
 
 namespace {
 int failures = 0;
@@ -31,7 +32,7 @@ GroupRaidObservation MakeObservation(std::uint64_t epoch, std::uint64_t membersh
     }
     return o;
 }
-AssignmentCandidate Candidate(Guid owner, Guid subject, std::uint32_t priority) {
+AssignmentCandidate MakeMakeCandidate(Guid owner, Guid subject, std::uint32_t priority) {
     AssignmentCandidate c;
     c.ownerGuid = owner; c.ownerBinding.value = 1;
     c.slot.responsibility = AssignmentResponsibility::AddOwnership;
@@ -44,7 +45,7 @@ void TestGroupIdentityAndGlobalConflict() {
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
           "complete Group observation accepted");
     std::vector<AuthorizedAssignment> accepted;
-    Check(authority.Arbitrate({Candidate(200, 900, 50), Candidate(100, 900, 50)},
+    Check(authority.Arbitrate({MakeCandidate(200, 900, 50), MakeCandidate(100, 900, 50)},
                               100, accepted) == AuthorityResult::Accepted,
           "global arbitration runs");
     Check(accepted.size() == 1 && accepted[0].lifecycle.ownerGuid == 100,
@@ -52,10 +53,10 @@ void TestGroupIdentityAndGlobalConflict() {
     Check(authority.ActiveCount() == 1, "one global owner for one responsibility slot");
 }
 void TestPriorityAndAtomicTransferFencing() {
-    GroupRaidAssignmentAuthority authority(GroupIdentity{77, 9});
+    GroupRaidAssignmentAuthority authority(MakeGroup());
     authority.PublishObservation(MakeObservation(1));
     std::vector<AuthorizedAssignment> accepted;
-    authority.Arbitrate({Candidate(100, 901, 20), Candidate(200, 902, 90)}, 100, accepted);
+    authority.Arbitrate({MakeCandidate(100, 901, 20), MakeCandidate(200, 902, 90)}, 100, accepted);
     Check(accepted.size() == 2 && accepted[0].priority == 90,
           "higher priority wins deterministic arbitration");
     AuthorizedAssignment a = accepted[0];
@@ -76,26 +77,26 @@ void TestPriorityAndAtomicTransferFencing() {
           "old generation cannot replay transfer");
 }
 void TestMembershipAndPartialFencing() {
-    GroupRaidAssignmentAuthority authority(GroupIdentity{77, 9});
+    GroupRaidAssignmentAuthority authority(MakeGroup());
     authority.PublishObservation(MakeObservation(1));
     std::vector<AuthorizedAssignment> accepted;
-    authority.Arbitrate({Candidate(100, 903, 10)}, 100, accepted);
+    authority.Arbitrate({MakeCandidate(100, 903, 10)}, 100, accepted);
     Check(accepted.size() == 1, "assignment created before membership change");
     Check(authority.PublishObservation(MakeObservation(2, 2)) == AuthorityResult::Accepted,
           "new membership observation accepted");
     Check(authority.ActiveCount() == 0, "membership generation fences old assignments");
     Check(authority.PublishObservation(MakeObservation(3, 2, ObservationCompleteness::Partial)) ==
           AuthorityResult::IncompleteObservation, "Partial observation invalidates authority");
-    Check(authority.Arbitrate({Candidate(200, 904, 100)}, 100, accepted) ==
+    Check(authority.Arbitrate({MakeCandidate(200, 904, 100)}, 100, accepted) ==
           AuthorityResult::IncompleteObservation, "Partial evidence cannot authorize assignments");
 }
 void TestWrongGroupAndBindingDrift() {
-    GroupRaidAssignmentAuthority authority(GroupIdentity{77, 9});
+    GroupRaidAssignmentAuthority authority(MakeGroup());
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
           "initial observation accepted");
     Check(authority.PublishObservation([] { auto o=MakeObservation(2); o.group.generation=10; return o; }()) ==
           AuthorityResult::WrongGroup, "different Group lifetime cannot enter authority");
-    auto stale = Candidate(100, 905, 10); stale.ownerBinding.value = 2;
+    auto stale = MakeCandidate(100, 905, 10); stale.ownerBinding.value = 2;
     std::vector<AuthorizedAssignment> accepted;
     authority.Arbitrate({stale}, 100, accepted);
     Check(accepted.empty(), "stale actor binding is not eligible");

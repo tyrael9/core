@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_SNAPSHOT_H
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_H
 #include "DecisionTypes.h"
-#include "GroupRaidContract.h"
+#include "GroupRaidObservationReducer.h"
 #include <cstddef>
 #include <vector>
 namespace PartyBotEngine {
@@ -189,6 +189,10 @@ struct PartySnapshot {
     GroupRaid::GroupIdentity groupIdentity;
     GroupRaid::GroupRosterCursor groupRoster;
     bool hasCompleteGroupRoster = false;
+    // The same value-only Group/Raid observation epoch is shared across every
+    // Map-local Bot snapshot. Partial is preserved so consumers fail closed.
+    GroupRaid::GroupRaidObservation groupRaidObservation;
+    bool hasGroupRaidObservation = false;
     Guid groupLeaderGuid = 0;
     std::vector<PartyMemberSnapshot> members;
     std::vector<PartyCompanionSnapshot> companions;

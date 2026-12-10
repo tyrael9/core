@@ -723,11 +723,11 @@ done
 # Epoch values are globally monotonic, but their absolute numbers may advance
 # when another valid Group/Raid fixture publishes observations earlier in the
 # same simulator process. Assert ordering, not historical fixture ordinals.
-phase2c_epoch20="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpoch20=[0-9]+' | cut -d= -f2)"
-phase2c_epoch40="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpoch40=[0-9]+' | cut -d= -f2)"
-phase2c_epoch_transfer="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochTransfer=[0-9]+' | cut -d= -f2)"
-phase2c_epoch_expiry="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochExpiry=[0-9]+' | cut -d= -f2)"
-phase2c_epoch_recovery="$(printf '%s\\n' "$phase2c_scale_line" | grep -Eo 'reducerEpochRecovery=[0-9]+' | cut -d= -f2)"
+phase2c_epoch20="$(grep -Eo 'reducerEpoch20=[0-9]+' <<< "$phase2c_scale_line" | cut -d= -f2)"
+phase2c_epoch40="$(grep -Eo 'reducerEpoch40=[0-9]+' <<< "$phase2c_scale_line" | cut -d= -f2)"
+phase2c_epoch_transfer="$(grep -Eo 'reducerEpochTransfer=[0-9]+' <<< "$phase2c_scale_line" | cut -d= -f2)"
+phase2c_epoch_expiry="$(grep -Eo 'reducerEpochExpiry=[0-9]+' <<< "$phase2c_scale_line" | cut -d= -f2)"
+phase2c_epoch_recovery="$(grep -Eo 'reducerEpochRecovery=[0-9]+' <<< "$phase2c_scale_line" | cut -d= -f2)"
 for epoch in "$phase2c_epoch20" "$phase2c_epoch40" "$phase2c_epoch_transfer" "$phase2c_epoch_expiry" "$phase2c_epoch_recovery"; do
     if [[ ! "$epoch" =~ ^[1-9][0-9]*$ ]]; then
         echo "[PartyBotSimulator] Phase 2c emitted a missing or invalid reducer epoch: '$epoch'." | tee -a "$LOG_FILE"

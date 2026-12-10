@@ -39955,6 +39955,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5TargetDeathSucceeded = false;
     bool phase5SuccessReplayDuplicate = false;
     bool phase5VictimDriftInterrupted = false;
+    AssignmentId phase5MembershipRetiredAssignmentId;
+    bool phase5MembershipRetired = false;
+    bool phase5MembershipStaleTerminalRejected = false;
+    bool phase5MembershipRestored = false;
     bool phase5InterruptReplayDuplicate = false;
     bool phase5RebindCancelled = false;
     bool phase5StaleBindingRejected = false;
@@ -40307,22 +40311,28 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         uint32 humanCount = 0, botCount = 0;
         for (GroupRosterMember const& member : roster.members)
         {
-            if (member.participantKind == GroupParticipantKind::Human &&
-                member.participantProvenance ==
+            std::size_t playerIndex = players.size();
+            for (std::size_t i = 0; i < playerGuids.size(); ++i)
+                if (playerGuids[i].GetRawValue() == member.guid)
+                {
+                    playerIndex = i;
+                    break;
+                }
+            if (playerIndex >= players.size() || !players[playerIndex] ||
+                !players[playerIndex]->IsInWorld() ||
+                member.participantProvenance !=
                     GroupParticipantProvenance::LiveWorldSession)
-                ++humanCount;
-            else if (member.participantKind == GroupParticipantKind::Bot &&
-                member.participantProvenance ==
-                    GroupParticipantProvenance::LiveWorldSession)
+                return false;
+            if (member.participantKind == GroupParticipantKind::Bot &&
+                players[playerIndex]->IsBot())
                 ++botCount;
+            else if (member.participantKind == GroupParticipantKind::Human &&
+                !players[playerIndex]->IsBot())
+                ++humanCount;
             else
                 return false;
         }
-        // Four-member WorldSession blocks alternate Human and Bot blocks.
-        // At 20 members this yields 8 Bots + 12 Humans; at 40 it is 20/20.
-        uint32 const expectedBots = (expectedMembers / 8u) * 4u;
-        uint32 const expectedHumans = expectedMembers - expectedBots;
-        if (humanCount != expectedHumans || botCount != expectedBots)
+        if (humanCount + botCount != expectedMembers)
             return false;
 
         std::vector<MapMemberPartitionCursor> cursors;
@@ -41515,6 +41525,187 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         rebindInFlight.lifecycle.ownerGuid == phase5OwnerGuid &&
                         rebindInFlight.ownerBinding == phase5OwnerBinding;
                 }
+
+                // Remove a non-leader Human through the real Core Group API
+                // while an addressed Bot assignment is InFlight. The Group
+                // MembershipGeneration change must cancel that exact row and
+                // fence a delayed owner terminal, independent of Map binding.
+                Player* const membershipDeparting = players.size() > 2u
+                    ? players[2] : nullptr;
+                uint32 const membershipCountBefore = group->GetMembersCount();
+                AuthorizedAssignment membershipInFlight;
+                bool const membershipOwnerReady = phase5RebindReady &&
+                    membershipDeparting && membershipDeparting->IsInWorld() &&
+                    membershipDeparting->GetGroup() == group.get() &&
+                    group->GetLeaderGuid() !=
+                        membershipDeparting->GetObjectGuid() &&
+                    phase4Authority->CopyAssignment(
+                        phase5RebindAssignmentId, membershipInFlight) &&
+                    membershipInFlight.lifecycle.state == AssignmentState::InFlight &&
+                    membershipInFlight.lifecycle.membership.value == membership40;
+                uint32 const membershipRemoveResult = membershipOwnerReady
+                    ? group->RemoveMember(
+                        membershipDeparting->GetObjectGuid(), GROUP_LEAVE)
+                    : membershipCountBefore;
+                bool const membershipRemoved = membershipOwnerReady &&
+                    membershipRemoveResult + 1u == membershipCountBefore &&
+                    group->GetMembersCount() + 1u == membershipCountBefore &&
+                    !group->IsMember(membershipDeparting->GetObjectGuid()) &&
+                    membershipDeparting->GetGroup() == nullptr &&
+                    membershipDeparting->IsInWorld() &&
+                    membershipDeparting->GetMap() == maps[ownerMap[2]];
+                GroupRosterCursor departedMembershipRoster;
+                bool const departedMembershipPublished = membershipRemoved &&
+                    publishRoster(departedMembershipRoster) &&
+                    departedMembershipRoster.members.size() == 39u &&
+                    departedMembershipRoster.membership.value > membership40;
+                std::vector<std::size_t> departedExpectedRows(4u, 10u);
+                if (ownerMap[2] < departedExpectedRows.size())
+                    --departedExpectedRows[ownerMap[2]];
+                if (departedMembershipPublished)
+                    for (Map* map : maps)
+                        map->Update(0u);
+                uint32 departedRows = 0u;
+                uint32 departedMaxRows = 0u;
+                bool const departedPartitionsReady = departedMembershipPublished &&
+                    verifyPartitions(39u, departedExpectedRows,
+                        departedMembershipRoster, departedRows, departedMaxRows) &&
+                    departedRows == 39u;
+                GroupRaidObservation departedMembershipObservation;
+                GroupRaidReductionResult departedMembershipReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const departedMembershipReduced = departedPartitionsReady &&
+                    reduceCurrentRaidView(
+                        departedMembershipRoster, departedMembershipObservation,
+                        departedMembershipReduction) &&
+                    departedMembershipReduction ==
+                        GroupRaidReductionResult::AcceptedComplete &&
+                    verifyReducedRaidView(
+                        departedMembershipRoster, departedMembershipObservation,
+                        39u, departedExpectedRows, true);
+                bool const departedMembershipApplied = departedMembershipReduced &&
+                    phase4Authority->PublishObservation(
+                        departedMembershipObservation) == AuthorityResult::Accepted;
+                AuthorizedAssignment membershipRetiredAssignment;
+                phase5MembershipRetired = departedMembershipApplied &&
+                    phase4Authority->CopyAssignment(
+                        phase5RebindAssignmentId, membershipRetiredAssignment) &&
+                    membershipRetiredAssignment.lifecycle.state ==
+                        AssignmentState::Cancelled &&
+                    membershipRetiredAssignment.lifecycle.membership ==
+                        membershipInFlight.lifecycle.membership &&
+                    membershipRetiredAssignment.ownerBinding ==
+                        phase5OwnerBinding;
+                AssignmentEvent staleMembershipSuccess;
+                staleMembershipSuccess.kind = AssignmentEventKind::Succeed;
+                staleMembershipSuccess.group = identity;
+                staleMembershipSuccess.membership =
+                    membershipRetiredAssignment.lifecycle.membership;
+                staleMembershipSuccess.hasEncounter =
+                    membershipRetiredAssignment.lifecycle.hasEncounter;
+                staleMembershipSuccess.encounter =
+                    membershipRetiredAssignment.lifecycle.encounter;
+                staleMembershipSuccess.id =
+                    membershipRetiredAssignment.lifecycle.id;
+                staleMembershipSuccess.generation =
+                    membershipRetiredAssignment.lifecycle.generation;
+                staleMembershipSuccess.actorGuid = phase5OwnerGuid;
+                staleMembershipSuccess.actorBinding = phase5OwnerBinding;
+                staleMembershipSuccess.nowMs = WorldTimer::getMSTime();
+                phase5MembershipStaleTerminalRejected = phase5MembershipRetired &&
+                    phase4Authority->ApplyEvent(staleMembershipSuccess) ==
+                        AuthorityResult::StaleMembership;
+
+                bool const membershipReadded = phase5MembershipStaleTerminalRejected &&
+                    group->AddMember(
+                        membershipDeparting->GetObjectGuid(),
+                        membershipDeparting->GetName()) &&
+                    membershipDeparting->GetGroup() == group.get() &&
+                    group->GetMembersCount() == 40u;
+                GroupRosterCursor restoredMembershipRoster;
+                bool const restoredMembershipPublished = membershipReadded &&
+                    publishRoster(restoredMembershipRoster) &&
+                    restoredMembershipRoster.members.size() == 40u &&
+                    restoredMembershipRoster.membership.value >
+                        departedMembershipRoster.membership.value &&
+                    restoredMembershipRoster.membership.value > membership40;
+                std::vector<std::size_t> restoredExpectedRows(4u, 10u);
+                if (restoredMembershipPublished)
+                    for (Map* map : maps)
+                        map->Update(0u);
+                uint32 restoredRows = 0u;
+                uint32 restoredMaxRows = 0u;
+                bool const restoredPartitionsReady = restoredMembershipPublished &&
+                    verifyPartitions(40u, restoredExpectedRows,
+                        restoredMembershipRoster, restoredRows, restoredMaxRows) &&
+                    restoredRows == 40u;
+                GroupRaidObservation restoredMembershipObservation;
+                GroupRaidReductionResult restoredMembershipReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const restoredMembershipReduced = restoredPartitionsReady &&
+                    reduceCurrentRaidView(
+                        restoredMembershipRoster, restoredMembershipObservation,
+                        restoredMembershipReduction) &&
+                    restoredMembershipReduction ==
+                        GroupRaidReductionResult::AcceptedComplete &&
+                    verifyReducedRaidView(
+                        restoredMembershipRoster, restoredMembershipObservation,
+                        40u, restoredExpectedRows, true);
+                bool const restoredMembershipApplied = restoredMembershipReduced &&
+                    phase4Authority->PublishObservation(
+                        restoredMembershipObservation) == AuthorityResult::Accepted;
+
+                // The old InFlight slot was cancelled by the membership epoch.
+                // Reproduce a fresh owner assignment under the restored 40-member
+                // generation so the subsequent Map-transfer test independently
+                // proves old-binding cancellation and stale-owner fencing.
+                GroupRaidCandidateBatch restoredMembershipBatch;
+                CandidateProductionResult const restoredMembershipProduced =
+                    restoredMembershipApplied
+                        ? BuildGroupRaidCandidateBatch(
+                            restoredMembershipObservation,
+                            WorldTimer::getMSTime(), 4000u,
+                            restoredMembershipBatch)
+                        : CandidateProductionResult::InvalidObservation;
+                std::vector<AuthorizedAssignment> restoredMembershipAssignments;
+                bool const restoredMembershipArbitrated =
+                    restoredMembershipProduced ==
+                        CandidateProductionResult::Produced &&
+                    restoredMembershipBatch.candidates.size() == 1u &&
+                    restoredMembershipBatch.candidates[0].ownerGuid ==
+                        phase5OwnerGuid &&
+                    restoredMembershipBatch.candidates[0].ownerBinding ==
+                        phase5OwnerBinding &&
+                    restoredMembershipBatch.candidates[0].slot.subjectGuid ==
+                        phase5DriftHostile.creature->GetObjectGuid().GetRawValue() &&
+                    phase4Authority->Arbitrate(
+                        restoredMembershipBatch.candidates,
+                        WorldTimer::getMSTime(),
+                        restoredMembershipAssignments) == AuthorityResult::Accepted &&
+                    restoredMembershipAssignments.size() == 1u &&
+                    restoredMembershipAssignments[0].lifecycle.ownerGuid ==
+                        phase5OwnerGuid &&
+                    restoredMembershipAssignments[0].ownerBinding ==
+                        phase5OwnerBinding;
+                if (restoredMembershipArbitrated)
+                {
+                    phase5RebindAssignmentId =
+                        restoredMembershipAssignments[0].lifecycle.id;
+                    phase5BotAI->m_updateTimer.Reset(1000u);
+                    phase5BotAI->UpdateAI(1000u);
+                    AuthorizedAssignment restoredOwnerInFlight;
+                    phase5RebindReady =
+                        phase4Authority->CopyAssignment(
+                            phase5RebindAssignmentId, restoredOwnerInFlight) &&
+                        restoredOwnerInFlight.lifecycle.state ==
+                            AssignmentState::InFlight &&
+                        restoredOwnerInFlight.lifecycle.membership ==
+                            restoredMembershipRoster.membership &&
+                        restoredOwnerInFlight.ownerGuid == phase5OwnerGuid &&
+                        restoredOwnerInFlight.ownerBinding == phase5OwnerBinding;
+                }
+                phase5MembershipRestored = restoredMembershipArbitrated &&
+                    phase5RebindReady;
             }
         }
 

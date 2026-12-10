@@ -41022,20 +41022,54 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         ownerObservation = &member;
                 }
 
-                if (observedBots != expectedBots || !ownerObservation ||
-                    ownerObservation->rosterMember.participantKind !=
-                        GroupParticipantKind::Bot ||
-                    !ownerObservation->hasMapObservation ||
-                    !ownerObservation->mapObservation.alive ||
-                    !ownerObservation->mapObservation.inCombat ||
-                    ownerObservation->mapObservation.victimGuid !=
-                        target->GetObjectGuid().GetRawValue() ||
-                    ownerObservation->mapObservation.bindingGeneration !=
-                        phase5OwnerBinding ||
-                    ownerObservation->partition.mapId != maps[0]->GetId() ||
-                    ownerObservation->partition.instanceId !=
-                        maps[0]->GetInstanceId())
+                bool const ownerObservationValid =
+                    observedBots == expectedBots && ownerObservation &&
+                    ownerObservation->rosterMember.participantKind ==
+                        GroupParticipantKind::Bot &&
+                    ownerObservation->hasMapObservation &&
+                    ownerObservation->mapObservation.alive &&
+                    ownerObservation->mapObservation.inCombat &&
+                    ownerObservation->mapObservation.victimGuid ==
+                        target->GetObjectGuid().GetRawValue() &&
+                    ownerObservation->mapObservation.bindingGeneration ==
+                        phase5OwnerBinding &&
+                    ownerObservation->partition.mapId == maps[0]->GetId() &&
+                    ownerObservation->partition.instanceId ==
+                        maps[0]->GetInstanceId();
+                if (!ownerObservationValid)
+                {
+                    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                        "[PartyBotSimulator] Group/Raid owner scale observation mismatch: members=%u expectedBots=%u observedBots=%u found=%u kindBot=%u hasMap=%u alive=%u combat=%u victim=%llu expectedVictim=%llu binding=%llu expectedBinding=%llu map=%u expectedMap=%u instance=%u expectedInstance=%u liveVictim=%llu liveCombat=%u.",
+                        expectedMembers, expectedBots, observedBots,
+                        ownerObservation ? 1u : 0u,
+                        ownerObservation &&
+                            ownerObservation->rosterMember.participantKind ==
+                                GroupParticipantKind::Bot ? 1u : 0u,
+                        ownerObservation && ownerObservation->hasMapObservation ? 1u : 0u,
+                        ownerObservation && ownerObservation->hasMapObservation &&
+                            ownerObservation->mapObservation.alive ? 1u : 0u,
+                        ownerObservation && ownerObservation->hasMapObservation &&
+                            ownerObservation->mapObservation.inCombat ? 1u : 0u,
+                        static_cast<unsigned long long>(ownerObservation &&
+                            ownerObservation->hasMapObservation
+                                ? ownerObservation->mapObservation.victimGuid : 0u),
+                        static_cast<unsigned long long>(
+                            target->GetObjectGuid().GetRawValue()),
+                        static_cast<unsigned long long>(ownerObservation &&
+                            ownerObservation->hasMapObservation
+                                ? ownerObservation->mapObservation.bindingGeneration.value : 0u),
+                        static_cast<unsigned long long>(phase5OwnerBinding.value),
+                        ownerObservation && ownerObservation->hasMapObservation
+                            ? ownerObservation->partition.mapId : 0u,
+                        maps[0]->GetId(),
+                        ownerObservation && ownerObservation->hasMapObservation
+                            ? ownerObservation->partition.instanceId : 0u,
+                        maps[0]->GetInstanceId(),
+                        static_cast<unsigned long long>(owner->GetVictim()
+                            ? owner->GetVictim()->GetObjectGuid().GetRawValue() : 0u),
+                        owner->IsInCombat() ? 1u : 0u);
                     break;
+                }
 
                 failureStage = 6u;
                 std::shared_ptr<GroupRaidAssignmentAuthority> sameAuthority =

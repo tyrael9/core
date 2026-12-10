@@ -238,6 +238,7 @@ public:
     // Per-instance simulator seam; -1 keeps the process configuration authoritative.
     int32 m_simulatorExecutionAuthorityOverride = -1;
     uint32 m_simulatorNewEngineTickCount = 0;
+    uint32 m_simulatorGroupRaidLeaseRenewalCount = 0;
     uint32 m_simulatorLegacyPolicyEntryCount = 0;
     uint32 m_simulatorLegacyPolicyDispatchCount = 0;
     uint32 m_simulatorEngineDecisionCycleCount = 0;

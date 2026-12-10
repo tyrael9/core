@@ -40921,7 +40921,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             if (!owner || !phase5BotAI || !phase4Authority ||
                 !phase5Hostile.creature || !phase5Hostile.creature->IsAlive() ||
                 !resizeOwnerScaleRoster(expectedMembers))
+            {
+                sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                    "[PartyBotSimulator] Group/Raid owner scale slice preflight failed: members=%u expectedBots=%u ownerPresent=%u ownerBot=%u ownerInWorld=%u ownerMap=%u ownerAI=%u authority=%u baselineHostileAlive=%u groupMembers=%u.",
+                    expectedMembers, expectedBots,
+                    owner ? 1u : 0u, owner && owner->IsBot() ? 1u : 0u,
+                    owner && owner->IsInWorld() ? 1u : 0u,
+                    owner && owner->GetMap() == maps[0] ? 1u : 0u,
+                    phase5BotAI && owner && owner->AI() == phase5BotAI ? 1u : 0u,
+                    phase4Authority ? 1u : 0u,
+                    phase5Hostile.creature && phase5Hostile.creature->IsAlive() ? 1u : 0u,
+                    group ? group->GetMembersCount() : 0u);
                 return false;
+            }
 
             owner->AttackStop();
             owner->CombatStop(false);
@@ -40934,11 +40946,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 owner->GetPositionY() + 2.0f,
                 phase5ScaleHostile);
             if (!targetCreated || !phase5ScaleHostile.creature)
+            {
+                sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                    "[PartyBotSimulator] Group/Raid owner scale target creation failed: members=%u expectedBots=%u created=%u creature=%u.",
+                    expectedMembers, expectedBots,
+                    targetCreated ? 1u : 0u, phase5ScaleHostile.creature ? 1u : 0u);
                 return false;
+            }
 
+            uint32 failureStage = 0u;
             bool slicePassed = false;
             do
             {
+                failureStage = 1u;
                 Creature* const target = phase5ScaleHostile.creature;
                 bool const attackStarted = owner->Attack(target, true) &&
                     owner->GetVictim() == target;
@@ -40948,6 +40968,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 if (target->AI())
                     target->AI()->AttackStart(owner);
 
+                failureStage = 2u;
                 GroupRosterCursor roster;
                 if (!publishRoster(roster) ||
                     roster.members.size() != expectedMembers ||
@@ -40957,6 +40978,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 for (Map* map : maps)
                     map->Update(0u);
 
+                failureStage = 3u;
                 std::vector<std::size_t> expectedRows(maps.size(), 0u);
                 bool rowOwnersValid = true;
                 for (uint32 index = 0; index < expectedMembers; ++index)
@@ -40978,6 +41000,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     scaleRows != expectedMembers)
                     break;
 
+                failureStage = 4u;
                 GroupRaidObservation observation;
                 GroupRaidReductionResult reduction =
                     GroupRaidReductionResult::InvalidRoster;
@@ -40988,6 +41011,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     !verifyMapLocalDecisionSnapshots(observation))
                     break;
 
+                failureStage = 5u;
                 GroupRaidObservationMember const* ownerObservation = nullptr;
                 for (GroupRaidObservationMember const& member : observation.members)
                 {
@@ -41013,6 +41037,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         maps[0]->GetInstanceId())
                     break;
 
+                failureStage = 6u;
                 std::shared_ptr<GroupRaidAssignmentAuthority> sameAuthority =
                     GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
                 if (!sameAuthority ||
@@ -41021,6 +41046,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         AuthorityResult::Accepted)
                     break;
 
+                failureStage = 7u;
                 GroupRaidCandidateBatch batch;
                 CandidateProductionResult const produced =
                     BuildGroupRaidCandidateBatch(
@@ -41039,6 +41065,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         target->GetObjectGuid().GetRawValue())
                     break;
 
+                failureStage = 8u;
                 std::vector<AuthorizedAssignment> accepted;
                 if (phase4Authority->Arbitrate(
                         batch.candidates, WorldTimer::getMSTime(), accepted) !=
@@ -41052,6 +41079,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         target->GetObjectGuid().GetRawValue())
                     break;
 
+                failureStage = 9u;
                 std::vector<AuthorizedAssignment> ownerPending;
                 if (!phase4Authority->CopyPendingAssignmentsForOwner(
                         phase5OwnerGuid, phase5OwnerBinding,
@@ -41060,6 +41088,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     ownerPending[0].lifecycle.id != accepted[0].lifecycle.id)
                     break;
 
+                failureStage = 10u;
+                failureStage = 12u;
                 phase5BotAI->m_updateTimer.Reset(1000u);
                 phase5BotAI->UpdateAI(1000u);
                 AuthorizedAssignment inFlight;
@@ -41071,6 +41101,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     inFlight.lifecycle.membership != roster.membership)
                     break;
 
+                failureStage = 11u;
                 uint32 const targetHealthBefore = target->GetHealth();
                 uint32 const lethalDamage = owner->DealDamage(
                     target, targetHealthBefore, nullptr,
@@ -41090,6 +41121,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         inFlight.lifecycle.generation)
                     break;
 
+                failureStage = 13u;
                 AssignmentEvent successReplay;
                 successReplay.kind = AssignmentEventKind::Succeed;
                 successReplay.group = identity;
@@ -41113,6 +41145,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             phase5ScaleHostileCleaned =
                 DestroySimulatorActor(*maps[0], phase5ScaleHostile) &&
                 !phase5ScaleHostile.creature;
+            if (!slicePassed || !phase5ScaleHostileCleaned)
+                sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                    "[PartyBotSimulator] Group/Raid owner scale slice failed: members=%u expectedBots=%u observedBots=%u stage=%u ownerBot=%u ownerVictim=%u targetCreated=%u targetAlive=%u cleanup=%u.",
+                    expectedMembers, expectedBots, observedBots, failureStage,
+                    owner && owner->IsBot() ? 1u : 0u,
+                    owner && owner->GetVictim() ? 1u : 0u,
+                    targetCreated ? 1u : 0u,
+                    phase5ScaleHostile.creature && phase5ScaleHostile.creature->IsAlive() ? 1u : 0u,
+                    phase5ScaleHostileCleaned ? 1u : 0u);
             return slicePassed && phase5ScaleHostileCleaned;
         };
 

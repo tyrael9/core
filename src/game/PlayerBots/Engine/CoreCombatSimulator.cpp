@@ -40949,10 +40949,73 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     if (phase5Hostile.creature->AI())
                         phase5Hostile.creature->AI()->AttackStart(owner);
                 }
+
+                GroupRosterCursor retryRoster;
+                std::vector<std::size_t> retryExpectedRows(4u, 10u);
+                uint32 retryRows = 0u;
+                uint32 retryMaxRows = 0u;
+                bool const retryRosterReady = retryAttackStarted &&
+                    publishRoster(retryRoster) &&
+                    retryRoster.membership.value == membership40;
+                if (retryRosterReady)
+                    for (Map* map : maps)
+                        map->Update(0u);
+                bool const retryPartitionsReady = retryRosterReady &&
+                    verifyPartitions(40u, retryExpectedRows, retryRoster,
+                        retryRows, retryMaxRows) && retryRows == 40u;
+
+                GroupRaidObservation retryObservation;
+                GroupRaidReductionResult retryReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const retryObservationReady = retryPartitionsReady &&
+                    reduceCurrentRaidView(
+                        retryRoster, retryObservation, retryReduction) &&
+                    retryReduction == GroupRaidReductionResult::AcceptedComplete &&
+                    verifyReducedRaidView(
+                        retryRoster, retryObservation, 40u,
+                        retryExpectedRows, true);
+                GroupRaidObservationMember const* retryOwnerObservation = nullptr;
+                if (retryObservationReady)
+                    for (GroupRaidObservationMember const& member :
+                         retryObservation.members)
+                        if (member.rosterMember.guid == phase5OwnerGuid)
+                        {
+                            retryOwnerObservation = &member;
+                            break;
+                        }
+                bool const retryOwnerObserved = retryOwnerObservation &&
+                    retryOwnerObservation->rosterMember.participantKind ==
+                        GroupParticipantKind::Bot &&
+                    retryOwnerObservation->hasMapObservation &&
+                    retryOwnerObservation->mapObservation.alive &&
+                    retryOwnerObservation->mapObservation.inCombat &&
+                    retryOwnerObservation->mapObservation.victimGuid ==
+                        phase5Hostile.creature->GetObjectGuid().GetRawValue() &&
+                    retryOwnerObservation->mapObservation.bindingGeneration ==
+                        phase5OwnerBinding &&
+                    retryOwnerObservation->partition.mapId == maps[0]->GetId() &&
+                    retryOwnerObservation->partition.instanceId ==
+                        maps[0]->GetInstanceId();
+                bool const retryObservationPublished = retryOwnerObserved &&
+                    phase4Authority->PublishObservation(retryObservation) ==
+                        AuthorityResult::Accepted;
+                GroupRaidCandidateBatch retryBatch;
+                CandidateProductionResult const retryProduced =
+                    retryObservationPublished
+                        ? BuildGroupRaidCandidateBatch(
+                            retryObservation, WorldTimer::getMSTime(),
+                            4000u, retryBatch)
+                        : CandidateProductionResult::InvalidObservation;
                 std::vector<AuthorizedAssignment> retryAccepted;
-                bool const retryArbitrated = retryAttackStarted &&
+                bool const retryArbitrated = retryProduced ==
+                        CandidateProductionResult::Produced &&
+                    retryBatch.candidates.size() == 1u &&
+                    retryBatch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                    retryBatch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                    retryBatch.candidates[0].slot.subjectGuid ==
+                        phase5Hostile.creature->GetObjectGuid().GetRawValue() &&
                     phase4Authority->Arbitrate(
-                        phase5Batch.candidates, WorldTimer::getMSTime(),
+                        retryBatch.candidates, WorldTimer::getMSTime(),
                         retryAccepted) == AuthorityResult::Accepted &&
                     retryAccepted.size() == 1u &&
                     retryAccepted[0].lifecycle.ownerGuid == phase5OwnerGuid &&

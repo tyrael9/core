@@ -4606,10 +4606,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     using ::PartyBotEngine::GroupRaid::MapMemberObservation;
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionObservation;
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
-    using ::PartyBotEngine::GroupRaid::GroupRaidObservation;
-    using ::PartyBotEngine::GroupRaid::GroupRaidReductionResult;
     using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
-    using ::PartyBotEngine::GroupRaidObservationRegistry;
     tankTauntCorePassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
@@ -39862,6 +39859,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     using ::PartyBotEngine::GroupRaid::MapMemberObservation;
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
     using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
+    using ::PartyBotEngine::GroupRaid::GroupRaidObservation;
+    using ::PartyBotEngine::GroupRaid::GroupRaidReductionResult;
+    using ::PartyBotEngine::GroupRaidObservationRegistry;
 
     std::chrono::steady_clock::time_point const started =
         std::chrono::steady_clock::now();

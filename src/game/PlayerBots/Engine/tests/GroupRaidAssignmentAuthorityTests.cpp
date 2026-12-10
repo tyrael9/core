@@ -204,6 +204,27 @@ void TestProcessWideRegistryAndLifetimeFencing() {
     Check(static_cast<bool>(registry.Acquire(later)),
           "strictly newer Group lifetime can acquire a fresh authority");
     registry.Retire(later);
+
+    GroupIdentity absent = later;
+    ++absent.generation;
+    std::shared_ptr<GroupRaidAssignmentAuthority> absentAuthority =
+        registry.Acquire(absent);
+    Check(static_cast<bool>(absentAuthority),
+          "new current Group lifetime can acquire after prior retirement");
+    std::vector<GroupIdentity> activeGroups;
+    Check(registry.RetireAbsentGroups(activeGroups) == 1u,
+          "authoritative frame absence retires the Group authority");
+    std::vector<AssignmentCandidate> noCandidates;
+    Check(absentAuthority->Arbitrate(
+              noCandidates, 102, accepted) == AuthorityResult::Retired,
+          "absent Group lifetime fences retained authority handles");
+    Check(!registry.Acquire(absent),
+          "absent Group lifetime remains tombstoned against stale reacquisition");
+    GroupIdentity replacement = absent;
+    ++replacement.generation;
+    Check(static_cast<bool>(registry.Acquire(replacement)),
+          "a strictly newer Group lifetime can replace the tombstone");
+    registry.Retire(replacement);
 }
 
 }

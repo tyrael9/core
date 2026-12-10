@@ -471,7 +471,7 @@ void MapManager::Update(uint32 diff)
     PartyBotEngine::GroupRaidObservationRegistry& groupObservationRegistry =
         PartyBotEngine::GroupRaidObservationRegistry::Instance();
     groupObservationRegistry.BeginFrame();
-    std::uint32 const groupObservationSampledAtMs = WorldTimer::getMSTime();
+    uint32 const groupObservationSampledAtMs = WorldTimer::getMSTime();
     for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
          currentGroupRosters)
     {

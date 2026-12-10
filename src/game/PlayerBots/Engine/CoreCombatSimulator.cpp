@@ -34291,20 +34291,22 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         tauntCastResult = static_cast<uint32>(SPELL_CAST_OK);
                 }
 
-                // Advance Core through the owning DungeonMap rather than
-                // calling only Player::Update: Map::Update sets the current Map
-                // clock and runs the normal Player/SpellEvent/Creature update
-                // ordering used by the server. This test owns a fresh isolated
-                // Map, so no unrelated fixture actors share this tick.
+                // This smoke test receives the shared Test map used by the
+                // surrounding sequential fixtures; Map::Update would also tick
+                // every unrelated active actor still on that map. The queued
+                // non-triggered SpellEvent belongs to the caster, so advance only
+                // the owning Tank Player (as F62a does) and inspect the real
+                // hostile after each tick. This keeps the Taunt result isolated
+                // from unrelated fixture combat and threat updates.
                 for (uint32 tick = 0; tick < 20u; ++tick)
                 {
                     bool const switched = hostile.creature->SelectHostileTarget() &&
                         hostile.creature->GetVictim() == tank;
                     bool const aura = hostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
-                    if (switched && aura)
+                    if (switched && (!auraExpected || aura))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    map.Update(50u);
+                    tank->Update(50u, 50u);
                     ++tauntObservationTicks;
                 }
                 castStillPendingAfterObservation =

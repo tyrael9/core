@@ -39921,8 +39921,37 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase4AuthorityRetired = false;
     AssignmentId phase4TransferredAssignment;
 
+    // Phase 5a: one real Bot actor receives its own value-only AddOwnership
+    // assignment, starts it on its owning Map, and is then rebound by the
+    // existing transfer fixture so the old binding must be fenced.
+    std::shared_ptr<PlayerBotEntry> phase5BotEntry;
+    PartyBotAI* phase5BotAI = nullptr;
+    PlayerAI* phase5PreviousBotAI = nullptr;
+    SimulatorActor phase5Hostile;
+    AssignmentId phase5AssignmentId;
+    MemberBindingGeneration phase5OwnerBinding;
+    Guid phase5OwnerGuid = 0;
+    bool phase5Prepared = false;
+    bool phase5WrongOwnerRejected = false;
+    bool phase5OwnerDelivery = false;
+    bool phase5RebindCancelled = false;
+    bool phase5StaleBindingRejected = false;
+    bool phase5HostileCleaned = true;
+
     auto cleanup = [&]() -> bool
     {
+        if (phase5BotAI && players.size() > 4u && players[4] &&
+            players[4]->AI() == phase5BotAI)
+            players[4]->SetAI(phase5PreviousBotAI);
+        if (phase5BotEntry)
+            phase5BotEntry->ai.reset();
+        phase5BotAI = nullptr;
+
+        phase5HostileCleaned = !phase5Hostile.creature;
+        if (phase5Hostile.creature && !maps.empty())
+            phase5HostileCleaned =
+                DestroySimulatorActor(*maps[0], phase5Hostile);
+
         bool ungrouped = true;
         if (group && group->GetId())
         {
@@ -40020,6 +40049,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         GroupRaidObservationRegistry::Instance().ClearForTests();
         return ungrouped && cleanupRestoredDetachedPlayers &&
             sessionsCleaned && playersDetached && mapsDeleted &&
+            phase5HostileCleaned &&
             (!phase4Identity.IsValid() || phase4AuthorityRetired);
     };
 
@@ -40719,6 +40749,171 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         }
     }
 
+    // Phase 5a Core-backed owner receipt. Player 4 is the first Bot in
+    // the 20-member fixture block and remains on Map 0 at this point. Give it
+    // one real hostile victim, publish a fresh Group observation, and create
+    // one assignment addressed to its exact current actor binding.
+    if (reducer40 && mixedParticipants && players.size() == 40u &&
+        players[4] && players[4]->IsBot() && ownerMap[4] == 0u)
+    {
+        Player* const owner = players[4];
+        bool hostileCreated = CreateSimulatorHumanoidCrowdControlActor(
+            *maps[0], hostileFaction,
+            owner->GetPositionX() + 6.0f,
+            owner->GetPositionY(), phase5Hostile);
+        bool const attackStarted = hostileCreated &&
+            owner->Attack(phase5Hostile.creature, true) &&
+            owner->GetVictim() == phase5Hostile.creature;
+        if (attackStarted)
+        {
+            owner->SetInCombatWith(phase5Hostile.creature);
+            if (phase5Hostile.creature->AI())
+                phase5Hostile.creature->AI()->AttackStart(owner);
+        }
+
+        phase5PreviousBotAI = owner->AI();
+        for (std::shared_ptr<PlayerBotEntry> const& entry : botEntries)
+            if (entry && entry->playerGUID == owner->GetGUIDLow())
+            {
+                phase5BotEntry = entry;
+                break;
+            }
+        if (phase5BotEntry && attackStarted)
+        {
+            phase5BotEntry->ai.reset(new PartyBotAI(
+                players[0], nullptr, ROLE_RANGE_DPS,
+                owner->GetRace(), owner->GetClass(), owner->GetLevel(),
+                maps[0]->GetId(), maps[0]->GetInstanceId(),
+                owner->GetPositionX(), owner->GetPositionY(),
+                owner->GetPositionZ(), owner->GetOrientation()));
+            phase5BotAI = phase5BotEntry->ai.get();
+            phase5BotAI->SetPlayer(owner);
+            phase5BotAI->m_initialized = true;
+            phase5BotAI->m_simulatorExecutionAuthorityOverride =
+                static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+            phase5BotAI->m_updateTimer.Reset(600000);
+            owner->SetAI(phase5BotAI);
+        }
+
+        GroupRosterCursor phase5Roster;
+        std::vector<std::size_t> expectedRows(4u, 10u);
+        phase5Prepared = hostileCreated && attackStarted && phase5BotAI &&
+            publishRoster(phase5Roster) &&
+            phase5Roster.membership.value == membership40;
+        if (phase5Prepared)
+        {
+            for (Map* map : maps)
+                map->Update(0u);
+            phase5Prepared = verifyPartitions(
+                40u, expectedRows, phase5Roster,
+                rowsAfterTransfer, maxRowsAfterTransfer) &&
+                rowsAfterTransfer == 40u;
+
+            GroupRaidObservation phase5Observation;
+            GroupRaidReductionResult phase5Reduction =
+                GroupRaidReductionResult::InvalidRoster;
+            phase5Prepared = phase5Prepared &&
+                reduceCurrentRaidView(
+                    phase5Roster, phase5Observation, phase5Reduction) &&
+                phase5Reduction == GroupRaidReductionResult::AcceptedComplete &&
+                verifyReducedRaidView(
+                    phase5Roster, phase5Observation, 40u, expectedRows, true);
+
+            GroupRaidObservationMember const* phase5OwnerObservation = nullptr;
+            if (phase5Prepared)
+                for (GroupRaidObservationMember const& member :
+                     phase5Observation.members)
+                    if (member.rosterMember.guid ==
+                        owner->GetObjectGuid().GetRawValue())
+                    {
+                        phase5OwnerObservation = &member;
+                        break;
+                    }
+
+            phase5OwnerGuid = owner->GetObjectGuid().GetRawValue();
+            phase5OwnerBinding.value = owner->GetPartyBotBindingGeneration();
+            phase5Prepared = phase5Prepared && phase5OwnerObservation &&
+                phase5OwnerObservation->rosterMember.participantKind ==
+                    GroupParticipantKind::Bot &&
+                phase5OwnerObservation->hasMapObservation &&
+                phase5OwnerObservation->mapObservation.alive &&
+                phase5OwnerObservation->mapObservation.inCombat &&
+                phase5OwnerObservation->mapObservation.victimGuid ==
+                    phase5Hostile.creature->GetObjectGuid().GetRawValue() &&
+                phase5OwnerObservation->mapObservation.bindingGeneration ==
+                    phase5OwnerBinding &&
+                phase5OwnerObservation->partition.mapId == maps[0]->GetId() &&
+                phase5OwnerObservation->partition.instanceId ==
+                    maps[0]->GetInstanceId();
+
+            phase5Prepared = phase5Prepared && phase4Authority &&
+                phase4Authority->PublishObservation(phase5Observation) ==
+                    AuthorityResult::Accepted;
+            GroupRaidCandidateBatch phase5Batch;
+            CandidateProductionResult const phase5Produced = phase5Prepared
+                ? BuildGroupRaidCandidateBatch(
+                    phase5Observation, WorldTimer::getMSTime(), 5000u,
+                    phase5Batch)
+                : CandidateProductionResult::InvalidObservation;
+            phase5Prepared = phase5Prepared &&
+                phase5Produced == CandidateProductionResult::Produced &&
+                phase5Batch.candidates.size() == 1u &&
+                phase5Batch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                phase5Batch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                phase5Batch.candidates[0].slot.responsibility ==
+                    AssignmentResponsibility::AddOwnership &&
+                phase5Batch.candidates[0].slot.subjectGuid ==
+                    phase5Hostile.creature->GetObjectGuid().GetRawValue();
+
+            std::vector<AuthorizedAssignment> phase5Accepted;
+            phase5Prepared = phase5Prepared &&
+                phase4Authority->Arbitrate(
+                    phase5Batch.candidates, WorldTimer::getMSTime(),
+                    phase5Accepted) == AuthorityResult::Accepted &&
+                phase5Accepted.size() == 1u &&
+                phase5Accepted[0].lifecycle.ownerGuid == phase5OwnerGuid &&
+                phase5Accepted[0].ownerBinding == phase5OwnerBinding &&
+                phase5Accepted[0].slot.subjectGuid ==
+                    phase5Hostile.creature->GetObjectGuid().GetRawValue();
+            if (phase5Prepared)
+                phase5AssignmentId = phase5Accepted[0].lifecycle.id;
+
+            // A different live Bot on this same Map must not receive the row.
+            MemberBindingGeneration otherBinding;
+            otherBinding.value = players[12]->GetPartyBotBindingGeneration();
+            std::vector<AuthorizedAssignment> wrongOwnerRows;
+            phase5WrongOwnerRejected = phase5Prepared &&
+                otherBinding.IsValid() &&
+                phase4Authority->CopyPendingAssignmentsForOwner(
+                    players[12]->GetObjectGuid().GetRawValue(),
+                    otherBinding, WorldTimer::getMSTime(), wrongOwnerRows) &&
+                wrongOwnerRows.empty();
+
+            if (phase5Prepared && phase5WrongOwnerRejected)
+            {
+                phase5BotAI->m_updateTimer.Reset(1000u);
+                phase5BotAI->UpdateAI(1000u);
+                AuthorizedAssignment startedAssignment;
+                phase5OwnerDelivery =
+                    phase4Authority->CopyAssignment(
+                        phase5AssignmentId, startedAssignment) &&
+                    startedAssignment.lifecycle.state == AssignmentState::InFlight &&
+                    startedAssignment.lifecycle.ownerGuid == phase5OwnerGuid &&
+                    startedAssignment.ownerBinding == phase5OwnerBinding &&
+                    phase5BotAI->m_simulatorNewEngineTickCount > 0u;
+            }
+        }
+
+        // Detach the test AI before the transfer fixture. The WorldSession Bot
+        // marker remains, but its AI is reset so the transfer helper can use
+        // its intentionally callback-free Map::Add path.
+        if (phase5BotAI && owner->AI() == phase5BotAI)
+            owner->SetAI(phase5PreviousBotAI);
+        if (phase5BotEntry)
+            phase5BotEntry->ai.reset();
+        phase5BotAI = nullptr;
+    }
+
     std::vector<std::uint64_t> epochsBeforeExpiry;
     std::vector<MapMemberPartitionCursor> beforeExpiry;
     if (roster40 && partitions40 && mixedParticipants)
@@ -40808,6 +41003,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     phase4Authority->CopyAssignment(
                         phase4TransferredAssignment, cancelledPrevious) &&
                     cancelledPrevious.lifecycle.state == AssignmentState::Cancelled;
+
+                AuthorizedAssignment phase5ReboundAssignment;
+                std::vector<AuthorizedAssignment> staleBindingRows;
+                phase5RebindCancelled = phase5OwnerDelivery &&
+                    phase4Authority->CopyAssignment(
+                        phase5AssignmentId, phase5ReboundAssignment) &&
+                    phase5ReboundAssignment.lifecycle.state ==
+                        AssignmentState::Cancelled;
+                phase5StaleBindingRejected = phase5RebindCancelled &&
+                    !phase4Authority->CopyPendingAssignmentsForOwner(
+                        phase5OwnerGuid, phase5OwnerBinding,
+                        WorldTimer::getMSTime(), staleBindingRows);
             }
         }
 
@@ -40955,7 +41162,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4PartialFailClosed && phase4Recovery && phase4SingleAuthority &&
         phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
-        phase4Assignments20 == 2u && phase4Assignments40 == 2u;
+        phase4Assignments20 == 2u && phase4Assignments40 == 2u &&
+        phase5Prepared && phase5WrongOwnerRejected && phase5OwnerDelivery &&
+        phase5RebindCancelled && phase5StaleBindingRejected;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -40965,6 +41174,20 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u;
+    bool const phase5Passed = phase5Prepared && phase5WrongOwnerRejected &&
+        phase5OwnerDelivery && phase5RebindCancelled &&
+        phase5StaleBindingRejected && phase5HostileCleaned;
+    sLog.Out(LOG_BASIC, phase5Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindCancelled=%u staleBindingRejected=%u hostileCleaned=%u.",
+        phase5Prepared ? 1u : 0u, phase5WrongOwnerRejected ? 1u : 0u,
+        phase5OwnerDelivery ? 1u : 0u,
+        phase5OwnerDelivery ? 1u : 0u,
+        phase5RebindCancelled ? 1u : 0u,
+        phase5StaleBindingRejected ? 1u : 0u,
+        phase5HostileCleaned ? 1u : 0u);
+    if (phase5Passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected the stale binding.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,
@@ -40976,6 +41199,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase4Passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: one process-wide Group authority consumed one candidate batch from all four live Core Map partitions at 20 and 40 members; cross-Map contenders collapsed to deterministic unique target owners, Bot transfer fenced the previous binding, Partial expiry cancelled all assignments, Complete recovery reopened arbitration, and Group teardown retired the authority.");
+    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed && phase5Passed
+                 ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 5a final result: passed=%u cleanup=%u phase4=%u phase5=%u.",
+        passed ? 1u : 0u, cleanupPassed ? 1u : 0u,
+        phase4Passed ? 1u : 0u, phase5Passed ? 1u : 0u);
     sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u reducer20=%u reducer40=%u reducerTransfer=%u reducerExpiry=%u reducerRecovery=%u botSnapshots20=%u botSnapshots40=%u botSnapshotsTransfer=%u botSnapshotsPartialExpiry=%u botSnapshotsRecovery=%u reducerEpoch20=%llu reducerEpoch40=%llu reducerEpochTransfer=%llu reducerEpochExpiry=%llu reducerEpochRecovery=%llu cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,

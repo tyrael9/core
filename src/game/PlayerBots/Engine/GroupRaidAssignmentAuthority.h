@@ -253,6 +253,45 @@ public:
         return true;
     }
 
+    // Copy only assignments waiting for this exact Bot actor binding.
+    // The returned values are safe to hand to an owning-Map executor; no Core
+    // pointers cross the World/Map boundary. InFlight and terminal work is not
+    // redelivered, and the per-Bot result is bounded by the maximum Group size.
+    bool CopyPendingAssignmentsForOwner(
+        Guid ownerGuid, MemberBindingGeneration ownerBinding,
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable ||
+            !OwnerIsCurrentBot(ownerGuid, ownerBinding))
+            return false;
+
+        for (auto const& pair : m_records) {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentState const state = assignment.lifecycle.state;
+            if (assignment.lifecycle.ownerGuid != ownerGuid ||
+                assignment.ownerBinding != ownerBinding ||
+                (state != AssignmentState::Assigned &&
+                 state != AssignmentState::Transferred) ||
+                assignment.lifecycle.group != m_group ||
+                assignment.lifecycle.membership != m_observation.membership ||
+                !assignment.lifecycle.IsValid() ||
+                (assignment.lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs,
+                     assignment.lifecycle.expiresAtMs)))
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers) {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
+
     std::size_t ActiveCount() const
     {
         std::lock_guard<std::mutex> lock(m_mutex);

@@ -1,4 +1,7 @@
 #include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidCandidateProducer.h"
+#include <algorithm>
+#include <map>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -420,6 +423,176 @@ void TestOwnerTypedTerminalOutcomes() {
     }
 }
 
+void TestRaidScaleOwnerLifecycleAt5_20_40()
+{
+    std::uint32_t const memberCounts[] = {5u, 20u, 40u};
+    for (std::size_t scenario = 0;
+         scenario < sizeof(memberCounts) / sizeof(memberCounts[0]); ++scenario)
+    {
+        std::uint32_t const memberCount = memberCounts[scenario];
+        std::uint32_t const mapCount = memberCount == 5u ? 1u : 4u;
+        GroupRaidObservation observation;
+        observation.group = MakeGroup();
+        observation.membership.value = 1u;
+        observation.epoch.value = 1u;
+        observation.sampledAtMs = 100u;
+        observation.completeness = ObservationCompleteness::Complete;
+        observation.rosterType = memberCount == 5u
+            ? GroupRosterType::Party : GroupRosterType::Raid;
+
+        std::map<std::uint32_t, std::uint32_t> partitionMemberCounts;
+        std::uint32_t expectedBots = 0u;
+        for (std::uint32_t index = 0; index < memberCount; ++index)
+        {
+            std::uint32_t const partitionIndex = index % mapCount;
+            std::uint32_t const mapId = 100u + partitionIndex;
+            bool const isBot = ((index / mapCount) % 2u) == 0u;
+
+            GroupRaidObservationMember member;
+            member.rosterMember.guid = static_cast<Guid>(1000u + index);
+            member.rosterMember.subgroup = memberCount == 5u
+                ? 0u : static_cast<std::uint8_t>(index / 5u);
+            member.rosterMember.participantKind = isBot
+                ? GroupParticipantKind::Bot : GroupParticipantKind::Human;
+            member.rosterMember.participantProvenance = isBot
+                ? GroupParticipantProvenance::PlayerBotRegistry
+                : GroupParticipantProvenance::LiveWorldSession;
+            member.completeness = ObservationCompleteness::Complete;
+            member.hasMapObservation = true;
+            member.partition.mapId = mapId;
+            member.partition.instanceId = 1001u;
+            member.partition.lifetimeGeneration = 1u;
+            member.mapObservation.memberGuid = member.rosterMember.guid;
+            member.mapObservation.bindingGeneration.value = 1u;
+            if (isBot)
+            {
+                member.mapObservation.validFields =
+                    MemberFieldCombat | MemberFieldTarget;
+                member.mapObservation.alive = true;
+                member.mapObservation.inCombat = true;
+                member.mapObservation.victimGuid =
+                    static_cast<Guid>(900000u + index);
+                ++expectedBots;
+            }
+            else
+            {
+                member.mapObservation.validFields = MemberFieldHealthResources;
+                member.mapObservation.health = 100u;
+                member.mapObservation.maxHealth = 100u;
+            }
+            ++partitionMemberCounts[mapId];
+            observation.members.push_back(member);
+        }
+
+        for (std::map<std::uint32_t, std::uint32_t>::const_iterator it =
+                 partitionMemberCounts.begin();
+             it != partitionMemberCounts.end(); ++it)
+        {
+            GroupRaidObservationPartition partition;
+            partition.partition.mapId = it->first;
+            partition.partition.instanceId = 1001u;
+            partition.partition.lifetimeGeneration = 1u;
+            partition.epoch = observation.epoch;
+            partition.sampledAtMs = observation.sampledAtMs;
+            partition.completeness = ObservationCompleteness::Complete;
+            partition.memberCount = it->second;
+            partition.fresh = true;
+            partition.usable = true;
+            observation.partitions.push_back(partition);
+        }
+
+        GroupRaidAssignmentAuthority authority(MakeGroup());
+        Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+              "5/20/40 mixed Group observation is accepted by one authority");
+
+        GroupRaidCandidateBatch batch;
+        Check(BuildGroupRaidCandidateBatch(
+                  observation, 101u, 4000u, batch) ==
+                  CandidateProductionResult::Produced,
+              "5/20/40 raid-wide candidate producer returns eligible Bot work");
+        Check(batch.observedBotMembers == expectedBots &&
+              batch.eligibleBotMembers == expectedBots &&
+              batch.sourcePartitionCount == mapCount &&
+              batch.candidates.size() == expectedBots,
+              "all eligible Bots contribute from every represented Map partition");
+
+        std::vector<AuthorizedAssignment> accepted;
+        Check(authority.Arbitrate(batch.candidates, 101u, accepted) ==
+                  AuthorityResult::Accepted &&
+              accepted.size() == expectedBots,
+              "one Group-wide authority arbitrates the complete 5/20/40 batch");
+        if (accepted.size() != expectedBots || accepted.empty())
+            continue;
+
+        for (std::size_t index = 0; index < accepted.size(); ++index)
+        {
+            AuthorizedAssignment const assignment = accepted[index];
+            Guid const ownerGuid = assignment.lifecycle.ownerGuid;
+            MemberBindingGeneration const ownerBinding = assignment.ownerBinding;
+            std::size_t const otherIndex = (index + 1u) % accepted.size();
+            Guid const otherOwnerGuid =
+                accepted[otherIndex].lifecycle.ownerGuid;
+            MemberBindingGeneration const otherOwnerBinding =
+                accepted[otherIndex].ownerBinding;
+
+            std::vector<AuthorizedAssignment> pending;
+            Check(authority.CopyPendingAssignmentsForOwner(
+                      ownerGuid, ownerBinding, 102u, pending) &&
+                  pending.size() == 1u &&
+                  pending[0].lifecycle.id == assignment.lifecycle.id,
+                  "only the exact addressed Bot binding receives its owner row");
+
+            std::vector<AuthorizedAssignment> wrongOwnerRows;
+            bool const wrongOwnerCanPoll =
+                authority.CopyPendingAssignmentsForOwner(
+                    otherOwnerGuid, otherOwnerBinding, 102u, wrongOwnerRows);
+            bool const peerRowLeaked = std::any_of(
+                wrongOwnerRows.begin(), wrongOwnerRows.end(),
+                [&](AuthorizedAssignment const& row) {
+                    return row.lifecycle.id == assignment.lifecycle.id;
+                });
+            Check(wrongOwnerCanPoll && !peerRowLeaked,
+                  "another live Bot cannot read a peer's assignment row");
+
+            AssignmentEvent start;
+            start.kind = AssignmentEventKind::Start;
+            start.group = assignment.lifecycle.group;
+            start.membership = assignment.lifecycle.membership;
+            start.hasEncounter = assignment.lifecycle.hasEncounter;
+            start.encounter = assignment.lifecycle.encounter;
+            start.id = assignment.lifecycle.id;
+            start.generation = assignment.lifecycle.generation;
+            start.actorGuid = ownerGuid;
+            start.actorBinding = ownerBinding;
+            start.nowMs = 103u;
+            Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+                  "the addressed owner starts its exact lifecycle generation");
+
+            std::vector<AuthorizedAssignment> inFlight;
+            Check(authority.CopyInFlightAssignmentsForOwner(
+                      ownerGuid, ownerBinding, 104u, inFlight) &&
+                  inFlight.size() == 1u &&
+                  inFlight[0].lifecycle.id == assignment.lifecycle.id,
+                  "the exact owner can observe its InFlight row at raid scale");
+
+            AssignmentEvent succeed = start;
+            succeed.kind = AssignmentEventKind::Succeed;
+            succeed.nowMs = 105u;
+            Check(authority.ApplyEvent(succeed) == AuthorityResult::Accepted &&
+                  authority.ApplyEvent(succeed) == AuthorityResult::Duplicate,
+                  "owner terminal and exact replay remain idempotent at raid scale");
+            AuthorizedAssignment completed;
+            Check(authority.CopyAssignment(
+                      assignment.lifecycle.id, completed) &&
+                  completed.lifecycle.state == AssignmentState::Satisfied,
+                  "completed owner lifecycle is retained as a terminal record");
+        }
+
+        Check(authority.ActiveCount() == 0u,
+              "5/20/40 lifecycle batch releases all global responsibility slots");
+    }
+}
+
 void TestProcessWideRegistryAndLifetimeFencing() {
     GroupRaidAssignmentAuthorityRegistry& registry =
         GroupRaidAssignmentAuthorityRegistry::Instance();
@@ -498,6 +671,7 @@ int main() {
     TestAddressedAssignmentDeliveryAndOwnerLifecycle();
     TestInFlightLeaseRenewalAndOwnerOutcomes();
     TestOwnerTypedTerminalOutcomes();
+    TestRaidScaleOwnerLifecycleAt5_20_40();
     TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid global Assignment authority tests" << std::endl;

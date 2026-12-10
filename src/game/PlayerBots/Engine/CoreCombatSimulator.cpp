@@ -40792,7 +40792,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 maps[0]->GetId(), maps[0]->GetInstanceId(),
                 owner->GetPositionX(), owner->GetPositionY(),
                 owner->GetPositionZ(), owner->GetOrientation()));
-            phase5BotAI = phase5BotEntry->ai.get();
+            phase5BotAI = static_cast<PartyBotAI*>(phase5BotEntry->ai.get());
             phase5BotAI->SetPlayer(owner);
             phase5BotAI->m_initialized = true;
             phase5BotAI->m_simulatorExecutionAuthorityOverride =

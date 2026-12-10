@@ -41702,7 +41702,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             AssignmentState::InFlight &&
                         restoredOwnerInFlight.lifecycle.membership ==
                             restoredMembershipRoster.membership &&
-                        restoredOwnerInFlight.ownerGuid == phase5OwnerGuid &&
+                        restoredOwnerInFlight.lifecycle.ownerGuid == phase5OwnerGuid &&
                         restoredOwnerInFlight.ownerBinding == phase5OwnerBinding;
                 }
                 phase5MembershipRestored = restoredMembershipArbitrated &&

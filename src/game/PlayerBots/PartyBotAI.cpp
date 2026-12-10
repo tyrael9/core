@@ -280,7 +280,42 @@ namespace
                 liveVictim->GetMap() == actor->GetMap() &&
                 liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
             if (!ownsObservedVictim)
+            {
+                // The assignment was produced from a complete Group/Raid
+                // observation. If the owning Map now has complete hostile
+                // evidence and the Bot's live victim/subject no longer matches,
+                // the exact owner can decline this work before Start. Missing
+                // or incomplete observations remain fail-closed and are not
+                // converted into a speculative terminal.
+                bool const completeOwnerPreflight =
+                    snapshot.hostilesComplete && botSnapshot.online &&
+                    botSnapshot.alive && observedOwner->mapObservation.alive;
+                bool const ownerOrTargetRefutesAssignment =
+                    !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                    !liveVictim || liveVictim != localSubject ||
+                    !localSubject || !localSubject->IsAlive() ||
+                    !localSubject->IsInWorld() ||
+                    localSubject->GetMap() != actor->GetMap() ||
+                    !hostile || !hostile->alive ||
+                    hostile->crowdControlProtected;
+                if (completeOwnerPreflight && ownerOrTargetRefutesAssignment)
+                {
+                    AssignmentEvent rejectEvent;
+                    rejectEvent.kind = AssignmentEventKind::Reject;
+                    rejectEvent.group = identity;
+                    rejectEvent.membership = assignment.lifecycle.membership;
+                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                    rejectEvent.encounter = assignment.lifecycle.encounter;
+                    rejectEvent.id = assignment.lifecycle.id;
+                    rejectEvent.generation = assignment.lifecycle.generation;
+                    rejectEvent.actorGuid = ownerGuid;
+                    rejectEvent.actorBinding = currentBinding;
+                    rejectEvent.nowMs = nowMs;
+                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                        ++progress.rejected;
+                }
                 continue;
+            }
 
             AssignmentEvent startEvent;
             startEvent.kind = AssignmentEventKind::Start;

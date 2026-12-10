@@ -61,6 +61,7 @@
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
+#include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
 #include "PlayerBots/Engine/HostileDamageSourcePolicy.h"
 #include "PlayerBots/Engine/ObservedDamageRatePolicy.h"
 #include "PlayerBots/Engine/ObservedSpellDamageRatePolicy.h"
@@ -4605,7 +4606,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     using ::PartyBotEngine::GroupRaid::MapMemberObservation;
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionObservation;
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
+    using ::PartyBotEngine::GroupRaid::GroupRaidObservation;
+    using ::PartyBotEngine::GroupRaid::GroupRaidReductionResult;
     using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
+    using ::PartyBotEngine::GroupRaidObservationRegistry;
     tankTauntCorePassed = false;
     CreatureInfo const* info = FindSafeCreatureTemplate();
     uint32 partyFaction = 0, hostileFaction = 0;
@@ -39905,6 +39909,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
 
     auto cleanup = [&]() -> bool
     {
@@ -39987,6 +39992,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
         GroupRosterRegistry::Instance().ClearForTests();
         MapMemberPartitionRegistry::Instance().ClearForTests();
+        GroupRaidObservationRegistry::Instance().ClearForTests();
         return ungrouped && cleanupRestoredDetachedPlayers &&
             sessionsCleaned && playersDetached && mapsDeleted;
     };
@@ -40292,12 +40298,133 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         return true;
     };
 
+    auto reduceCurrentRaidView = [&](
+        GroupRosterCursor const& roster,
+        GroupRaidObservation& observation,
+        GroupRaidReductionResult& result) -> bool
+    {
+        std::vector<MapMemberPartitionCursor> partitions;
+        if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+                identity, partitions) != maps.size())
+            return false;
+
+        std::uint32_t const nowMs = WorldTimer::getMSTime();
+        GroupRaidObservationRegistry& registry =
+            GroupRaidObservationRegistry::Instance();
+        registry.BeginFrame();
+        result = registry.ReduceAndPublish(
+            roster, partitions, nowMs,
+            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
+        registry.EndFrame();
+        if (result != GroupRaidReductionResult::AcceptedComplete &&
+            result != GroupRaidReductionResult::AcceptedPartial)
+            return false;
+        return registry.CopyCurrent(
+            identity, roster.membership, nowMs,
+            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            observation);
+    };
+
+    auto verifyReducedRaidView = [&](
+        GroupRosterCursor const& roster,
+        GroupRaidObservation const& observation,
+        std::size_t expectedMembers,
+        std::vector<std::size_t> const& expectedRows,
+        bool expectComplete) -> bool
+    {
+        ObservationCompleteness const expectedCompleteness = expectComplete
+            ? ObservationCompleteness::Complete : ObservationCompleteness::Partial;
+        if (observation.group != identity ||
+            observation.membership != roster.membership ||
+            observation.completeness != expectedCompleteness ||
+            observation.members.size() != expectedMembers ||
+            observation.partitions.size() != maps.size())
+            return false;
+
+        std::vector<bool> partitionSeen(maps.size(), false);
+        for (auto const& partition : observation.partitions)
+        {
+            std::size_t mapIndex = maps.size();
+            for (std::size_t i = 0; i < maps.size(); ++i)
+                if (maps[i] &&
+                    partition.partition.mapId == maps[i]->GetId() &&
+                    partition.partition.instanceId == maps[i]->GetInstanceId() &&
+                    partition.partition.lifetimeGeneration ==
+                        maps[i]->GetPartyBotPartitionGeneration())
+                {
+                    mapIndex = i;
+                    break;
+                }
+            if (mapIndex == maps.size() || partitionSeen[mapIndex])
+                return false;
+            partitionSeen[mapIndex] = true;
+            if (expectComplete)
+            {
+                if (!partition.usable ||
+                    partition.completeness != ObservationCompleteness::Complete ||
+                    partition.memberCount != expectedRows[mapIndex])
+                    return false;
+            }
+            else if (partition.usable)
+                return false;
+        }
+        if (std::find(partitionSeen.begin(), partitionSeen.end(), false) !=
+            partitionSeen.end())
+            return false;
+
+        std::vector<bool> memberSeen(expectedMembers, false);
+        for (auto const& member : observation.members)
+        {
+            std::size_t playerIndex = expectedMembers;
+            for (std::size_t i = 0; i < expectedMembers; ++i)
+                if (playerGuids[i].GetRawValue() == member.rosterMember.guid)
+                {
+                    playerIndex = i;
+                    break;
+                }
+            if (playerIndex == expectedMembers || memberSeen[playerIndex])
+                return false;
+            memberSeen[playerIndex] = true;
+            if (!expectComplete)
+            {
+                if (member.hasMapObservation ||
+                    member.completeness != ObservationCompleteness::Unknown)
+                    return false;
+                continue;
+            }
+
+            if (!member.hasMapObservation ||
+                member.completeness != ObservationCompleteness::Complete ||
+                !players[playerIndex] ||
+                !players[playerIndex]->IsInWorld())
+                return false;
+            std::size_t owner = ownerMap[playerIndex];
+            if (owner >= maps.size() || !maps[owner] ||
+                member.partition.mapId != maps[owner]->GetId() ||
+                member.partition.instanceId != maps[owner]->GetInstanceId() ||
+                member.partition.lifetimeGeneration !=
+                    maps[owner]->GetPartyBotPartitionGeneration() ||
+                member.mapObservation.memberGuid != member.rosterMember.guid ||
+                member.mapObservation.bindingGeneration.value !=
+                    players[playerIndex]->GetPartyBotBindingGeneration())
+                return false;
+        }
+        return std::find(memberSeen.begin(), memberSeen.end(), false) ==
+            memberSeen.end();
+    };
+
     bool roster20 = false, partitions20 = false, unique20 = false;
     bool subgroups20 = false, roster40 = false, partitions40 = false;
     bool unique40 = false, subgroups40 = false, mixedParticipants = false;
     bool transferRebind = false, membershipAdvanced = false;
     bool membershipStable = false;
     bool expiryUnknown = false, freshEpoch = false, boundedRows = false;
+    bool reducer20 = false, reducer40 = false, reducerTransfer = false;
+    bool reducerExpiry = false, reducerRecovery = false;
+    std::uint64_t reducerEpoch20 = 0, reducerEpoch40 = 0;
+    std::uint64_t reducerEpochTransfer = 0, reducerEpochExpiry = 0;
+    std::uint64_t reducerEpochRecovery = 0;
     uint64 membership20 = 0, membership40 = 0;
     uint32 rows20 = 0, maxRows20 = 0, rows40 = 0, maxRows40 = 0;
     uint32 rowsAfterTransfer = 0, maxRowsAfterTransfer = 0;
@@ -40320,10 +40447,20 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 20u, expectedRows, roster, rows20, maxRows20);
             unique20 = partitions20 && rows20 == 20u;
             subgroups20 = verifySubgroups(20u);
+            GroupRaidObservation observation20;
+            GroupRaidReductionResult reduction20 =
+                GroupRaidReductionResult::InvalidRoster;
+            reducer20 = partitions20 &&
+                reduceCurrentRaidView(roster, observation20, reduction20) &&
+                reduction20 == GroupRaidReductionResult::AcceptedComplete &&
+                verifyReducedRaidView(
+                    roster, observation20, 20u, expectedRows, true);
+            if (reducer20)
+                reducerEpoch20 = observation20.epoch.value;
         }
     }
 
-    bool addedTo40 = roster20 && partitions20 && unique20 && subgroups20;
+    bool addedTo40 = roster20 && partitions20 && unique20 && subgroups20 && reducer20;
     for (uint32 index = 20u; addedTo40 && index < 40u; ++index)
         addedTo40 = group->AddMember(
             players[index]->GetObjectGuid(), players[index]->GetName());
@@ -40342,6 +40479,16 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 40u, expectedRows, roster, rows40, maxRows40);
             unique40 = partitions40 && rows40 == 40u;
             subgroups40 = verifySubgroups(40u);
+            GroupRaidObservation observation40;
+            GroupRaidReductionResult reduction40 =
+                GroupRaidReductionResult::InvalidRoster;
+            reducer40 = partitions40 &&
+                reduceCurrentRaidView(roster, observation40, reduction40) &&
+                reduction40 == GroupRaidReductionResult::AcceptedComplete &&
+                verifyReducedRaidView(
+                    roster, observation40, 40u, expectedRows, true);
+            if (reducer40)
+                reducerEpoch40 = observation40.epoch.value;
             uint32 humans = 0, bots = 0;
             for (Player* player : players)
             {
@@ -40401,14 +40548,26 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             expectedRows[1] = 10u;
             expectedRows[2] = 11u;
             expectedRows[3] = 10u;
-            membershipStable =
-                GroupRosterRegistry::Instance().CopyCurrentComplete(
-                    identity, rosterAfterTransfer) &&
+            membershipStable = publishRoster(rosterAfterTransfer) &&
                 rosterAfterTransfer.membership.value == membership40;
             transferRebind = transferRebind && membershipStable &&
                 verifyPartitions(40u, expectedRows, rosterAfterTransfer,
                     rowsAfterTransfer, maxRowsAfterTransfer) &&
                 rowsAfterTransfer == 40u && maxRowsAfterTransfer == 11u;
+            GroupRaidObservation observationAfterTransfer;
+            GroupRaidReductionResult reductionAfterTransfer =
+                GroupRaidReductionResult::InvalidRoster;
+            reducerTransfer = transferRebind &&
+                reduceCurrentRaidView(
+                    rosterAfterTransfer, observationAfterTransfer,
+                    reductionAfterTransfer) &&
+                reductionAfterTransfer == GroupRaidReductionResult::AcceptedComplete &&
+                verifyReducedRaidView(
+                    rosterAfterTransfer, observationAfterTransfer,
+                    40u, expectedRows, true) &&
+                observationAfterTransfer.epoch.value > reducerEpoch40;
+            if (reducerTransfer)
+                reducerEpochTransfer = observationAfterTransfer.epoch.value;
         }
 
         if (transferRebind)
@@ -40435,6 +40594,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             cursor.completeness == ObservationCompleteness::Unknown &&
                             !cursor.hasCompleteObservation && cursor.members.empty();
                 }
+
+                GroupRosterCursor rosterAfterExpiry;
+                GroupRaidObservation observationAfterExpiry;
+                GroupRaidReductionResult reductionAfterExpiry =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const expiryRosterFresh = expiryUnknown &&
+                    publishRoster(rosterAfterExpiry) &&
+                    rosterAfterExpiry.membership.value == membership40;
+                reducerExpiry = expiryRosterFresh &&
+                    reduceCurrentRaidView(
+                        rosterAfterExpiry, observationAfterExpiry,
+                        reductionAfterExpiry) &&
+                    reductionAfterExpiry == GroupRaidReductionResult::AcceptedPartial &&
+                    verifyReducedRaidView(
+                        rosterAfterExpiry, observationAfterExpiry,
+                        40u, std::vector<std::size_t>(4u, 0u), false) &&
+                    observationAfterExpiry.epoch.value > reducerEpochTransfer;
+                if (reducerExpiry)
+                    reducerEpochExpiry = observationAfterExpiry.epoch.value;
 
                 for (Map* map : maps)
                     map->Update(0u);
@@ -40463,11 +40641,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 expectedRows[2] = 11u;
                 expectedRows[3] = 10u;
                 freshEpoch = freshEpoch &&
-                    GroupRosterRegistry::Instance().CopyCurrentComplete(
-                        identity, rosterAfterRefresh) &&
+                    publishRoster(rosterAfterRefresh) &&
                     rosterAfterRefresh.membership.value == membership40 &&
                     verifyPartitions(40u, expectedRows, rosterAfterRefresh,
                         rowsAfterTransfer, maxRowsAfterTransfer);
+                GroupRaidObservation observationAfterRecovery;
+                GroupRaidReductionResult reductionAfterRecovery =
+                    GroupRaidReductionResult::InvalidRoster;
+                reducerRecovery = freshEpoch &&
+                    reduceCurrentRaidView(
+                        rosterAfterRefresh, observationAfterRecovery,
+                        reductionAfterRecovery) &&
+                    reductionAfterRecovery == GroupRaidReductionResult::AcceptedComplete &&
+                    verifyReducedRaidView(
+                        rosterAfterRefresh, observationAfterRecovery,
+                        40u, expectedRows, true) &&
+                    observationAfterRecovery.epoch.value > reducerEpochExpiry;
+                if (reducerRecovery)
+                    reducerEpochRecovery = observationAfterRecovery.epoch.value;
             }
         }
     }
@@ -40487,12 +40678,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferFirstRemoved && transferFirstDetached && transferFirstAdded &&
         transferSecondRemoved && transferSecondDetached && transferSecondAdded &&
         transferRebind && membershipStable && expiryUnknown && freshEpoch &&
-        boundedRows;
+        boundedRows && reducer20 && reducer40 && reducerTransfer &&
+        reducerExpiry && reducerRecovery;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
     sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u reducer20=%u reducer40=%u reducerTransfer=%u reducerExpiry=%u reducerRecovery=%u reducerEpoch20=%llu reducerEpoch40=%llu reducerEpochTransfer=%llu reducerEpochExpiry=%llu reducerEpochRecovery=%llu cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,
         mapIds.size() > 0u ? mapIds[0] : 0u,
         mapIds.size() > 1u ? mapIds[1] : 0u,
@@ -40514,6 +40706,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferRebind ? 1u : 0u, membershipStable ? 1u : 0u,
         expiryUnknown ? 1u : 0u, freshEpoch ? 1u : 0u,
         boundedRows ? 1u : 0u,
+        reducer20 ? 1u : 0u, reducer40 ? 1u : 0u,
+        reducerTransfer ? 1u : 0u, reducerExpiry ? 1u : 0u,
+        reducerRecovery ? 1u : 0u,
+        static_cast<unsigned long long>(reducerEpoch20),
+        static_cast<unsigned long long>(reducerEpoch40),
+        static_cast<unsigned long long>(reducerEpochTransfer),
+        static_cast<unsigned long long>(reducerEpochExpiry),
+        static_cast<unsigned long long>(reducerEpochRecovery),
         cleanupRestoredDetachedPlayers ? 1u : 0u,
         cleanupPassed ? 1u : 0u,
         rows20, rows40, rowsAfterTransfer,
@@ -40523,7 +40723,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (passed && cleanupPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four raid Maps with at least eleven player slots each; every roster GUID appeared exactly once in its owning Map partition, two members transferred with fresh binding generations, all four partitions expired to Unknown and recovered with newer epochs, and bounded fixture rows were cleaned up.");
+            "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four raid Maps; one Group/Raid reducer combined all Map cursors, preserved exactly-once ownership after two fresh-binding transfers, published a Partial/Unknown view after stale expiry and recovered Complete with a later Group-wide epoch; all 40 rows and fixture objects were cleaned up.");
         return true;
     }
 

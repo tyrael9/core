@@ -62,7 +62,8 @@ enum class AuthorityResult : std::uint8_t
     Accepted, Duplicate, InvalidGroup, WrongGroup, StaleMembership,
     StaleObservation, IncompleteObservation, InvalidCandidate, OwnerUnavailable,
     SlotConflict, MissingAssignment, LifecycleRejected, GenerationExhausted,
-    IdExhausted, AlreadyArbitrated, StaleOwnerBinding, Expired, Retired
+    IdExhausted, AlreadyArbitrated, StaleOwnerBinding, Expired, Retired,
+    InvalidLease, StaleLease
 };
 
 class GroupRaidAssignmentAuthority
@@ -229,6 +230,10 @@ public:
             return AuthorityResult::Duplicate;
         if (result == AssignmentApplyResult::GenerationExhausted)
             return AuthorityResult::GenerationExhausted;
+        if (result == AssignmentApplyResult::InvalidLease)
+            return AuthorityResult::InvalidLease;
+        if (result == AssignmentApplyResult::StaleLease)
+            return AuthorityResult::StaleLease;
         if (result != AssignmentApplyResult::Applied)
             return AuthorityResult::LifecycleRejected;
         if (event.kind == AssignmentEventKind::Transfer) {
@@ -281,6 +286,42 @@ public:
                 (assignment.lifecycle.hasExpiry &&
                  AssignmentDeadlineReached(nowMs,
                      assignment.lifecycle.expiresAtMs)))
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers) {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
+
+    // Copy only active InFlight work belonging to this exact live Bot
+    // binding. The Map-thread executor renews or terminates these rows after
+    // rechecking the local Core actor/subject; no Core pointer crosses threads.
+    bool CopyInFlightAssignmentsForOwner(
+        Guid ownerGuid, MemberBindingGeneration ownerBinding,
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable ||
+            !OwnerIsCurrentBot(ownerGuid, ownerBinding))
+            return false;
+
+        for (auto const& pair : m_records) {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (lifecycle.ownerGuid != ownerGuid ||
+                assignment.ownerBinding != ownerBinding ||
+                lifecycle.state != AssignmentState::InFlight ||
+                lifecycle.group != m_group ||
+                lifecycle.membership != m_observation.membership ||
+                !lifecycle.IsValid() ||
+                (lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs)))
                 continue;
 
             if (output.size() >= MaxGroupRaidMembers) {

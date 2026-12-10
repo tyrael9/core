@@ -33,6 +33,9 @@
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
 #include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
+#include "PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+#include "PlayerBots/Engine/GroupRaidCandidateProducer.h"
+#include "PlayerBots/PlayerBotMgr.h"
 #include "ZoneScriptMgr.h"
 #include "Map.h"
 #include "BattleGround.h"
@@ -339,8 +342,21 @@ void MapManager::Update(uint32 diff)
             value.name = member->name;
             value.subgroup = member->group;
             value.assistant = member->assistant;
-            // Human/Bot provenance is deliberately Unknown until the relevant
-            // authoritative source is joined; online state is not provenance.
+            // PlayerBotMgr retains authoritative Bot identities, including offline Bots.
+            if (sPlayerBotMgr.IsPermanentBot(member->guid.GetCounter()))
+            {
+                value.participantKind =
+                    PartyBotEngine::GroupRaid::GroupParticipantKind::Bot;
+                value.participantProvenance =
+                    PartyBotEngine::GroupRaid::GroupParticipantProvenance::PlayerBotRegistry;
+            }
+            else
+            {
+                value.participantKind =
+                    PartyBotEngine::GroupRaid::GroupParticipantKind::Human;
+                value.participantProvenance =
+                    PartyBotEngine::GroupRaid::GroupParticipantProvenance::CharacterCache;
+            }
             observation.members.push_back(std::move(value));
         }
 
@@ -484,6 +500,43 @@ void MapManager::Update(uint32 diff)
             PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
     }
     groupObservationRegistry.EndFrame();
+
+    // One World-thread producer builds one complete candidate batch from all
+    // Map partitions and submits it once to the process-wide Group authority.
+    std::vector<PartyBotEngine::GroupRaid::GroupIdentity> activeGroupIdentities;
+    activeGroupIdentities.reserve(currentGroupRosters.size());
+    PartyBotEngine::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
+        PartyBotEngine::GroupRaidAssignmentAuthorityRegistry::Instance();
+    for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
+         currentGroupRosters)
+    {
+        activeGroupIdentities.push_back(roster.group);
+        std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>
+            authority = assignmentRegistry.Acquire(roster.group);
+        if (!authority)
+            continue;
+        uint32 const arbitrationNowMs = WorldTimer::getMSTime();
+        PartyBotEngine::GroupRaid::GroupRaidObservation observation;
+        if (!groupObservationRegistry.CopyCurrent(
+                roster.group, roster.membership, arbitrationNowMs,
+                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                observation))
+            continue;
+        PartyBotEngine::GroupRaid::AuthorityResult const published =
+            authority->PublishObservation(observation);
+        if (published != PartyBotEngine::GroupRaid::AuthorityResult::Accepted)
+            continue; // Partial/Unknown closes and cancels the gate.
+        PartyBotEngine::GroupRaid::GroupRaidCandidateBatch batch;
+        PartyBotEngine::GroupRaid::CandidateProductionResult const produced =
+            PartyBotEngine::GroupRaid::BuildGroupRaidCandidateBatch(
+                observation, arbitrationNowMs, 5000u, batch);
+        if (produced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
+            produced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
+            continue;
+        std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment> accepted;
+        authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
+    }
+    assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
 
     i_timer.SetCurrent(0);
 }

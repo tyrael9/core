@@ -157,13 +157,24 @@ namespace
     // when the addressed Bot is still attacking that exact hostile on its owning
     // Map. This is an ownership continuation, not permission to retarget or to
     // execute a different responsibility.
-    std::uint32_t ProcessAddressedGroupRaidAssignments(
+    struct AddressedAssignmentProgress
+    {
+        std::uint32_t started = 0;
+        std::uint32_t renewed = 0;
+        std::uint32_t succeeded = 0;
+        std::uint32_t rejected = 0;
+        std::uint32_t failed = 0;
+        std::uint32_t interrupted = 0;
+    };
+
+    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(
         Player* actor,
         PartyBotEngine::PartySnapshot const& snapshot,
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
         std::uint32_t nowMs)
     {
         using namespace PartyBotEngine::GroupRaid;
+        AddressedAssignmentProgress progress;
         if (!actor || !actor->IsInWorld() || actor->IsBeingTeleported() ||
             !actor->GetMap() || !botSnapshot.isPlayerBot ||
             !snapshot.hasCompleteGroupRoster ||
@@ -171,11 +182,11 @@ namespace
             snapshot.groupRaidObservation.completeness !=
                 ObservationCompleteness::Complete ||
             !snapshot.groupRaidObservation.epoch.IsValid())
-            return 0;
+            return progress;
 
         Group* const coreGroup = actor->GetGroup();
         if (!coreGroup || coreGroup->isBGGroup() || !coreGroup->GetId())
-            return 0;
+            return progress;
 
         GroupIdentity identity;
         identity.coreGroupId = coreGroup->GetId();
@@ -185,13 +196,13 @@ namespace
             snapshot.groupRaidObservation.group != identity ||
             snapshot.groupRaidObservation.membership !=
                 snapshot.groupRoster.membership)
-            return 0;
+            return progress;
 
         GroupRosterCursor currentRoster;
         if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(
                 identity, currentRoster) ||
             currentRoster.membership != snapshot.groupRoster.membership)
-            return 0;
+            return progress;
 
         GroupRaidObservation currentObservation;
         if (!PartyBotEngine::GroupRaidObservationRegistry::Instance().CopyCurrent(
@@ -200,12 +211,12 @@ namespace
                 currentObservation) ||
             currentObservation.completeness != ObservationCompleteness::Complete ||
             currentObservation.epoch != snapshot.groupRaidObservation.epoch)
-            return 0;
+            return progress;
 
         MemberBindingGeneration currentBinding;
         currentBinding.value = actor->GetPartyBotBindingGeneration();
         if (!currentBinding.IsValid())
-            return 0;
+            return progress;
 
         PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
         GroupRaidAssignmentAuthorityRegistry& registry =
@@ -213,12 +224,7 @@ namespace
         std::shared_ptr<GroupRaidAssignmentAuthority> authority =
             registry.Acquire(identity);
         if (!authority)
-            return 0;
-
-        std::vector<AuthorizedAssignment> pending;
-        if (!authority->CopyPendingAssignmentsForOwner(
-                ownerGuid, currentBinding, nowMs, pending))
-            return 0;
+            return progress;
 
         GroupRaidObservationMember const* observedOwner = nullptr;
         for (GroupRaidObservationMember const& member : currentObservation.members)
@@ -233,9 +239,16 @@ namespace
             observedOwner->mapObservation.bindingGeneration != currentBinding ||
             observedOwner->partition.mapId != actor->GetMapId() ||
             observedOwner->partition.instanceId != actor->GetInstanceId())
-            return 0;
+            return progress;
 
-        std::uint32_t started = 0;
+        std::vector<AuthorizedAssignment> pending;
+        if (!authority->CopyPendingAssignmentsForOwner(
+                ownerGuid, currentBinding, nowMs, pending))
+            return progress;
+
+        // Receipt/Start is deliberately not a target-selection action. It is
+        // accepted only while the Bot already owns the exact live same-Map
+        // victim represented by the Group/Raid observation.
         for (AuthorizedAssignment const& assignment : pending)
         {
             if (assignment.slot.responsibility !=
@@ -243,6 +256,7 @@ namespace
                 !assignment.slot.subjectGuid ||
                 assignment.lifecycle.group != identity ||
                 assignment.lifecycle.membership != currentRoster.membership ||
+                assignment.ownerBinding != currentBinding ||
                 !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
                 assignment.lifecycle.sourceObservationEpoch.value >
                     currentObservation.epoch.value)
@@ -266,24 +280,102 @@ namespace
                 liveVictim->GetMap() == actor->GetMap() &&
                 liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
             if (!ownsObservedVictim)
-                continue; // Keep the lease fail-closed; it will expire/reconcile.
+                continue;
 
-            AssignmentEvent start;
-            start.kind = AssignmentEventKind::Start;
-            start.group = identity;
-            start.membership = assignment.lifecycle.membership;
-            start.hasEncounter = assignment.lifecycle.hasEncounter;
-            start.encounter = assignment.lifecycle.encounter;
-            start.id = assignment.lifecycle.id;
-            start.generation = assignment.lifecycle.generation;
-            start.actorGuid = ownerGuid;
-            start.nowMs = nowMs;
-            if (authority->ApplyEvent(start) == AuthorityResult::Accepted)
-                ++started;
+            AssignmentEvent startEvent;
+            startEvent.kind = AssignmentEventKind::Start;
+            startEvent.group = identity;
+            startEvent.membership = assignment.lifecycle.membership;
+            startEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+            startEvent.encounter = assignment.lifecycle.encounter;
+            startEvent.id = assignment.lifecycle.id;
+            startEvent.generation = assignment.lifecycle.generation;
+            startEvent.actorGuid = ownerGuid;
+            startEvent.nowMs = nowMs;
+            if (authority->ApplyEvent(startEvent) == AuthorityResult::Accepted)
+                ++progress.started;
         }
-        return started;
+
+        // Every later Map-local tick rechecks the exact InFlight work. A live
+        // target drift interrupts only this Bot's exact assignment generation;
+        // a dead target satisfies the ownership task; an unchanged live victim
+        // receives one bounded lease heartbeat. Missing/incomplete evidence
+        // makes no terminal claim and lets the lease expire fail-closed.
+        std::vector<AuthorizedAssignment> inFlight;
+        if (!authority->CopyInFlightAssignmentsForOwner(
+                ownerGuid, currentBinding, nowMs, inFlight))
+            return progress;
+
+        for (AuthorizedAssignment const& assignment : inFlight)
+        {
+            if (assignment.slot.responsibility !=
+                    AssignmentResponsibility::AddOwnership ||
+                !assignment.slot.subjectGuid ||
+                assignment.lifecycle.group != identity ||
+                assignment.lifecycle.membership != currentRoster.membership ||
+                assignment.ownerBinding != currentBinding ||
+                !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                assignment.lifecycle.sourceObservationEpoch.value >
+                    currentObservation.epoch.value)
+                continue;
+
+            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+            Unit* const localSubject = actor->GetMap()->GetUnit(
+                ObjectGuid(subjectGuid));
+            if (!localSubject || !localSubject->IsInWorld() ||
+                localSubject->GetMap() != actor->GetMap() ||
+                localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
+                continue;
+
+            AssignmentEvent ownerEvent;
+            ownerEvent.group = identity;
+            ownerEvent.membership = assignment.lifecycle.membership;
+            ownerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+            ownerEvent.encounter = assignment.lifecycle.encounter;
+            ownerEvent.id = assignment.lifecycle.id;
+            ownerEvent.generation = assignment.lifecycle.generation;
+            ownerEvent.actorGuid = ownerGuid;
+            ownerEvent.nowMs = nowMs;
+
+            if (!localSubject->IsAlive())
+            {
+                ownerEvent.kind = AssignmentEventKind::Succeed;
+                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                    ++progress.succeeded;
+                continue;
+            }
+
+            Unit* const liveVictim = actor->GetVictim();
+            bool const victimDrifted =
+                !actor->IsAlive() || !botSnapshot.online || !botSnapshot.alive ||
+                !liveVictim || liveVictim != localSubject ||
+                !liveVictim->IsAlive() || !liveVictim->IsInWorld() ||
+                liveVictim->GetMap() != actor->GetMap();
+            if (victimDrifted)
+            {
+                ownerEvent.kind = AssignmentEventKind::Interrupt;
+                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                    ++progress.interrupted;
+                continue;
+            }
+
+            PartyBotEngine::HostileSnapshot const* hostile =
+                snapshot.FindHostile(subjectGuid);
+            if (!snapshot.hostilesComplete || !hostile || !hostile->alive ||
+                hostile->crowdControlProtected ||
+                !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                !observedOwner->mapObservation.inCombat ||
+                observedOwner->mapObservation.victimGuid != subjectGuid)
+                continue;
+
+            ownerEvent.kind = AssignmentEventKind::RenewLease;
+            ownerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
+            AuthorityResult const renewed = authority->ApplyEvent(ownerEvent);
+            if (renewed == AuthorityResult::Accepted)
+                ++progress.renewed;
+        }
+        return progress;
     }
-}
 
 bool PartyBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {
@@ -3478,12 +3570,18 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
     {
-        std::uint32_t const addressedAssignments =
+        AddressedAssignmentProgress const assignmentProgress =
             ProcessAddressedGroupRaidAssignments(me, *snapshot, *botSnapshot, nowMs);
-        if (addressedAssignments)
-            TraceDecision("group_raid_assignment_started", me->GetVictim(), nullptr,
-                          "addressed_add_ownership_confirmed_on_owning_map",
-                          addressedAssignments);
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;
+        std::uint32_t const addressedEvents =
+            assignmentProgress.started + assignmentProgress.renewed +
+            assignmentProgress.succeeded + assignmentProgress.rejected +
+            assignmentProgress.failed + assignmentProgress.interrupted;
+        if (addressedEvents)
+            TraceDecision("group_raid_assignment_lifecycle", me->GetVictim(), nullptr,
+                          "owning_map_add_ownership_lifecycle",
+                          addressedEvents);
     }
 
     PartyBotEngine::BotBehaviorStateObservation const behaviorState =

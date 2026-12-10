@@ -153,14 +153,25 @@ void TestWrongGroupAndBindingDrift() {
         staleActorStart.id = reboundAccepted[0].lifecycle.id;
         staleActorStart.generation = reboundAccepted[0].lifecycle.generation;
         staleActorStart.actorGuid = 100;
-        staleActorStart.actorBinding.value = 1;
         staleActorStart.nowMs = 101;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) ==
+              AuthorityResult::StaleOwnerBinding,
+              "owner events without an originating actor binding are rejected");
+        staleActorStart.actorBinding.value = 1;
         Check(reboundAuthority.ApplyEvent(staleActorStart) ==
               AuthorityResult::StaleOwnerBinding,
               "same GUID with a superseded actor binding cannot start successor work");
         staleActorStart.actorBinding.value = 2;
         Check(reboundAuthority.ApplyEvent(staleActorStart) == AuthorityResult::Accepted,
               "the exact current actor binding can start successor work");
+
+        AssignmentEvent forgedAuthorityEvent = staleActorStart;
+        forgedAuthorityEvent.kind = AssignmentEventKind::Cancel;
+        forgedAuthorityEvent.actorGuid = 0;
+        forgedAuthorityEvent.nowMs = 102;
+        Check(reboundAuthority.ApplyEvent(forgedAuthorityEvent) ==
+              AuthorityResult::LifecycleRejected,
+              "authority-originated events cannot carry a Bot actor binding");
     }
 }
 

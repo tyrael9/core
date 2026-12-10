@@ -39861,6 +39861,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     using ::PartyBotEngine::GroupRaid::MapMemberPartitionCursor;
     using ::PartyBotEngine::GroupRaid::KnownMemberObservationFieldMask;
     using ::PartyBotEngine::GroupRaid::GroupRaidObservation;
+    using ::PartyBotEngine::GroupRaid::GroupRaidObservationMember;
     using ::PartyBotEngine::GroupRaid::GroupRaidReductionResult;
     using ::PartyBotEngine::GroupRaidObservationRegistry;
 

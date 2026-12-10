@@ -40869,6 +40869,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             owner->SetAI(phase5BotAI);
         }
 
+        // Capture the exact actor identity before the 5/20/40 owner-scale
+        // slices. These values are also used by the later Phase 5a fixture,
+        // but must not remain default-initialized while the scale path looks
+        // up the owner's reduced Group/Raid observation.
+        phase5OwnerGuid = owner->GetObjectGuid().GetRawValue();
+        phase5OwnerBinding.value = owner->GetPartyBotBindingGeneration();
+
 
         // Exercise the real owner-addressed delivery path against Core Groups
         // of 5, 20 and 40 members. The same Bot, owning Map and process-wide
@@ -41198,6 +41205,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         bool const scaleRosterReady = resizeOwnerScaleRoster(5u);
         bool const scaleReady = phase5BotAI && owner && owner->IsBot() &&
             owner->GetMap() == maps[0] && owner->IsInWorld() &&
+            phase5OwnerGuid != 0u && phase5OwnerBinding.value != 0u &&
             scaleRosterReady;
         if (!scaleReady)
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -41316,8 +41324,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         break;
                     }
 
-            phase5OwnerGuid = owner->GetObjectGuid().GetRawValue();
-            phase5OwnerBinding.value = owner->GetPartyBotBindingGeneration();
             phase5Prepared = phase5Prepared && phase5OwnerObservation &&
                 phase5OwnerObservation->rosterMember.participantKind ==
                     GroupParticipantKind::Bot &&

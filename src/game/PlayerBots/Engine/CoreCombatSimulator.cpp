@@ -41655,6 +41655,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 bool const restoredMembershipApplied = restoredMembershipReduced &&
                     phase4Authority->PublishObservation(
                         restoredMembershipObservation) == AuthorityResult::Accepted;
+                // The remaining Phase 4/2c transfer fixture now runs under the
+                // restored complete 40-member MembershipGeneration. Keep its
+                // baseline aligned with the Core Group's real current identity;
+                // comparing against the pre-departure generation would falsely
+                // report membership drift after the successful 40->39->40 test.
+                if (restoredMembershipApplied)
+                    membership40 = restoredMembershipRoster.membership.value;
 
                 // The old InFlight slot was cancelled by the membership epoch.
                 // Reproduce a fresh owner assignment under the restored 40-member

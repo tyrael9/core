@@ -181,8 +181,6 @@ inline GroupRaidReductionResult ReduceGroupRaidObservation(
     for (std::size_t i = 0; i < sourcePartitions.size(); ++i)
     {
         MapPartitionIdentity const& left = sourcePartitions[i].partition;
-        if (!left.mapId || !left.instanceId)
-            continue;
         for (std::size_t j = i + 1; j < sourcePartitions.size(); ++j)
         {
             MapPartitionIdentity const& right = sourcePartitions[j].partition;

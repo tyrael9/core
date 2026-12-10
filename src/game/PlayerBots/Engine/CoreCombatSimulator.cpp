@@ -41026,7 +41026,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
                         GroupRosterCursor driftRoster;
                         std::vector<std::size_t> driftExpectedRows(4u, 10u);
-                        uint64 driftRows = 0u;
+                        uint32 driftRows = 0u;
                         uint32 driftMaxRows = 0u;
                         bool const driftRosterFresh =
                             publishRoster(driftRoster) &&

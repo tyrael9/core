@@ -32,6 +32,7 @@
 #include "ObjectMgr.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
+#include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
 #include "ZoneScriptMgr.h"
 #include "Map.h"
 #include "BattleGround.h"
@@ -459,6 +460,30 @@ void MapManager::Update(uint32 diff)
         else
             ++iter;
     }
+
+    // All Map::DoUpdate workers, instance switches and delayed far teleports
+    // have completed. Reduce every current Map partition exactly once on the
+    // World thread and publish one shared Group/Raid value for the next fan-out.
+    std::vector<PartyBotEngine::GroupRaid::GroupRosterCursor> currentGroupRosters;
+    PartyBotEngine::GroupRosterRegistry::Instance().CopyAllCurrentComplete(
+        currentGroupRosters);
+
+    PartyBotEngine::GroupRaidObservationRegistry& groupObservationRegistry =
+        PartyBotEngine::GroupRaidObservationRegistry::Instance();
+    groupObservationRegistry.BeginFrame();
+    std::uint32 const groupObservationSampledAtMs = WorldTimer::getMSTime();
+    for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
+         currentGroupRosters)
+    {
+        std::vector<PartyBotEngine::GroupRaid::MapMemberPartitionCursor> partitions;
+        PartyBotEngine::MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+            roster.group, partitions);
+        groupObservationRegistry.ReduceAndPublish(
+            roster, partitions, groupObservationSampledAtMs,
+            PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
+    }
+    groupObservationRegistry.EndFrame();
 
     i_timer.SetCurrent(0);
 }

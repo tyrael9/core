@@ -40961,14 +40961,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 AssignmentId const expiredLeaseAssignmentId = phase5AssignmentId;
                 std::uint32_t const expiryNow =
                     renewedAssignment.lifecycle.expiresAtMs + 1u;
-                GroupRaidObservation expiryObservation = phase5Observation;
-                bool const expiryEpochAvailable =
-                    expiryObservation.epoch.value <
-                        std::numeric_limits<std::uint64_t>::max();
-                if (expiryEpochAvailable)
-                    ++expiryObservation.epoch.value;
-                bool const expiryPublished = phase5LeaseRenewal &&
-                    expiryEpochAvailable &&
+                GroupRosterCursor expiryRoster;
+                GroupRaidObservation expiryObservation;
+                GroupRaidReductionResult expiryReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const expiryObservationReady = phase5LeaseRenewal &&
+                    publishRoster(expiryRoster) &&
+                    reduceCurrentRaidView(
+                        expiryRoster, expiryObservation, expiryReduction) &&
+                    expiryReduction == GroupRaidReductionResult::AcceptedComplete &&
+                    expiryObservation.completeness == ObservationCompleteness::Complete &&
+                    expiryObservation.epoch.value > phase5Observation.epoch.value;
+                bool const expiryPublished = expiryObservationReady &&
                     phase4Authority->PublishObservation(expiryObservation) ==
                         AuthorityResult::Accepted;
                 std::vector<AssignmentCandidate> noExpiryCandidates;
@@ -41017,14 +41021,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 // Expiry releases the global slot. Re-publish a newer complete
                 // Group observation and require the same live Bot to reacquire
                 // the same AddOwnership work through normal addressed delivery.
-                GroupRaidObservation reacquireObservation = expiryObservation;
-                bool const reacquireEpochAvailable =
-                    reacquireObservation.epoch.value <
-                        std::numeric_limits<std::uint64_t>::max();
-                if (reacquireEpochAvailable)
-                    ++reacquireObservation.epoch.value;
-                bool const reacquirePublished = phase5LeaseExpiry &&
-                    reacquireEpochAvailable &&
+                GroupRosterCursor reacquireRoster;
+                GroupRaidObservation reacquireObservation;
+                GroupRaidReductionResult reacquireReduction =
+                    GroupRaidReductionResult::InvalidRoster;
+                bool const reacquireObservationReady = phase5LeaseExpiry &&
+                    publishRoster(reacquireRoster) &&
+                    reduceCurrentRaidView(
+                        reacquireRoster, reacquireObservation, reacquireReduction) &&
+                    reacquireReduction == GroupRaidReductionResult::AcceptedComplete &&
+                    reacquireObservation.completeness == ObservationCompleteness::Complete &&
+                    reacquireObservation.epoch.value > expiryObservation.epoch.value;
+                bool const reacquirePublished = reacquireObservationReady &&
                     phase4Authority->PublishObservation(reacquireObservation) ==
                         AuthorityResult::Accepted;
                 GroupRaidCandidateBatch reacquireBatch;

@@ -789,9 +789,11 @@ struct AssignmentEvent
     EncounterIdentity encounter;
     AssignmentId id;
     AssignmentGeneration generation;
-    // actorGuid is the current owner for owner-originated events. Zero
-    // represents the global authority for Assign/Expire/Cancel and pre-assignment Reject.
+    // Owner-originated events carry both the stable owner GUID and the exact
+    // actor/session binding that produced the event. Zero actorGuid denotes
+    // the global authority and must be paired with an invalid actorBinding.
     Guid actorGuid = 0;
+    MemberBindingGeneration actorBinding;
     Guid newOwnerGuid = 0;
     std::uint32_t nowMs = 0;
     std::uint32_t leaseUntilMs = 0;

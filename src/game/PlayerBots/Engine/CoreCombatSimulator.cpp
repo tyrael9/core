@@ -40955,9 +40955,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     renewalExtended && renewalRemaining > 0u &&
                     renewalRemaining <= MaxAssignmentLeaseDurationMs;
 
-                // Expire the real Bot's first InFlight lease at the next complete
-                // Group observation. Advancing the authority clock keeps the
-                // fixture deterministic and avoids a wall-clock sleep.
+                // Expire only this Bot's InFlight lease by delivering a late
+                // owner terminal at its deadline. ApplyEvent expires this exact
+                // record and releases its slot; a future-time global Arbitrate()
+                // would incorrectly expire unrelated Group-wide assignments.
                 AssignmentId const expiredLeaseAssignmentId = phase5AssignmentId;
                 std::uint32_t const expiryNow =
                     renewedAssignment.lifecycle.expiresAtMs + 1u;
@@ -40975,26 +40976,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 bool const expiryPublished = expiryObservationReady &&
                     phase4Authority->PublishObservation(expiryObservation) ==
                         AuthorityResult::Accepted;
-                std::vector<AssignmentCandidate> noExpiryCandidates;
-                std::vector<AuthorizedAssignment> noExpiryAccepted;
-                bool const expiryArbitrated = expiryPublished &&
-                    phase4Authority->Arbitrate(
-                        noExpiryCandidates, expiryNow, noExpiryAccepted) ==
-                        AuthorityResult::Accepted &&
-                    noExpiryAccepted.empty();
                 AuthorizedAssignment expiredAssignment;
                 bool const copiedExpiredAssignment = phase4Authority->CopyAssignment(
                     expiredLeaseAssignmentId, expiredAssignment);
-                std::vector<AuthorizedAssignment> ownerRowsAfterExpiry;
-                bool const copiedOwnerRowsAfterExpiry =
-                    phase4Authority->CopyInFlightAssignmentsForOwner(
-                        phase5OwnerGuid, phase5OwnerBinding, expiryNow,
-                        ownerRowsAfterExpiry);
-                bool const expiredOwnerRowAbsent = copiedOwnerRowsAfterExpiry &&
-                    std::none_of(ownerRowsAfterExpiry.begin(), ownerRowsAfterExpiry.end(),
-                        [&](AuthorizedAssignment const& row) {
-                            return row.lifecycle.id == expiredLeaseAssignmentId;
-                        });
                 AssignmentEvent expiredSuccessReplay;
                 expiredSuccessReplay.kind = AssignmentEventKind::Succeed;
                 expiredSuccessReplay.group = identity;
@@ -41010,10 +40994,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 expiredSuccessReplay.actorGuid = phase5OwnerGuid;
                 expiredSuccessReplay.actorBinding = phase5OwnerBinding;
                 expiredSuccessReplay.nowMs = expiryNow;
-                phase5ExpiredTerminalRejected = copiedExpiredAssignment &&
+                bool const expiryTriggered = expiryPublished &&
+                    copiedExpiredAssignment &&
+                    phase4Authority->ApplyEvent(expiredSuccessReplay) ==
+                        AuthorityResult::Expired;
+                std::vector<AuthorizedAssignment> ownerRowsAfterExpiry;
+                bool const copiedOwnerRowsAfterExpiry = expiryTriggered &&
+                    phase4Authority->CopyInFlightAssignmentsForOwner(
+                        phase5OwnerGuid, phase5OwnerBinding,
+                        WorldTimer::getMSTime(), ownerRowsAfterExpiry);
+                bool const expiredOwnerRowAbsent = copiedOwnerRowsAfterExpiry &&
+                    std::none_of(ownerRowsAfterExpiry.begin(), ownerRowsAfterExpiry.end(),
+                        [&](AuthorizedAssignment const& row) {
+                            return row.lifecycle.id == expiredLeaseAssignmentId;
+                        });
+                phase5ExpiredTerminalRejected = expiryTriggered &&
                     phase4Authority->ApplyEvent(expiredSuccessReplay) ==
                         AuthorityResult::LifecycleRejected;
-                phase5LeaseExpiry = expiryArbitrated &&
+                phase5LeaseExpiry = expiryTriggered &&
                     copiedExpiredAssignment &&
                     expiredAssignment.lifecycle.state == AssignmentState::Expired &&
                     expiredOwnerRowAbsent && phase5ExpiredTerminalRejected;

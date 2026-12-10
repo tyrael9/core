@@ -881,7 +881,8 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
     if ((event.kind == AssignmentEventKind::Succeed &&
          record.state == AssignmentState::Satisfied && ownerMatches) ||
         (event.kind == AssignmentEventKind::Reject &&
-         record.state == AssignmentState::Rejected && authorityActor) ||
+         record.state == AssignmentState::Rejected &&
+         (ownerMatches || authorityActor)) ||
         (event.kind == AssignmentEventKind::Fail &&
          record.state == AssignmentState::Failed && ownerMatches) ||
         (event.kind == AssignmentEventKind::Interrupt &&

@@ -63,6 +63,8 @@
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
 #include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
+#include "PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+#include "PlayerBots/Engine/GroupRaidCandidateProducer.h"
 #include "PlayerBots/Engine/HostileDamageSourcePolicy.h"
 #include "PlayerBots/Engine/ObservedDamageRatePolicy.h"
 #include "PlayerBots/Engine/ObservedSpellDamageRatePolicy.h"
@@ -39849,6 +39851,7 @@ bool RunGroupLifetimeGenerationSmokeTest()
 
 bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 {
+    using namespace PartyBotEngine::GroupRaid;
     using ::PartyBotEngine::GroupRaid::GroupIdentity;
     using ::PartyBotEngine::GroupRaid::GroupRosterCursor;
     using ::PartyBotEngine::GroupRaid::GroupRosterMember;
@@ -39912,9 +39915,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
     GroupRaidObservationRegistry::Instance().ClearForTests();
+    GroupIdentity phase4Identity;
+    std::shared_ptr<GroupRaidAssignmentAuthority> phase4Authority;
+    bool phase4AuthorityRetired = false;
+    AssignmentId phase4TransferredAssignment;
 
     auto cleanup = [&]() -> bool
     {
+        if (phase4Authority && phase4Identity.IsValid())
+        {
+            phase4AuthorityRetired =
+                GroupRaidAssignmentAuthorityRegistry::Instance().Retire(phase4Identity);
+            phase4Authority.reset();
+        }
         bool ungrouped = true;
         if (group && group->GetId())
         {
@@ -39996,7 +40009,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         MapMemberPartitionRegistry::Instance().ClearForTests();
         GroupRaidObservationRegistry::Instance().ClearForTests();
         return ungrouped && cleanupRestoredDetachedPlayers &&
-            sessionsCleaned && playersDetached && mapsDeleted;
+            sessionsCleaned && playersDetached && mapsDeleted &&
+            (!phase4Identity.IsValid() || phase4AuthorityRetired);
     };
 
     // Use distinct Vanilla raid MapIds with room for the 11-member post-transfer
@@ -40094,10 +40108,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             break;
         }
 
-        // Alternate actual Core WorldSession identities: odd slots have a
-        // PlayerBotEntry marker (Player::IsBot() reads Session::GetBot()),
-        // even slots remain ordinary human sessions. No AI policy runs here.
-        if (index % 2u == 1u)
+        // Alternate actual Core WorldSession identities in four-member blocks,
+        // so each of the four owning Maps contains both humans and Bots.
+        if ((index / 4u) % 2u == 1u)
         {
             std::shared_ptr<PlayerBotEntry> entry(new PlayerBotEntry(
                 player->GetGUIDLow(), 0u, 100u));
@@ -40136,6 +40149,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         group ? group->GetId() : 0u,
         group ? group->GetPartyBotLifetimeGeneration() : 0u
     };
+    phase4Identity = identity;
+    phase4Authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
     auto publishRoster = [&](GroupRosterCursor& cursor) -> bool
     {
         if (!group || !identity.IsValid())
@@ -40420,6 +40435,82 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     // PartySnapshotBuilder and into the immutable DecisionContext reader.
     // The same four Map readers must observe the same Group/membership epoch;
     // Partial is preserved on expiry rather than inferred as an empty Group.
+    auto runPhase4CandidateBatch = [&](
+        GroupRaidObservation const& source,
+        uint32 expectedMembers,
+        uint32 expectedBots,
+        uint32 expectedNewAssignments,
+        uint32 expectedActiveAssignments,
+        std::vector<AuthorizedAssignment>& accepted,
+        GroupRaidCandidateBatch& batch) -> bool
+    {
+        if (!phase4Authority || source.members.size() != expectedMembers ||
+            source.completeness != ObservationCompleteness::Complete)
+            return false;
+
+        GroupRaidObservation candidateObservation = source;
+        uint32 botOrdinal = 0;
+        for (GroupRaidObservationMember& member : candidateObservation.members)
+        {
+            if (member.rosterMember.participantKind != GroupParticipantKind::Bot)
+                continue;
+            // Shared objective GUIDs are injected into copies of live Core
+            // Map observations for arbitration-only contention tests. No
+            // cross-Map Core object is resolved and no action is executed.
+            member.mapObservation.inCombat = true;
+            member.mapObservation.victimGuid =
+                static_cast<PartyBotEngine::Guid>(0xF000000000000000ULL) +
+                static_cast<PartyBotEngine::Guid>(botOrdinal % 2u);
+            ++botOrdinal;
+        }
+        if (botOrdinal != expectedBots ||
+            phase4Authority->PublishObservation(candidateObservation) !=
+                AuthorityResult::Accepted)
+            return false;
+
+        CandidateProductionResult const produced =
+            BuildGroupRaidCandidateBatch(
+                candidateObservation, WorldTimer::getMSTime(), 5000u, batch);
+        if (produced != CandidateProductionResult::Produced ||
+            !batch.IsFor(candidateObservation) ||
+            batch.observedBotMembers != expectedBots ||
+            batch.eligibleBotMembers != expectedBots ||
+            batch.candidates.size() != expectedBots ||
+            batch.sourcePartitionCount != maps.size() ||
+            batch.uniqueSlotCount != 2u ||
+            batch.crossPartitionContentionSlots != 2u)
+            return false;
+
+        if (phase4Authority->Arbitrate(
+                batch.candidates, WorldTimer::getMSTime(), accepted) !=
+                AuthorityResult::Accepted ||
+            accepted.size() != expectedNewAssignments ||
+            phase4Authority->ActiveCount() != expectedActiveAssignments)
+            return false;
+
+        std::set<AssignmentSlot> acceptedSlots;
+        for (AuthorizedAssignment const& assignment : accepted)
+        {
+            if (!assignment.lifecycle.IsValid() ||
+                assignment.lifecycle.group != source.group ||
+                assignment.lifecycle.membership != source.membership ||
+                !acceptedSlots.insert(assignment.slot).second)
+                return false;
+            auto winner = batch.candidates.end();
+            for (auto candidate = batch.candidates.begin();
+                 candidate != batch.candidates.end(); ++candidate)
+                if (candidate->slot.subjectGuid == assignment.slot.subjectGuid &&
+                    (winner == batch.candidates.end() ||
+                     candidate->ownerGuid < winner->ownerGuid))
+                    winner = candidate;
+            if (winner == batch.candidates.end() ||
+                winner->ownerGuid != assignment.lifecycle.ownerGuid ||
+                winner->ownerBinding.value != assignment.ownerBinding.value)
+                return false;
+        }
+        return acceptedSlots.size() == expectedNewAssignments;
+    };
+
     auto verifyMapLocalDecisionSnapshots = [&](
         GroupRaidObservation const& expected) -> bool
     {
@@ -40496,6 +40587,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool roster20 = false, partitions20 = false, unique20 = false;
     bool subgroups20 = false, roster40 = false, partitions40 = false;
     bool unique40 = false, subgroups40 = false, mixedParticipants = false;
+    bool phase4Authority20 = false, phase4Authority40 = false;
+    bool phase4TransferRebind = false, phase4PartialFailClosed = false;
+    bool phase4Recovery = false, phase4SingleAuthority = false;
+    uint32 phase4Candidates20 = 0, phase4Candidates40 = 0;
+    uint32 phase4Partitions20 = 0, phase4Partitions40 = 0;
+    uint32 phase4Assignments20 = 0, phase4Assignments40 = 0;
+    std::vector<AuthorizedAssignment> phase4Accepted20, phase4Accepted40;
     bool transferRebind = false, membershipAdvanced = false;
     bool membershipStable = false;
     bool expiryUnknown = false, freshEpoch = false, boundedRows = false;
@@ -40542,6 +40640,16 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 reducerEpoch20 = observation20.epoch.value;
                 botSnapshots20 =
                     verifyMapLocalDecisionSnapshots(observation20);
+                GroupRaidCandidateBatch batch20;
+                phase4Authority20 = runPhase4CandidateBatch(
+                    observation20, 20u, 8u, 2u, 2u, phase4Accepted20, batch20);
+                phase4Candidates20 = static_cast<uint32>(batch20.candidates.size());
+                phase4Partitions20 = batch20.sourcePartitionCount;
+                phase4Assignments20 = static_cast<uint32>(phase4Accepted20.size());
+                std::shared_ptr<GroupRaidAssignmentAuthority> secondConsumer =
+                    GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+                phase4SingleAuthority = secondConsumer &&
+                    secondConsumer.get() == phase4Authority.get();
             }
         }
     }
@@ -40579,6 +40687,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 reducerEpoch40 = observation40.epoch.value;
                 botSnapshots40 =
                     verifyMapLocalDecisionSnapshots(observation40);
+                GroupRaidCandidateBatch batch40;
+                phase4Authority40 = runPhase4CandidateBatch(
+                    observation40, 40u, 20u, 2u, 2u, phase4Accepted40, batch40);
+                phase4Candidates40 = static_cast<uint32>(batch40.candidates.size());
+                phase4Partitions40 = batch40.sourcePartitionCount;
+                phase4Assignments40 = static_cast<uint32>(phase4Accepted40.size());
             }
             uint32 humans = 0, bots = 0;
             for (Player* player : players)
@@ -40599,18 +40713,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         // Two simultaneous cross-Map binding changes must not alter the
         // Group membership generation or duplicate either roster member.
         std::uint64_t const firstBinding =
-            players[0]->GetPartyBotBindingGeneration();
+            players[4]->GetPartyBotBindingGeneration();
         std::uint64_t const secondBinding =
             players[1]->GetPartyBotBindingGeneration();
         transferFirstRemoved =
-            maps[0]->GetUnit(playerGuids[0]) == players[0];
+            maps[0]->GetUnit(playerGuids[4]) == players[4];
         if (transferFirstRemoved)
-            maps[0]->Remove(players[0], false);
+            maps[0]->Remove(players[4], false);
         transferFirstDetached = transferFirstRemoved &&
-            !players[0]->IsInWorld() && players[0]->FindMap() == nullptr;
+            !players[4]->IsInWorld() && players[4]->FindMap() == nullptr;
         transferFirstAdded = transferFirstDetached &&
-            addFixturePlayerToMap(*maps[1], players[0]) &&
-            players[0]->IsInWorld() && players[0]->GetMap() == maps[1];
+            addFixturePlayerToMap(*maps[1], players[4]) &&
+            players[4]->IsInWorld() && players[4]->GetMap() == maps[1];
 
         transferSecondRemoved =
             maps[1]->GetUnit(playerGuids[1]) == players[1];
@@ -40624,12 +40738,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
         if (transferFirstAdded && transferSecondAdded)
         {
-            ownerMap[0] = 1u;
+            ownerMap[4] = 1u;
             ownerMap[1] = 2u;
             transferRebind =
-                players[0]->GetPartyBotBindingGeneration() > firstBinding &&
+                players[4]->GetPartyBotBindingGeneration() > firstBinding &&
                 players[1]->GetPartyBotBindingGeneration() > secondBinding &&
-                players[0]->GetMap() == maps[1] &&
+                players[4]->GetMap() == maps[1] &&
                 players[1]->GetMap() == maps[2];
             for (Map* map : maps)
                 map->Update(0u);
@@ -40662,6 +40776,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 reducerEpochTransfer = observationAfterTransfer.epoch.value;
                 botSnapshotsTransfer =
                     verifyMapLocalDecisionSnapshots(observationAfterTransfer);
+                bool transferredBotPreviouslyOwned = false;
+                for (AuthorizedAssignment const& assignment : phase4Accepted40)
+                    if (assignment.lifecycle.ownerGuid ==
+                        playerGuids[4].GetRawValue())
+                    {
+                        transferredBotPreviouslyOwned = true;
+                        phase4TransferredAssignment = assignment.lifecycle.id;
+                    }
+                std::vector<AuthorizedAssignment> afterTransfer;
+                GroupRaidCandidateBatch transferBatch;
+                phase4TransferRebind = transferredBotPreviouslyOwned &&
+                    runPhase4CandidateBatch(
+                        observationAfterTransfer, 40u, 20u, 1u, 2u,
+                        afterTransfer, transferBatch);
+                AuthorizedAssignment cancelledPrevious;
+                phase4TransferRebind = phase4TransferRebind &&
+                    phase4Authority->CopyAssignment(
+                        phase4TransferredAssignment, cancelledPrevious) &&
+                    cancelledPrevious.lifecycle.state == AssignmentState::Cancelled;
             }
         }
 
@@ -40711,6 +40844,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     reducerEpochExpiry = observationAfterExpiry.epoch.value;
                     botSnapshotsPartialExpiry =
                         verifyMapLocalDecisionSnapshots(observationAfterExpiry);
+                    phase4PartialFailClosed =
+                        phase4Authority &&
+                        phase4Authority->PublishObservation(observationAfterExpiry) ==
+                            AuthorityResult::IncompleteObservation &&
+                        phase4Authority->ActiveCount() == 0u;
                 }
 
                 for (Map* map : maps)
@@ -40761,6 +40899,22 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     reducerEpochRecovery = observationAfterRecovery.epoch.value;
                     botSnapshotsRecovery =
                         verifyMapLocalDecisionSnapshots(observationAfterRecovery);
+                    phase4Recovery = phase4Authority &&
+                        phase4Authority->PublishObservation(observationAfterRecovery) ==
+                            AuthorityResult::Accepted;
+                    GroupRaidCandidateBatch recoveryBatch;
+                    CandidateProductionResult const recoveryProduced =
+                        BuildGroupRaidCandidateBatch(
+                            observationAfterRecovery, WorldTimer::getMSTime(),
+                            5000u, recoveryBatch);
+                    std::vector<AuthorizedAssignment> recoveredAssignments;
+                    phase4Recovery = phase4Recovery &&
+                        (recoveryProduced == CandidateProductionResult::NoCandidates ||
+                         recoveryProduced == CandidateProductionResult::Produced) &&
+                        phase4Authority->Arbitrate(
+                            recoveryBatch.candidates, WorldTimer::getMSTime(),
+                            recoveredAssignments) == AuthorityResult::Accepted &&
+                        phase4Authority->ActiveCount() == recoveredAssignments.size();
                 }
             }
         }
@@ -40783,11 +40937,33 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferRebind && membershipStable && expiryUnknown && freshEpoch &&
         boundedRows && reducer20 && reducer40 && reducerTransfer &&
         reducerExpiry && reducerRecovery && botSnapshots20 && botSnapshots40 &&
-        botSnapshotsTransfer && botSnapshotsPartialExpiry && botSnapshotsRecovery;
+        botSnapshotsTransfer && botSnapshotsPartialExpiry && botSnapshotsRecovery &&
+        phase4Authority20 && phase4Authority40 && phase4TransferRebind &&
+        phase4PartialFailClosed && phase4Recovery && phase4SingleAuthority &&
+        phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
+        phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
+        phase4Assignments20 == 2u && phase4Assignments40 == 2u;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
-    sLog.Out(LOG_BASIC, passed && cleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+    bool const phase4Passed = phase4Authority20 && phase4Authority40 &&
+        phase4TransferRebind && phase4PartialFailClosed && phase4Recovery &&
+        phase4SingleAuthority && phase4AuthorityRetired &&
+        phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
+        phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
+        phase4Assignments20 == 2u && phase4Assignments40 == 2u;
+    sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
+        phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,
+        phase4Assignments20, phase4Authority40 ? 1u : 0u,
+        phase4Candidates40, phase4Partitions40, phase4Assignments40,
+        phase4SingleAuthority ? 1u : 0u, phase4TransferRebind ? 1u : 0u,
+        phase4PartialFailClosed ? 1u : 0u, phase4Recovery ? 1u : 0u,
+        phase4AuthorityRetired ? 1u : 0u);
+    if (phase4Passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: one process-wide Group authority consumed one candidate batch from all four live Core Map partitions at 20 and 40 members; cross-Map contenders collapsed to deterministic unique target owners, Bot transfer fenced the previous binding, Partial expiry cancelled all assignments, Complete recovery reopened arbitration, and Group teardown retired the authority.");
+    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u reducer20=%u reducer40=%u reducerTransfer=%u reducerExpiry=%u reducerRecovery=%u botSnapshots20=%u botSnapshots40=%u botSnapshotsTransfer=%u botSnapshotsPartialExpiry=%u botSnapshotsRecovery=%u reducerEpoch20=%llu reducerEpoch40=%llu reducerEpochTransfer=%llu reducerEpochExpiry=%llu reducerEpochRecovery=%llu cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,
         mapIds.size() > 0u ? mapIds[0] : 0u,

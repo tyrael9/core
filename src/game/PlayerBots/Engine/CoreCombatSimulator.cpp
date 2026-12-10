@@ -40998,6 +40998,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     copiedExpiredAssignment &&
                     phase4Authority->ApplyEvent(expiredSuccessReplay) ==
                         AuthorityResult::Expired;
+                bool const copiedExpiredAfterEvent = expiryTriggered &&
+                    phase4Authority->CopyAssignment(
+                        expiredLeaseAssignmentId, expiredAssignment);
                 std::vector<AuthorizedAssignment> ownerRowsAfterExpiry;
                 bool const copiedOwnerRowsAfterExpiry = expiryTriggered &&
                     phase4Authority->CopyInFlightAssignmentsForOwner(
@@ -41012,7 +41015,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     phase4Authority->ApplyEvent(expiredSuccessReplay) ==
                         AuthorityResult::LifecycleRejected;
                 phase5LeaseExpiry = expiryTriggered &&
-                    copiedExpiredAssignment &&
+                    copiedExpiredAfterEvent &&
                     expiredAssignment.lifecycle.state == AssignmentState::Expired &&
                     expiredOwnerRowAbsent && phase5ExpiredTerminalRejected;
 

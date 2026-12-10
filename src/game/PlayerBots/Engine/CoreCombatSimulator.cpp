@@ -40910,6 +40910,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     phase5BotAI->m_simulatorNewEngineTickCount > 0u;
 
                 AuthorizedAssignment renewedAssignment;
+                bool const copiedRenewedAssignment = phase4Authority->CopyAssignment(
+                    phase5AssignmentId, renewedAssignment);
                 uint32 const renewalObservedAt = WorldTimer::getMSTime();
                 std::uint32_t const renewalRemaining = static_cast<std::uint32_t>(
                     renewedAssignment.lifecycle.expiresAtMs - renewalObservedAt);
@@ -40921,8 +40923,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         phase5Accepted[0].lifecycle.expiresAtMs);
                 phase5LeaseRenewal = phase5OwnerDelivery &&
                     phase5BotAI->m_simulatorGroupRaidLeaseRenewalCount > 0u &&
-                    phase4Authority->CopyAssignment(
-                        phase5AssignmentId, renewedAssignment) &&
+                    copiedRenewedAssignment &&
                     renewedAssignment.lifecycle.state == AssignmentState::InFlight &&
                     renewedAssignment.lifecycle.generation ==
                         startedAssignment.lifecycle.generation &&

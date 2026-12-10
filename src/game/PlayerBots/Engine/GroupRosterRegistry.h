@@ -113,6 +113,25 @@ public:
         return true;
     }
 
+    // World-thread read after the previous roster publication. Return only
+    // complete authoritative rosters; absent/incomplete Groups are not treated
+    // as an empty Group by the downstream observation reducer.
+    std::size_t CopyAllCurrentComplete(
+        std::vector<GroupRaid::GroupRosterCursor>& cursors) const
+    {
+        cursors.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto const& entry : m_entries)
+        {
+            GroupRaid::GroupRosterCursor const& cursor = entry.second.cursor;
+            if (!cursor.initialized || !cursor.hasCompleteRoster ||
+                cursor.completeness != GroupRaid::ObservationCompleteness::Complete)
+                continue;
+            cursors.push_back(cursor);
+        }
+        return cursors.size();
+    }
+
     void ClearForTests()
     {
         std::lock_guard<std::mutex> lock(m_mutex);

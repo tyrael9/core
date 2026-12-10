@@ -40919,7 +40919,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         startedAssignment.lifecycle.generation &&
                     renewedAssignment.lifecycle.hasExpiry &&
                     renewedAssignment.lifecycle.expiresAtMs !=
-                        startedAssignment.lifecycle.expiresAtMs;
+                        phase5Accepted[0].lifecycle.expiresAtMs;
             }
         }
 

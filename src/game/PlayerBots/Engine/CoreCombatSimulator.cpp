@@ -41688,15 +41688,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     verifyMapLocalDecisionSnapshots(observationAfterTransfer);
                 bool transferredBotPreviouslyOwned = false;
                 for (AuthorizedAssignment const& assignment : phase4Accepted40)
-                    if (assignment.lifecycle.ownerGuid ==
-                        playerGuids[4].GetRawValue())
-                    {
-                        transferredBotPreviouslyOwned = true;
-                        phase4TransferredAssignment = assignment.lifecycle.id;
-                    }
+                {
+                    AuthorizedAssignment currentAssignment;
+                    if (!phase4Authority->CopyAssignment(
+                            assignment.lifecycle.id, currentAssignment) ||
+                        !IsActiveAssignmentState(
+                            currentAssignment.lifecycle.state) ||
+                        currentAssignment.lifecycle.ownerGuid !=
+                            playerGuids[4].GetRawValue() ||
+                        currentAssignment.ownerBinding.value !=
+                            players[4]->GetPartyBotBindingGeneration())
+                        continue;
+                    transferredBotPreviouslyOwned = true;
+                    phase4TransferredAssignment = currentAssignment.lifecycle.id;
+                    break;
+                }
                 std::vector<AuthorizedAssignment> afterTransfer;
                 GroupRaidCandidateBatch transferBatch;
-                phase4TransferRebind = transferredBotPreviouslyOwned &&
+                phase4TransferRebind = phase4TransferAssignmentsRefreshed &&
+                    transferredBotPreviouslyOwned &&
                     runPhase4CandidateBatch(
                         observationAfterTransfer, 40u, 20u, 1u, 2u,
                         afterTransfer, transferBatch);
@@ -41899,7 +41909,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
     bool const phase4Passed = phase4Authority20 && phase4Authority40 &&
-        phase4TransferRebind && phase4PartialFailClosed && phase4Recovery &&
+        phase4TransferAssignmentsRefreshed && phase4TransferRebind &&
+        phase4PartialFailClosed && phase4Recovery &&
         phase4SingleAuthority && phase4AuthorityRetired &&
         phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
@@ -41951,11 +41962,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the owning-Map Bot rejected stale pre-start work after a live victim change, reacquired the slot through Group/Raid arbitration, renewed then safely expired an InFlight lease, rejected a late Succeeded terminal, and passed Core-backed target-death/target-drift terminals; Failed remains deferred until an actual Core action is correlated.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferLeaseRefreshed=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,
         phase4Assignments20, phase4Authority40 ? 1u : 0u,
         phase4Candidates40, phase4Partitions40, phase4Assignments40,
-        phase4SingleAuthority ? 1u : 0u, phase4TransferRebind ? 1u : 0u,
+        phase4SingleAuthority ? 1u : 0u,
+        phase4TransferAssignmentsRefreshed ? 1u : 0u,
+        phase4TransferRebind ? 1u : 0u,
         phase4PartialFailClosed ? 1u : 0u, phase4Recovery ? 1u : 0u,
         phase4AuthorityRetired ? 1u : 0u);
     if (phase4Passed)

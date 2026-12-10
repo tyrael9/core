@@ -39882,10 +39882,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool groupRegistered = false;
     bool cleanupRestoredDetachedPlayers = true;
 
-    // These scale-fixture entries deliberately have no PlayerBotAI: the test
-    // exercises WorldSession provenance and Map-owned observations only. Core's
-    // PlayerBotMgr::OnPlayerInWorld assumes a non-null AI whenever a Bot marker
-    // is present, so suspend only these test-only markers during Map::Add().
+    // Scale-fixture entries use WorldSession Bot provenance without attaching
+    // PlayerBotAI during their initial Map::Add(). Phase 5a later attaches one
+    // real owner AI after Map entry, then detaches it before the transfer fixture.
+    // Core's PlayerBotMgr::OnPlayerInWorld assumes a non-null AI when a Bot
+    // marker is present, so suspend AI-less test markers during Map::Add().
     auto addFixturePlayerToMap = [&](Map& destination, Player* player) -> bool
     {
         if (!player || !player->GetSession())
@@ -39940,6 +39941,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
     auto cleanup = [&]() -> bool
     {
+        if (players.size() > 4u && players[4])
+        {
+            players[4]->AttackStop();
+            players[4]->CombatStop(false);
+        }
         if (phase5BotAI && players.size() > 4u && players[4] &&
             players[4]->AI() == phase5BotAI)
             players[4]->SetAI(phase5PreviousBotAI);

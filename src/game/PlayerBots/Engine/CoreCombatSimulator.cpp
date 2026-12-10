@@ -39948,6 +39948,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5WrongOwnerRejected = false;
     bool phase5OwnerDelivery = false;
     bool phase5LeaseRenewal = false;
+    bool phase5LeaseExpiry = false;
+    bool phase5ExpiredTerminalRejected = false;
+    bool phase5PostExpiryReacquired = false;
     bool phase5TargetDeathSucceeded = false;
     bool phase5SuccessReplayDuplicate = false;
     bool phase5VictimDriftInterrupted = false;
@@ -40952,11 +40955,117 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     renewalExtended && renewalRemaining > 0u &&
                     renewalRemaining <= MaxAssignmentLeaseDurationMs;
 
+                // Expire the real Bot's first InFlight lease at the next complete
+                // Group observation. Advancing the authority clock keeps the
+                // fixture deterministic and avoids a wall-clock sleep.
+                AssignmentId const expiredLeaseAssignmentId = phase5AssignmentId;
+                std::uint32_t const expiryNow =
+                    renewedAssignment.lifecycle.expiresAtMs + 1u;
+                GroupRaidObservation expiryObservation = phase5Observation;
+                bool const expiryEpochAvailable =
+                    expiryObservation.epoch.value <
+                        std::numeric_limits<std::uint64_t>::max();
+                if (expiryEpochAvailable)
+                    ++expiryObservation.epoch.value;
+                bool const expiryPublished = phase5LeaseRenewal &&
+                    expiryEpochAvailable &&
+                    phase4Authority->PublishObservation(expiryObservation) ==
+                        AuthorityResult::Accepted;
+                std::vector<AssignmentCandidate> noExpiryCandidates;
+                std::vector<AuthorizedAssignment> noExpiryAccepted;
+                bool const expiryArbitrated = expiryPublished &&
+                    phase4Authority->Arbitrate(
+                        noExpiryCandidates, expiryNow, noExpiryAccepted) ==
+                        AuthorityResult::Accepted &&
+                    noExpiryAccepted.empty();
+                AuthorizedAssignment expiredAssignment;
+                bool const copiedExpiredAssignment = phase4Authority->CopyAssignment(
+                    expiredLeaseAssignmentId, expiredAssignment);
+                std::vector<AuthorizedAssignment> ownerRowsAfterExpiry;
+                bool const copiedOwnerRowsAfterExpiry =
+                    phase4Authority->CopyInFlightAssignmentsForOwner(
+                        phase5OwnerGuid, phase5OwnerBinding, expiryNow,
+                        ownerRowsAfterExpiry);
+                bool const expiredOwnerRowAbsent = copiedOwnerRowsAfterExpiry &&
+                    std::none_of(ownerRowsAfterExpiry.begin(), ownerRowsAfterExpiry.end(),
+                        [&](AuthorizedAssignment const& row) {
+                            return row.lifecycle.id == expiredLeaseAssignmentId;
+                        });
+                AssignmentEvent expiredSuccessReplay;
+                expiredSuccessReplay.kind = AssignmentEventKind::Succeed;
+                expiredSuccessReplay.group = identity;
+                expiredSuccessReplay.membership =
+                    expiredAssignment.lifecycle.membership;
+                expiredSuccessReplay.hasEncounter =
+                    expiredAssignment.lifecycle.hasEncounter;
+                expiredSuccessReplay.encounter =
+                    expiredAssignment.lifecycle.encounter;
+                expiredSuccessReplay.id = expiredLeaseAssignmentId;
+                expiredSuccessReplay.generation =
+                    expiredAssignment.lifecycle.generation;
+                expiredSuccessReplay.actorGuid = phase5OwnerGuid;
+                expiredSuccessReplay.actorBinding = phase5OwnerBinding;
+                expiredSuccessReplay.nowMs = expiryNow;
+                phase5ExpiredTerminalRejected = copiedExpiredAssignment &&
+                    phase4Authority->ApplyEvent(expiredSuccessReplay) ==
+                        AuthorityResult::LifecycleRejected;
+                phase5LeaseExpiry = expiryArbitrated &&
+                    copiedExpiredAssignment &&
+                    expiredAssignment.lifecycle.state == AssignmentState::Expired &&
+                    expiredOwnerRowAbsent && phase5ExpiredTerminalRejected;
+
+                // Expiry releases the global slot. Re-publish a newer complete
+                // Group observation and require the same live Bot to reacquire
+                // the same AddOwnership work through normal addressed delivery.
+                GroupRaidObservation reacquireObservation = expiryObservation;
+                bool const reacquireEpochAvailable =
+                    reacquireObservation.epoch.value <
+                        std::numeric_limits<std::uint64_t>::max();
+                if (reacquireEpochAvailable)
+                    ++reacquireObservation.epoch.value;
+                bool const reacquirePublished = phase5LeaseExpiry &&
+                    reacquireEpochAvailable &&
+                    phase4Authority->PublishObservation(reacquireObservation) ==
+                        AuthorityResult::Accepted;
+                GroupRaidCandidateBatch reacquireBatch;
+                CandidateProductionResult const reacquireProduced =
+                    reacquirePublished
+                        ? BuildGroupRaidCandidateBatch(
+                            reacquireObservation, WorldTimer::getMSTime(),
+                            4000u, reacquireBatch)
+                        : CandidateProductionResult::InvalidObservation;
+                std::vector<AuthorizedAssignment> reacquiredAssignments;
+                bool const reacquiredArbitrated =
+                    reacquireProduced == CandidateProductionResult::Produced &&
+                    reacquireBatch.candidates.size() == 1u &&
+                    reacquireBatch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                    reacquireBatch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                    phase4Authority->Arbitrate(
+                        reacquireBatch.candidates, WorldTimer::getMSTime(),
+                        reacquiredAssignments) == AuthorityResult::Accepted &&
+                    reacquiredAssignments.size() == 1u &&
+                    reacquiredAssignments[0].slot.subjectGuid ==
+                        phase5Hostile.creature->GetObjectGuid().GetRawValue();
+                if (reacquiredArbitrated)
+                {
+                    phase5AssignmentId = reacquiredAssignments[0].lifecycle.id;
+                    phase5BotAI->m_updateTimer.Reset(1000u);
+                    phase5BotAI->UpdateAI(1000u);
+                    AuthorizedAssignment reacquiredInFlight;
+                    phase5PostExpiryReacquired =
+                        phase4Authority->CopyAssignment(
+                            phase5AssignmentId, reacquiredInFlight) &&
+                        reacquiredInFlight.lifecycle.state == AssignmentState::InFlight &&
+                        reacquiredInFlight.lifecycle.ownerGuid == phase5OwnerGuid &&
+                        reacquiredInFlight.ownerBinding == phase5OwnerBinding;
+                }
+
                 // Exercise the real owning-Map executor terminal, not a
                 // hand-authored Authority event: Core kills the assigned
                 // hostile, then PartyBotAI observes the dead local subject
                 // and reports Succeeded with its exact actor binding.
-                if (phase5LeaseRenewal && phase5Hostile.creature &&
+                if (phase5LeaseRenewal && phase5LeaseExpiry &&
+                    phase5PostExpiryReacquired && phase5Hostile.creature &&
                     phase5Hostile.creature->IsInWorld() &&
                     phase5Hostile.creature->IsAlive())
                 {
@@ -41563,7 +41672,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u &&
         phase5Prepared && phase5WrongOwnerRejected && phase5OwnerDelivery &&
-        phase5LeaseRenewal && phase5TargetDeathSucceeded &&
+        phase5LeaseRenewal && phase5LeaseExpiry &&
+        phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
+        phase5TargetDeathSucceeded &&
         phase5SuccessReplayDuplicate && phase5VictimDriftInterrupted &&
         phase5InterruptReplayDuplicate && phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected;
@@ -41607,14 +41718,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real owning-Map NewEngine host translated Core target death into Succeeded and live victim drift into Interrupted; exact current-binding terminal replays were idempotent at the Group/Raid authority.");
 
-    bool const phase5bPassed = phase5LeaseRenewal && phase5bTerminalsPassed;
+    bool const phase5bPassed = phase5LeaseRenewal && phase5LeaseExpiry &&
+        phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
+        phase5bTerminalsPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: leaseRenewal=%u coreTerminals=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u coreTerminals=%u.",
         phase5LeaseRenewal ? 1u : 0u,
+        phase5LeaseExpiry ? 1u : 0u,
+        phase5ExpiredTerminalRejected ? 1u : 0u,
+        phase5PostExpiryReacquired ? 1u : 0u,
         phase5bTerminalsPassed ? 1u : 0u);
     if (phase5bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: bounded owning-Map lease renewal and Core-backed target-death/target-drift terminal slices passed; broader Phase 5b retirement, expiry, failure and scale gates remain open.");
+            "[PartyBotSimulator] PASS: the owning-Map Bot renewed then safely expired an InFlight lease, rejected a late Succeeded terminal, reacquired the released slot, and passed Core-backed target-death/target-drift terminals; broader Phase 5b failure and retirement/scale gates remain open.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,

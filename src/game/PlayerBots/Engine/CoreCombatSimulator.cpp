@@ -40255,8 +40255,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             else
                 return false;
         }
-        if (humanCount != expectedMembers / 2u ||
-            botCount != expectedMembers / 2u)
+        // Four-member WorldSession blocks alternate Human and Bot blocks.
+        // At 20 members this yields 8 Bots + 12 Humans; at 40 it is 20/20.
+        uint32 const expectedBots = (expectedMembers / 8u) * 4u;
+        uint32 const expectedHumans = expectedMembers - expectedBots;
+        if (humanCount != expectedHumans || botCount != expectedBots)
             return false;
 
         std::vector<MapMemberPartitionCursor> cursors;

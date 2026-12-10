@@ -202,9 +202,8 @@ namespace
             currentObservation.epoch != snapshot.groupRaidObservation.epoch)
             return 0;
 
-        MemberBindingGeneration const currentBinding = {
-            actor->GetPartyBotBindingGeneration()
-        };
+        MemberBindingGeneration currentBinding;
+        currentBinding.value = actor->GetPartyBotBindingGeneration();
         if (!currentBinding.IsValid())
             return 0;
 

@@ -480,6 +480,35 @@ public:
         return true;
     }
 
+    std::size_t RetireAbsentGroups(std::vector<GroupIdentity> const& activeGroups)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::size_t retired = 0;
+        for (auto itr = m_entries.begin(); itr != m_entries.end();)
+        {
+            bool active = false;
+            for (GroupIdentity const& group : activeGroups)
+                if (group.IsValid() && group.coreGroupId == itr->first &&
+                    group.generation == itr->second.generation)
+                {
+                    active = true;
+                    break;
+                }
+            if (active)
+            {
+                ++itr;
+                continue;
+            }
+            if (itr->second.authority)
+            {
+                itr->second.authority->Retire();
+                ++retired;
+            }
+            itr = m_entries.erase(itr);
+        }
+        return retired;
+    }
+
 private:
     struct Entry
     {

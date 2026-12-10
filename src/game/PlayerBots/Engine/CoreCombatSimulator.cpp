@@ -39852,7 +39852,7 @@ bool RunGroupLifetimeGenerationSmokeTest()
 
 bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 {
-    using namespace PartyBotEngine::GroupRaid;
+    using namespace GroupRaid;
     using ::PartyBotEngine::GroupRaid::GroupIdentity;
     using ::PartyBotEngine::GroupRaid::GroupRosterCursor;
     using ::PartyBotEngine::GroupRaid::GroupRosterMember;
@@ -40460,8 +40460,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             // cross-Map Core object is resolved and no action is executed.
             member.mapObservation.inCombat = true;
             member.mapObservation.victimGuid =
-                static_cast<PartyBotEngine::Guid>(0xF000000000000000ULL) +
-                static_cast<PartyBotEngine::Guid>(botOrdinal % 2u);
+                static_cast<Guid>(0xF000000000000000ULL) +
+                static_cast<Guid>(botOrdinal % 2u);
             ++botOrdinal;
         }
         if (botOrdinal != expectedBots ||

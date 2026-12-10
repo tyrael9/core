@@ -727,7 +727,8 @@ enum class AssignmentEventKind : std::uint8_t
     Interrupt,
     Expire,
     Cancel,
-    Transfer
+    Transfer,
+    RenewLease
 };
 
 enum class AssignmentApplyResult : std::uint8_t
@@ -746,8 +747,15 @@ enum class AssignmentApplyResult : std::uint8_t
     NotExpired,
     GenerationExhausted,
     InvalidState,
-    InvalidNewOwner
+    InvalidNewOwner,
+    InvalidLease,
+    StaleLease
 };
+
+// Candidate and renewal leases are deliberately short. Renewal must be
+// owner-originated, keep the same assignment generation, and extend no farther
+// than this bound beyond the owner's current Core tick.
+static const std::uint32_t MaxAssignmentLeaseDurationMs = 5000u;
 
 struct AssignmentRecord
 {
@@ -786,6 +794,7 @@ struct AssignmentEvent
     Guid actorGuid = 0;
     Guid newOwnerGuid = 0;
     std::uint32_t nowMs = 0;
+    std::uint32_t leaseUntilMs = 0;
 };
 
 inline bool InitializeAssignmentProposal(
@@ -865,7 +874,7 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         event.actorGuid == record.ownerGuid;
     bool const authorityActor = event.actorGuid == 0;
     if (static_cast<std::uint8_t>(event.kind) >
-        static_cast<std::uint8_t>(AssignmentEventKind::Transfer))
+        static_cast<std::uint8_t>(AssignmentEventKind::RenewLease))
         return AssignmentApplyResult::IllegalTransition;
 
     // Exact replay of terminal facts is harmless and does not mutate state.
@@ -924,10 +933,25 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             return AssignmentApplyResult::Applied;
 
         case AssignmentEventKind::Reject:
-            if (!authorityActor)
-                return AssignmentApplyResult::WrongOwner;
-            if (record.state != AssignmentState::Proposed)
-                return AssignmentApplyResult::IllegalTransition;
+            // The authority may reject a proposal before assignment. Once
+            // addressed, only the exact owner may reject work it cannot safely
+            // perform; another Bot cannot release the shared slot.
+            if (authorityActor)
+            {
+                if (record.state == AssignmentState::Rejected)
+                    return AssignmentApplyResult::Duplicate;
+                if (record.state != AssignmentState::Proposed)
+                    return AssignmentApplyResult::IllegalTransition;
+            }
+            else
+            {
+                if (!ownerMatches)
+                    return AssignmentApplyResult::WrongOwner;
+                if (record.state != AssignmentState::Assigned &&
+                    record.state != AssignmentState::Transferred &&
+                    record.state != AssignmentState::InFlight)
+                    return AssignmentApplyResult::IllegalTransition;
+            }
             record.state = AssignmentState::Rejected;
             return AssignmentApplyResult::Applied;
 
@@ -985,6 +1009,33 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             // Transferred state requires it to acknowledge execution via Start.
             record.state = AssignmentState::Transferred;
             return AssignmentApplyResult::Applied;
+
+        case AssignmentEventKind::RenewLease:
+        {
+            if (!ownerMatches)
+                return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
+                    AssignmentApplyResult::MissingOwner;
+            if (record.state != AssignmentState::InFlight || !record.hasExpiry)
+                return AssignmentApplyResult::IllegalTransition;
+            if (AssignmentDeadlineReached(event.nowMs, record.expiresAtMs))
+                return AssignmentApplyResult::StaleLease;
+
+            std::uint32_t const requestedDuration =
+                static_cast<std::uint32_t>(event.leaseUntilMs - event.nowMs);
+            if (!requestedDuration ||
+                requestedDuration > MaxAssignmentLeaseDurationMs)
+                return AssignmentApplyResult::InvalidLease;
+
+            std::uint32_t const currentRemaining =
+                static_cast<std::uint32_t>(record.expiresAtMs - event.nowMs);
+            if (requestedDuration == currentRemaining)
+                return AssignmentApplyResult::Duplicate;
+            if (requestedDuration < currentRemaining)
+                return AssignmentApplyResult::StaleLease;
+
+            record.expiresAtMs = event.leaseUntilMs;
+            return AssignmentApplyResult::Applied;
+        }
     }
 
     return AssignmentApplyResult::IllegalTransition;

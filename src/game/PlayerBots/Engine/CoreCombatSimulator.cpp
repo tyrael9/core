@@ -40859,7 +40859,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             GroupRaidCandidateBatch phase5Batch;
             CandidateProductionResult const phase5Produced = phase5Prepared
                 ? BuildGroupRaidCandidateBatch(
-                    phase5Observation, WorldTimer::getMSTime(), 5000u,
+                    phase5Observation, WorldTimer::getMSTime(), 4000u,
                     phase5Batch)
                 : CandidateProductionResult::InvalidObservation;
             phase5Prepared = phase5Prepared &&
@@ -40910,6 +40910,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     phase5BotAI->m_simulatorNewEngineTickCount > 0u;
 
                 AuthorizedAssignment renewedAssignment;
+                uint32 const renewalObservedAt = WorldTimer::getMSTime();
+                std::uint32_t const renewalRemaining = static_cast<std::uint32_t>(
+                    renewedAssignment.lifecycle.expiresAtMs - renewalObservedAt);
+                bool const renewalExtended = renewedAssignment.lifecycle.hasExpiry &&
+                    renewedAssignment.lifecycle.expiresAtMs !=
+                        phase5Accepted[0].lifecycle.expiresAtMs &&
+                    AssignmentDeadlineReached(
+                        renewedAssignment.lifecycle.expiresAtMs,
+                        phase5Accepted[0].lifecycle.expiresAtMs);
                 phase5LeaseRenewal = phase5OwnerDelivery &&
                     phase5BotAI->m_simulatorGroupRaidLeaseRenewalCount > 0u &&
                     phase4Authority->CopyAssignment(
@@ -40917,9 +40926,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     renewedAssignment.lifecycle.state == AssignmentState::InFlight &&
                     renewedAssignment.lifecycle.generation ==
                         startedAssignment.lifecycle.generation &&
-                    renewedAssignment.lifecycle.hasExpiry &&
-                    renewedAssignment.lifecycle.expiresAtMs !=
-                        phase5Accepted[0].lifecycle.expiresAtMs;
+                    renewalExtended && renewalRemaining > 0u &&
+                    renewalRemaining <= MaxAssignmentLeaseDurationMs;
             }
         }
 

@@ -39954,6 +39954,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5InterruptReplayDuplicate = false;
     bool phase5RebindCancelled = false;
     bool phase5StaleBindingRejected = false;
+    bool phase5StaleBindingTerminalRejected = false;
     bool phase5HostileCleaned = true;
     bool phase5DriftHostileCleaned = true;
 
@@ -41386,6 +41387,29 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         phase5RebindAssignmentId, phase5ReboundAssignment) &&
                     phase5ReboundAssignment.lifecycle.state ==
                         AssignmentState::Cancelled;
+                if (phase5RebindCancelled)
+                {
+                    // A delayed terminal from the previous same-GUID actor
+                    // binding must be fenced after the Bot has moved Maps.
+                    AssignmentEvent staleSuccess;
+                    staleSuccess.kind = AssignmentEventKind::Succeed;
+                    staleSuccess.group = phase5ReboundAssignment.lifecycle.group;
+                    staleSuccess.membership = phase5ReboundAssignment.lifecycle.membership;
+                    staleSuccess.hasEncounter = phase5ReboundAssignment.lifecycle.hasEncounter;
+                    staleSuccess.encounter = phase5ReboundAssignment.lifecycle.encounter;
+                    staleSuccess.id = phase5ReboundAssignment.lifecycle.id;
+                    staleSuccess.generation = phase5ReboundAssignment.lifecycle.generation;
+                    staleSuccess.actorGuid = phase5OwnerGuid;
+                    staleSuccess.actorBinding = phase5OwnerBinding;
+                    staleSuccess.nowMs = WorldTimer::getMSTime();
+                    AssignmentEvent staleInterrupt = staleSuccess;
+                    staleInterrupt.kind = AssignmentEventKind::Interrupt;
+                    phase5StaleBindingTerminalRejected =
+                        phase4Authority->ApplyEvent(staleSuccess) ==
+                            AuthorityResult::StaleOwnerBinding &&
+                        phase4Authority->ApplyEvent(staleInterrupt) ==
+                            AuthorityResult::StaleOwnerBinding;
+                }
                 phase5StaleBindingRejected = phase5RebindCancelled &&
                     !phase4Authority->CopyPendingAssignmentsForOwner(
                         phase5OwnerGuid, phase5OwnerBinding,
@@ -41542,7 +41566,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5LeaseRenewal && phase5TargetDeathSucceeded &&
         phase5SuccessReplayDuplicate && phase5VictimDriftInterrupted &&
         phase5InterruptReplayDuplicate && phase5RebindCancelled &&
-        phase5StaleBindingRejected;
+        phase5StaleBindingRejected && phase5StaleBindingTerminalRejected;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -41554,19 +41578,21 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Assignments20 == 2u && phase4Assignments40 == 2u;
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&
-        phase5StaleBindingRejected && phase5HostileCleaned;
+        phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
+        phase5HostileCleaned;
     sLog.Out(LOG_BASIC, phase5aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindPrepared=%u rebindCancelled=%u staleBindingRejected=%u hostileCleaned=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindPrepared=%u rebindCancelled=%u staleBindingRejected=%u staleTerminalRejected=%u hostileCleaned=%u.",
         phase5Prepared ? 1u : 0u, phase5WrongOwnerRejected ? 1u : 0u,
         phase5OwnerDelivery ? 1u : 0u,
         phase5OwnerDelivery ? 1u : 0u,
         phase5RebindReady ? 1u : 0u,
         phase5RebindCancelled ? 1u : 0u,
         phase5StaleBindingRejected ? 1u : 0u,
+        phase5StaleBindingTerminalRejected ? 1u : 0u,
         phase5HostileCleaned ? 1u : 0u);
     if (phase5aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected the stale binding.");
+            "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected both delayed old-binding Succeeded/Interrupted events.");
 
     bool const phase5bTerminalsPassed =
         phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate &&

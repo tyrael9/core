@@ -90,11 +90,13 @@ public:
 
     bool CopyCurrent(
         GroupRaid::GroupIdentity const& group,
+        GroupRaid::MembershipGeneration membership,
         std::uint32_t nowMs,
         std::uint32_t maxAgeMs,
         GroupRaid::GroupRaidObservation& observation) const
     {
-        if (!group.IsValid() || maxAgeMs >= 0x80000000u)
+        if (!group.IsValid() || !membership.IsValid() ||
+            maxAgeMs >= 0x80000000u)
             return false;
 
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -102,6 +104,7 @@ public:
             m_entries.find(group.coreGroupId);
         if (itr == m_entries.end() ||
             itr->second.observation.group != group ||
+            itr->second.observation.membership != membership ||
             !itr->second.observation.epoch.IsValid() ||
             !GroupRaid::IsValidObservationCompleteness(
                 itr->second.observation.completeness))

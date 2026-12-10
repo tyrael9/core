@@ -32,7 +32,7 @@ GroupRaidObservation MakeObservation(std::uint64_t epoch, std::uint64_t membersh
     }
     return o;
 }
-AssignmentCandidate MakeMakeCandidate(Guid owner, Guid subject, std::uint32_t priority) {
+AssignmentCandidate MakeCandidate(Guid owner, Guid subject, std::uint32_t priority) {
     AssignmentCandidate c;
     c.ownerGuid = owner; c.ownerBinding.value = 1;
     c.slot.responsibility = AssignmentResponsibility::AddOwnership;

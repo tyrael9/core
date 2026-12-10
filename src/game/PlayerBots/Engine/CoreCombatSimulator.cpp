@@ -39935,6 +39935,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5Prepared = false;
     bool phase5WrongOwnerRejected = false;
     bool phase5OwnerDelivery = false;
+    bool phase5LeaseRenewal = false;
     bool phase5RebindCancelled = false;
     bool phase5StaleBindingRejected = false;
     bool phase5HostileCleaned = true;
@@ -40907,6 +40908,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     startedAssignment.lifecycle.ownerGuid == phase5OwnerGuid &&
                     startedAssignment.ownerBinding == phase5OwnerBinding &&
                     phase5BotAI->m_simulatorNewEngineTickCount > 0u;
+
+                AuthorizedAssignment renewedAssignment;
+                phase5LeaseRenewal = phase5OwnerDelivery &&
+                    phase5BotAI->m_simulatorGroupRaidLeaseRenewalCount > 0u &&
+                    phase4Authority->CopyAssignment(
+                        phase5AssignmentId, renewedAssignment) &&
+                    renewedAssignment.lifecycle.state == AssignmentState::InFlight &&
+                    renewedAssignment.lifecycle.generation ==
+                        startedAssignment.lifecycle.generation &&
+                    renewedAssignment.lifecycle.hasExpiry &&
+                    renewedAssignment.lifecycle.expiresAtMs !=
+                        startedAssignment.lifecycle.expiresAtMs;
             }
         }
 
@@ -41170,7 +41183,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u &&
         phase5Prepared && phase5WrongOwnerRejected && phase5OwnerDelivery &&
-        phase5RebindCancelled && phase5StaleBindingRejected;
+        phase5LeaseRenewal && phase5RebindCancelled && phase5StaleBindingRejected;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -41180,10 +41193,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
         phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
         phase4Assignments20 == 2u && phase4Assignments40 == 2u;
-    bool const phase5Passed = phase5Prepared && phase5WrongOwnerRejected &&
+    bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5HostileCleaned;
-    sLog.Out(LOG_BASIC, phase5Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+    sLog.Out(LOG_BASIC, phase5aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 5a addressed delivery: prepared=%u wrongOwnerRejected=%u ownerDelivery=%u inFlight=%u rebindCancelled=%u staleBindingRejected=%u hostileCleaned=%u.",
         phase5Prepared ? 1u : 0u, phase5WrongOwnerRejected ? 1u : 0u,
         phase5OwnerDelivery ? 1u : 0u,
@@ -41191,9 +41204,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5RebindCancelled ? 1u : 0u,
         phase5StaleBindingRejected ? 1u : 0u,
         phase5HostileCleaned ? 1u : 0u);
-    if (phase5Passed)
+    if (phase5aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected the stale binding.");
+
+    bool const phase5bPassed = phase5LeaseRenewal;
+    sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 5b InFlight lease renewal: renewed=%u sameGeneration=%u boundedByMaxLease=%u.",
+        phase5LeaseRenewal ? 1u : 0u,
+        phase5LeaseRenewal ? 1u : 0u,
+        phase5LeaseRenewal ? 1u : 0u);
+    if (phase5bPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the owning-Map NewEngine host renewed its exact InFlight AddOwnership lease after live same-Map victim validation without changing the AssignmentGeneration.");
     sLog.Out(LOG_BASIC, phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration: authority20=%u candidates20=%u partitions20=%u assignments20=%u authority40=%u candidates40=%u partitions40=%u assignments40=%u singleAuthority=%u transferRebind=%u partialFailClosed=%u recovery=%u retired=%u.",
         phase4Authority20 ? 1u : 0u, phase4Candidates20, phase4Partitions20,
@@ -41205,11 +41228,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase4Passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: one process-wide Group authority consumed one candidate batch from all four live Core Map partitions at 20 and 40 members; cross-Map contenders collapsed to deterministic unique target owners, Bot transfer fenced the previous binding, Partial expiry cancelled all assignments, Complete recovery reopened arbitration, and Group teardown retired the authority.");
-    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed && phase5Passed
+    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed &&
+                 phase5aPassed && phase5bPassed
                  ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5a final result: passed=%u cleanup=%u phase4=%u phase5=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5 lifecycle result: passed=%u cleanup=%u phase4=%u phase5a=%u phase5b=%u.",
         passed ? 1u : 0u, cleanupPassed ? 1u : 0u,
-        phase4Passed ? 1u : 0u, phase5Passed ? 1u : 0u);
+        phase4Passed ? 1u : 0u, phase5aPassed ? 1u : 0u,
+        phase5bPassed ? 1u : 0u);
     sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u reducer20=%u reducer40=%u reducerTransfer=%u reducerExpiry=%u reducerRecovery=%u botSnapshots20=%u botSnapshots40=%u botSnapshotsTransfer=%u botSnapshotsPartialExpiry=%u botSnapshotsRecovery=%u reducerEpoch20=%llu reducerEpoch40=%llu reducerEpochTransfer=%llu reducerEpochExpiry=%llu reducerEpochRecovery=%llu cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,

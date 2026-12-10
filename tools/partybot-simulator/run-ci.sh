@@ -719,6 +719,18 @@ for expected in "mapCount=4" "mapCapacitySafe=1" "roster20=1" "partitions20=1" "
         exit 1
     fi
 done
+phase4_scale_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 4 cross-Map arbitration:' "$LOG_FILE" | tail -n 1)"
+for expected in "authority20=1" "candidates20=8" "partitions20=4" "assignments20=2" "authority40=1" "candidates40=20" "partitions40=4" "assignments40=2" "singleAuthority=1" "transferRebind=1" "partialFailClosed=1" "recovery=1" "retired=1"; do
+    if [[ "$phase4_scale_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Phase 4 cross-Map arbitration assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: one process-wide Group authority consumed one candidate batch from all four live Core Map partitions at 20 and 40 members; cross-Map contenders collapsed to deterministic unique target owners, Bot transfer fenced the previous binding, Partial expiry cancelled all assignments, Complete recovery reopened arbitration, and Group teardown retired the authority." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] Phase 4 Core-backed cross-Map arbitration PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 phase2c_min_map_capacity="$(printf '%s\n' "$phase2c_scale_line" | sed -nE 's/.*minMapCapacity=([0-9]+).*/\1/p')"
 if [[ -z "$phase2c_min_map_capacity" || "$phase2c_min_map_capacity" -lt 11 ]]; then
     echo "[PartyBotSimulator] Phase 2c scale fixture did not prove at least eleven player slots on every Map." | tee -a "$LOG_FILE"

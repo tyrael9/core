@@ -5,7 +5,8 @@ OUT="$(mktemp /tmp/partybot-engine-tests.XXXXXX)"
 OUT_SOURCE_SET="$(mktemp /tmp/partybot-source-set-tests.XXXXXX)"
 OUT_SPELL_RATE="$(mktemp /tmp/partybot-spell-rate-tests.XXXXXX)"
 OUT_RAID_REDUCER="$(mktemp /tmp/partybot-raid-reducer-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER"' EXIT
+OUT_RAID_AUTHORITY="$(mktemp /tmp/partybot-raid-authority-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.cpp" \
@@ -33,7 +34,5 @@ c++ -std=c++14 -Wall -Wextra -pedantic \
     -o "$OUT_RAID_REDUCER"
 "$OUT_RAID_REDUCER"
 
-OUT_RAID_AUTHORITY="$(mktemp /tmp/partybot-raid-authority-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/Engine" "$ROOT/src/game/PlayerBots/Engine/tests/GroupRaidAssignmentAuthorityTests.cpp" -o "$OUT_RAID_AUTHORITY"
 "$OUT_RAID_AUTHORITY"

@@ -1,6 +1,8 @@
 #include "GroupRaidAssignmentAuthority.h"
 #include <cstdlib>
 #include <iostream>
+#include <memory>
+#include <thread>
 
 using namespace PartyBotEngine::GroupRaid;
 using PartyBotEngine::Guid;
@@ -12,23 +14,39 @@ void Check(bool ok, char const* name) {
 }
 GroupIdentity MakeGroup() { GroupIdentity g; g.coreGroupId=77; g.generation=9; return g; }
 GroupRaidObservation MakeObservation(std::uint64_t epoch, std::uint64_t membership = 1,
-                                     ObservationCompleteness completeness = ObservationCompleteness::Complete) {
+                                     ObservationCompleteness completeness = ObservationCompleteness::Complete,
+                                     std::uint64_t bindingGeneration = 1) {
     GroupRaidObservation o;
     o.group.coreGroupId = 77; o.group.generation = 9;
     o.membership.value = membership; o.epoch.value = epoch;
     o.completeness = completeness;
+    o.rosterType = GroupRosterType::Raid;
     for (Guid guid : {Guid(100), Guid(200)}) {
         GroupRaidObservationMember m;
         m.rosterMember.guid = guid;
         m.rosterMember.participantKind = GroupParticipantKind::Bot;
         m.rosterMember.participantProvenance = GroupParticipantProvenance::PlayerBotRegistry;
+        m.completeness = ObservationCompleteness::Complete;
         m.hasMapObservation = true;
+        m.partition.mapId = 1; m.partition.instanceId = 1;
+        m.partition.lifetimeGeneration = 1;
         m.mapObservation.memberGuid = guid;
-        m.mapObservation.bindingGeneration.value = 1;
+        m.mapObservation.bindingGeneration.value = bindingGeneration;
         m.mapObservation.validFields = MemberFieldHealthResources;
         m.mapObservation.maxHealth = 100;
         m.mapObservation.health = 100;
         o.members.push_back(m);
+    }
+    if (completeness == ObservationCompleteness::Complete) {
+        GroupRaidObservationPartition partition;
+        partition.partition.mapId = 1; partition.partition.instanceId = 1;
+        partition.partition.lifetimeGeneration = 1;
+        partition.epoch.value = epoch;
+        partition.completeness = ObservationCompleteness::Complete;
+        partition.memberCount = 2;
+        partition.fresh = true;
+        partition.usable = true;
+        o.partitions.push_back(partition);
     }
     return o;
 }
@@ -51,6 +69,10 @@ void TestGroupIdentityAndGlobalConflict() {
     Check(accepted.size() == 1 && accepted[0].lifecycle.ownerGuid == 100,
           "tie breaks deterministically by owner GUID across Maps/subgroups");
     Check(authority.ActiveCount() == 1, "one global owner for one responsibility slot");
+    std::vector<AuthorizedAssignment> late;
+    Check(authority.Arbitrate({MakeCandidate(200, 900, 500)}, 101, late) ==
+          AuthorityResult::AlreadyArbitrated && late.empty(),
+          "one complete candidate batch is sealed per Group observation epoch");
 }
 void TestPriorityAndAtomicTransferFencing() {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -100,13 +122,98 @@ void TestWrongGroupAndBindingDrift() {
     std::vector<AuthorizedAssignment> accepted;
     authority.Arbitrate({stale}, 100, accepted);
     Check(accepted.empty(), "stale actor binding is not eligible");
+
+    Check(authority.PublishObservation(MakeObservation(2)) == AuthorityResult::Accepted,
+          "fresh complete epoch accepted");
+    authority.Arbitrate({MakeCandidate(100, 906, 20)}, 100, accepted);
+    Check(accepted.size() == 1, "current owner binding can receive an assignment");
+    Check(authority.PublishObservation(MakeObservation(3, 1,
+          ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "same roster with a rebound actor publishes a new observation");
+    Check(authority.ActiveCount() == 0,
+          "old actor binding is cancelled and cannot retain assignment ownership");
 }
+
+void TestExpiryAndDeterministicBatchBoundary() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    authority.PublishObservation(MakeObservation(1));
+    AssignmentCandidate expiring = MakeCandidate(200, 907, 5);
+    expiring.hasExpiry = true;
+    expiring.expiresAtMs = 150;
+    std::vector<AuthorizedAssignment> accepted;
+    authority.Arbitrate({expiring}, 100, accepted);
+    Check(accepted.size() == 1, "unexpired proposal receives the global slot");
+    AssignmentId expiredId;
+    if (!accepted.empty())
+        expiredId = accepted[0].lifecycle.id;
+
+    Check(authority.PublishObservation(MakeObservation(2)) == AuthorityResult::Accepted,
+          "next Group observation opens the next arbitration epoch");
+    authority.Arbitrate({MakeCandidate(100, 907, 50)}, 150, accepted);
+    Check(accepted.size() == 1 && accepted[0].lifecycle.ownerGuid == 100,
+          "expired owner releases its slot before the next global arbitration");
+    AuthorizedAssignment old;
+    Check(authority.CopyAssignment(expiredId, old) &&
+          old.lifecycle.state == AssignmentState::Expired,
+          "expired assignment is finalized through the shared lifecycle contract");
+    Check(authority.ActiveCount() == 1, "replacement assignment is the only active slot");
+}
+
+void TestProcessWideRegistryAndLifetimeFencing() {
+    GroupRaidAssignmentAuthorityRegistry& registry =
+        GroupRaidAssignmentAuthorityRegistry::Instance();
+    GroupIdentity group = MakeGroup();
+    std::shared_ptr<GroupRaidAssignmentAuthority> first = registry.Acquire(group);
+    std::shared_ptr<GroupRaidAssignmentAuthority> second = registry.Acquire(group);
+    Check(first && second && first.get() == second.get(),
+          "all consumers acquire one process-wide authority for a Group lifetime");
+    if (!first || !second)
+        return;
+
+    first->PublishObservation(MakeObservation(1));
+    std::vector<AuthorizedAssignment> accepted;
+    Check(second->Arbitrate({MakeCandidate(100, 908, 10)}, 100, accepted) ==
+          AuthorityResult::Accepted && accepted.size() == 1 && first->ActiveCount() == 1,
+          "separate callers share one global assignment namespace");
+
+    std::vector<std::shared_ptr<GroupRaidAssignmentAuthority> > handles(8);
+    std::vector<std::thread> threads;
+    for (std::size_t i = 0; i < handles.size(); ++i)
+        threads.push_back(std::thread([&registry, &handles, group, i]() {
+            handles[i] = registry.Acquire(group);
+        }));
+    for (std::thread& thread : threads)
+        thread.join();
+    bool allSame = true;
+    for (std::shared_ptr<GroupRaidAssignmentAuthority> const& handle : handles)
+        allSame = allSame && handle && handle.get() == first.get();
+    Check(allSame, "concurrent consumers cannot create duplicate Group authorities");
+
+    GroupIdentity successor = group;
+    ++successor.generation;
+    std::shared_ptr<GroupRaidAssignmentAuthority> next = registry.Acquire(successor);
+    Check(next && next.get() != first.get(),
+          "new Group lifetime receives a distinct authority");
+    Check(first->Arbitrate({}, 101, accepted) == AuthorityResult::Retired,
+          "superseded authority is fenced even while stale shared handles exist");
+    Check(!registry.Acquire(group), "older Group generation cannot resurrect authority");
+    Check(registry.Retire(successor), "Group lifetime retirement releases current authority");
+    Check(!registry.Acquire(successor), "retired Group lifetime cannot be reacquired");
+    GroupIdentity later = successor;
+    ++later.generation;
+    Check(static_cast<bool>(registry.Acquire(later)),
+          "strictly newer Group lifetime can acquire a fresh authority");
+    registry.Retire(later);
+}
+
 }
 int main() {
     TestGroupIdentityAndGlobalConflict();
     TestPriorityAndAtomicTransferFencing();
     TestMembershipAndPartialFencing();
     TestWrongGroupAndBindingDrift();
+    TestExpiryAndDeterministicBatchBoundary();
+    TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;
     std::cout << "PASS: Group/Raid global Assignment authority tests" << std::endl;
     return EXIT_SUCCESS;

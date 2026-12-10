@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -61,7 +62,7 @@ enum class AuthorityResult : std::uint8_t
     Accepted, Duplicate, InvalidGroup, WrongGroup, StaleMembership,
     StaleObservation, IncompleteObservation, InvalidCandidate, OwnerUnavailable,
     SlotConflict, MissingAssignment, LifecycleRejected, GenerationExhausted,
-    IdExhausted
+    IdExhausted, AlreadyArbitrated, StaleOwnerBinding, Expired, Retired
 };
 
 class GroupRaidAssignmentAuthority
@@ -76,11 +77,16 @@ public:
     AuthorityResult PublishObservation(GroupRaidObservation const& observation)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
         if (!m_group.IsValid())
             return AuthorityResult::InvalidGroup;
         if (observation.group != m_group)
             return AuthorityResult::WrongGroup;
-        if (!observation.membership.IsValid() || !observation.epoch.IsValid())
+        if (!observation.membership.IsValid() || !observation.epoch.IsValid() ||
+            !IsValidObservationCompleteness(observation.completeness) ||
+            (observation.completeness == ObservationCompleteness::Complete &&
+             !CompleteObservationIsWellFormed(observation)))
             return AuthorityResult::StaleObservation;
         if (m_hasObservation) {
             if (observation.membership.value < m_observation.membership.value)
@@ -92,10 +98,11 @@ public:
         m_hasObservation = true;
         m_observationUsable =
             observation.completeness == ObservationCompleteness::Complete;
+        m_arbitratedCurrentObservation = false;
         if (!m_observationUsable)
             CancelAllActiveLocked();
         else
-            ReconcileMembershipLocked();
+            ReconcileAssignmentsLocked();
         return m_observationUsable ? AuthorityResult::Accepted :
             AuthorityResult::IncompleteObservation;
     }
@@ -109,8 +116,17 @@ public:
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         accepted.clear();
+        if (m_retired)
+            return AuthorityResult::Retired;
         if (!m_hasObservation || !m_observationUsable)
             return AuthorityResult::IncompleteObservation;
+        // The caller must submit the complete Group-wide candidate set exactly
+        // once for this observation epoch. Per-Bot incremental arbitration
+        // would make ownership depend on scheduler arrival order.
+        if (m_arbitratedCurrentObservation)
+            return AuthorityResult::AlreadyArbitrated;
+        m_arbitratedCurrentObservation = true;
+        ExpireAssignmentsLocked(nowMs);
 
         std::sort(candidates.begin(), candidates.end(),
             [](AssignmentCandidate const& a, AssignmentCandidate const& b) {
@@ -121,11 +137,21 @@ public:
                 if (a.slot.responsibility != b.slot.responsibility)
                     return static_cast<std::uint8_t>(a.slot.responsibility) <
                         static_cast<std::uint8_t>(b.slot.responsibility);
-                return a.slot.discriminator < b.slot.discriminator;
+                if (a.slot.discriminator != b.slot.discriminator)
+                    return a.slot.discriminator < b.slot.discriminator;
+                if (a.id.value != b.id.value)
+                    return a.id.value < b.id.value;
+                if (a.ownerBinding.value != b.ownerBinding.value)
+                    return a.ownerBinding.value < b.ownerBinding.value;
+                if (a.hasExpiry != b.hasExpiry)
+                    return a.hasExpiry < b.hasExpiry;
+                return a.expiresAtMs < b.expiresAtMs;
             });
 
         for (AssignmentCandidate const& candidate : candidates) {
             if (!candidate.ownerGuid || !candidate.slot.subjectGuid ||
+                static_cast<std::uint8_t>(candidate.slot.responsibility) >
+                    static_cast<std::uint8_t>(AssignmentResponsibility::WorldInteraction) ||
                 !candidate.ownerBinding.IsValid() ||
                 (candidate.hasExpiry &&
                  AssignmentDeadlineReached(nowMs, candidate.expiresAtMs)))
@@ -179,6 +205,8 @@ public:
                                    MemberBindingGeneration())
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
         if (event.group != m_group)
             return AuthorityResult::WrongGroup;
         if (!m_hasObservation || !m_observationUsable)
@@ -189,6 +217,12 @@ public:
         if (it == m_records.end())
             return AuthorityResult::MissingAssignment;
         AuthorizedAssignment& assignment = it->second;
+        if (event.kind != AssignmentEventKind::Expire &&
+            ExpireAssignmentLocked(assignment, event.nowMs))
+            return AuthorityResult::Expired;
+        if (event.actorGuid &&
+            !OwnerIsCurrentBot(event.actorGuid, assignment.ownerBinding))
+            return AuthorityResult::StaleOwnerBinding;
         AssignmentRecord next = assignment.lifecycle;
         AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
         if (result == AssignmentApplyResult::Duplicate)
@@ -212,6 +246,7 @@ public:
     bool CopyAssignment(AssignmentId id, AuthorizedAssignment& out) const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired) return false;
         auto it = m_records.find(id.value);
         if (it == m_records.end()) return false;
         out = it->second;
@@ -221,49 +256,161 @@ public:
     std::size_t ActiveCount() const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        return m_slots.size();
+        return m_retired ? 0 : m_slots.size();
+    }
+
+    bool Retire()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return false;
+        CancelAllActiveLocked();
+        m_observationUsable = false;
+        m_retired = true;
+        return true;
     }
 
 private:
+    bool CompleteObservationIsWellFormed(
+        GroupRaidObservation const& observation) const
+    {
+        if (!IsValidGroupRosterType(observation.rosterType) ||
+            observation.rosterType == GroupRosterType::Unknown ||
+            observation.members.empty() ||
+            observation.members.size() > MaxGroupRaidMembers ||
+            observation.partitions.empty() ||
+            observation.partitions.size() > MaxGroupRaidPartitions ||
+            observation.issues != GroupRaidIssueNone)
+            return false;
+
+        std::size_t partitionMemberCount = 0;
+        for (std::size_t i = 0; i < observation.partitions.size(); ++i) {
+            GroupRaidObservationPartition const& partition = observation.partitions[i];
+            if (!partition.partition.IsValid() || !partition.epoch.IsValid() ||
+                partition.completeness != ObservationCompleteness::Complete ||
+                !partition.fresh || !partition.usable)
+                return false;
+            partitionMemberCount += partition.memberCount;
+            for (std::size_t j = i + 1; j < observation.partitions.size(); ++j) {
+                GroupRaidObservationPartition const& other = observation.partitions[j];
+                if (partition.partition.mapId == other.partition.mapId &&
+                    partition.partition.instanceId == other.partition.instanceId)
+                    return false;
+            }
+        }
+        if (partitionMemberCount != observation.members.size())
+            return false;
+
+        for (std::size_t i = 0; i < observation.members.size(); ++i) {
+            GroupRaidObservationMember const& member = observation.members[i];
+            if (!member.rosterMember.IsValid(observation.rosterType) ||
+                (i && observation.members[i - 1].rosterMember.guid >=
+                    member.rosterMember.guid) ||
+                member.completeness != ObservationCompleteness::Complete ||
+                !member.hasMapObservation ||
+                !member.partition.IsValid() ||
+                !member.mapObservation.IsValid() ||
+                member.mapObservation.memberGuid != member.rosterMember.guid)
+                return false;
+
+            std::size_t partitionMatches = 0;
+            for (GroupRaidObservationPartition const& partition : observation.partitions)
+                if (partition.partition == member.partition)
+                    ++partitionMatches;
+            if (partitionMatches != 1)
+                return false;
+        }
+        return true;
+    }
+
     bool OwnerIsCurrentBot(Guid guid, MemberBindingGeneration binding) const
     {
-        for (GroupRaidObservationMember const& member : m_observation.members)
-            if (member.rosterMember.guid == guid)
-                return member.rosterMember.participantKind == GroupParticipantKind::Bot &&
-                    member.hasMapObservation &&
-                    member.mapObservation.bindingGeneration == binding;
-        return false;
+        if (!guid || !binding.IsValid())
+            return false;
+        std::size_t matches = 0;
+        for (GroupRaidObservationMember const& member : m_observation.members) {
+            if (member.rosterMember.guid != guid)
+                continue;
+            ++matches;
+            if (member.rosterMember.participantKind != GroupParticipantKind::Bot ||
+                !member.hasMapObservation ||
+                member.mapObservation.memberGuid != guid ||
+                !member.mapObservation.IsValid() ||
+                member.mapObservation.bindingGeneration != binding)
+                return false;
+        }
+        return matches == 1;
+    }
+
+    void CancelAssignmentLocked(AuthorizedAssignment& assignment)
+    {
+        AssignmentRecord& record = assignment.lifecycle;
+        if (!IsActiveAssignmentState(record.state))
+            return;
+        AssignmentEvent cancel;
+        cancel.kind = AssignmentEventKind::Cancel;
+        cancel.group = record.group;
+        cancel.membership = record.membership;
+        cancel.hasEncounter = record.hasEncounter;
+        cancel.encounter = record.encounter;
+        cancel.id = record.id;
+        cancel.generation = record.generation;
+        ApplyAssignmentEvent(record, cancel);
+    }
+
+    bool ExpireAssignmentLocked(
+        AuthorizedAssignment& assignment, std::uint32_t nowMs)
+    {
+        AssignmentRecord& record = assignment.lifecycle;
+        if (!IsActiveAssignmentState(record.state) || !record.hasExpiry ||
+            !AssignmentDeadlineReached(nowMs, record.expiresAtMs))
+            return false;
+        AssignmentEvent expire;
+        expire.kind = AssignmentEventKind::Expire;
+        expire.group = record.group;
+        expire.membership = record.membership;
+        expire.hasEncounter = record.hasEncounter;
+        expire.encounter = record.encounter;
+        expire.id = record.id;
+        expire.generation = record.generation;
+        expire.nowMs = nowMs;
+        if (ApplyAssignmentEvent(record, expire) != AssignmentApplyResult::Applied)
+            return false;
+        m_slots.erase(assignment.slot);
+        return true;
+    }
+
+    void ExpireAssignmentsLocked(std::uint32_t nowMs)
+    {
+        for (auto& pair : m_records)
+            ExpireAssignmentLocked(pair.second, nowMs);
     }
 
     void CancelAllActiveLocked()
     {
-        for (auto& pair : m_records) {
-            AssignmentRecord& record = pair.second.lifecycle;
-            if (!IsActiveAssignmentState(record.state)) continue;
-            AssignmentEvent cancel;
-            cancel.kind = AssignmentEventKind::Cancel;
-            cancel.group = record.group;
-            cancel.membership = record.membership;
-            cancel.hasEncounter = record.hasEncounter;
-            cancel.encounter = record.encounter;
-            cancel.id = record.id;
-            cancel.generation = record.generation;
-            ApplyAssignmentEvent(record, cancel);
-        }
+        for (auto& pair : m_records)
+            CancelAssignmentLocked(pair.second);
         m_slots.clear();
     }
 
-    void ReconcileMembershipLocked()
+    void ReconcileAssignmentsLocked()
     {
         for (auto& pair : m_records) {
-            AssignmentRecord& record = pair.second.lifecycle;
-            if (!IsActiveAssignmentState(record.state) ||
-                record.membership == m_observation.membership)
+            AuthorizedAssignment& assignment = pair.second;
+            AssignmentRecord& record = assignment.lifecycle;
+            if (!IsActiveAssignmentState(record.state))
                 continue;
-            // Membership drift is a hard fence: old assignments cannot be
-            // transferred or completed against the successor roster.
-            m_slots.erase(pair.second.slot);
-            record.state = AssignmentState::Cancelled;
+            bool const staleMembership =
+                record.membership != m_observation.membership;
+            bool const staleOwnerBinding =
+                !OwnerIsCurrentBot(record.ownerGuid, assignment.ownerBinding);
+            if (!staleMembership && !staleOwnerBinding)
+                continue;
+            // Use the shared lifecycle contract rather than mutating state
+            // behind it. A rebind requires reacquisition or transfer to a
+            // different current Bot; the old actor binding is fenced.
+            CancelAssignmentLocked(assignment);
+            m_slots.erase(assignment.slot);
         }
     }
 
@@ -272,9 +419,82 @@ private:
     GroupRaidObservation m_observation;
     bool m_hasObservation = false;
     bool m_observationUsable = false;
+    bool m_arbitratedCurrentObservation = false;
+    bool m_retired = false;
     std::uint64_t m_nextId = 1;
     std::map<std::uint64_t, AuthorizedAssignment> m_records;
     std::map<AssignmentSlot, std::uint64_t> m_slots;
+};
+
+
+// Process-wide owner registry: every consumer for a Core Group lifetime must
+// obtain the same authority object. The key is the Core Group ID; generation
+// changes fence and retire the previous lifetime before a successor is made.
+class GroupRaidAssignmentAuthorityRegistry
+{
+public:
+    static GroupRaidAssignmentAuthorityRegistry& Instance()
+    {
+        static GroupRaidAssignmentAuthorityRegistry registry;
+        return registry;
+    }
+
+    std::shared_ptr<GroupRaidAssignmentAuthority> Acquire(GroupIdentity group)
+    {
+        if (!group.IsValid())
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(group.coreGroupId);
+        if (it == m_entries.end()) {
+            Entry entry;
+            entry.generation = group.generation;
+            entry.authority.reset(new GroupRaidAssignmentAuthority(group));
+            auto inserted = m_entries.emplace(group.coreGroupId, entry);
+            return inserted.first->second.authority;
+        }
+
+        Entry& entry = it->second;
+        if (group.generation < entry.generation)
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        if (group.generation == entry.generation)
+            return entry.authority; // null means this lifetime was retired.
+
+        if (entry.authority)
+            entry.authority->Retire();
+        entry.generation = group.generation;
+        entry.authority.reset(new GroupRaidAssignmentAuthority(group));
+        return entry.authority;
+    }
+
+    bool Retire(GroupIdentity group)
+    {
+        if (!group.IsValid())
+            return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(group.coreGroupId);
+        if (it == m_entries.end() || it->second.generation != group.generation ||
+            !it->second.authority)
+            return false;
+        it->second.authority->Retire();
+        it->second.authority.reset();
+        return true;
+    }
+
+private:
+    struct Entry
+    {
+        std::uint64_t generation = 0;
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    };
+
+    GroupRaidAssignmentAuthorityRegistry() {}
+    GroupRaidAssignmentAuthorityRegistry(
+        GroupRaidAssignmentAuthorityRegistry const&) = delete;
+    GroupRaidAssignmentAuthorityRegistry& operator=(
+        GroupRaidAssignmentAuthorityRegistry const&) = delete;
+
+    std::mutex m_mutex;
+    std::map<std::uint32_t, Entry> m_entries;
 };
 
 } // namespace GroupRaid

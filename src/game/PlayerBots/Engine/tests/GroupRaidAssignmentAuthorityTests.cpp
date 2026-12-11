@@ -423,6 +423,100 @@ void TestOwnerTypedTerminalOutcomes() {
     }
 }
 
+void TestExactCoreActionAssignmentCorrelation()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "action correlation starts from one complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 970, 50)}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "Group authority creates an addressed action responsibility");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const assignment = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 101;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "exact owner enters InFlight before action dispatch");
+
+    AssignmentEvent bind = start;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.actionId = 0xabc123u;
+    bind.actionTargetGuid = 970;
+    bind.actionSpellId = 585u;
+    bind.nowMs = 102;
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+          "owner binds the real Core action to its exact assignment generation");
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Duplicate,
+          "exact action binding replay is idempotent");
+
+    AuthorizedAssignment bound;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.executionActionId == bind.actionId &&
+              bound.lifecycle.executionTargetGuid == bind.actionTargetGuid &&
+              bound.lifecycle.executionSpellId == bind.actionSpellId &&
+              bound.lifecycle.state == AssignmentState::InFlight,
+          "assignment retains the exact Core action identity without changing generation");
+
+    AssignmentEvent foreignActionTerminal = bind;
+    foreignActionTerminal.kind = AssignmentEventKind::Succeed;
+    foreignActionTerminal.actionId += 1;
+    foreignActionTerminal.nowMs = 103;
+    Check(authority.ApplyEvent(foreignActionTerminal) == AuthorityResult::LifecycleRejected,
+          "another Engine/Core action cannot satisfy the assignment");
+
+    AssignmentEvent wrongTargetTerminal = bind;
+    wrongTargetTerminal.kind = AssignmentEventKind::Fail;
+    wrongTargetTerminal.actionTargetGuid += 1;
+    wrongTargetTerminal.nowMs = 104;
+    Check(authority.ApplyEvent(wrongTargetTerminal) == AuthorityResult::LifecycleRejected,
+          "a terminal for a different Core target cannot close the assignment");
+
+    AssignmentEvent wrongSpellTerminal = bind;
+    wrongSpellTerminal.kind = AssignmentEventKind::Interrupt;
+    wrongSpellTerminal.actionSpellId = 118u;
+    wrongSpellTerminal.nowMs = 105;
+    Check(authority.ApplyEvent(wrongSpellTerminal) == AuthorityResult::LifecycleRejected,
+          "a terminal for a different Core spell cannot close the assignment");
+
+    AssignmentEvent wrongOwnerTerminal = bind;
+    wrongOwnerTerminal.kind = AssignmentEventKind::Succeed;
+    wrongOwnerTerminal.actorGuid = 200;
+    wrongOwnerTerminal.actorBinding = binding;
+    wrongOwnerTerminal.nowMs = 106;
+    Check(authority.ApplyEvent(wrongOwnerTerminal) == AuthorityResult::StaleOwnerBinding,
+          "a peer Bot cannot report another owner's Core action terminal");
+
+    AssignmentEvent actionSucceeded = bind;
+    actionSucceeded.kind = AssignmentEventKind::Succeed;
+    actionSucceeded.nowMs = 107;
+    Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Accepted,
+          "matching real Core action terminal satisfies the global assignment");
+    Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Duplicate,
+          "matching Core terminal replay is idempotent");
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::Satisfied &&
+              authority.ActiveCount() == 0,
+          "exact action completion releases the one Group-wide slot");
+
+    AssignmentEvent staleGeneration = actionSucceeded;
+    ++staleGeneration.generation.value;
+    staleGeneration.nowMs = 108;
+    Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
+          "a stale AssignmentGeneration cannot replay a Core terminal");
+}
+
 void TestRaidScaleOwnerLifecycleAt5_20_40()
 {
     std::uint32_t const memberCounts[] = {5u, 20u, 40u};

@@ -730,9 +730,49 @@ enum class AssignmentEventKind : std::uint8_t
     Transfer,
     RenewLease,
     // Bind one genuine Core-dispatched action to the addressed InFlight row.
-    // Subsequent Core Spell terminals must carry this exact identity.
-    BindAction
+    BindAction,
+    // Core action terminals are nested execution facts. They do not complete
+    // the longer-lived Group/Raid responsibility or release its global slot.
+    CoreActionSucceeded,
+    CoreActionFailed,
+    CoreActionInterrupted,
+    CoreActionRejected
 };
+
+enum class CoreActionOutcome : std::uint8_t
+{
+    None,
+    Succeeded,
+    Failed,
+    Interrupted,
+    Rejected
+};
+
+inline bool IsValidCoreActionOutcome(CoreActionOutcome outcome)
+{
+    return outcome == CoreActionOutcome::None ||
+        outcome == CoreActionOutcome::Succeeded ||
+        outcome == CoreActionOutcome::Failed ||
+        outcome == CoreActionOutcome::Interrupted ||
+        outcome == CoreActionOutcome::Rejected;
+}
+
+inline CoreActionOutcome CoreActionOutcomeForEvent(AssignmentEventKind kind)
+{
+    switch (kind)
+    {
+        case AssignmentEventKind::CoreActionSucceeded:
+            return CoreActionOutcome::Succeeded;
+        case AssignmentEventKind::CoreActionFailed:
+            return CoreActionOutcome::Failed;
+        case AssignmentEventKind::CoreActionInterrupted:
+            return CoreActionOutcome::Interrupted;
+        case AssignmentEventKind::CoreActionRejected:
+            return CoreActionOutcome::Rejected;
+        default:
+            return CoreActionOutcome::None;
+    }
+}
 
 enum class AssignmentApplyResult : std::uint8_t
 {
@@ -775,6 +815,12 @@ struct AssignmentRecord
     std::uint64_t executionActionId = 0;
     Guid executionTargetGuid = 0;
     std::uint32_t executionSpellId = 0;
+    // The most recent nested Core action result is retained for exact replay
+    // protection while the responsibility itself remains InFlight.
+    std::uint64_t lastCoreActionId = 0;
+    Guid lastCoreActionTargetGuid = 0;
+    std::uint32_t lastCoreActionSpellId = 0;
+    CoreActionOutcome lastCoreActionOutcome = CoreActionOutcome::None;
     AssignmentState state = AssignmentState::Proposed;
     bool hasExpiry = false;
     std::uint32_t expiresAtMs = 0;
@@ -786,6 +832,12 @@ struct AssignmentRecord
             IsValidAssignmentState(state) &&
             ((executionActionId == 0 && !executionTargetGuid && !executionSpellId) ||
              (executionActionId != 0 && executionTargetGuid && executionSpellId)) &&
+            ((lastCoreActionId == 0 && !lastCoreActionTargetGuid &&
+              !lastCoreActionSpellId && lastCoreActionOutcome == CoreActionOutcome::None) ||
+             (lastCoreActionId != 0 && lastCoreActionTargetGuid &&
+              lastCoreActionSpellId && lastCoreActionOutcome != CoreActionOutcome::None)) &&
+            IsValidCoreActionOutcome(lastCoreActionOutcome) &&
+            (!executionActionId || executionActionId != lastCoreActionId) &&
             (!hasEncounter || (encounter.IsValid() && encounter.group == group));
     }
 };
@@ -890,28 +942,42 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         event.actorGuid == record.ownerGuid;
     bool const authorityActor = event.actorGuid == 0;
     if (static_cast<std::uint8_t>(event.kind) >
-        static_cast<std::uint8_t>(AssignmentEventKind::BindAction))
+        static_cast<std::uint8_t>(AssignmentEventKind::CoreActionRejected))
         return AssignmentApplyResult::IllegalTransition;
 
-    // Exact replay of terminal facts is harmless and does not mutate state.
-    bool const exactActionIdentity = record.executionActionId
+    // Core action results are nested under the longer-lived assignment. Keep
+    // the last exact terminal so replay remains idempotent after the active
+    // action binding is cleared and a successor action may be dispatched.
+    bool const hasCoreActionTerminal =
+        CoreActionOutcomeForEvent(event.kind) != CoreActionOutcome::None;
+    bool const exactCurrentActionIdentity = record.executionActionId
         ? event.actionId == record.executionActionId &&
           event.actionTargetGuid == record.executionTargetGuid &&
           event.actionSpellId == record.executionSpellId
         : !event.actionId && !event.actionTargetGuid && !event.actionSpellId;
+    bool const exactLastActionIdentity = record.lastCoreActionId &&
+        event.actionId == record.lastCoreActionId &&
+        event.actionTargetGuid == record.lastCoreActionTargetGuid &&
+        event.actionSpellId == record.lastCoreActionSpellId;
+    if (hasCoreActionTerminal && exactLastActionIdentity &&
+        CoreActionOutcomeForEvent(event.kind) == record.lastCoreActionOutcome)
+        return AssignmentApplyResult::Duplicate;
     if (event.kind == AssignmentEventKind::BindAction &&
         record.state == AssignmentState::InFlight && ownerMatches &&
-        record.executionActionId && exactActionIdentity)
+        record.executionActionId && exactCurrentActionIdentity)
         return AssignmentApplyResult::Duplicate;
     if ((event.kind == AssignmentEventKind::Succeed &&
-         record.state == AssignmentState::Satisfied && ownerMatches && exactActionIdentity) ||
+         record.state == AssignmentState::Satisfied && ownerMatches &&
+         exactCurrentActionIdentity) ||
         (event.kind == AssignmentEventKind::Reject &&
          record.state == AssignmentState::Rejected &&
-         (ownerMatches || authorityActor) && exactActionIdentity) ||
+         (ownerMatches || authorityActor) && exactCurrentActionIdentity) ||
         (event.kind == AssignmentEventKind::Fail &&
-         record.state == AssignmentState::Failed && ownerMatches && exactActionIdentity) ||
+         record.state == AssignmentState::Failed && ownerMatches &&
+         exactCurrentActionIdentity) ||
         (event.kind == AssignmentEventKind::Interrupt &&
-         record.state == AssignmentState::Interrupted && ownerMatches && exactActionIdentity) ||
+         record.state == AssignmentState::Interrupted && ownerMatches &&
+         exactCurrentActionIdentity) ||
         (event.kind == AssignmentEventKind::Expire &&
          record.state == AssignmentState::Expired && authorityActor) ||
         (event.kind == AssignmentEventKind::Cancel &&
@@ -923,7 +989,9 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         event.kind == AssignmentEventKind::Reject ||
         event.kind == AssignmentEventKind::Fail ||
         event.kind == AssignmentEventKind::Interrupt;
-    if (isOwnerTerminal && !exactActionIdentity)
+    if (isOwnerTerminal && !exactCurrentActionIdentity)
+        return AssignmentApplyResult::WrongAction;
+    if (hasCoreActionTerminal && !exactCurrentActionIdentity)
         return AssignmentApplyResult::WrongAction;
 
     switch (event.kind)
@@ -1044,6 +1112,10 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             record.executionActionId = 0;
             record.executionTargetGuid = 0;
             record.executionSpellId = 0;
+            record.lastCoreActionId = 0;
+            record.lastCoreActionTargetGuid = 0;
+            record.lastCoreActionSpellId = 0;
+            record.lastCoreActionOutcome = CoreActionOutcome::None;
             // The new owner has the live generation immediately; the explicit
             // Transferred state requires it to acknowledge execution via Start.
             record.state = AssignmentState::Transferred;
@@ -1085,12 +1157,36 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
             if (record.state != AssignmentState::InFlight)
                 return AssignmentApplyResult::IllegalTransition;
             if (!event.actionId || !event.actionTargetGuid || !event.actionSpellId ||
-                record.executionActionId)
+                record.executionActionId ||
+                event.actionId == record.lastCoreActionId)
                 return AssignmentApplyResult::WrongAction;
             record.executionActionId = event.actionId;
             record.executionTargetGuid = event.actionTargetGuid;
             record.executionSpellId = event.actionSpellId;
             return AssignmentApplyResult::Applied;
+
+        case AssignmentEventKind::CoreActionSucceeded:
+        case AssignmentEventKind::CoreActionFailed:
+        case AssignmentEventKind::CoreActionInterrupted:
+        case AssignmentEventKind::CoreActionRejected:
+        {
+            if (!ownerMatches)
+                return record.ownerGuid ? AssignmentApplyResult::WrongOwner :
+                    AssignmentApplyResult::MissingOwner;
+            if (record.state != AssignmentState::InFlight ||
+                !record.executionActionId || !exactCurrentActionIdentity)
+                return AssignmentApplyResult::WrongAction;
+            record.lastCoreActionId = record.executionActionId;
+            record.lastCoreActionTargetGuid = record.executionTargetGuid;
+            record.lastCoreActionSpellId = record.executionSpellId;
+            record.lastCoreActionOutcome = CoreActionOutcomeForEvent(event.kind);
+            // Clear only the completed action binding. The Group/Raid
+            // responsibility remains InFlight and retains its global slot.
+            record.executionActionId = 0;
+            record.executionTargetGuid = 0;
+            record.executionSpellId = 0;
+            return AssignmentApplyResult::Applied;
+        }
     }
 
     return AssignmentApplyResult::IllegalTransition;

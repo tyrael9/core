@@ -57,6 +57,27 @@ MapMemberObservation MakeMember(Guid guid, std::uint64_t binding = 1)
     return member;
 }
 
+MapMemberPartitionCursor MakePartition(
+    GroupRosterCursor const& roster, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t lifetime,
+    std::vector<Guid> const& guids, std::uint32_t sampledAtMs = 1000)
+{
+    MapMemberPartitionCursor partition;
+    partition.group = roster.group;
+    partition.membership = roster.membership;
+    partition.partition.mapId = mapId;
+    partition.partition.instanceId = instanceId;
+    partition.partition.lifetimeGeneration = lifetime;
+    partition.epoch.value = 1;
+    partition.sampledAtMs = sampledAtMs;
+    partition.completeness = ObservationCompleteness::Complete;
+    partition.initialized = true;
+    partition.hasCompleteObservation = true;
+    for (Guid guid : guids)
+        partition.members.push_back(MakeMember(guid));
+    return partition;
+}
+
 void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
 {
     GroupRosterCursor roster = MakeRoster(2);
@@ -124,26 +145,6 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
           "healer identity without a class value is rejected");
 }
 
-MapMemberPartitionCursor MakePartition(
-    GroupRosterCursor const& roster, std::uint32_t mapId,
-    std::uint32_t instanceId, std::uint64_t lifetime,
-    std::vector<Guid> const& guids, std::uint32_t sampledAtMs = 1000)
-{
-    MapMemberPartitionCursor partition;
-    partition.group = roster.group;
-    partition.membership = roster.membership;
-    partition.partition.mapId = mapId;
-    partition.partition.instanceId = instanceId;
-    partition.partition.lifetimeGeneration = lifetime;
-    partition.epoch.value = 1;
-    partition.sampledAtMs = sampledAtMs;
-    partition.completeness = ObservationCompleteness::Complete;
-    partition.initialized = true;
-    partition.hasCompleteObservation = true;
-    for (Guid guid : guids)
-        partition.members.push_back(MakeMember(guid));
-    return partition;
-}
 
 bool HasMemberObservation(
     GroupRaidObservation const& observation, Guid guid)

@@ -834,6 +834,20 @@ if ! grep -Fq "[PartyBotSimulator] PASS: the real Group-wide Heal candidate prod
     exit 1
 fi
 
+# 7C.6g proves that the second additive owner also executes a real Core Heal.
+# Each owner's ActionId must be fenced to its own assignment generation.
+phase6g_second_heal_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6g second real Heal:' "$LOG_FILE" | tail -n 1)"
+for expected in "ownerStarted=1" "actionDispatched=1" "exactCoreSpellBound=1" "healEffect=1" "succeededTerminal=1" "crossOwnerRejected=1" "firstAssignmentPreserved=1"; do
+    if [[ "$phase6g_second_heal_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] 7C.6g second real Heal lifecycle missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: the second addressed Priest Bot started and completed its own real Root Core Heal; its ActionId/AssignmentId/Generation terminal was independent, each owner's ActionId was rejected against the other slot, and the first Heal assignment retained its own successful terminal." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] 7C.6g independent second Core Heal PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 phase2c_min_map_capacity="$(printf '%s\n' "$phase2c_scale_line" | sed -nE 's/.*minMapCapacity=([0-9]+).*/\1/p')"
 if [[ -z "$phase2c_min_map_capacity" || "$phase2c_min_map_capacity" -lt 11 ]]; then
     echo "[PartyBotSimulator] Phase 2c scale fixture did not prove at least eleven player slots on every Map." | tee -a "$LOG_FILE"

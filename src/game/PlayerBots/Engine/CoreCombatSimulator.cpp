@@ -41942,12 +41942,16 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     actionAssignments[0].lifecycle.id,
                                     actionCompleted);
                             phase5CoreActionBound = copiedActionCompleted &&
-                                actionCompleted.lifecycle.executionActionId ==
+                                actionCompleted.lifecycle.state == AssignmentState::InFlight &&
+                                !actionCompleted.lifecycle.executionActionId &&
+                                actionCompleted.lifecycle.lastCoreActionId ==
                                     phase5CoreActionId &&
-                                actionCompleted.lifecycle.executionTargetGuid ==
+                                actionCompleted.lifecycle.lastCoreActionTargetGuid ==
                                     actionHostile->GetObjectGuid().GetRawValue() &&
-                                actionCompleted.lifecycle.executionSpellId ==
-                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+                                actionCompleted.lifecycle.lastCoreActionSpellId ==
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                actionCompleted.lifecycle.lastCoreActionOutcome ==
+                                    CoreActionOutcome::Succeeded;
                             phase5CoreActionTerminalSucceeded = terminalProbeAdded &&
                                 coreTerminalProbe->events.size() == 1u &&
                                 coreTerminalProbe->events[0].actionId == phase5CoreActionId &&
@@ -41958,12 +41962,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 coreTerminalProbe->events[0].status ==
                                     CoreSpellTerminalStatus::Succeeded &&
                                 copiedActionCompleted &&
-                                actionCompleted.lifecycle.state == AssignmentState::Satisfied;
+                                actionCompleted.lifecycle.state == AssignmentState::InFlight &&
+                                phase4Authority->ActiveCount() > 0u;
 
                             if (phase5CoreActionTerminalSucceeded)
                             {
                                 AssignmentEvent actionReplay;
-                                actionReplay.kind = AssignmentEventKind::Succeed;
+                                actionReplay.kind = AssignmentEventKind::CoreActionSucceeded;
                                 actionReplay.group = identity;
                                 actionReplay.membership = actionCompleted.lifecycle.membership;
                                 actionReplay.hasEncounter = actionCompleted.lifecycle.hasEncounter;

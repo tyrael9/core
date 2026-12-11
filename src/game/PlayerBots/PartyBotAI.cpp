@@ -1222,6 +1222,7 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
     // the authority rechecks Group lifetime, membership and actor binding.
     if (engineAction && actionId && m_pendingGroupRaidActionBound &&
         actionId == m_pendingGroupRaidCoreActionId &&
+        m_pendingGroupRaidActionSpellBound &&
         targetGuid == m_pendingGroupRaidActionTargetGuid &&
         spellId == m_pendingGroupRaidActionSpellId && me &&
         me->GetPartyBotBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
@@ -1506,6 +1507,7 @@ bool PartyBotAI::StartDirectHeal(
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
         m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
+        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
         !CanCastDirectHeal(context, targetGuid, spellId))
         return false;
 
@@ -1559,13 +1561,16 @@ bool PartyBotAI::StartDirectHeal(
     }
     if (!observedOwner || !observedRecipient ||
         observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+        observedOwner->completeness != ObservationCompleteness::Complete ||
         !observedOwner->hasMapObservation ||
         observedOwner->mapObservation.bindingGeneration != ownerBinding ||
+        !observedOwner->mapObservation.alive ||
         !observedOwner->mapObservation.isHealerBot ||
         !(observedOwner->mapObservation.validFields & MemberFieldHealerIdentity) ||
         !(observedOwner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
         !observedRecipient->hasMapObservation ||
         observedRecipient->completeness != ObservationCompleteness::Complete ||
+        !(observedRecipient->mapObservation.validFields & MemberFieldHealthResources) ||
         observedRecipient->partition.mapId != me->GetMapId() ||
         observedRecipient->partition.instanceId != me->GetInstanceId() ||
         observedRecipient->partition.lifetimeGeneration !=

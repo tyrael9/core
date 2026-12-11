@@ -1039,6 +1039,11 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
                 return AssignmentApplyResult::GenerationExhausted;
             ++record.generation.value;
             record.ownerGuid = event.newOwnerGuid;
+            // Action correlation belongs to the predecessor generation and
+            // must not block a successor owner from binding its own Core action.
+            record.executionActionId = 0;
+            record.executionTargetGuid = 0;
+            record.executionSpellId = 0;
             // The new owner has the live generation immediately; the explicit
             // Transferred state requires it to acknowledge execution via Start.
             record.state = AssignmentState::Transferred;

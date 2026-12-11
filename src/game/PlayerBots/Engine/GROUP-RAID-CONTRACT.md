@@ -44,7 +44,7 @@ One complete Core Group is one tactical domain, whether its current roster is a 
 - Map/instance partitions may collect observations and execute Core actions on their owning map thread. They are data/ownership boundaries, not tactical boundaries.
 - Five-member tests remain fast regression fixtures. Product-scope contract acceptance includes mixed human/Bot rosters at 20 and 40 members.
 
-The Group/Raid identity, observation, global authority and addressed-owner foundations in 7C.1–7C.5, and additive Heal observations/coverage/receipt in 7C.6a–6d, are accepted at their documented evidence boundaries. Continue 7C.6e by connecting each additive Heal coverage slot to its exact owning-Bot Core action/terminal lifecycle. CC/Interrupt/Dispel execution and encounter-specific mechanics remain downstream.
+The Group/Raid identity, observation, global authority and addressed-owner foundations in 7C.1–7C.5, and additive Heal observations/coverage/receipt in 7C.6a–6d, are accepted at their documented evidence boundaries. 7C.6e now connects an individual additive Heal coverage slot to the owning Bot's Engine-issued Core action and genuine Core terminal; the next acceptance work is Trusted runtime, 20/40-member four-Map multi-healer overlap, actual failure/interruption and Bot-rebind coverage. CC/Interrupt/Dispel execution and encounter-specific mechanics remain downstream.
 
 ## 2. Identity and generations
 ## 2. Identity and generations

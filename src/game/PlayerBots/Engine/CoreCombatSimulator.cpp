@@ -39968,6 +39968,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5CoreActionHostileCleaned = true;
     std::uint64_t phase5CoreActionId = 0;
     bool phase5cRosterReady = false;
+    bool phase5cTargetLosEstablished = false;
     bool phase5cAssignmentAccepted = false;
     bool phase5cOwnerInFlight = false;
     bool phase5cActionSnapshotReady = false;
@@ -41732,14 +41733,49 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     if (mainTank && group && mainTank->IsInWorld())
                         group->SetMainTank(mainTank->GetObjectGuid());
 
-                    // Reuse the same-axis spawn geometry already exercised by
-                    // the Phase 5a Bot/Map fixture. Live Core LOS validation remains
-                    // mandatory; the simulator must provide a genuinely visible target.
-                    bool const actionHostileCreated = mainTank &&
-                        CreateSimulatorHumanoidCrowdControlActor(
-                            *maps[0], hostileFaction,
-                            owner->GetPositionX() + 6.0f,
-                            owner->GetPositionY(), phase5ActionHostile);
+                    // Raid-instance collision geometry differs by Map. Probe a
+                    // bounded, deterministic set of nearby positions and retain only
+                    // a target that this live Bot can actually see through Core LOS.
+                    // The action's own LOS preflight below remains mandatory.
+                    float const actionHostileOffsets[][2] = {
+                        { 3.0f, 0.0f }, { -3.0f, 0.0f },
+                        { 0.0f, 3.0f }, { 0.0f, -3.0f },
+                        { 4.0f, 2.0f }, { 4.0f, -2.0f },
+                        { -4.0f, 2.0f }, { -4.0f, -2.0f },
+                        { 6.0f, 0.0f }, { -6.0f, 0.0f },
+                        { 0.0f, 6.0f }, { 0.0f, -6.0f }
+                    };
+                    bool actionHostileCreated = false;
+                    if (mainTank && owner && owner->IsInWorld())
+                    {
+                        std::size_t const offsetCount =
+                            sizeof(actionHostileOffsets) / sizeof(actionHostileOffsets[0]);
+                        for (std::size_t offset = 0; offset < offsetCount; ++offset)
+                        {
+                            bool const created = CreateSimulatorHumanoidCrowdControlActor(
+                                *maps[0], hostileFaction,
+                                owner->GetPositionX() + actionHostileOffsets[offset][0],
+                                owner->GetPositionY() + actionHostileOffsets[offset][1],
+                                phase5ActionHostile);
+                            if (!created || !phase5ActionHostile.creature)
+                            {
+                                if (phase5ActionHostile.creature &&
+                                    !DestroySimulatorActor(*maps[0], phase5ActionHostile))
+                                    break;
+                                continue;
+                            }
+
+                            if (owner->IsWithinLOSInMap(phase5ActionHostile.creature))
+                            {
+                                actionHostileCreated = true;
+                                phase5cTargetLosEstablished = true;
+                                break;
+                            }
+
+                            if (!DestroySimulatorActor(*maps[0], phase5ActionHostile))
+                                break;
+                        }
+                    }
                     Creature* const actionHostile = phase5ActionHostile.creature;
                     bool const tankAttackStarted = actionHostileCreated && actionHostile &&
                         mainTank->Attack(actionHostile, true) &&
@@ -43011,8 +43047,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionWrongActionRejected && phase5CoreActionHostileCleaned &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
+        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
         phase5cRosterReady ? 1u : 0u,
+        phase5cTargetLosEstablished ? 1u : 0u,
         phase5cAssignmentAccepted ? 1u : 0u,
         phase5cOwnerInFlight ? 1u : 0u,
         phase5cActionSnapshotReady ? 1u : 0u,

@@ -40138,6 +40138,17 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6dStarted = false;
     bool phase6dNoCastSideEffects = false;
     bool phase6dPassed = false;
+    std::shared_ptr<PlayerBotEntry> phase6fSecondHealerEntry;
+    PartyBotAI* phase6fSecondHealerAI = nullptr;
+    PlayerAI* phase6fPreviousSecondHealerAI = nullptr;
+    Guid phase6fSecondHealerGuid = 0u;
+    MemberBindingGeneration phase6fSecondHealerBinding;
+    AssignmentId phase6fSecondHealerAssignmentId;
+    bool phase6fProducerAccepted = false;
+    bool phase6fAssignmentsPreserved = false;
+    bool phase6fPassed = false;
+    uint32 phase6fHealCandidateCount = 0u;
+    uint32 phase6fUniqueTargetCount = 0u;
     bool phase6eActionDispatched = false;
     bool phase6eCoreActionBound = false;
     bool phase6eCoreTerminalSucceeded = false;
@@ -40168,6 +40179,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (phase6dHealerEntry)
             phase6dHealerEntry->ai.reset();
         phase6dHealerAI = nullptr;
+
+        if (phase6fSecondHealerAI && players.size() > 20u && players[20] &&
+            players[20]->AI() == phase6fSecondHealerAI)
+            players[20]->SetAI(phase6fPreviousSecondHealerAI);
+        if (phase6fSecondHealerEntry)
+            phase6fSecondHealerEntry->ai.reset();
+        phase6fSecondHealerAI = nullptr;
 
         phase5HostileCleaned = !phase5Hostile.creature;
         if (phase5Hostile.creature && !maps.empty())
@@ -43486,6 +43504,54 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 phase6dHealerAI->m_spellListDirectHeal.insert(healSpell);
                 healerOwner->SetAI(phase6dHealerAI);
 
+                // Add a second live Priest Bot on this same Map so the real
+                // Group-wide producer can allocate additive slots to one target.
+                Player* const secondHealerOwner =
+                    players.size() > 20u ? players[20] : nullptr;
+                for (std::shared_ptr<PlayerBotEntry> const& entry : botEntries)
+                    if (secondHealerOwner && entry &&
+                        entry->playerGUID == secondHealerOwner->GetGUIDLow())
+                    {
+                        phase6fSecondHealerEntry = entry;
+                        break;
+                    }
+                if (secondHealerOwner && phase6fSecondHealerEntry &&
+                    secondHealerOwner->IsInWorld() &&
+                    secondHealerOwner->GetMap() == maps[0] &&
+                    secondHealerOwner->GetGroup() == group.get() &&
+                    secondHealerOwner->IsBot() &&
+                    secondHealerOwner->GetSession() &&
+                    secondHealerOwner->GetSession()->GetBot() ==
+                        phase6fSecondHealerEntry.get())
+                {
+                    phase6fPreviousSecondHealerAI = secondHealerOwner->AI();
+                    if (!secondHealerOwner->HasSpell(healSpell->Id))
+                        secondHealerOwner->LearnSpell(healSpell->Id, false);
+                    phase6fSecondHealerEntry->ai.reset(new PartyBotAI(
+                        players[0], nullptr, ROLE_HEALER,
+                        secondHealerOwner->GetRace(), secondHealerOwner->GetClass(),
+                        secondHealerOwner->GetLevel(), maps[0]->GetId(),
+                        maps[0]->GetInstanceId(), secondHealerOwner->GetPositionX(),
+                        secondHealerOwner->GetPositionY(), secondHealerOwner->GetPositionZ(),
+                        secondHealerOwner->GetOrientation()));
+                    phase6fSecondHealerAI =
+                        static_cast<PartyBotAI*>(phase6fSecondHealerEntry->ai.get());
+                    if (phase6fSecondHealerAI)
+                    {
+                        phase6fSecondHealerAI->SetPlayer(secondHealerOwner);
+                        phase6fSecondHealerAI->m_initialized = true;
+                        phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride =
+                            static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+                        phase6fSecondHealerAI->ResetSpellData();
+                        phase6fSecondHealerAI->PopulateSpellData();
+                        phase6fSecondHealerAI->m_spellListDirectHeal.insert(healSpell);
+                        phase6fSecondHealerAI->m_updateTimer.Reset(60000u);
+                        secondHealerOwner->SetAI(phase6fSecondHealerAI);
+                        phase6fSecondHealerGuid =
+                            secondHealerOwner->GetObjectGuid().GetRawValue();
+                    }
+                }
+
                 std::uint32_t const savedRecipientHealth = recipient->GetHealth();
                 std::uint32_t const savedHealerMana =
                     healerOwner->GetPower(POWER_MANA);
@@ -43578,6 +43644,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
                 bool const healManaReady = healProfile &&
                     healerOwner->GetPower(POWER_MANA) >= healProfile->manaCost;
+                GroupRaidObservationMember const* secondHealerObservation = nullptr;
+                if (phase6fSecondHealerGuid)
+                    for (GroupRaidObservationMember const& member : healObservation.members)
+                        if (member.rosterMember.guid == phase6fSecondHealerGuid)
+                        {
+                            secondHealerObservation = &member;
+                            break;
+                        }
+                phase6fSecondHealerBinding =
+                    secondHealerObservation && secondHealerObservation->hasMapObservation
+                        ? secondHealerObservation->mapObservation.bindingGeneration
+                        : MemberBindingGeneration();
                 sLog.Out(LOG_BASIC,
                     healObservationReady && healOwnerObserved &&
                         healRecipientObserved && healProfile && healManaReady
@@ -43600,66 +43678,140 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     healProfile ? healProfile->manaCost : 0u);
 
                 if (healObservationReady && healOwnerObserved &&
-                    healRecipientObserved && healProfile && healManaReady)
+                    healRecipientObserved && healProfile && healManaReady &&
+                    secondHealerObservation && phase6fSecondHealerAI &&
+                    phase6fSecondHealerBinding.IsValid())
                 {
-                    AssignmentCandidate healCandidate;
-                    healCandidate.slot.responsibility =
-                        AssignmentResponsibility::Healer;
-                    healCandidate.slot.subjectGuid =
-                        recipient->GetObjectGuid().GetRawValue();
-                    healCandidate.slot.discriminator = healerRosterSlot;
-                    healCandidate.ownerGuid =
-                        healerOwner->GetObjectGuid().GetRawValue();
-                    healCandidate.ownerBinding =
-                        healerObservation->mapObservation.bindingGeneration;
-                    healCandidate.priority = 1000000u;
-                    healCandidate.hasExpiry = true;
+                    GroupRaidCandidateBatch healBatch;
+                    std::vector<AuthorizedAssignment> activeHealAssignments;
                     std::uint32_t const healNow = WorldTimer::getMSTime();
-                    healCandidate.expiresAtMs =
-                        healNow + MaxAssignmentLeaseDurationMs;
-                    healCandidate.healSpellId = healProfile->spellId;
-                    healCandidate.healCoverageAmount = std::min(
-                        healProfile->baseHealing,
-                        recipient->GetMaxHealth() - recipient->GetHealth());
-                    healCandidate.healManaCost = healProfile->manaCost;
-                    healCandidate.healCastTimeMs = healProfile->castTimeMs;
+                    CandidateProductionResult const healBaseProduced =
+                        BuildGroupRaidCandidateBatch(
+                            healObservation, healNow,
+                            MaxAssignmentLeaseDurationMs, healBatch);
+                    bool const baseCandidateSetReady =
+                        healBaseProduced == CandidateProductionResult::Produced ||
+                        healBaseProduced == CandidateProductionResult::NoCandidates;
+                    bool const activeHealRowsCopied =
+                        baseCandidateSetReady &&
+                        phase4Authority->CopyActiveHealAssignments(
+                            healNow, activeHealAssignments);
+                    CandidateProductionResult const healProducerResult =
+                        activeHealRowsCopied
+                            ? AppendGroupRaidHealCandidates(
+                                healObservation, activeHealAssignments, healNow,
+                                MaxAssignmentLeaseDurationMs, healBatch)
+                            : CandidateProductionResult::InvalidObservation;
 
-                    std::vector<AssignmentCandidate> healCandidates(
-                        1u, healCandidate);
+                    std::vector<AssignmentCandidate const*> sameTargetHealCandidates;
+                    for (AssignmentCandidate const& candidate : healBatch.candidates)
+                        if (candidate.slot.responsibility ==
+                                AssignmentResponsibility::Healer &&
+                            candidate.slot.subjectGuid ==
+                                recipient->GetObjectGuid().GetRawValue())
+                            sameTargetHealCandidates.push_back(&candidate);
+                    phase6fHealCandidateCount =
+                        static_cast<uint32>(sameTargetHealCandidates.size());
+                    phase6fUniqueTargetCount = healBatch.uniqueHealTargetCount;
+
+                    AssignmentCandidate const* primaryHealCandidate = nullptr;
+                    AssignmentCandidate const* secondHealCandidate = nullptr;
+                    for (AssignmentCandidate const* candidate :
+                             sameTargetHealCandidates)
+                    {
+                        if (!candidate)
+                            continue;
+                        if (candidate->ownerGuid ==
+                            healerOwner->GetObjectGuid().GetRawValue())
+                            primaryHealCandidate = candidate;
+                        if (candidate->ownerGuid == phase6fSecondHealerGuid)
+                            secondHealCandidate = candidate;
+                    }
+                    bool const twoDistinctHealSlots =
+                        primaryHealCandidate && secondHealCandidate &&
+                        primaryHealCandidate->slot.subjectGuid ==
+                            secondHealCandidate->slot.subjectGuid &&
+                        primaryHealCandidate->slot.discriminator !=
+                            secondHealCandidate->slot.discriminator &&
+                        primaryHealCandidate->ownerGuid !=
+                            secondHealCandidate->ownerGuid;
+
                     std::vector<AuthorizedAssignment> healAccepted;
                     AuthorityResult const healArbitrationResult =
-                        phase4Authority->Arbitrate(
-                            healCandidates, healNow, healAccepted);
+                        (healProducerResult == CandidateProductionResult::Produced &&
+                         twoDistinctHealSlots)
+                            ? phase4Authority->Arbitrate(
+                                healBatch.candidates, healNow, healAccepted)
+                            : AuthorityResult::InvalidCandidate;
+                    auto findAcceptedHeal = [&](Guid ownerGuid)
+                        -> std::vector<AuthorizedAssignment>::const_iterator
+                    {
+                        return std::find_if(
+                            healAccepted.begin(), healAccepted.end(),
+                            [&](AuthorizedAssignment const& assignment)
+                            {
+                                return assignment.slot.responsibility ==
+                                        AssignmentResponsibility::Healer &&
+                                    assignment.slot.subjectGuid ==
+                                        recipient->GetObjectGuid().GetRawValue() &&
+                                    assignment.lifecycle.ownerGuid == ownerGuid;
+                            });
+                    };
+                    auto primaryAccepted = findAcceptedHeal(
+                        healerOwner->GetObjectGuid().GetRawValue());
+                    auto secondAccepted = findAcceptedHeal(phase6fSecondHealerGuid);
                     phase6dPrepared =
                         healArbitrationResult == AuthorityResult::Accepted &&
-                        healAccepted.size() == 1u &&
-                        healAccepted[0].lifecycle.state == AssignmentState::Assigned &&
-                        healAccepted[0].slot.responsibility ==
+                        primaryAccepted != healAccepted.end() &&
+                        primaryAccepted->lifecycle.state == AssignmentState::Assigned &&
+                        primaryAccepted->slot.responsibility ==
                             AssignmentResponsibility::Healer &&
-                        healAccepted[0].slot.subjectGuid ==
+                        primaryAccepted->slot.subjectGuid ==
                             recipient->GetObjectGuid().GetRawValue() &&
-                        healAccepted[0].lifecycle.ownerGuid ==
+                        primaryAccepted->lifecycle.ownerGuid ==
                             healerOwner->GetObjectGuid().GetRawValue() &&
-                        healAccepted[0].ownerBinding ==
+                        primaryAccepted->ownerBinding ==
                             healerObservation->mapObservation.bindingGeneration;
-                    sLog.Out(LOG_BASIC,
-                        phase6dPrepared ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                        "[PartyBotSimulator] Group/Raid 7C.6d authority arbitration: result=%u accepted=%u state=%u owner=%u binding=%u target=%u spell=%u.",
-                        static_cast<unsigned>(healArbitrationResult),
-                        static_cast<unsigned>(healAccepted.size()),
-                        healAccepted.empty() ? 0u :
-                            static_cast<unsigned>(healAccepted[0].lifecycle.state),
-                        !healAccepted.empty() &&
-                            healAccepted[0].lifecycle.ownerGuid ==
-                                healerOwner->GetObjectGuid().GetRawValue() ? 1u : 0u,
-                        !healAccepted.empty() &&
-                            healAccepted[0].ownerBinding ==
-                                healerObservation->mapObservation.bindingGeneration ? 1u : 0u,
-                        !healAccepted.empty() &&
-                            healAccepted[0].slot.subjectGuid ==
-                                recipient->GetObjectGuid().GetRawValue() ? 1u : 0u,
-                        !healAccepted.empty() ? healAccepted[0].healSpellId : 0u);
+                    phase6fProducerAccepted =
+                        phase6dPrepared && baseCandidateSetReady &&
+                        healProducerResult == CandidateProductionResult::Produced &&
+                        healBatch.group == healObservation.group &&
+                        healBatch.membership == healObservation.membership &&
+                        healBatch.epoch == healObservation.epoch &&
+                        healBatch.healCandidateCount == 2u &&
+                        healBatch.uniqueHealTargetCount == 1u &&
+                        sameTargetHealCandidates.size() == 2u &&
+                        twoDistinctHealSlots &&
+                        secondAccepted != healAccepted.end() &&
+                        secondAccepted->lifecycle.state == AssignmentState::Assigned &&
+                        secondAccepted->lifecycle.ownerGuid == phase6fSecondHealerGuid &&
+                        secondAccepted->ownerBinding == phase6fSecondHealerBinding;
+                    if (phase6dPrepared)
+                        phase6dHealAssignmentId = primaryAccepted->lifecycle.id;
+                    if (phase6fProducerAccepted)
+                        phase6fSecondHealerAssignmentId = secondAccepted->lifecycle.id;
 
+                    sLog.Out(LOG_BASIC,
+                        phase6dPrepared && phase6fProducerAccepted
+                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                        "[PartyBotSimulator] Group/Raid 7C.6d authority arbitration: result=%u accepted=%u owner=%u secondOwner=%u distinctSlots=%u healCandidates=%u uniqueTargets=%u state=%u binding=%u target=%u spell=%u.",
+                        static_cast<unsigned>(healArbitrationResult),
+                        phase6dPrepared ? 1u : 0u,
+                        secondAccepted != healAccepted.end() ? 1u : 0u,
+                        twoDistinctHealSlots ? 1u : 0u,
+                        healBatch.healCandidateCount,
+                        healBatch.uniqueHealTargetCount,
+                        primaryAccepted == healAccepted.end() ? 0u :
+                            static_cast<unsigned>(primaryAccepted->lifecycle.state),
+                        primaryAccepted != healAccepted.end() &&
+                            primaryAccepted->ownerBinding ==
+                                healerObservation->mapObservation.bindingGeneration ? 1u : 0u,
+                        primaryAccepted != healAccepted.end() &&
+                            primaryAccepted->slot.subjectGuid ==
+                                recipient->GetObjectGuid().GetRawValue() ? 1u : 0u,
+                        primaryAccepted != healAccepted.end()
+                            ? primaryAccepted->healSpellId : 0u);
+                }
                     if (phase6dPrepared)
                     {
                         phase6dHealAssignmentId =
@@ -43889,6 +44041,32 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         phase4Authority->ApplyEvent(terminalReplay) ==
                                             AuthorityResult::Duplicate;
                                 }
+
+                                AuthorizedAssignment primaryAfterCoreHeal;
+                                AuthorizedAssignment secondAfterCoreHeal;
+                                phase6fAssignmentsPreserved =
+                                    phase6fProducerAccepted &&
+                                    phase6eCoreTerminalSucceeded &&
+                                    phase4Authority->CopyAssignment(
+                                        phase6dHealAssignmentId, primaryAfterCoreHeal) &&
+                                    phase4Authority->CopyAssignment(
+                                        phase6fSecondHealerAssignmentId, secondAfterCoreHeal) &&
+                                    primaryAfterCoreHeal.lifecycle.lastCoreActionId ==
+                                        phase6eActionId &&
+                                    primaryAfterCoreHeal.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded &&
+                                    primaryAfterCoreHeal.lifecycle.ownerGuid ==
+                                        healerOwner->GetObjectGuid().GetRawValue() &&
+                                    secondAfterCoreHeal.lifecycle.state ==
+                                        AssignmentState::Assigned &&
+                                    secondAfterCoreHeal.lifecycle.ownerGuid ==
+                                        phase6fSecondHealerGuid &&
+                                    secondAfterCoreHeal.ownerBinding ==
+                                        phase6fSecondHealerBinding &&
+                                    secondAfterCoreHeal.slot.subjectGuid ==
+                                        recipient->GetObjectGuid().GetRawValue() &&
+                                    secondAfterCoreHeal.slot.discriminator !=
+                                        primaryAfterCoreHeal.slot.discriminator;
                             }
                         }
                     }
@@ -43906,6 +44084,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6eCoreActionBound && phase6eHealEffectApplied &&
         phase6eCoreTerminalSucceeded && phase6eWrongActionRejected &&
         phase6eTerminalReplayDuplicate;
+    phase6fPassed = phase6fProducerAccepted && phase6fAssignmentsPreserved;
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -43950,7 +44129,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed && phase6ePassed;
+        phase6dPassed && phase6ePassed && phase6fPassed;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -43982,6 +44161,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase6ePassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real PriestDirectHealAction received a coordinator-issued Engine ActionId, bound that exact Root Core Spell to the unique owning-Map InFlight Heal assignment, healed its Group recipient, and fed Core's genuine Succeeded terminal back to the Group authority; wrong-action replay was rejected and exact terminal replay was Duplicate.");
+    sLog.Out(LOG_BASIC, phase6fPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6f 40-member four-Map additive Heal assignments: producer=%u healCandidates=%u uniqueTargets=%u distinctOwners=%u distinctSlots=%u primaryCoreSucceeded=%u secondStillAssigned=%u.",
+        phase6fProducerAccepted ? 1u : 0u,
+        phase6fHealCandidateCount,
+        phase6fUniqueTargetCount,
+        phase6fProducerAccepted ? 1u : 0u,
+        phase6fProducerAccepted ? 1u : 0u,
+        phase6eCoreTerminalSucceeded ? 1u : 0u,
+        phase6fAssignmentsPreserved ? 1u : 0u);
+    if (phase6fPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the real Group-wide Heal candidate producer allocated two distinct same-recipient coverage slots to two Priest Bots on one owning Map inside a 40-member/four-Map Raid; one Bot completed a real Core Heal/Group terminal while the other Bot's independent slot remained Assigned.");
 
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&

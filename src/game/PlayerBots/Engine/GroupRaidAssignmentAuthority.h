@@ -231,6 +231,10 @@ public:
             // actor binding (including stale bindings from an earlier session).
             return AuthorityResult::LifecycleRejected;
         }
+        if (event.kind == AssignmentEventKind::BindAction &&
+            (!event.actionTargetGuid ||
+             event.actionTargetGuid != assignment.slot.subjectGuid))
+            return AuthorityResult::LifecycleRejected;
         AssignmentRecord next = assignment.lifecycle;
         AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
         if (result == AssignmentApplyResult::Duplicate)

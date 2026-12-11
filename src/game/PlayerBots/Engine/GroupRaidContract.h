@@ -899,6 +899,10 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
           event.actionTargetGuid == record.executionTargetGuid &&
           event.actionSpellId == record.executionSpellId
         : !event.actionId && !event.actionTargetGuid && !event.actionSpellId;
+    if (event.kind == AssignmentEventKind::BindAction &&
+        record.state == AssignmentState::InFlight && ownerMatches &&
+        record.executionActionId && exactActionIdentity)
+        return AssignmentApplyResult::Duplicate;
     if ((event.kind == AssignmentEventKind::Succeed &&
          record.state == AssignmentState::Satisfied && ownerMatches && exactActionIdentity) ||
         (event.kind == AssignmentEventKind::Reject &&

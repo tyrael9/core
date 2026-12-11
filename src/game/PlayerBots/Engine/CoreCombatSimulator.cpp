@@ -41732,11 +41732,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     if (mainTank && group && mainTank->IsInWorld())
                         group->SetMainTank(mainTank->GetObjectGuid());
 
+                    // Reuse the same-axis spawn geometry already exercised by
+                    // the Phase 5a Bot/Map fixture. Live Core LOS validation remains
+                    // mandatory; the simulator must provide a genuinely visible target.
                     bool const actionHostileCreated = mainTank &&
                         CreateSimulatorHumanoidCrowdControlActor(
                             *maps[0], hostileFaction,
-                            owner->GetPositionX() + 7.0f,
-                            owner->GetPositionY() + 1.0f, phase5ActionHostile);
+                            owner->GetPositionX() + 6.0f,
+                            owner->GetPositionY(), phase5ActionHostile);
                     Creature* const actionHostile = phase5ActionHostile.creature;
                     bool const tankAttackStarted = actionHostileCreated && actionHostile &&
                         mainTank->Attack(actionHostile, true) &&

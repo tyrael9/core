@@ -1275,7 +1275,7 @@ void Map::PublishPartyBotMemberPartitionFrame()
                     currentSpell->m_targets.getUnitTargetGuid().GetRawValue())
             {
                 std::uint32_t const healAmount =
-                    CoreHealObservation::EstimateInFlightDirectHeal(
+                    PartyBotEngine::CoreHealObservation::EstimateInFlightDirectHeal(
                         currentSpell, healTarget);
                 if (healAmount)
                 {

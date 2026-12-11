@@ -43385,7 +43385,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                 healerOwner->CombatStop(false);
 
                 GroupRosterCursor healRoster;
-                std::vector<std::size_t> healExpectedRows(4u, 10u);
+                // Phase 5's cross-Map Bot transfer intentionally leaves a
+                // complete but non-uniform 40-member partition:
+                // 9 / 10 / 11 / 10. Do not reset the expected product shape
+                // to the pre-transfer 10 / 10 / 10 / 10 distribution.
+                std::vector<std::size_t> healExpectedRows{9u, 10u, 11u, 10u};
                 std::uint32_t healRows = 0u;
                 std::uint32_t healMaxRows = 0u;
                 bool healObservationReady = publishRoster(healRoster) &&
@@ -43460,9 +43464,31 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     recipientObservation->partition.lifetimeGeneration ==
                         healerObservation->partition.lifetimeGeneration;
 
-                if (healOwnerObserved && healRecipientObserved && healProfile &&
-                    healerOwner->GetHealth() && healerOwner->GetPower(POWER_MANA) >=
-                        healProfile->manaCost)
+                bool const healManaReady = healProfile &&
+                    healerOwner->GetPower(POWER_MANA) >= healProfile->manaCost;
+                sLog.Out(LOG_BASIC,
+                    healObservationReady && healOwnerObserved &&
+                        healRecipientObserved && healProfile && healManaReady
+                        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                    "[PartyBotSimulator] Group/Raid 7C.6d preparation: botEntry=%u healerAI=%u spell=%u roster=%u rows=%u partitions=%u/%u/%u/%u owner=%u recipient=%u profile=%u manaReady=%u mana=%u manaCost=%u.",
+                    phase6dHealerEntry ? 1u : 0u,
+                    phase6dHealerAI ? 1u : 0u,
+                    healSpell ? healSpell->Id : 0u,
+                    healObservationReady ? 1u : 0u,
+                    healRows,
+                    static_cast<unsigned>(healExpectedRows[0]),
+                    static_cast<unsigned>(healExpectedRows[1]),
+                    static_cast<unsigned>(healExpectedRows[2]),
+                    static_cast<unsigned>(healExpectedRows[3]),
+                    healOwnerObserved ? 1u : 0u,
+                    healRecipientObserved ? 1u : 0u,
+                    healProfile ? 1u : 0u,
+                    healManaReady ? 1u : 0u,
+                    healerOwner->GetPower(POWER_MANA),
+                    healProfile ? healProfile->manaCost : 0u);
+
+                if (healObservationReady && healOwnerObserved &&
+                    healRecipientObserved && healProfile && healManaReady)
                 {
                     AssignmentCandidate healCandidate;
                     healCandidate.slot.responsibility =
@@ -43489,10 +43515,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     std::vector<AssignmentCandidate> healCandidates(
                         1u, healCandidate);
                     std::vector<AuthorizedAssignment> healAccepted;
-                    phase6dPrepared =
+                    AuthorityResult const healArbitrationResult =
                         phase4Authority->Arbitrate(
-                            healCandidates, healNow, healAccepted) ==
-                            AuthorityResult::Accepted &&
+                            healCandidates, healNow, healAccepted);
+                    phase6dPrepared =
+                        healArbitrationResult == AuthorityResult::Accepted &&
                         healAccepted.size() == 1u &&
                         healAccepted[0].lifecycle.state == AssignmentState::Assigned &&
                         healAccepted[0].slot.responsibility ==
@@ -43503,6 +43530,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             healerOwner->GetObjectGuid().GetRawValue() &&
                         healAccepted[0].ownerBinding ==
                             healerObservation->mapObservation.bindingGeneration;
+                    sLog.Out(LOG_BASIC,
+                        phase6dPrepared ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                        "[PartyBotSimulator] Group/Raid 7C.6d authority arbitration: result=%u accepted=%u state=%u owner=%u binding=%u target=%u spell=%u.",
+                        static_cast<unsigned>(healArbitrationResult),
+                        static_cast<unsigned>(healAccepted.size()),
+                        healAccepted.empty() ? 0u :
+                            static_cast<unsigned>(healAccepted[0].lifecycle.state),
+                        !healAccepted.empty() &&
+                            healAccepted[0].lifecycle.ownerGuid ==
+                                healerOwner->GetObjectGuid().GetRawValue() ? 1u : 0u,
+                        !healAccepted.empty() &&
+                            healAccepted[0].ownerBinding ==
+                                healerObservation->mapObservation.bindingGeneration ? 1u : 0u,
+                        !healAccepted.empty() &&
+                            healAccepted[0].slot.subjectGuid ==
+                                recipient->GetObjectGuid().GetRawValue() ? 1u : 0u,
+                        !healAccepted.empty() ? healAccepted[0].healSpellId : 0u);
 
                     if (phase6dPrepared)
                     {

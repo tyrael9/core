@@ -793,8 +793,22 @@ for expected in "passed=1" "cleanup=1" "phase4=1" "phase5a=1" "phase5b=1"; do
 done
 
 # 7C.6d proves that a globally addressed Heal reaches only its owning
-# Map-local Bot, remains pending on transient live preflight veto, and is
-# acknowledged without dispatching a Core cast in this phase.
+# Map-local Bot, remains pending on a real Core insufficient-power preflight
+# veto, and is acknowledged without dispatching a Core cast in this phase.
+phase6d_preparation_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6d preparation:' "$LOG_FILE" | tail -n 1)"
+for expected in "botEntry=1" "healerAI=1" "spell=2050" "roster=1" "rows=40" "partitions=9/10/11/10" "owner=1" "recipient=1" "profile=1" "manaReady=1"; do
+    if [[ "$phase6d_preparation_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] 7C.6d owning-Map Heal preparation missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+phase6d_authority_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6d authority arbitration:' "$LOG_FILE" | tail -n 1)"
+for expected in "accepted=1" "owner=1" "binding=1" "target=1" "spell=2050"; do
+    if [[ "$phase6d_authority_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] 7C.6d Heal authority arbitration missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
 phase6d_heal_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6d owning-Map Heal receipt/preflight:' "$LOG_FILE" | tail -n 1)"
 for expected in "prepared=1" "transientPreflightDeferred=1" "ownerStart=1" "noCoreCastSideEffects=1"; do
     if [[ "$phase6d_heal_line" != *"$expected"* ]]; then

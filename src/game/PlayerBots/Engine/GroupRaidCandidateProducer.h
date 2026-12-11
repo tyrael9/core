@@ -149,9 +149,7 @@ inline MapMemberDirectHealSpellProfile const* SelectGroupHealProfile(
         if (!better && profile.baseHealing == best->baseHealing)
             better = profile.manaCost < best->manaCost ||
                 (profile.manaCost == best->manaCost &&
-                 (profile.castTimeMs < best->castTimeMs ||
-                  (profile.castTimeMs == best->castTimeMs &&
-                   profile.spellId < best->spellId)));
+                 profile.spellId < best->spellId);
         if (better)
             best = &profile;
     }

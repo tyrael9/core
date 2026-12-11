@@ -40150,6 +40150,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 phase6fHealCandidateCount = 0u;
     uint32 phase6fUniqueTargetCount = 0u;
     bool phase6gSecondOwnerInitialized = false;
+    bool phase6gSecondOwnerSnapshotInvalidated = false;
     bool phase6gSecondOwnerCoordinatorReady = false;
     bool phase6gSecondOwnerStarted = false;
     bool phase6gActionDispatched = false;
@@ -44137,12 +44138,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         // exact-owner Start transition. No local
                                         // target selection or synthetic assignment
                                         // is introduced here.
-                                        // A newly attached PartyBotAI needs its one-time
-                                        // initialization tick before the next tick reaches
-                                        // UpdatePartyBotEngineShadow and the addressed-owner path.
-                                        phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
-                                        phase6fSecondHealerAI->UpdateAI(1000u);
-                                        phase6gSecondOwnerInitialized = true;
+                                        // Both AIs share the same Map-local coordinator cache.
+                                        // The first Bot may have cached the previous Group/Raid
+                                        // epoch, so invalidate it before the second owner builds
+                                        // its exact addressed-assignment snapshot.
+                                        phase6gSecondOwnerInitialized =
+                                            phase6fSecondHealerAI->m_initialized;
+                                        if (phase6dHealerAI &&
+                                            phase6dHealerAI->m_partyCoordinator)
+                                        {
+                                            phase6dHealerAI->m_partyCoordinator->InvalidateSnapshot();
+                                            phase6gSecondOwnerSnapshotInvalidated = true;
+                                        }
                                         phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
                                         phase6fSecondHealerAI->UpdateAI(1000u);
                                         phase6gSecondOwnerCoordinatorReady =
@@ -44488,8 +44495,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real Group-wide Heal candidate producer allocated two distinct same-recipient coverage slots to two Priest Bots on one owning Map inside a 40-member/four-Map Raid; one Bot completed a real Core Heal/Group terminal while the other Bot's independent slot remained Assigned.");
     sLog.Out(LOG_BASIC, phase6gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u coordinatorReady=%u ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
+        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u snapshotInvalidated=%u coordinatorReady=%u ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
         phase6gSecondOwnerInitialized ? 1u : 0u,
+        phase6gSecondOwnerSnapshotInvalidated ? 1u : 0u,
         phase6gSecondOwnerCoordinatorReady ? 1u : 0u,
         phase6gSecondOwnerStarted ? 1u : 0u,
         phase6gActionDispatched ? 1u : 0u,

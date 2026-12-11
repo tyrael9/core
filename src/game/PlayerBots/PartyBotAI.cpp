@@ -4130,7 +4130,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             assignmentProgress.failed + assignmentProgress.interrupted;
         if (addressedEvents)
             TraceDecision("group_raid_assignment_lifecycle", me->GetVictim(), nullptr,
-                          "owning_map_add_ownership_lifecycle",
+                          "owning_map_addressed_assignment_lifecycle",
                           addressedEvents);
     }
 

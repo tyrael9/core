@@ -43325,11 +43325,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         }
     }
 
-    // 7C.6d owns only receipt and live Core preflight. Deliberately remove
-    // the exact spell from the Bot's audited direct-Heal set for one tick:
-    // the globally addressed row must remain Assigned, not be falsely started
-    // or rejected. Restore the capability and require owning-Map Start, while
-    // proving that no Core cast, heal or Mana mutation occurred.
+    // 7C.6d owns only receipt and live Core preflight. Temporarily set the
+    // assigned Priest's Mana to zero for one tick so the real
+    // CanTryToCastSpell() power check vetoes the cast. The globally addressed
+    // row must remain Assigned; restoring Mana must let the same owning Map
+    // acknowledge it without starting a Core cast or spending Mana.
     if (phase5OwnerScalePassed && phase5Prepared &&
         phase5CoreActionTerminalSucceeded && phase5CoreActionTerminalFailed &&
         phase5VictimDriftInterrupted && group && phase4Authority &&
@@ -43513,7 +43513,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         std::uint32_t const healerManaBefore =
                             healerOwner->GetPower(POWER_MANA);
 
-                        phase6dHealerAI->m_spellListDirectHeal.erase(healSpell);
+                        healerOwner->SetPower(POWER_MANA, 0u);
                         phase6dHealerAI->m_updateTimer.Reset(1000u);
                         phase6dHealerAI->UpdateAI(1000u);
                         AuthorizedAssignment deferredHeal;
@@ -43522,9 +43522,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 healAssignmentId, deferredHeal) &&
                             deferredHeal.lifecycle.state == AssignmentState::Assigned &&
                             recipient->GetHealth() == recipientHealthBefore &&
-                            healerOwner->GetPower(POWER_MANA) == healerManaBefore;
+                            healerOwner->GetPower(POWER_MANA) == 0u;
 
-                        phase6dHealerAI->m_spellListDirectHeal.insert(healSpell);
+                        healerOwner->SetPower(POWER_MANA, healerManaBefore);
                         phase6dHealerAI->m_updateTimer.Reset(1000u);
                         phase6dHealerAI->UpdateAI(1000u);
                         AuthorizedAssignment startedHeal;
@@ -43641,7 +43641,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6dNoCastSideEffects ? 1u : 0u);
     if (phase6dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a transient live Core spell-preflight veto left it Assigned, readiness recovery moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana.");
+            "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a real Core insufficient-power preflight veto left it Assigned, restoring Mana moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana.");
 
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&

@@ -802,7 +802,7 @@ for expected in "prepared=1" "transientPreflightDeferred=1" "ownerStart=1" "noCo
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a transient live Core spell-preflight veto left it Assigned, readiness recovery moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a real Core insufficient-power preflight veto left it Assigned, restoring Mana moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana." "$LOG_FILE"; then
     echo "[PartyBotSimulator] 7C.6d Core-backed Heal receipt/preflight PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

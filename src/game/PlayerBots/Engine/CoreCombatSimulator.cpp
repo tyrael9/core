@@ -39969,6 +39969,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     std::uint64_t phase5CoreActionId = 0;
     bool phase5cRosterReady = false;
     bool phase5cTargetLosEstablished = false;
+    uint32 phase5cOwnerAuraCountBefore = 0u;
+    bool phase5cOwnerAurasCleared = false;
+    uint32 phase5cHostileAuraCount = 0u;
+    int32 phase5cHolySpellPowerDone = -1;
+    int32 phase5cHolySpellPowerTaken = -1;
+    bool phase5cImpactBaselineSafe = false;
     bool phase5cAssignmentAccepted = false;
     bool phase5cOwnerInFlight = false;
     bool phase5cActionSnapshotReady = false;
@@ -41733,6 +41739,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     if (mainTank && group && mainTank->IsInWorld())
                         group->SetMainTank(mainTank->GetObjectGuid());
 
+                    // The Group owner is a reused simulator Bot that has just
+                    // participated in the 5/20/40 lifecycle slices. Restore the
+                    // same disposable clean-Priest baseline used by F66j; the
+                    // production estimator keeps its strict live Aura/SpellPower
+                    // vetoes. Record every starting Aura before clearing it.
+                    phase5cOwnerAuraCountBefore = static_cast<uint32>(
+                        owner->GetSpellAuraHolderMap().size());
+                    for (auto const& auraEntry : owner->GetSpellAuraHolderMap())
+                    {
+                        SpellAuraHolder const* holder = auraEntry.second;
+                        if (!holder)
+                            continue;
+                        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                            "[PartyBotSimulator] Phase 5c disposable Priest baseline Aura: spell=%u passive=%u positive=%u.",
+                            holder->GetId(), holder->IsPassive() ? 1u : 0u,
+                            holder->IsPositive() ? 1u : 0u);
+                    }
+                    owner->RemoveAllAuras();
+                    phase5cOwnerAurasCleared =
+                        owner->GetSpellAuraHolderMap().empty();
+
                     // Raid-instance collision geometry differs by Map. Probe a
                     // bounded, deterministic set of nearby positions and retain only
                     // a target that this live Bot can actually see through Core LOS.
@@ -41746,7 +41773,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         { 0.0f, 6.0f }, { 0.0f, -6.0f }
                     };
                     bool actionHostileCreated = false;
-                    if (mainTank && owner && owner->IsInWorld())
+                    if (mainTank && owner && owner->IsInWorld() &&
+                        phase5cOwnerAurasCleared)
                     {
                         std::size_t const offsetCount =
                             sizeof(actionHostileOffsets) / sizeof(actionHostileOffsets[0]);
@@ -41777,7 +41805,20 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         }
                     }
                     Creature* const actionHostile = phase5ActionHostile.creature;
+                    phase5cHostileAuraCount = actionHostile
+                        ? static_cast<uint32>(
+                            actionHostile->GetSpellAuraHolderMap().size()) : UINT32_MAX;
+                    phase5cHolySpellPowerDone = owner
+                        ? owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_HOLY) : -1;
+                    phase5cHolySpellPowerTaken = actionHostile
+                        ? actionHostile->SpellBaseDamageBonusTaken(SPELL_SCHOOL_MASK_HOLY) : -1;
+                    phase5cImpactBaselineSafe =
+                        phase5cOwnerAurasCleared &&
+                        phase5cHostileAuraCount == 0u &&
+                        phase5cHolySpellPowerDone == 0 &&
+                        phase5cHolySpellPowerTaken == 0;
                     bool const tankAttackStarted = actionHostileCreated && actionHostile &&
+                        phase5cImpactBaselineSafe &&
                         mainTank->Attack(actionHostile, true) &&
                         mainTank->GetVictim() == actionHostile;
                     if (tankAttackStarted && actionHostile->AI())
@@ -43047,9 +43088,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionWrongActionRejected && phase5CoreActionHostileCleaned &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
+        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u ownerAuraBefore=%u ownerAurasCleared=%u hostileAuraCount=%u holySpellPowerDone=%d holySpellPowerTaken=%d impactBaselineSafe=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
         phase5cRosterReady ? 1u : 0u,
         phase5cTargetLosEstablished ? 1u : 0u,
+        phase5cOwnerAuraCountBefore,
+        phase5cOwnerAurasCleared ? 1u : 0u,
+        phase5cHostileAuraCount,
+        phase5cHolySpellPowerDone, phase5cHolySpellPowerTaken,
+        phase5cImpactBaselineSafe ? 1u : 0u,
         phase5cAssignmentAccepted ? 1u : 0u,
         phase5cOwnerInFlight ? 1u : 0u,
         phase5cActionSnapshotReady ? 1u : 0u,

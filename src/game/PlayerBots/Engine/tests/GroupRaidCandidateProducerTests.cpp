@@ -41,6 +41,7 @@ GroupRaidObservation MakeObservation(std::uint64_t epoch, bool enabled = true)
         m.partition.lifetimeGeneration=3u;
         m.mapObservation.memberGuid=m.rosterMember.guid;
         m.mapObservation.bindingGeneration.value=1u;
+        m.mapObservation.classId=1u;
         m.mapObservation.validFields=KnownMemberObservationFieldMask();
         m.mapObservation.health=m.mapObservation.maxHealth=100u;
         m.mapObservation.power=m.mapObservation.maxPower=100u;

@@ -100,10 +100,14 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
     target.mapObservation.periodicHealRemainingAmount = 50u;
     target.mapObservation.allSchoolAbsorbRemainingAmount = 50u;
 
-    // A human's supported in-flight direct heal is independent incoming credit.
+    // A local human cast is independent incoming credit. The remote Map-3 cast
+    // must not be counted against a Map-1 recipient (nor can it heal that unit).
     first.members[2].mapObservation.inFlightHealTargetGuid = 1000u;
     first.members[2].mapObservation.inFlightHealSpellId = 9001u;
-    first.members[2].mapObservation.inFlightHealAmount = 100u;
+    first.members[2].mapObservation.inFlightHealAmount = 500u;
+    first.members[8].mapObservation.inFlightHealTargetGuid = 1000u;
+    first.members[8].mapObservation.inFlightHealSpellId = 9002u;
+    first.members[8].mapObservation.inFlightHealAmount = 100u;
 
     auto addHealer = [](GroupRaidObservationMember& member,
                         std::uint32_t spellId, std::uint32_t baseHealing)
@@ -119,6 +123,7 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
         member.mapObservation.directHealSpellProfiles.push_back(profile);
     };
     addHealer(first.members[4], 14000u, 400u); // Existing active assignment owner.
+    addHealer(first.members[6], 14003u, 900u); // Map 3: cannot heal Map 1.
     addHealer(first.members[12], 14001u, 300u);
     addHealer(first.members[20], 14002u, 300u);
 
@@ -182,7 +187,11 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
         if (candidate.slot.responsibility == AssignmentResponsibility::Healer)
             healCandidates.push_back(candidate);
     Check(healCandidates.size() == 2u && batch.healCandidateCount == 2u,
-          "only the two uncovered live healer Bots receive new work");
+          "only the two uncovered same-Map healer Bots receive new work");
+    Check(std::none_of(healCandidates.begin(), healCandidates.end(),
+              [](AssignmentCandidate const& candidate)
+              { return candidate.ownerGuid == 1006u; }),
+          "a healer on another Map cannot receive a remote target assignment");
     Check(batch.uniqueHealTargetCount == 1u,
           "both healer assignments may address the same raid recipient");
 
@@ -194,7 +203,9 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
         amountByOwner[candidate.ownerGuid] = candidate.healCoverageAmount;
     }
     Check(amountByOwner[1012u] == 300u && amountByOwner[1020u] == 100u,
-          "coverage subtracts HoT, absorb, human cast and existing global Heal assignment");
+          "coverage subtracts HoT, absorb, local human cast and existing global Heal assignment");
+    Check(amountByOwner[1012u] + amountByOwner[1020u] == 400u,
+          "the remote Map-3 in-flight heal is not credited to the Map-1 target");
     Check(healCandidates[0].slot.discriminator !=
               healCandidates[1].slot.discriminator,
           "each healer owns a distinct stable roster-index coverage slot");

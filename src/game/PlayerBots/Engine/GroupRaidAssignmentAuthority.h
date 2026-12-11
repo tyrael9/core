@@ -331,8 +331,11 @@ public:
                 owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
                 !owner->mapObservation.alive ||
                 !target->mapObservation.alive ||
+                owner->partition.mapId != target->partition.mapId ||
+                owner->partition.instanceId != target->partition.instanceId ||
                 !(owner->mapObservation.validFields & MemberFieldHealerIdentity) ||
                 !(owner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
+                !(owner->mapObservation.validFields & MemberFieldHealthResources) ||
                 !(target->mapObservation.validFields & MemberFieldHealthResources) ||
                 !owner->mapObservation.isHealerBot)
                 continue;
@@ -341,7 +344,8 @@ public:
             for (MapMemberDirectHealSpellProfile const& profile :
                      owner->mapObservation.directHealSpellProfiles)
                 if (profile.spellId == assignment.healSpellId &&
-                    profile.supportedSingleTargetDirect && profile.IsValid())
+                    profile.supportedSingleTargetDirect && profile.IsValid() &&
+                    profile.manaCost <= owner->mapObservation.power)
                 {
                     hasAssignedSpell = true;
                     break;

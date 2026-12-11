@@ -113,6 +113,8 @@ inline CandidateProductionResult BuildGroupRaidCandidateBatch(
 struct HealCoverageNeed
 {
     Guid targetGuid = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
     std::uint32_t maxHealth = 0;
     std::uint32_t remaining = 0;
 };
@@ -207,6 +209,8 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
             std::min<std::uint64_t>(missing, incoming));
         HealCoverageNeed need;
         need.targetGuid = member.rosterMember.guid;
+        need.mapId = member.partition.mapId;
+        need.instanceId = member.partition.instanceId;
         need.maxHealth = mapMember.maxHealth;
         need.remaining = missing - credited;
         needs.push_back(need);
@@ -226,7 +230,9 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
             !mapCaster.inFlightHealTargetGuid || !mapCaster.inFlightHealAmount)
             continue;
         for (HealCoverageNeed& need : needs)
-            if (need.targetGuid == mapCaster.inFlightHealTargetGuid)
+            if (need.targetGuid == mapCaster.inFlightHealTargetGuid &&
+                need.mapId == caster.partition.mapId &&
+                need.instanceId == caster.partition.instanceId)
             {
                 std::uint32_t const credited = static_cast<std::uint32_t>(
                     std::min<std::uint64_t>(need.remaining,
@@ -251,13 +257,18 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
             return CandidateProductionResult::InvalidObservation;
 
         GroupRaidObservationMember const* owner = nullptr;
+        GroupRaidObservationMember const* target = nullptr;
         for (GroupRaidObservationMember const& member : observation.members)
+        {
             if (member.rosterMember.guid == assignment.lifecycle.ownerGuid)
-            {
                 owner = &member;
-                break;
-            }
-        if (!owner || !owner->hasMapObservation ||
+            if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                target = &member;
+        }
+        if (!owner || !target || !owner->hasMapObservation ||
+            !target->hasMapObservation ||
+            owner->partition.mapId != target->partition.mapId ||
+            owner->partition.instanceId != target->partition.instanceId ||
             owner->completeness != ObservationCompleteness::Complete ||
             owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
             owner->mapObservation.bindingGeneration != assignment.ownerBinding ||
@@ -316,7 +327,9 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
         std::uint64_t bestPriority = 0;
         for (HealCoverageNeed& need : needs)
         {
-            if (!need.remaining)
+            if (!need.remaining ||
+                need.mapId != healer.partition.mapId ||
+                need.instanceId != healer.partition.instanceId)
                 continue;
             std::uint64_t const priority =
                 static_cast<std::uint64_t>(need.remaining) * 1000000u /

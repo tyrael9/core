@@ -495,7 +495,7 @@ void TestExactCoreActionAssignmentCorrelation()
     wrongOwnerTerminal.actorGuid = 200;
     wrongOwnerTerminal.actorBinding = binding;
     wrongOwnerTerminal.nowMs = 106;
-    Check(authority.ApplyEvent(wrongOwnerTerminal) == AuthorityResult::StaleOwnerBinding,
+    Check(authority.ApplyEvent(wrongOwnerTerminal) == AuthorityResult::LifecycleRejected,
           "a peer Bot cannot report another owner's Core action terminal");
 
     AssignmentEvent actionSucceeded = bind;

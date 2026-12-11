@@ -34635,7 +34635,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                  ++tick)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                tank->Update(50u, 50u);
+                tank->Unit::Update(50u, 50u);
                 ++defensiveStanceMapTicks;
             }
             defensiveStanceFormValue =
@@ -34753,7 +34753,7 @@ bool RunEngineCoreTankTauntCoreSmokeTest(Map& map)
                     if (victimIsTank && (!auraExpected || auraIsPresent))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    tank->Update(50u, 50u);
+                    tank->Unit::Update(50u, 50u);
                     ++tauntMapTicks;
                 }
             }

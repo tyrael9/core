@@ -43797,6 +43797,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         "[PartyBotSimulator] Group/Raid 7C.6d authority arbitration: result=%u accepted=%u owner=%u secondOwner=%u distinctSlots=%u healCandidates=%u uniqueTargets=%u state=%u binding=%u target=%u spell=%u.",
                         static_cast<unsigned>(healArbitrationResult),
                         phase6dPrepared ? 1u : 0u,
+                        primaryAccepted != healAccepted.end() ? 1u : 0u,
                         secondAccepted != healAccepted.end() ? 1u : 0u,
                         twoDistinctHealSlots ? 1u : 0u,
                         healBatch.healCandidateCount,
@@ -43811,11 +43812,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 recipient->GetObjectGuid().GetRawValue() ? 1u : 0u,
                         primaryAccepted != healAccepted.end()
                             ? primaryAccepted->healSpellId : 0u);
-                }
                     if (phase6dPrepared)
                     {
                         phase6dHealAssignmentId =
-                            healAccepted[0].lifecycle.id;
+                            primaryAccepted->lifecycle.id;
                         std::uint32_t const recipientHealthBefore =
                             recipient->GetHealth();
                         std::uint32_t const healerManaBefore =

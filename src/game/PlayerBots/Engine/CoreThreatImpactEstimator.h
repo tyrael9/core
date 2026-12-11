@@ -133,12 +133,26 @@ inline DirectDamageThreatUpperBound EstimateSupportedDirectDamageThreatUpperBoun
 
     // Auras can create scripted/generic procs, damage modifiers, crit modifiers,
     // absorbs or target-side secondary recipients. Do not guess their closure.
-    if (!threatOwner->GetSpellAuraHolderMap().empty() ||
-        !hostile->GetSpellAuraHolderMap().empty() ||
-        threatOwner->SpellBaseDamageBonusDone(spellInfo->GetSpellSchoolMask()) != 0 ||
-        hostile->SpellBaseDamageBonusTaken(spellInfo->GetSpellSchoolMask()) != 0)
+    // Keep the conservative vetoes separate so a simulator failure identifies the
+    // exact live-state dimension without weakening any supported-state boundary.
+    if (!threatOwner->GetSpellAuraHolderMap().empty())
     {
-        estimate.reason = "direct_damage_spell_active_aura_or_spellpower_risk";
+        estimate.reason = "direct_damage_spell_caster_aura_risk";
+        return result;
+    }
+    if (!hostile->GetSpellAuraHolderMap().empty())
+    {
+        estimate.reason = "direct_damage_spell_target_aura_risk";
+        return result;
+    }
+    if (threatOwner->SpellBaseDamageBonusDone(spellInfo->GetSpellSchoolMask()) != 0)
+    {
+        estimate.reason = "direct_damage_spell_caster_spellpower_bonus_risk";
+        return result;
+    }
+    if (hostile->SpellBaseDamageBonusTaken(spellInfo->GetSpellSchoolMask()) != 0)
+    {
+        estimate.reason = "direct_damage_spell_target_damage_bonus_risk";
         return result;
     }
 

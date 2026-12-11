@@ -533,6 +533,20 @@ void MapManager::Update(uint32 diff)
         if (produced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
             produced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
             continue;
+        // Include active Group-wide Heal reservations before deriving new
+        // coverage. The same batch is arbitrated once; no Map owns a planner.
+        std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment>
+            activeHealAssignments;
+        if (!authority->CopyActiveHealAssignments(
+                arbitrationNowMs, activeHealAssignments))
+            continue;
+        PartyBotEngine::GroupRaid::CandidateProductionResult const healProduced =
+            PartyBotEngine::GroupRaid::AppendGroupRaidHealCandidates(
+                observation, activeHealAssignments, arbitrationNowMs, 5000u, batch);
+        if (healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
+            healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
+            continue;
+
         std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment> accepted;
         authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
     }

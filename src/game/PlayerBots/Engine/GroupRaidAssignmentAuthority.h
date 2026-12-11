@@ -47,6 +47,12 @@ struct AssignmentCandidate
     AssignmentId id;
     std::uint32_t expiresAtMs = 0;
     bool hasExpiry = true;
+    // Heal-only, value-owned execution profile. coverageAmount is the
+    // conservative amount reserved by this assignment, not a target lock.
+    std::uint32_t healSpellId = 0;
+    std::uint32_t healCoverageAmount = 0;
+    std::uint32_t healManaCost = 0;
+    std::uint32_t healCastTimeMs = 0;
 };
 
 struct AuthorizedAssignment
@@ -55,6 +61,10 @@ struct AuthorizedAssignment
     AssignmentSlot slot;
     MemberBindingGeneration ownerBinding;
     std::uint32_t priority = 0;
+    std::uint32_t healSpellId = 0;
+    std::uint32_t healCoverageAmount = 0;
+    std::uint32_t healManaCost = 0;
+    std::uint32_t healCastTimeMs = 0;
 };
 
 enum class AuthorityResult : std::uint8_t
@@ -154,6 +164,8 @@ public:
                 static_cast<std::uint8_t>(candidate.slot.responsibility) >
                     static_cast<std::uint8_t>(AssignmentResponsibility::WorldInteraction) ||
                 !candidate.ownerBinding.IsValid() ||
+                (candidate.slot.responsibility == AssignmentResponsibility::Healer &&
+                 (!candidate.healSpellId || !candidate.healCoverageAmount)) ||
                 (candidate.hasExpiry &&
                  AssignmentDeadlineReached(nowMs, candidate.expiresAtMs)))
                 continue;
@@ -180,6 +192,10 @@ public:
             item.slot = candidate.slot;
             item.ownerBinding = candidate.ownerBinding;
             item.priority = candidate.priority;
+            item.healSpellId = candidate.healSpellId;
+            item.healCoverageAmount = candidate.healCoverageAmount;
+            item.healManaCost = candidate.healManaCost;
+            item.healCastTimeMs = candidate.healCastTimeMs;
 
             AssignmentEvent assign;
             assign.kind = AssignmentEventKind::Assign;
@@ -266,6 +282,80 @@ public:
         auto it = m_records.find(id.value);
         if (it == m_records.end()) return false;
         out = it->second;
+        return true;
+    }
+
+    // Copy the current Group-wide Heal reservations as value-only coverage.
+    // The returned set is bounded by the 40-member roster and contains only
+    // live owner bindings whose advertised spell profile still supports the
+    // exact assigned direct-Heal spell. It is safe for the World-thread
+    // candidate producer; no Map-owned Core object crosses this boundary.
+    bool CopyActiveHealAssignments(
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable)
+            return false;
+
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (assignment.slot.responsibility != AssignmentResponsibility::Healer ||
+                !IsActiveAssignmentState(lifecycle.state) ||
+                lifecycle.group != m_group ||
+                lifecycle.membership != m_observation.membership ||
+                !lifecycle.IsValid() ||
+                !assignment.ownerBinding.IsValid() ||
+                !assignment.healSpellId || !assignment.healCoverageAmount ||
+                (lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs)) ||
+                !OwnerIsCurrentBot(lifecycle.ownerGuid, assignment.ownerBinding))
+                continue;
+
+            GroupRaidObservationMember const* owner = nullptr;
+            GroupRaidObservationMember const* target = nullptr;
+            for (GroupRaidObservationMember const& member : m_observation.members)
+            {
+                if (member.rosterMember.guid == lifecycle.ownerGuid)
+                    owner = &member;
+                if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                    target = &member;
+            }
+            if (!owner || !target || !owner->hasMapObservation ||
+                !target->hasMapObservation ||
+                owner->completeness != ObservationCompleteness::Complete ||
+                target->completeness != ObservationCompleteness::Complete ||
+                owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+                !owner->mapObservation.alive ||
+                !target->mapObservation.alive ||
+                !(owner->mapObservation.validFields & MemberFieldHealerIdentity) ||
+                !(owner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
+                !(target->mapObservation.validFields & MemberFieldHealthResources) ||
+                !owner->mapObservation.isHealerBot)
+                continue;
+
+            bool hasAssignedSpell = false;
+            for (MapMemberDirectHealSpellProfile const& profile :
+                     owner->mapObservation.directHealSpellProfiles)
+                if (profile.spellId == assignment.healSpellId &&
+                    profile.supportedSingleTargetDirect && profile.IsValid())
+                {
+                    hasAssignedSpell = true;
+                    break;
+                }
+            if (!hasAssignedSpell)
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers)
+            {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
         return true;
     }
 

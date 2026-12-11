@@ -90,6 +90,125 @@ void TestScaleBatch()
     }
     Check(exact,"deterministic global owner tie-break");
 }
+
+void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
+{
+    GroupRaidObservation first = MakeObservation(1);
+    GroupRaidObservationMember& target = first.members[0];
+    target.mapObservation.health = 200u;
+    target.mapObservation.maxHealth = 1000u;
+    target.mapObservation.periodicHealRemainingAmount = 50u;
+    target.mapObservation.allSchoolAbsorbRemainingAmount = 50u;
+
+    // A human's supported in-flight direct heal is independent incoming credit.
+    first.members[2].mapObservation.inFlightHealTargetGuid = 1000u;
+    first.members[2].mapObservation.inFlightHealSpellId = 9001u;
+    first.members[2].mapObservation.inFlightHealAmount = 100u;
+
+    auto addHealer = [](GroupRaidObservationMember& member,
+                        std::uint32_t spellId, std::uint32_t baseHealing)
+    {
+        member.mapObservation.isHealerBot = true;
+        member.mapObservation.classId = 5u;
+        MapMemberDirectHealSpellProfile profile;
+        profile.spellId = spellId;
+        profile.baseHealing = baseHealing;
+        profile.manaCost = 20u;
+        profile.castTimeMs = 1500u;
+        profile.supportedSingleTargetDirect = true;
+        member.mapObservation.directHealSpellProfiles.push_back(profile);
+    };
+    addHealer(first.members[4], 14000u, 400u); // Existing active assignment owner.
+    addHealer(first.members[12], 14001u, 300u);
+    addHealer(first.members[20], 14002u, 300u);
+
+    // The first healer's Engine-owned current cast is covered by its assignment,
+    // not credited again as an independent in-flight spell observation.
+    first.members[4].mapObservation.inFlightHealTargetGuid = 1000u;
+    first.members[4].mapObservation.inFlightHealSpellId = 14000u;
+    first.members[4].mapObservation.inFlightHealAmount = 200u;
+    first.members[4].mapObservation.inFlightHealActionId = 777u;
+    first.members[4].mapObservation.inFlightHealEngineAction = true;
+
+    GroupRaidAssignmentAuthority authority(first.group);
+    Check(authority.PublishObservation(first) == AuthorityResult::Accepted,
+          "Heal coverage accepts the complete 40-member Group observation");
+
+    AssignmentCandidate active;
+    active.slot.responsibility = AssignmentResponsibility::Healer;
+    active.slot.subjectGuid = 1000u;
+    active.slot.discriminator = 4u;
+    active.ownerGuid = 1004u;
+    active.ownerBinding.value = 1u;
+    active.priority = 100u;
+    active.hasExpiry = true;
+    active.expiresAtMs = 6000u;
+    active.healSpellId = 14000u;
+    active.healCoverageAmount = 200u;
+    active.healManaCost = 20u;
+    active.healCastTimeMs = 1500u;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({active}, 1100u, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1u,
+          "an active Group-wide Heal assignment is retained as coverage");
+
+    GroupRaidObservation current = first;
+    current.epoch.value = 2u;
+    current.sampledAtMs = 1100u;
+    for (GroupRaidObservationPartition& partition : current.partitions)
+    {
+        partition.epoch.value = 2u;
+        partition.sampledAtMs = 1100u;
+    }
+    Check(authority.PublishObservation(current) == AuthorityResult::Accepted,
+          "next full four-Map observation advances the Group epoch");
+
+    std::vector<AuthorizedAssignment> activeHealAssignments;
+    Check(authority.CopyActiveHealAssignments(1200u, activeHealAssignments) &&
+              activeHealAssignments.size() == 1u,
+          "current active Heal coverage is copied as bounded values");
+
+    GroupRaidCandidateBatch batch;
+    Check(BuildGroupRaidCandidateBatch(
+              current, 1200u, 5000u, batch) == CandidateProductionResult::Produced,
+          "all Map partitions still contribute the ordinary Group batch");
+    Check(AppendGroupRaidHealCandidates(
+              current, activeHealAssignments, 1200u, 5000u, batch) ==
+              CandidateProductionResult::Produced,
+          "Heal coverage is appended to that same Group-wide batch");
+
+    std::vector<AssignmentCandidate> healCandidates;
+    for (AssignmentCandidate const& candidate : batch.candidates)
+        if (candidate.slot.responsibility == AssignmentResponsibility::Healer)
+            healCandidates.push_back(candidate);
+    Check(healCandidates.size() == 2u && batch.healCandidateCount == 2u,
+          "only the two uncovered live healer Bots receive new work");
+    Check(batch.uniqueHealTargetCount == 1u,
+          "both healer assignments may address the same raid recipient");
+
+    std::map<Guid, std::uint32_t> amountByOwner;
+    for (AssignmentCandidate const& candidate : healCandidates)
+    {
+        Check(candidate.slot.subjectGuid == 1000u,
+              "both coverage slots refer to the same target");
+        amountByOwner[candidate.ownerGuid] = candidate.healCoverageAmount;
+    }
+    Check(amountByOwner[1012u] == 300u && amountByOwner[1020u] == 100u,
+          "coverage subtracts HoT, absorb, human cast and existing global Heal assignment");
+    Check(healCandidates[0].slot.discriminator !=
+              healCandidates[1].slot.discriminator,
+          "each healer owns a distinct stable roster-index coverage slot");
+
+    Check(authority.Arbitrate(batch.candidates, 1200u, accepted) ==
+              AuthorityResult::Accepted,
+          "one complete batch arbitrates AddOwnership and Heal together");
+    std::size_t acceptedHeals = 0;
+    for (AuthorizedAssignment const& assignment : accepted)
+        if (assignment.slot.responsibility == AssignmentResponsibility::Healer)
+            ++acceptedHeals;
+    Check(acceptedHeals == 2u,
+          "the Group authority accepts two distinct Heal owners for one target");
+}
 void TestPartialAndEmptyBatch()
 {
     GroupRaidObservation complete=MakeObservation(1);
@@ -123,6 +242,7 @@ void TestPartialAndEmptyBatch()
 int main()
 {
     TestScaleBatch(); TestPartialAndEmptyBatch();
+    TestGroupWideHealCoverageSubtractsAllSupportedCredit();
     if(failures) return EXIT_FAILURE;
     std::cout<<"PASS: Group/Raid candidate producer tests"<<std::endl;
     return EXIT_SUCCESS;

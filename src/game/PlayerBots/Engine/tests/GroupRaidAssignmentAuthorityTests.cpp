@@ -68,6 +68,10 @@ AssignmentCandidate MakeHealCandidate(Guid owner, Guid target,
     AssignmentCandidate candidate = MakeCandidate(owner, target, priority);
     candidate.slot.responsibility = AssignmentResponsibility::Healer;
     candidate.slot.discriminator = coverageSlot;
+    candidate.healSpellId = 2500u + coverageSlot;
+    candidate.healCoverageAmount = 100u;
+    candidate.healManaCost = 20u;
+    candidate.healCastTimeMs = 1500u;
     return candidate;
 }
 void TestHealAssignmentsAllowMultipleOwnersPerTarget() {

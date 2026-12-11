@@ -837,7 +837,7 @@ fi
 # 7C.6g proves that the second additive owner also executes a real Core Heal.
 # Each owner's ActionId must be fenced to its own assignment generation.
 phase6g_second_heal_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6g second real Heal:' "$LOG_FILE" | tail -n 1)"
-for expected in "ownerStarted=1" "actionDispatched=1" "exactCoreSpellBound=1" "healEffect=1" "succeededTerminal=1" "crossOwnerRejected=1" "firstAssignmentPreserved=1"; do
+for expected in "ownerInitialized=1" "coordinatorReady=1" "ownerStarted=1" "actionDispatched=1" "exactCoreSpellBound=1" "healEffect=1" "succeededTerminal=1" "crossOwnerRejected=1" "firstAssignmentPreserved=1"; do
     if [[ "$phase6g_second_heal_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] 7C.6g second real Heal lifecycle missing $expected." | tee -a "$LOG_FILE"
         exit 1

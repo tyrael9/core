@@ -39965,6 +39965,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5CoreActionTerminalSucceeded = false;
     bool phase5CoreActionReplayDuplicate = false;
     bool phase5CoreActionWrongActionRejected = false;
+    std::uint64_t phase5CoreActionFailedId = 0u;
+    bool phase5CoreActionFailureAttempted = false;
+    bool phase5CoreActionTerminalFailed = false;
+    bool phase5CoreActionFailedBound = false;
+    bool phase5CoreActionFailedReplayDuplicate = false;
+    bool phase5CoreActionFailedWrongActionRejected = false;
+    bool phase5CoreActionFailedNoPendingEvent = false;
+    bool phase5CoreActionFailedNoSideEffects = false;
+    bool phase5CoreActionFailedSlotPreserved = false;
     bool phase5CoreActionHostileCleaned = true;
     std::uint64_t phase5CoreActionId = 0;
     bool phase5cRosterReady = false;
@@ -42161,6 +42170,233 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     phase4Authority->ApplyEvent(wrongAction) ==
                                         AuthorityResult::LifecycleRejected;
                             }
+                                // Exercise the real Core Failed terminal without
+                                // weakening the direct-damage instant-only policy.
+                                // A second unique Smite action enters Spell::prepare
+                                // with a Vanilla cast-time profile; Core rejects it
+                                // through finish(false) before GCD/power/effect commit.
+                                if (phase5CoreActionTerminalSucceeded &&
+                                    phase5CoreActionReplayDuplicate &&
+                                    phase5CoreActionWrongActionRejected)
+                                {
+                                    SpellEntry const* const castTimeProfile =
+                                        sSpellMgr.GetSpellEntry(2050u); // Lesser Heal rank 1.
+                                    uint32 const originalCastingTimeIndex =
+                                        mutableSmite->CastingTimeIndex;
+                                    uint32 const originalStartRecoveryTime =
+                                        mutableSmite->StartRecoveryTime;
+                                    mutableSmite->CastingTimeIndex =
+                                        castTimeProfile ? castTimeProfile->CastingTimeIndex : 0u;
+
+                                    owner->RemoveAllCooldowns(false);
+                                    owner->ResetGCD();
+                                    owner->SetPower(POWER_MANA, owner->GetMaxPower(POWER_MANA));
+                                    owner->SetFacingToObject(actionHostile);
+                                    owner->SetTargetGuid(actionHostile->GetObjectGuid());
+
+                                    uint32 const failedCastTimeMs =
+                                        mutableSmite->GetCastTime(owner);
+                                    uint32 const manaBeforeFailedAttempt =
+                                        owner->GetPower(POWER_MANA);
+                                    uint32 const ownerHealthBeforeFailedAttempt =
+                                        owner->GetHealth();
+                                    uint32 const hostileHealthBeforeFailedAttempt =
+                                        actionHostile->GetHealth();
+                                    float const ownerThreatBeforeFailedAttempt =
+                                        actionHostile->GetThreatManager().getThreat(owner);
+                                    float const tankThreatBeforeFailedAttempt =
+                                        actionHostile->GetThreatManager().getThreat(mainTank);
+                                    bool const gcdBeforeFailedAttempt =
+                                        owner->HasGCD(mutableSmite);
+                                    bool const spellReadyBeforeFailedAttempt =
+                                        owner->IsSpellReady(mutableSmite);
+
+                                    phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                                    uint32 const failedActionNow = WorldTimer::getMSTime();
+                                    PartySnapshot const* failedActionSnapshot =
+                                        PartySnapshotBuilder::GetOrBuild(
+                                            owner, *phase5BotAI->m_partyCoordinator,
+                                            failedActionNow, 0u);
+                                    PartyMemberSnapshot const* failedActionBotSnapshot =
+                                        failedActionSnapshot
+                                            ? failedActionSnapshot->FindMember(phase5OwnerGuid)
+                                            : nullptr;
+                                    bool const failedActionSnapshotReady =
+                                        castTimeProfile && failedCastTimeMs > 0u &&
+                                        failedActionSnapshot && failedActionBotSnapshot &&
+                                        failedActionSnapshot->hasGroupRaidObservation &&
+                                        failedActionSnapshot->hasCompleteGroupRoster &&
+                                        failedActionSnapshot->groupRaidObservation.completeness ==
+                                            ObservationCompleteness::Complete &&
+                                        failedActionSnapshot->groupIdentity == identity &&
+                                        failedActionSnapshot->groupRoster.membership ==
+                                            actionRoster.membership &&
+                                        failedActionSnapshot->FindMember(
+                                            mainTank->GetObjectGuid().GetRawValue()) &&
+                                        failedActionSnapshot->FindMember(
+                                            mainTank->GetObjectGuid().GetRawValue())->isMainTank &&
+                                        failedActionSnapshot->FindMember(
+                                            mainTank->GetObjectGuid().GetRawValue())->victimGuid ==
+                                            actionHostile->GetObjectGuid().GetRawValue() &&
+                                        failedActionSnapshot->FindHostile(
+                                            actionHostile->GetObjectGuid().GetRawValue()) &&
+                                        failedActionSnapshot->FindHostile(
+                                            actionHostile->GetObjectGuid().GetRawValue())->victimGuid ==
+                                            mainTank->GetObjectGuid().GetRawValue();
+
+                                    if (failedActionSnapshotReady && !gcdBeforeFailedAttempt &&
+                                        spellReadyBeforeFailedAttempt)
+                                    {
+                                        DecisionContext failedActionContext(
+                                            *failedActionSnapshot, *failedActionBotSnapshot,
+                                            *phase5BotAI->m_partyCoordinator,
+                                            failedActionNow, nullptr, nullptr, phase5BotAI,
+                                            &phase5BotAI->m_partyBotEngine, phase5BotAI);
+                                        DecisionReport failedActionReport =
+                                            phase5BotAI->m_partyBotEngine.Evaluate(
+                                                failedActionContext);
+                                        bool const failedActionSelected =
+                                            failedActionReport.selectedIndices.size() == 1u &&
+                                            failedActionReport.selectedIndices[0] <
+                                                failedActionReport.candidates.size();
+                                        std::size_t const terminalEventsBeforeFailure =
+                                            coreTerminalProbe->events.size();
+                                        if (failedActionSelected)
+                                        {
+                                            std::size_t const failedSelectedIndex =
+                                                failedActionReport.selectedIndices[0];
+                                            phase5BotAI->m_partyBotEngine.ExecuteSelected(
+                                                failedActionContext, failedActionReport);
+                                            CandidateEvaluation const& failedEvaluation =
+                                                failedActionReport.candidates[failedSelectedIndex];
+                                            phase5CoreActionFailedId =
+                                                failedEvaluation.candidate.actionId;
+                                            phase5CoreActionFailureAttempted =
+                                                phase5CoreActionFailedId != 0u &&
+                                                phase5CoreActionFailedId != phase5CoreActionId &&
+                                                failedEvaluation.status ==
+                                                    CandidateStatus::ExecutionFailed &&
+                                                failedEvaluation.actionResult ==
+                                                    ActionResult::Impossible &&
+                                                failedEvaluation.reason ==
+                                                    "priest_smite_direct_damage_core_cast_rejected";
+                                        }
+
+                                        phase5CoreActionFailedNoPendingEvent =
+                                            phase5CoreActionFailureAttempted &&
+                                            !owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                        for (auto const& event : owner->m_Events.GetEvents())
+                                        {
+                                            SpellEvent* spellEvent =
+                                                dynamic_cast<SpellEvent*>(event.second);
+                                            if (!spellEvent || !spellEvent->GetSpell())
+                                                continue;
+                                            if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                phase5CoreActionFailedId)
+                                                phase5CoreActionFailedNoPendingEvent = false;
+                                        }
+
+                                        if (coreTerminalProbe->events.size() ==
+                                            terminalEventsBeforeFailure + 1u)
+                                        {
+                                            CoreSpellTerminalEvent const& failedTerminal =
+                                                coreTerminalProbe->events.back();
+                                            phase5CoreActionTerminalFailed =
+                                                phase5CoreActionFailureAttempted &&
+                                                failedTerminal.actionId ==
+                                                    phase5CoreActionFailedId &&
+                                                failedTerminal.targetGuid ==
+                                                    actionHostile->GetObjectGuid().GetRawValue() &&
+                                                failedTerminal.spellId ==
+                                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                                failedTerminal.status ==
+                                                    CoreSpellTerminalStatus::Failed;
+                                        }
+
+                                        AuthorizedAssignment failedAssignment;
+                                        bool const copiedFailedAssignment =
+                                            phase4Authority->CopyAssignment(
+                                                actionAssignments[0].lifecycle.id,
+                                                failedAssignment);
+                                        phase5CoreActionFailedBound =
+                                            copiedFailedAssignment &&
+                                            failedAssignment.lifecycle.state ==
+                                                AssignmentState::InFlight &&
+                                            !failedAssignment.lifecycle.executionActionId &&
+                                            failedAssignment.lifecycle.lastCoreActionId ==
+                                                phase5CoreActionFailedId &&
+                                            failedAssignment.lifecycle.lastCoreActionTargetGuid ==
+                                                actionHostile->GetObjectGuid().GetRawValue() &&
+                                            failedAssignment.lifecycle.lastCoreActionSpellId ==
+                                                PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                            failedAssignment.lifecycle.lastCoreActionOutcome ==
+                                                CoreActionOutcome::Failed;
+                                        phase5CoreActionFailedSlotPreserved =
+                                            copiedFailedAssignment &&
+                                            failedAssignment.lifecycle.state ==
+                                                AssignmentState::InFlight &&
+                                            phase4Authority->ActiveCount() > 0u;
+
+                                        phase5CoreActionFailedNoSideEffects =
+                                            phase5CoreActionFailureAttempted &&
+                                            owner->GetPower(POWER_MANA) ==
+                                                manaBeforeFailedAttempt &&
+                                            owner->GetHealth() ==
+                                                ownerHealthBeforeFailedAttempt &&
+                                            actionHostile->GetHealth() ==
+                                                hostileHealthBeforeFailedAttempt &&
+                                            std::fabs(
+                                                actionHostile->GetThreatManager().getThreat(owner) -
+                                                ownerThreatBeforeFailedAttempt) <= 0.01f &&
+                                            std::fabs(
+                                                actionHostile->GetThreatManager().getThreat(mainTank) -
+                                                tankThreatBeforeFailedAttempt) <= 0.01f &&
+                                            !owner->HasGCD(mutableSmite) &&
+                                            owner->IsSpellReady(mutableSmite);
+
+                                        if (phase5CoreActionTerminalFailed &&
+                                            phase5CoreActionFailedBound)
+                                        {
+                                            AssignmentEvent failedReplay;
+                                            failedReplay.kind =
+                                                AssignmentEventKind::CoreActionFailed;
+                                            failedReplay.group = identity;
+                                            failedReplay.membership =
+                                                failedAssignment.lifecycle.membership;
+                                            failedReplay.hasEncounter =
+                                                failedAssignment.lifecycle.hasEncounter;
+                                            failedReplay.encounter =
+                                                failedAssignment.lifecycle.encounter;
+                                            failedReplay.id =
+                                                failedAssignment.lifecycle.id;
+                                            failedReplay.generation =
+                                                failedAssignment.lifecycle.generation;
+                                            failedReplay.actorGuid = phase5OwnerGuid;
+                                            failedReplay.actorBinding = phase5OwnerBinding;
+                                            failedReplay.actionId = phase5CoreActionFailedId;
+                                            failedReplay.actionTargetGuid =
+                                                actionHostile->GetObjectGuid().GetRawValue();
+                                            failedReplay.actionSpellId =
+                                                PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+                                            failedReplay.nowMs = WorldTimer::getMSTime();
+                                            phase5CoreActionFailedReplayDuplicate =
+                                                phase4Authority->ApplyEvent(failedReplay) ==
+                                                    AuthorityResult::Duplicate;
+                                            AssignmentEvent wrongFailedAction = failedReplay;
+                                            ++wrongFailedAction.actionId;
+                                            wrongFailedAction.nowMs = WorldTimer::getMSTime();
+                                            phase5CoreActionFailedWrongActionRejected =
+                                                phase4Authority->ApplyEvent(wrongFailedAction) ==
+                                                    AuthorityResult::LifecycleRejected;
+                                        }
+                                    }
+
+                                    // Restore disposable DBC/Player test state.
+                                    mutableSmite->CastingTimeIndex = originalCastingTimeIndex;
+                                    mutableSmite->StartRecoveryTime = originalStartRecoveryTime;
+                                    owner->RemoveAllCooldowns(false);
+                                    owner->ResetGCD();
+                                }
                         }
                     }
 
@@ -43057,7 +43293,16 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5SuccessReplayDuplicate && phase5CoreActionDispatched &&
         phase5CoreActionBound && phase5CoreActionTerminalSucceeded &&
         phase5CoreActionReplayDuplicate && phase5CoreActionWrongActionRejected &&
-        phase5CoreActionHostileCleaned && phase5VictimDriftInterrupted &&
+        phase5CoreActionHostileCleaned &&
+        phase5CoreActionFailureAttempted &&
+        phase5CoreActionTerminalFailed &&
+        phase5CoreActionFailedBound &&
+        phase5CoreActionFailedReplayDuplicate &&
+        phase5CoreActionFailedWrongActionRejected &&
+        phase5CoreActionFailedNoPendingEvent &&
+        phase5CoreActionFailedNoSideEffects &&
+        phase5CoreActionFailedSlotPreserved &&
+        phase5VictimDriftInterrupted &&
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected;
@@ -43094,6 +43339,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionDispatched && phase5CoreActionBound &&
         phase5CoreActionTerminalSucceeded && phase5CoreActionReplayDuplicate &&
         phase5CoreActionWrongActionRejected && phase5CoreActionHostileCleaned &&
+        phase5CoreActionFailureAttempted && phase5CoreActionTerminalFailed &&
+        phase5CoreActionFailedBound && phase5CoreActionFailedReplayDuplicate &&
+        phase5CoreActionFailedWrongActionRejected &&
+        phase5CoreActionFailedNoPendingEvent && phase5CoreActionFailedNoSideEffects &&
+        phase5CoreActionFailedSlotPreserved &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u ownerAuraBefore=%u ownerAurasCleared=%u hostileAuraCount=%u holySpellPowerDone=%d holySpellPowerTaken=%d impactBaselineSafe=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
@@ -43120,7 +43370,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5cAssistRejection.empty() ? "none" : phase5cAssistRejection.c_str(),
         phase5cDirectDamageRejection.empty() ? "none" : phase5cDirectDamageRejection.c_str());
     sLog.Out(LOG_BASIC, phase5bTerminalsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u coreActionFailureAttempted=%u coreActionTerminalFailed=%u coreActionFailedBound=%u coreActionFailedReplayDuplicate=%u coreActionFailedWrongActionRejected=%u coreActionFailedNoPendingEvent=%u coreActionFailedNoSideEffects=%u coreActionFailedSlotPreserved=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
         phase5TargetDeathSucceeded ? 1u : 0u,
         phase5SuccessReplayDuplicate ? 1u : 0u,
         phase5CoreActionDispatched ? 1u : 0u,
@@ -43129,11 +43379,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionReplayDuplicate ? 1u : 0u,
         phase5CoreActionWrongActionRejected ? 1u : 0u,
         phase5CoreActionHostileCleaned ? 1u : 0u,
+        phase5CoreActionFailureAttempted ? 1u : 0u,
+        phase5CoreActionTerminalFailed ? 1u : 0u,
+        phase5CoreActionFailedBound ? 1u : 0u,
+        phase5CoreActionFailedReplayDuplicate ? 1u : 0u,
+        phase5CoreActionFailedWrongActionRejected ? 1u : 0u,
+        phase5CoreActionFailedNoPendingEvent ? 1u : 0u,
+        phase5CoreActionFailedNoSideEffects ? 1u : 0u,
+        phase5CoreActionFailedSlotPreserved ? 1u : 0u,
         phase5VictimDriftInterrupted ? 1u : 0u,
         phase5InterruptReplayDuplicate ? 1u : 0u);
     if (phase5bTerminalsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the owning-Map executor translated target death and victim drift; a real Engine-dispatched Smite recorded its exact Core ActionId/target/spell outcome under the Group/Raid assignment, kept the long-lived AddOwnership responsibility InFlight with its global slot, accepted exact replay as Duplicate, and rejected a foreign ActionId.");
+            "[PartyBotSimulator] PASS: the owning-Map executor translated target death and victim drift; real Engine-dispatched Smite actions recorded exact Core Succeeded and prepare-time Failed outcomes under the Group/Raid assignment, exact replays were Duplicate, wrong ActionIds were rejected, and Core's instant-only veto preserved actor/target/threat state and the InFlight responsibility slot.");
 
     bool const phase5bPassed = phase5AssignmentRejected &&
         phase5LeaseRenewal && phase5LeaseExpiry &&

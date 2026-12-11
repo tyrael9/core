@@ -5354,12 +5354,29 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 tank->GetHealth();
                             std::uint32_t const manaBeforeUnaddressed =
                                 priest->GetPower(POWER_MANA);
+                            // Use the same observer bracket as Engine dispatch:
+                            // this ensures StartDirectHeal reaches its
+                            // Group/Raid assignment checks instead of failing
+                            // early for a missing active Engine ActionId.
+                            EngineActionTraceEvent unaddressedAttempt = attemptEvent;
+                            unaddressedAttempt.actionId = candidate.actionId;
+                            priestHealerAI->OnEngineActionEvent(
+                                f53bContext, unaddressedAttempt);
                             ActionExecutionResult const unaddressedExecution =
                                 action.ExecuteDetailed(f53bContext, candidate);
+                            EngineActionTraceEvent unaddressedResult = unaddressedAttempt;
+                            unaddressedResult.stage = EngineActionTraceStage::Result;
+                            unaddressedResult.result = unaddressedExecution.result;
+                            unaddressedResult.reason =
+                                unaddressedExecution.reason.c_str();
+                            priestHealerAI->OnEngineActionEvent(
+                                f53bContext, unaddressedResult);
                             f53bPriestActionMissingAssignmentRejected =
                                 unaddressedExecution.result == ActionResult::Impossible &&
                                 unaddressedExecution.reason ==
                                     "priest_direct_heal_core_cast_rejected" &&
+                                priestHealerAI->m_activeEngineActionId == 0u &&
+                                !priestHealerAI->m_pendingGroupRaidActionBound &&
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
                                     f53fPriestGuid, WorldTimer::getMSTime()) == 0u &&

@@ -1214,8 +1214,13 @@ void Map::PublishPartyBotMemberPartitionFrame()
                 combatAI->GetRole() == ROLE_HEALER;
         }
         member.validFields |= MemberFieldHealerIdentity;
-        PartyBotEngine::CaptureCoreDirectHealSpellProfiles(
-            player, member.directHealSpellProfiles);
+        // Spell profiles are capability claims, not generic Player facts.
+        // Publish them only when the complete Group roster identifies this
+        // actor as a healer Bot; legacy/incomplete test rosters may omit the
+        // participant kind and must not accidentally advertise Bot profiles.
+        if (member.isHealerBot)
+            PartyBotEngine::CaptureCoreDirectHealSpellProfiles(
+                player, member.directHealSpellProfiles);
         member.validFields |= MemberFieldHealSpellProfiles;
 
         std::uint32_t const maxHealth = player->GetMaxHealth();

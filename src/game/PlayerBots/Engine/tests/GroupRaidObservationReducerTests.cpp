@@ -199,6 +199,15 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
     duplicateProfiles.directHealSpellProfiles.push_back(lesserHeal);
     Check(!duplicateProfiles.IsValid(),
           "duplicate direct-Heal spell profiles are rejected");
+
+    MapMemberObservation unownedProfiles = MakeMember(103);
+    unownedProfiles.validFields |= MemberFieldHealerIdentity |
+        MemberFieldHealSpellProfiles;
+    unownedProfiles.classId = 5;
+    unownedProfiles.isHealerBot = false;
+    unownedProfiles.directHealSpellProfiles.push_back(lesserHeal);
+    Check(!unownedProfiles.IsValid(),
+          "spell capability profiles cannot be advertised by non-healer members");
 }
 
 

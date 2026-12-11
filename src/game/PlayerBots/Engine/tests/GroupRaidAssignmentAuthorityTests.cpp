@@ -679,6 +679,133 @@ void TestExactCoreActionAssignmentCorrelation()
           "a stale AssignmentGeneration cannot replay a Core action terminal");
 }
 
+void TestHealCoreActionIdentityAndTerminalCorrelation()
+{
+    struct HealTerminalCase {
+        AssignmentEventKind kind;
+        CoreActionOutcome outcome;
+        const char* name;
+    };
+    HealTerminalCase const cases[] = {
+        {AssignmentEventKind::CoreActionSucceeded, CoreActionOutcome::Succeeded, "Succeeded"},
+        {AssignmentEventKind::CoreActionFailed, CoreActionOutcome::Failed, "Failed"},
+        {AssignmentEventKind::CoreActionInterrupted, CoreActionOutcome::Interrupted, "Interrupted"},
+        {AssignmentEventKind::CoreActionRejected, CoreActionOutcome::Rejected, "Rejected"}
+    };
+
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "Heal action correlation starts from one complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    AssignmentCandidate const candidate = MakeHealCandidate(100, 200, 4, 50);
+    Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+              accepted.size() == 1,
+          "global authority assigns one exact Priest Heal coverage slot");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const assignment = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 101;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the exact Priest owner acknowledges its Heal slot into InFlight");
+
+    AssignmentEvent wrongHealSpell = start;
+    wrongHealSpell.kind = AssignmentEventKind::BindAction;
+    wrongHealSpell.actionId = 0x6ea100u;
+    wrongHealSpell.actionTargetGuid = 200;
+    wrongHealSpell.actionSpellId = assignment.healSpellId + 1u;
+    wrongHealSpell.nowMs = 102;
+    Check(authority.ApplyEvent(wrongHealSpell) == AuthorityResult::LifecycleRejected,
+          "a Heal slot cannot bind a different spell than its arbitrated profile");
+
+    AssignmentEvent wrongHealTarget = wrongHealSpell;
+    wrongHealTarget.actionSpellId = assignment.healSpellId;
+    wrongHealTarget.actionTargetGuid = 100;
+    Check(authority.ApplyEvent(wrongHealTarget) == AuthorityResult::LifecycleRejected,
+          "a Heal slot cannot bind an action targeting another Group member");
+
+    std::uint64_t const actionIds[] = {
+        0x6ea101u, 0x6ea102u, 0x6ea103u, 0x6ea104u
+    };
+    AssignmentEvent lastTerminal;
+    for (std::size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        AssignmentEvent bind = start;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.actionId = actionIds[index];
+        bind.actionTargetGuid = assignment.slot.subjectGuid;
+        bind.actionSpellId = assignment.healSpellId;
+        bind.nowMs = 110u + static_cast<std::uint32_t>(index * 10u);
+        Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+              "Heal Core Action binds exact ActionId, recipient and assigned direct-Heal spell");
+
+        AssignmentEvent wrongAction = bind;
+        wrongAction.kind = cases[index].kind;
+        ++wrongAction.actionId;
+        wrongAction.nowMs += 1u;
+        Check(authority.ApplyEvent(wrongAction) == AuthorityResult::LifecycleRejected,
+              "Heal terminal with a different ActionId is rejected");
+
+        AssignmentEvent wrongTarget = bind;
+        wrongTarget.kind = cases[index].kind;
+        ++wrongTarget.actionTargetGuid;
+        wrongTarget.nowMs += 2u;
+        Check(authority.ApplyEvent(wrongTarget) == AuthorityResult::LifecycleRejected,
+              "Heal terminal for a different recipient is rejected");
+
+        AssignmentEvent wrongSpell = bind;
+        wrongSpell.kind = cases[index].kind;
+        ++wrongSpell.actionSpellId;
+        wrongSpell.nowMs += 3u;
+        Check(authority.ApplyEvent(wrongSpell) == AuthorityResult::LifecycleRejected,
+              "Heal terminal for a different spell is rejected");
+
+        AssignmentEvent terminal = bind;
+        terminal.kind = cases[index].kind;
+        terminal.nowMs += 4u;
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Accepted,
+              "the exact Heal Core terminal outcome is recorded");
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Duplicate,
+              "replaying the exact Heal Core terminal is idempotent");
+
+        AuthorizedAssignment afterTerminal;
+        Check(authority.CopyAssignment(assignment.lifecycle.id, afterTerminal) &&
+                  afterTerminal.lifecycle.state == AssignmentState::InFlight &&
+                  !afterTerminal.lifecycle.executionActionId &&
+                  afterTerminal.lifecycle.lastCoreActionId == bind.actionId &&
+                  afterTerminal.lifecycle.lastCoreActionTargetGuid ==
+                      assignment.slot.subjectGuid &&
+                  afterTerminal.lifecycle.lastCoreActionSpellId ==
+                      assignment.healSpellId &&
+                  afterTerminal.lifecycle.lastCoreActionOutcome == cases[index].outcome &&
+                  authority.ActiveCount() == 1u,
+              "Heal Core outcome is nested under, and does not release, the Group-wide responsibility");
+        lastTerminal = terminal;
+    }
+
+    // Rebinding the same stable Bot GUID creates a new actor generation. The
+    // previous Map/AI instance cannot report a delayed Core terminal afterward.
+    Check(authority.PublishObservation(MakeObservation(
+              2, 1, ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "a new observation publishes the successor Bot binding");
+    AuthorizedAssignment retired;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, retired) &&
+              retired.lifecycle.state == AssignmentState::Cancelled &&
+              authority.ActiveCount() == 0u,
+          "Group authority retires the predecessor Heal assignment on Bot rebind");
+    Check(authority.ApplyEvent(lastTerminal) == AuthorityResult::StaleOwnerBinding,
+          "a late Heal terminal from the predecessor Bot binding is fenced");
+}
+
 void TestActionCorrelationIsClearedOnTransfer()
 {
     GroupRaidAssignmentAuthority authority(MakeGroup());
@@ -1030,6 +1157,7 @@ int main() {
     TestInFlightLeaseRenewalAndOwnerOutcomes();
     TestOwnerTypedTerminalOutcomes();
     TestExactCoreActionAssignmentCorrelation();
+    TestHealCoreActionIdentityAndTerminalCorrelation();
     TestActionCorrelationIsClearedOnTransfer();
     TestRaidScaleOwnerLifecycleAt5_20_40();
     TestProcessWideRegistryAndLifetimeFencing();

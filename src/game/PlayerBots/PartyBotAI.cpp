@@ -31,6 +31,7 @@
 #include "Chat.h"
 #include "Utilities/Random.h"
 #include "Engine/PartySnapshotBuilder.h"
+#include "Engine/DecisionContext.h"
 #include "Engine/GroupRaidAssignmentAuthority.h"
 #include "Engine/GroupRaidObservationRegistry.h"
 #include "Engine/GroupRosterRegistry.h"
@@ -171,6 +172,8 @@ namespace
         Player* actor,
         PartyBotEngine::PartySnapshot const& snapshot,
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
+        PartyBotEngine::PartyCoordinator& coordinator,
+        PartyBotEngine::CoreActionRuntime& coreActionRuntime,
         std::uint32_t nowMs)
     {
         using namespace PartyBotEngine::GroupRaid;
@@ -246,11 +249,148 @@ namespace
                 ownerGuid, currentBinding, nowMs, pending))
             return progress;
 
+        // Heal receipt/preflight runs on the assigned Bot's owning Map. This
+        // acknowledges an existing global responsibility only; 7C.6d must
+        // not select another recipient or start a Core Spell.
+        PartyBotEngine::DecisionContext const healContext(
+            snapshot, botSnapshot, coordinator, nowMs,
+            nullptr, nullptr, nullptr, nullptr, &coreActionRuntime);
+
         // Receipt/Start is deliberately not a target-selection action. It is
         // accepted only while the Bot already owns the exact live same-Map
-        // victim represented by the Group/Raid observation.
+        // victim represented by the Group/Raid observation. Heal assignments
+        // follow their own exact-recipient contract.
         for (AuthorizedAssignment const& assignment : pending)
         {
+            if (assignment.slot.responsibility ==
+                    AssignmentResponsibility::Healer)
+            {
+                if (!assignment.slot.subjectGuid ||
+                    assignment.lifecycle.group != identity ||
+                    assignment.lifecycle.membership != currentRoster.membership ||
+                    assignment.ownerBinding != currentBinding ||
+                    !assignment.lifecycle.id.IsValid() ||
+                    !assignment.lifecycle.generation.IsValid() ||
+                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                    assignment.lifecycle.sourceObservationEpoch.value >
+                        currentObservation.epoch.value ||
+                    !assignment.healSpellId || !assignment.healCoverageAmount)
+                    continue;
+
+                GroupRaidObservationMember const* observedRecipient = nullptr;
+                for (GroupRaidObservationMember const& member : currentObservation.members)
+                    if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                    {
+                        observedRecipient = &member;
+                        break;
+                    }
+
+                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
+                    snapshot.FindMember(assignment.slot.subjectGuid);
+                Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                    ObjectGuid(assignment.slot.subjectGuid));
+                Player* const recipient = recipientUnit
+                    ? recipientUnit->ToPlayer() : nullptr;
+
+                bool const sameOwningPartition = observedRecipient &&
+                    observedRecipient->completeness == ObservationCompleteness::Complete &&
+                    observedRecipient->hasMapObservation &&
+                    observedRecipient->partition.mapId == observedOwner->partition.mapId &&
+                    observedRecipient->partition.instanceId == observedOwner->partition.instanceId &&
+                    observedRecipient->partition.lifetimeGeneration ==
+                        observedOwner->partition.lifetimeGeneration &&
+                    observedRecipient->partition.mapId == actor->GetMapId() &&
+                    observedRecipient->partition.instanceId == actor->GetInstanceId() &&
+                    (observedRecipient->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealthResources);
+
+                bool const supportedHealer =
+                    actor->GetClass() == CLASS_PRIEST &&
+                    botSnapshot.classId == CLASS_PRIEST &&
+                    botSnapshot.roleId == static_cast<std::uint8_t>(
+                        PartyBotEngine::PartyRole::Healer) &&
+                    observedOwner->mapObservation.isHealerBot &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
+
+                PartyBotEngine::DirectHealSpellSnapshot const* assignedSpell = nullptr;
+                std::size_t matchingSpells = 0;
+                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
+                         botSnapshot.directHealSpells)
+                    if (profile.spellId == assignment.healSpellId &&
+                        profile.baseHealing && profile.supportedSingleTargetDirect)
+                    {
+                        assignedSpell = &profile;
+                        ++matchingSpells;
+                    }
+
+                bool const validSpellProfile = matchingSpells == 1u &&
+                    assignedSpell &&
+                    assignedSpell->manaCost == assignment.healManaCost &&
+                    assignedSpell->castTimeMs == assignment.healCastTimeMs &&
+                    assignment.healCoverageAmount <= assignedSpell->baseHealing;
+
+                bool const validRecipientSnapshot = sameOwningPartition &&
+                    recipientSnapshot && recipientSnapshot->online &&
+                    recipientSnapshot->alive && recipientSnapshot->maxHealth &&
+                    recipientSnapshot->health < recipientSnapshot->maxHealth &&
+                    recipientSnapshot->mapId == actor->GetMapId() &&
+                    recipientSnapshot->instanceId == actor->GetInstanceId();
+
+                bool const validLiveRecipient = recipient && recipientUnit == recipient &&
+                    recipient->IsInWorld() && recipient->IsAlive() &&
+                    recipient->GetGroup() == coreGroup &&
+                    coreGroup->IsMember(recipient->GetObjectGuid()) &&
+                    recipient->GetMap() == actor->GetMap() &&
+                    recipient->GetHealth() < recipient->GetMaxHealth();
+
+                // Complete, contradictory local evidence can reject the exact
+                // proposal. A busy Bot or a transient live readiness/range/LOS
+                // veto is not a terminal: leave it pending until a later Map
+                // tick or let its bounded assignment lease expire.
+                if (!supportedHealer || !validSpellProfile ||
+                    !validRecipientSnapshot || !validLiveRecipient)
+                {
+                    AssignmentEvent rejectEvent;
+                    rejectEvent.kind = AssignmentEventKind::Reject;
+                    rejectEvent.group = identity;
+                    rejectEvent.membership = assignment.lifecycle.membership;
+                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                    rejectEvent.encounter = assignment.lifecycle.encounter;
+                    rejectEvent.id = assignment.lifecycle.id;
+                    rejectEvent.generation = assignment.lifecycle.generation;
+                    rejectEvent.actorGuid = ownerGuid;
+                    rejectEvent.actorBinding = currentBinding;
+                    rejectEvent.nowMs = nowMs;
+                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                        ++progress.rejected;
+                    continue;
+                }
+
+                if (botSnapshot.currentSpellId ||
+                    !coreActionRuntime.CanCastDirectHeal(
+                        healContext, assignment.slot.subjectGuid,
+                        assignment.healSpellId))
+                    continue;
+
+                AssignmentEvent startHeal;
+                startHeal.kind = AssignmentEventKind::Start;
+                startHeal.group = identity;
+                startHeal.membership = assignment.lifecycle.membership;
+                startHeal.hasEncounter = assignment.lifecycle.hasEncounter;
+                startHeal.encounter = assignment.lifecycle.encounter;
+                startHeal.id = assignment.lifecycle.id;
+                startHeal.generation = assignment.lifecycle.generation;
+                startHeal.actorGuid = ownerGuid;
+                startHeal.actorBinding = currentBinding;
+                startHeal.nowMs = nowMs;
+                if (authority->ApplyEvent(startHeal) == AuthorityResult::Accepted)
+                    ++progress.started;
+                continue;
+            }
+
             if (assignment.slot.responsibility !=
                     AssignmentResponsibility::AddOwnership ||
                 !assignment.slot.subjectGuid ||
@@ -344,6 +484,125 @@ namespace
 
         for (AuthorizedAssignment const& assignment : inFlight)
         {
+            if (assignment.slot.responsibility ==
+                    AssignmentResponsibility::Healer)
+            {
+                PartyBotEngine::Guid const recipientGuid =
+                    assignment.slot.subjectGuid;
+                if (!recipientGuid ||
+                    assignment.lifecycle.group != identity ||
+                    assignment.lifecycle.membership != currentRoster.membership ||
+                    assignment.ownerBinding != currentBinding ||
+                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                    assignment.lifecycle.sourceObservationEpoch.value >
+                        currentObservation.epoch.value ||
+                    !assignment.healSpellId || !assignment.healCoverageAmount)
+                    continue;
+
+                GroupRaidObservationMember const* observedRecipient = nullptr;
+                for (GroupRaidObservationMember const& member : currentObservation.members)
+                    if (member.rosterMember.guid == recipientGuid)
+                    {
+                        observedRecipient = &member;
+                        break;
+                    }
+                if (!observedRecipient ||
+                    observedRecipient->completeness != ObservationCompleteness::Complete ||
+                    !observedRecipient->hasMapObservation ||
+                    observedRecipient->partition.mapId != observedOwner->partition.mapId ||
+                    observedRecipient->partition.instanceId != observedOwner->partition.instanceId ||
+                    observedRecipient->partition.lifetimeGeneration !=
+                        observedOwner->partition.lifetimeGeneration ||
+                    !(observedRecipient->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealthResources))
+                    continue; // the Group authority reconciles Map/instance/lifetime changes
+
+                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
+                    snapshot.FindMember(recipientGuid);
+                Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                    ObjectGuid(recipientGuid));
+                Player* const recipient = recipientUnit
+                    ? recipientUnit->ToPlayer() : nullptr;
+                if (!recipientSnapshot || !recipient || recipientUnit != recipient ||
+                    !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
+                    recipient->GetGroup() != coreGroup ||
+                    !coreGroup->IsMember(recipient->GetObjectGuid()))
+                    continue; // absent local evidence is not a terminal fact
+
+                AssignmentEvent healOwnerEvent;
+                healOwnerEvent.group = identity;
+                healOwnerEvent.membership = assignment.lifecycle.membership;
+                healOwnerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                healOwnerEvent.encounter = assignment.lifecycle.encounter;
+                healOwnerEvent.id = assignment.lifecycle.id;
+                healOwnerEvent.generation = assignment.lifecycle.generation;
+                healOwnerEvent.actorGuid = ownerGuid;
+                healOwnerEvent.actorBinding = currentBinding;
+                healOwnerEvent.nowMs = nowMs;
+
+                if (!recipient->IsAlive())
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.interrupted;
+                    continue;
+                }
+
+                if (recipient->GetHealth() >= recipient->GetMaxHealth() &&
+                    !assignment.lifecycle.executionActionId)
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Succeed;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.succeeded;
+                    continue;
+                }
+
+                bool const supportedHealer =
+                    actor->GetClass() == CLASS_PRIEST &&
+                    botSnapshot.classId == CLASS_PRIEST &&
+                    botSnapshot.roleId == static_cast<std::uint8_t>(
+                        PartyBotEngine::PartyRole::Healer) &&
+                    observedOwner->mapObservation.isHealerBot &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
+                bool matchingProfile = false;
+                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
+                         botSnapshot.directHealSpells)
+                    if (profile.spellId == assignment.healSpellId &&
+                        profile.baseHealing && profile.supportedSingleTargetDirect &&
+                        profile.manaCost == assignment.healManaCost &&
+                        profile.castTimeMs == assignment.healCastTimeMs &&
+                        assignment.healCoverageAmount <= profile.baseHealing)
+                    {
+                        matchingProfile = true;
+                        break;
+                    }
+                if (!supportedHealer || !matchingProfile)
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.interrupted;
+                    continue;
+                }
+
+                bool const sameHealAlreadyCasting =
+                    botSnapshot.currentSpellId == assignment.healSpellId &&
+                    botSnapshot.currentSpellTargetGuid == recipientGuid;
+                if (!sameHealAlreadyCasting &&
+                    (botSnapshot.currentSpellId ||
+                     !coreActionRuntime.CanCastDirectHeal(
+                        healContext, recipientGuid, assignment.healSpellId)))
+                    continue;
+
+                healOwnerEvent.kind = AssignmentEventKind::RenewLease;
+                healOwnerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
+                if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    ++progress.renewed;
+                continue;
+            }
+
             if (assignment.slot.responsibility !=
                     AssignmentResponsibility::AddOwnership ||
                 !assignment.slot.subjectGuid ||
@@ -3861,7 +4120,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
     {
         AddressedAssignmentProgress const assignmentProgress =
-            ProcessAddressedGroupRaidAssignments(me, *snapshot, *botSnapshot, nowMs);
+            ProcessAddressedGroupRaidAssignments(
+                me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, nowMs);
         if (m_simulatorExecutionAuthorityOverride >= 0)
             m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;
         std::uint32_t const addressedEvents =

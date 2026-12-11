@@ -76,7 +76,7 @@ public:
     virtual bool CanCastDirectHeal(
         DecisionContext const&, Guid, std::uint32_t) const { return false; }
     virtual bool StartDirectHeal(
-        DecisionContext const&, Guid, std::uint32_t) { return false; }
+        DecisionContext const&, Guid, std::uint32_t, ActionId) { return false; }
 
     // F66j: the first direct-damage CoreAction is deliberately limited to
     // Priest Smite (585) on the current Main Tank assist target. Hosts that do

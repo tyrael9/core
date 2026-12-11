@@ -989,7 +989,11 @@ inline AssignmentApplyResult ApplyAssignmentEvent(
         event.kind == AssignmentEventKind::Reject ||
         event.kind == AssignmentEventKind::Fail ||
         event.kind == AssignmentEventKind::Interrupt;
-    if (isOwnerTerminal && !exactCurrentActionIdentity)
+    // Assignment-level terminal events must be actionless. A Core Spell
+    // terminal is recorded through the nested CoreAction* event kinds above;
+    // it cannot directly satisfy/fail the longer-lived responsibility.
+    if (isOwnerTerminal && (record.executionActionId || event.actionId ||
+        event.actionTargetGuid || event.actionSpellId))
         return AssignmentApplyResult::WrongAction;
     if (hasCoreActionTerminal && !exactCurrentActionIdentity)
         return AssignmentApplyResult::WrongAction;

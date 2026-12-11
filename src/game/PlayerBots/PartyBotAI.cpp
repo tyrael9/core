@@ -954,6 +954,38 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
             PartyBotEngine::ReservationType::Resurrection, targetGuid,
             me->GetObjectGuid().GetRawValue());
 
+    // Translate the genuine Core Spell terminal into the exact global owner row.
+    // The value identity was captured on the owning Map before cast dispatch;
+    // the authority rechecks Group lifetime, membership and actor binding.
+    if (engineAction && actionId && m_pendingGroupRaidActionBound &&
+        actionId == m_pendingDirectDamageActionId && me &&
+        me->GetPartyBotBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        GroupIdentity identity;
+        identity.coreGroupId = m_pendingGroupRaidCoreGroupId;
+        identity.generation = m_pendingGroupRaidGroupGeneration;
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+        if (authority)
+        {
+            AssignmentEvent terminal;
+            terminal.kind = interrupted ? AssignmentEventKind::Interrupt
+                : (success ? AssignmentEventKind::Succeed : AssignmentEventKind::Fail);
+            terminal.group = identity;
+            terminal.membership.value = m_pendingGroupRaidMembershipGeneration;
+            terminal.id.value = m_pendingGroupRaidAssignmentId;
+            terminal.generation.value = m_pendingGroupRaidAssignmentGeneration;
+            terminal.actorGuid = me->GetObjectGuid().GetRawValue();
+            terminal.actorBinding.value = m_pendingGroupRaidOwnerBindingGeneration;
+            terminal.actionId = actionId;
+            terminal.actionTargetGuid = targetGuid;
+            terminal.actionSpellId = spellId;
+            terminal.nowMs = WorldTimer::getMSTime();
+            authority->ApplyEvent(terminal);
+        }
+    }
+
     // Core terminal is separate from the synchronous Action::Execute result.
     // Notify before trace gates so listeners work with DecisionTrace disabled.
     if (engineAction && actionId)
@@ -1370,10 +1402,170 @@ bool PartyBotAI::StartDirectDamage(
     m_pendingDirectDamageInstanceId = context.snapshot.instanceId;
     m_pendingDirectDamageSpellBound = false;
 
+    // If this Bot has a current Group/Raid observation, a real Core action must
+    // be bound to the exact AddOwnership row already in InFlight. This keeps
+    // the first execution slice deliberately narrow and fail-closed: no local
+    // target selection, no independent planner, and no cross-Map Core pointer.
+    bool groupRaidActionBound = false;
+    GroupIdentity boundGroup;
+    MembershipGeneration boundMembership;
+    AssignmentId boundAssignment;
+    AssignmentGeneration boundGeneration;
+    MemberBindingGeneration boundOwnerBinding;
+    if (context.snapshot.hasGroupRaidObservation)
+    {
+        using namespace GroupRaid;
+        Group* const coreGroup = me->GetGroup();
+        if (!coreGroup || coreGroup->isBGGroup() ||
+            !context.snapshot.hasCompleteGroupRoster ||
+            context.snapshot.groupRaidObservation.completeness !=
+                ObservationCompleteness::Complete)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        boundGroup.coreGroupId = coreGroup->GetId();
+        boundGroup.generation = coreGroup->GetPartyBotLifetimeGeneration();
+        GroupRosterCursor currentRoster;
+        GroupRaidObservation currentObservation;
+        boundOwnerBinding.value = me->GetPartyBotBindingGeneration();
+        if (!boundGroup.IsValid() || context.snapshot.groupIdentity != boundGroup ||
+            !boundOwnerBinding.IsValid() ||
+            !GroupRosterRegistry::Instance().CopyCurrentComplete(boundGroup, currentRoster) ||
+            currentRoster.membership != context.snapshot.groupRoster.membership ||
+            !GroupRaidObservationRegistry::Instance().CopyCurrent(
+                boundGroup, currentRoster.membership, context.nowMs,
+                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs, currentObservation) ||
+            currentObservation.completeness != ObservationCompleteness::Complete ||
+            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+        boundMembership = currentRoster.membership;
+
+        GroupRaidObservationMember const* observedOwner = nullptr;
+        for (GroupRaidObservationMember const& member : currentObservation.members)
+            if (member.rosterMember.guid == ownerGuid)
+            {
+                observedOwner = &member;
+                break;
+            }
+        if (!observedOwner ||
+            observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            !observedOwner->hasMapObservation ||
+            observedOwner->mapObservation.bindingGeneration != boundOwnerBinding ||
+            observedOwner->partition.mapId != me->GetMapId() ||
+            observedOwner->partition.instanceId != me->GetInstanceId() ||
+            !observedOwner->mapObservation.inCombat ||
+            observedOwner->mapObservation.victimGuid != targetGuid)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(boundGroup);
+        std::vector<AuthorizedAssignment> inFlight;
+        if (!authority || !authority->CopyInFlightAssignmentsForOwner(
+                ownerGuid, boundOwnerBinding, context.nowMs, inFlight))
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        AuthorizedAssignment const* matchingAssignment = nullptr;
+        std::size_t matchingCount = 0;
+        for (AuthorizedAssignment const& assignment : inFlight)
+            if (assignment.slot.responsibility == AssignmentResponsibility::AddOwnership &&
+                assignment.slot.subjectGuid == targetGuid &&
+                assignment.lifecycle.group == boundGroup &&
+                assignment.lifecycle.membership == boundMembership &&
+                assignment.lifecycle.ownerGuid == ownerGuid &&
+                assignment.ownerBinding == boundOwnerBinding &&
+                assignment.lifecycle.state == AssignmentState::InFlight &&
+                assignment.lifecycle.executionActionId == 0 &&
+                assignment.lifecycle.sourceObservationEpoch.IsValid() &&
+                assignment.lifecycle.sourceObservationEpoch.value <= currentObservation.epoch.value)
+            {
+                matchingAssignment = &assignment;
+                ++matchingCount;
+            }
+        if (matchingCount != 1 || !matchingAssignment)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        AssignmentEvent bind;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.group = boundGroup;
+        bind.membership = boundMembership;
+        bind.id = matchingAssignment->lifecycle.id;
+        bind.generation = matchingAssignment->lifecycle.generation;
+        bind.actorGuid = ownerGuid;
+        bind.actorBinding = boundOwnerBinding;
+        bind.actionId = actionId;
+        bind.actionTargetGuid = targetGuid;
+        bind.actionSpellId = spellId;
+        bind.nowMs = context.nowMs;
+        if (authority->ApplyEvent(bind) != AuthorityResult::Accepted)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+        boundAssignment = matchingAssignment->lifecycle.id;
+        boundGeneration = matchingAssignment->lifecycle.generation;
+        groupRaidActionBound = true;
+    }
+
+    if (groupRaidActionBound)
+    {
+        m_pendingGroupRaidActionBound = true;
+        m_pendingGroupRaidCoreGroupId = boundGroup.coreGroupId;
+        m_pendingGroupRaidGroupGeneration = boundGroup.generation;
+        m_pendingGroupRaidMembershipGeneration = boundMembership.value;
+        m_pendingGroupRaidAssignmentId = boundAssignment.value;
+        m_pendingGroupRaidAssignmentGeneration = boundGeneration.value;
+        m_pendingGroupRaidOwnerBindingGeneration = boundOwnerBinding.value;
+    }
+
     me->SetFacingToObject(hostile);
     me->SetTargetGuid(hostile->GetObjectGuid());
     if (DoCastSpell(hostile, spell) != SPELL_CAST_OK)
     {
+        if (m_pendingGroupRaidActionBound)
+        {
+            using namespace PartyBotEngine::GroupRaid;
+            GroupIdentity identity;
+            identity.coreGroupId = m_pendingGroupRaidCoreGroupId;
+            identity.generation = m_pendingGroupRaidGroupGeneration;
+            std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+                GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+            if (authority)
+            {
+                AssignmentEvent rejected;
+                rejected.kind = AssignmentEventKind::Reject;
+                rejected.group = identity;
+                rejected.membership.value = m_pendingGroupRaidMembershipGeneration;
+                rejected.id.value = m_pendingGroupRaidAssignmentId;
+                rejected.generation.value = m_pendingGroupRaidAssignmentGeneration;
+                rejected.actorGuid = ownerGuid;
+                rejected.actorBinding.value = m_pendingGroupRaidOwnerBindingGeneration;
+                rejected.actionId = actionId;
+                rejected.actionTargetGuid = targetGuid;
+                rejected.actionSpellId = spellId;
+                rejected.nowMs = WorldTimer::getMSTime();
+                authority->ApplyEvent(rejected);
+            }
+        }
         ClearPendingDirectDamageAction();
         context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
         return false;
@@ -1395,6 +1587,13 @@ void PartyBotAI::ClearPendingDirectDamageAction()
     m_pendingDirectDamageMapId = 0;
     m_pendingDirectDamageInstanceId = 0;
     m_pendingDirectDamageSpellBound = false;
+    m_pendingGroupRaidActionBound = false;
+    m_pendingGroupRaidCoreGroupId = 0;
+    m_pendingGroupRaidGroupGeneration = 0;
+    m_pendingGroupRaidMembershipGeneration = 0;
+    m_pendingGroupRaidAssignmentId = 0;
+    m_pendingGroupRaidAssignmentGeneration = 0;
+    m_pendingGroupRaidOwnerBindingGeneration = 0;
 }
 
 void PartyBotAI::ClearPendingCrowdControlAction()

@@ -14429,9 +14429,17 @@ if (f54mPassed)
                     float const beforeThreat1 =
                         f54nHostiles[1].creature->GetThreatManager().getThreat(healer);
                     float lateRecipientBaseline = 0.0f;
-                    f54nCastStarted = f54nHealerAI->StartDirectHeal(
-                        f54nContext, f54nCandidate.targetGuid,
-                        f54nCandidate.spellId);
+                    // F54n is a legacy isolated Core threat/SpellEvent
+                    // fixture, not a Group/Raid addressed execution test. Keep
+                    // its live preflight assertion, then start the Core spell
+                    // directly; 7C.6e separately exercises the real assignment-
+                    // bound StartDirectHeal host path.
+                    f54nCastStarted =
+                        f54nHealerAI->CanCastDirectHeal(
+                            f54nContext, f54nCandidate.targetGuid,
+                            f54nCandidate.spellId) &&
+                        f54nHealerAI->DoCastSpell(
+                            healer, f54nDesperatePrayer) == SPELL_CAST_OK;
                     f54nHealApplied =
                         healer->GetHealth() > f54nHealthBeforeCast;
                     f54nEventDeferred = f54nCastStarted && !f54nHealApplied;

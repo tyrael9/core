@@ -578,6 +578,29 @@ private:
         m_slots.clear();
     }
 
+    bool HealAssignmentMapScopeIsCurrentLocked(
+        AuthorizedAssignment const& assignment) const
+    {
+        GroupRaidObservationMember const* owner = nullptr;
+        GroupRaidObservationMember const* target = nullptr;
+        for (GroupRaidObservationMember const& member : m_observation.members)
+        {
+            if (member.rosterMember.guid == assignment.lifecycle.ownerGuid)
+                owner = &member;
+            if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                target = &member;
+        }
+        return owner && target &&
+            owner->completeness == ObservationCompleteness::Complete &&
+            target->completeness == ObservationCompleteness::Complete &&
+            owner->hasMapObservation && target->hasMapObservation &&
+            owner->rosterMember.participantKind == GroupParticipantKind::Bot &&
+            owner->partition.mapId == target->partition.mapId &&
+            owner->partition.instanceId == target->partition.instanceId &&
+            owner->partition.lifetimeGeneration ==
+                target->partition.lifetimeGeneration;
+    }
+
     void ReconcileAssignmentsLocked()
     {
         for (auto& pair : m_records) {
@@ -589,7 +612,10 @@ private:
                 record.membership != m_observation.membership;
             bool const staleOwnerBinding =
                 !OwnerIsCurrentBot(record.ownerGuid, assignment.ownerBinding);
-            if (!staleMembership && !staleOwnerBinding)
+            bool const staleHealMapScope =
+                assignment.slot.responsibility == AssignmentResponsibility::Healer &&
+                !HealAssignmentMapScopeIsCurrentLocked(assignment);
+            if (!staleMembership && !staleOwnerBinding && !staleHealMapScope)
                 continue;
             // Use the shared lifecycle contract rather than mutating state
             // behind it. A rebind requires reacquisition or transfer to a

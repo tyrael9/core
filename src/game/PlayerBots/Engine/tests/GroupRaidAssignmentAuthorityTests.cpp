@@ -114,6 +114,40 @@ void TestHealAssignmentsAllowMultipleOwnersPerTarget() {
           "a second healer can own a distinct slot for the same target");
 }
 
+void TestHealAssignmentCancelledWhenTargetMovesToAnotherMap() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) ==
+              AuthorityResult::Accepted,
+          "initial same-Map Heal observation accepted");
+    AssignmentCandidate candidate = MakeHealCandidate(100, 200, 0, 50);
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "same-Map Heal assignment is initially authorized");
+    Check(authority.ActiveCount() == 1,
+          "same-Map Heal assignment occupies one active coverage slot");
+
+    GroupRaidObservation moved = MakeObservation(2);
+    for (GroupRaidObservationMember& member : moved.members)
+        if (member.rosterMember.guid == 200)
+            member.partition.mapId = 2;
+    moved.partitions[0].memberCount = 1;
+    GroupRaidObservationPartition remote;
+    remote.partition.mapId = 2;
+    remote.partition.instanceId = 1;
+    remote.partition.lifetimeGeneration = 1;
+    remote.epoch.value = 2;
+    remote.completeness = ObservationCompleteness::Complete;
+    remote.memberCount = 1;
+    remote.fresh = true;
+    remote.usable = true;
+    moved.partitions.push_back(remote);
+    Check(authority.PublishObservation(moved) == AuthorityResult::Accepted,
+          "new complete observation records the target Map transfer");
+    Check(authority.ActiveCount() == 0,
+          "a Heal assignment is cancelled when its recipient moves off the owner's Map");
+}
+
 void TestGroupIdentityAndGlobalConflict() {
     GroupRaidAssignmentAuthority authority(MakeGroup());
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
@@ -986,6 +1020,7 @@ void TestProcessWideRegistryAndLifetimeFencing() {
 }
 int main() {
     TestHealAssignmentsAllowMultipleOwnersPerTarget();
+    TestHealAssignmentCancelledWhenTargetMovesToAnotherMap();
     TestGroupIdentityAndGlobalConflict();
     TestPriorityAndAtomicTransferFencing();
     TestMembershipAndPartialFencing();

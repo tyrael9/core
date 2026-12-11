@@ -237,6 +237,9 @@ public:
     bool m_newEngineStrategiesRegistered = false;
     // Per-instance simulator seam; -1 keeps the process configuration authoritative.
     int32 m_simulatorExecutionAuthorityOverride = -1;
+    // Explicit opt-in for isolated spell-adapter simulator fixtures only.
+    // Production direct damage requires a complete Group/Raid assignment.
+    bool m_simulatorAllowUnassignedDirectDamageForFixture = false;
     uint32 m_simulatorNewEngineTickCount = 0;
     uint32 m_simulatorGroupRaidLeaseRenewalCount = 0;
     uint32 m_simulatorLegacyPolicyEntryCount = 0;

@@ -61,6 +61,55 @@ AssignmentCandidate MakeCandidate(Guid owner, Guid subject, std::uint32_t priori
     c.hasExpiry = false;
     return c;
 }
+
+AssignmentCandidate MakeHealCandidate(Guid owner, Guid target,
+                                      std::uint32_t coverageSlot,
+                                      std::uint32_t priority) {
+    AssignmentCandidate candidate = MakeCandidate(owner, target, priority);
+    candidate.slot.responsibility = AssignmentResponsibility::Healer;
+    candidate.slot.discriminator = coverageSlot;
+    return candidate;
+}
+void TestHealAssignmentsAllowMultipleOwnersPerTarget() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) ==
+              AuthorityResult::Accepted,
+          "additive Heal assignment starts from a complete Group observation");
+
+    // Slot 0 is contested by two healers; slot 1 is an additional independent
+    // coverage responsibility for the same recipient. Only the contested slot
+    // is exclusive. A target is not globally locked to one healer.
+    std::vector<AssignmentCandidate> candidates = {
+        MakeHealCandidate(200, 100, 0, 50),
+        MakeHealCandidate(100, 100, 0, 50),
+        MakeHealCandidate(200, 100, 1, 50)
+    };
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate(candidates, 100, accepted) ==
+              AuthorityResult::Accepted,
+          "one complete Heal candidate batch is globally arbitrated");
+    Check(accepted.size() == 2 && authority.ActiveCount() == 2,
+          "two distinct Heal coverage slots may target the same Group member");
+
+    bool slotZeroOwnedByLowestGuid = false;
+    bool slotOneOwnedBySecondHealer = false;
+    for (AuthorizedAssignment const& assignment : accepted) {
+        if (assignment.slot.responsibility != AssignmentResponsibility::Healer ||
+            assignment.slot.subjectGuid != 100)
+            continue;
+        if (assignment.slot.discriminator == 0 &&
+            assignment.lifecycle.ownerGuid == 100)
+            slotZeroOwnedByLowestGuid = true;
+        if (assignment.slot.discriminator == 1 &&
+            assignment.lifecycle.ownerGuid == 200)
+            slotOneOwnedBySecondHealer = true;
+    }
+    Check(slotZeroOwnedByLowestGuid,
+          "one owner wins each individual Heal coverage slot deterministically");
+    Check(slotOneOwnedBySecondHealer,
+          "a second healer can own a distinct slot for the same target");
+}
+
 void TestGroupIdentityAndGlobalConflict() {
     GroupRaidAssignmentAuthority authority(MakeGroup());
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
@@ -932,6 +981,7 @@ void TestProcessWideRegistryAndLifetimeFencing() {
 
 }
 int main() {
+    TestHealAssignmentsAllowMultipleOwnersPerTarget();
     TestGroupIdentityAndGlobalConflict();
     TestPriorityAndAtomicTransferFencing();
     TestMembershipAndPartialFencing();

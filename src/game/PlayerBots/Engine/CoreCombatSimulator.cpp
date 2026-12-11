@@ -39971,6 +39971,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5CoreActionFailedBound = false;
     bool phase5CoreActionFailedReplayDuplicate = false;
     bool phase5CoreActionFailedWrongActionRejected = false;
+    bool phase5CoreActionFailedEventWasFinished = false;
     bool phase5CoreActionFailedNoPendingEvent = false;
     bool phase5CoreActionFailedNoSideEffects = false;
     bool phase5CoreActionFailedSlotPreserved = false;
@@ -42282,9 +42283,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                                     "priest_smite_direct_damage_core_cast_rejected";
                                         }
 
-                                        phase5CoreActionFailedNoPendingEvent =
-                                            phase5CoreActionFailureAttempted &&
-                                            !owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                        // Spell::prepare queues its SpellEvent before CheckCast
+                                        // can reject the cast. finish(false) reports the terminal
+                                        // synchronously, but Core retires the finished event and
+                                        // current-spell pointer on the owning Unit's next spell
+                                        // update. Confirm the queued event is finished, then advance
+                                        // only Unit::Update (never Player::Update) so this fixture
+                                        // does not run Bot AI a second time.
+                                        std::size_t failedActionSpellEventCount = 0u;
+                                        bool failedActionSpellEventsFinished = true;
                                         for (auto const& event : owner->m_Events.GetEvents())
                                         {
                                             SpellEvent* spellEvent =
@@ -42293,8 +42300,45 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                                 continue;
                                             if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
                                                 phase5CoreActionFailedId)
-                                                phase5CoreActionFailedNoPendingEvent = false;
+                                            {
+                                                ++failedActionSpellEventCount;
+                                                failedActionSpellEventsFinished =
+                                                    failedActionSpellEventsFinished &&
+                                                    spellEvent->GetSpell()->getState() ==
+                                                        SPELL_STATE_FINISHED;
+                                            }
                                         }
+                                        phase5CoreActionFailedEventWasFinished =
+                                            failedActionSpellEventCount == 1u &&
+                                            failedActionSpellEventsFinished;
+
+                                        auto hasFailedActionSpellEvent = [&]() -> bool
+                                        {
+                                            for (auto const& event : owner->m_Events.GetEvents())
+                                            {
+                                                SpellEvent* spellEvent =
+                                                    dynamic_cast<SpellEvent*>(event.second);
+                                                if (!spellEvent || !spellEvent->GetSpell())
+                                                    continue;
+                                                if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                    phase5CoreActionFailedId)
+                                                    return true;
+                                            }
+                                            return false;
+                                        };
+                                        for (uint32 tick = 0u;
+                                             phase5CoreActionFailedEventWasFinished &&
+                                             hasFailedActionSpellEvent() && tick < 20u;
+                                             ++tick)
+                                        {
+                                            owner->Unit::Update(50u, 50u);
+                                        }
+
+                                        phase5CoreActionFailedNoPendingEvent =
+                                            phase5CoreActionFailureAttempted &&
+                                            phase5CoreActionFailedEventWasFinished &&
+                                            !owner->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                            !hasFailedActionSpellEvent();
 
                                         if (coreTerminalProbe->events.size() ==
                                             terminalEventsBeforeFailure + 1u)

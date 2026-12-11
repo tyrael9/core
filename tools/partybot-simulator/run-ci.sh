@@ -850,7 +850,7 @@ for expected in rankOne=1 rankTwo=1 spellbookCaptured=1 sortedUnique=1 coreManaC
     fi
 done
 f53b_priest_state_line="$(grep -F '[PartyBotSimulator] F53b Priest direct heal Core action:' "$LOG_FILE" | tail -n 1)"
-for expected in snapshot=1 encounterStarted=1 possible=1 useful=1 engineThreatVeto=1 livePreflight=1 castAccepted=1 castCompleted=1 manaSpent=1 terminalMatched=1; do
+for expected in snapshot=1 encounterStarted=1 possible=1 useful=1 engineThreatVeto=1 livePreflight=1 unaddressedAssignmentRejected=1 aoeHealRejected=1 castAccepted=1 castCompleted=1 manaSpent=1 terminalMatched=1; do
     if [[ "$f53b_priest_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F53b Priest direct-heal runtime assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -861,7 +861,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: real Core Priest Inspiration aura on th
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: fixture-only PriestDirectHealAction passed same-Group live Core preflight, rejected the AoE Prayer of Healing spell, cast a single-target direct heal, spent Core mana and matched the exact Engine action ID to its successful Core Spell terminal; the threat budget remained Unknown." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed without a Group/Raid Heal assignment and rolled back its reservation; a separate legacy Core Spell observer fixture then cast a single-target direct heal, spent Core mana, and matched the exact action ID to its successful Core terminal while the heal threat budget remained Unknown." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F53b Priest direct-heal Core action PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

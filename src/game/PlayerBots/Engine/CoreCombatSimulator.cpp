@@ -5377,9 +5377,16 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                     "priest_direct_heal_core_cast_rejected" &&
                                 priestHealerAI->m_activeEngineActionId == 0u &&
                                 !priestHealerAI->m_pendingGroupRaidActionBound &&
+                                // GetReservedAmount excludes its fourth-argument owner. Excluding
+                                // the other healer must leave zero Priest-owned
+                                // credit; excluding this Priest must still show
+                                // the other healer's independent 10-point row.
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
-                                    f53fPriestGuid, WorldTimer::getMSTime()) == 0u &&
+                                    f53fOtherBotGuid, WorldTimer::getMSTime()) == 0u &&
+                                f53bCoordinator->GetReservedAmount(
+                                    ReservationType::Heal, candidate.targetGuid,
+                                    f53fPriestGuid, WorldTimer::getMSTime()) == 10u &&
                                 !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                                 tank->GetHealth() == healthBeforeUnaddressed &&
                                 priest->GetPower(POWER_MANA) == manaBeforeUnaddressed;

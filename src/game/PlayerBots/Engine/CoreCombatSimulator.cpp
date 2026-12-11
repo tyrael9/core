@@ -40149,6 +40149,17 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6fPassed = false;
     uint32 phase6fHealCandidateCount = 0u;
     uint32 phase6fUniqueTargetCount = 0u;
+    bool phase6gSecondOwnerStarted = false;
+    bool phase6gActionDispatched = false;
+    bool phase6gCoreActionBound = false;
+    bool phase6gHealEffectApplied = false;
+    bool phase6gSecondTerminalSucceeded = false;
+    bool phase6gCrossOwnerTerminalsRejected = false;
+    bool phase6gFirstAssignmentPreserved = false;
+    bool phase6gPassed = false;
+    ActionId phase6gActionId = 0u;
+    uint32 phase6gSavedSecondHealerMana = 0u;
+    bool phase6gSecondHealerManaSaved = false;
     bool phase6eActionDispatched = false;
     bool phase6eCoreActionBound = false;
     bool phase6eCoreTerminalSucceeded = false;
@@ -40180,6 +40191,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             phase6dHealerEntry->ai.reset();
         phase6dHealerAI = nullptr;
 
+        if (phase6gSecondHealerManaSaved && players.size() > 20u && players[20])
+        {
+            players[20]->SetPower(POWER_MANA, phase6gSavedSecondHealerMana);
+            phase6gSecondHealerManaSaved = false;
+        }
         if (phase6fSecondHealerAI && players.size() > 20u && players[20] &&
             players[20]->AI() == phase6fSecondHealerAI)
             players[20]->SetAI(phase6fPreviousSecondHealerAI);
@@ -44067,6 +44083,290 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         recipient->GetObjectGuid().GetRawValue() &&
                                     secondAfterCoreHeal.slot.discriminator !=
                                         primaryAfterCoreHeal.slot.discriminator;
+
+                                // 7C.6g: execute the second additive Heal slot
+                                // through its own live Bot adapter and correlate
+                                // an independent Root Core Spell terminal.
+                                Player* const secondHealActor =
+                                    players.size() > 20u ? players[20] : nullptr;
+                                if (phase6fAssignmentsPreserved &&
+                                    secondHealActor && phase6fSecondHealerAI &&
+                                    secondHealActor->IsInWorld() &&
+                                    secondHealActor->GetMap() == maps[0] &&
+                                    secondHealActor->GetGroup() == group.get())
+                                {
+                                    phase6gSavedSecondHealerMana =
+                                        secondHealActor->GetPower(POWER_MANA);
+                                    phase6gSecondHealerManaSaved = true;
+                                    secondHealActor->SetPower(
+                                        POWER_MANA,
+                                        secondHealActor->GetMaxPower(POWER_MANA));
+
+                                    // Publish post-first-cast live health and
+                                    // current-spell facts before the second
+                                    // owner receives its assignment.
+                                    for (Map* map : maps)
+                                        map->Update(0u);
+                                    GroupRosterCursor secondHealRoster;
+                                    GroupRaidObservation secondHealObservation;
+                                    GroupRaidReductionResult secondHealReduction =
+                                        GroupRaidReductionResult::InvalidRoster;
+                                    bool const secondHealObservationReady =
+                                        publishRoster(secondHealRoster) &&
+                                        secondHealRoster.membership.value == membership40 &&
+                                        reduceCurrentRaidView(
+                                            secondHealRoster,
+                                            secondHealObservation,
+                                            secondHealReduction) &&
+                                        secondHealReduction ==
+                                            GroupRaidReductionResult::AcceptedComplete &&
+                                        verifyReducedRaidView(
+                                            secondHealRoster,
+                                            secondHealObservation,
+                                            40u, healExpectedRows, true) &&
+                                        phase4Authority->PublishObservation(
+                                            secondHealObservation) ==
+                                            AuthorityResult::Accepted;
+
+                                    if (secondHealObservationReady &&
+                                        recipient->GetHealth() < recipient->GetMaxHealth())
+                                    {
+                                        // The normal NewEngine host performs the
+                                        // exact-owner Start transition. No local
+                                        // target selection or synthetic assignment
+                                        // is introduced here.
+                                        phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
+                                        phase6fSecondHealerAI->UpdateAI(1000u);
+                                        AuthorizedAssignment secondStarted;
+                                        phase6gSecondOwnerStarted =
+                                            phase4Authority->CopyAssignment(
+                                                phase6fSecondHealerAssignmentId,
+                                                secondStarted) &&
+                                            secondStarted.lifecycle.state ==
+                                                AssignmentState::InFlight &&
+                                            secondStarted.lifecycle.ownerGuid ==
+                                                phase6fSecondHealerGuid &&
+                                            secondStarted.ownerBinding ==
+                                                phase6fSecondHealerBinding &&
+                                            !secondStarted.lifecycle.executionActionId;
+
+                                        uint32 const secondDispatchNow =
+                                            WorldTimer::getMSTime();
+                                        PartySnapshot const* secondHealSnapshot =
+                                            phase6fSecondHealerAI->m_partyCoordinator
+                                                ? PartySnapshotBuilder::GetOrBuild(
+                                                    secondHealActor,
+                                                    *phase6fSecondHealerAI->m_partyCoordinator,
+                                                    secondDispatchNow, 0u)
+                                                : nullptr;
+                                        PartyMemberSnapshot const* secondBotSnapshot =
+                                            secondHealSnapshot
+                                                ? secondHealSnapshot->FindMember(
+                                                    phase6fSecondHealerGuid)
+                                                : nullptr;
+                                        if (phase6gSecondOwnerStarted &&
+                                            secondHealSnapshot && secondBotSnapshot &&
+                                            secondHealSnapshot->hasGroupRaidObservation &&
+                                            secondHealSnapshot->groupRaidObservation.epoch ==
+                                                secondHealObservation.epoch)
+                                        {
+                                            DecisionContext secondHealContext(
+                                                *secondHealSnapshot, *secondBotSnapshot,
+                                                *phase6fSecondHealerAI->m_partyCoordinator,
+                                                secondDispatchNow, nullptr, nullptr,
+                                                phase6fSecondHealerAI, nullptr,
+                                                phase6fSecondHealerAI);
+                                            PartyBotEngine secondHealActionEngine;
+                                            bool const secondHealActionRegistered =
+                                                secondHealActionEngine.RegisterAction(
+                                                    std::shared_ptr<Action>(
+                                                        new PriestDirectHealAction()));
+                                            CandidateEvaluation secondHealEvaluation;
+                                            secondHealEvaluation.candidate.actionName =
+                                                "core_priest_direct_heal";
+                                            secondHealEvaluation.candidate.targetGuid =
+                                                recipient->GetObjectGuid().GetRawValue();
+                                            secondHealEvaluation.candidate.spellId =
+                                                healSpell->Id;
+                                            secondHealEvaluation.candidate.basePriority =
+                                                1000000.0f;
+                                            secondHealEvaluation.candidate.finalPriority =
+                                                1000000.0f;
+                                            secondHealEvaluation.candidate.channel =
+                                                ActionChannel::GlobalCooldown;
+                                            secondHealEvaluation.status =
+                                                CandidateStatus::Selected;
+                                            secondHealEvaluation.threatImpact.completeness =
+                                                ThreatImpactCompleteness::NoThreat;
+                                            secondHealEvaluation.threatImpact.snapshotEpoch =
+                                                secondHealSnapshot->epoch;
+                                            DecisionReport secondHealReport;
+                                            secondHealReport.candidates.push_back(
+                                                secondHealEvaluation);
+                                            secondHealReport.selectedIndices.push_back(0u);
+
+                                            phase6fSecondHealerAI->m_updateTimer.Reset(60000u);
+                                            if (secondHealActionRegistered)
+                                                secondHealActionEngine.ExecuteSelected(
+                                                    secondHealContext, secondHealReport);
+                                            if (secondHealActionRegistered &&
+                                                !secondHealReport.candidates.empty())
+                                            {
+                                                CandidateEvaluation const& executedSecondHeal =
+                                                    secondHealReport.candidates[0];
+                                                phase6gActionId =
+                                                    executedSecondHeal.actionId;
+                                                phase6gActionDispatched =
+                                                    phase6gSecondOwnerStarted &&
+                                                    phase6gActionId != 0u &&
+                                                    executedSecondHeal.actionResult ==
+                                                        ActionResult::Success;
+                                                AuthorizedAssignment boundSecondHeal;
+                                                Spell* const secondCurrentHealSpell =
+                                                    secondHealActor->GetCurrentSpell(
+                                                        CURRENT_GENERIC_SPELL);
+                                                phase6gCoreActionBound =
+                                                    phase6gActionDispatched &&
+                                                    phase4Authority->CopyAssignment(
+                                                        phase6fSecondHealerAssignmentId,
+                                                        boundSecondHeal) &&
+                                                    boundSecondHeal.lifecycle.executionActionId ==
+                                                        phase6gActionId &&
+                                                    boundSecondHeal.lifecycle.executionTargetGuid ==
+                                                        recipient->GetObjectGuid().GetRawValue() &&
+                                                    boundSecondHeal.lifecycle.executionSpellId ==
+                                                        healSpell->Id &&
+                                                    boundSecondHeal.lifecycle.ownerGuid ==
+                                                        phase6fSecondHealerGuid &&
+                                                    boundSecondHeal.ownerBinding ==
+                                                        phase6fSecondHealerBinding &&
+                                                    phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                    phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId ==
+                                                        phase6gActionId &&
+                                                    phase6fSecondHealerAI->m_pendingGroupRaidActionSpellBound &&
+                                                    secondCurrentHealSpell &&
+                                                    secondCurrentHealSpell->GetPartyBotTraceActionId() ==
+                                                        phase6gActionId &&
+                                                    secondCurrentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                                        recipient->GetObjectGuid().GetRawValue() &&
+                                                    secondCurrentHealSpell->IsPartyBotTraceEngineAction() &&
+                                                    secondCurrentHealSpell->m_spellInfo &&
+                                                    secondCurrentHealSpell->m_spellInfo->Id ==
+                                                        healSpell->Id;
+
+                                                // Neither owner's ActionId may be
+                                                // accepted as the other's terminal.
+                                                AssignmentEvent primaryCrossTerminal;
+                                                primaryCrossTerminal.kind =
+                                                    AssignmentEventKind::CoreActionSucceeded;
+                                                primaryCrossTerminal.group =
+                                                    primaryAfterCoreHeal.lifecycle.group;
+                                                primaryCrossTerminal.membership =
+                                                    primaryAfterCoreHeal.lifecycle.membership;
+                                                primaryCrossTerminal.hasEncounter =
+                                                    primaryAfterCoreHeal.lifecycle.hasEncounter;
+                                                primaryCrossTerminal.encounter =
+                                                    primaryAfterCoreHeal.lifecycle.encounter;
+                                                primaryCrossTerminal.id =
+                                                    primaryAfterCoreHeal.lifecycle.id;
+                                                primaryCrossTerminal.generation =
+                                                    primaryAfterCoreHeal.lifecycle.generation;
+                                                primaryCrossTerminal.actorGuid =
+                                                    healerOwner->GetObjectGuid().GetRawValue();
+                                                primaryCrossTerminal.actorBinding =
+                                                    primaryAfterCoreHeal.ownerBinding;
+                                                primaryCrossTerminal.actionId =
+                                                    phase6gActionId;
+                                                primaryCrossTerminal.actionTargetGuid =
+                                                    recipient->GetObjectGuid().GetRawValue();
+                                                primaryCrossTerminal.actionSpellId =
+                                                    healSpell->Id;
+                                                primaryCrossTerminal.nowMs =
+                                                    WorldTimer::getMSTime();
+                                                AssignmentEvent secondCrossTerminal =
+                                                    primaryCrossTerminal;
+                                                secondCrossTerminal.id =
+                                                    boundSecondHeal.lifecycle.id;
+                                                secondCrossTerminal.generation =
+                                                    boundSecondHeal.lifecycle.generation;
+                                                secondCrossTerminal.actorGuid =
+                                                    phase6fSecondHealerGuid;
+                                                secondCrossTerminal.actorBinding =
+                                                    phase6fSecondHealerBinding;
+                                                secondCrossTerminal.actionId =
+                                                    phase6eActionId;
+                                                phase6gCrossOwnerTerminalsRejected =
+                                                    phase6gCoreActionBound &&
+                                                    phase4Authority->ApplyEvent(
+                                                        primaryCrossTerminal) ==
+                                                        AuthorityResult::LifecycleRejected &&
+                                                    phase4Authority->ApplyEvent(
+                                                        secondCrossTerminal) ==
+                                                        AuthorityResult::LifecycleRejected;
+
+                                                uint32 const secondHealthBeforeCoreHeal =
+                                                    recipient->GetHealth();
+                                                uint32 const secondManaBeforeCoreHeal =
+                                                    secondHealActor->GetPower(POWER_MANA);
+                                                for (uint32 tick = 0u; tick < 100u; ++tick)
+                                                {
+                                                    secondHealActor->Unit::Update(50u, 50u);
+                                                    AuthorizedAssignment currentSecondHeal;
+                                                    if (phase4Authority->CopyAssignment(
+                                                            phase6fSecondHealerAssignmentId,
+                                                            currentSecondHeal) &&
+                                                        currentSecondHeal.lifecycle.lastCoreActionId ==
+                                                            phase6gActionId &&
+                                                        currentSecondHeal.lifecycle.lastCoreActionOutcome ==
+                                                            CoreActionOutcome::Succeeded)
+                                                        break;
+                                                }
+
+                                                phase6gHealEffectApplied =
+                                                    phase6gCoreActionBound &&
+                                                    recipient->GetHealth() >
+                                                        secondHealthBeforeCoreHeal &&
+                                                    secondHealActor->GetPower(POWER_MANA) <
+                                                        secondManaBeforeCoreHeal;
+                                                AuthorizedAssignment terminalSecondHeal;
+                                                AuthorizedAssignment primaryAfterSecondHeal;
+                                                phase6gSecondTerminalSucceeded =
+                                                    phase6gHealEffectApplied &&
+                                                    phase4Authority->CopyAssignment(
+                                                        phase6fSecondHealerAssignmentId,
+                                                        terminalSecondHeal) &&
+                                                    terminalSecondHeal.lifecycle.state ==
+                                                        AssignmentState::InFlight &&
+                                                    terminalSecondHeal.lifecycle.executionActionId == 0u &&
+                                                    terminalSecondHeal.lifecycle.lastCoreActionId ==
+                                                        phase6gActionId &&
+                                                    terminalSecondHeal.lifecycle.lastCoreActionTargetGuid ==
+                                                        recipient->GetObjectGuid().GetRawValue() &&
+                                                    terminalSecondHeal.lifecycle.lastCoreActionSpellId ==
+                                                        healSpell->Id &&
+                                                    terminalSecondHeal.lifecycle.lastCoreActionOutcome ==
+                                                        CoreActionOutcome::Succeeded &&
+                                                    !phase6fSecondHealerAI->m_pendingGroupRaidActionBound;
+
+                                                phase6gFirstAssignmentPreserved =
+                                                    phase6gSecondTerminalSucceeded &&
+                                                    phase4Authority->CopyAssignment(
+                                                        phase6dHealAssignmentId,
+                                                        primaryAfterSecondHeal) &&
+                                                    primaryAfterSecondHeal.lifecycle.id ==
+                                                        phase6dHealAssignmentId &&
+                                                    primaryAfterSecondHeal.lifecycle.ownerGuid ==
+                                                        healerOwner->GetObjectGuid().GetRawValue() &&
+                                                    primaryAfterSecondHeal.lifecycle.lastCoreActionId ==
+                                                        phase6eActionId &&
+                                                    primaryAfterSecondHeal.lifecycle.lastCoreActionOutcome ==
+                                                        CoreActionOutcome::Succeeded &&
+                                                    primaryAfterSecondHeal.ownerBinding ==
+                                                        healerObservation->mapObservation.bindingGeneration;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -44085,6 +44385,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6eCoreTerminalSucceeded && phase6eWrongActionRejected &&
         phase6eTerminalReplayDuplicate;
     phase6fPassed = phase6fProducerAccepted && phase6fAssignmentsPreserved;
+    phase6gPassed = phase6gSecondOwnerStarted && phase6gActionDispatched &&
+        phase6gCoreActionBound && phase6gHealEffectApplied &&
+        phase6gSecondTerminalSucceeded && phase6gCrossOwnerTerminalsRejected &&
+        phase6gFirstAssignmentPreserved;
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -44129,7 +44433,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed && phase6ePassed && phase6fPassed;
+        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -44173,6 +44477,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase6fPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real Group-wide Heal candidate producer allocated two distinct same-recipient coverage slots to two Priest Bots on one owning Map inside a 40-member/four-Map Raid; one Bot completed a real Core Heal/Group terminal while the other Bot's independent slot remained Assigned.");
+    sLog.Out(LOG_BASIC, phase6gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
+        phase6gSecondOwnerStarted ? 1u : 0u,
+        phase6gActionDispatched ? 1u : 0u,
+        phase6gCoreActionBound ? 1u : 0u,
+        phase6gHealEffectApplied ? 1u : 0u,
+        phase6gSecondTerminalSucceeded ? 1u : 0u,
+        phase6gCrossOwnerTerminalsRejected ? 1u : 0u,
+        phase6gFirstAssignmentPreserved ? 1u : 0u,
+        static_cast<unsigned long long>(phase6gActionId));
+    if (phase6gPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the second addressed Priest Bot started and completed its own real Root Core Heal; its ActionId/AssignmentId/Generation terminal was independent, each owner's ActionId was rejected against the other slot, and the first Heal assignment retained its own successful terminal.");
 
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&

@@ -579,7 +579,11 @@ struct MapMemberObservation
             (!std::isfinite(x) || !std::isfinite(y) ||
              !std::isfinite(z) || !std::isfinite(orientation)))
             return false;
-        if ((validFields & MemberFieldHealerIdentity) && !classId)
+        // Class identity is useful when known, but it is not required for
+        // every Group member. Only a member advertised as a healer Bot must
+        // carry a class value; old Core Map fixtures and unknown-class humans
+        // remain valid non-healer observations.
+        if ((validFields & MemberFieldHealerIdentity) && isHealerBot && !classId)
             return false;
         if ((validFields & MemberFieldInFlightHeal) &&
             inFlightHealAmount && (!inFlightHealTargetGuid || !inFlightHealSpellId))

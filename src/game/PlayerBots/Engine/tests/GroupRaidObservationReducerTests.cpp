@@ -182,6 +182,14 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
     Check(!invalidIdentity.IsValid(),
           "healer identity without a class value is rejected");
 
+    MapMemberObservation ordinaryUnknownClass = MakeMember(102);
+    ordinaryUnknownClass.validFields |= MemberFieldHealerIdentity |
+        MemberFieldHealSpellProfiles;
+    ordinaryUnknownClass.classId = 0;
+    ordinaryUnknownClass.isHealerBot = false;
+    Check(ordinaryUnknownClass.IsValid(),
+          "unknown-class non-healer Group member remains a valid Map observation");
+
     MapMemberObservation duplicateProfiles = MakeMember(100);
     duplicateProfiles.validFields |= MemberFieldHealerIdentity |
         MemberFieldHealSpellProfiles;

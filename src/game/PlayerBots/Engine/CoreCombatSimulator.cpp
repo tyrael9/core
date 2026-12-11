@@ -39939,6 +39939,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     SimulatorActor phase5Hostile;
     SimulatorActor phase5DriftHostile;
     SimulatorActor phase5ScaleHostile;
+    SimulatorActor phase5ActionHostile;
     AssignmentId phase5AssignmentId;
     AssignmentId phase5RebindAssignmentId;
     bool phase5RebindReady = false;
@@ -39955,6 +39956,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase5PostExpiryReacquired = false;
     bool phase5TargetDeathSucceeded = false;
     bool phase5SuccessReplayDuplicate = false;
+    bool phase5CoreActionDispatched = false;
+    bool phase5CoreActionBound = false;
+    bool phase5CoreActionTerminalSucceeded = false;
+    bool phase5CoreActionReplayDuplicate = false;
+    bool phase5CoreActionWrongActionRejected = false;
+    bool phase5CoreActionHostileCleaned = true;
+    std::uint64_t phase5CoreActionId = 0;
     bool phase5VictimDriftInterrupted = false;
     AssignmentId phase5MembershipRetiredAssignmentId;
     bool phase5MembershipRetired = false;
@@ -40002,6 +40010,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         if (phase5ScaleHostile.creature && !maps.empty())
             phase5ScaleHostileCleaned =
                 DestroySimulatorActor(*maps[0], phase5ScaleHostile);
+        phase5CoreActionHostileCleaned = !phase5ActionHostile.creature;
+        if (phase5ActionHostile.creature && !maps.empty())
+            phase5CoreActionHostileCleaned =
+                DestroySimulatorActor(*maps[0], phase5ActionHostile);
 
         bool ungrouped = true;
         if (group && group->GetId())
@@ -41684,6 +41696,317 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     }
                 }
 
+                // Phase 5c: dispatch one genuine Engine CoreAction from an
+                // exact Group/Raid AddOwnership assignment. The Bot remains the
+                // assigned owner of the hostile while the human Main Tank is its
+                // current victim; no local target selection is introduced.
+                if (phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate)
+                {
+                    owner->AttackStop();
+                    owner->CombatStop(false);
+                    Player* const mainTank = players.empty() ? nullptr : players[0];
+                    if (mainTank && group && mainTank->IsInWorld())
+                        group->SetMainTank(mainTank->GetObjectGuid());
+
+                    bool const actionHostileCreated = mainTank &&
+                        CreateSimulatorHumanoidCrowdControlActor(
+                            *maps[0], hostileFaction,
+                            owner->GetPositionX() + 7.0f,
+                            owner->GetPositionY() + 1.0f, phase5ActionHostile);
+                    Creature* const actionHostile = phase5ActionHostile.creature;
+                    bool const tankAttackStarted = actionHostileCreated && actionHostile &&
+                        mainTank->Attack(actionHostile, true) &&
+                        mainTank->GetVictim() == actionHostile;
+                    if (tankAttackStarted && actionHostile->AI())
+                        actionHostile->AI()->AttackStart(mainTank);
+                    uint32 const tankThreatSeed = tankAttackStarted
+                        ? mainTank->DealDamage(
+                            actionHostile, 100u, nullptr, DIRECT_DAMAGE,
+                            SPELL_SCHOOL_MASK_NORMAL, nullptr, false)
+                        : 0u;
+                    if (tankThreatSeed && owner && owner->IsInWorld())
+                        actionHostile->GetThreatManager().addThreatDirectly(owner, 0.0f);
+                    bool const ownerAttackStarted = tankThreatSeed &&
+                        owner->Attack(actionHostile, true) &&
+                        owner->GetVictim() == actionHostile;
+                    if (ownerAttackStarted)
+                        owner->SetInCombatWith(actionHostile);
+                    owner->LearnSpell(PriestSmiteDirectDamageAction::SmiteRank1SpellId, false);
+
+                    bool actionRosterReady = ownerAttackStarted &&
+                        actionHostile->GetVictim() == mainTank &&
+                        group->GetMainTankGuid() == mainTank->GetObjectGuid();
+                    GroupRosterCursor actionRoster;
+                    GroupRaidObservation actionObservation;
+                    GroupRaidReductionResult actionReduction =
+                        GroupRaidReductionResult::InvalidRoster;
+                    std::vector<std::size_t> actionExpectedRows(4u, 10u);
+                    uint32 actionRows = 0u;
+                    uint32 actionMaxRows = 0u;
+                    actionRosterReady = actionRosterReady && publishRoster(actionRoster);
+                    if (actionRosterReady)
+                    {
+                        for (Map* map : maps)
+                            map->Update(0u);
+                        actionRosterReady = verifyPartitions(
+                            40u, actionExpectedRows, actionRoster,
+                            actionRows, actionMaxRows) && actionRows == 40u &&
+                            reduceCurrentRaidView(
+                                actionRoster, actionObservation, actionReduction) &&
+                            actionReduction == GroupRaidReductionResult::AcceptedComplete &&
+                            actionObservation.completeness == ObservationCompleteness::Complete &&
+                            phase4Authority->PublishObservation(actionObservation) ==
+                                AuthorityResult::Accepted;
+                    }
+
+                    GroupRaidCandidateBatch actionBatch;
+                    CandidateProductionResult const actionProduced = actionRosterReady
+                        ? BuildGroupRaidCandidateBatch(
+                            actionObservation, WorldTimer::getMSTime(), 4500u,
+                            actionBatch)
+                        : CandidateProductionResult::InvalidObservation;
+                    std::vector<AuthorizedAssignment> actionAssignments;
+                    bool const actionAssignmentAccepted =
+                        actionProduced == CandidateProductionResult::Produced &&
+                        actionBatch.candidates.size() == 1u &&
+                        actionBatch.candidates[0].ownerGuid == phase5OwnerGuid &&
+                        actionBatch.candidates[0].ownerBinding == phase5OwnerBinding &&
+                        actionBatch.candidates[0].slot.responsibility ==
+                            AssignmentResponsibility::AddOwnership &&
+                        actionBatch.candidates[0].slot.subjectGuid ==
+                            actionHostile->GetObjectGuid().GetRawValue() &&
+                        phase4Authority->Arbitrate(
+                            actionBatch.candidates, WorldTimer::getMSTime(),
+                            actionAssignments) == AuthorityResult::Accepted &&
+                        actionAssignments.size() == 1u &&
+                        actionAssignments[0].lifecycle.group == identity &&
+                        actionAssignments[0].lifecycle.membership == actionRoster.membership &&
+                        actionAssignments[0].lifecycle.ownerGuid == phase5OwnerGuid &&
+                        actionAssignments[0].ownerBinding == phase5OwnerBinding;
+                    if (actionAssignmentAccepted)
+                    {
+                        phase5BotAI->m_updateTimer.Reset(1000u);
+                        phase5BotAI->UpdateAI(1000u);
+                    }
+                    AuthorizedAssignment actionInFlight;
+                    bool const actionOwnerInFlight = actionAssignmentAccepted &&
+                        phase4Authority->CopyAssignment(
+                            actionAssignments[0].lifecycle.id, actionInFlight) &&
+                        actionInFlight.lifecycle.state == AssignmentState::InFlight &&
+                        actionInFlight.lifecycle.ownerGuid == phase5OwnerGuid &&
+                        actionInFlight.ownerBinding == phase5OwnerBinding &&
+                        actionInFlight.slot.subjectGuid ==
+                            actionHostile->GetObjectGuid().GetRawValue();
+
+                    class Phase5CoreSmiteTrigger final : public Trigger
+                    {
+                    public:
+                        Phase5CoreSmiteTrigger(Guid tankGuid, Guid hostileGuid)
+                            : m_tankGuid(tankGuid), m_hostileGuid(hostileGuid) {}
+                        std::string const& GetName() const override { return m_name; }
+                        bool IsActive(DecisionContext const& context) const override
+                        {
+                            return context.bot.isPlayerBot && context.bot.online &&
+                                context.bot.alive &&
+                                context.bot.classId == PriestSmiteDirectDamageAction::PriestClassId &&
+                                context.bot.roleId == static_cast<std::uint8_t>(PartyRole::RangedDamage);
+                        }
+                        void CollectCandidates(
+                            DecisionContext const&, std::vector<ActionCandidate>& candidates) const override
+                        {
+                            ActionCandidate candidate;
+                            candidate.actionName = "core_priest_smite_direct_damage";
+                            candidate.targetGuid = m_hostileGuid;
+                            candidate.mainTankAssistGuid = m_tankGuid;
+                            candidate.spellId = PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+                            candidate.basePriority = 500.0f;
+                            candidate.channel = ActionChannel::GlobalCooldown;
+                            candidates.push_back(candidate);
+                        }
+                    private:
+                        Guid m_tankGuid = 0;
+                        Guid m_hostileGuid = 0;
+                        std::string m_name = "phase5c_group_authorized_core_smite";
+                    };
+                    class Phase5CoreTerminalProbe final : public CoreSpellTerminalListener
+                    {
+                    public:
+                        void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override
+                        {
+                            events.push_back(event);
+                        }
+                        std::vector<CoreSpellTerminalEvent> events;
+                    };
+
+                    SpellEntry* const mutableSmite = const_cast<SpellEntry*>(
+                        sSpellMgr.GetSpellEntry(
+                            PriestSmiteDirectDamageAction::SmiteRank1SpellId));
+                    uint32 const originalSmiteInternal = mutableSmite
+                        ? mutableSmite->Internal : 0u;
+                    uint32 const originalSmiteCastingTime = mutableSmite
+                        ? mutableSmite->CastingTimeIndex : 0u;
+                    if (mutableSmite)
+                    {
+                        mutableSmite->Internal &=
+                            ~(static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE) |
+                              static_cast<uint32>(SPELL_INTERNAL_DELAYABLE_EFFECTS) |
+                              static_cast<uint32>(SPELL_INTERNAL_MUST_DELAY_EFFECTS));
+                        mutableSmite->CastingTimeIndex = 1u;
+                    }
+
+                    phase5CoreActionDispatched = false;
+                    phase5BotAI->m_partyBotEngine.ClearPolicies();
+                    phase5BotAI->m_newEngineStrategiesRegistered = true;
+                    bool const smiteRegistered = phase5BotAI->m_partyBotEngine.RegisterAction(
+                        std::shared_ptr<Action>(new PriestSmiteDirectDamageAction()));
+                    std::shared_ptr<Strategy> smiteStrategy(
+                        new Strategy("phase5c_simulator_only"));
+                    smiteStrategy->AddTrigger(std::make_shared<Phase5CoreSmiteTrigger>(
+                        mainTank ? mainTank->GetObjectGuid().GetRawValue() : 0u,
+                        actionHostile ? actionHostile->GetObjectGuid().GetRawValue() : 0u));
+                    phase5BotAI->m_partyBotEngine.AddStrategy(smiteStrategy);
+                    std::shared_ptr<Phase5CoreTerminalProbe> coreTerminalProbe(
+                        new Phase5CoreTerminalProbe());
+                    bool const terminalProbeAdded =
+                        phase5BotAI->m_partyBotEngine.AddCoreSpellTerminalListener(
+                            coreTerminalProbe);
+
+                    if (actionOwnerInFlight && smiteRegistered && terminalProbeAdded &&
+                        mainTank && actionHostile && actionHostile->IsInWorld() &&
+                        phase5BotAI->m_partyCoordinator)
+                    {
+                        phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                        uint32 const actionNow = WorldTimer::getMSTime();
+                        PartySnapshot const* actionSnapshot =
+                            PartySnapshotBuilder::GetOrBuild(
+                                owner, *phase5BotAI->m_partyCoordinator, actionNow, 0u);
+                        PartyMemberSnapshot const* actionBotSnapshot = actionSnapshot
+                            ? actionSnapshot->FindMember(phase5OwnerGuid) : nullptr;
+                        bool const actionSnapshotReady = actionSnapshot && actionBotSnapshot &&
+                            actionSnapshot->hasGroupRaidObservation &&
+                            actionSnapshot->hasCompleteGroupRoster &&
+                            actionSnapshot->groupRaidObservation.completeness ==
+                                ObservationCompleteness::Complete &&
+                            actionSnapshot->groupIdentity == identity &&
+                            actionSnapshot->groupRoster.membership == actionRoster.membership &&
+                            actionSnapshot->FindMember(
+                                mainTank->GetObjectGuid().GetRawValue()) &&
+                            actionSnapshot->FindMember(
+                                mainTank->GetObjectGuid().GetRawValue())->isMainTank &&
+                            actionSnapshot->FindMember(
+                                mainTank->GetObjectGuid().GetRawValue())->victimGuid ==
+                                actionHostile->GetObjectGuid().GetRawValue() &&
+                            actionSnapshot->FindHostile(
+                                actionHostile->GetObjectGuid().GetRawValue()) &&
+                            actionSnapshot->FindHostile(
+                                actionHostile->GetObjectGuid().GetRawValue())->victimGuid ==
+                                mainTank->GetObjectGuid().GetRawValue();
+                        if (actionSnapshotReady)
+                        {
+                            PartyMemberSnapshot const* actionBot = actionBotSnapshot;
+                            DecisionContext actionContext(
+                                *actionSnapshot, *actionBot,
+                                *phase5BotAI->m_partyCoordinator, actionNow,
+                                nullptr, nullptr, phase5BotAI,
+                                &phase5BotAI->m_partyBotEngine, phase5BotAI);
+                            DecisionReport actionReport =
+                                phase5BotAI->m_partyBotEngine.Evaluate(actionContext);
+                            bool const selected = actionReport.selectedIndices.size() == 1u &&
+                                actionReport.selectedIndices[0] < actionReport.candidates.size();
+                            if (selected)
+                            {
+                                std::size_t const selectedIndex =
+                                    actionReport.selectedIndices[0];
+                                phase5BotAI->m_partyBotEngine.ExecuteSelected(
+                                    actionContext, actionReport);
+                                phase5CoreActionId =
+                                    actionReport.candidates[selectedIndex].candidate.actionId;
+                                phase5CoreActionDispatched = phase5CoreActionId != 0u &&
+                                    actionReport.candidates[selectedIndex].status ==
+                                        CandidateStatus::Executed &&
+                                    actionReport.candidates[selectedIndex].actionResult ==
+                                        ActionResult::Success;
+                            }
+                            for (uint32 tick = 0u;
+                                 phase5CoreActionDispatched && tick < 40u &&
+                                 coreTerminalProbe->events.empty(); ++tick)
+                                maps[0]->Update(100u);
+
+                            AuthorizedAssignment actionCompleted;
+                            bool const copiedActionCompleted = phase5CoreActionDispatched &&
+                                phase4Authority->CopyAssignment(
+                                    actionAssignments[0].lifecycle.id,
+                                    actionCompleted);
+                            phase5CoreActionBound = copiedActionCompleted &&
+                                actionCompleted.lifecycle.executionActionId ==
+                                    phase5CoreActionId &&
+                                actionCompleted.lifecycle.executionTargetGuid ==
+                                    actionHostile->GetObjectGuid().GetRawValue() &&
+                                actionCompleted.lifecycle.executionSpellId ==
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+                            phase5CoreActionTerminalSucceeded = terminalProbeAdded &&
+                                coreTerminalProbe->events.size() == 1u &&
+                                coreTerminalProbe->events[0].actionId == phase5CoreActionId &&
+                                coreTerminalProbe->events[0].targetGuid ==
+                                    actionHostile->GetObjectGuid().GetRawValue() &&
+                                coreTerminalProbe->events[0].spellId ==
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                coreTerminalProbe->events[0].status ==
+                                    CoreSpellTerminalStatus::Succeeded &&
+                                copiedActionCompleted &&
+                                actionCompleted.lifecycle.state == AssignmentState::Satisfied;
+
+                            if (phase5CoreActionTerminalSucceeded)
+                            {
+                                AssignmentEvent actionReplay;
+                                actionReplay.kind = AssignmentEventKind::Succeed;
+                                actionReplay.group = identity;
+                                actionReplay.membership = actionCompleted.lifecycle.membership;
+                                actionReplay.hasEncounter = actionCompleted.lifecycle.hasEncounter;
+                                actionReplay.encounter = actionCompleted.lifecycle.encounter;
+                                actionReplay.id = actionCompleted.lifecycle.id;
+                                actionReplay.generation = actionCompleted.lifecycle.generation;
+                                actionReplay.actorGuid = phase5OwnerGuid;
+                                actionReplay.actorBinding = phase5OwnerBinding;
+                                actionReplay.actionId = phase5CoreActionId;
+                                actionReplay.actionTargetGuid =
+                                    actionHostile->GetObjectGuid().GetRawValue();
+                                actionReplay.actionSpellId =
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId;
+                                actionReplay.nowMs = WorldTimer::getMSTime();
+                                phase5CoreActionReplayDuplicate =
+                                    phase4Authority->ApplyEvent(actionReplay) ==
+                                        AuthorityResult::Duplicate;
+                                AssignmentEvent wrongAction = actionReplay;
+                                ++wrongAction.actionId;
+                                wrongAction.nowMs = WorldTimer::getMSTime();
+                                phase5CoreActionWrongActionRejected =
+                                    phase4Authority->ApplyEvent(wrongAction) ==
+                                        AuthorityResult::LifecycleRejected;
+                            }
+                        }
+                    }
+
+                    if (mutableSmite)
+                    {
+                        mutableSmite->Internal = originalSmiteInternal;
+                        mutableSmite->CastingTimeIndex = originalSmiteCastingTime;
+                    }
+                    if (owner)
+                    {
+                        owner->AttackStop();
+                        owner->CombatStop(false);
+                    }
+                    if (mainTank)
+                    {
+                        mainTank->AttackStop();
+                        mainTank->CombatStop(false);
+                    }
+                    phase5CoreActionHostileCleaned =
+                        DestroySimulatorActor(*maps[0], phase5ActionHostile) &&
+                        !phase5ActionHostile.creature;
+                }
+
                 // A distinct live target creates a second addressed assignment.
                 // Once it is InFlight, clearing only the Bot's live victim must
                 // drive the real executor to Interrupted, and exact replay must
@@ -42554,7 +42877,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5LeaseRenewal && phase5LeaseExpiry &&
         phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
         phase5TargetDeathSucceeded &&
-        phase5SuccessReplayDuplicate && phase5VictimDriftInterrupted &&
+        phase5SuccessReplayDuplicate && phase5CoreActionDispatched &&
+        phase5CoreActionBound && phase5CoreActionTerminalSucceeded &&
+        phase5CoreActionReplayDuplicate && phase5CoreActionWrongActionRejected &&
+        phase5CoreActionHostileCleaned && phase5VictimDriftInterrupted &&
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected;
@@ -42588,16 +42914,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
     bool const phase5bTerminalsPassed =
         phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate &&
+        phase5CoreActionDispatched && phase5CoreActionBound &&
+        phase5CoreActionTerminalSucceeded && phase5CoreActionReplayDuplicate &&
+        phase5CoreActionWrongActionRejected && phase5CoreActionHostileCleaned &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, phase5bTerminalsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
         phase5TargetDeathSucceeded ? 1u : 0u,
         phase5SuccessReplayDuplicate ? 1u : 0u,
+        phase5CoreActionDispatched ? 1u : 0u,
+        phase5CoreActionBound ? 1u : 0u,
+        phase5CoreActionTerminalSucceeded ? 1u : 0u,
+        phase5CoreActionReplayDuplicate ? 1u : 0u,
+        phase5CoreActionWrongActionRejected ? 1u : 0u,
+        phase5CoreActionHostileCleaned ? 1u : 0u,
         phase5VictimDriftInterrupted ? 1u : 0u,
         phase5InterruptReplayDuplicate ? 1u : 0u);
     if (phase5bTerminalsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the real owning-Map NewEngine host translated Core target death into Succeeded and live victim drift into Interrupted; exact current-binding terminal replays were idempotent at the Group/Raid authority.");
+            "[PartyBotSimulator] PASS: the owning-Map executor translated target death and victim drift, and a real Engine-dispatched Smite bound its Core ActionId/target/spell to the Group/Raid assignment; only the matching Core Spell terminal completed it, exact replay was Duplicate, and a foreign ActionId was rejected.");
 
     bool const phase5bPassed = phase5AssignmentRejected &&
         phase5LeaseRenewal && phase5LeaseExpiry &&

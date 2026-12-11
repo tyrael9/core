@@ -134,6 +134,9 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
     first.members[4].mapObservation.inFlightHealAmount = 200u;
     first.members[4].mapObservation.inFlightHealActionId = 777u;
     first.members[4].mapObservation.inFlightHealEngineAction = true;
+    // The Engine-owned cast already paid its Mana; its active reservation must
+    // still count as incoming coverage until the Core Spell terminal arrives.
+    first.members[4].mapObservation.power = 0u;
 
     GroupRaidAssignmentAuthority authority(first.group);
     Check(authority.PublishObservation(first) == AuthorityResult::Accepted,

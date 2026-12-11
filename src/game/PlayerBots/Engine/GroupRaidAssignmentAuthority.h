@@ -347,7 +347,8 @@ public:
                      owner->mapObservation.directHealSpellProfiles)
                 if (profile.spellId == assignment.healSpellId &&
                     profile.supportedSingleTargetDirect && profile.IsValid() &&
-                    profile.manaCost <= owner->mapObservation.power)
+                    (lifecycle.state == AssignmentState::InFlight ||
+                     profile.manaCost <= owner->mapObservation.power))
                 {
                     hasAssignedSpell = true;
                     break;

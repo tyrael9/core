@@ -263,6 +263,14 @@ public:
     uint32 m_pendingDirectDamageMapId = 0;
     uint32 m_pendingDirectDamageInstanceId = 0;
     bool m_pendingDirectDamageSpellBound = false;
+    // Group/Raid execution correlation captured before the Core cast is started.
+    bool m_pendingGroupRaidActionBound = false;
+    uint32 m_pendingGroupRaidCoreGroupId = 0;
+    uint64 m_pendingGroupRaidGroupGeneration = 0;
+    uint64 m_pendingGroupRaidMembershipGeneration = 0;
+    uint64 m_pendingGroupRaidAssignmentId = 0;
+    uint64 m_pendingGroupRaidAssignmentGeneration = 0;
+    uint64 m_pendingGroupRaidOwnerBindingGeneration = 0;
     // F66m: one exact single-target control action may be in flight per Bot.
     PartyBotEngine::ActionId m_pendingCrowdControlActionId = 0;
     PartyBotEngine::Guid m_pendingCrowdControlTargetGuid = 0;

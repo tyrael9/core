@@ -5377,7 +5377,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                     "priest_direct_heal_core_cast_rejected" &&
                                 priestHealerAI->m_activeEngineActionId == 0u &&
                                 !priestHealerAI->m_pendingGroupRaidActionBound &&
-                                // GetReservedAmount excludes its fourth-argument owner. Excluding
+                                // GetReservedAmount excludes its third-argument owner. Excluding
                                 // the other healer must leave zero Priest-owned
                                 // credit; excluding this Priest must still show
                                 // the other healer's independent 10-point row.
@@ -5502,7 +5502,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             priest->IsUnderLastManaUseEffect();
                         f53bPriestActionTerminalMatched =
                             listenerRegistered && listener->events.size() == 1 &&
-                            listener->events[0].actionId == candidate.actionId &&
+                            listener->events[0].actionId == f53bPriestActionId &&
+                            listener->events[0].actionId != candidate.actionId &&
                             listener->events[0].encounterId ==
                                 f53bCoordinator->GetEncounterId() &&
                             listener->events[0].targetGuid ==

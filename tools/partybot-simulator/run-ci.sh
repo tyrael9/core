@@ -776,7 +776,7 @@ for expected in "ownerPreflightRejected=1" "leaseRenewal=1" "leaseExpiry=1" "exp
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: the owning-Map Bot rejected stale pre-start work after a live victim change, reacquired the slot through fresh Group/Raid arbitration, renewed then safely expired an InFlight lease, rejected late Succeeded terminals after expiry and membership retirement, rejoined the complete 40-member roster with a new membership generation, and retained a fresh InFlight owner assignment for the separate cross-Map binding fence; Core target-death/target-drift terminals passed, while Failed remains deferred until an actual Core action is correlated." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: the owning-Map Bot rejected stale pre-start work after a live victim change, reacquired the slot through fresh Group/Raid arbitration, renewed then safely expired an InFlight lease, rejected late Succeeded terminals after expiry and membership retirement, rejoined the complete 40-member roster with a new membership generation, and retained a fresh InFlight owner assignment for the separate cross-Map binding fence; Core target-death/target-drift terminals passed; the separate Phase 5c fixture verifies the real Core Failed action/result correlation without ending the Group/Raid assignment." "$LOG_FILE"; then
     echo "[PartyBotSimulator] Phase 5b owner-lifecycle PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

@@ -160,7 +160,7 @@ protected:
             return Reject("priest_direct_heal_reservation_rejected");
 
         if (!context.coreActionRuntime->StartDirectHeal(
-                context, candidate.targetGuid, candidate.spellId)) {
+                context, candidate.targetGuid, candidate.spellId, candidate.actionId)) {
             context.coordinator.ReleaseReservation(
                 ReservationType::Heal, candidate.targetGuid,
                 context.bot.guid, candidate.actionId, candidate.spellId);

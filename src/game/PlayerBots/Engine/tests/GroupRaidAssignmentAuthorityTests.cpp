@@ -765,6 +765,7 @@ int main() {
     TestAddressedAssignmentDeliveryAndOwnerLifecycle();
     TestInFlightLeaseRenewalAndOwnerOutcomes();
     TestOwnerTypedTerminalOutcomes();
+    TestExactCoreActionAssignmentCorrelation();
     TestRaidScaleOwnerLifecycleAt5_20_40();
     TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;

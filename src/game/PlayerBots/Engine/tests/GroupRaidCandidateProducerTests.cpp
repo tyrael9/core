@@ -126,6 +126,8 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
     addHealer(first.members[6], 14003u, 900u); // Map 3: cannot heal Map 1.
     addHealer(first.members[12], 14001u, 300u);
     addHealer(first.members[20], 14002u, 300u);
+    addHealer(first.members[28], 14004u, 900u); // Paladin profile, no adapter yet.
+    first.members[28].mapObservation.classId = 2u;
 
     // The first healer's Engine-owned current cast is covered by its assignment,
     // not credited again as an independent in-flight spell observation.
@@ -219,6 +221,10 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
               [](AssignmentCandidate const& candidate)
               { return candidate.ownerGuid == 1006u; }),
           "a healer on another Map cannot receive a remote target assignment");
+    Check(std::none_of(healCandidates.begin(), healCandidates.end(),
+              [](AssignmentCandidate const& candidate)
+              { return candidate.ownerGuid == 1028u; }),
+          "a non-Priest profile without an audited execution adapter gets no assignment");
     Check(batch.uniqueHealTargetCount == 1u,
           "both healer assignments may address the same raid recipient");
 

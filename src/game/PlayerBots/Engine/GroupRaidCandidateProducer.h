@@ -164,6 +164,11 @@ inline MapMemberDirectHealSpellProfile const* SelectGroupHealProfile(
 // most one pending Heal responsibility in this observation epoch. Different
 // healers use distinct stable roster-index slots, so a recipient may have
 // multiple owners without becoming globally exclusive to one healer.
+// The only addressed single-target direct-Heal adapter currently audited in
+// PartyBotAI is the Priest adapter. Other classes may publish value-only
+// profiles for diagnostics/future adapters but must not receive assignments.
+static const std::uint8_t GroupHealAdapterClassPriest = 5u; // Vanilla CLASS_PRIEST
+
 inline CandidateProductionResult AppendGroupRaidHealCandidates(
     GroupRaidObservation const& observation,
     std::vector<AuthorizedAssignment> const& activeHealAssignments,
@@ -321,6 +326,7 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
         if (healer.completeness != ObservationCompleteness::Complete ||
             !healer.hasMapObservation || !mapHealer.alive ||
             !mapHealer.isHealerBot ||
+            mapHealer.classId != GroupHealAdapterClassPriest ||
             (mapHealer.validFields & requiredFields) != requiredFields ||
             !mapHealer.bindingGeneration.IsValid() ||
             busyHealers.find(healer.rosterMember.guid) != busyHealers.end())

@@ -42941,7 +42941,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate ? 1u : 0u);
     if (phase5bTerminalsPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the owning-Map executor translated target death and victim drift, and a real Engine-dispatched Smite bound its Core ActionId/target/spell to the Group/Raid assignment; only the matching Core Spell terminal completed it, exact replay was Duplicate, and a foreign ActionId was rejected.");
+            "[PartyBotSimulator] PASS: the owning-Map executor translated target death and victim drift; a real Engine-dispatched Smite recorded its exact Core ActionId/target/spell outcome under the Group/Raid assignment, kept the long-lived AddOwnership responsibility InFlight with its global slot, accepted exact replay as Duplicate, and rejected a foreign ActionId.");
 
     bool const phase5bPassed = phase5AssignmentRejected &&
         phase5LeaseRenewal && phase5LeaseExpiry &&

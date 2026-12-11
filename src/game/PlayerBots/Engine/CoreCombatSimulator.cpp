@@ -43720,13 +43720,22 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 uint32 const healthBeforeCoreHeal = recipient->GetHealth();
                                 uint32 const manaBeforeCoreHeal =
                                     healerOwner->GetPower(POWER_MANA);
-                                // Spell::update runs on the real owning Map. The
-                                // cast is allowed to complete through Core rather
-                                // than fabricating a terminal callback.
-                                maps[0]->Update(5000u);
-                                for (std::size_t mapIndex = 1u;
-                                     mapIndex < maps.size(); ++mapIndex)
-                                    maps[mapIndex]->Update(0u);
+                                // Advance only the real owning Bot's Unit
+                                // clock so its Core SpellEvent completes. A full
+                                // Map::Update would also tick unrelated Bots and
+                                // introduce unrelated AI decisions into the fixture.
+                                for (uint32 tick = 0u; tick < 100u; ++tick)
+                                {
+                                    healerOwner->Unit::Update(50u, 50u);
+                                    AuthorizedAssignment currentHeal;
+                                    if (phase4Authority->CopyAssignment(
+                                            phase6dHealAssignmentId, currentHeal) &&
+                                        currentHeal.lifecycle.lastCoreActionId ==
+                                            phase6eActionId &&
+                                        currentHeal.lifecycle.lastCoreActionOutcome ==
+                                            CoreActionOutcome::Succeeded)
+                                        break;
+                                }
 
                                 phase6eHealEffectApplied =
                                     phase6eCoreActionBound &&

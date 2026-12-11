@@ -12046,6 +12046,8 @@ PartyBotEngine::GroupRaid::MapMemberObservation MakeMapMemberObservation(
         observation.alive = true;
         observation.inCombat = false;
     }
+    if (validFields & MemberFieldHealerIdentity)
+        observation.classId = 1u;
     return observation;
 }
 

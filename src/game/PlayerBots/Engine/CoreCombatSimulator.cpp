@@ -5175,6 +5175,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         candidate.finalPriority = 80.0f;
                         candidate.channel = ActionChannel::GlobalCooldown;
                         candidate.actionId = f53bCoordinator->NextActionId();
+                        // Separate ID for the real Core Spell lifecycle and
+                        // local reservation listeners below. It is not the
+                        // unaddressed CoreAction attempt's rejected ID.
+                        f53bPriestActionId = f53bCoordinator->NextActionId();
                         std::shared_ptr<ThreatReservationTerminalListener> f53fThreatListener(
                             new ThreatReservationTerminalListener(
                                 priest->GetObjectGuid().GetRawValue(), f53bCoordinator));
@@ -5264,11 +5268,6 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f53fPrimaryAAdded && f53fPrimaryBAdded &&
                             f53fSameBotOtherAdded && f53fOtherBotAdded && f53fStaleAdded;
                         f53bPriestActionSpellId = candidate.spellId;
-                        // The CoreAction attempt below must be rejected because
-                        // this legacy five-Player fixture has no Group/Raid
-                        // assignment. Use a separate coordinator-issued ID for
-                        // the independent Core Spell/reservation listener test.
-                        f53bPriestActionId = f53bCoordinator->NextActionId();
                         std::string possibleReason;
                         f53bPriestActionCandidatePossible =
                             f53bPriestActionEncounterStarted &&

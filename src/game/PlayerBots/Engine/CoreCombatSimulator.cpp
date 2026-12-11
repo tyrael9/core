@@ -43691,9 +43691,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         healAssignmentId, boundHeal) &&
                                     boundHeal.lifecycle.executionActionId ==
                                         phase6eActionId &&
-                                    boundHeal.lifecycle.executionActionTargetGuid ==
+                                    boundHeal.lifecycle.executionTargetGuid ==
                                         recipient->GetObjectGuid().GetRawValue() &&
-                                    boundHeal.lifecycle.executionActionSpellId ==
+                                    boundHeal.lifecycle.executionSpellId ==
                                         healSpell->Id &&
                                     phase6dHealerAI->m_pendingGroupRaidActionBound &&
                                     phase6dHealerAI->m_pendingGroupRaidCoreActionId ==

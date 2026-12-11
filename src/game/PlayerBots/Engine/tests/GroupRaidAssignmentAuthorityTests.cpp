@@ -438,19 +438,19 @@ void TestExactCoreActionAssignmentCorrelation()
     AuthorizedAssignment const assignment = accepted[0];
     MemberBindingGeneration binding;
     binding.value = 1;
-    AssignmentEvent start;
-    start.kind = AssignmentEventKind::Start;
-    start.group = assignment.lifecycle.group;
-    start.membership = assignment.lifecycle.membership;
-    start.id = assignment.lifecycle.id;
-    start.generation = assignment.lifecycle.generation;
-    start.actorGuid = 100;
-    start.actorBinding = binding;
-    start.nowMs = 101;
-    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+    AssignmentEvent startEvent;
+    startEvent.kind = AssignmentEventKind::Start;
+    startEvent.group = assignment.lifecycle.group;
+    startEvent.membership = assignment.lifecycle.membership;
+    startEvent.id = assignment.lifecycle.id;
+    startEvent.generation = assignment.lifecycle.generation;
+    startEvent.actorGuid = 100;
+    startEvent.actorBinding = binding;
+    startEvent.nowMs = 101;
+    Check(authority.ApplyEvent(startEvent) == AuthorityResult::Accepted,
           "exact owner enters InFlight before action dispatch");
 
-    AssignmentEvent bind = start;
+    AssignmentEvent bind = startEvent;
     bind.kind = AssignmentEventKind::BindAction;
     bind.actionId = 0xabc123u;
     bind.actionTargetGuid = 970;
@@ -470,28 +470,28 @@ void TestExactCoreActionAssignmentCorrelation()
           "assignment retains the exact Core action identity without changing generation");
 
     AssignmentEvent foreignActionTerminal = bind;
-    foreignActionTerminal.kind = AssignmentEventKind::Succeed;
+    foreignActionTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
     foreignActionTerminal.actionId += 1;
     foreignActionTerminal.nowMs = 103;
     Check(authority.ApplyEvent(foreignActionTerminal) == AuthorityResult::LifecycleRejected,
-          "another Engine/Core action cannot satisfy the assignment");
+          "another Engine/Core action cannot report against this assignment");
 
     AssignmentEvent wrongTargetTerminal = bind;
-    wrongTargetTerminal.kind = AssignmentEventKind::Fail;
+    wrongTargetTerminal.kind = AssignmentEventKind::CoreActionFailed;
     wrongTargetTerminal.actionTargetGuid += 1;
     wrongTargetTerminal.nowMs = 104;
     Check(authority.ApplyEvent(wrongTargetTerminal) == AuthorityResult::LifecycleRejected,
-          "a terminal for a different Core target cannot close the assignment");
+          "a terminal for a different Core target cannot be recorded");
 
     AssignmentEvent wrongSpellTerminal = bind;
-    wrongSpellTerminal.kind = AssignmentEventKind::Interrupt;
+    wrongSpellTerminal.kind = AssignmentEventKind::CoreActionInterrupted;
     wrongSpellTerminal.actionSpellId = 118u;
     wrongSpellTerminal.nowMs = 105;
     Check(authority.ApplyEvent(wrongSpellTerminal) == AuthorityResult::LifecycleRejected,
-          "a terminal for a different Core spell cannot close the assignment");
+          "a terminal for a different Core spell cannot be recorded");
 
     AssignmentEvent wrongOwnerTerminal = bind;
-    wrongOwnerTerminal.kind = AssignmentEventKind::Succeed;
+    wrongOwnerTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
     wrongOwnerTerminal.actorGuid = 200;
     wrongOwnerTerminal.actorBinding = binding;
     wrongOwnerTerminal.nowMs = 106;
@@ -499,22 +499,37 @@ void TestExactCoreActionAssignmentCorrelation()
           "a peer Bot cannot report another owner's Core action terminal");
 
     AssignmentEvent actionSucceeded = bind;
-    actionSucceeded.kind = AssignmentEventKind::Succeed;
+    actionSucceeded.kind = AssignmentEventKind::CoreActionSucceeded;
     actionSucceeded.nowMs = 107;
     Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Accepted,
-          "matching real Core action terminal satisfies the global assignment");
+          "matching Core action terminal is recorded under the global assignment");
     Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Duplicate,
-          "matching Core terminal replay is idempotent");
+          "matching Core action terminal replay is idempotent");
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::InFlight &&
+              !bound.lifecycle.executionActionId &&
+              bound.lifecycle.lastCoreActionId == bind.actionId &&
+              bound.lifecycle.lastCoreActionTargetGuid == bind.actionTargetGuid &&
+              bound.lifecycle.lastCoreActionSpellId == bind.actionSpellId &&
+              bound.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Succeeded &&
+              authority.ActiveCount() == 1u,
+          "Core action completion is recorded without satisfying the long-lived AddOwnership slot");
+
+    AssignmentEvent assignmentCompleted = startEvent;
+    assignmentCompleted.kind = AssignmentEventKind::Succeed;
+    assignmentCompleted.nowMs = 108;
+    Check(authority.ApplyEvent(assignmentCompleted) == AuthorityResult::Accepted,
+          "the responsibility completes only on its own owner-level completion evidence");
     Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
               bound.lifecycle.state == AssignmentState::Satisfied &&
-              authority.ActiveCount() == 0,
-          "exact action completion releases the one Group-wide slot");
+              authority.ActiveCount() == 0u,
+          "owner-level completion, not one successful spell, releases the Group-wide slot");
 
     AssignmentEvent staleGeneration = actionSucceeded;
     ++staleGeneration.generation.value;
-    staleGeneration.nowMs = 108;
+    staleGeneration.nowMs = 109;
     Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
-          "a stale AssignmentGeneration cannot replay a Core terminal");
+          "a stale AssignmentGeneration cannot replay a Core action terminal");
 }
 
 void TestActionCorrelationIsClearedOnTransfer()
@@ -572,7 +587,7 @@ void TestActionCorrelationIsClearedOnTransfer()
           "successor generation starts with no predecessor action identity");
 
     AssignmentEvent staleTerminal = bind;
-    staleTerminal.kind = AssignmentEventKind::Succeed;
+    staleTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
     staleTerminal.nowMs = 104;
     Check(authority.ApplyEvent(staleTerminal) == AuthorityResult::LifecycleRejected,
           "predecessor Core terminal is fenced after transfer");
@@ -592,10 +607,21 @@ void TestActionCorrelationIsClearedOnTransfer()
     Check(authority.ApplyEvent(successorBind) == AuthorityResult::Accepted,
           "successor binds an independent Core action identity");
     AssignmentEvent successorTerminal = successorBind;
-    successorTerminal.kind = AssignmentEventKind::Succeed;
+    successorTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
     successorTerminal.nowMs = 107;
     Check(authority.ApplyEvent(successorTerminal) == AuthorityResult::Accepted,
-          "successor action terminal closes only the transferred generation");
+          "successor Core action result is attached only to the transferred generation");
+    AuthorizedAssignment afterAction;
+    Check(authority.CopyAssignment(original.lifecycle.id, afterAction) &&
+              afterAction.lifecycle.state == AssignmentState::InFlight &&
+              afterAction.lifecycle.lastCoreActionId == successorBind.actionId &&
+              afterAction.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Succeeded,
+          "successor action completion preserves the still-active responsibility");
+    AssignmentEvent responsibilityComplete = successorStart;
+    responsibilityComplete.kind = AssignmentEventKind::Succeed;
+    responsibilityComplete.nowMs = 108;
+    Check(authority.ApplyEvent(responsibilityComplete) == AuthorityResult::Accepted,
+          "successor owner later completes the long-lived assignment explicitly");
 }
 
 void TestRaidScaleOwnerLifecycleAt5_20_40()

@@ -37519,6 +37519,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jPriest->GetPositionZ(), f66jPriest->GetOrientation()));
         f66jAI->SetPlayer(f66jPriest);
         f66jAI->m_initialized = true;
+        // F66j is an isolated spell-adapter regression, not a Group/Raid
+        // planning fixture. Its explicit test-only opt-in must never be used
+        // by the multi-Map Group/Raid acceptance path.
+        f66jAI->m_simulatorAllowUnassignedDirectDamageForFixture = true;
         f66jAI->ResetSpellData();
         f66jAI->PopulateSpellData();
         f66jPriest->SetAI(f66jAI.get());

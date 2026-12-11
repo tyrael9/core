@@ -515,9 +515,62 @@ void TestExactCoreActionAssignmentCorrelation()
               authority.ActiveCount() == 1u,
           "Core action completion is recorded without satisfying the long-lived AddOwnership slot");
 
+    AssignmentEvent failedBind = startEvent;
+    failedBind.kind = AssignmentEventKind::BindAction;
+    failedBind.actionId = 0xabc124u;
+    failedBind.actionTargetGuid = 970;
+    failedBind.actionSpellId = 585u;
+    failedBind.nowMs = 108;
+    Check(authority.ApplyEvent(failedBind) == AuthorityResult::Accepted,
+          "the same InFlight responsibility may bind a successor Core action");
+    AssignmentEvent actionFailed = failedBind;
+    actionFailed.kind = AssignmentEventKind::CoreActionFailed;
+    actionFailed.nowMs = 109;
+    Check(authority.ApplyEvent(actionFailed) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionFailed) == AuthorityResult::Duplicate,
+          "a failed Core action is recorded and replayed without ending the responsibility");
+
+    AssignmentEvent interruptedBind = startEvent;
+    interruptedBind.kind = AssignmentEventKind::BindAction;
+    interruptedBind.actionId = 0xabc125u;
+    interruptedBind.actionTargetGuid = 970;
+    interruptedBind.actionSpellId = 585u;
+    interruptedBind.nowMs = 110;
+    Check(authority.ApplyEvent(interruptedBind) == AuthorityResult::Accepted,
+          "a later action can be bound after the prior failure terminal");
+    AssignmentEvent actionInterrupted = interruptedBind;
+    actionInterrupted.kind = AssignmentEventKind::CoreActionInterrupted;
+    actionInterrupted.nowMs = 111;
+    Check(authority.ApplyEvent(actionInterrupted) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionInterrupted) == AuthorityResult::Duplicate,
+          "an interrupted Core action is nested and idempotent");
+
+    AssignmentEvent rejectedBind = startEvent;
+    rejectedBind.kind = AssignmentEventKind::BindAction;
+    rejectedBind.actionId = 0xabc126u;
+    rejectedBind.actionTargetGuid = 970;
+    rejectedBind.actionSpellId = 585u;
+    rejectedBind.nowMs = 112;
+    Check(authority.ApplyEvent(rejectedBind) == AuthorityResult::Accepted,
+          "a rejected dispatch attempt has an exact action identity");
+    AssignmentEvent actionRejected = rejectedBind;
+    actionRejected.kind = AssignmentEventKind::CoreActionRejected;
+    actionRejected.nowMs = 113;
+    Check(authority.ApplyEvent(actionRejected) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionRejected) == AuthorityResult::Duplicate,
+          "a rejected Core dispatch attempt is recorded without releasing ownership");
+
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::InFlight &&
+              !bound.lifecycle.executionActionId &&
+              bound.lifecycle.lastCoreActionId == rejectedBind.actionId &&
+              bound.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Rejected &&
+              authority.ActiveCount() == 1u,
+          "failed/interrupted/rejected actions all leave the assignment InFlight");
+
     AssignmentEvent assignmentCompleted = startEvent;
     assignmentCompleted.kind = AssignmentEventKind::Succeed;
-    assignmentCompleted.nowMs = 108;
+    assignmentCompleted.nowMs = 114;
     Check(authority.ApplyEvent(assignmentCompleted) == AuthorityResult::Accepted,
           "the responsibility completes only on its own owner-level completion evidence");
     Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&

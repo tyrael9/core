@@ -1243,7 +1243,7 @@ bool PartyBotAI::StartDirectHeal(
     return true;
 }
 
-bool PartyBotAI::CanCastDirectDamage(
+char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
     PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
@@ -1251,20 +1251,29 @@ bool PartyBotAI::CanCastDirectDamage(
     using namespace PartyBotEngine;
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_RANGE_DPS ||
-        spellId != 585u || !mainTankGuid || !targetGuid || !me->GetMap() ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        spellId != 585u || !mainTankGuid || !targetGuid || !me->GetMap())
+        return "priest_smite_actor_or_request_invalid";
+
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
         context.bot.classId != CLASS_PRIEST ||
         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.bot.currentSpellId ||
-        context.snapshot.mapId != me->GetMapId() ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive)
+        return "priest_smite_bot_snapshot_invalid";
+
+    if (context.bot.currentSpellId)
+        return "priest_smite_bot_already_casting";
+
+    Map* const map = me->GetMap();
+    if (context.snapshot.mapId != me->GetMapId() ||
         context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != me->GetMap()->GetId() ||
-        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
-        !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
-        static_cast<std::uint32_t>(context.nowMs -
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete)
+        return "priest_smite_snapshot_context_invalid";
+
+    if (static_cast<std::uint32_t>(context.nowMs -
             context.snapshot.capturedAtMs) > 250u)
-        return false;
+        return "priest_smite_snapshot_stale";
 
     PartyMemberSnapshot const* mainTankSnapshot = nullptr;
     std::size_t mainTankMatches = 0;
@@ -1281,7 +1290,7 @@ bool PartyBotAI::CanCastDirectDamage(
         mainTankSnapshot->mapId != context.snapshot.mapId ||
         mainTankSnapshot->instanceId != context.snapshot.instanceId ||
         mainTankSnapshot->victimGuid != targetGuid)
-        return false;
+        return "priest_smite_main_tank_snapshot_invalid";
 
     HostileSnapshot const* hostileSnapshot = nullptr;
     std::size_t hostileMatches = 0;
@@ -1295,32 +1304,59 @@ bool PartyBotAI::CanCastDirectDamage(
     if (hostileMatches != 1 || !hostileSnapshot ||
         !hostileSnapshot->alive || hostileSnapshot->crowdControlProtected ||
         hostileSnapshot->victimGuid != mainTankGuid)
-        return false;
+        return "priest_smite_hostile_snapshot_invalid";
 
-    Map* const map = me->GetMap();
     Group* const group = me->GetGroup();
     Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
     Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!group || group->isBGGroup() ||
         group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()) ||
-        !hostile || targetUnit != hostile || !hostile->IsInWorld() ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "priest_smite_live_group_context_invalid";
+
+    if (!hostile || targetUnit != hostile || !hostile->IsInWorld() ||
         !hostile->IsAlive() || hostile->GetMap() != map ||
         hostile->GetInstanceId() != context.snapshot.instanceId ||
-        !me->CanAttack(hostile) ||
-        IsLiveCrowdControlProtected(hostile) ||
-        GetDpsMainTankAssistPreflightRejectionReason(
-            context, mainTankGuid, targetGuid) != nullptr ||
-        !spell || spell->Id != 585u || !me->HasSpell(spellId) ||
-        !SpellMgr::IsSpellValid(spell, me, false) ||
-        !spell->IsTargetInRange(me, hostile) ||
-        !me->IsWithinLOSInMap(hostile) ||
-        !me->IsSpellReady(spell) || me->HasGCD(spell) ||
-        !CanTryToCastSpell(hostile, spell))
-        return false;
+        !me->CanAttack(hostile))
+        return "priest_smite_live_hostile_invalid";
 
-    return true;
+    if (IsLiveCrowdControlProtected(hostile))
+        return "priest_smite_live_hostile_crowd_control_protected";
+
+    char const* const assistRejection =
+        GetDpsMainTankAssistPreflightRejectionReason(
+            context, mainTankGuid, targetGuid);
+    if (assistRejection)
+        return assistRejection;
+
+    if (!spell || spell->Id != 585u)
+        return "priest_smite_spell_entry_invalid";
+    if (!me->HasSpell(spellId))
+        return "priest_smite_spell_not_known";
+    if (!SpellMgr::IsSpellValid(spell, me, false))
+        return "priest_smite_spell_invalid_for_actor";
+    if (!spell->IsTargetInRange(me, hostile))
+        return "priest_smite_target_out_of_range";
+    if (!me->IsWithinLOSInMap(hostile))
+        return "priest_smite_target_not_in_los";
+    if (!me->IsSpellReady(spell))
+        return "priest_smite_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "priest_smite_global_cooldown";
+    if (!CanTryToCastSpell(hostile, spell))
+        return "priest_smite_core_cast_policy_rejected";
+
+    return nullptr;
+}
+
+bool PartyBotAI::CanCastDirectDamage(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    return GetDirectDamagePreflightRejectionReason(
+        context, mainTankGuid, targetGuid, spellId) == nullptr;
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpact(
@@ -1331,9 +1367,14 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpac
     using namespace PartyBotEngine;
     ThreatImpactEstimate estimate;
     estimate.snapshotEpoch = context.snapshot.epoch;
-    estimate.reason = "priest_smite_live_preflight_rejected";
-    if (!CanCastDirectDamage(context, mainTankGuid, targetGuid, spellId))
+    char const* const preflightRejection =
+        GetDirectDamagePreflightRejectionReason(
+            context, mainTankGuid, targetGuid, spellId);
+    if (preflightRejection)
+    {
+        estimate.reason = preflightRejection;
         return estimate;
+    }
 
     Unit* const targetUnit =
         me->GetMap()->GetUnit(ObjectGuid(targetGuid));

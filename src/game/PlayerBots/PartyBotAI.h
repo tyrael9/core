@@ -122,6 +122,10 @@ public:
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId) const final;
+    char const* GetDirectDamagePreflightRejectionReason(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
+        std::uint32_t spellId) const;
     bool CanCastDirectDamage(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,

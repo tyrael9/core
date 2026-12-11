@@ -39986,6 +39986,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     std::string phase5cCandidateReason;
     std::string phase5cEstimateReason;
     std::string phase5cAssistRejection;
+    std::string phase5cDirectDamageRejection;
     bool phase5VictimDriftInterrupted = false;
     AssignmentId phase5MembershipRetiredAssignmentId;
     bool phase5MembershipRetired = false;
@@ -41938,21 +41939,26 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             mainTank->GetObjectGuid();
                         phase5cMainTankVictimMatches = mainTank->GetVictim() == actionHostile;
                         phase5cHostileVictimMatches = actionHostile->GetVictim() == mainTank;
-                        phase5cAssistRejection = phase5BotAI->GetDpsMainTankAssistPreflightRejectionReason(
-                            DecisionContext(*actionSnapshot, *actionBotSnapshot,
-                                *phase5BotAI->m_partyCoordinator, actionNow,
-                                nullptr, nullptr, phase5BotAI,
-                                &phase5BotAI->m_partyBotEngine, phase5BotAI),
-                            mainTank->GetObjectGuid().GetRawValue(),
-                            actionHostile->GetObjectGuid().GetRawValue())
-                            ? phase5BotAI->GetDpsMainTankAssistPreflightRejectionReason(
-                                DecisionContext(*actionSnapshot, *actionBotSnapshot,
-                                    *phase5BotAI->m_partyCoordinator, actionNow,
-                                    nullptr, nullptr, phase5BotAI,
-                                    &phase5BotAI->m_partyBotEngine, phase5BotAI),
+                        DecisionContext const actionDiagnosticContext(
+                            *actionSnapshot, *actionBotSnapshot,
+                            *phase5BotAI->m_partyCoordinator, actionNow,
+                            nullptr, nullptr, phase5BotAI,
+                            &phase5BotAI->m_partyBotEngine, phase5BotAI);
+                        char const* const assistRejection =
+                            phase5BotAI->GetDpsMainTankAssistPreflightRejectionReason(
+                                actionDiagnosticContext,
                                 mainTank->GetObjectGuid().GetRawValue(),
-                                actionHostile->GetObjectGuid().GetRawValue())
-                            : "none";
+                                actionHostile->GetObjectGuid().GetRawValue());
+                        phase5cAssistRejection =
+                            assistRejection ? assistRejection : "none";
+                        char const* const directDamageRejection =
+                            phase5BotAI->GetDirectDamagePreflightRejectionReason(
+                                actionDiagnosticContext,
+                                mainTank->GetObjectGuid().GetRawValue(),
+                                actionHostile->GetObjectGuid().GetRawValue(),
+                                PriestSmiteDirectDamageAction::SmiteRank1SpellId);
+                        phase5cDirectDamageRejection =
+                            directDamageRejection ? directDamageRejection : "none";
                         if (actionSnapshotReady)
                         {
                             PartyMemberSnapshot const* actionBot = actionBotSnapshot;
@@ -43002,7 +43008,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionWrongActionRejected && phase5CoreActionHostileCleaned &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s.",
+        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
         phase5cRosterReady ? 1u : 0u,
         phase5cAssignmentAccepted ? 1u : 0u,
         phase5cOwnerInFlight ? 1u : 0u,
@@ -43017,7 +43023,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5cCandidateStatus, phase5cCandidateResult,
         phase5cCandidateReason.empty() ? "none" : phase5cCandidateReason.c_str(),
         phase5cEstimateReason.empty() ? "none" : phase5cEstimateReason.c_str(),
-        phase5cAssistRejection.empty() ? "none" : phase5cAssistRejection.c_str());
+        phase5cAssistRejection.empty() ? "none" : phase5cAssistRejection.c_str(),
+        phase5cDirectDamageRejection.empty() ? "none" : phase5cDirectDamageRejection.c_str());
     sLog.Out(LOG_BASIC, phase5bTerminalsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
         phase5TargetDeathSucceeded ? 1u : 0u,

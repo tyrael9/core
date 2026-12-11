@@ -160,6 +160,30 @@ void TestGroupWideHealCoverageSubtractsAllSupportedCredit()
               AuthorityResult::Accepted && accepted.size() == 1u,
           "an active Group-wide Heal assignment is retained as coverage");
 
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = accepted[0].lifecycle.group;
+    start.membership = accepted[0].lifecycle.membership;
+    start.id = accepted[0].lifecycle.id;
+    start.generation = accepted[0].lifecycle.generation;
+    start.actorGuid = 1004u;
+    start.actorBinding.value = 1u;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the existing healer starts its exact assigned responsibility");
+    AssignmentEvent bind;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.group = start.group;
+    bind.membership = start.membership;
+    bind.id = start.id;
+    bind.generation = start.generation;
+    bind.actorGuid = start.actorGuid;
+    bind.actorBinding = start.actorBinding;
+    bind.actionId = 777u;
+    bind.actionTargetGuid = 1000u;
+    bind.actionSpellId = 14000u;
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+          "the active Heal reservation is bound to its real in-flight action");
+
     GroupRaidObservation current = first;
     current.epoch.value = 2u;
     current.sampledAtMs = 1100u;

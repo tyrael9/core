@@ -508,13 +508,15 @@ enum MemberObservationField : std::uint32_t
     MemberFieldTarget = 1u << 3,
     MemberFieldCurrentSpell = 1u << 4,
     MemberFieldHealerIdentity = 1u << 5,
-    MemberFieldInFlightHeal = 1u << 6
+    MemberFieldInFlightHeal = 1u << 6,
+    MemberFieldIncomingHealCredit = 1u << 7
 };
 inline std::uint32_t KnownMemberObservationFieldMask()
 {
     return MemberFieldHealthResources | MemberFieldPosition |
         MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell |
-        MemberFieldHealerIdentity | MemberFieldInFlightHeal;
+        MemberFieldHealerIdentity | MemberFieldInFlightHeal |
+        MemberFieldIncomingHealCredit;
 }
 
 // Values copied on the owning Map thread only. Fields are independently
@@ -537,6 +539,8 @@ struct MapMemberObservation
     std::uint32_t inFlightHealRemainingCastMs = 0;
     std::uint64_t inFlightHealActionId = 0;
     bool inFlightHealEngineAction = false;
+    std::uint32_t periodicHealRemainingAmount = 0;
+    std::uint32_t allSchoolAbsorbRemainingAmount = 0;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;

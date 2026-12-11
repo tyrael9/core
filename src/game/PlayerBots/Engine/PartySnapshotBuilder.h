@@ -2,7 +2,15 @@
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_BUILDER_H
 #include "PartyCoordinator.h"
 class Player;
+class Map;
 namespace PartyBotEngine {
+// Captures the same conservative, Map-local HoT and all-school absorb credit
+// used by PartySnapshotBuilder. Must be called on the target's owning Map thread.
+void CaptureCoreIncomingHealCredits(
+    Player* member, Map* map,
+    std::uint32_t& periodicHealRemainingAmount,
+    std::uint32_t& allSchoolAbsorbRemainingAmount);
+
 class PartySnapshotBuilder {
 public:
     // Returns a cached snapshot when it is within maxAgeMs, otherwise rebuilds it.

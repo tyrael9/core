@@ -61,6 +61,7 @@
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
 #include "PlayerBots/Engine/CoreHealObservation.h"
+#include "PlayerBots/Engine/PartySnapshotBuilder.h"
 #include "Spell.h"
 #include <algorithm>
 #include <atomic>
@@ -1224,6 +1225,14 @@ void Map::PublishPartyBotMemberPartitionFrame()
             member.maxPower = player->GetMaxPower(player->GetPowerType());
             member.validFields |= MemberFieldHealthResources;
         }
+
+        // Reuse the exact conservative HoT/absorb projection used by the
+        // existing local HealerPolicy. Only guaranteed HoT lower bounds and
+        // audited all-school absorb pools become Group-wide value credit.
+        PartyBotEngine::CaptureCoreIncomingHealCredits(
+            player, this, member.periodicHealRemainingAmount,
+            member.allSchoolAbsorbRemainingAmount);
+        member.validFields |= MemberFieldIncomingHealCredit;
 
         float const x = player->GetPositionX();
         float const y = player->GetPositionY();

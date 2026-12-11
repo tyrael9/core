@@ -298,6 +298,17 @@ bool SameGroupRosterProjection(
 
 }
 
+void CaptureCoreIncomingHealCredits(
+    Player* member, Map* map,
+    std::uint32_t& periodicHealRemainingAmount,
+    std::uint32_t& allSchoolAbsorbRemainingAmount)
+{
+    PartyMemberSnapshot forecast;
+    CaptureHealingForecast(member, map, forecast);
+    periodicHealRemainingAmount = forecast.periodicHealRemainingAmount;
+    allSchoolAbsorbRemainingAmount = forecast.allSchoolAbsorbRemainingAmount;
+}
+
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordinator& coordinator,
                                                        std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {

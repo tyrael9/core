@@ -131,6 +131,29 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
               "in-flight Heal keeps exact Engine action correlation");
     }
 
+    MapMemberObservation& target = targetPartition.members.front();
+    target.validFields |= MemberFieldIncomingHealCredit;
+    target.periodicHealRemainingAmount = 480;
+    target.allSchoolAbsorbRemainingAmount = 200;
+    partitions.clear();
+    partitions.push_back(healerPartition);
+    partitions.push_back(targetPartition);
+    GroupObservationCursor creditCursor;
+    GroupRaidObservation creditObservation;
+    Check(ReduceGroupRaidObservation(
+              roster, partitions, 1000, 200, 100,
+              creditCursor, creditObservation) ==
+              GroupRaidReductionResult::AcceptedComplete,
+          "incoming Heal credit reduces across the Group");
+    GroupRaidObservationMember const* reducedTarget = nullptr;
+    for (GroupRaidObservationMember const& member : creditObservation.members)
+        if (member.rosterMember.guid == 101)
+            reducedTarget = &member;
+    Check(reducedTarget && reducedTarget->hasMapObservation &&
+          reducedTarget->mapObservation.periodicHealRemainingAmount == 480 &&
+          reducedTarget->mapObservation.allSchoolAbsorbRemainingAmount == 200,
+          "guaranteed HoT and all-school absorb credit remain value-only on target");
+
     MapMemberObservation invalidHeal = MakeMember(100);
     invalidHeal.validFields |= MemberFieldInFlightHeal;
     invalidHeal.inFlightHealSpellId = 2050;

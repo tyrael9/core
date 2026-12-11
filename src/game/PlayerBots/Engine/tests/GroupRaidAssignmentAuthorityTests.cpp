@@ -469,6 +469,13 @@ void TestExactCoreActionAssignmentCorrelation()
               bound.lifecycle.state == AssignmentState::InFlight,
           "assignment retains the exact Core action identity without changing generation");
 
+    AssignmentEvent actionCannotCompleteResponsibility = bind;
+    actionCannotCompleteResponsibility.kind = AssignmentEventKind::Succeed;
+    actionCannotCompleteResponsibility.nowMs = 102;
+    Check(authority.ApplyEvent(actionCannotCompleteResponsibility) ==
+              AuthorityResult::LifecycleRejected,
+          "a Core action identity cannot be used as an assignment-level completion");
+
     AssignmentEvent foreignActionTerminal = bind;
     foreignActionTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
     foreignActionTerminal.actionId += 1;

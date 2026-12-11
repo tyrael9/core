@@ -5446,12 +5446,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 f53bContext, resultEvent);
 
                             uint32 const f54bObserveNow = WorldTimer::getMSTime();
+                            // GetReservedAmount excludes its third-argument owner.
+                            // Exclude the other healer to observe this Priest's row.
                             f54bOwnReservationCreated =
                                 f54bOwnReservationCreated &&
                                 f53bPriestActionCastAccepted &&
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
-                                    f53fPriestGuid, f54bObserveNow) ==
+                                    f53fOtherBotGuid, f54bObserveNow) ==
                                     f54bExpectedOwnReservationAmount;
 
                             // F54c: the real Core Spell is tagged as an Engine
@@ -5475,9 +5477,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 f54cEngineCaster->currentSpellTargetGuid == tankGuid.GetRawValue() &&
                                 f54cEngineCaster->currentSpellEngineAction &&
                                 f54cEngineCaster->currentSpellHealingAmount == 0 &&
+                                // Exclude the other healer to retain this Priest's row.
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
-                                    f53fPriestGuid, WorldTimer::getMSTime()) ==
+                                    f53fOtherBotGuid, WorldTimer::getMSTime()) ==
                                     f54bExpectedOwnReservationAmount;
                         }
 

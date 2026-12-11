@@ -1406,6 +1406,7 @@ bool PartyBotAI::StartDirectDamage(
     // be bound to the exact AddOwnership row already in InFlight. This keeps
     // the first execution slice deliberately narrow and fail-closed: no local
     // target selection, no independent planner, and no cross-Map Core pointer.
+    using namespace GroupRaid;
     bool groupRaidActionBound = false;
     GroupIdentity boundGroup;
     MembershipGeneration boundMembership;

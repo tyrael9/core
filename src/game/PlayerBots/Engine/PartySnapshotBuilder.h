@@ -10,6 +10,9 @@ void CaptureCoreIncomingHealCredits(
     Player* member, Map* map,
     std::uint32_t& periodicHealRemainingAmount,
     std::uint32_t& allSchoolAbsorbRemainingAmount);
+void CaptureCoreDirectHealSpellProfiles(
+    Player* member,
+    std::vector<GroupRaid::MapMemberDirectHealSpellProfile>& profiles);
 
 class PartySnapshotBuilder {
 public:

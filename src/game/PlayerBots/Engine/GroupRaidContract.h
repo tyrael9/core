@@ -509,15 +509,30 @@ enum MemberObservationField : std::uint32_t
     MemberFieldCurrentSpell = 1u << 4,
     MemberFieldHealerIdentity = 1u << 5,
     MemberFieldInFlightHeal = 1u << 6,
-    MemberFieldIncomingHealCredit = 1u << 7
+    MemberFieldIncomingHealCredit = 1u << 7,
+    MemberFieldHealSpellProfiles = 1u << 8
 };
 inline std::uint32_t KnownMemberObservationFieldMask()
 {
     return MemberFieldHealthResources | MemberFieldPosition |
         MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell |
         MemberFieldHealerIdentity | MemberFieldInFlightHeal |
-        MemberFieldIncomingHealCredit;
+        MemberFieldIncomingHealCredit | MemberFieldHealSpellProfiles;
 }
+
+// Small scalar copy of a class-allowlisted direct-heal spell. The Core
+// SpellEntry pointer never leaves the owning Map thread.
+struct MapMemberDirectHealSpellProfile
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t baseHealing = 0;
+    std::uint32_t manaCost = 0;
+    std::uint32_t castTimeMs = 0;
+    bool supportedSingleTargetDirect = false;
+
+    bool IsValid() const { return spellId != 0 && baseHealing != 0; }
+};
+static std::uint32_t const MaxMemberDirectHealSpellProfiles = 32u;
 
 // Values copied on the owning Map thread only. Fields are independently
 // optional; consumers must inspect validFields before using a family.
@@ -541,6 +556,7 @@ struct MapMemberObservation
     bool inFlightHealEngineAction = false;
     std::uint32_t periodicHealRemainingAmount = 0;
     std::uint32_t allSchoolAbsorbRemainingAmount = 0;
+    std::vector<MapMemberDirectHealSpellProfile> directHealSpellProfiles;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
@@ -571,6 +587,21 @@ struct MapMemberObservation
         if ((validFields & MemberFieldInFlightHeal) && inFlightHealEngineAction &&
             (!inFlightHealActionId || !inFlightHealTargetGuid || !inFlightHealSpellId))
             return false;
+        if (validFields & MemberFieldHealSpellProfiles)
+        {
+            if (directHealSpellProfiles.size() > MaxMemberDirectHealSpellProfiles ||
+                (!directHealSpellProfiles.empty() && !isHealerBot))
+                return false;
+            for (std::size_t i = 0; i < directHealSpellProfiles.size(); ++i)
+            {
+                if (!directHealSpellProfiles[i].IsValid())
+                    return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (directHealSpellProfiles[j].spellId ==
+                        directHealSpellProfiles[i].spellId)
+                        return false;
+            }
+        }
         return true;
     }
 };

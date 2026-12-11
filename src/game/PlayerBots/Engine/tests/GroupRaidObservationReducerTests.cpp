@@ -87,8 +87,16 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
         MakePartition(roster, 2, 22, 2, {101});
 
     MapMemberObservation& healer = healerPartition.members.front();
-    healer.validFields |= MemberFieldHealerIdentity | MemberFieldInFlightHeal;
+    healer.validFields |= MemberFieldHealerIdentity | MemberFieldInFlightHeal |
+        MemberFieldHealSpellProfiles;
     healer.classId = 5; // Vanilla Priest.
+    MapMemberDirectHealSpellProfile lesserHeal;
+    lesserHeal.spellId = 2050;
+    lesserHeal.baseHealing = 48;
+    lesserHeal.manaCost = 30;
+    lesserHeal.castTimeMs = 2500;
+    lesserHeal.supportedSingleTargetDirect = true;
+    healer.directHealSpellProfiles.push_back(lesserHeal);
     healer.isHealerBot = true;
     healer.inFlightHealTargetGuid = 101;
     healer.inFlightHealSpellId = 2050;
@@ -121,6 +129,13 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
         MapMemberObservation const& values = reducedHealer->mapObservation;
         Check(values.isHealerBot && values.classId == 5,
               "healer class/role identity survives Group reduction");
+        Check(values.directHealSpellProfiles.size() == 1 &&
+              values.directHealSpellProfiles.front().spellId == 2050 &&
+              values.directHealSpellProfiles.front().baseHealing == 48 &&
+              values.directHealSpellProfiles.front().manaCost == 30 &&
+              values.directHealSpellProfiles.front().castTimeMs == 2500 &&
+              values.directHealSpellProfiles.front().supportedSingleTargetDirect,
+              "class-allowlisted direct-Heal profile survives Group reduction");
         Check(values.inFlightHealTargetGuid == 101 &&
               values.inFlightHealSpellId == 2050 &&
               values.inFlightHealAmount == 640 &&
@@ -166,6 +181,16 @@ void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
     invalidIdentity.isHealerBot = true;
     Check(!invalidIdentity.IsValid(),
           "healer identity without a class value is rejected");
+
+    MapMemberObservation duplicateProfiles = MakeMember(100);
+    duplicateProfiles.validFields |= MemberFieldHealerIdentity |
+        MemberFieldHealSpellProfiles;
+    duplicateProfiles.classId = 5;
+    duplicateProfiles.isHealerBot = true;
+    duplicateProfiles.directHealSpellProfiles.push_back(lesserHeal);
+    duplicateProfiles.directHealSpellProfiles.push_back(lesserHeal);
+    Check(!duplicateProfiles.IsValid(),
+          "duplicate direct-Heal spell profiles are rejected");
 }
 
 

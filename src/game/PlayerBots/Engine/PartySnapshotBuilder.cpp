@@ -309,6 +309,58 @@ void CaptureCoreIncomingHealCredits(
     allSchoolAbsorbRemainingAmount = forecast.allSchoolAbsorbRemainingAmount;
 }
 
+void CaptureCoreDirectHealSpellProfiles(
+    Player* member,
+    std::vector<GroupRaid::MapMemberDirectHealSpellProfile>& profiles)
+{
+    profiles.clear();
+    if (!member || !member->IsInWorld() || !member->GetMap() ||
+        !IsSupportedHealerClass(member->GetClass()))
+        return;
+
+    CombatBotBaseAI* const combatAI =
+        dynamic_cast<CombatBotBaseAI*>(member->AI());
+    if (!combatAI || combatAI->GetRole() != ROLE_HEALER)
+        return;
+
+    for (SpellEntry const* spell : combatAI->m_spellListDirectHeal)
+    {
+        if (!spell || !spell->Id)
+            continue;
+
+        std::uint64_t baseHealing = 0;
+        for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+        {
+            if (spell->Effect[effect] == SPELL_EFFECT_HEAL &&
+                spell->EffectBasePoints[effect] > 0)
+                baseHealing += static_cast<std::uint32_t>(
+                    spell->EffectBasePoints[effect]);
+        }
+        if (!baseHealing ||
+            baseHealing > std::numeric_limits<std::uint32_t>::max())
+            continue;
+
+        GroupRaid::MapMemberDirectHealSpellProfile profile;
+        profile.spellId = spell->Id;
+        profile.baseHealing = static_cast<std::uint32_t>(baseHealing);
+        profile.manaCost =
+            Spell::CalculatePowerCost(spell, member, nullptr, nullptr, false);
+        std::int32_t const castTimeMs = spell->GetCastTime(member);
+        profile.castTimeMs = castTimeMs > 0
+            ? static_cast<std::uint32_t>(castTimeMs) : 0u;
+        profile.supportedSingleTargetDirect =
+            IsSupportedSingleTargetDirectHealSpellShape(spell);
+        profiles.push_back(profile);
+        if (profiles.size() >= GroupRaid::MaxMemberDirectHealSpellProfiles)
+            break;
+    }
+
+    std::sort(profiles.begin(), profiles.end(),
+        [](GroupRaid::MapMemberDirectHealSpellProfile const& left,
+           GroupRaid::MapMemberDirectHealSpellProfile const& right)
+        { return left.spellId < right.spellId; });
+}
+
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordinator& coordinator,
                                                        std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
@@ -665,34 +717,17 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
             if (combatAI->GetRole() == ROLE_HEALER &&
                 IsSupportedHealerClass(member->GetClass()))
             {
-                for (SpellEntry const* spell : combatAI->m_spellListDirectHeal)
+                std::vector<GroupRaid::MapMemberDirectHealSpellProfile> profiles;
+                CaptureCoreDirectHealSpellProfiles(member, profiles);
+                for (GroupRaid::MapMemberDirectHealSpellProfile const& profile : profiles)
                 {
-                    if (!spell || !spell->Id)
-                        continue;
-
-                    std::uint64_t baseHealing = 0;
-                    for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
-                    {
-                        if (spell->Effect[effect] == SPELL_EFFECT_HEAL &&
-                            spell->EffectBasePoints[effect] > 0)
-                            baseHealing += static_cast<std::uint32_t>(
-                                spell->EffectBasePoints[effect]);
-                    }
-
-                    if (!baseHealing ||
-                        baseHealing > std::numeric_limits<std::uint32_t>::max())
-                        continue;
-
                     DirectHealSpellSnapshot healSpell;
-                    healSpell.spellId = spell->Id;
-                    healSpell.baseHealing = static_cast<std::uint32_t>(baseHealing);
-                    healSpell.manaCost =
-                        Spell::CalculatePowerCost(spell, member, nullptr, nullptr, false);
-                    std::int32_t const castTimeMs = spell->GetCastTime(member);
-                    healSpell.castTimeMs = castTimeMs > 0
-                        ? static_cast<std::uint32_t>(castTimeMs) : 0u;
+                    healSpell.spellId = profile.spellId;
+                    healSpell.baseHealing = profile.baseHealing;
+                    healSpell.manaCost = profile.manaCost;
+                    healSpell.castTimeMs = profile.castTimeMs;
                     healSpell.supportedSingleTargetDirect =
-                        IsSupportedSingleTargetDirectHealSpellShape(spell);
+                        profile.supportedSingleTargetDirect;
                     memberData.directHealSpells.push_back(healSpell);
                 }
 

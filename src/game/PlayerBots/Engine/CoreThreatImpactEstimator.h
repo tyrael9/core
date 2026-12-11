@@ -6,6 +6,7 @@
 #include "Player.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
+#include "PlayerBots/Engine/CoreHealObservation.h"
 #include "PlayerBots/Engine/ThreatImpact.h"
 #include "SpellMgr.h"
 #include "ThreatManager.h"
@@ -563,42 +564,8 @@ inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(
 inline bool IsSupportedSingleTargetDirectHealSpellShape(
     SpellEntry const* spellInfo)
 {
-    if (!spellInfo || !spellInfo->IsPositiveSpell() ||
-        spellInfo->IsAreaOfEffectSpell() ||
-        spellInfo->ScriptId != 0 ||
-        spellInfo->CanTriggerWeaponProcs() ||
-        spellInfo->IsReflectableSpell() ||
-        spellInfo->IsChanneledSpell())
-        return false;
-
-    std::uint32_t activeEffectCount = 0;
-    bool allActiveEffectsAreDirectHeals = true;
-    std::uint32_t targetA = TARGET_NONE;
-    std::uint32_t targetB = TARGET_NONE;
-    for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
-    {
-        if (!spellInfo->Effect[effect])
-            continue;
-        ++activeEffectCount;
-        if (spellInfo->Effect[effect] != SPELL_EFFECT_HEAL)
-        {
-            allActiveEffectsAreDirectHeals = false;
-            continue;
-        }
-        targetA = spellInfo->EffectImplicitTargetA[effect];
-        targetB = spellInfo->EffectImplicitTargetB[effect];
-    }
-
-    bool const targetAIsSupportedFriendlyUnit = IsSupportedDirectHealTargetMode(
-        targetA, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
-        TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
-    bool const targetBIsSupportedFriendlyUnit = IsSupportedDirectHealTargetMode(
-        targetB, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
-        TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
-    return IsSupportedSingleTargetDirectHealEffectShape(
-        activeEffectCount, allActiveEffectsAreDirectHeals,
-        targetA == TARGET_NONE, targetB == TARGET_NONE,
-        targetAIsSupportedFriendlyUnit, targetBIsSupportedFriendlyUnit);
+    return CoreHealObservation::
+        IsSupportedSingleTargetDirectHealSpellShape(spellInfo);
 }
 
 // Inspect the narrow instant direct-heal shape, but do not promote its detached

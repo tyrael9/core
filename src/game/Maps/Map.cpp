@@ -1214,6 +1214,9 @@ void Map::PublishPartyBotMemberPartitionFrame()
                 combatAI->GetRole() == ROLE_HEALER;
         }
         member.validFields |= MemberFieldHealerIdentity;
+        PartyBotEngine::CaptureCoreDirectHealSpellProfiles(
+            player, member.directHealSpellProfiles);
+        member.validFields |= MemberFieldHealSpellProfiles;
 
         std::uint32_t const maxHealth = player->GetMaxHealth();
         std::uint32_t const health = player->GetHealth();

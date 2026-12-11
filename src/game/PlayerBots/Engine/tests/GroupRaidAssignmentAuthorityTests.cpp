@@ -580,7 +580,7 @@ void TestExactCoreActionAssignmentCorrelation()
 
     AssignmentEvent staleGeneration = actionSucceeded;
     ++staleGeneration.generation.value;
-    staleGeneration.nowMs = 109;
+    staleGeneration.nowMs = 115;
     Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
           "a stale AssignmentGeneration cannot replay a Core action terminal");
 }

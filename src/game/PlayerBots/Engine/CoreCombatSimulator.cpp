@@ -4983,6 +4983,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         bool f53bPriestActionCandidatePossible = false;
         bool f53bPriestActionCandidateUseful = false;
         bool f53bPriestActionThreatVetoed = false;
+        bool f53bPriestActionMissingAssignmentRejected = false;
         bool f53bPriestActionEncounterStarted = false;
         bool f53bPriestActionLivePreflight = false;
         bool f53bPriestAoeHealRejected = false;
@@ -5218,7 +5219,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f53fPrimaryA.ownerGuid = f53fPriestGuid;
                         f53fPrimaryA.threatOwnerGuid = f53fPriestGuid;
                         f53fPrimaryA.hostileGuid = 0xF53F1001ull;
-                        f53fPrimaryA.actionId = candidate.actionId;
+                        f53fPrimaryA.actionId = f53bPriestActionId;
                         f53fPrimaryA.threatPoints = 29.0f;
                         f53fPrimaryA.expiresAtMs = f53fReserveNow + 60000u;
                         ThreatReservation f53fPrimaryB = f53fPrimaryA;
@@ -5263,7 +5264,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f53fPrimaryAAdded && f53fPrimaryBAdded &&
                             f53fSameBotOtherAdded && f53fOtherBotAdded && f53fStaleAdded;
                         f53bPriestActionSpellId = candidate.spellId;
-                        f53bPriestActionId = candidate.actionId;
+                        // The CoreAction attempt below must be rejected because
+                        // this legacy five-Player fixture has no Group/Raid
+                        // assignment. Use a separate coordinator-issued ID for
+                        // the independent Core Spell/reservation listener test.
+                        f53bPriestActionId = f53bCoordinator->NextActionId();
                         std::string possibleReason;
                         f53bPriestActionCandidatePossible =
                             f53bPriestActionEncounterStarted &&
@@ -5341,26 +5346,94 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f53bPriestActionLivePreflight &&
                             f53bPriestActionThreatVetoed)
                         {
-                            priestHealerAI->OnEngineActionEvent(
-                                f53bContext, attemptEvent);
-                            ActionExecutionResult const execution =
+                            // This legacy five-Player fixture intentionally has
+                            // no GroupRaidAssignmentAuthority row. Verify that
+                            // the real Heal CoreAction refuses to dispatch and
+                            // rolls back its local reservation rather than
+                            // restoring the pre-7C.6 unaddressed cast path.
+                            std::uint32_t const healthBeforeUnaddressed =
+                                tank->GetHealth();
+                            std::uint32_t const manaBeforeUnaddressed =
+                                priest->GetPower(POWER_MANA);
+                            ActionExecutionResult const unaddressedExecution =
                                 action.ExecuteDetailed(f53bContext, candidate);
+                            f53bPriestActionMissingAssignmentRejected =
+                                unaddressedExecution.result == ActionResult::Impossible &&
+                                unaddressedExecution.reason ==
+                                    "priest_direct_heal_core_cast_rejected" &&
+                                f53bCoordinator->GetReservedAmount(
+                                    ReservationType::Heal, candidate.targetGuid,
+                                    f53fPriestGuid, WorldTimer::getMSTime()) == 0u &&
+                                !priest->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                                tank->GetHealth() == healthBeforeUnaddressed &&
+                                priest->GetPower(POWER_MANA) == manaBeforeUnaddressed;
+
+                            // F53f/F54b/F54c retain their narrower purpose:
+                            // test real Core Spell identity/terminal listeners
+                            // and action-scoped local reservations, without
+                            // claiming that this legacy fixture is a Group Heal
+                            // assignment. The 7C.6e fixture below exercises the
+                            // actual Engine -> Group assignment -> Core action.
+                            Reservation ownHealReservation;
+                            ownHealReservation.type = ReservationType::Heal;
+                            ownHealReservation.targetGuid = candidate.targetGuid;
+                            ownHealReservation.ownerGuid = f53fPriestGuid;
+                            ownHealReservation.expiresAtMs = f53fReserveNow + 60000u;
+                            ownHealReservation.amount = f54bExpectedOwnReservationAmount;
+                            ownHealReservation.spellId = candidate.spellId;
+                            ownHealReservation.actionId = f53bPriestActionId;
+                            f54bOwnReservationCreated =
+                                f53bPriestActionMissingAssignmentRejected &&
+                                f54bExpectedOwnReservationAmount != 0u &&
+                                f53bCoordinator->TryReserve(
+                                    ownHealReservation, f53fReserveNow);
+
+                            attemptEvent.actionId = f53bPriestActionId;
+                            attemptEvent.attempted = f54bOwnReservationCreated;
+                            if (f53bPriestActionMissingAssignmentRejected &&
+                                f54bOwnReservationCreated)
+                                priestHealerAI->OnEngineActionEvent(
+                                    f53bContext, attemptEvent);
+
+                            SpellEntry const* const f53bCoreHealSpell =
+                                sSpellMgr.GetSpellEntry(candidate.spellId);
+                            SpellCastResult const f53bCoreCastResult =
+                                f53bPriestActionMissingAssignmentRejected &&
+                                f54bOwnReservationCreated && f53bCoreHealSpell &&
+                                priestHealerAI->CanCastDirectHeal(
+                                    f53bContext, candidate.targetGuid,
+                                    candidate.spellId)
+                                    ? priest->CastSpell(tank, f53bCoreHealSpell, false)
+                                    : SPELL_FAILED_DONT_REPORT;
                             f53bPriestActionCastAccepted =
-                                execution.result == ActionResult::Success &&
-                                execution.reason ==
-                                    "priest_direct_heal_core_cast_started";
+                                f53bCoreCastResult == SPELL_CAST_OK;
+
+                            // This is the real Root Core Spell lifecycle. The
+                            // observer bracket tags it with the separate exact
+                            // action identity; it is not a production Heal
+                            // action dispatch and has no Group-wide assignment.
+                            EngineActionTraceEvent resultEvent = attemptEvent;
+                            resultEvent.stage = EngineActionTraceStage::Result;
+                            resultEvent.result = f53bPriestActionCastAccepted
+                                ? ActionResult::Success : ActionResult::Impossible;
+                            resultEvent.reason = f53bPriestActionCastAccepted
+                                ? "simulator_direct_core_heal_started"
+                                : "simulator_direct_core_heal_rejected";
+                            priestHealerAI->OnEngineActionEvent(
+                                f53bContext, resultEvent);
+
                             uint32 const f54bObserveNow = WorldTimer::getMSTime();
                             f54bOwnReservationCreated =
+                                f54bOwnReservationCreated &&
                                 f53bPriestActionCastAccepted &&
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
-                                    f53fOtherBotGuid, f54bObserveNow) ==
-                                    f54bExpectedOwnReservationAmount &&
-                                f54bExpectedOwnReservationAmount != 0;
+                                    f53fPriestGuid, f54bObserveNow) ==
+                                    f54bExpectedOwnReservationAmount;
 
-                            // F54c: the live Engine-owned Core Spell is covered
-                            // by its shared reservation and must not be credited
-                            // again through currentSpellHealingAmount.
+                            // F54c: the real Core Spell is tagged as an Engine
+                            // action and its matching HealReservation prevents
+                            // currentSpellHealingAmount double credit.
                             f53bCoordinator->InvalidateSnapshot();
                             PartySnapshot const* const f54cEngineCastSnapshot =
                                 PartySnapshotBuilder::GetOrBuild(
@@ -5375,21 +5448,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 f54bOwnReservationCreated &&
                                 f54cEngineCaster &&
                                 f54cEngineCaster->currentSpellId == candidate.spellId &&
-                                f54cEngineCaster->currentSpellActionId == candidate.actionId &&
+                                f54cEngineCaster->currentSpellActionId == f53bPriestActionId &&
                                 f54cEngineCaster->currentSpellTargetGuid == tankGuid.GetRawValue() &&
                                 f54cEngineCaster->currentSpellEngineAction &&
                                 f54cEngineCaster->currentSpellHealingAmount == 0 &&
                                 f53bCoordinator->GetReservedAmount(
                                     ReservationType::Heal, candidate.targetGuid,
-                                    f53fOtherBotGuid, WorldTimer::getMSTime()) ==
+                                    f53fPriestGuid, WorldTimer::getMSTime()) ==
                                     f54bExpectedOwnReservationAmount;
-
-                            EngineActionTraceEvent resultEvent = attemptEvent;
-                            resultEvent.stage = EngineActionTraceStage::Result;
-                            resultEvent.result = execution.result;
-                            resultEvent.reason = execution.reason.c_str();
-                            priestHealerAI->OnEngineActionEvent(
-                                f53bContext, resultEvent);
                         }
 
                         for (uint32 tick = 0; tick < 20 &&
@@ -8599,6 +8665,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             f53bPriestActionCandidateUseful &&
             f53bPriestActionThreatVetoed &&
             f53bPriestActionLivePreflight &&
+            f53bPriestActionMissingAssignmentRejected &&
             f53bPriestAoeHealRejected &&
             f53bPriestActionCastAccepted &&
             f53bPriestActionCastCompleted &&
@@ -8607,13 +8674,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         sLog.Out(LOG_BASIC,
             f53bPriestDirectHealRuntimePassed
                 ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F53b Priest direct heal Core action: snapshot=%u encounterStarted=%u possible=%u useful=%u engineThreatVeto=%u livePreflight=%u aoeHealRejected=%u castAccepted=%u castCompleted=%u manaSpent=%u terminalMatched=%u actionId=%llu spell=%u.",
+            "[PartyBotSimulator] F53b Priest direct heal Core action: snapshot=%u encounterStarted=%u possible=%u useful=%u engineThreatVeto=%u livePreflight=%u unaddressedAssignmentRejected=%u aoeHealRejected=%u castAccepted=%u castCompleted=%u manaSpent=%u terminalMatched=%u actionId=%llu spell=%u.",
             f53bPriestActionSnapshotReady ? 1u : 0u,
             f53bPriestActionEncounterStarted ? 1u : 0u,
             f53bPriestActionCandidatePossible ? 1u : 0u,
             f53bPriestActionCandidateUseful ? 1u : 0u,
             f53bPriestActionThreatVetoed ? 1u : 0u,
             f53bPriestActionLivePreflight ? 1u : 0u,
+            f53bPriestActionMissingAssignmentRejected ? 1u : 0u,
             f53bPriestAoeHealRejected ? 1u : 0u,
             f53bPriestActionCastAccepted ? 1u : 0u,
             f53bPriestActionCastCompleted ? 1u : 0u,
@@ -8623,7 +8691,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             f53bPriestActionSpellId);
         if (f53bPriestDirectHealRuntimePassed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                "[PartyBotSimulator] PASS: fixture-only PriestDirectHealAction passed same-Group live Core preflight, rejected the AoE Prayer of Healing spell, cast a single-target direct heal, spent Core mana and matched the exact Engine action ID to its successful Core Spell terminal; the threat budget remained Unknown.");
+                "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed without a Group/Raid Heal assignment and rolled back its reservation; a separate legacy Core Spell observer fixture then cast a single-target direct heal, spent Core mana, and matched the exact action ID to its successful Core terminal while the heal threat budget remained Unknown.");
         bool const f53fPriestSuccessReservationPassed =
             f53bPriestActionTerminalMatched &&
             f53fPriestReservationListenerRegistered &&

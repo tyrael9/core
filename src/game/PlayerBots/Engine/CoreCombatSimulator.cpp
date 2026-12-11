@@ -40051,6 +40051,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6eTerminalReplayDuplicate = false;
     bool phase6ePassed = false;
     ActionId phase6eActionId = 0;
+    AssignmentId phase6dHealAssignmentId;
 
     auto cleanup = [&]() -> bool
     {
@@ -43566,7 +43567,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
                     if (phase6dPrepared)
                     {
-                        AssignmentId const healAssignmentId =
+                        phase6dHealAssignmentId =
                             healAccepted[0].lifecycle.id;
                         std::uint32_t const recipientHealthBefore =
                             recipient->GetHealth();
@@ -43579,7 +43580,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         AuthorizedAssignment deferredHeal;
                         phase6dPreflightDeferred =
                             phase4Authority->CopyAssignment(
-                                healAssignmentId, deferredHeal) &&
+                                phase6dHealAssignmentId, deferredHeal) &&
                             deferredHeal.lifecycle.state == AssignmentState::Assigned &&
                             recipient->GetHealth() == recipientHealthBefore &&
                             healerOwner->GetPower(POWER_MANA) == 0u;
@@ -43590,7 +43591,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         AuthorizedAssignment startedHeal;
                         phase6dStarted = phase6dPreflightDeferred &&
                             phase4Authority->CopyAssignment(
-                                healAssignmentId, startedHeal) &&
+                                phase6dHealAssignmentId, startedHeal) &&
                             startedHeal.lifecycle.state == AssignmentState::InFlight &&
                             startedHeal.lifecycle.ownerGuid ==
                                 healerOwner->GetObjectGuid().GetRawValue() &&
@@ -43696,7 +43697,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     healerOwner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
                                 phase6eCoreActionBound = phase6eActionDispatched &&
                                     phase4Authority->CopyAssignment(
-                                        healAssignmentId, boundHeal) &&
+                                        phase6dHealAssignmentId, boundHeal) &&
                                     boundHeal.lifecycle.executionActionId ==
                                         phase6eActionId &&
                                     boundHeal.lifecycle.executionTargetGuid ==
@@ -43735,7 +43736,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 phase6eCoreTerminalSucceeded =
                                     phase6eHealEffectApplied &&
                                     phase4Authority->CopyAssignment(
-                                        healAssignmentId, terminalHeal) &&
+                                        phase6dHealAssignmentId, terminalHeal) &&
                                     terminalHeal.lifecycle.state ==
                                         AssignmentState::InFlight &&
                                     terminalHeal.lifecycle.executionActionId == 0u &&

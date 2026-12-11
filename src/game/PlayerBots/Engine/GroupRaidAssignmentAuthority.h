@@ -251,6 +251,15 @@ public:
             (!event.actionTargetGuid ||
              event.actionTargetGuid != assignment.slot.subjectGuid))
             return AuthorityResult::LifecycleRejected;
+        // A Heal assignment is a typed coverage responsibility, not merely a
+        // target lock. Its Core action must use the exact direct-Heal profile
+        // that was arbitrated into this slot; a different friendly spell must
+        // never be attached to the Heal lifecycle by a stale/misrouted caller.
+        if (event.kind == AssignmentEventKind::BindAction &&
+            assignment.slot.responsibility == AssignmentResponsibility::Healer &&
+            (!assignment.healSpellId ||
+             event.actionSpellId != assignment.healSpellId))
+            return AuthorityResult::LifecycleRejected;
         AssignmentRecord next = assignment.lifecycle;
         AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
         if (result == AssignmentApplyResult::Duplicate)

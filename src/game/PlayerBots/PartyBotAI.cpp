@@ -1526,6 +1526,16 @@ bool PartyBotAI::StartDirectDamage(
         boundGeneration = matchingAssignment->lifecycle.generation;
         groupRaidActionBound = true;
     }
+    else if (!m_simulatorAllowUnassignedDirectDamageForFixture)
+    {
+        // An absent/Unknown Group/Raid observation is not permission to fall
+        // back to Bot-local combat execution. Only an explicitly opted-in
+        // isolated simulator fixture may exercise the action adapter without
+        // a globally addressed assignment.
+        ClearPendingDirectDamageAction();
+        context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+        return false;
+    }
 
     if (groupRaidActionBound)
     {

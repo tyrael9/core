@@ -517,6 +517,87 @@ void TestExactCoreActionAssignmentCorrelation()
           "a stale AssignmentGeneration cannot replay a Core terminal");
 }
 
+void TestActionCorrelationIsClearedOnTransfer()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "action transfer starts from a complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 972, 50)}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "Group authority assigns the action-transfer responsibility");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const original = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = original.lifecycle.group;
+    start.membership = original.lifecycle.membership;
+    start.id = original.lifecycle.id;
+    start.generation = original.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 101;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "predecessor owner enters InFlight");
+    AssignmentEvent bind = start;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.actionId = 0x1111u;
+    bind.actionTargetGuid = 972;
+    bind.actionSpellId = 585u;
+    bind.nowMs = 102;
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+          "predecessor binds its exact Core action");
+
+    AssignmentEvent transfer = start;
+    transfer.kind = AssignmentEventKind::Transfer;
+    transfer.actorGuid = 0;
+    transfer.actorBinding = MemberBindingGeneration();
+    transfer.newOwnerGuid = 200;
+    transfer.nowMs = 103;
+    Check(authority.ApplyEvent(transfer, binding) == AuthorityResult::Accepted,
+          "global authority transfers the active responsibility");
+    AuthorizedAssignment successor;
+    Check(authority.CopyAssignment(original.lifecycle.id, successor) &&
+              successor.lifecycle.ownerGuid == 200 &&
+              successor.lifecycle.generation.value ==
+                  original.lifecycle.generation.value + 1u &&
+              successor.lifecycle.state == AssignmentState::Transferred &&
+              successor.lifecycle.executionActionId == 0u &&
+              successor.lifecycle.executionTargetGuid == 0u &&
+              successor.lifecycle.executionSpellId == 0u,
+          "successor generation starts with no predecessor action identity");
+
+    AssignmentEvent staleTerminal = bind;
+    staleTerminal.kind = AssignmentEventKind::Succeed;
+    staleTerminal.nowMs = 104;
+    Check(authority.ApplyEvent(staleTerminal) == AuthorityResult::LifecycleRejected,
+          "predecessor Core terminal is fenced after transfer");
+
+    AssignmentEvent successorStart = start;
+    successorStart.generation = successor.lifecycle.generation;
+    successorStart.actorGuid = 200;
+    successorStart.nowMs = 105;
+    Check(authority.ApplyEvent(successorStart) == AuthorityResult::Accepted,
+          "new owner starts the transferred generation");
+    AssignmentEvent successorBind = successorStart;
+    successorBind.kind = AssignmentEventKind::BindAction;
+    successorBind.actionId = 0x2222u;
+    successorBind.actionTargetGuid = 972;
+    successorBind.actionSpellId = 585u;
+    successorBind.nowMs = 106;
+    Check(authority.ApplyEvent(successorBind) == AuthorityResult::Accepted,
+          "successor binds an independent Core action identity");
+    AssignmentEvent successorTerminal = successorBind;
+    successorTerminal.kind = AssignmentEventKind::Succeed;
+    successorTerminal.nowMs = 107;
+    Check(authority.ApplyEvent(successorTerminal) == AuthorityResult::Accepted,
+          "successor action terminal closes only the transferred generation");
+}
+
 void TestRaidScaleOwnerLifecycleAt5_20_40()
 {
     std::uint32_t const memberCounts[] = {5u, 20u, 40u};
@@ -766,6 +847,7 @@ int main() {
     TestInFlightLeaseRenewalAndOwnerOutcomes();
     TestOwnerTypedTerminalOutcomes();
     TestExactCoreActionAssignmentCorrelation();
+    TestActionCorrelationIsClearedOnTransfer();
     TestRaidScaleOwnerLifecycleAt5_20_40();
     TestProcessWideRegistryAndLifetimeFencing();
     if (failures) return EXIT_FAILURE;

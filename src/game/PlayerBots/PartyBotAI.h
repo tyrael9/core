@@ -117,7 +117,8 @@ public:
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartDirectHeal(
         PartyBotEngine::DecisionContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+        PartyBotEngine::ActionId actionId) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectDamageThreatImpact(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
@@ -272,6 +273,10 @@ public:
     bool m_pendingDirectDamageSpellBound = false;
     // Group/Raid execution correlation captured before the Core cast is started.
     bool m_pendingGroupRaidActionBound = false;
+    PartyBotEngine::ActionId m_pendingGroupRaidCoreActionId = 0;
+    PartyBotEngine::Guid m_pendingGroupRaidActionTargetGuid = 0;
+    std::uint32_t m_pendingGroupRaidActionSpellId = 0;
+    bool m_pendingGroupRaidActionSpellBound = false;
     uint32 m_pendingGroupRaidCoreGroupId = 0;
     uint64 m_pendingGroupRaidGroupGeneration = 0;
     uint64 m_pendingGroupRaidMembershipGeneration = 0;
@@ -289,6 +294,7 @@ public:
     bool m_pendingCrowdControlSpellBound = false;
 
     void ClearPendingDirectDamageAction();
+    void ClearPendingGroupRaidAction();
     void ClearPendingCrowdControlAction();
     void UpdatePartyBotEngineShadow();
 };

@@ -2039,6 +2039,7 @@ bool PartyBotAI::StartDirectDamage(
                 authority->ApplyEvent(rejected);
             }
         }
+        ClearPendingGroupRaidAction();
         ClearPendingDirectDamageAction();
         context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
         return false;
@@ -2075,7 +2076,6 @@ void PartyBotAI::ClearPendingDirectDamageAction()
     m_pendingDirectDamageMapId = 0;
     m_pendingDirectDamageInstanceId = 0;
     m_pendingDirectDamageSpellBound = false;
-    ClearPendingGroupRaidAction();
 }
 
 void PartyBotAI::ClearPendingCrowdControlAction()

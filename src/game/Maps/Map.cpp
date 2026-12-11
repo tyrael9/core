@@ -23,6 +23,7 @@
 #include "MapManager.h"
 #include "Player.h"
 #include "AI/PlayerAI.h"
+#include "PlayerBots/CombatBotBaseAI.h"
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "GridStates.h"
@@ -59,6 +60,7 @@
 #include "Geometry.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
+#include "PlayerBots/Engine/CoreHealObservation.h"
 #include "Spell.h"
 #include <algorithm>
 #include <atomic>
@@ -1194,6 +1196,24 @@ void Map::PublishPartyBotMemberPartitionFrame()
         member.memberGuid = memberGuid;
         member.bindingGeneration.value = bindingGeneration;
 
+        // Class/role facts are copied locally. Only a Bot in the authoritative
+        // roster can become a healer candidate; Human healer casts still
+        // contribute through the separate in-flight Heal value below.
+        member.classId = player->GetClass();
+        if (rosterMember->participantKind == GroupParticipantKind::Bot)
+        {
+            bool const supportedHealerClass =
+                member.classId == CLASS_PRIEST ||
+                member.classId == CLASS_PALADIN ||
+                member.classId == CLASS_SHAMAN ||
+                member.classId == CLASS_DRUID;
+            CombatBotBaseAI* const combatAI =
+                dynamic_cast<CombatBotBaseAI*>(player->AI());
+            member.isHealerBot = supportedHealerClass && combatAI &&
+                combatAI->GetRole() == ROLE_HEALER;
+        }
+        member.validFields |= MemberFieldHealerIdentity;
+
         std::uint32_t const maxHealth = player->GetMaxHealth();
         std::uint32_t const health = player->GetHealth();
         if (maxHealth && health <= maxHealth)
@@ -1241,8 +1261,39 @@ void Map::PublishPartyBotMemberPartitionFrame()
             }
             member.currentSpellId = currentSpell->m_spellInfo->Id;
             member.currentSpellState = static_cast<std::uint32_t>(currentSpell->getState());
+
+            // Estimate only supported direct heals against a live same-Map
+            // Group Player. Unsupported shapes remain zero/Unknown credit.
+            Unit* const healTarget = currentSpell->m_targets.getUnitTarget();
+            if (healTarget && healTarget->IsInWorld() &&
+                healTarget->GetTypeId() == TYPEID_PLAYER &&
+                healTarget->GetMap() == this &&
+                healTarget->GetMapId() == GetId() &&
+                healTarget->GetInstanceId() == GetInstanceId() &&
+                group->IsMember(healTarget->GetObjectGuid()) &&
+                healTarget->GetObjectGuid().GetRawValue() ==
+                    currentSpell->m_targets.getUnitTargetGuid().GetRawValue())
+            {
+                std::uint32_t const healAmount =
+                    CoreHealObservation::EstimateInFlightDirectHeal(
+                        currentSpell, healTarget);
+                if (healAmount)
+                {
+                    member.inFlightHealTargetGuid =
+                        healTarget->GetObjectGuid().GetRawValue();
+                    member.inFlightHealSpellId = currentSpell->m_spellInfo->Id;
+                    member.inFlightHealAmount = healAmount;
+                    member.inFlightHealRemainingCastMs =
+                        currentSpell->GetCastedTime();
+                    member.inFlightHealActionId =
+                        currentSpell->GetPartyBotTraceActionId();
+                    member.inFlightHealEngineAction =
+                        currentSpell->IsPartyBotTraceEngineAction() &&
+                        member.inFlightHealActionId != 0;
+                }
+            }
         }
-        member.validFields |= MemberFieldCurrentSpell;
+        member.validFields |= MemberFieldCurrentSpell | MemberFieldInFlightHeal;
 
         if (!member.IsValid())
         {

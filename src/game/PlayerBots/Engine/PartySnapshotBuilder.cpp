@@ -1,5 +1,6 @@
 #include "PartySnapshotBuilder.h"
 #include "HealingForecast.h"
+#include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
 #include "Creature.h"
 #include "Group.h"
@@ -54,12 +55,6 @@ bool IsSupportedHealerClass(std::uint8_t classId)
         default:
             return false;
     }
-}
-
-bool IsSingleUnitHealTarget(std::uint32_t target)
-{
-    return target == TARGET_UNIT_CASTER ||
-        target == TARGET_UNIT_FRIEND || target == TARGET_UNIT;
 }
 
 bool IsSupportedWarriorTauntProfile(SpellEntry const* spell)
@@ -119,61 +114,6 @@ bool IsKnownPowerWordShieldSpellScript(std::uint32_t spellId)
         default:
             return false;
     }
-}
-
-std::uint32_t EstimateInFlightDirectHeal(
-    Spell* currentSpell, Unit* target)
-{
-    if (!currentSpell || !currentSpell->m_spellInfo || !target ||
-        currentSpell->IsChanneled() ||
-        (currentSpell->getState() != SPELL_STATE_PREPARING &&
-         currentSpell->getState() != SPELL_STATE_CASTING))
-        return 0;
-
-    SpellEntry const* spellInfo = currentSpell->m_spellInfo;
-    // Only a plain one-effect direct heal is predictable here. Scripted,
-    // group/chain, mixed-effect and implicit-area heals stay uncredited.
-    if (spellInfo->ScriptId)
-        return 0;
-
-    std::uint32_t healEffect = MAX_SPELL_EFFECTS;
-    std::uint32_t healEffectCount = 0;
-    for (std::uint32_t i = 0; i < MAX_SPELL_EFFECTS; ++i)
-    {
-        if (spellInfo->Effect[i] == SPELL_EFFECT_NONE)
-            continue;
-        if (spellInfo->Effect[i] != SPELL_EFFECT_HEAL)
-            return 0;
-
-        ++healEffectCount;
-        if (healEffectCount != 1)
-            return 0;
-
-        std::uint32_t const targetA = spellInfo->EffectImplicitTargetA[i];
-        std::uint32_t const targetB = spellInfo->EffectImplicitTargetB[i];
-        std::uint32_t const targetCount =
-            (targetA != TARGET_NONE ? 1u : 0u) +
-            (targetB != TARGET_NONE ? 1u : 0u);
-        if (targetCount != 1 ||
-            !IsSingleUnitHealTarget(targetA ? targetA : targetB))
-            return 0;
-
-        healEffect = i;
-    }
-
-    if (healEffectCount != 1 || healEffect >= MAX_SPELL_EFFECTS)
-        return 0;
-
-    float const amount = currentSpell->CalculateDamage(
-        SpellEffectIndex(healEffect), target);
-    if (!std::isfinite(amount) || amount <= 0.0f)
-        return 0;
-
-    double const rounded = std::floor(static_cast<double>(amount));
-    if (rounded >= static_cast<double>(
-            std::numeric_limits<std::uint32_t>::max()))
-        return std::numeric_limits<std::uint32_t>::max();
-    return static_cast<std::uint32_t>(rounded);
 }
 
 void AddSaturatedHealingAmount(
@@ -889,7 +829,8 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                         memberData.currentSpellTargetGuid)
                 {
                     memberData.currentSpellHealingAmount =
-                        EstimateInFlightDirectHeal(currentSpell, healTarget);
+                        CoreHealObservation::EstimateInFlightDirectHeal(
+                            currentSpell, healTarget);
                     if (memberData.currentSpellHealingAmount)
                         memberData.currentSpellRemainingCastMs =
                             currentSpell->GetCastedTime();

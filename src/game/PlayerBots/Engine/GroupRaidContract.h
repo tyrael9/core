@@ -506,12 +506,15 @@ enum MemberObservationField : std::uint32_t
     MemberFieldPosition = 1u << 1,
     MemberFieldCombat = 1u << 2,
     MemberFieldTarget = 1u << 3,
-    MemberFieldCurrentSpell = 1u << 4
+    MemberFieldCurrentSpell = 1u << 4,
+    MemberFieldHealerIdentity = 1u << 5,
+    MemberFieldInFlightHeal = 1u << 6
 };
 inline std::uint32_t KnownMemberObservationFieldMask()
 {
     return MemberFieldHealthResources | MemberFieldPosition |
-        MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell;
+        MemberFieldCombat | MemberFieldTarget | MemberFieldCurrentSpell |
+        MemberFieldHealerIdentity | MemberFieldInFlightHeal;
 }
 
 // Values copied on the owning Map thread only. Fields are independently
@@ -526,6 +529,14 @@ struct MapMemberObservation
     std::uint32_t maxHealth = 0;
     std::uint32_t power = 0;
     std::uint32_t maxPower = 0;
+    std::uint8_t classId = 0;
+    bool isHealerBot = false;
+    Guid inFlightHealTargetGuid = 0;
+    std::uint32_t inFlightHealSpellId = 0;
+    std::uint32_t inFlightHealAmount = 0;
+    std::uint32_t inFlightHealRemainingCastMs = 0;
+    std::uint64_t inFlightHealActionId = 0;
+    bool inFlightHealEngineAction = false;
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
@@ -547,6 +558,14 @@ struct MapMemberObservation
         if ((validFields & MemberFieldPosition) &&
             (!std::isfinite(x) || !std::isfinite(y) ||
              !std::isfinite(z) || !std::isfinite(orientation)))
+            return false;
+        if ((validFields & MemberFieldHealerIdentity) && !classId)
+            return false;
+        if ((validFields & MemberFieldInFlightHeal) &&
+            inFlightHealAmount && (!inFlightHealTargetGuid || !inFlightHealSpellId))
+            return false;
+        if ((validFields & MemberFieldInFlightHeal) && inFlightHealEngineAction &&
+            (!inFlightHealActionId || !inFlightHealTargetGuid || !inFlightHealSpellId))
             return false;
         return true;
     }

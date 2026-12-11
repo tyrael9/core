@@ -57,6 +57,73 @@ MapMemberObservation MakeMember(Guid guid, std::uint64_t binding = 1)
     return member;
 }
 
+void TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps()
+{
+    GroupRosterCursor roster = MakeRoster(2);
+    MapMemberPartitionCursor healerPartition =
+        MakePartition(roster, 1, 11, 1, {100});
+    MapMemberPartitionCursor targetPartition =
+        MakePartition(roster, 2, 22, 2, {101});
+
+    MapMemberObservation& healer = healerPartition.members.front();
+    healer.validFields |= MemberFieldHealerIdentity | MemberFieldInFlightHeal;
+    healer.classId = 5; // Vanilla Priest.
+    healer.isHealerBot = true;
+    healer.inFlightHealTargetGuid = 101;
+    healer.inFlightHealSpellId = 2050;
+    healer.inFlightHealAmount = 640;
+    healer.inFlightHealRemainingCastMs = 1200;
+    healer.inFlightHealActionId = 0xA55001u;
+    healer.inFlightHealEngineAction = true;
+
+    Check(healer.IsValid(),
+          "healer identity and correlated in-flight Heal values are valid");
+
+    std::vector<MapMemberPartitionCursor> partitions;
+    partitions.push_back(healerPartition);
+    partitions.push_back(targetPartition);
+    GroupObservationCursor cursor;
+    GroupRaidObservation observation;
+    GroupRaidReductionResult const result = ReduceGroupRaidObservation(
+        roster, partitions, 1000, 200, 100, cursor, observation);
+    Check(result == GroupRaidReductionResult::AcceptedComplete,
+          "cross-Map Heal evidence reduces into one complete Group observation");
+
+    GroupRaidObservationMember const* reducedHealer = nullptr;
+    for (GroupRaidObservationMember const& member : observation.members)
+        if (member.rosterMember.guid == 100)
+            reducedHealer = &member;
+    Check(reducedHealer && reducedHealer->hasMapObservation,
+          "source healer observation remains attached to its roster member");
+    if (reducedHealer && reducedHealer->hasMapObservation)
+    {
+        MapMemberObservation const& values = reducedHealer->mapObservation;
+        Check(values.isHealerBot && values.classId == 5,
+              "healer class/role identity survives Group reduction");
+        Check(values.inFlightHealTargetGuid == 101 &&
+              values.inFlightHealSpellId == 2050 &&
+              values.inFlightHealAmount == 640 &&
+              values.inFlightHealRemainingCastMs == 1200,
+              "in-flight Heal target/spell/amount/timing remain value-only");
+        Check(values.inFlightHealActionId == 0xA55001u &&
+              values.inFlightHealEngineAction,
+              "in-flight Heal keeps exact Engine action correlation");
+    }
+
+    MapMemberObservation invalidHeal = MakeMember(100);
+    invalidHeal.validFields |= MemberFieldInFlightHeal;
+    invalidHeal.inFlightHealSpellId = 2050;
+    invalidHeal.inFlightHealAmount = 640;
+    Check(!invalidHeal.IsValid(),
+          "in-flight Heal amount without a target is rejected");
+
+    MapMemberObservation invalidIdentity = MakeMember(100);
+    invalidIdentity.validFields |= MemberFieldHealerIdentity;
+    invalidIdentity.isHealerBot = true;
+    Check(!invalidIdentity.IsValid(),
+          "healer identity without a class value is rejected");
+}
+
 MapMemberPartitionCursor MakePartition(
     GroupRosterCursor const& roster, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint64_t lifetime,
@@ -337,6 +404,7 @@ void TestConflictingMapLifetimeAndInvalidWindow()
 int main()
 {
     TestCompleteTwoMapReductionAndPublicationEpoch();
+    TestGroupHealValuesRemainBoundToTheirMemberAcrossMaps();
     TestMissingMemberRemainsUnknownAndPartial();
     TestPartialPartitionNeverContributesRetainedRows();
     TestDuplicateMemberAcrossMapsIsAmbiguous();

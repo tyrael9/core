@@ -240,13 +240,16 @@ public:
         return canCast;
     }
     bool StartDirectHeal(
-        DecisionContext const& context, Guid targetGuid, std::uint32_t) override
+        DecisionContext const& context, Guid targetGuid, std::uint32_t,
+        ActionId actionId) override
     {
+        observedActionId = actionId;
         observedOwnReservation = context.coordinator.GetReservedAmount(
             ReservationType::Heal, targetGuid, otherOwnerGuid, context.nowMs);
         return startSucceeds;
     }
     Guid otherOwnerGuid = 0;
+    ActionId observedActionId = 0;
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
     bool startSucceeds = true;
@@ -3704,6 +3707,7 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(started.result == ActionResult::Success);
     assert(started.reason == "priest_direct_heal_core_cast_started");
     assert(successRuntime.observedOwnReservation == 50);
+    assert(successRuntime.observedActionId == candidate.actionId);
     assert(successful.coordinator.GetReservedAmount(
         ReservationType::Heal, 22, 0, 1000) == 70);
 
@@ -3775,6 +3779,7 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(rejected.result == ActionResult::Impossible);
     assert(rejected.reason == "priest_direct_heal_core_cast_rejected");
     assert(failRuntime.observedOwnReservation == 50);
+    assert(failRuntime.observedActionId == candidate.actionId);
     assert(failed.coordinator.GetReservedAmount(
         ReservationType::Heal, 22, 0, 1000) == 20);
 }

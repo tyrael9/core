@@ -333,6 +333,8 @@ public:
                 !target->mapObservation.alive ||
                 owner->partition.mapId != target->partition.mapId ||
                 owner->partition.instanceId != target->partition.instanceId ||
+                owner->partition.lifetimeGeneration !=
+                    target->partition.lifetimeGeneration ||
                 !(owner->mapObservation.validFields & MemberFieldHealerIdentity) ||
                 !(owner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
                 !(owner->mapObservation.validFields & MemberFieldHealthResources) ||

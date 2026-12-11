@@ -115,6 +115,7 @@ struct HealCoverageNeed
     Guid targetGuid = 0;
     std::uint32_t mapId = 0;
     std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
     std::uint32_t maxHealth = 0;
     std::uint32_t remaining = 0;
 };
@@ -211,6 +212,7 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
         need.targetGuid = member.rosterMember.guid;
         need.mapId = member.partition.mapId;
         need.instanceId = member.partition.instanceId;
+        need.mapLifetimeGeneration = member.partition.lifetimeGeneration;
         need.maxHealth = mapMember.maxHealth;
         need.remaining = missing - credited;
         needs.push_back(need);
@@ -232,7 +234,8 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
         for (HealCoverageNeed& need : needs)
             if (need.targetGuid == mapCaster.inFlightHealTargetGuid &&
                 need.mapId == caster.partition.mapId &&
-                need.instanceId == caster.partition.instanceId)
+                need.instanceId == caster.partition.instanceId &&
+                need.mapLifetimeGeneration == caster.partition.lifetimeGeneration)
             {
                 std::uint32_t const credited = static_cast<std::uint32_t>(
                     std::min<std::uint64_t>(need.remaining,
@@ -269,6 +272,8 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
             !target->hasMapObservation ||
             owner->partition.mapId != target->partition.mapId ||
             owner->partition.instanceId != target->partition.instanceId ||
+            owner->partition.lifetimeGeneration !=
+                target->partition.lifetimeGeneration ||
             owner->completeness != ObservationCompleteness::Complete ||
             owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
             owner->mapObservation.bindingGeneration != assignment.ownerBinding ||
@@ -329,7 +334,8 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
         {
             if (!need.remaining ||
                 need.mapId != healer.partition.mapId ||
-                need.instanceId != healer.partition.instanceId)
+                need.instanceId != healer.partition.instanceId ||
+                need.mapLifetimeGeneration != healer.partition.lifetimeGeneration)
                 continue;
             std::uint64_t const priority =
                 static_cast<std::uint64_t>(need.remaining) * 1000000u /

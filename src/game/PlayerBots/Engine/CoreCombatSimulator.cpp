@@ -42091,10 +42091,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 phase5cCandidateReason =
                                     actionReport.candidates[selectedIndex].reason;
                             }
+                            // Drive the owning Player's real Core SpellEvent
+                            // processor, matching the already-accepted F66j terminal
+                            // loop. Map::Update alone does not advance this Bot's
+                            // pending Unit event to Spell::finish in the simulator.
                             for (uint32 tick = 0u;
-                                 phase5CoreActionDispatched && tick < 40u &&
+                                 phase5CoreActionDispatched && tick < 80u &&
                                  coreTerminalProbe->events.empty(); ++tick)
-                                maps[0]->Update(100u);
+                            {
+                                owner->Unit::Update(50u, 50u);
+                                std::this_thread::sleep_for(
+                                    std::chrono::milliseconds(5));
+                            }
 
                             AuthorizedAssignment actionCompleted;
                             bool const copiedActionCompleted = phase5CoreActionDispatched &&

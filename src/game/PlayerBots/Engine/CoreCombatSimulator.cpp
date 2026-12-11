@@ -40035,6 +40035,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6dStarted = false;
     bool phase6dNoCastSideEffects = false;
     bool phase6dPassed = false;
+    bool phase6eActionDispatched = false;
+    bool phase6eCoreActionBound = false;
+    bool phase6eCoreTerminalSucceeded = false;
+    bool phase6eHealEffectApplied = false;
+    bool phase6eWrongActionRejected = false;
+    bool phase6eTerminalReplayDuplicate = false;
+    bool phase6ePassed = false;
+    ActionId phase6eActionId = 0;
 
     auto cleanup = [&]() -> bool
     {
@@ -43612,6 +43620,165 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             recipient->GetHealth() == recipientHealthBefore &&
                             healerOwner->GetPower(POWER_MANA) == healerManaBefore;
                     }
+
+                    // The follow-up 7C.6e fixture invokes the real CoreAction
+                    // adapter under a simulator-only NoThreat test envelope.
+                    // Production Priest strategy registration remains disabled
+                    // until the Heal threat/proc contract is closed.
+                    if (phase6dNoCastSideEffects && phase6dHealerAI &&
+                        phase6dHealerAI->m_partyCoordinator)
+                    {
+                        uint32 const dispatchNow = WorldTimer::getMSTime();
+                        PartySnapshot const* liveHealSnapshot =
+                            PartySnapshotBuilder::GetOrBuild(
+                                healerOwner, *phase6dHealerAI->m_partyCoordinator,
+                                dispatchNow, 0u);
+                        PartyMemberSnapshot const* liveHealerSnapshot =
+                            liveHealSnapshot
+                                ? liveHealSnapshot->FindMember(
+                                    healerOwner->GetObjectGuid().GetRawValue())
+                                : nullptr;
+                        if (liveHealSnapshot && liveHealerSnapshot)
+                        {
+                            DecisionContext healContext(
+                                *liveHealSnapshot, *liveHealerSnapshot,
+                                *phase6dHealerAI->m_partyCoordinator,
+                                dispatchNow, nullptr, nullptr,
+                                phase6dHealerAI, nullptr, phase6dHealerAI);
+                            PartyBotEngine healActionEngine;
+                            bool const healActionRegistered =
+                                healActionEngine.RegisterAction(
+                                    std::shared_ptr<Action>(
+                                        new PriestDirectHealAction()));
+                            CandidateEvaluation healEvaluation;
+                            healEvaluation.candidate.actionName =
+                                "core_priest_direct_heal";
+                            healEvaluation.candidate.targetGuid =
+                                recipient->GetObjectGuid().GetRawValue();
+                            healEvaluation.candidate.spellId = healSpell->Id;
+                            healEvaluation.candidate.basePriority = 1000000.0f;
+                            healEvaluation.candidate.finalPriority = 1000000.0f;
+                            healEvaluation.candidate.channel =
+                                ActionChannel::GlobalCooldown;
+                            healEvaluation.status = CandidateStatus::Selected;
+                            healEvaluation.threatImpact.completeness =
+                                ThreatImpactCompleteness::NoThreat;
+                            healEvaluation.threatImpact.snapshotEpoch =
+                                liveHealSnapshot->epoch;
+                            DecisionReport healReport;
+                            healReport.candidates.push_back(healEvaluation);
+                            healReport.selectedIndices.push_back(0u);
+
+                            // Do not let the owning Bot's periodic AI tick race
+                            // this isolated dispatch/terminal lifecycle fixture.
+                            phase6dHealerAI->m_updateTimer.Reset(60000u);
+                            if (healActionRegistered)
+                                healActionEngine.ExecuteSelected(healContext, healReport);
+                            if (healActionRegistered && !healReport.candidates.empty())
+                            {
+                                CandidateEvaluation const& executedHeal =
+                                    healReport.candidates[0];
+                                phase6eActionId = executedHeal.actionId;
+                                phase6eActionDispatched =
+                                    phase6dStarted && phase6dNoCastSideEffects &&
+                                    phase6eActionId != 0u &&
+                                    executedHeal.actionResult == ActionResult::Success;
+                                AuthorizedAssignment boundHeal;
+                                Spell* const currentHealSpell =
+                                    healerOwner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                phase6eCoreActionBound = phase6eActionDispatched &&
+                                    phase4Authority->CopyAssignment(
+                                        healAssignmentId, boundHeal) &&
+                                    boundHeal.lifecycle.executionActionId ==
+                                        phase6eActionId &&
+                                    boundHeal.lifecycle.executionActionTargetGuid ==
+                                        recipient->GetObjectGuid().GetRawValue() &&
+                                    boundHeal.lifecycle.executionActionSpellId ==
+                                        healSpell->Id &&
+                                    phase6dHealerAI->m_pendingGroupRaidActionBound &&
+                                    phase6dHealerAI->m_pendingGroupRaidCoreActionId ==
+                                        phase6eActionId &&
+                                    phase6dHealerAI->m_pendingGroupRaidActionSpellBound &&
+                                    currentHealSpell &&
+                                    currentHealSpell->GetPartyBotTraceActionId() ==
+                                        phase6eActionId &&
+                                    currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                        recipient->GetObjectGuid().GetRawValue() &&
+                                    currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                    currentHealSpell->m_spellInfo &&
+                                    currentHealSpell->m_spellInfo->Id == healSpell->Id;
+
+                                uint32 const healthBeforeCoreHeal = recipient->GetHealth();
+                                uint32 const manaBeforeCoreHeal =
+                                    healerOwner->GetPower(POWER_MANA);
+                                // Spell::update runs on the real owning Map. The
+                                // cast is allowed to complete through Core rather
+                                // than fabricating a terminal callback.
+                                maps[0]->Update(5000u);
+                                for (std::size_t mapIndex = 1u;
+                                     mapIndex < maps.size(); ++mapIndex)
+                                    maps[mapIndex]->Update(0u);
+
+                                phase6eHealEffectApplied =
+                                    phase6eCoreActionBound &&
+                                    recipient->GetHealth() > healthBeforeCoreHeal &&
+                                    healerOwner->GetPower(POWER_MANA) < manaBeforeCoreHeal;
+                                AuthorizedAssignment terminalHeal;
+                                phase6eCoreTerminalSucceeded =
+                                    phase6eHealEffectApplied &&
+                                    phase4Authority->CopyAssignment(
+                                        healAssignmentId, terminalHeal) &&
+                                    terminalHeal.lifecycle.state ==
+                                        AssignmentState::InFlight &&
+                                    terminalHeal.lifecycle.executionActionId == 0u &&
+                                    terminalHeal.lifecycle.lastCoreActionId ==
+                                        phase6eActionId &&
+                                    terminalHeal.lifecycle.lastCoreActionTargetGuid ==
+                                        recipient->GetObjectGuid().GetRawValue() &&
+                                    terminalHeal.lifecycle.lastCoreActionSpellId ==
+                                        healSpell->Id &&
+                                    terminalHeal.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded &&
+                                    !phase6dHealerAI->m_pendingGroupRaidActionBound;
+
+                                if (phase6eCoreTerminalSucceeded)
+                                {
+                                    AssignmentEvent terminalReplay;
+                                    terminalReplay.kind =
+                                        AssignmentEventKind::CoreActionSucceeded;
+                                    terminalReplay.group =
+                                        terminalHeal.lifecycle.group;
+                                    terminalReplay.membership =
+                                        terminalHeal.lifecycle.membership;
+                                    terminalReplay.hasEncounter =
+                                        terminalHeal.lifecycle.hasEncounter;
+                                    terminalReplay.encounter =
+                                        terminalHeal.lifecycle.encounter;
+                                    terminalReplay.id = terminalHeal.lifecycle.id;
+                                    terminalReplay.generation =
+                                        terminalHeal.lifecycle.generation;
+                                    terminalReplay.actorGuid =
+                                        healerOwner->GetObjectGuid().GetRawValue();
+                                    terminalReplay.actorBinding =
+                                        terminalHeal.ownerBinding;
+                                    terminalReplay.actionId = phase6eActionId;
+                                    terminalReplay.actionTargetGuid =
+                                        recipient->GetObjectGuid().GetRawValue();
+                                    terminalReplay.actionSpellId = healSpell->Id;
+                                    terminalReplay.nowMs = WorldTimer::getMSTime();
+
+                                    AssignmentEvent wrongActionReplay = terminalReplay;
+                                    ++wrongActionReplay.actionId;
+                                    phase6eWrongActionRejected =
+                                        phase4Authority->ApplyEvent(wrongActionReplay) ==
+                                            AuthorityResult::LifecycleRejected;
+                                    phase6eTerminalReplayDuplicate =
+                                        phase4Authority->ApplyEvent(terminalReplay) ==
+                                            AuthorityResult::Duplicate;
+                                }
+                            }
+                        }
+                    }
                 }
 
                 recipient->SetHealth(savedRecipientHealth);
@@ -43622,6 +43789,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
 
     phase6dPassed = phase6dPrepared && phase6dPreflightDeferred &&
         phase6dStarted && phase6dNoCastSideEffects;
+    phase6ePassed = phase6dPassed && phase6eActionDispatched &&
+        phase6eCoreActionBound && phase6eHealEffectApplied &&
+        phase6eCoreTerminalSucceeded && phase6eWrongActionRejected &&
+        phase6eTerminalReplayDuplicate;
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -43666,7 +43837,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed;
+        phase6dPassed && phase6ePassed;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -43686,6 +43857,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase6dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a real Core insufficient-power preflight veto left it Assigned, restoring Mana moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana.");
+    sLog.Out(LOG_BASIC, phase6ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle: dispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u wrongActionRejected=%u duplicateTerminal=%u actionId=%llu.",
+        phase6eActionDispatched ? 1u : 0u,
+        phase6eCoreActionBound ? 1u : 0u,
+        phase6eHealEffectApplied ? 1u : 0u,
+        phase6eCoreTerminalSucceeded ? 1u : 0u,
+        phase6eWrongActionRejected ? 1u : 0u,
+        phase6eTerminalReplayDuplicate ? 1u : 0u,
+        static_cast<unsigned long long>(phase6eActionId));
+    if (phase6ePassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the real PriestDirectHealAction received a coordinator-issued Engine ActionId, bound that exact Root Core Spell to the unique owning-Map InFlight Heal assignment, healed its Group recipient, and fed Core's genuine Succeeded terminal back to the Group authority; wrong-action replay was rejected and exact terminal replay was Duplicate.");
 
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&

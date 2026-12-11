@@ -3,6 +3,7 @@
 #include "GroupRaidAssignmentAuthority.h"
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -129,7 +130,8 @@ inline MapMemberDirectHealSpellProfile const* SelectGroupHealProfile(
     for (MapMemberDirectHealSpellProfile const& profile :
              healer.directHealSpellProfiles)
     {
-        if (!profile.IsValid() || !profile.supportedSingleTargetDirect)
+        if (!profile.IsValid() || !profile.supportedSingleTargetDirect ||
+            profile.manaCost > healer.power)
             continue;
         if (!best)
         {
@@ -300,7 +302,8 @@ inline CandidateProductionResult AppendGroupRaidHealCandidates(
             ++output.observedHealerBots;
         MapMemberObservation const& mapHealer = healer.mapObservation;
         std::uint32_t const requiredFields =
-            MemberFieldHealerIdentity | MemberFieldHealSpellProfiles;
+            MemberFieldHealerIdentity | MemberFieldHealSpellProfiles |
+            MemberFieldHealthResources;
         if (healer.completeness != ObservationCompleteness::Complete ||
             !healer.hasMapObservation || !mapHealer.alive ||
             !mapHealer.isHealerBot ||

@@ -619,13 +619,18 @@ void TestActionCorrelationIsClearedOnTransfer()
     bind.nowMs = 102;
     Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
           "predecessor binds its exact Core action");
+    AssignmentEvent predecessorActionTerminal = bind;
+    predecessorActionTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
+    predecessorActionTerminal.nowMs = 103;
+    Check(authority.ApplyEvent(predecessorActionTerminal) == AuthorityResult::Accepted,
+          "predecessor action result is retained before ownership transfer");
 
     AssignmentEvent transfer = start;
     transfer.kind = AssignmentEventKind::Transfer;
     transfer.actorGuid = 0;
     transfer.actorBinding = MemberBindingGeneration();
     transfer.newOwnerGuid = 200;
-    transfer.nowMs = 103;
+    transfer.nowMs = 104;
     Check(authority.ApplyEvent(transfer, binding) == AuthorityResult::Accepted,
           "global authority transfers the active responsibility");
     AuthorizedAssignment successor;
@@ -636,19 +641,22 @@ void TestActionCorrelationIsClearedOnTransfer()
               successor.lifecycle.state == AssignmentState::Transferred &&
               successor.lifecycle.executionActionId == 0u &&
               successor.lifecycle.executionTargetGuid == 0u &&
-              successor.lifecycle.executionSpellId == 0u,
+              successor.lifecycle.executionSpellId == 0u &&
+              successor.lifecycle.lastCoreActionId == 0u &&
+              successor.lifecycle.lastCoreActionTargetGuid == 0u &&
+              successor.lifecycle.lastCoreActionSpellId == 0u &&
+              successor.lifecycle.lastCoreActionOutcome == CoreActionOutcome::None,
           "successor generation starts with no predecessor action identity");
 
-    AssignmentEvent staleTerminal = bind;
-    staleTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
-    staleTerminal.nowMs = 104;
+    AssignmentEvent staleTerminal = predecessorActionTerminal;
+    staleTerminal.nowMs = 105;
     Check(authority.ApplyEvent(staleTerminal) == AuthorityResult::LifecycleRejected,
           "predecessor Core terminal is fenced after transfer");
 
     AssignmentEvent successorStart = start;
     successorStart.generation = successor.lifecycle.generation;
     successorStart.actorGuid = 200;
-    successorStart.nowMs = 105;
+    successorStart.nowMs = 106;
     Check(authority.ApplyEvent(successorStart) == AuthorityResult::Accepted,
           "new owner starts the transferred generation");
     AssignmentEvent successorBind = successorStart;
@@ -656,12 +664,12 @@ void TestActionCorrelationIsClearedOnTransfer()
     successorBind.actionId = 0x2222u;
     successorBind.actionTargetGuid = 972;
     successorBind.actionSpellId = 585u;
-    successorBind.nowMs = 106;
+    successorBind.nowMs = 107;
     Check(authority.ApplyEvent(successorBind) == AuthorityResult::Accepted,
           "successor binds an independent Core action identity");
     AssignmentEvent successorTerminal = successorBind;
     successorTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
-    successorTerminal.nowMs = 107;
+    successorTerminal.nowMs = 108;
     Check(authority.ApplyEvent(successorTerminal) == AuthorityResult::Accepted,
           "successor Core action result is attached only to the transferred generation");
     AuthorizedAssignment afterAction;
@@ -672,7 +680,7 @@ void TestActionCorrelationIsClearedOnTransfer()
           "successor action completion preserves the still-active responsibility");
     AssignmentEvent responsibilityComplete = successorStart;
     responsibilityComplete.kind = AssignmentEventKind::Succeed;
-    responsibilityComplete.nowMs = 108;
+    responsibilityComplete.nowMs = 109;
     Check(authority.ApplyEvent(responsibilityComplete) == AuthorityResult::Accepted,
           "successor owner later completes the long-lived assignment explicitly");
 }

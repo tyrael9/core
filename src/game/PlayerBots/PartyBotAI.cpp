@@ -970,8 +970,9 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
         if (authority)
         {
             AssignmentEvent terminal;
-            terminal.kind = interrupted ? AssignmentEventKind::Interrupt
-                : (success ? AssignmentEventKind::Succeed : AssignmentEventKind::Fail);
+            terminal.kind = interrupted ? AssignmentEventKind::CoreActionInterrupted
+                : (success ? AssignmentEventKind::CoreActionSucceeded
+                           : AssignmentEventKind::CoreActionFailed);
             terminal.group = identity;
             terminal.membership.value = m_pendingGroupRaidMembershipGeneration;
             terminal.id.value = m_pendingGroupRaidAssignmentId;
@@ -1563,7 +1564,7 @@ bool PartyBotAI::StartDirectDamage(
             if (authority)
             {
                 AssignmentEvent rejected;
-                rejected.kind = AssignmentEventKind::Reject;
+                rejected.kind = AssignmentEventKind::CoreActionRejected;
                 rejected.group = identity;
                 rejected.membership.value = m_pendingGroupRaidMembershipGeneration;
                 rejected.id.value = m_pendingGroupRaidAssignmentId;

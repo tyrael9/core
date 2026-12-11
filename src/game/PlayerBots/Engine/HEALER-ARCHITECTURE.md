@@ -1,6 +1,6 @@
 # Cross-class healer architecture
 
-Status: design contract and rollout plan, refreshed 2026-12-08. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter. Cross-Group reservation integration is downstream of GROUP-RAID-CONTRACT.md.
+Status: design contract, refreshed 2026-12-10. This document does not claim that Priest healing is production-enabled or that Paladin/Shaman/Druid adapters already exist; the F56e Flash of Light fixture is a Core behavior probe, not a Paladin adapter. 7C.6 integrates reservation ownership with GROUP-RAID-CONTRACT.md and must preserve additive Heal reservations per recipient.
 
 ## Decision
 
@@ -14,7 +14,7 @@ The branch already contains useful shared infrastructure:
 
 - `PartySnapshot` carries a copied complete static Group roster cursor (GUID/name/subgroup/assistant and Group identity) alongside map-local class/role, health/resources, in-flight spell data, direct-heal profiles, periodic-heal forecasts and school-absorb forecasts. Its target semantics remain the complete Group/Raid, not one subgroup; however, dynamic health/resource and healing forecasts are still limited to the Bot's owning Map until Phase 2c partitions and the Group-wide reducer are implemented. Cross-Group HealReservation ownership remains downstream of the single global Assignment authority.
 - `HealingForecast` models ordered Heal/Damage events and lower/upper outcome bounds. HoT tick values preserve Core random-dither bounds rather than inventing an exact future tick.
-- `PartyCoordinator` reservations are intended to prevent multiple healer Bots anywhere in the Group from independently claiming the same uncovered heal deficit; the current map/instance shard implementation must be reconciled to one Group/Raid-wide ownership authority before Raid support is claimed.
+- `PartyCoordinator` Heal reservations are additive: different healer Bots may reserve healing for the same recipient, while a successor cast replaces only the same healer's row. The current reservation namespace is Map/instance-sharded; 7C.6 moves ownership to the one Group/Raid authority without changing that additive behavior. A per-target exclusive lock would be a regression.
 - `Action::EstimateThreatImpact` defaults to `Unknown`; the threat budget accepts only an epoch-matched complete estimate or explicit `NoThreat`. Unknown/incomplete fan-out remains fail-closed.
 - `PlayerAI` exposes generic spell lifecycle/admission hooks, but admission is opt-in and the defaults do not authorize a cast.
 
@@ -60,12 +60,12 @@ The shared engine owns the lifecycle and Group/Raid-wide math:
 
 1. Build an immutable, value-only snapshot of the complete Group/Raid roster. Collect supported healer-class direct-heal spell profiles and preserve Core-calculated cost/cast time plus a conservative shape classification. No Core object pointers escape snapshot construction.
 2. Compute each member's raw missing health and supported incoming healing/absorb credit. Use only conservative lower bounds for uncertain future healing.
-3. Subtract current in-flight heals and active Heal reservations without double-counting the acting bot's own reservation.
+3. Subtract conservative current in-flight heals, HoTs/absorbs and active Heal coverage without double-counting the acting bot's own reservation. A target may need multiple independently owned Heal coverage slots; one owner is unique per slot, not per target.
 4. Produce a triage candidate using generic policy inputs: effective health fraction, uncovered deficit, role priority, and deterministic tie-breaks.
 5. Ask the class adapter to choose a spell from the actor's supported spell catalog and current resource budget.
 6. Re-resolve live Core actor/target/spell state immediately before cast. Re-check Group membership, Map/instance, alive/online state, range, LOS, cast state, GCD/cooldown and mana cost.
 7. Obtain a complete action-level threat envelope and assess all hostile/recipient pairs against current Core threat, reservations and other candidates in the report.
-8. Reserve the target deficit with action/encounter correlation, start the Core cast, then reconcile/release reservations on every terminal outcome (success, failure, interruption, actor/target removal or timeout).
+8. Reserve one additive coverage contribution with exact assignment/action/encounter correlation, start the Core cast, then reconcile/release only that contribution on every terminal outcome (success, failure, interruption, actor/target removal, stale binding or timeout). Other healers' reservations for the same recipient must remain intact.
 
 Shared code must not contain per-class spell IDs or assume that every healer uses mana, direct heals, one target, or the same ranking policy.
 

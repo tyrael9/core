@@ -1,4 +1,4 @@
-## Current Phase 7C owner lifecycle and Core action/result validation — refreshed 2026-12-11 PT
+## Phase 7C owner lifecycle and 7C.6 Heal responsibility — refreshed 2026-12-10 PT
 
 This document uses master roadmap numbering. The Group/Raid track-local Phase 1–5 labels map to 7C.1–7C.5; existing simulator marker strings remain unchanged for traceability. The older Foundation Phases 0–5 and simulator Stages A–G remain a separate, useful Engine/Core substrate. One complete Core Group/Raid remains the only tactical domain; Map partitions and subgroups are never independent planners.
 
@@ -6,11 +6,11 @@ This document uses master roadmap numbering. The Group/Raid track-local Phase 1�
 
 **7C.5c Succeeded/Interrupted/Failed:** Trusted [#48711077043](https://github.com/tyrael9/core/actions/runs/48711077043) passed the complete Core-backed simulator. The real Group/Raid-assigned Smite verified exact ActionId/target/spell and AssignmentId/Generation correlation, Core Succeeded, prepare-time Failed, victim-drift Interrupted, exact Duplicate replay, wrong-ActionId rejection, FINISHED SpellEvent retirement, no HP/Mana/threat/GCD side effects and preservation of the InFlight responsibility slot. The same run passed F62a and F62b (target switch, threat normalization, Aura apply/removal and cleanup), 7C.4 20/40 four-Map arbitration, 7C.5a/b lifecycle, CoreMapLifecycle=1, top-level passed=1 exitCode=0, GDB inferior exit 0 and timeout wrapper exit 0. Artifact [#16486367094](https://github.com/tyrael9/core/actions/runs/48711077043/artifacts/16486367094).
 
-**Remaining harness gate:** the workflow was marked failure after the simulator exited normally because run-ci.sh expected the superseded Phase 5b PASS sentence that said Failed was deferred. The simulator log now correctly says that the separate Phase 5c fixture verifies real Core Failed correlation. This is an exact-text harness mismatch, not a Core runtime failure. The runner expectation is corrected in [bed1645](https://github.com/tyrael9/core/commit/bed1645afac2d58ff48ad133555a4a0ef4bdebaa) and requires a new complete Trusted run before the whole workflow is accepted.
+**Aggregate acceptance:** the corrected Trusted wrapper [#48713502224](https://github.com/tyrael9/core/actions/runs/48713502224) passed after [bed1645](https://github.com/tyrael9/core/commit/bed1645afac2d58ff48ad133555a4a0ef4bdebaa) refreshed the stale Phase 5b marker expectation. 7C.5c is accepted at the complete Trusted-wrapper boundary.
 
 **F62a/F62b diagnostic boundary:** the earlier attempt [#48708559727](https://github.com/tyrael9/core/actions/runs/48708559727) had one failed F62b sample after 20 ticks, but the complete current-head run [#48711077043](https://github.com/tyrael9/core/actions/runs/48711077043) passed F62b after eight observation ticks with all target/Aura/threat/cleanup gates intact. The test has not been weakened and its behavior code was not changed.
 
-**Next required work:** validate the corrected exact-text owner-lifecycle marker in a complete Trusted workflow. Promote 7C.5c to aggregate-accepted only after the wrapper reaches final Runtime PASS. Keep Failed tied to a real Core action terminal; never fabricate it for acknowledgement-only AddOwnership. Do not register combat roles in production.
+**Next required work — 7C.6 additive Heal responsibility:** add a pure regression proving two different healer Bots can hold distinct Heal assignments for the same recipient, while competing for one exact coverage slot remains exclusive. Then implement Map-owned healer/health/in-flight-Heal values, one Group-wide World-thread coverage producer, addressed Map-local execution and exact Core Heal ActionId/terminal correlation. Validate 20/40-member four-Map cases, overlapping incoming heals, duplicate/replay, failure/interruption and Bot rebind. This is not permission to register Priest healing in production.
 
 ---
 

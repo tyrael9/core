@@ -3669,6 +3669,10 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
         }
     }
 
+    // Keep the pending Group/Raid Core-action correlation across Map::Remove(false).
+    // A live Root SpellEvent can survive a same-Player detach/re-add; its eventual
+    // callback must still carry the predecessor MemberBindingGeneration so the
+    // terminal path can fence it against any successor assignment for this GUID.
     m_partyBotEngine.ResetDecisionState();
     ClearPendingCrowdControlAction();
     PartyBotEngine::Guid const leavingGuid = me->GetObjectGuid().GetRawValue();

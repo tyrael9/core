@@ -40278,6 +40278,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     bool phase6iSpellEventsReaped = false;
     bool phase6iAssignmentPreserved = false;
     bool phase6iPassed = false;
+    bool phase6jOldActionDispatched = false;
+    bool phase6jOldActionBound = false;
+    bool phase6jMapDetached = false;
+    bool phase6jMapReadded = false;
+    bool phase6jBindingAdvanced = false;
+    bool phase6jMembershipStable = false;
+    bool phase6jOldAssignmentCancelled = false;
+    bool phase6jSuccessorCandidateProduced = false;
+    bool phase6jSuccessorAssigned = false;
+    bool phase6jSpellSurvivedRebind = false;
+    bool phase6jLateFailedTerminalObserved = false;
+    bool phase6jLateFailedTerminalRejected = false;
+    bool phase6jNoHealEffect = false;
+    bool phase6jSuccessorPreserved = false;
+    bool phase6jSpellEventReaped = false;
+    bool phase6jPendingCorrelationCleared = false;
+    bool phase6jPassed = false;
+    ActionId phase6jOldActionId = 0u;
+    uint64 phase6jOldBinding = 0u;
+    uint64 phase6jNewBinding = 0u;
+    uint64 phase6jSuccessorAssignmentId = 0u;
     ActionId phase6iFailedActionId = 0u;
     ActionId phase6iInterruptedActionId = 0u;
     uint32 phase6gSavedSecondHealerMana = 0u;
@@ -46056,6 +46077,577 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         phase6iInterruptedPass &&
                                                         phase6iAssignmentPreserved &&
                                                         phase6iSpellEventsReaped;
+
+                                                    // 7C.6j: keep a genuine Root Heal SpellEvent alive
+                                                    // while this same Bot GUID is detached/re-added. The
+                                                    // fresh Map frame must cancel only the predecessor
+                                                    // binding's assignment and let the one Group authority
+                                                    // issue a successor Heal slot. Only then allow Core to
+                                                    // emit the predecessor's delayed Failed terminal.
+                                                    if (phase6iPassed && phase6iListenerAdded &&
+                                                        secondHealActor && phase6fSecondHealerAI &&
+                                                        phase6fSecondHealerAI->m_partyCoordinator &&
+                                                        recipient && healSpell && phase4Authority)
+                                                    {
+                                                        Map* const phase6jMap = secondHealActor->GetMap();
+                                                        Group* const phase6jGroup = secondHealActor->GetGroup();
+                                                        std::uint32_t const phase6jSavedMana =
+                                                            secondHealActor->GetPower(POWER_MANA);
+                                                        std::uint32_t const phase6jSavedHealth =
+                                                            recipient->GetHealth();
+                                                        std::uint64_t const phase6jMembershipBefore =
+                                                            membership40;
+                                                        Guid const phase6jBotGuid =
+                                                            secondHealActor->GetObjectGuid().GetRawValue();
+                                                        Guid const phase6jRecipientGuid =
+                                                            recipient->GetObjectGuid().GetRawValue();
+                                                        phase6jOldBinding =
+                                                            secondHealActor->GetPartyBotBindingGeneration();
+
+                                                        AuthorizedAssignment phase6jPreRebindAssignment;
+                                                        bool const phase6jPreconditions =
+                                                            phase6jMap && phase6jGroup == group.get() &&
+                                                            phase6jBotGuid == phase6fSecondHealerGuid &&
+                                                            phase6jOldBinding != 0u &&
+                                                            !phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                            phase4Authority->CopyAssignment(
+                                                                phase6fSecondHealerAssignmentId,
+                                                                phase6jPreRebindAssignment) &&
+                                                            phase6jPreRebindAssignment.lifecycle.state ==
+                                                                AssignmentState::InFlight &&
+                                                            phase6jPreRebindAssignment.lifecycle.ownerGuid ==
+                                                                phase6jBotGuid &&
+                                                            phase6jPreRebindAssignment.ownerBinding.value ==
+                                                                phase6jOldBinding &&
+                                                            phase6jPreRebindAssignment.lifecycle.generation ==
+                                                                secondStarted.lifecycle.generation;
+
+                                                        if (phase6jPreconditions)
+                                                        {
+                                                            recipient->SetHealth(1u);
+                                                            secondHealActor->SetPower(
+                                                                POWER_MANA,
+                                                                secondHealActor->GetMaxPower(POWER_MANA));
+                                                            secondHealActor->RemoveAllCooldowns(false);
+                                                            secondHealActor->ResetGCD();
+                                                            secondHealActor->SetFacingToObject(recipient);
+                                                            for (Map* raidMap : maps)
+                                                                raidMap->Update(0u);
+
+                                                            GroupRosterCursor oldBindingRoster;
+                                                            GroupRaidObservation oldBindingObservation;
+                                                            GroupRaidReductionResult oldBindingReduction =
+                                                                GroupRaidReductionResult::InvalidRoster;
+                                                            bool const oldBindingObservationReady =
+                                                                publishRoster(oldBindingRoster) &&
+                                                                oldBindingRoster.membership.value ==
+                                                                    phase6jMembershipBefore &&
+                                                                reduceCurrentRaidView(
+                                                                    oldBindingRoster, oldBindingObservation,
+                                                                    oldBindingReduction) &&
+                                                                oldBindingReduction ==
+                                                                    GroupRaidReductionResult::AcceptedComplete &&
+                                                                verifyReducedRaidView(
+                                                                    oldBindingRoster, oldBindingObservation,
+                                                                    40u, healExpectedRows, true) &&
+                                                                phase4Authority->PublishObservation(
+                                                                    oldBindingObservation) ==
+                                                                    AuthorityResult::Accepted;
+
+                                                            if (oldBindingObservationReady)
+                                                            {
+                                                                phase6fSecondHealerAI->m_partyCoordinator
+                                                                    ->InvalidateSnapshot();
+                                                                std::uint32_t const oldCastNow =
+                                                                    WorldTimer::getMSTime();
+                                                                PartySnapshot const* oldCastSnapshot =
+                                                                    PartySnapshotBuilder::GetOrBuild(
+                                                                        secondHealActor,
+                                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                                        oldCastNow, 0u);
+                                                                PartyMemberSnapshot const* oldCastBot =
+                                                                    oldCastSnapshot
+                                                                        ? oldCastSnapshot->FindMember(
+                                                                            phase6jBotGuid)
+                                                                        : nullptr;
+                                                                if (oldCastSnapshot && oldCastBot &&
+                                                                    oldCastSnapshot->hasGroupRaidObservation &&
+                                                                    oldCastSnapshot->groupRaidObservation.membership.value ==
+                                                                        phase6jMembershipBefore &&
+                                                                    oldCastSnapshot->groupRaidObservation.epoch ==
+                                                                        oldBindingObservation.epoch &&
+                                                                    oldCastSnapshot->FindMember(
+                                                                        phase6jRecipientGuid))
+                                                                {
+                                                                    DecisionContext oldCastContext(
+                                                                        *oldCastSnapshot, *oldCastBot,
+                                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                                        oldCastNow, nullptr, nullptr,
+                                                                        phase6fSecondHealerAI, nullptr,
+                                                                        phase6fSecondHealerAI);
+                                                                    CandidateEvaluation oldCastEvaluation;
+                                                                    oldCastEvaluation.candidate.actionName =
+                                                                        "core_priest_direct_heal";
+                                                                    oldCastEvaluation.candidate.targetGuid =
+                                                                        phase6jRecipientGuid;
+                                                                    oldCastEvaluation.candidate.spellId =
+                                                                        healSpell->Id;
+                                                                    oldCastEvaluation.candidate.basePriority =
+                                                                        1000000.0f;
+                                                                    oldCastEvaluation.candidate.finalPriority =
+                                                                        1000000.0f;
+                                                                    oldCastEvaluation.candidate.channel =
+                                                                        ActionChannel::GlobalCooldown;
+                                                                    oldCastEvaluation.status =
+                                                                        CandidateStatus::Selected;
+                                                                    oldCastEvaluation.threatImpact.completeness =
+                                                                        ThreatImpactCompleteness::NoThreat;
+                                                                    oldCastEvaluation.threatImpact.snapshotEpoch =
+                                                                        oldCastSnapshot->epoch;
+                                                                    DecisionReport oldCastReport;
+                                                                    oldCastReport.candidates.push_back(
+                                                                        oldCastEvaluation);
+                                                                    oldCastReport.selectedIndices.push_back(0u);
+
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealCastPreflightStage = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealPreflightCalled = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealDecisionStage = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealRejectEvidenceMask = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealCurrentSpellId = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult = 0u;
+                                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId = 0u;
+                                                                    phase6fSecondHealerAI->m_activeEngineActionId = 0u;
+                                                                    phase6fSecondHealerAI->m_activeEngineActionTargetGuid = 0u;
+                                                                    phase6fSecondHealerAI->m_activeEngineActionSpellId = 0u;
+                                                                    phase6fSecondHealerAI->m_activeEngineActionSpellBound = false;
+                                                                    phase6fSecondHealerAI->m_updateTimer.Reset(60000u);
+                                                                    secondHealActionEngine.ExecuteSelected(
+                                                                        oldCastContext, oldCastReport);
+                                                                    if (!oldCastReport.candidates.empty())
+                                                                    {
+                                                                        CandidateEvaluation const& oldCastResult =
+                                                                            oldCastReport.candidates[0];
+                                                                        phase6jOldActionId =
+                                                                            oldCastResult.actionId;
+                                                                        Spell* const oldRootSpell =
+                                                                            secondHealActor->GetCurrentSpell(
+                                                                                CURRENT_GENERIC_SPELL);
+                                                                        AuthorizedAssignment boundOldAssignment;
+                                                                        phase6jOldActionDispatched =
+                                                                            phase6jOldActionId != 0u &&
+                                                                            oldCastResult.actionResult ==
+                                                                                ActionResult::Success;
+                                                                        phase6jOldActionBound =
+                                                                            phase6jOldActionDispatched &&
+                                                                            oldRootSpell &&
+                                                                            phase4Authority->CopyAssignment(
+                                                                                phase6fSecondHealerAssignmentId,
+                                                                                boundOldAssignment) &&
+                                                                            boundOldAssignment.lifecycle.state ==
+                                                                                AssignmentState::InFlight &&
+                                                                            boundOldAssignment.lifecycle.executionActionId ==
+                                                                                phase6jOldActionId &&
+                                                                            boundOldAssignment.lifecycle.executionTargetGuid ==
+                                                                                phase6jRecipientGuid &&
+                                                                            boundOldAssignment.lifecycle.executionSpellId ==
+                                                                                healSpell->Id &&
+                                                                            boundOldAssignment.lifecycle.ownerGuid ==
+                                                                                phase6jBotGuid &&
+                                                                            boundOldAssignment.lifecycle.generation ==
+                                                                                phase6jPreRebindAssignment.lifecycle.generation &&
+                                                                            boundOldAssignment.ownerBinding.value ==
+                                                                                phase6jOldBinding &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId ==
+                                                                                phase6jOldActionId &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidActionTargetGuid ==
+                                                                                phase6jRecipientGuid &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidActionSpellId ==
+                                                                                healSpell->Id &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidAssignmentId ==
+                                                                                phase6fSecondHealerAssignmentId.value &&
+                                                                            phase6fSecondHealerAI->m_pendingGroupRaidOwnerBindingGeneration ==
+                                                                                phase6jOldBinding &&
+                                                                            oldRootSpell->GetPartyBotTraceActionId() ==
+                                                                                phase6jOldActionId &&
+                                                                            oldRootSpell->GetPartyBotTraceTargetGuid() ==
+                                                                                phase6jRecipientGuid &&
+                                                                            oldRootSpell->IsPartyBotTraceEngineAction() &&
+                                                                            oldRootSpell->m_spellInfo &&
+                                                                            oldRootSpell->m_spellInfo->Id == healSpell->Id &&
+                                                                            healSpell->GetCastTime(secondHealActor) > 0u;
+
+                                                                        if (phase6jOldActionBound)
+                                                                        {
+                                                                            // Map::Remove(false) invalidates the
+                                                                            // old binding but deliberately does not
+                                                                            // call CleanupsBeforeDelete or interrupt
+                                                                            // the live Root SpellEvent.
+                                                                            phase6jMap->Remove(secondHealActor, false);
+                                                                            phase6jMapDetached =
+                                                                                !secondHealActor->IsInWorld() &&
+                                                                                secondHealActor->FindMap() == nullptr &&
+                                                                                secondHealActor->GetPartyBotBindingGeneration() == 0u &&
+                                                                                phase6jMap->GetUnit(
+                                                                                    secondHealActor->GetObjectGuid()) == nullptr;
+                                                                            if (phase6jMapDetached)
+                                                                                phase6jMapReadded =
+                                                                                    phase6jMap->Add(secondHealActor) &&
+                                                                                    secondHealActor->IsInWorld() &&
+                                                                                    secondHealActor->GetMap() == phase6jMap &&
+                                                                                    secondHealActor->GetGroup() == phase6jGroup &&
+                                                                                    secondHealActor->GetObjectGuid().GetRawValue() ==
+                                                                                        phase6jBotGuid;
+                                                                            phase6jNewBinding =
+                                                                                secondHealActor->GetPartyBotBindingGeneration();
+                                                                            phase6jBindingAdvanced =
+                                                                                phase6jMapReadded &&
+                                                                                phase6jNewBinding > phase6jOldBinding;
+                                                                            phase6jMembershipStable =
+                                                                                phase6jMapReadded &&
+                                                                                secondHealActor->GetGroup() == phase6jGroup &&
+                                                                                phase6jGroup->IsMember(
+                                                                                    secondHealActor->GetObjectGuid()) &&
+                                                                                secondHealActor->GetMapId() ==
+                                                                                    phase6jMap->GetId() &&
+                                                                                secondHealActor->GetInstanceId() ==
+                                                                                    phase6jMap->GetInstanceId();
+                                                                            phase6jSpellSurvivedRebind =
+                                                                                phase6jMapReadded && oldRootSpell &&
+                                                                                secondHealActor->GetCurrentSpell(
+                                                                                    CURRENT_GENERIC_SPELL) == oldRootSpell &&
+                                                                                phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                                                phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId ==
+                                                                                    phase6jOldActionId &&
+                                                                                phase6fSecondHealerAI->m_pendingGroupRaidOwnerBindingGeneration ==
+                                                                                    phase6jOldBinding;
+
+                                                                            if (phase6jMapReadded)
+                                                                            {
+                                                                                for (Map* raidMap : maps)
+                                                                                    raidMap->Update(0u);
+                                                                                GroupRosterCursor reboundRoster;
+                                                                                GroupRaidObservation reboundObservation;
+                                                                                GroupRaidReductionResult reboundReduction =
+                                                                                    GroupRaidReductionResult::InvalidRoster;
+                                                                                bool const reboundObservationReady =
+                                                                                    publishRoster(reboundRoster) &&
+                                                                                    reboundRoster.membership.value ==
+                                                                                        phase6jMembershipBefore &&
+                                                                                    reduceCurrentRaidView(
+                                                                                        reboundRoster, reboundObservation,
+                                                                                        reboundReduction) &&
+                                                                                    reboundReduction ==
+                                                                                        GroupRaidReductionResult::AcceptedComplete &&
+                                                                                    verifyReducedRaidView(
+                                                                                        reboundRoster, reboundObservation,
+                                                                                        40u, healExpectedRows, true) &&
+                                                                                    phase4Authority->PublishObservation(
+                                                                                        reboundObservation) ==
+                                                                                        AuthorityResult::Accepted;
+                                                                                phase6jMembershipStable =
+                                                                                    phase6jMembershipStable &&
+                                                                                    reboundObservationReady &&
+                                                                                    reboundObservation.membership.value ==
+                                                                                        phase6jMembershipBefore;
+                                                                                AuthorizedAssignment retiredOldAssignment;
+                                                                                phase6jOldAssignmentCancelled =
+                                                                                    reboundObservationReady &&
+                                                                                    phase4Authority->CopyAssignment(
+                                                                                        phase6fSecondHealerAssignmentId,
+                                                                                        retiredOldAssignment) &&
+                                                                                    retiredOldAssignment.lifecycle.state ==
+                                                                                        AssignmentState::Cancelled &&
+                                                                                    retiredOldAssignment.lifecycle.ownerGuid ==
+                                                                                        phase6jBotGuid &&
+                                                                                    retiredOldAssignment.ownerBinding.value ==
+                                                                                        phase6jOldBinding;
+
+                                                                                if (reboundObservationReady &&
+                                                                                    phase6jOldAssignmentCancelled &&
+                                                                                    phase6jSpellSurvivedRebind)
+                                                                                {
+                                                                                    GroupRaidCandidateBatch successorBatch;
+                                                                                    std::vector<AuthorizedAssignment> activeHealAssignments;
+                                                                                    std::uint32_t const successorNow =
+                                                                                        WorldTimer::getMSTime();
+                                                                                    CandidateProductionResult const baseProduced =
+                                                                                        BuildGroupRaidCandidateBatch(
+                                                                                            reboundObservation, successorNow,
+                                                                                            MaxAssignmentLeaseDurationMs,
+                                                                                            successorBatch);
+                                                                                    bool const baseReady =
+                                                                                        baseProduced ==
+                                                                                            CandidateProductionResult::Produced ||
+                                                                                        baseProduced ==
+                                                                                            CandidateProductionResult::NoCandidates;
+                                                                                    bool const activeRowsReady =
+                                                                                        baseReady &&
+                                                                                        phase4Authority->CopyActiveHealAssignments(
+                                                                                            successorNow,
+                                                                                            activeHealAssignments);
+                                                                                    CandidateProductionResult const healProduced =
+                                                                                        activeRowsReady
+                                                                                            ? AppendGroupRaidHealCandidates(
+                                                                                                reboundObservation,
+                                                                                                activeHealAssignments,
+                                                                                                successorNow,
+                                                                                                MaxAssignmentLeaseDurationMs,
+                                                                                                successorBatch)
+                                                                                            : CandidateProductionResult::InvalidObservation;
+                                                                                    auto successorCandidate =
+                                                                                        std::find_if(
+                                                                                            successorBatch.candidates.begin(),
+                                                                                            successorBatch.candidates.end(),
+                                                                                            [&](AssignmentCandidate const& candidate)
+                                                                                            {
+                                                                                                return candidate.slot.responsibility ==
+                                                                                                        AssignmentResponsibility::Healer &&
+                                                                                                    candidate.slot.subjectGuid ==
+                                                                                                        phase6jRecipientGuid &&
+                                                                                                    candidate.ownerGuid ==
+                                                                                                        phase6jBotGuid &&
+                                                                                                    candidate.ownerBinding.value ==
+                                                                                                        phase6jNewBinding;
+                                                                                            });
+                                                                                    phase6jSuccessorCandidateProduced =
+                                                                                        healProduced ==
+                                                                                            CandidateProductionResult::Produced &&
+                                                                                        successorCandidate !=
+                                                                                            successorBatch.candidates.end();
+
+                                                                                    std::vector<AuthorizedAssignment> successorAssignments;
+                                                                                    AuthorityResult const arbitration =
+                                                                                        phase6jSuccessorCandidateProduced
+                                                                                            ? phase4Authority->Arbitrate(
+                                                                                                successorBatch.candidates,
+                                                                                                successorNow,
+                                                                                                successorAssignments)
+                                                                                            : AuthorityResult::InvalidCandidate;
+                                                                                    auto acceptedSuccessor =
+                                                                                        std::find_if(
+                                                                                            successorAssignments.begin(),
+                                                                                            successorAssignments.end(),
+                                                                                            [&](AuthorizedAssignment const& assignment)
+                                                                                            {
+                                                                                                return assignment.slot.responsibility ==
+                                                                                                        AssignmentResponsibility::Healer &&
+                                                                                                    assignment.slot.subjectGuid ==
+                                                                                                        phase6jRecipientGuid &&
+                                                                                                    assignment.lifecycle.ownerGuid ==
+                                                                                                        phase6jBotGuid;
+                                                                                            });
+                                                                                    phase6jSuccessorAssigned =
+                                                                                        arbitration == AuthorityResult::Accepted &&
+                                                                                        acceptedSuccessor !=
+                                                                                            successorAssignments.end() &&
+                                                                                        acceptedSuccessor->lifecycle.id !=
+                                                                                            phase6fSecondHealerAssignmentId &&
+                                                                                        acceptedSuccessor->lifecycle.state ==
+                                                                                            AssignmentState::Assigned &&
+                                                                                        acceptedSuccessor->ownerBinding.value ==
+                                                                                            phase6jNewBinding &&
+                                                                                        acceptedSuccessor->lifecycle.executionActionId == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.executionTargetGuid == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.executionSpellId == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.lastCoreActionId == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.lastCoreActionTargetGuid == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.lastCoreActionSpellId == 0u &&
+                                                                                        acceptedSuccessor->lifecycle.lastCoreActionOutcome ==
+                                                                                            CoreActionOutcome::None;
+                                                                                    if (phase6jSuccessorAssigned)
+                                                                                    {
+                                                                                        phase6jSuccessorAssignmentId =
+                                                                                            acceptedSuccessor->lifecycle.id;
+                                                                                        AuthorizedAssignment successorBeforeTerminal;
+                                                                                        bool const successorCopiedBeforeTerminal =
+                                                                                            phase4Authority->CopyAssignment(
+                                                                                                phase6jSuccessorAssignmentId,
+                                                                                                successorBeforeTerminal);
+
+                                                                                        // The old Root Spell is still pending. Revalidation at
+                                                                                        // cast completion fails on Mana after the successor
+                                                                                        // assignment already exists under the new binding.
+                                                                                        secondHealActor->SetPower(POWER_MANA, 0u);
+                                                                                        for (uint32 tick = 0u; tick < 120u; ++tick)
+                                                                                        {
+                                                                                            secondHealActor->Unit::Update(50u, 50u);
+                                                                                            if (!phase6iTerminalCapture->events.empty() &&
+                                                                                                phase6iTerminalCapture->events.back().actionId ==
+                                                                                                    phase6jOldActionId)
+                                                                                                break;
+                                                                                        }
+                                                                                        for (uint32 tick = 0u; tick < 4u; ++tick)
+                                                                                            secondHealActor->Unit::Update(50u, 50u);
+
+                                                                                        phase6jLateFailedTerminalObserved =
+                                                                                            !phase6iTerminalCapture->events.empty() &&
+                                                                                            phase6iTerminalCapture->events.back().actionId ==
+                                                                                                phase6jOldActionId &&
+                                                                                            phase6iTerminalCapture->events.back().targetGuid ==
+                                                                                                phase6jRecipientGuid &&
+                                                                                            phase6iTerminalCapture->events.back().spellId ==
+                                                                                                healSpell->Id &&
+                                                                                            phase6iTerminalCapture->events.back().status ==
+                                                                                                CoreSpellTerminalStatus::Failed;
+                                                                                        phase6jNoHealEffect =
+                                                                                            recipient->GetHealth() == 1u;
+                                                                                        std::uint32_t matchingOldSpellEvents = 0u;
+                                                                                        for (auto const& event :
+                                                                                                 secondHealActor->m_Events.GetEvents())
+                                                                                        {
+                                                                                            SpellEvent* spellEvent =
+                                                                                                dynamic_cast<SpellEvent*>(event.second);
+                                                                                            if (spellEvent && spellEvent->GetSpell() &&
+                                                                                                spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                                                                    phase6jOldActionId)
+                                                                                                ++matchingOldSpellEvents;
+                                                                                        }
+                                                                                        phase6jSpellEventReaped =
+                                                                                            secondHealActor->GetCurrentSpell(
+                                                                                                CURRENT_GENERIC_SPELL) == nullptr &&
+                                                                                            matchingOldSpellEvents == 0u;
+                                                                                        phase6jPendingCorrelationCleared =
+                                                                                            !phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                                                            phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId == 0u;
+
+                                                                                        AssignmentEvent lateOldTerminal;
+                                                                                        lateOldTerminal.kind =
+                                                                                            AssignmentEventKind::CoreActionFailed;
+                                                                                        lateOldTerminal.group =
+                                                                                            phase6jPreRebindAssignment.lifecycle.group;
+                                                                                        lateOldTerminal.membership =
+                                                                                            phase6jPreRebindAssignment.lifecycle.membership;
+                                                                                        lateOldTerminal.hasEncounter =
+                                                                                            phase6jPreRebindAssignment.lifecycle.hasEncounter;
+                                                                                        lateOldTerminal.encounter =
+                                                                                            phase6jPreRebindAssignment.lifecycle.encounter;
+                                                                                        lateOldTerminal.id =
+                                                                                            phase6jPreRebindAssignment.lifecycle.id;
+                                                                                        lateOldTerminal.generation =
+                                                                                            phase6jPreRebindAssignment.lifecycle.generation;
+                                                                                        lateOldTerminal.actorGuid =
+                                                                                            phase6jBotGuid;
+                                                                                        lateOldTerminal.actorBinding =
+                                                                                            phase6jPreRebindAssignment.ownerBinding;
+                                                                                        lateOldTerminal.actionId =
+                                                                                            phase6jOldActionId;
+                                                                                        lateOldTerminal.actionTargetGuid =
+                                                                                            phase6jRecipientGuid;
+                                                                                        lateOldTerminal.actionSpellId =
+                                                                                            healSpell->Id;
+                                                                                        lateOldTerminal.nowMs =
+                                                                                            WorldTimer::getMSTime();
+                                                                                        phase6jLateFailedTerminalRejected =
+                                                                                            phase6jLateFailedTerminalObserved &&
+                                                                                            phase4Authority->ApplyEvent(
+                                                                                                lateOldTerminal) ==
+                                                                                                AuthorityResult::StaleOwnerBinding;
+
+                                                                                        AuthorizedAssignment successorAfterTerminal;
+                                                                                        bool const successorCopiedAfterTerminal =
+                                                                                            phase4Authority->CopyAssignment(
+                                                                                                phase6jSuccessorAssignmentId,
+                                                                                                successorAfterTerminal);
+                                                                                        phase6jSuccessorPreserved =
+                                                                                            successorCopiedBeforeTerminal &&
+                                                                                            successorCopiedAfterTerminal &&
+                                                                                            successorBeforeTerminal.lifecycle.id ==
+                                                                                                successorAfterTerminal.lifecycle.id &&
+                                                                                            successorBeforeTerminal.lifecycle.group ==
+                                                                                                successorAfterTerminal.lifecycle.group &&
+                                                                                            successorBeforeTerminal.lifecycle.membership ==
+                                                                                                successorAfterTerminal.lifecycle.membership &&
+                                                                                            successorBeforeTerminal.lifecycle.generation ==
+                                                                                                successorAfterTerminal.lifecycle.generation &&
+                                                                                            successorBeforeTerminal.lifecycle.state ==
+                                                                                                AssignmentState::Assigned &&
+                                                                                            successorAfterTerminal.lifecycle.state ==
+                                                                                                AssignmentState::Assigned &&
+                                                                                            successorBeforeTerminal.lifecycle.ownerGuid ==
+                                                                                                successorAfterTerminal.lifecycle.ownerGuid &&
+                                                                                            successorBeforeTerminal.lifecycle.ownerGuid ==
+                                                                                                phase6jBotGuid &&
+                                                                                            successorBeforeTerminal.ownerBinding ==
+                                                                                                successorAfterTerminal.ownerBinding &&
+                                                                                            successorAfterTerminal.ownerBinding.value ==
+                                                                                                phase6jNewBinding &&
+                                                                                            successorBeforeTerminal.slot.responsibility ==
+                                                                                                successorAfterTerminal.slot.responsibility &&
+                                                                                            successorBeforeTerminal.slot.subjectGuid ==
+                                                                                                successorAfterTerminal.slot.subjectGuid &&
+                                                                                            successorBeforeTerminal.slot.discriminator ==
+                                                                                                successorAfterTerminal.slot.discriminator &&
+                                                                                            successorBeforeTerminal.healSpellId ==
+                                                                                                successorAfterTerminal.healSpellId &&
+                                                                                            successorBeforeTerminal.healCoverageAmount ==
+                                                                                                successorAfterTerminal.healCoverageAmount &&
+                                                                                            successorBeforeTerminal.healManaCost ==
+                                                                                                successorAfterTerminal.healManaCost &&
+                                                                                            successorBeforeTerminal.healCastTimeMs ==
+                                                                                                successorAfterTerminal.healCastTimeMs &&
+                                                                                            successorBeforeTerminal.lifecycle.executionActionId ==
+                                                                                                successorAfterTerminal.lifecycle.executionActionId &&
+                                                                                            successorAfterTerminal.lifecycle.executionActionId == 0u &&
+                                                                                            successorBeforeTerminal.lifecycle.executionTargetGuid ==
+                                                                                                successorAfterTerminal.lifecycle.executionTargetGuid &&
+                                                                                            successorBeforeTerminal.lifecycle.executionSpellId ==
+                                                                                                successorAfterTerminal.lifecycle.executionSpellId &&
+                                                                                            successorBeforeTerminal.lifecycle.lastCoreActionId ==
+                                                                                                successorAfterTerminal.lifecycle.lastCoreActionId &&
+                                                                                            successorAfterTerminal.lifecycle.lastCoreActionId == 0u &&
+                                                                                            successorBeforeTerminal.lifecycle.lastCoreActionTargetGuid ==
+                                                                                                successorAfterTerminal.lifecycle.lastCoreActionTargetGuid &&
+                                                                                            successorBeforeTerminal.lifecycle.lastCoreActionSpellId ==
+                                                                                                successorAfterTerminal.lifecycle.lastCoreActionSpellId &&
+                                                                                            successorBeforeTerminal.lifecycle.lastCoreActionOutcome ==
+                                                                                                successorAfterTerminal.lifecycle.lastCoreActionOutcome &&
+                                                                                            successorAfterTerminal.lifecycle.lastCoreActionOutcome ==
+                                                                                                CoreActionOutcome::None;
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        // Failure-path cleanup must never strand the Bot
+                                                        // outside its owning Map or leave the test Spell live.
+                                                        if (secondHealActor && !secondHealActor->IsInWorld() &&
+                                                            secondHealActor->FindMap() == nullptr && phase6jMap)
+                                                            phase6jMap->Add(secondHealActor);
+                                                        if (secondHealActor &&
+                                                            secondHealActor->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                                                        {
+                                                            secondHealActor->InterruptSpell(
+                                                                CURRENT_GENERIC_SPELL, true);
+                                                            for (uint32 tick = 0u; tick < 4u; ++tick)
+                                                                secondHealActor->Unit::Update(50u, 50u);
+                                                        }
+                                                        secondHealActor->SetPower(
+                                                            POWER_MANA, phase6jSavedMana);
+                                                        recipient->SetHealth(phase6jSavedHealth);
+                                                        phase6jPassed =
+                                                            phase6jOldActionDispatched &&
+                                                            phase6jOldActionBound &&
+                                                            phase6jMapDetached &&
+                                                            phase6jMapReadded &&
+                                                            phase6jBindingAdvanced &&
+                                                            phase6jMembershipStable &&
+                                                            phase6jOldAssignmentCancelled &&
+                                                            phase6jSuccessorCandidateProduced &&
+                                                            phase6jSuccessorAssigned &&
+                                                            phase6jSpellSurvivedRebind &&
+                                                            phase6jLateFailedTerminalObserved &&
+                                                            phase6jLateFailedTerminalRejected &&
+                                                            phase6jNoHealEffect &&
+                                                            phase6jSuccessorPreserved &&
+                                                            phase6jSpellEventReaped &&
+                                                            phase6jPendingCorrelationCleared;
+                                                    }
+
                                                 }
                                             }
                                         }
@@ -46240,6 +46832,33 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real PriestDirectHealAction dispatched two separate Root Core Heals on one Group/Raid InFlight assignment; cast-time Core CheckPower failure produced the exact Failed terminal, Core InterruptSpell produced the exact Interrupted terminal, both ActionId/AssignmentId/Generation correlations were preserved, wrong-action attempts were rejected, exact replays were Duplicate, and both SpellEvents were reaped without applying a Heal effect.");
 
+    sLog.Out(LOG_BASIC, phase6jPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6j real Heal terminal after Bot rebind: oldDispatched=%u oldBound=%u mapDetached=%u mapReadded=%u bindingAdvanced=%u membershipStable=%u oldAssignmentCancelled=%u successorCandidate=%u successorAssigned=%u spellSurvivedRebind=%u lateFailedTerminal=%u lateTerminalRejected=%u noHeal=%u successorPreserved=%u spellEventReaped=%u pendingCleared=%u oldActionId=%llu oldAssignmentId=%llu successorAssignmentId=%llu oldBinding=%llu newBinding=%llu.",
+        phase6jOldActionDispatched ? 1u : 0u,
+        phase6jOldActionBound ? 1u : 0u,
+        phase6jMapDetached ? 1u : 0u,
+        phase6jMapReadded ? 1u : 0u,
+        phase6jBindingAdvanced ? 1u : 0u,
+        phase6jMembershipStable ? 1u : 0u,
+        phase6jOldAssignmentCancelled ? 1u : 0u,
+        phase6jSuccessorCandidateProduced ? 1u : 0u,
+        phase6jSuccessorAssigned ? 1u : 0u,
+        phase6jSpellSurvivedRebind ? 1u : 0u,
+        phase6jLateFailedTerminalObserved ? 1u : 0u,
+        phase6jLateFailedTerminalRejected ? 1u : 0u,
+        phase6jNoHealEffect ? 1u : 0u,
+        phase6jSuccessorPreserved ? 1u : 0u,
+        phase6jSpellEventReaped ? 1u : 0u,
+        phase6jPendingCorrelationCleared ? 1u : 0u,
+        static_cast<unsigned long long>(phase6jOldActionId),
+        static_cast<unsigned long long>(phase6fSecondHealerAssignmentId.value),
+        static_cast<unsigned long long>(phase6jSuccessorAssignmentId),
+        static_cast<unsigned long long>(phase6jOldBinding),
+        static_cast<unsigned long long>(phase6jNewBinding));
+    if (phase6jPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: a real addressed Root Core Heal remained pending across Map::Remove(false)/Map::Add for the same Bot GUID; the new MemberBindingGeneration cancelled only its predecessor assignment, the Group-wide Heal producer/arbitrator issued a fresh successor slot, and the old cast's actual delayed Failed terminal was captured and fenced as StaleOwnerBinding without applying healing or changing any successor slot/action/terminal fields; the FINISHED SpellEvent was reaped and the predecessor pending correlation cleared.");
+
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
@@ -46330,7 +46949,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase5bPassed;
     groupRaidHealPassed = phase6dPassed && phase6ePassed && phase6fPassed &&
         phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed &&
-        phase6iPassed;
+        phase6iPassed && phase6jPassed;
     bool const passed = phase2cScalePassed && groupRaidCoordinationPassed &&
         groupRaidHealPassed && cleanupPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
@@ -46427,7 +47046,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
     if (!passed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u 7C.6i=%u).",
+            "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u 7C.6i=%u 7C.6j=%u).",
             phase2cScalePassed ? 1u : 0u,
             groupRaidCoordinationPassed ? 1u : 0u,
             groupRaidHealPassed ? 1u : 0u,
@@ -46438,7 +47057,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             phase6gPassed ? 1u : 0u,
             phase6h20ProducerAccepted ? 1u : 0u,
             phase6h20CoreHealPassed ? 1u : 0u,
-            phase6iPassed ? 1u : 0u);
+            phase6iPassed ? 1u : 0u,
+            phase6jPassed ? 1u : 0u);
 
     // Return only the Phase 2c scale/cleanup result. Coordination and Heal
     // lifecycles are separate gates consumed by the outer CoreMapLifecycle.

@@ -802,8 +802,50 @@ void TestHealCoreActionIdentityAndTerminalCorrelation()
               retired.lifecycle.state == AssignmentState::Cancelled &&
               authority.ActiveCount() == 0u,
           "Group authority retires the predecessor Heal assignment on Bot rebind");
-    Check(authority.ApplyEvent(lastTerminal) == AuthorityResult::StaleOwnerBinding,
-          "a late Heal terminal from the predecessor Bot binding is fenced");
+
+    // The same stable Bot GUID may immediately receive a fresh responsibility
+    // in the successor binding. A delayed predecessor Core terminal must not
+    // alter that new assignment, even when the logical Heal target/slot match.
+    AssignmentCandidate successorCandidate = MakeHealCandidate(
+        assignment.lifecycle.ownerGuid, assignment.slot.subjectGuid,
+        assignment.slot.discriminator, 60u);
+    successorCandidate.ownerBinding.value = 2u;
+    std::vector<AuthorizedAssignment> successorRows;
+    Check(authority.Arbitrate({successorCandidate}, 120u, successorRows) ==
+              AuthorityResult::Accepted && successorRows.size() == 1u,
+          "the rebound Bot receives a successor Heal assignment through the same Group authority");
+    if (!successorRows.empty()) {
+        AuthorizedAssignment const successorBefore = successorRows.front();
+        Check(successorBefore.lifecycle.id != assignment.lifecycle.id &&
+                  successorBefore.lifecycle.ownerGuid == assignment.lifecycle.ownerGuid &&
+                  successorBefore.ownerBinding.value == 2u &&
+                  successorBefore.lifecycle.state == AssignmentState::Assigned &&
+                  !successorBefore.lifecycle.executionActionId &&
+                  !successorBefore.lifecycle.lastCoreActionId,
+              "the successor Heal slot has a fresh assignment and actor binding");
+        Check(authority.ApplyEvent(lastTerminal) == AuthorityResult::StaleOwnerBinding,
+              "a late Heal terminal from the predecessor Bot binding is fenced");
+
+        AuthorizedAssignment successorAfter;
+        Check(authority.CopyAssignment(successorBefore.lifecycle.id, successorAfter) &&
+                  successorAfter.lifecycle.id == successorBefore.lifecycle.id &&
+                  successorAfter.lifecycle.generation == successorBefore.lifecycle.generation &&
+                  successorAfter.lifecycle.state == AssignmentState::Assigned &&
+                  successorAfter.lifecycle.ownerGuid == successorBefore.lifecycle.ownerGuid &&
+                  successorAfter.ownerBinding == successorBefore.ownerBinding &&
+                  successorAfter.slot.responsibility == successorBefore.slot.responsibility &&
+                  successorAfter.slot.subjectGuid == successorBefore.slot.subjectGuid &&
+                  successorAfter.slot.discriminator == successorBefore.slot.discriminator &&
+                  successorAfter.lifecycle.executionActionId == successorBefore.lifecycle.executionActionId &&
+                  successorAfter.lifecycle.executionTargetGuid == successorBefore.lifecycle.executionTargetGuid &&
+                  successorAfter.lifecycle.executionSpellId == successorBefore.lifecycle.executionSpellId &&
+                  successorAfter.lifecycle.lastCoreActionId == successorBefore.lifecycle.lastCoreActionId &&
+                  successorAfter.lifecycle.lastCoreActionTargetGuid == successorBefore.lifecycle.lastCoreActionTargetGuid &&
+                  successorAfter.lifecycle.lastCoreActionSpellId == successorBefore.lifecycle.lastCoreActionSpellId &&
+                  successorAfter.lifecycle.lastCoreActionOutcome == successorBefore.lifecycle.lastCoreActionOutcome &&
+                  authority.ActiveCount() == 1u,
+              "the delayed predecessor terminal leaves the successor Heal assignment completely unchanged");
+    }
 }
 
 void TestActionCorrelationIsClearedOnTransfer()

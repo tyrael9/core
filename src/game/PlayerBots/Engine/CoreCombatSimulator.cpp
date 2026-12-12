@@ -41140,6 +41140,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             POWER_MANA, firstHealer20->GetMaxPower(POWER_MANA));
                         secondHealer20->SetPower(
                             POWER_MANA, secondHealer20->GetMaxPower(POWER_MANA));
+                        uint32 const healHealthBaseline20 = recipient20->GetHealth();
+                        uint32 const firstManaBaseline20 =
+                            firstHealer20->GetPower(POWER_MANA);
+                        uint32 const secondManaBaseline20 =
+                            secondHealer20->GetPower(POWER_MANA);
                         firstHealer20->AttackStop();
                         firstHealer20->CombatStop(false);
                         secondHealer20->AttackStop();
@@ -41371,6 +41376,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     PartyBotAI* ownerAI, Guid ownerGuid,
                                     MemberBindingGeneration const& binding,
                                     AssignmentId assignmentId,
+                                    AssignmentGeneration const& expectedGeneration,
+                                    uint32 healthBeforeHeal, uint32 manaBeforeHeal,
                                     GroupRaidObservation const& expectedObservation,
                                     ActionId& actionId, bool& ownerStarted,
                                     bool& actionBound, bool& healEffect,
@@ -41389,13 +41396,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 ownerAI->UpdateAI(1000u);
 
                                 AuthorizedAssignment started;
-                                ownerStarted =
+                                bool const startedCopied =
                                     phase4Authority->CopyAssignment(
-                                        assignmentId, started) &&
+                                        assignmentId, started);
+                                ownerStarted =
+                                    startedCopied &&
                                     started.lifecycle.state == AssignmentState::InFlight &&
                                     started.lifecycle.ownerGuid == ownerGuid &&
                                     started.ownerBinding == binding &&
-                                    started.lifecycle.executionActionId == 0u;
+                                    started.lifecycle.generation == expectedGeneration;
                                 if (!ownerStarted)
                                     return false;
 
@@ -41404,7 +41413,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     PartySnapshotBuilder::GetOrBuild(
                                         owner, *ownerAI->m_partyCoordinator,
                                         dispatchNow20, 0u);
-                                PartyMemberSnapshot const* ownerSnapshot =
+                                PartyBotEngine::PartyMemberSnapshot const* ownerSnapshot =
                                     snapshot ? snapshot->FindMember(ownerGuid) : nullptr;
                                 if (!snapshot || !ownerSnapshot ||
                                     !snapshot->hasCompleteGroupRoster ||
@@ -41416,86 +41425,150 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         expectedObservation.epoch)
                                     return false;
 
-                                DecisionContext context(
-                                    *snapshot, *ownerSnapshot,
-                                    *ownerAI->m_partyCoordinator, dispatchNow20,
-                                    nullptr, nullptr, ownerAI, nullptr, ownerAI);
-                                PartyBotEngine actionEngine;
-                                bool const actionRegistered =
-                                    actionEngine.RegisterAction(
-                                        std::shared_ptr<Action>(
-                                            new PriestDirectHealAction()));
-                                if (!actionRegistered)
-                                    return false;
-
-                                CandidateEvaluation evaluation;
-                                evaluation.candidate.actionName =
-                                    "core_priest_direct_heal";
-                                evaluation.candidate.targetGuid = recipientGuid20;
-                                evaluation.candidate.spellId = healSpell20->Id;
-                                evaluation.candidate.basePriority = 1000000.0f;
-                                evaluation.candidate.finalPriority = 1000000.0f;
-                                evaluation.candidate.channel =
-                                    ActionChannel::GlobalCooldown;
-                                evaluation.status = CandidateStatus::Selected;
-                                evaluation.threatImpact.completeness =
-                                    ThreatImpactCompleteness::NoThreat;
-                                evaluation.threatImpact.snapshotEpoch = snapshot->epoch;
-                                DecisionReport report;
-                                report.candidates.push_back(evaluation);
-                                report.selectedIndices.push_back(0u);
-
-                                ownerAI->m_updateTimer.Reset(60000u);
-                                actionEngine.ExecuteSelected(context, report);
-                                if (report.candidates.empty())
-                                    return false;
-                                CandidateEvaluation const& executed =
-                                    report.candidates[0];
-                                actionId = executed.actionId;
-                                bool const actionDispatched =
-                                    actionId != 0u &&
-                                    executed.actionResult == ActionResult::Success;
-                                Spell* const currentHealSpell =
-                                    owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-                                AuthorizedAssignment bound;
-                                actionBound =
-                                    actionDispatched &&
-                                    phase4Authority->CopyAssignment(
-                                        assignmentId, bound) &&
-                                    bound.lifecycle.executionActionId == actionId &&
-                                    bound.lifecycle.executionTargetGuid == recipientGuid20 &&
-                                    bound.lifecycle.executionSpellId == healSpell20->Id &&
-                                    bound.lifecycle.generation == started.lifecycle.generation &&
-                                    bound.lifecycle.ownerGuid == ownerGuid &&
-                                    bound.ownerBinding == binding &&
-                                    ownerAI->m_pendingGroupRaidActionBound &&
-                                    ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
-                                    ownerAI->m_pendingGroupRaidActionSpellBound &&
-                                    currentHealSpell &&
-                                    currentHealSpell->GetPartyBotTraceActionId() == actionId &&
-                                    currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                // A normal NewEngine tick may already have
+                                // bound and started this exact Core Spell while
+                                // processing the addressed assignment. Reuse
+                                // that ActionId instead of demanding the older
+                                // Assigned -> InFlight/no-action intermediate
+                                // state and then attempting a duplicate cast.
+                                bool const alreadySucceeded =
+                                    started.lifecycle.executionActionId == 0u &&
+                                    started.lifecycle.lastCoreActionId != 0u &&
+                                    started.lifecycle.lastCoreActionTargetGuid ==
                                         recipientGuid20 &&
-                                    currentHealSpell->IsPartyBotTraceEngineAction() &&
-                                    currentHealSpell->m_spellInfo &&
-                                    currentHealSpell->m_spellInfo->Id == healSpell20->Id;
+                                    started.lifecycle.lastCoreActionSpellId ==
+                                        healSpell20->Id &&
+                                    started.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded;
+                                if (started.lifecycle.executionActionId != 0u)
+                                    actionId = started.lifecycle.executionActionId;
+                                else if (alreadySucceeded)
+                                    actionId = started.lifecycle.lastCoreActionId;
+
+                                bool const actionAlreadyDispatched = actionId != 0u;
+                                actionBound = false;
+                                if (actionAlreadyDispatched)
+                                {
+                                    AuthorizedAssignment bound;
+                                    bool const boundCopied =
+                                        phase4Authority->CopyAssignment(
+                                            assignmentId, bound);
+                                    Spell* const currentHealSpell =
+                                        owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                    bool const commonBoundIdentity =
+                                        boundCopied &&
+                                        bound.lifecycle.generation == expectedGeneration &&
+                                        bound.lifecycle.ownerGuid == ownerGuid &&
+                                        bound.ownerBinding == binding;
+
+                                    bool const activeSpellBound =
+                                        commonBoundIdentity &&
+                                        bound.lifecycle.executionActionId == actionId &&
+                                        bound.lifecycle.executionTargetGuid == recipientGuid20 &&
+                                        bound.lifecycle.executionSpellId == healSpell20->Id &&
+                                        ownerAI->m_pendingGroupRaidActionBound &&
+                                        ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
+                                        ownerAI->m_pendingGroupRaidActionSpellBound &&
+                                        currentHealSpell &&
+                                        currentHealSpell->GetPartyBotTraceActionId() == actionId &&
+                                        currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                            recipientGuid20 &&
+                                        currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                        currentHealSpell->m_spellInfo &&
+                                        currentHealSpell->m_spellInfo->Id == healSpell20->Id;
+                                    bool const completedSpellBound =
+                                        alreadySucceeded && commonBoundIdentity &&
+                                        bound.lifecycle.executionActionId == 0u &&
+                                        bound.lifecycle.lastCoreActionId == actionId &&
+                                        bound.lifecycle.lastCoreActionTargetGuid ==
+                                            recipientGuid20 &&
+                                        bound.lifecycle.lastCoreActionSpellId ==
+                                            healSpell20->Id &&
+                                        bound.lifecycle.lastCoreActionOutcome ==
+                                            CoreActionOutcome::Succeeded &&
+                                        !ownerAI->m_pendingGroupRaidActionBound;
+                                    actionBound = activeSpellBound || completedSpellBound;
+                                }
+                                else
+                                {
+                                    DecisionContext context(
+                                        *snapshot, *ownerSnapshot,
+                                        *ownerAI->m_partyCoordinator, dispatchNow20,
+                                        nullptr, nullptr, ownerAI, nullptr, ownerAI);
+                                    PartyBotEngine actionEngine;
+                                    bool const actionRegistered =
+                                        actionEngine.RegisterAction(
+                                            std::shared_ptr<Action>(
+                                                new PriestDirectHealAction()));
+                                    if (!actionRegistered)
+                                        return false;
+
+                                    CandidateEvaluation evaluation;
+                                    evaluation.candidate.actionName =
+                                        "core_priest_direct_heal";
+                                    evaluation.candidate.targetGuid = recipientGuid20;
+                                    evaluation.candidate.spellId = healSpell20->Id;
+                                    evaluation.candidate.basePriority = 1000000.0f;
+                                    evaluation.candidate.finalPriority = 1000000.0f;
+                                    evaluation.candidate.channel =
+                                        ActionChannel::GlobalCooldown;
+                                    evaluation.status = CandidateStatus::Selected;
+                                    evaluation.threatImpact.completeness =
+                                        ThreatImpactCompleteness::NoThreat;
+                                    evaluation.threatImpact.snapshotEpoch = snapshot->epoch;
+                                    DecisionReport report;
+                                    report.candidates.push_back(evaluation);
+                                    report.selectedIndices.push_back(0u);
+
+                                    ownerAI->m_updateTimer.Reset(60000u);
+                                    actionEngine.ExecuteSelected(context, report);
+                                    if (report.candidates.empty())
+                                        return false;
+                                    CandidateEvaluation const& executed =
+                                        report.candidates[0];
+                                    actionId = executed.actionId;
+                                    bool const actionDispatched =
+                                        actionId != 0u &&
+                                        executed.actionResult == ActionResult::Success;
+                                    Spell* const currentHealSpell =
+                                        owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                    AuthorizedAssignment bound;
+                                    actionBound =
+                                        actionDispatched &&
+                                        phase4Authority->CopyAssignment(
+                                            assignmentId, bound) &&
+                                        bound.lifecycle.executionActionId == actionId &&
+                                        bound.lifecycle.executionTargetGuid == recipientGuid20 &&
+                                        bound.lifecycle.executionSpellId == healSpell20->Id &&
+                                        bound.lifecycle.generation == expectedGeneration &&
+                                        bound.lifecycle.ownerGuid == ownerGuid &&
+                                        bound.ownerBinding == binding &&
+                                        ownerAI->m_pendingGroupRaidActionBound &&
+                                        ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
+                                        ownerAI->m_pendingGroupRaidActionSpellBound &&
+                                        currentHealSpell &&
+                                        currentHealSpell->GetPartyBotTraceActionId() == actionId &&
+                                        currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                            recipientGuid20 &&
+                                        currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                        currentHealSpell->m_spellInfo &&
+                                        currentHealSpell->m_spellInfo->Id == healSpell20->Id;
+                                }
                                 if (!actionBound)
                                     return false;
 
-                                uint32 const healthBeforeHeal =
-                                    recipient20->GetHealth();
-                                uint32 const manaBeforeHeal =
-                                    owner->GetPower(POWER_MANA);
-                                for (uint32 tick = 0u; tick < 100u; ++tick)
-                                {
-                                    owner->Unit::Update(50u, 50u);
-                                    AuthorizedAssignment current;
-                                    if (phase4Authority->CopyAssignment(
-                                            assignmentId, current) &&
-                                        current.lifecycle.lastCoreActionId == actionId &&
-                                        current.lifecycle.lastCoreActionOutcome ==
-                                            CoreActionOutcome::Succeeded)
-                                        break;
-                                }
+                                if (!alreadySucceeded)
+                                    for (uint32 tick = 0u; tick < 100u; ++tick)
+                                    {
+                                        owner->Unit::Update(50u, 50u);
+                                        AuthorizedAssignment current;
+                                        if (phase4Authority->CopyAssignment(
+                                                assignmentId, current) &&
+                                            current.lifecycle.lastCoreActionId == actionId &&
+                                            current.lifecycle.lastCoreActionOutcome ==
+                                                CoreActionOutcome::Succeeded)
+                                            break;
+                                    }
 
                                 healEffect =
                                     recipient20->GetHealth() > healthBeforeHeal &&
@@ -41507,7 +41580,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         assignmentId, terminal) &&
                                     terminal.lifecycle.state == AssignmentState::InFlight &&
                                     terminal.lifecycle.executionActionId == 0u &&
-                                    terminal.lifecycle.generation == started.lifecycle.generation &&
+                                    terminal.lifecycle.generation == expectedGeneration &&
                                     terminal.lifecycle.lastCoreActionId == actionId &&
                                     terminal.lifecycle.lastCoreActionTargetGuid ==
                                         recipientGuid20 &&
@@ -41525,6 +41598,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 executeOwnerHeal20(
                                     firstHealer20, firstHealerAI20, firstGuid20,
                                     firstBinding20, firstAssignmentId20,
+                                    firstAccepted20->lifecycle.generation,
+                                    healHealthBaseline20, firstManaBaseline20,
                                     healObservation20, phase6h20FirstActionId,
                                     phase6h20FirstStarted, phase6h20FirstActionBound,
                                     phase6h20FirstHealEffect, phase6h20FirstSucceeded);
@@ -41560,6 +41635,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 executeOwnerHeal20(
                                     secondHealer20, secondHealerAI20, secondGuid20,
                                     secondBinding20, secondAssignmentId20,
+                                    secondAccepted20->lifecycle.generation,
+                                    recipient20->GetHealth(), secondManaBaseline20,
                                     afterFirstObservation20, phase6h20SecondActionId,
                                     phase6h20SecondStarted, phase6h20SecondActionBound,
                                     phase6h20SecondHealEffect, phase6h20SecondSucceeded);

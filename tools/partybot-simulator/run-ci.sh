@@ -2138,7 +2138,7 @@ done
 grep -F "[PartyBotSimulator] PASS: F54c live Core snapshot skipped an Engine-owned heal already covered by its Heal reservation" "$LOG_FILE" >/dev/null
 
 f56e_line="$(grep -F '[PartyBotSimulator] F56e Flash of Light ScriptEffect child-heal:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootSpell=19750" "childSpell=19993" "factory=1" "init=1" "effect=1" "effect0=1" "hit=1" "refs=2" "noFlatThreat=1" "recipientThreatPreserved=1" "actualHealerThreat=" "callbackParity=1" "threatParity=1" "scriptSlotRestored=1"; do
+for expected in "rootSpell=19750" "childSpell=19993" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "effect=1" "effect0=1" "hit=1" "refs=2" "noFlatThreat=1" "recipientThreatPreserved=1" "actualHealerThreat=" "callbackParity=1" "threatParity=1" "scriptSlotRestored=1"; do
     if [[ "$f56e_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56e Flash of Light ScriptEffect assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -2157,6 +2157,15 @@ for expected in "rootSpell=19750" "childSpell=19993" "targetRefs=2" "decoyRefs=1
     fi
 done
 grep -F "[PartyBotSimulator] PASS: F56i proved the Vanilla Flash of Light ScriptEffect child heal is confined to its exact recipient: the decoy recipient remained unchanged, its hostile reference received no healer threat, the healed recipient's complete hostile-reference set matched Core's heal-assist split, and script/actor cleanup passed." "$LOG_FILE" >/dev/null
+
+f56j_line="$(grep -F '[PartyBotSimulator] F56j ScriptEffect child CheckCast veto:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=0" "rejectedCheck=1" "effect=0" "effect0=0" "hit=0" "healerThreatDelta=0.000/0.000" "decoyHealerThreatDelta=0.000" "recipientThreatDelta=0.000/0.000" "decoyRecipientThreatDelta=0.000" "noEffects=1"; do
+    if [[ "$f56j_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56j ScriptEffect child-veto assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+grep -F "[PartyBotSimulator] PASS: F56j proved Core OnCheckCast vetoed the real Flash of Light child 19993 before its effect callbacks; the parent ScriptEffect completed but neither recipient health nor any healer/recipient ThreatManager entry changed." "$LOG_FILE" >/dev/null
 
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do

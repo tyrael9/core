@@ -2160,13 +2160,22 @@ grep -F "[PartyBotSimulator] PASS: F56f used a real in-world Priest Player's non
 
 
 f56g_line="$(grep -F '[PartyBotSimulator] F56g AuraScript child-recipient fan-out:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootSpell=19236" "childSpell=2050" "onProc=1" "childCasts=2" "primaryRecipient=1" "secondaryRecipient=1" "primaryChildGain=" "secondaryChildGain=" "primaryRefs=" "primaryThreatParity=1" "secondaryRefs=2" "secondaryRefCoverage=1" "secondaryExpectedPerReference=" "secondaryCombinedExpected=" "secondaryThreatParity=1" "exactRecipientSet=1" "noFlatThreat=1" "cleanup=1"; do
+for expected in "rootSpell=19236" "childSpell=2050" "onProc=1" "childCasts=2" "primaryRecipient=1" "secondaryRecipient=1" "primaryChildGain=" "secondaryChildGain=" "primaryRefs=" "primaryThreatParity=1" "secondaryRefs=3" "secondaryRefCoverage=1" "secondaryExpectedPerReference=" "secondaryCombinedExpected=" "secondaryThreatParity=1" "uniqueSecondaryRef=1" "uniqueSecondaryThreat=" "uniqueSecondaryExpected=" "uniqueSecondaryRefExcludedFromPrimary=1" "exactRecipientSet=1" "noFlatThreat=1" "cleanup=1"; do
     if [[ "$f56g_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56g child-recipient fan-out assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
 grep -F "[PartyBotSimulator] PASS: F56g extended the natural Player-cast AuraScript proc to a second distinct heal recipient; the two shared hostile references matched the combined primary and secondary Core assist-threat splits." "$LOG_FILE" >/dev/null
+
+f56h_line="$(grep -F '[PartyBotSimulator] F56h secondary-only hostile-reference threat split:' "$LOG_FILE" | tail -n 1)"
+for expected in "secondaryRefs=3" "sharedRefs=2" "secondaryUniqueRefs=1" "uniqueRefExcludedFromPrimary=1" "baselineClean=1" "uniqueOnlySecondary=1" "threatParity=1" "cleanup=1"; do
+    if [[ "$f56h_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56h secondary-only threat split assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+grep -F "[PartyBotSimulator] PASS: F56h proved a recipient-only hostile reference receives exactly the secondary triggered Heal's Core assist-threat share, while the two shared references receive the combined primary and secondary shares and the secondary-only hostile is absent from the primary recipient's set." "$LOG_FILE" >/dev/null
 
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then

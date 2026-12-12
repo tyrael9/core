@@ -44989,11 +44989,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     phase6gPassed = phase6gSecondOwnerStarted && phase6gActionDispatched &&
         phase6gCoreActionBound && phase6gHealEffectApplied &&
         phase6gSecondTerminalSucceeded && phase6gCrossOwnerTerminalsRejected &&
-        phase6gFirstAssignmentPreserved && phase6h20ProducerAccepted;
+        phase6gFirstAssignmentPreserved;
 
 
     sLog.Out(LOG_BASIC, phase6h20ProducerAccepted ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal producer overlap: producer=%u healCandidates=%u uniqueTargets=%u distinctSlots=%u bothOwnersAssigned=%u.\",
+        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal producer overlap: producer=%u healCandidates=%u uniqueTargets=%u distinctSlots=%u bothOwnersAssigned=%u.",
         phase6h20ProducerAccepted ? 1u : 0u,
         phase6h20HealCandidateCount,
         phase6h20UniqueTargetCount,
@@ -45001,7 +45001,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6h20BothOwnersAssigned ? 1u : 0u);
     if (phase6h20ProducerAccepted)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the 20-member/four-Map Group-wide Heal producer allocated two distinct same-recipient slots to two exact Priest Bot owners under one Group assignment authority; each owner retained its own Assigned generation.\");
+            "[PartyBotSimulator] PASS: the 20-member/four-Map Group-wide Heal producer allocated two distinct same-recipient slots to two exact Priest Bot owners under one Group assignment authority; each owner retained its own Assigned generation.");
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -45046,7 +45046,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed;
+        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed && phase6h20ProducerAccepted;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();

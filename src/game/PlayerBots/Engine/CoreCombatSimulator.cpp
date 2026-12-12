@@ -36651,6 +36651,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     // this explicit borrowed alias only for the isolated mutation/restore
     // window, matching the earlier F66d fixture convention.
     SpellEntry* f66gMutableSmite = const_cast<SpellEntry*>(f66eSmite);
+    uint32 const f66eOriginalAttributesEx3 =
+        f66eSmite ? f66eSmite->AttributesEx3 : 0u;
+    bool f66eAlwaysHitApplied = false;
+    bool f66eSpellRowRestored = f66eSmite != nullptr;
     SpellSchoolMask const f66eSchoolMask =
         f66eSmite ? f66eSmite->GetSpellSchoolMask()
                   : static_cast<SpellSchoolMask>(0);
@@ -36804,6 +36808,11 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eHealthBefore = f66eHostile.creature->GetHealth();
         f66eThreatBefore =
             f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+        // This fixture measures the normal landed direct-damage/threat path,
+        // not hit-chance RNG. Match the already-established F66d test pattern
+        // and restore the shared SpellEntry before the F66g admission trials.
+        f66gMutableSmite->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
+        f66eAlwaysHitApplied = true;
         f66eCastResult = f66ePlayer->CastSpell(
             f66eHostile.creature, F66C_PRIEST_SMITE_RANK1, false);
         f66eCastPrepared = f66eCastResult == SPELL_CAST_OK;
@@ -36824,6 +36833,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eHealthAfter = f66eHostile.creature->GetHealth();
         f66eThreatAfter =
             f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
+        f66gMutableSmite->AttributesEx3 = f66eOriginalAttributesEx3;
+        f66eSpellRowRestored =
+            f66gMutableSmite->AttributesEx3 == f66eOriginalAttributesEx3;
     }
 
     uint32 const f66eAppliedDamage =
@@ -36864,6 +36876,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eProfileValid && f66eCastPrepared && f66eCastCompleted &&
         f66eTargetInfoObserved &&
         f66eMissCondition == SPELL_MISS_NONE &&
+        f66eAlwaysHitApplied && f66eSpellRowRestored &&
         f66eAppliedDamage > 0u && f66eActualThreatDelta > 0.0f &&
         f66eThreatParity;
 
@@ -37269,7 +37282,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
     sLog.Out(LOG_BASIC,
         f66ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66e Smite direct threat parity: profile=%u hostileCreated=%u playerCreated=%u procMetadataClosed=%u playerNoAuras=%u hostileNoAuras=%u actorsHaveNoAuras=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u directEffect=%u targetInfo=%u targetProcessed=%u miss=%u crit=%u castResult=%u prepared=%u completed=%u health=%u>%u appliedDamage=%u threat=%.3f>%.3f actualDelta=%.3f multiplier=%.3f flatSpellThreat=%u flatThreatEligible=%u expectedDirect=%.3f expectedFlat=%.3f expectedTotal=%.3f threatParity=%u spellPower=%d holyResistance=%d cleanup=%u.",
+        "[PartyBotSimulator] F66e Smite direct threat parity: profile=%u hostileCreated=%u playerCreated=%u procMetadataClosed=%u playerNoAuras=%u hostileNoAuras=%u actorsHaveNoAuras=%u spellbookKnown=%u classRaceEligible=%u playerSpellValid=%u directEffect=%u targetInfo=%u targetProcessed=%u miss=%u crit=%u castResult=%u prepared=%u completed=%u health=%u>%u appliedDamage=%u threat=%.3f>%.3f actualDelta=%.3f multiplier=%.3f flatSpellThreat=%u flatThreatEligible=%u expectedDirect=%.3f expectedFlat=%.3f expectedTotal=%.3f threatParity=%u alwaysHit=%u spellRowRestored=%u spellPower=%d holyResistance=%d cleanup=%u.",
         f66eProfileValid ? 1u : 0u,
         f66eHostileCreated ? 1u : 0u,
         f66ePlayerCreated ? 1u : 0u,
@@ -37295,6 +37308,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eFlatThreatEligible ? 1u : 0u,
         f66eExpectedDirectThreat, f66eExpectedFlatThreat,
         f66eExpectedTotalThreat, f66eThreatParity ? 1u : 0u,
+        f66eAlwaysHitApplied ? 1u : 0u,
+        f66eSpellRowRestored ? 1u : 0u,
         f66eSpellPower, f66eHolyResistance,
         f66eCleanupPassed ? 1u : 0u);
     if (!f66ePassed)

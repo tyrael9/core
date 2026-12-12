@@ -40437,7 +40437,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         float playerX = 4.0f + static_cast<float>(localIndex) * 2.0f;
         float playerY = 6.0f + static_cast<float>(localIndex % 3u) * 2.0f;
         float playerZ = 0.0f;
-        float playerO = 0.0f;
         // The second Priest Bot used by 7C.6g must be able to cast the exact
         // same recipient Heal from a real Core-visible position. The original
         // default slot (14,10) is on the far side of this simulator Map's LOS
@@ -40449,11 +40448,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             playerX = players[12]->GetPositionX();
             playerY = players[12]->GetPositionY();
             playerZ = players[12]->GetPositionZ();
-            playerO = players[12]->GetOrientation();
         }
         bool const created = CreateSimulatorPlayer(
             *maps[mapIndex], partyFaction, *session, player,
-            playerX, playerY, playerZ, playerO, CLASS_PRIEST, 0u);
+            playerX, playerY, playerZ, CLASS_PRIEST, 0u);
         sessions.push_back(std::move(session));
         if (!created || !player || !player->IsInWorld())
         {

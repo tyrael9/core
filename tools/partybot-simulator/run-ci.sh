@@ -375,8 +375,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F66d Core TargetInfo recorded SPELL_MIS
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: F66d reflected Smite impact and temporary-state cleanup are required." | tee -a "$LOG_FILE"
-if ! grep -Eq "\\[PartyBotSimulator\\] F66e Smite direct threat parity: profile=1 hostileCreated=1 playerCreated=1 procMetadataClosed=1 playerNoAuras=1 hostileNoAuras=1 actorsHaveNoAuras=1 spellbookKnown=1 classRaceEligible=1 playerSpellValid=1 directEffect=1 targetInfo=1 targetProcessed=1 miss=0 crit=[01] castResult=[0-9]+ prepared=1 completed=1 health=[0-9]+>[0-9]+ appliedDamage=[1-9][0-9]* threat=[0-9.]+>[0-9.]+ actualDelta=[0-9.]+ multiplier=[0-9.]+ flatSpellThreat=[0-9]+ flatThreatEligible=[01] expectedDirect=[0-9.]+ expectedFlat=[0-9.]+ expectedTotal=[0-9.]+ threatParity=1 alwaysHit=1 spellRowRestored=1 spellPower=0 holyResistance=0 cleanup=1\\." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F66e did not emit a closed, processed, non-reflected Smite impact with exact Core threat parity and full cleanup." | tee -a "$LOG_FILE"
+# `targetProcessed` remains diagnostic here: a cast can apply and retire within one Map::Update,
+# so the observer may only sample the pre-impact TargetInfo. The gate requires miss=0, real HP loss,
+# exact ThreatManager parity, SpellEntry restoration, and cleanup instead.
+if ! grep -Eq "\\[PartyBotSimulator\\] F66e Smite direct threat parity: profile=1 hostileCreated=1 playerCreated=1 procMetadataClosed=1 playerNoAuras=1 hostileNoAuras=1 actorsHaveNoAuras=1 spellbookKnown=1 classRaceEligible=1 playerSpellValid=1 directEffect=1 targetInfo=1 targetProcessed=[01] miss=0 crit=[01] castResult=[0-9]+ prepared=1 completed=1 health=[0-9]+>[0-9]+ appliedDamage=[1-9][0-9]* threat=[0-9.]+>[0-9.]+ actualDelta=[0-9.]+ multiplier=[0-9.]+ flatSpellThreat=[0-9]+ flatThreatEligible=[01] expectedDirect=[0-9.]+ expectedFlat=[0-9.]+ expectedTotal=[0-9.]+ threatParity=1 alwaysHit=1 spellRowRestored=1 spellPower=0 holyResistance=0 cleanup=1\\." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F66e did not emit a landed, non-reflected Smite impact with exact Core threat parity and full cleanup." | tee -a "$LOG_FILE"
     exit 1
 fi
 if ! grep -Fq "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact captured Core hit/crit outcome and exactly reconciled ThreatManager delta as applied-damage threat plus separately calculated eligible flat SpellThreatEntry threat, with clean actor teardown." "$LOG_FILE"; then

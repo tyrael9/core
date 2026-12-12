@@ -2817,6 +2817,12 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     uint32 mindFlayPolls = 0;
     uint32 mindFlayCastResultValue = SPELL_FAILED_UNKNOWN;
     SpellEntry const* mindFlayInfo = sSpellMgr.GetSpellEntry(15407);
+    SpellEntry* const mindFlayMutableInfo =
+        const_cast<SpellEntry*>(mindFlayInfo);
+    uint32 const mindFlayOriginalAttributesEx3 =
+        mindFlayInfo ? mindFlayInfo->AttributesEx3 : 0u;
+    bool mindFlayAlwaysHitApplied = false;
+    bool mindFlaySpellRowRestored = mindFlayInfo != nullptr;
     if (mindFlayInfo && mindFlayInfo->IsChanneledSpell())
     {
         bot->LearnSpell(15407, false);
@@ -2835,6 +2841,11 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             map.Update(250);
         }
 
+        // This fixture validates a real live channel and its exact Core
+        // interruption terminal, not spell-hit RNG. Use the same isolated
+        // ALWAYS_HIT fixture pattern as the Core reflected/direct Smite tests.
+        mindFlayMutableInfo->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
+        mindFlayAlwaysHitApplied = true;
         SpellCastResult const mindFlayCastResult =
             bot->CastSpell(patient.creature, 15407, false);
         mindFlayCastResultValue = static_cast<uint32>(mindFlayCastResult);
@@ -2932,8 +2943,25 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         }
     }
 
+    // The probe owns the temporary shared-row mutation. Make sure no
+    // simulator channel remains before restoring the immutable DBC row.
+    if (bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+        bot->InterruptSpell(CURRENT_CHANNELED_SPELL, true);
+    for (uint32 tick = 0;
+         tick < 8 && (bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
+                      bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL)); ++tick)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        map.Update(100);
+    }
+    mindFlayMutableInfo->AttributesEx3 = mindFlayOriginalAttributesEx3;
+    mindFlaySpellRowRestored =
+        mindFlayMutableInfo->AttributesEx3 == mindFlayOriginalAttributesEx3;
+
     sLog.Out(LOG_BASIC, mindFlayChannelStarted ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Mind Flay channel probe: rowPresent=%u isChannel=%u castResult=%u actionId=%llu prepared=%u polls=%u sawGeneric=%u sawChannelSlot=%u sawTargetAura=%u channelStarted=%u interruptFlags=%u channelFlags=%u auraNow=%u.",
+        "[PartyBotSimulator] Mind Flay channel probe: rowPresent=%u isChannel=%u castResult=%u actionId=%llu prepared=%u polls=%u sawGeneric=%u sawChannelSlot=%u sawTargetAura=%u channelStarted=%u interruptFlags=%u channelFlags=%u auraNow=%u alwaysHit=%u spellRowRestored=%u.",
         mindFlayInfo ? 1u : 0u,
         mindFlayInfo && mindFlayInfo->IsChanneledSpell() ? 1u : 0u,
         mindFlayCastResultValue,
@@ -2945,7 +2973,9 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         mindFlayChannelStarted ? 1u : 0u,
         mindFlayInfo ? mindFlayInfo->InterruptFlags : 0u,
         mindFlayInfo ? mindFlayInfo->ChannelInterruptFlags : 0u,
-        patient.creature->HasAura(15407) ? 1u : 0u);
+        patient.creature->HasAura(15407) ? 1u : 0u,
+        mindFlayAlwaysHitApplied ? 1u : 0u,
+        mindFlaySpellRowRestored ? 1u : 0u);
 
     bool const beforeCleanup =
         firstCastCaptured && firstTerminalCaptured && replacementCaptured &&
@@ -2956,11 +2986,12 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         fireballDelayedObserved && fireballThreatRejected && fireballCancelled &&
         fireballImpactSuppressed && mindFlayChannelStarted &&
         mindFlayThreatRejected && mindFlayCancelled && mindFlayAuraRemoved &&
-        mindFlayNoFurtherTicks;
+        mindFlayNoFurtherTicks && mindFlayAlwaysHitApplied &&
+        mindFlaySpellRowRestored;
     bool const cleaned = cleanup();
 
     sLog.Out(LOG_BASIC, beforeCleanup && cleaned ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u cleanup=%u.",
+        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u alwaysHit=%u spellRowRestored=%u cleanup=%u.",
         firstCastCaptured ? 1u : 0u, firstTerminalCaptured ? 1u : 0u,
         replacementCaptured ? 1u : 0u, preparingNoThreat ? 1u : 0u,
         delayedFailsClosed ? 1u : 0u, castingFailsClosed ? 1u : 0u,
@@ -2972,7 +3003,10 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         fireballCancelled ? 1u : 0u, fireballImpactSuppressed ? 1u : 0u,
         mindFlayChannelStarted ? 1u : 0u, mindFlayThreatRejected ? 1u : 0u,
         mindFlayCancelled ? 1u : 0u, mindFlayAuraRemoved ? 1u : 0u,
-        mindFlayNoFurtherTicks ? 1u : 0u, cleaned ? 1u : 0u);
+        mindFlayNoFurtherTicks ? 1u : 0u,
+        mindFlayAlwaysHitApplied ? 1u : 0u,
+        mindFlaySpellRowRestored ? 1u : 0u,
+        cleaned ? 1u : 0u);
 
     if (!beforeCleanup || !cleaned)
     {

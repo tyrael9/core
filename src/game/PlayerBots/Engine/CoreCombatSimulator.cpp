@@ -45036,6 +45036,76 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         CoreActionOutcome::Succeeded &&
                                     !phase6dHealerAI->m_pendingGroupRaidActionBound;
 
+                                // Preserve the raw Core state when the composed
+                                // 7C.6h -> 7C.6d -> 7C.6e fixture fails. In
+                                // particular distinguish a still-pending cast,
+                                // a finished event that missed its terminal
+                                // observer, and an already-recorded terminal
+                                // whose effect observation failed.
+                                Spell* const phase6ePostHealSpell =
+                                    healerOwner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                std::uint32_t phase6eMatchingEventCount = 0u;
+                                std::uint32_t phase6eFinishedEventCount = 0u;
+                                for (auto const& event : healerOwner->m_Events.GetEvents())
+                                {
+                                    SpellEvent* spellEvent =
+                                        dynamic_cast<SpellEvent*>(event.second);
+                                    if (!spellEvent || !spellEvent->GetSpell() ||
+                                        spellEvent->GetSpell()->GetPartyBotTraceActionId() !=
+                                            phase6eActionId)
+                                        continue;
+                                    ++phase6eMatchingEventCount;
+                                    if (spellEvent->GetSpell()->getState() ==
+                                        SPELL_STATE_FINISHED)
+                                        ++phase6eFinishedEventCount;
+                                }
+                                AuthorizedAssignment phase6eObservedAssignment;
+                                bool const phase6eAssignmentObserved =
+                                    phase4Authority->CopyAssignment(
+                                        phase6dHealAssignmentId,
+                                        phase6eObservedAssignment);
+
+                                if (phase6eCoreActionBound && !phase6eCoreTerminalSucceeded)
+                                    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                                        "[PartyBotSimulator] 7C.6e raw Core diagnostic: action=%llu healthBefore=%u healthAfter=%u maxHealth=%u manaBefore=%u manaAfter=%u currentSpell=%u currentSpellState=%d currentSpellAction=%llu matchingEvents=%u finishedEvents=%u pendingBound=%u pendingAction=%llu preflightStage=%u assignmentObserved=%u executionAction=%llu lastCoreAction=%llu lastCoreOutcome=%u assignmentState=%u mapClock=%u worldClock=%u.",
+                                        static_cast<unsigned long long>(phase6eActionId),
+                                        healthBeforeCoreHeal,
+                                        recipient->GetHealth(),
+                                        recipient->GetMaxHealth(),
+                                        manaBeforeCoreHeal,
+                                        healerOwner->GetPower(POWER_MANA),
+                                        phase6ePostHealSpell ? 1u : 0u,
+                                        phase6ePostHealSpell
+                                            ? static_cast<int>(phase6ePostHealSpell->getState())
+                                            : -1,
+                                        static_cast<unsigned long long>(
+                                            phase6ePostHealSpell
+                                                ? phase6ePostHealSpell->GetPartyBotTraceActionId()
+                                                : 0u),
+                                        phase6eMatchingEventCount,
+                                        phase6eFinishedEventCount,
+                                        phase6dHealerAI->m_pendingGroupRaidActionBound ? 1u : 0u,
+                                        static_cast<unsigned long long>(
+                                            phase6dHealerAI->m_pendingGroupRaidCoreActionId),
+                                        phase6dHealerAI->m_simulatorGroupRaidHealCastPreflightStage,
+                                        phase6eAssignmentObserved ? 1u : 0u,
+                                        static_cast<unsigned long long>(
+                                            phase6eAssignmentObserved
+                                                ? phase6eObservedAssignment.lifecycle.executionActionId.value
+                                                : 0u),
+                                        static_cast<unsigned long long>(
+                                            phase6eAssignmentObserved
+                                                ? phase6eObservedAssignment.lifecycle.lastCoreActionId.value
+                                                : 0u),
+                                        phase6eAssignmentObserved
+                                            ? static_cast<unsigned>(phase6eObservedAssignment.lifecycle.lastCoreActionOutcome)
+                                            : 0u,
+                                        phase6eAssignmentObserved
+                                            ? static_cast<unsigned>(phase6eObservedAssignment.lifecycle.state)
+                                            : 0u,
+                                        healerOwner->GetMap()->GetCurrentClockTime(),
+                                        WorldTimer::getMSTime());
+
                                 if (phase6eCoreTerminalSucceeded)
                                 {
                                     AssignmentEvent terminalReplay;
@@ -45504,7 +45574,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6h20AssignmentsPreserved ? 1u : 0u);
     if (phase6h20CoreHealPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, and both assignments preserved their own success.");
+            "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, both assignments preserved their own success, and both finished Core SpellEvents/current-spell slots were reaped before the Bot actors were reused.");
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(

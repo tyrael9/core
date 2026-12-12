@@ -46145,6 +46145,28 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the second addressed Priest Bot started and completed its own real Root Core Heal; its ActionId/AssignmentId/Generation terminal was independent, each owner's ActionId was rejected against the other slot, and the first Heal assignment retained its own successful terminal.");
 
+    sLog.Out(LOG_BASIC, phase6iPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6i real Heal Core terminals: failedDispatched=%u failedBound=%u failedTerminal=%u failedNoHeal=%u failedReplay=%u failedWrongAction=%u interruptedDispatched=%u interruptedBound=%u interruptedTerminal=%u interruptedNoHeal=%u interruptedReplay=%u interruptedWrongAction=%u spellEventsReaped=%u assignmentPreserved=%u failedActionId=%llu interruptedActionId=%llu.",
+        phase6iFailedActionDispatched ? 1u : 0u,
+        phase6iFailedActionBound ? 1u : 0u,
+        phase6iFailedTerminalObserved ? 1u : 0u,
+        phase6iFailedNoHealEffect ? 1u : 0u,
+        phase6iFailedReplayDuplicate ? 1u : 0u,
+        phase6iFailedWrongActionRejected ? 1u : 0u,
+        phase6iInterruptedActionDispatched ? 1u : 0u,
+        phase6iInterruptedActionBound ? 1u : 0u,
+        phase6iInterruptedTerminalObserved ? 1u : 0u,
+        phase6iInterruptedNoHealEffect ? 1u : 0u,
+        phase6iInterruptedReplayDuplicate ? 1u : 0u,
+        phase6iInterruptedWrongActionRejected ? 1u : 0u,
+        phase6iSpellEventsReaped ? 1u : 0u,
+        phase6iAssignmentPreserved ? 1u : 0u,
+        static_cast<unsigned long long>(phase6iFailedActionId),
+        static_cast<unsigned long long>(phase6iInterruptedActionId));
+    if (phase6iPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the real PriestDirectHealAction dispatched two separate Root Core Heals on one Group/Raid InFlight assignment; cast-time Core CheckPower failure produced the exact Failed terminal, Core InterruptSpell produced the exact Interrupted terminal, both ActionId/AssignmentId/Generation correlations were preserved, wrong-action attempts were rejected, exact replays were Duplicate, and both SpellEvents were reaped without applying a Heal effect.");
+
     bool const phase5aPassed = phase5Prepared && phase5WrongOwnerRejected &&
         phase5OwnerDelivery && phase5RebindReady && phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
@@ -46234,7 +46256,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     groupRaidCoordinationPassed = phase4Passed && phase5aPassed &&
         phase5bPassed;
     groupRaidHealPassed = phase6dPassed && phase6ePassed && phase6fPassed &&
-        phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed;
+        phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed &&
+        phase6iPassed;
     bool const passed = phase2cScalePassed && groupRaidCoordinationPassed &&
         groupRaidHealPassed && cleanupPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
@@ -46331,7 +46354,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
     if (!passed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u).",
+            "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u 7C.6i=%u).",
             phase2cScalePassed ? 1u : 0u,
             groupRaidCoordinationPassed ? 1u : 0u,
             groupRaidHealPassed ? 1u : 0u,
@@ -46341,7 +46364,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             phase6fPassed ? 1u : 0u,
             phase6gPassed ? 1u : 0u,
             phase6h20ProducerAccepted ? 1u : 0u,
-            phase6h20CoreHealPassed ? 1u : 0u);
+            phase6h20CoreHealPassed ? 1u : 0u,
+            phase6iPassed ? 1u : 0u);
 
     // Return only the Phase 2c scale/cleanup result. Coordination and Heal
     // lifecycles are separate gates consumed by the outer CoreMapLifecycle.

@@ -166,6 +166,13 @@ namespace
         std::uint32_t rejected = 0;
         std::uint32_t failed = 0;
         std::uint32_t interrupted = 0;
+        // Test-only diagnostic breadcrumbs; do not affect the receipt decision.
+        std::uint32_t receiptStage = 0;
+        std::uint32_t pendingCount = 0;
+        std::uint32_t pendingHealerCount = 0;
+        std::uint32_t healGateMask = 0;
+        std::uint32_t healStartResult = 0;
+        std::uint64_t healAssignmentId = 0;
     };
 
     AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(
@@ -185,11 +192,13 @@ namespace
             snapshot.groupRaidObservation.completeness !=
                 ObservationCompleteness::Complete ||
             !snapshot.groupRaidObservation.epoch.IsValid())
-            return progress;
+            { progress.receiptStage = 0; return progress; }
 
+        progress.receiptStage = 1;
         Group* const coreGroup = actor->GetGroup();
         if (!coreGroup || coreGroup->isBGGroup() || !coreGroup->GetId())
-            return progress;
+        { progress.receiptStage = 2; return progress; }
+        progress.receiptStage = 3;
 
         GroupIdentity identity;
         identity.coreGroupId = coreGroup->GetId();
@@ -199,13 +208,15 @@ namespace
             snapshot.groupRaidObservation.group != identity ||
             snapshot.groupRaidObservation.membership !=
                 snapshot.groupRoster.membership)
-            return progress;
+        { progress.receiptStage = 3; return progress; }
+        progress.receiptStage = 4;
 
         GroupRosterCursor currentRoster;
         if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(
                 identity, currentRoster) ||
             currentRoster.membership != snapshot.groupRoster.membership)
-            return progress;
+        { progress.receiptStage = 4; return progress; }
+        progress.receiptStage = 5;
 
         GroupRaidObservation currentObservation;
         if (!PartyBotEngine::GroupRaidObservationRegistry::Instance().CopyCurrent(
@@ -214,12 +225,14 @@ namespace
                 currentObservation) ||
             currentObservation.completeness != ObservationCompleteness::Complete ||
             currentObservation.epoch != snapshot.groupRaidObservation.epoch)
-            return progress;
+        { progress.receiptStage = 5; return progress; }
+        progress.receiptStage = 6;
 
         MemberBindingGeneration currentBinding;
         currentBinding.value = actor->GetPartyBotBindingGeneration();
         if (!currentBinding.IsValid())
-            return progress;
+        { progress.receiptStage = 6; return progress; }
+        progress.receiptStage = 7;
 
         PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
         GroupRaidAssignmentAuthorityRegistry& registry =
@@ -227,7 +240,8 @@ namespace
         std::shared_ptr<GroupRaidAssignmentAuthority> authority =
             registry.Acquire(identity);
         if (!authority)
-            return progress;
+        { progress.receiptStage = 7; return progress; }
+        progress.receiptStage = 8;
 
         GroupRaidObservationMember const* observedOwner = nullptr;
         for (GroupRaidObservationMember const& member : currentObservation.members)
@@ -242,12 +256,21 @@ namespace
             observedOwner->mapObservation.bindingGeneration != currentBinding ||
             observedOwner->partition.mapId != actor->GetMapId() ||
             observedOwner->partition.instanceId != actor->GetInstanceId())
-            return progress;
+        { progress.receiptStage = 8; return progress; }
+        progress.receiptStage = 9;
 
         std::vector<AuthorizedAssignment> pending;
         if (!authority->CopyPendingAssignmentsForOwner(
                 ownerGuid, currentBinding, nowMs, pending))
-            return progress;
+        { progress.receiptStage = 9; return progress; }
+        progress.receiptStage = 10;
+        progress.pendingCount = static_cast<std::uint32_t>(pending.size());
+        progress.pendingHealerCount = static_cast<std::uint32_t>(
+            std::count_if(pending.begin(), pending.end(),
+                [](AuthorizedAssignment const& row)
+                {
+                    return row.slot.responsibility == AssignmentResponsibility::Healer;
+                }));
 
         // Heal receipt/preflight runs on the assigned Bot's owning Map. This
         // acknowledges an existing global responsibility only; 7C.6d must
@@ -265,6 +288,8 @@ namespace
             if (assignment.slot.responsibility ==
                     AssignmentResponsibility::Healer)
             {
+                progress.receiptStage = 11;
+                progress.healAssignmentId = assignment.lifecycle.id.value;
                 if (!assignment.slot.subjectGuid ||
                     assignment.lifecycle.group != identity ||
                     assignment.lifecycle.membership != currentRoster.membership ||
@@ -275,7 +300,11 @@ namespace
                     assignment.lifecycle.sourceObservationEpoch.value >
                         currentObservation.epoch.value ||
                     !assignment.healSpellId || !assignment.healCoverageAmount)
+                {
+                    progress.healGateMask |= 1u << 31;
                     continue;
+                }
+                progress.receiptStage = 12;
 
                 GroupRaidObservationMember const* observedRecipient = nullptr;
                 for (GroupRaidObservationMember const& member : currentObservation.members)
@@ -345,6 +374,13 @@ namespace
                     coreGroup->IsMember(recipient->GetObjectGuid()) &&
                     recipient->GetMap() == actor->GetMap() &&
                     recipient->GetHealth() < recipient->GetMaxHealth();
+                progress.healGateMask =
+                    (sameOwningPartition ? (1u << 0) : 0u) |
+                    (supportedHealer ? (1u << 1) : 0u) |
+                    (validSpellProfile ? (1u << 2) : 0u) |
+                    (validRecipientSnapshot ? (1u << 3) : 0u) |
+                    (validLiveRecipient ? (1u << 4) : 0u) |
+                    (botSnapshot.currentSpellId ? 0u : (1u << 5));
 
                 // Complete, contradictory local evidence can reject the exact
                 // proposal. A busy Bot or a transient live readiness/range/LOS
@@ -369,11 +405,16 @@ namespace
                     continue;
                 }
 
-                if (botSnapshot.currentSpellId ||
-                    !coreActionRuntime.CanCastDirectHeal(
+                if (botSnapshot.currentSpellId)
+                {
+                    progress.healGateMask &= ~(1u << 5);
+                    continue;
+                }
+                if (!coreActionRuntime.CanCastDirectHeal(
                         healContext, assignment.slot.subjectGuid,
                         assignment.healSpellId))
                     continue;
+                progress.healGateMask |= (1u << 6);
 
                 AssignmentEvent startHeal;
                 startHeal.kind = AssignmentEventKind::Start;
@@ -386,8 +427,16 @@ namespace
                 startHeal.actorGuid = ownerGuid;
                 startHeal.actorBinding = currentBinding;
                 startHeal.nowMs = nowMs;
-                if (authority->ApplyEvent(startHeal) == AuthorityResult::Accepted)
+                AuthorityResult const startResult = authority->ApplyEvent(startHeal);
+                progress.healStartResult = static_cast<std::uint32_t>(startResult);
+                if (startResult == AuthorityResult::Accepted)
+                {
+                    progress.healGateMask |= (1u << 7);
                     ++progress.started;
+                    progress.receiptStage = 13;
+                }
+                else
+                    progress.receiptStage = 14;
                 continue;
             }
 
@@ -4296,7 +4345,15 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             ProcessAddressedGroupRaidAssignments(
                 me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, nowMs);
         if (m_simulatorExecutionAuthorityOverride >= 0)
+        {
             m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;
+            m_simulatorGroupRaidReceiptStage = assignmentProgress.receiptStage;
+            m_simulatorGroupRaidPendingCount = assignmentProgress.pendingCount;
+            m_simulatorGroupRaidPendingHealerCount = assignmentProgress.pendingHealerCount;
+            m_simulatorGroupRaidHealGateMask = assignmentProgress.healGateMask;
+            m_simulatorGroupRaidHealStartResult = assignmentProgress.healStartResult;
+            m_simulatorGroupRaidHealAssignmentId = assignmentProgress.healAssignmentId;
+        }
         std::uint32_t const addressedEvents =
             assignmentProgress.started + assignmentProgress.renewed +
             assignmentProgress.succeeded + assignmentProgress.rejected +

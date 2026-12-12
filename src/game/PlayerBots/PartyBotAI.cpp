@@ -4446,6 +4446,11 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_simulatorGroupRaidPendingCount = assignmentProgress.pendingCount;
             m_simulatorGroupRaidPendingHealerCount = assignmentProgress.pendingHealerCount;
             m_simulatorGroupRaidHealGateMask = assignmentProgress.healGateMask;
+            m_simulatorGroupRaidHealCastPreflightStage = assignmentProgress.healCastPreflightStage;
+            m_simulatorGroupRaidHealRuntimeIsPartyBot = assignmentProgress.healRuntimeIsPartyBot;
+            m_simulatorGroupRaidHealRuntimeMatchesActor = assignmentProgress.healRuntimeMatchesActor;
+            m_simulatorGroupRaidHealRuntimeAuthorityBefore = assignmentProgress.healRuntimeAuthorityBefore;
+            m_simulatorGroupRaidHealPreflightCalled = assignmentProgress.healPreflightCalled;
             m_simulatorGroupRaidHealStartResult = assignmentProgress.healStartResult;
             m_simulatorGroupRaidHealAssignmentId = assignmentProgress.healAssignmentId;
         }

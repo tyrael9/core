@@ -259,6 +259,9 @@ public:
     uint32 m_simulatorGroupRaidHealRuntimeMatchesActor = 0;
     int32 m_simulatorGroupRaidHealRuntimeAuthorityBefore = -1;
     uint32 m_simulatorGroupRaidHealPreflightCalled = 0;
+    uint32 m_simulatorGroupRaidHealDecisionStage = 0;
+    uint32 m_simulatorGroupRaidHealRejectEvidenceMask = 0;
+    uint32 m_simulatorGroupRaidHealCurrentSpellId = 0;
     uint32 m_simulatorGroupRaidHealStartResult = 0;
     uint64 m_simulatorGroupRaidHealAssignmentId = 0;
     uint32 m_simulatorLegacyPolicyEntryCount = 0;

@@ -40162,6 +40162,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 phase6gSecondOwnerUpdateStageAfter = 0u;
     uint32 phase6gSecondOwnerShadowStageBefore = 0u;
     uint32 phase6gSecondOwnerShadowStageAfter = 0u;
+    uint32 phase6gSecondOwnerReceiptStageAfter = 0u;
+    uint32 phase6gSecondOwnerPendingCountAfter = 0u;
+    uint32 phase6gSecondOwnerPendingHealerCountAfter = 0u;
+    uint32 phase6gSecondOwnerHealGateMaskAfter = 0u;
+    uint32 phase6gSecondOwnerHealStartResultAfter = 0u;
+    uint64 phase6gSecondOwnerHealAssignmentIdAfter = 0u;
     bool phase6gSecondOwnerEntryMatches = false;
     bool phase6gSecondOwnerPlayerMatches = false;
     bool phase6gSecondOwnerStarted = false;
@@ -44358,6 +44364,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                             phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
                                         phase6gSecondOwnerShadowStageAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage;
+                                        phase6gSecondOwnerReceiptStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidReceiptStage;
+                                        phase6gSecondOwnerPendingCountAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidPendingCount;
+                                        phase6gSecondOwnerPendingHealerCountAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidPendingHealerCount;
+                                        phase6gSecondOwnerHealGateMaskAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealGateMask;
+                                        phase6gSecondOwnerHealStartResultAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult;
+                                        phase6gSecondOwnerHealAssignmentIdAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId;
                                         phase6gSecondOwnerCoordinatorReady =
                                             static_cast<bool>(phase6fSecondHealerAI->m_partyCoordinator);
                                         AuthorizedAssignment secondStarted;
@@ -44713,13 +44731,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6gSecondOwnerUpdateStageAfter,
         phase6gSecondOwnerShadowStageBefore,
         phase6gSecondOwnerShadowStageAfter,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidReceiptStage : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingCount : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingHealerCount : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealGateMask : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult : 0u,
-        static_cast<unsigned long long>(phase6fSecondHealerAI ?
-            phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId : 0u),
+        phase6gSecondOwnerReceiptStageAfter,
+        phase6gSecondOwnerPendingCountAfter,
+        phase6gSecondOwnerPendingHealerCountAfter,
+        phase6gSecondOwnerHealGateMaskAfter,
+        phase6gSecondOwnerHealStartResultAfter,
+        static_cast<unsigned long long>(phase6gSecondOwnerHealAssignmentIdAfter),
         phase6gSecondOwnerStarted ? 1u : 0u,
         phase6gActionDispatched ? 1u : 0u,
         phase6gCoreActionBound ? 1u : 0u,

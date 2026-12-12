@@ -40298,7 +40298,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     ActionId phase6jOldActionId = 0u;
     uint64 phase6jOldBinding = 0u;
     uint64 phase6jNewBinding = 0u;
-    uint64 phase6jSuccessorAssignmentId = 0u;
+    AssignmentId phase6jSuccessorAssignmentId;
     ActionId phase6iFailedActionId = 0u;
     ActionId phase6iInterruptedActionId = 0u;
     uint32 phase6gSavedSecondHealerMana = 0u;
@@ -46441,8 +46441,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                                         arbitration == AuthorityResult::Accepted &&
                                                                                         acceptedSuccessor !=
                                                                                             successorAssignments.end() &&
-                                                                                        acceptedSuccessor->lifecycle.id !=
-                                                                                            phase6fSecondHealerAssignmentId &&
+                                                                                        acceptedSuccessor->lifecycle.id.value !=
+                                                                                            phase6fSecondHealerAssignmentId.value &&
                                                                                         acceptedSuccessor->lifecycle.state ==
                                                                                             AssignmentState::Assigned &&
                                                                                         acceptedSuccessor->ownerBinding.value ==
@@ -46852,7 +46852,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase6jPendingCorrelationCleared ? 1u : 0u,
         static_cast<unsigned long long>(phase6jOldActionId),
         static_cast<unsigned long long>(phase6fSecondHealerAssignmentId.value),
-        static_cast<unsigned long long>(phase6jSuccessorAssignmentId),
+        static_cast<unsigned long long>(phase6jSuccessorAssignmentId.value),
         static_cast<unsigned long long>(phase6jOldBinding),
         static_cast<unsigned long long>(phase6jNewBinding));
     if (phase6jPassed)

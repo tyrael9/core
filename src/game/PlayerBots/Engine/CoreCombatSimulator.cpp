@@ -40154,10 +40154,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6h20FirstActionBound = false;
     bool phase6h20FirstHealEffect = false;
     bool phase6h20FirstSucceeded = false;
+    bool phase6h20FirstEventReaped = false;
     bool phase6h20SecondStarted = false;
     bool phase6h20SecondActionBound = false;
     bool phase6h20SecondHealEffect = false;
     bool phase6h20SecondSucceeded = false;
+    bool phase6h20SecondEventReaped = false;
     bool phase6h20DistinctActionIds = false;
     bool phase6h20DistinctAssignmentIds = false;
     bool phase6h20CrossOwnerRejected = false;
@@ -41381,7 +41383,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     GroupRaidObservation const& expectedObservation,
                                     ActionId& actionId, bool& ownerStarted,
                                     bool& actionBound, bool& healEffect,
-                                    bool& terminalSucceeded) -> bool
+                                    bool& terminalSucceeded,
+                                    bool& eventReaped) -> bool
                             {
                                 if (!owner || !ownerAI ||
                                     !owner->IsInWorld() || owner->GetMap() != maps[0] ||
@@ -41599,7 +41602,55 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     terminal.lifecycle.ownerGuid == ownerGuid &&
                                     terminal.ownerBinding == binding &&
                                     !ownerAI->m_pendingGroupRaidActionBound;
-                                return terminalSucceeded;
+
+                                // Core reports Succeeded from Spell::finish, but
+                                // the finished SpellEvent/current-spell pointer
+                                // are retired by the owning Unit on its next
+                                // spell update. Reap this exact event before the
+                                // temporary AI is detached and this Bot is
+                                // reused by later fixtures.
+                                std::size_t healActionSpellEventCount = 0u;
+                                bool healActionSpellEventsFinished = true;
+                                for (auto const& event : owner->m_Events.GetEvents())
+                                {
+                                    SpellEvent* spellEvent =
+                                        dynamic_cast<SpellEvent*>(event.second);
+                                    if (!spellEvent || !spellEvent->GetSpell() ||
+                                        spellEvent->GetSpell()->GetPartyBotTraceActionId() !=
+                                            actionId)
+                                        continue;
+                                    ++healActionSpellEventCount;
+                                    healActionSpellEventsFinished =
+                                        healActionSpellEventsFinished &&
+                                        spellEvent->GetSpell()->getState() ==
+                                            SPELL_STATE_FINISHED;
+                                }
+                                auto hasHealActionSpellEvent = [&]() -> bool
+                                {
+                                    for (auto const& event : owner->m_Events.GetEvents())
+                                    {
+                                        SpellEvent* spellEvent =
+                                            dynamic_cast<SpellEvent*>(event.second);
+                                        if (!spellEvent || !spellEvent->GetSpell())
+                                            continue;
+                                        if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                            actionId)
+                                            return true;
+                                    }
+                                    return false;
+                                };
+                                bool const healActionEventShapeValid =
+                                    healActionSpellEventCount <= 1u &&
+                                    (healActionSpellEventCount == 0u ||
+                                     healActionSpellEventsFinished);
+                                for (uint32 tick = 0u;
+                                     healActionEventShapeValid &&
+                                     hasHealActionSpellEvent() && tick < 20u; ++tick)
+                                    owner->Unit::Update(50u, 50u);
+                                eventReaped = healActionEventShapeValid &&
+                                    !hasHealActionSpellEvent() &&
+                                    !owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                return terminalSucceeded && eventReaped;
                             };
 
                             bool const firstHealExecuted20 =
@@ -41610,7 +41661,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     healHealthBaseline20, firstManaBaseline20,
                                     healObservation20, phase6h20FirstActionId,
                                     phase6h20FirstStarted, phase6h20FirstActionBound,
-                                    phase6h20FirstHealEffect, phase6h20FirstSucceeded);
+                                    phase6h20FirstHealEffect, phase6h20FirstSucceeded,
+                                    phase6h20FirstEventReaped);
 
                             GroupRaidObservation afterFirstObservation20;
                             bool afterFirstObservationReady20 = false;
@@ -41647,7 +41699,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     recipient20->GetHealth(), secondManaBaseline20,
                                     afterFirstObservation20, phase6h20SecondActionId,
                                     phase6h20SecondStarted, phase6h20SecondActionBound,
-                                    phase6h20SecondHealEffect, phase6h20SecondSucceeded);
+                                    phase6h20SecondHealEffect, phase6h20SecondSucceeded,
+                                    phase6h20SecondEventReaped);
 
                             phase6h20DistinctActionIds =
                                 phase6h20FirstActionId != 0u &&
@@ -45434,15 +45487,17 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
             "[PartyBotSimulator] PASS: the 20-member/four-Map Group-wide Heal producer allocated two distinct same-recipient slots to two exact Priest Bot owners under one Group assignment authority; each owner retained its own Assigned generation.");
 
     sLog.Out(LOG_BASIC, phase6h20CoreHealPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal Core overlap: firstStarted=%u firstActionBound=%u firstHealEffect=%u firstSucceeded=%u secondStarted=%u secondActionBound=%u secondHealEffect=%u secondSucceeded=%u distinctActionIds=%u distinctAssignmentIds=%u crossOwnerRejected=%u assignmentsPreserved=%u.",
+        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal Core overlap: firstStarted=%u firstActionBound=%u firstHealEffect=%u firstSucceeded=%u firstEventReaped=%u secondStarted=%u secondActionBound=%u secondHealEffect=%u secondSucceeded=%u secondEventReaped=%u distinctActionIds=%u distinctAssignmentIds=%u crossOwnerRejected=%u assignmentsPreserved=%u.",
         phase6h20FirstStarted ? 1u : 0u,
         phase6h20FirstActionBound ? 1u : 0u,
         phase6h20FirstHealEffect ? 1u : 0u,
         phase6h20FirstSucceeded ? 1u : 0u,
+        phase6h20FirstEventReaped ? 1u : 0u,
         phase6h20SecondStarted ? 1u : 0u,
         phase6h20SecondActionBound ? 1u : 0u,
         phase6h20SecondHealEffect ? 1u : 0u,
         phase6h20SecondSucceeded ? 1u : 0u,
+        phase6h20SecondEventReaped ? 1u : 0u,
         phase6h20DistinctActionIds ? 1u : 0u,
         phase6h20DistinctAssignmentIds ? 1u : 0u,
         phase6h20CrossOwnerRejected ? 1u : 0u,

@@ -41322,9 +41322,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             healRecipientObserved20 && baseReady20 &&
                             producerResult20 == CandidateProductionResult::Produced &&
                             healBatch20.group == healObservation20.group &&
-                            healBatch.membership == healObservation20.membership &&
-                            healBatch.epoch == healObservation20.epoch &&
-                            healBatch.healCandidateCount == 2u &&
+                            healBatch20.membership == healObservation20.membership &&
+                            healBatch20.epoch == healObservation20.epoch &&
+                            healBatch20.healCandidateCount == 2u &&
                             phase6h20HealCandidateCount == 2u &&
                             phase6h20UniqueTargetCount == 1u &&
                             phase6h20DistinctSlots &&

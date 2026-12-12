@@ -2149,6 +2149,15 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F56e executed the real Vanilla Flash of
     exit 1
 fi
 
+f56i_line="$(grep -F '[PartyBotSimulator] F56i ScriptEffect recipient isolation:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootSpell=19750" "childSpell=19993" "targetRefs=2" "decoyRefs=1" "exactTarget=1" "decoyUnhealed=1" "recipientThreatPreserved=1" "noThreatLeak=1" "threatParity=1" "callbackParity=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56i_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56i ScriptEffect recipient-isolation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+grep -F "[PartyBotSimulator] PASS: F56i proved the Vanilla Flash of Light ScriptEffect child heal is confined to its exact recipient: the decoy recipient remained unchanged, its hostile reference received no healer threat, the healed recipient's complete hostile-reference set matched Core's heal-assist split, and script/actor cleanup passed." "$LOG_FILE" >/dev/null
+
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do
     if [[ "$f56f_line" != *"$expected"* ]]; then

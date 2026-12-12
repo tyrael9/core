@@ -854,13 +854,13 @@ fi
 # 7C.6h also requires two actual Root Core Heal dispatch/effect/terminal
 # correlations; producer cardinality alone is not an execution acceptance.
 phase6h20_core_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal Core overlap:' "$LOG_FILE" | tail -n 1)"
-for expected in "firstStarted=1" "firstActionBound=1" "firstHealEffect=1" "firstSucceeded=1" "secondStarted=1" "secondActionBound=1" "secondHealEffect=1" "secondSucceeded=1" "distinctActionIds=1" "distinctAssignmentIds=1" "crossOwnerRejected=1" "assignmentsPreserved=1"; do
+for expected in "firstStarted=1" "firstActionBound=1" "firstHealEffect=1" "firstSucceeded=1" "firstEventReaped=1" "secondStarted=1" "secondActionBound=1" "secondHealEffect=1" "secondSucceeded=1" "secondEventReaped=1" "distinctActionIds=1" "distinctAssignmentIds=1" "crossOwnerRejected=1" "assignmentsPreserved=1"; do
     if [[ "$phase6h20_core_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] 7C.6h 20-member real Core Heal overlap missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, and both assignments preserved their own success." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, and both assignments preserved their own success, and both finished Core SpellEvents/current-spell slots were reaped before the Bot actors were reused." "$LOG_FILE"; then
     echo "[PartyBotSimulator] 7C.6h two-real-Heal Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

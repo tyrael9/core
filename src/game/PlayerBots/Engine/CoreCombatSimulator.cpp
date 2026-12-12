@@ -40166,6 +40166,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 phase6gSecondOwnerPendingCountAfter = 0u;
     uint32 phase6gSecondOwnerPendingHealerCountAfter = 0u;
     uint32 phase6gSecondOwnerHealGateMaskAfter = 0u;
+    uint32 phase6gSecondOwnerHealCastPreflightStageAfter = 0u;
+    uint32 phase6gSecondOwnerHealRuntimeIsPartyBotAfter = 0u;
+    uint32 phase6gSecondOwnerHealRuntimeMatchesActorAfter = 0u;
+    int32 phase6gSecondOwnerHealRuntimeAuthorityBeforeAfter = -1;
+    uint32 phase6gSecondOwnerHealPreflightCalledAfter = 0u;
+    uint32 phase6gSecondOwnerHealDecisionStageAfter = 0u;
+    uint32 phase6gSecondOwnerHealRejectEvidenceMaskAfter = 0u;
+    uint32 phase6gSecondOwnerHealCurrentSpellIdAfter = 0u;
     uint32 phase6gSecondOwnerHealStartResultAfter = 0u;
     uint64 phase6gSecondOwnerHealAssignmentIdAfter = 0u;
     bool phase6gSecondOwnerEntryMatches = false;
@@ -44372,6 +44380,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                             phase6fSecondHealerAI->m_simulatorGroupRaidPendingHealerCount;
                                         phase6gSecondOwnerHealGateMaskAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidHealGateMask;
+                                        // Capture every diagnostic at the same instant as
+                                        // receiptStage/healGateMask. Later Map ticks may overwrite
+                                        // the live AI fields before this fixture prints its summary.
+                                        phase6gSecondOwnerHealCastPreflightStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealCastPreflightStage;
+                                        phase6gSecondOwnerHealRuntimeIsPartyBotAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeIsPartyBot;
+                                        phase6gSecondOwnerHealRuntimeMatchesActorAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeMatchesActor;
+                                        phase6gSecondOwnerHealRuntimeAuthorityBeforeAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeAuthorityBefore;
+                                        phase6gSecondOwnerHealPreflightCalledAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealPreflightCalled;
+                                        phase6gSecondOwnerHealDecisionStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealDecisionStage;
+                                        phase6gSecondOwnerHealRejectEvidenceMaskAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealRejectEvidenceMask;
+                                        phase6gSecondOwnerHealCurrentSpellIdAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealCurrentSpellId;
                                         phase6gSecondOwnerHealStartResultAfter =
                                             phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult;
                                         phase6gSecondOwnerHealAssignmentIdAfter =
@@ -44735,14 +44762,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase6gSecondOwnerPendingCountAfter,
         phase6gSecondOwnerPendingHealerCountAfter,
         phase6gSecondOwnerHealGateMaskAfter,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealCastPreflightStage : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeIsPartyBot : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeMatchesActor : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeAuthorityBefore : -1,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealPreflightCalled : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealDecisionStage : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealRejectEvidenceMask : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealCurrentSpellId : 0u,
+        phase6gSecondOwnerHealCastPreflightStageAfter,
+        phase6gSecondOwnerHealRuntimeIsPartyBotAfter,
+        phase6gSecondOwnerHealRuntimeMatchesActorAfter,
+        phase6gSecondOwnerHealRuntimeAuthorityBeforeAfter,
+        phase6gSecondOwnerHealPreflightCalledAfter,
+        phase6gSecondOwnerHealDecisionStageAfter,
+        phase6gSecondOwnerHealRejectEvidenceMaskAfter,
+        phase6gSecondOwnerHealCurrentSpellIdAfter,
         phase6gSecondOwnerHealStartResultAfter,
         static_cast<unsigned long long>(phase6gSecondOwnerHealAssignmentIdAfter),
         phase6gSecondOwnerStarted ? 1u : 0u,

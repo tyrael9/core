@@ -41384,16 +41384,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     bool& terminalSucceeded) -> bool
                             {
                                 if (!owner || !ownerAI ||
-                                    !ownerAI->m_partyCoordinator ||
                                     !owner->IsInWorld() || owner->GetMap() != maps[0] ||
                                     owner->GetGroup() != group.get() ||
                                     owner->GetObjectGuid().GetRawValue() != ownerGuid ||
                                     !binding.IsValid())
                                     return false;
 
-                                ownerAI->m_partyCoordinator->InvalidateSnapshot();
+                                // A freshly attached PartyBotAI has no
+                                // Map-local coordinator until its first UpdateAI
+                                // enters UpdatePartyBotEngineShadow. Invalidate
+                                // only an existing shard; do not make an
+                                // initialized coordinator a precondition for
+                                // the first addressed tick.
+                                if (ownerAI->m_partyCoordinator)
+                                    ownerAI->m_partyCoordinator->InvalidateSnapshot();
                                 ownerAI->m_updateTimer.Reset(1000u);
                                 ownerAI->UpdateAI(1000u);
+                                if (!ownerAI->m_partyCoordinator)
+                                    return false;
 
                                 AuthorizedAssignment started;
                                 bool const startedCopied =

@@ -1477,6 +1477,13 @@ bool PartyBotAI::CanCastDirectHeal(
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
+    auto setSimulatorPreflightStage = [this](std::uint32_t stage)
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidHealCastPreflightStage = stage;
+    };
+    setSimulatorPreflightStage(1u); // entered live Core preflight
+
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_HEALER ||
         !targetGuid || !spellId || !me->GetMap() ||
@@ -1489,7 +1496,10 @@ bool PartyBotAI::CanCastDirectHeal(
         context.snapshot.instanceId != me->GetInstanceId() ||
         context.snapshot.mapId != me->GetMap()->GetId() ||
         context.snapshot.instanceId != me->GetMap()->GetInstanceId())
+    {
+        setSimulatorPreflightStage(2u); // actor, role, cast-state or shard gate
         return false;
+    }
 
     PartyMemberSnapshot const* targetSnapshot =
         context.snapshot.FindMember(targetGuid);
@@ -1498,7 +1508,10 @@ bool PartyBotAI::CanCastDirectHeal(
         targetSnapshot->mapId != context.snapshot.mapId ||
         targetSnapshot->instanceId != context.snapshot.instanceId ||
         targetSnapshot->health >= targetSnapshot->maxHealth)
+    {
+        setSimulatorPreflightStage(3u); // recipient snapshot gate
         return false;
+    }
 
     Group* const group = me->GetGroup();
     Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
@@ -1518,10 +1531,16 @@ bool PartyBotAI::CanCastDirectHeal(
         spell->CanTriggerWeaponProcs() || spell->IsReflectableSpell() ||
         m_spellListDirectHeal.find(spell) == m_spellListDirectHeal.end() ||
         !me->IsWithinLOSInMap(target))
+    {
+        setSimulatorPreflightStage(4u); // live Group/target/LOS/spell gate
         return false;
+    }
 
     if (!IsSupportedSingleTargetDirectHealSpellShape(spell))
+    {
+        setSimulatorPreflightStage(5u); // supported spell shape gate
         return false;
+    }
 
     bool hasCasterTargetSelector = false;
     for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
@@ -1535,12 +1554,24 @@ bool PartyBotAI::CanCastDirectHeal(
     }
     if (!IsSupportedDirectHealTargetRelation(
             hasCasterTargetSelector, target == me))
+    {
+        setSimulatorPreflightStage(6u); // caster/recipient target relation
         return false;
+    }
 
-    if (!spell->IsTargetInRange(me, target) ||
-        !CanTryToCastSpell(target, spell))
+    if (!spell->IsTargetInRange(me, target))
+    {
+        setSimulatorPreflightStage(7u); // spell's actual Core range
         return false;
+    }
+    setSimulatorPreflightStage(8u); // reached Core CanTryToCastSpell policy
+    if (!CanTryToCastSpell(target, spell))
+    {
+        setSimulatorPreflightStage(9u); // cooldown/GCD/power/Core cast policy
+        return false;
+    }
 
+    setSimulatorPreflightStage(10u); // all live gates accepted
     return true;
 }
 

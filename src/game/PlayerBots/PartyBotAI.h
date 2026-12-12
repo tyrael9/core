@@ -247,6 +247,12 @@ public:
     bool m_simulatorAllowUnassignedDirectDamageForFixture = false;
     uint32 m_simulatorNewEngineTickCount = 0;
     uint32 m_simulatorGroupRaidLeaseRenewalCount = 0;
+    uint32 m_simulatorGroupRaidReceiptStage = 0;
+    uint32 m_simulatorGroupRaidPendingCount = 0;
+    uint32 m_simulatorGroupRaidPendingHealerCount = 0;
+    uint32 m_simulatorGroupRaidHealGateMask = 0;
+    uint32 m_simulatorGroupRaidHealStartResult = 0;
+    uint64 m_simulatorGroupRaidHealAssignmentId = 0;
     uint32 m_simulatorLegacyPolicyEntryCount = 0;
     uint32 m_simulatorLegacyPolicyDispatchCount = 0;
     uint32 m_simulatorEngineDecisionCycleCount = 0;

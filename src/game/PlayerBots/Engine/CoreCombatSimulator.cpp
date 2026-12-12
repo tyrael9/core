@@ -2956,9 +2956,12 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         map.Update(100);
     }
-    mindFlayMutableInfo->AttributesEx3 = mindFlayOriginalAttributesEx3;
-    mindFlaySpellRowRestored =
-        mindFlayMutableInfo->AttributesEx3 == mindFlayOriginalAttributesEx3;
+    if (mindFlayMutableInfo)
+    {
+        mindFlayMutableInfo->AttributesEx3 = mindFlayOriginalAttributesEx3;
+        mindFlaySpellRowRestored =
+            mindFlayMutableInfo->AttributesEx3 == mindFlayOriginalAttributesEx3;
+    }
 
     sLog.Out(LOG_BASIC, mindFlayChannelStarted ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Mind Flay channel probe: rowPresent=%u isChannel=%u castResult=%u actionId=%llu prepared=%u polls=%u sawGeneric=%u sawChannelSlot=%u sawTargetAura=%u channelStarted=%u interruptFlags=%u channelFlags=%u auraNow=%u alwaysHit=%u spellRowRestored=%u.",

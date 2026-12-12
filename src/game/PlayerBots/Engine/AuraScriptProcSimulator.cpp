@@ -716,6 +716,8 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     Creature* target = nullptr;
     Creature* hostile0 = nullptr;
     Creature* hostile1 = nullptr;
+    Creature* hostile2 = nullptr;
+    Creature* decoyTarget = nullptr;
     bool passed = false;
 
     SpellEntry* childSpell = const_cast<SpellEntry*>(childSpellConst);
@@ -737,7 +739,17 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     float hostile1Delta = 0.0f;
     float hostile0RecipientThreatDelta = 0.0f;
     float hostile1RecipientThreatDelta = 0.0f;
+    float hostile2HealerThreatDelta = 0.0f;
+    float hostile2DecoyThreatDelta = 0.0f;
     float expectedPerReference = 0.0f;
+    uint32 targetRefCount = 0;
+    uint32 decoyRefCount = 0;
+    bool targetReferenceSetExact = false;
+    bool decoyReferenceSetExact = false;
+    bool decoyUnhealed = false;
+    bool noThreatLeak = false;
+    bool f56iBehaviorPassed = false;
+    bool fixtureActorsRemoved = false;
     bool noFlatThreat = false;
     bool recipientThreatPreserved = false;
     bool callbackParity = false;
@@ -750,25 +762,36 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         target = map->SummonCreature(creatureEntry, 2.0f, 0.0f, 0.0f, 0.0f);
         hostile0 = map->SummonCreature(creatureEntry, 4.0f, 0.0f, 0.0f, 0.0f);
         hostile1 = map->SummonCreature(creatureEntry, 6.0f, 0.0f, 0.0f, 0.0f);
-        if (!caster || !target || !hostile0 || !hostile1)
+        decoyTarget = map->SummonCreature(creatureEntry, 8.0f, 0.0f, 0.0f, 0.0f);
+        hostile2 = map->SummonCreature(creatureEntry, 10.0f, 0.0f, 0.0f, 0.0f);
+        if (!caster || !target || !hostile0 || !hostile1 ||
+            !decoyTarget || !hostile2)
             break;
 
         caster->SetFactionTemplateId(1);
         target->SetFactionTemplateId(1);
+        decoyTarget->SetFactionTemplateId(1);
         hostile0->SetFactionTemplateId(2);
         hostile1->SetFactionTemplateId(2);
+        hostile2->SetFactionTemplateId(2);
 
         caster->SetLevel(60);
         target->SetLevel(60);
+        decoyTarget->SetLevel(60);
         hostile0->SetLevel(60);
         hostile1->SetLevel(60);
+        hostile2->SetLevel(60);
         target->SetMaxHealth(5000);
         target->SetHealth(1);
+        decoyTarget->SetMaxHealth(5000);
+        decoyTarget->SetHealth(1);
 
         hostile0->SetInCombatWith(target);
         hostile1->SetInCombatWith(target);
+        hostile2->SetInCombatWith(decoyTarget);
         hostile0->AddThreat(target, 100.0f);
         hostile1->AddThreat(target, 100.0f);
+        hostile2->AddThreat(decoyTarget, 100.0f);
 
         // The hostile references are attached to the healed recipient, but
         // Core applies heal-assist threat to the real caster/healer entry.
@@ -776,12 +799,60 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             hostile0->GetThreatManager().getThreat(target);
         float const hostile1RecipientThreatBefore =
             hostile1->GetThreatManager().getThreat(target);
+        float const hostile2DecoyThreatBefore =
+            hostile2->GetThreatManager().getThreat(decoyTarget);
         float const hostile0HealerThreatBefore =
             hostile0->GetThreatManager().getThreat(caster);
         float const hostile1HealerThreatBefore =
             hostile1->GetThreatManager().getThreat(caster);
+        float const hostile2HealerThreatBefore =
+            hostile2->GetThreatManager().getThreat(caster);
         if (hostile0RecipientThreatBefore <= 0.0f ||
-            hostile1RecipientThreatBefore <= 0.0f)
+            hostile1RecipientThreatBefore <= 0.0f ||
+            hostile2DecoyThreatBefore <= 0.0f ||
+            !Near(hostile0HealerThreatBefore, 0.0f) ||
+            !Near(hostile1HealerThreatBefore, 0.0f) ||
+            !Near(hostile2HealerThreatBefore, 0.0f))
+            break;
+
+        // The decoy's only hostile reference must not be mistaken for a
+        // reference of the actual heal recipient.
+        uint32 targetObservedRefCount = 0;
+        bool sawTargetHostile0 = false;
+        bool sawTargetHostile1 = false;
+        for (auto* ref = target->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            ++targetObservedRefCount;
+            sawTargetHostile0 = sawTargetHostile0 || hostile == hostile0;
+            sawTargetHostile1 = sawTargetHostile1 || hostile == hostile1;
+        }
+        targetRefCount = target->GetHostileRefManager().getSize();
+        targetReferenceSetExact =
+            targetObservedRefCount == targetRefCount &&
+            targetRefCount == 2 && sawTargetHostile0 && sawTargetHostile1;
+
+        uint32 decoyObservedRefCount = 0;
+        bool sawDecoyHostile2 = false;
+        for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            ++decoyObservedRefCount;
+            sawDecoyHostile2 = sawDecoyHostile2 || hostile == hostile2;
+        }
+        decoyRefCount = decoyTarget->GetHostileRefManager().getSize();
+        decoyReferenceSetExact =
+            decoyObservedRefCount == decoyRefCount &&
+            decoyRefCount == 1 && sawDecoyHostile2;
+        if (!targetReferenceSetExact || !decoyReferenceSetExact)
             break;
 
         SpellThreatEntry const* rootThreat =
@@ -793,10 +864,13 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             (!childThreat || childThreat->threat == 0);
 
         uint32 const healthBefore = target->GetHealth();
+        uint32 const decoyHealthBefore = decoyTarget->GetHealth();
         castResult = caster->CastSpell(
             target, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
         uint32 const healthAfter = target->GetHealth();
+        uint32 const decoyHealthAfter = decoyTarget->GetHealth();
         healGain = healthAfter > healthBefore ? healthAfter - healthBefore : 0;
+        decoyUnhealed = decoyHealthAfter == decoyHealthBefore;
 
         hostile0Delta =
             hostile0->GetThreatManager().getThreat(caster) - hostile0HealerThreatBefore;
@@ -806,15 +880,22 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             hostile0->GetThreatManager().getThreat(target) - hostile0RecipientThreatBefore;
         hostile1RecipientThreatDelta =
             hostile1->GetThreatManager().getThreat(target) - hostile1RecipientThreatBefore;
+        hostile2HealerThreatDelta =
+            hostile2->GetThreatManager().getThreat(caster) - hostile2HealerThreatBefore;
+        hostile2DecoyThreatDelta =
+            hostile2->GetThreatManager().getThreat(decoyTarget) - hostile2DecoyThreatBefore;
         recipientThreatPreserved =
             Near(hostile0RecipientThreatDelta, 0.0f) &&
-            Near(hostile1RecipientThreatDelta, 0.0f);
+            Near(hostile1RecipientThreatDelta, 0.0f) &&
+            Near(hostile2DecoyThreatDelta, 0.0f);
+        noThreatLeak = Near(hostile2HealerThreatDelta, 0.0f);
 
         float const classThreatModifier =
             caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
-        expectedPerReference = noFlatThreat
+        expectedPerReference = noFlatThreat && targetRefCount
             ? classThreatModifier * static_cast<float>(healGain) *
-                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) / 2.0f
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                static_cast<float>(targetRefCount)
             : 0.0f;
 
         callbackParity =
@@ -830,6 +911,16 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             Near(hostile0Delta, expectedPerReference) &&
             Near(hostile1Delta, expectedPerReference);
 
+        f56iBehaviorPassed =
+            targetReferenceSetExact &&
+            decoyReferenceSetExact &&
+            decoyUnhealed &&
+            recipientThreatPreserved &&
+            noThreatLeak &&
+            threatParity &&
+            callbackParity &&
+            castResult == SPELL_CAST_OK &&
+            healGain > 0;
         passed =
             castResult == SPELL_CAST_OK &&
             healGain > 0 &&
@@ -846,6 +937,19 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         removedFixture == &fixtureScript &&
         childSpell->ScriptId == oldScriptId;
     passed = passed && scriptSlotRestored;
+
+    ObjectGuid const casterGuid =
+        caster ? caster->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const targetGuid =
+        target ? target->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const hostile0Guid =
+        hostile0 ? hostile0->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const hostile1Guid =
+        hostile1 ? hostile1->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const decoyTargetGuid =
+        decoyTarget ? decoyTarget->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const hostile2Guid =
+        hostile2 ? hostile2->GetObjectGuid() : ObjectGuid();
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] F56e Flash of Light ScriptEffect child-heal: "
@@ -871,8 +975,43 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         map->AddObjectToRemoveList(hostile0);
     if (hostile1)
         map->AddObjectToRemoveList(hostile1);
+    if (decoyTarget)
+        map->AddObjectToRemoveList(decoyTarget);
+    if (hostile2)
+        map->AddObjectToRemoveList(hostile2);
     map->Update(1);
+    fixtureActorsRemoved =
+        (!casterGuid || map->GetCreature(casterGuid) == nullptr) &&
+        (!targetGuid || map->GetCreature(targetGuid) == nullptr) &&
+        (!hostile0Guid || map->GetCreature(hostile0Guid) == nullptr) &&
+        (!hostile1Guid || map->GetCreature(hostile1Guid) == nullptr) &&
+        (!decoyTargetGuid || map->GetCreature(decoyTargetGuid) == nullptr) &&
+        (!hostile2Guid || map->GetCreature(hostile2Guid) == nullptr);
+    f56iBehaviorPassed = f56iBehaviorPassed && fixtureActorsRemoved &&
+        scriptSlotRestored;
+    passed = passed && fixtureActorsRemoved;
     sMapMgr.DeleteTestMap(map);
+
+    sLog.Out(LOG_BASIC, f56iBehaviorPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56i ScriptEffect recipient isolation: "
+        "rootSpell=%u childSpell=%u targetRefs=%u decoyRefs=%u "
+        "exactTarget=%u decoyUnhealed=%u recipientThreatPreserved=%u "
+        "noThreatLeak=%u threatParity=%u callbackParity=%u "
+        "scriptSlotRestored=%u cleanup=%u.",
+        FlashOfLightSpellId, FlashOfLightChildHealSpellId,
+        targetRefCount, decoyRefCount, targetReferenceSetExact,
+        decoyUnhealed, recipientThreatPreserved, noThreatLeak,
+        threatParity, callbackParity, scriptSlotRestored, fixtureActorsRemoved);
+    if (f56iBehaviorPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56i proved the Vanilla Flash of Light "
+            "ScriptEffect child heal is confined to its exact recipient: the "
+            "decoy recipient remained unchanged, its hostile reference received "
+            "no healer threat, the healed recipient's complete hostile-reference "
+            "set matched Core's heal-assist split, and script/actor cleanup passed.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56i ScriptEffect recipient-isolation fixture failed.");
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
@@ -886,7 +1025,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             "[PartyBotSimulator] F56e Flash of Light ScriptEffect/child-heal/threat "
             "fixture failed or did not restore its temporary ScriptMgr slot.");
 
-    return passed;
+    return passed && f56iBehaviorPassed;
 }
 
 

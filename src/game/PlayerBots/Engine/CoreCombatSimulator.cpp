@@ -45710,6 +45710,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         attemptEvaluation);
                                                     attemptReport.selectedIndices.push_back(0u);
 
+                                                    // Reset per-attempt diagnostics so the
+                                                    // last successful 7C.6g preflight cannot
+                                                    // mask the exact 7C.6i rejection boundary.
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealCastPreflightStage = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealPreflightCalled = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealDecisionStage = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealRejectEvidenceMask = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealCurrentSpellId = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeIsPartyBot = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeMatchesActor = 0u;
+                                                    phase6fSecondHealerAI->m_simulatorGroupRaidHealRuntimeAuthorityBefore = -1;
+                                                    phase6fSecondHealerAI->m_activeEngineActionId = 0u;
+                                                    phase6fSecondHealerAI->m_activeEngineActionTargetGuid = 0u;
+                                                    phase6fSecondHealerAI->m_activeEngineActionSpellId = 0u;
+                                                    phase6fSecondHealerAI->m_activeEngineActionSpellBound = false;
+
                                                     phase6fSecondHealerAI->m_updateTimer.Reset(
                                                         60000u);
                                                     secondHealActionEngine.ExecuteSelected(
@@ -45723,6 +45741,55 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                     Spell* const attemptSpell =
                                                         secondHealActor->GetCurrentSpell(
                                                             CURRENT_GENERIC_SPELL);
+                                                    sLog.Out(LOG_BASIC,
+                                                        executedAttempt.actionResult == ActionResult::Success
+                                                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                                                        "[PartyBotSimulator] 7C.6i attempt diagnosis: path=%s status=%u result=%u actionId=%llu reason=%s bot=%llu botIsPlayerBot=%u online=%u alive=%u class=%u role=%u snapshotPower=%u currentSpell=%u directHealProfiles=%u target=%llu targetHealth=%u>%u targetMap=%u/%u botMap=%u/%u preflightStage=%u preflightCalled=%u decisionStage=%u rejectMask=0x%08x spellId=%u startResult=%u startAssignment=%llu activeAction=%llu activeTarget=%llu activeSpell=%u activeSpellBound=%u pending=%u pendingAction=%llu pendingSpell=%u pendingSpellBound=%u rootSpell=%u liveMana=%u liveHealth=%u.",
+                                                        forcePowerFailure ? "Failed" : "Interrupted",
+                                                        static_cast<uint32>(executedAttempt.status),
+                                                        static_cast<uint32>(executedAttempt.actionResult),
+                                                        static_cast<unsigned long long>(actionIdOut),
+                                                        executedAttempt.reason.c_str(),
+                                                        static_cast<unsigned long long>(attemptBot->guid),
+                                                        attemptBot->isPlayerBot ? 1u : 0u,
+                                                        attemptBot->online ? 1u : 0u,
+                                                        attemptBot->alive ? 1u : 0u,
+                                                        static_cast<uint32>(attemptBot->classId),
+                                                        static_cast<uint32>(attemptBot->roleId),
+                                                        attemptBot->power,
+                                                        attemptBot->currentSpellId,
+                                                        static_cast<uint32>(attemptBot->directHealSpells.size()),
+                                                        static_cast<unsigned long long>(recipient->GetObjectGuid().GetRawValue()),
+                                                        attemptSnapshot->FindMember(
+                                                            recipient->GetObjectGuid().GetRawValue())->health,
+                                                        attemptSnapshot->FindMember(
+                                                            recipient->GetObjectGuid().GetRawValue())->maxHealth,
+                                                        attemptSnapshot->mapId,
+                                                        attemptSnapshot->instanceId,
+                                                        attemptBot->mapId,
+                                                        attemptBot->instanceId,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealCastPreflightStage,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealPreflightCalled,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealDecisionStage,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealRejectEvidenceMask,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealCurrentSpellId,
+                                                        phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult,
+                                                        static_cast<unsigned long long>(
+                                                            phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId),
+                                                        static_cast<unsigned long long>(
+                                                            phase6fSecondHealerAI->m_activeEngineActionId),
+                                                        static_cast<unsigned long long>(
+                                                            phase6fSecondHealerAI->m_activeEngineActionTargetGuid),
+                                                        phase6fSecondHealerAI->m_activeEngineActionSpellId,
+                                                        phase6fSecondHealerAI->m_activeEngineActionSpellBound ? 1u : 0u,
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidActionBound ? 1u : 0u,
+                                                        static_cast<unsigned long long>(
+                                                            phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId),
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidActionSpellId,
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidActionSpellBound ? 1u : 0u,
+                                                        attemptSpell ? 1u : 0u,
+                                                        secondHealActor->GetPower(POWER_MANA),
+                                                        recipient->GetHealth());
                                                     AuthorizedAssignment boundAttempt;
                                                     bool const actionDispatched =
                                                         actionIdOut &&

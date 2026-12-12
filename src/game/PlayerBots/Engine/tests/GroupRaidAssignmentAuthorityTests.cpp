@@ -1,0 +1,1167 @@
+#include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidCandidateProducer.h"
+#include <algorithm>
+#include <map>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <thread>
+
+using namespace PartyBotEngine::GroupRaid;
+using PartyBotEngine::Guid;
+
+namespace {
+int failures = 0;
+void Check(bool ok, char const* name) {
+    if (!ok) { std::cerr << "FAIL: " << name << std::endl; ++failures; }
+}
+GroupIdentity MakeGroup() { GroupIdentity g; g.coreGroupId=77; g.generation=9; return g; }
+GroupRaidObservation MakeObservation(std::uint64_t epoch, std::uint64_t membership = 1,
+                                     ObservationCompleteness completeness = ObservationCompleteness::Complete,
+                                     std::uint64_t bindingGeneration = 1) {
+    GroupRaidObservation o;
+    o.group.coreGroupId = 77; o.group.generation = 9;
+    o.membership.value = membership; o.epoch.value = epoch;
+    o.completeness = completeness;
+    o.rosterType = GroupRosterType::Raid;
+    for (Guid guid : {Guid(100), Guid(200)}) {
+        GroupRaidObservationMember m;
+        m.rosterMember.guid = guid;
+        m.rosterMember.participantKind = GroupParticipantKind::Bot;
+        m.rosterMember.participantProvenance = GroupParticipantProvenance::PlayerBotRegistry;
+        m.completeness = ObservationCompleteness::Complete;
+        m.hasMapObservation = true;
+        m.partition.mapId = 1; m.partition.instanceId = 1;
+        m.partition.lifetimeGeneration = 1;
+        m.mapObservation.memberGuid = guid;
+        m.mapObservation.bindingGeneration.value = bindingGeneration;
+        m.mapObservation.validFields = MemberFieldHealthResources;
+        m.mapObservation.maxHealth = 100;
+        m.mapObservation.health = 100;
+        o.members.push_back(m);
+    }
+    if (completeness == ObservationCompleteness::Complete) {
+        GroupRaidObservationPartition partition;
+        partition.partition.mapId = 1; partition.partition.instanceId = 1;
+        partition.partition.lifetimeGeneration = 1;
+        partition.epoch.value = epoch;
+        partition.completeness = ObservationCompleteness::Complete;
+        partition.memberCount = 2;
+        partition.fresh = true;
+        partition.usable = true;
+        o.partitions.push_back(partition);
+    }
+    return o;
+}
+AssignmentCandidate MakeCandidate(Guid owner, Guid subject, std::uint32_t priority) {
+    AssignmentCandidate c;
+    c.ownerGuid = owner; c.ownerBinding.value = 1;
+    c.slot.responsibility = AssignmentResponsibility::AddOwnership;
+    c.slot.subjectGuid = subject; c.priority = priority;
+    c.hasExpiry = false;
+    return c;
+}
+
+AssignmentCandidate MakeHealCandidate(Guid owner, Guid target,
+                                      std::uint32_t coverageSlot,
+                                      std::uint32_t priority) {
+    AssignmentCandidate candidate = MakeCandidate(owner, target, priority);
+    candidate.slot.responsibility = AssignmentResponsibility::Healer;
+    candidate.slot.discriminator = coverageSlot;
+    candidate.healSpellId = 2500u + coverageSlot;
+    candidate.healCoverageAmount = 100u;
+    candidate.healManaCost = 20u;
+    candidate.healCastTimeMs = 1500u;
+    return candidate;
+}
+void TestHealAssignmentsAllowMultipleOwnersPerTarget() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) ==
+              AuthorityResult::Accepted,
+          "additive Heal assignment starts from a complete Group observation");
+
+    // Slot 0 is contested by two healers; slot 1 is an additional independent
+    // coverage responsibility for the same recipient. Only the contested slot
+    // is exclusive. A target is not globally locked to one healer.
+    std::vector<AssignmentCandidate> candidates = {
+        MakeHealCandidate(200, 100, 0, 50),
+        MakeHealCandidate(100, 100, 0, 50),
+        MakeHealCandidate(200, 100, 1, 50)
+    };
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate(candidates, 100, accepted) ==
+              AuthorityResult::Accepted,
+          "one complete Heal candidate batch is globally arbitrated");
+    Check(accepted.size() == 2 && authority.ActiveCount() == 2,
+          "two distinct Heal coverage slots may target the same Group member");
+
+    bool slotZeroOwnedByLowestGuid = false;
+    bool slotOneOwnedBySecondHealer = false;
+    for (AuthorizedAssignment const& assignment : accepted) {
+        if (assignment.slot.responsibility != AssignmentResponsibility::Healer ||
+            assignment.slot.subjectGuid != 100)
+            continue;
+        if (assignment.slot.discriminator == 0 &&
+            assignment.lifecycle.ownerGuid == 100)
+            slotZeroOwnedByLowestGuid = true;
+        if (assignment.slot.discriminator == 1 &&
+            assignment.lifecycle.ownerGuid == 200)
+            slotOneOwnedBySecondHealer = true;
+    }
+    Check(slotZeroOwnedByLowestGuid,
+          "one owner wins each individual Heal coverage slot deterministically");
+    Check(slotOneOwnedBySecondHealer,
+          "a second healer can own a distinct slot for the same target");
+}
+
+void TestHealAssignmentCancelledWhenTargetMovesToAnotherMap() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) ==
+              AuthorityResult::Accepted,
+          "initial same-Map Heal observation accepted");
+    AssignmentCandidate candidate = MakeHealCandidate(100, 200, 0, 50);
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "same-Map Heal assignment is initially authorized");
+    Check(authority.ActiveCount() == 1,
+          "same-Map Heal assignment occupies one active coverage slot");
+
+    GroupRaidObservation moved = MakeObservation(2);
+    for (GroupRaidObservationMember& member : moved.members)
+        if (member.rosterMember.guid == 200)
+            member.partition.mapId = 2;
+    moved.partitions[0].memberCount = 1;
+    GroupRaidObservationPartition remote;
+    remote.partition.mapId = 2;
+    remote.partition.instanceId = 1;
+    remote.partition.lifetimeGeneration = 1;
+    remote.epoch.value = 2;
+    remote.completeness = ObservationCompleteness::Complete;
+    remote.memberCount = 1;
+    remote.fresh = true;
+    remote.usable = true;
+    moved.partitions.push_back(remote);
+    Check(authority.PublishObservation(moved) == AuthorityResult::Accepted,
+          "new complete observation records the target Map transfer");
+    Check(authority.ActiveCount() == 0,
+          "a Heal assignment is cancelled when its recipient moves off the owner's Map");
+}
+
+void TestGroupIdentityAndGlobalConflict() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "complete Group observation accepted");
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(200, 900, 50), MakeCandidate(100, 900, 50)},
+                              100, accepted) == AuthorityResult::Accepted,
+          "global arbitration runs");
+    Check(accepted.size() == 1 && accepted[0].lifecycle.ownerGuid == 100,
+          "tie breaks deterministically by owner GUID across Maps/subgroups");
+    Check(authority.ActiveCount() == 1, "one global owner for one responsibility slot");
+    std::vector<AuthorizedAssignment> late;
+    Check(authority.Arbitrate({MakeCandidate(200, 900, 500)}, 101, late) ==
+          AuthorityResult::AlreadyArbitrated && late.empty(),
+          "one complete candidate batch is sealed per Group observation epoch");
+}
+void TestPriorityAndAtomicTransferFencing() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    authority.PublishObservation(MakeObservation(1));
+    std::vector<AuthorizedAssignment> accepted;
+    authority.Arbitrate({MakeCandidate(100, 901, 20), MakeCandidate(200, 902, 90)}, 100, accepted);
+    Check(accepted.size() == 2 && accepted[0].priority == 90,
+          "higher priority wins deterministic arbitration");
+    AuthorizedAssignment a = accepted[0];
+    AssignmentEvent transfer;
+    transfer.kind = AssignmentEventKind::Transfer;
+    transfer.group = a.lifecycle.group; transfer.membership = a.lifecycle.membership;
+    transfer.id = a.lifecycle.id; transfer.generation = a.lifecycle.generation;
+    transfer.newOwnerGuid = 100;
+    MemberBindingGeneration binding; binding.value = 1;
+    Check(authority.ApplyEvent(transfer, binding) == AuthorityResult::Accepted,
+          "transfer atomically installs successor owner");
+    AuthorizedAssignment moved;
+    authority.CopyAssignment(a.lifecycle.id, moved);
+    Check(moved.lifecycle.ownerGuid == 100 &&
+          moved.lifecycle.generation.value == a.lifecycle.generation.value + 1,
+          "transfer increments generation and changes owner together");
+    Check(authority.ApplyEvent(transfer, binding) == AuthorityResult::LifecycleRejected,
+          "old generation cannot replay transfer");
+}
+void TestMembershipAndPartialFencing() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    authority.PublishObservation(MakeObservation(1));
+    std::vector<AuthorizedAssignment> accepted;
+    authority.Arbitrate({MakeCandidate(100, 903, 10)}, 100, accepted);
+    Check(accepted.size() == 1, "assignment created before membership change");
+    Check(authority.PublishObservation(MakeObservation(2, 2)) == AuthorityResult::Accepted,
+          "new membership observation accepted");
+    Check(authority.ActiveCount() == 0, "membership generation fences old assignments");
+    Check(authority.PublishObservation(MakeObservation(3, 2, ObservationCompleteness::Partial)) ==
+          AuthorityResult::IncompleteObservation, "Partial observation invalidates authority");
+    Check(authority.Arbitrate({MakeCandidate(200, 904, 100)}, 100, accepted) ==
+          AuthorityResult::IncompleteObservation, "Partial evidence cannot authorize assignments");
+}
+void TestWrongGroupAndBindingDrift() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "initial observation accepted");
+    Check(authority.PublishObservation([] { auto o=MakeObservation(2); o.group.generation=10; return o; }()) ==
+          AuthorityResult::WrongGroup, "different Group lifetime cannot enter authority");
+    auto stale = MakeCandidate(100, 905, 10); stale.ownerBinding.value = 2;
+    std::vector<AuthorizedAssignment> accepted;
+    authority.Arbitrate({stale}, 100, accepted);
+    Check(accepted.empty(), "stale actor binding is not eligible");
+
+    Check(authority.PublishObservation(MakeObservation(2)) == AuthorityResult::Accepted,
+          "fresh complete epoch accepted");
+    authority.Arbitrate({MakeCandidate(100, 906, 20)}, 100, accepted);
+    Check(accepted.size() == 1, "current owner binding can receive an assignment");
+    Check(authority.PublishObservation(MakeObservation(3, 1,
+          ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "same roster with a rebound actor publishes a new observation");
+    Check(authority.ActiveCount() == 0,
+          "old actor binding is cancelled and cannot retain assignment ownership");
+
+    // A stable GUID is not proof that the event came from the current actor.
+    // Simulate a new assignment to the rebound GUID, then submit a delayed
+    // event carrying the previous session's binding generation.
+    GroupRaidAssignmentAuthority reboundAuthority(MakeGroup());
+    reboundAuthority.PublishObservation(MakeObservation(
+        1, 1, ObservationCompleteness::Complete, 2));
+    AssignmentCandidate reboundCandidate = MakeCandidate(100, 908, 20);
+    reboundCandidate.ownerBinding.value = 2;
+    std::vector<AuthorizedAssignment> reboundAccepted;
+    Check(reboundAuthority.Arbitrate({reboundCandidate}, 100, reboundAccepted) ==
+          AuthorityResult::Accepted && reboundAccepted.size() == 1,
+          "rebound actor receives work under its new binding");
+    if (!reboundAccepted.empty()) {
+        AssignmentEvent staleActorStart;
+        staleActorStart.kind = AssignmentEventKind::Start;
+        staleActorStart.group = reboundAccepted[0].lifecycle.group;
+        staleActorStart.membership = reboundAccepted[0].lifecycle.membership;
+        staleActorStart.id = reboundAccepted[0].lifecycle.id;
+        staleActorStart.generation = reboundAccepted[0].lifecycle.generation;
+        staleActorStart.actorGuid = 100;
+        staleActorStart.nowMs = 101;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) ==
+              AuthorityResult::StaleOwnerBinding,
+              "owner events without an originating actor binding are rejected");
+        staleActorStart.actorBinding.value = 1;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) ==
+              AuthorityResult::StaleOwnerBinding,
+              "same GUID with a superseded actor binding cannot start successor work");
+        staleActorStart.actorBinding.value = 2;
+        Check(reboundAuthority.ApplyEvent(staleActorStart) == AuthorityResult::Accepted,
+              "the exact current actor binding can start successor work");
+
+        AssignmentEvent forgedAuthorityEvent = staleActorStart;
+        forgedAuthorityEvent.kind = AssignmentEventKind::Cancel;
+        forgedAuthorityEvent.actorGuid = 0;
+        forgedAuthorityEvent.nowMs = 102;
+        Check(reboundAuthority.ApplyEvent(forgedAuthorityEvent) ==
+              AuthorityResult::LifecycleRejected,
+              "authority-originated events cannot carry a Bot actor binding");
+    }
+}
+
+void TestExpiryAndDeterministicBatchBoundary() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    authority.PublishObservation(MakeObservation(1));
+    AssignmentCandidate expiring = MakeCandidate(200, 907, 5);
+    expiring.hasExpiry = true;
+    expiring.expiresAtMs = 150;
+    std::vector<AuthorizedAssignment> accepted;
+    authority.Arbitrate({expiring}, 100, accepted);
+    Check(accepted.size() == 1, "unexpired proposal receives the global slot");
+    AssignmentId expiredId;
+    if (!accepted.empty())
+        expiredId = accepted[0].lifecycle.id;
+
+    Check(authority.PublishObservation(MakeObservation(2)) == AuthorityResult::Accepted,
+          "next Group observation opens the next arbitration epoch");
+    authority.Arbitrate({MakeCandidate(100, 907, 50)}, 150, accepted);
+    Check(accepted.size() == 1 && accepted[0].lifecycle.ownerGuid == 100,
+          "expired owner releases its slot before the next global arbitration");
+    AuthorizedAssignment old;
+    Check(authority.CopyAssignment(expiredId, old) &&
+          old.lifecycle.state == AssignmentState::Expired,
+          "expired assignment is finalized through the shared lifecycle contract");
+    Check(authority.ActiveCount() == 1, "replacement assignment is the only active slot");
+}
+
+void TestAddressedAssignmentDeliveryAndOwnerLifecycle() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "addressed delivery starts from a complete Group observation");
+
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 909, 50)}, 100, accepted) ==
+          AuthorityResult::Accepted && accepted.size() == 1,
+          "global arbitration creates one owner-addressed assignment");
+    if (accepted.empty())
+        return;
+
+    MemberBindingGeneration binding; binding.value = 1;
+    std::vector<AuthorizedAssignment> pending;
+    Check(authority.CopyPendingAssignmentsForOwner(200, binding, 101, pending) &&
+          pending.empty(),
+          "another Bot cannot read an assignment addressed to this owner");
+    Check(authority.CopyPendingAssignmentsForOwner(100, binding, 101, pending) &&
+          pending.size() == 1 &&
+          pending[0].lifecycle.id == accepted[0].lifecycle.id,
+          "current owner binding receives the pending assignment value");
+
+    AuthorizedAssignment const assignment = pending[0];
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.hasEncounter = assignment.lifecycle.hasEncounter;
+    start.encounter = assignment.lifecycle.encounter;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 102;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "only the addressed current Bot can start the assignment");
+    Check(authority.CopyPendingAssignmentsForOwner(100, binding, 103, pending) &&
+          pending.empty(),
+          "InFlight assignment is not delivered a second time");
+
+    AssignmentEvent succeed = start;
+    succeed.kind = AssignmentEventKind::Succeed;
+    succeed.nowMs = 104;
+    Check(authority.ApplyEvent(succeed) == AuthorityResult::Accepted,
+          "addressed Bot can complete the exact assignment generation");
+    AuthorizedAssignment completed;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, completed) &&
+          completed.lifecycle.state == AssignmentState::Satisfied,
+          "owner completion is retained as a typed terminal");
+    Check(authority.ApplyEvent(succeed) == AuthorityResult::Duplicate,
+          "duplicate owner completion is idempotent");
+
+    Check(authority.PublishObservation(MakeObservation(2, 1,
+          ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "a fresh observation can publish a replacement Bot binding");
+    Check(!authority.CopyPendingAssignmentsForOwner(100, binding, 105, pending),
+          "old actor binding cannot poll assignments after rebind");
+}
+
+void TestInFlightLeaseRenewalAndOwnerOutcomes() {
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "lease renewal starts from a complete Group observation");
+
+    AssignmentCandidate candidate = MakeCandidate(100, 950, 50);
+    candidate.hasExpiry = true;
+    candidate.expiresAtMs = 200;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+          accepted.size() == 1,
+          "expiring AddOwnership proposal receives its Group-wide slot");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const original = accepted[0];
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = original.lifecycle.group;
+    start.membership = original.lifecycle.membership;
+    start.id = original.lifecycle.id;
+    start.generation = original.lifecycle.generation;
+    start.actorGuid = 100;
+    MemberBindingGeneration ownerBinding; ownerBinding.value = 1;
+    start.actorBinding = ownerBinding;
+    start.nowMs = 110;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "owner starts the expiring assignment");
+
+    std::vector<AuthorizedAssignment> inflight;
+    Check(authority.CopyInFlightAssignmentsForOwner(100, ownerBinding, 120, inflight) &&
+          inflight.size() == 1 &&
+          inflight[0].lifecycle.id == original.lifecycle.id,
+          "exact owner binding can poll its InFlight work");
+    Check(authority.CopyInFlightAssignmentsForOwner(200, ownerBinding, 120, inflight) &&
+          inflight.empty(),
+          "another current Bot cannot poll the InFlight assignment");
+
+    AssignmentEvent renew = start;
+    renew.kind = AssignmentEventKind::RenewLease;
+    renew.nowMs = 120;
+    renew.leaseUntilMs = 220;
+    Check(authority.ApplyEvent(renew) == AuthorityResult::Accepted,
+          "current owner extends an InFlight lease within the five-second bound");
+    AuthorizedAssignment renewed;
+    Check(authority.CopyAssignment(original.lifecycle.id, renewed) &&
+          renewed.lifecycle.expiresAtMs == 220 &&
+          renewed.lifecycle.generation == original.lifecycle.generation &&
+          renewed.lifecycle.state == AssignmentState::InFlight,
+          "renewal extends only the deadline and preserves assignment generation/state");
+    Check(authority.ApplyEvent(renew) == AuthorityResult::Duplicate,
+          "exact lease-renewal replay is idempotent");
+
+    AssignmentEvent shorter = renew;
+    shorter.nowMs = 130;
+    shorter.leaseUntilMs = 210;
+    Check(authority.ApplyEvent(shorter) == AuthorityResult::StaleLease,
+          "an older/shorter deadline cannot roll an active lease backwards");
+    AssignmentEvent overlong = renew;
+    overlong.nowMs = 130;
+    overlong.leaseUntilMs = 130 + MaxAssignmentLeaseDurationMs + 1u;
+    Check(authority.ApplyEvent(overlong) == AuthorityResult::InvalidLease,
+          "owner cannot extend the lease beyond the bounded maximum");
+    AssignmentEvent wrongOwner = renew;
+    wrongOwner.actorGuid = 200;
+    wrongOwner.actorBinding.value = 1;
+    wrongOwner.nowMs = 131;
+    wrongOwner.leaseUntilMs = 230;
+    Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,
+          "a different Bot cannot renew the lease");
+    AssignmentEvent staleGeneration = renew;
+    ++staleGeneration.generation.value;
+    staleGeneration.nowMs = 132;
+    staleGeneration.leaseUntilMs = 232;
+    Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
+          "a stale assignment generation cannot renew the lease");
+
+    AssignmentEvent expiredRenewal = renew;
+    expiredRenewal.nowMs = 220;
+    expiredRenewal.leaseUntilMs = 320;
+    Check(authority.ApplyEvent(expiredRenewal) == AuthorityResult::Expired,
+          "an expired InFlight lease cannot be revived by a late owner renewal");
+    AuthorizedAssignment expired;
+    Check(authority.CopyAssignment(original.lifecycle.id, expired) &&
+          expired.lifecycle.state == AssignmentState::Expired &&
+          authority.ActiveCount() == 0,
+          "lease expiry is terminal and releases the shared slot");
+}
+
+void TestOwnerTypedTerminalOutcomes() {
+    struct OutcomeCase {
+        AssignmentEventKind event;
+        AssignmentState state;
+        const char* name;
+    };
+    OutcomeCase const cases[] = {
+        {AssignmentEventKind::Succeed, AssignmentState::Satisfied, "Succeeded"},
+        {AssignmentEventKind::Reject, AssignmentState::Rejected, "Rejected"},
+        {AssignmentEventKind::Fail, AssignmentState::Failed, "Failed"},
+        {AssignmentEventKind::Interrupt, AssignmentState::Interrupted, "Interrupted"}
+    };
+
+    for (std::size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        GroupRaidAssignmentAuthority authority(MakeGroup());
+        Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+              "typed terminal scenario publishes a complete observation");
+
+        AssignmentCandidate candidate = MakeCandidate(
+            100, static_cast<Guid>(960 + index), 50);
+        candidate.hasExpiry = true;
+        candidate.expiresAtMs = 500;
+        std::vector<AuthorizedAssignment> accepted;
+        Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+              accepted.size() == 1,
+              "typed terminal scenario arbitrates one owner-addressed row");
+        if (accepted.empty())
+            continue;
+
+        AssignmentRecord const original = accepted[0].lifecycle;
+        AssignmentEvent start;
+        start.kind = AssignmentEventKind::Start;
+        start.group = original.group;
+        start.membership = original.membership;
+        start.id = original.id;
+        start.generation = original.generation;
+        start.actorGuid = 100;
+        start.actorBinding.value = 1;
+        start.nowMs = 110;
+        Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+              "typed terminal owner first enters InFlight");
+
+        AssignmentEvent wrongOwner = start;
+        wrongOwner.kind = cases[index].event;
+        wrongOwner.actorGuid = 200;
+        wrongOwner.actorBinding.value = 1;
+        wrongOwner.nowMs = 120;
+        Check(authority.ApplyEvent(wrongOwner) == AuthorityResult::LifecycleRejected,
+              "non-owner cannot report a typed terminal");
+
+        AssignmentEvent terminal = start;
+        terminal.kind = cases[index].event;
+        terminal.nowMs = 121;
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Accepted,
+              "owner reports the selected typed terminal outcome");
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Duplicate,
+              "duplicate typed terminal replay is idempotent");
+
+        AuthorizedAssignment completed;
+        Check(authority.CopyAssignment(original.id, completed) &&
+              completed.lifecycle.state == cases[index].state &&
+              authority.ActiveCount() == 0,
+              "typed terminal is retained and releases the Group-wide slot");
+
+        AssignmentEvent stale = terminal;
+        ++stale.generation.value;
+        stale.nowMs = 122;
+        Check(authority.ApplyEvent(stale) == AuthorityResult::LifecycleRejected,
+              "terminal replay with a stale generation is fenced");
+    }
+}
+
+void TestExactCoreActionAssignmentCorrelation()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "action correlation starts from one complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 970, 50)}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "Group authority creates an addressed action responsibility");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const assignment = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent startEvent;
+    startEvent.kind = AssignmentEventKind::Start;
+    startEvent.group = assignment.lifecycle.group;
+    startEvent.membership = assignment.lifecycle.membership;
+    startEvent.id = assignment.lifecycle.id;
+    startEvent.generation = assignment.lifecycle.generation;
+    startEvent.actorGuid = 100;
+    startEvent.actorBinding = binding;
+    startEvent.nowMs = 101;
+    Check(authority.ApplyEvent(startEvent) == AuthorityResult::Accepted,
+          "exact owner enters InFlight before action dispatch");
+
+    AssignmentEvent bind = startEvent;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.actionId = 0xabc123u;
+    bind.actionTargetGuid = 970;
+    bind.actionSpellId = 585u;
+    bind.nowMs = 102;
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+          "owner binds the real Core action to its exact assignment generation");
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Duplicate,
+          "exact action binding replay is idempotent");
+
+    AuthorizedAssignment bound;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.executionActionId == bind.actionId &&
+              bound.lifecycle.executionTargetGuid == bind.actionTargetGuid &&
+              bound.lifecycle.executionSpellId == bind.actionSpellId &&
+              bound.lifecycle.state == AssignmentState::InFlight,
+          "assignment retains the exact Core action identity without changing generation");
+
+    AssignmentEvent actionCannotCompleteResponsibility = bind;
+    actionCannotCompleteResponsibility.kind = AssignmentEventKind::Succeed;
+    actionCannotCompleteResponsibility.nowMs = 102;
+    Check(authority.ApplyEvent(actionCannotCompleteResponsibility) ==
+              AuthorityResult::LifecycleRejected,
+          "a Core action identity cannot be used as an assignment-level completion");
+
+    AssignmentEvent foreignActionTerminal = bind;
+    foreignActionTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
+    foreignActionTerminal.actionId += 1;
+    foreignActionTerminal.nowMs = 103;
+    Check(authority.ApplyEvent(foreignActionTerminal) == AuthorityResult::LifecycleRejected,
+          "another Engine/Core action cannot report against this assignment");
+
+    AssignmentEvent wrongTargetTerminal = bind;
+    wrongTargetTerminal.kind = AssignmentEventKind::CoreActionFailed;
+    wrongTargetTerminal.actionTargetGuid += 1;
+    wrongTargetTerminal.nowMs = 104;
+    Check(authority.ApplyEvent(wrongTargetTerminal) == AuthorityResult::LifecycleRejected,
+          "a terminal for a different Core target cannot be recorded");
+
+    AssignmentEvent wrongSpellTerminal = bind;
+    wrongSpellTerminal.kind = AssignmentEventKind::CoreActionInterrupted;
+    wrongSpellTerminal.actionSpellId = 118u;
+    wrongSpellTerminal.nowMs = 105;
+    Check(authority.ApplyEvent(wrongSpellTerminal) == AuthorityResult::LifecycleRejected,
+          "a terminal for a different Core spell cannot be recorded");
+
+    AssignmentEvent wrongOwnerTerminal = bind;
+    wrongOwnerTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
+    wrongOwnerTerminal.actorGuid = 200;
+    wrongOwnerTerminal.actorBinding = binding;
+    wrongOwnerTerminal.nowMs = 106;
+    Check(authority.ApplyEvent(wrongOwnerTerminal) == AuthorityResult::LifecycleRejected,
+          "a peer Bot cannot report another owner's Core action terminal");
+
+    AssignmentEvent actionSucceeded = bind;
+    actionSucceeded.kind = AssignmentEventKind::CoreActionSucceeded;
+    actionSucceeded.nowMs = 107;
+    Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Accepted,
+          "matching Core action terminal is recorded under the global assignment");
+    Check(authority.ApplyEvent(actionSucceeded) == AuthorityResult::Duplicate,
+          "matching Core action terminal replay is idempotent");
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::InFlight &&
+              !bound.lifecycle.executionActionId &&
+              bound.lifecycle.lastCoreActionId == bind.actionId &&
+              bound.lifecycle.lastCoreActionTargetGuid == bind.actionTargetGuid &&
+              bound.lifecycle.lastCoreActionSpellId == bind.actionSpellId &&
+              bound.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Succeeded &&
+              authority.ActiveCount() == 1u,
+          "Core action completion is recorded without satisfying the long-lived AddOwnership slot");
+
+    AssignmentEvent failedBind = startEvent;
+    failedBind.kind = AssignmentEventKind::BindAction;
+    failedBind.actionId = 0xabc124u;
+    failedBind.actionTargetGuid = 970;
+    failedBind.actionSpellId = 585u;
+    failedBind.nowMs = 108;
+    Check(authority.ApplyEvent(failedBind) == AuthorityResult::Accepted,
+          "the same InFlight responsibility may bind a successor Core action");
+    AssignmentEvent actionFailed = failedBind;
+    actionFailed.kind = AssignmentEventKind::CoreActionFailed;
+    actionFailed.nowMs = 109;
+    Check(authority.ApplyEvent(actionFailed) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionFailed) == AuthorityResult::Duplicate,
+          "a failed Core action is recorded and replayed without ending the responsibility");
+
+    AssignmentEvent interruptedBind = startEvent;
+    interruptedBind.kind = AssignmentEventKind::BindAction;
+    interruptedBind.actionId = 0xabc125u;
+    interruptedBind.actionTargetGuid = 970;
+    interruptedBind.actionSpellId = 585u;
+    interruptedBind.nowMs = 110;
+    Check(authority.ApplyEvent(interruptedBind) == AuthorityResult::Accepted,
+          "a later action can be bound after the prior failure terminal");
+    AssignmentEvent actionInterrupted = interruptedBind;
+    actionInterrupted.kind = AssignmentEventKind::CoreActionInterrupted;
+    actionInterrupted.nowMs = 111;
+    Check(authority.ApplyEvent(actionInterrupted) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionInterrupted) == AuthorityResult::Duplicate,
+          "an interrupted Core action is nested and idempotent");
+
+    AssignmentEvent rejectedBind = startEvent;
+    rejectedBind.kind = AssignmentEventKind::BindAction;
+    rejectedBind.actionId = 0xabc126u;
+    rejectedBind.actionTargetGuid = 970;
+    rejectedBind.actionSpellId = 585u;
+    rejectedBind.nowMs = 112;
+    Check(authority.ApplyEvent(rejectedBind) == AuthorityResult::Accepted,
+          "a rejected dispatch attempt has an exact action identity");
+    AssignmentEvent actionRejected = rejectedBind;
+    actionRejected.kind = AssignmentEventKind::CoreActionRejected;
+    actionRejected.nowMs = 113;
+    Check(authority.ApplyEvent(actionRejected) == AuthorityResult::Accepted &&
+              authority.ApplyEvent(actionRejected) == AuthorityResult::Duplicate,
+          "a rejected Core dispatch attempt is recorded without releasing ownership");
+
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::InFlight &&
+              !bound.lifecycle.executionActionId &&
+              bound.lifecycle.lastCoreActionId == rejectedBind.actionId &&
+              bound.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Rejected &&
+              authority.ActiveCount() == 1u,
+          "failed/interrupted/rejected actions all leave the assignment InFlight");
+
+    AssignmentEvent assignmentCompleted = startEvent;
+    assignmentCompleted.kind = AssignmentEventKind::Succeed;
+    assignmentCompleted.nowMs = 114;
+    Check(authority.ApplyEvent(assignmentCompleted) == AuthorityResult::Accepted,
+          "the responsibility completes only on its own owner-level completion evidence");
+    Check(authority.CopyAssignment(assignment.lifecycle.id, bound) &&
+              bound.lifecycle.state == AssignmentState::Satisfied &&
+              authority.ActiveCount() == 0u,
+          "owner-level completion, not one successful spell, releases the Group-wide slot");
+
+    AssignmentEvent staleGeneration = actionSucceeded;
+    ++staleGeneration.generation.value;
+    staleGeneration.nowMs = 115;
+    Check(authority.ApplyEvent(staleGeneration) == AuthorityResult::LifecycleRejected,
+          "a stale AssignmentGeneration cannot replay a Core action terminal");
+}
+
+void TestHealCoreActionIdentityAndTerminalCorrelation()
+{
+    struct HealTerminalCase {
+        AssignmentEventKind kind;
+        CoreActionOutcome outcome;
+        const char* name;
+    };
+    HealTerminalCase const cases[] = {
+        {AssignmentEventKind::CoreActionSucceeded, CoreActionOutcome::Succeeded, "Succeeded"},
+        {AssignmentEventKind::CoreActionFailed, CoreActionOutcome::Failed, "Failed"},
+        {AssignmentEventKind::CoreActionInterrupted, CoreActionOutcome::Interrupted, "Interrupted"},
+        {AssignmentEventKind::CoreActionRejected, CoreActionOutcome::Rejected, "Rejected"}
+    };
+
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "Heal action correlation starts from one complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    AssignmentCandidate const candidate = MakeHealCandidate(100, 200, 4, 50);
+    Check(authority.Arbitrate({candidate}, 100, accepted) == AuthorityResult::Accepted &&
+              accepted.size() == 1,
+          "global authority assigns one exact Priest Heal coverage slot");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const assignment = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 101;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the exact Priest owner acknowledges its Heal slot into InFlight");
+
+    AssignmentEvent wrongHealSpell = start;
+    wrongHealSpell.kind = AssignmentEventKind::BindAction;
+    wrongHealSpell.actionId = 0x6ea100u;
+    wrongHealSpell.actionTargetGuid = 200;
+    wrongHealSpell.actionSpellId = assignment.healSpellId + 1u;
+    wrongHealSpell.nowMs = 102;
+    Check(authority.ApplyEvent(wrongHealSpell) == AuthorityResult::LifecycleRejected,
+          "a Heal slot cannot bind a different spell than its arbitrated profile");
+
+    AssignmentEvent wrongHealTarget = wrongHealSpell;
+    wrongHealTarget.actionSpellId = assignment.healSpellId;
+    wrongHealTarget.actionTargetGuid = 100;
+    Check(authority.ApplyEvent(wrongHealTarget) == AuthorityResult::LifecycleRejected,
+          "a Heal slot cannot bind an action targeting another Group member");
+
+    std::uint64_t const actionIds[] = {
+        0x6ea101u, 0x6ea102u, 0x6ea103u, 0x6ea104u
+    };
+    AssignmentEvent lastTerminal;
+    for (std::size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        AssignmentEvent bind = start;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.actionId = actionIds[index];
+        bind.actionTargetGuid = assignment.slot.subjectGuid;
+        bind.actionSpellId = assignment.healSpellId;
+        bind.nowMs = 110u + static_cast<std::uint32_t>(index * 10u);
+        Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+              "Heal Core Action binds exact ActionId, recipient and assigned direct-Heal spell");
+
+        AssignmentEvent wrongAction = bind;
+        wrongAction.kind = cases[index].kind;
+        ++wrongAction.actionId;
+        wrongAction.nowMs += 1u;
+        Check(authority.ApplyEvent(wrongAction) == AuthorityResult::LifecycleRejected,
+              "Heal terminal with a different ActionId is rejected");
+
+        AssignmentEvent wrongTarget = bind;
+        wrongTarget.kind = cases[index].kind;
+        ++wrongTarget.actionTargetGuid;
+        wrongTarget.nowMs += 2u;
+        Check(authority.ApplyEvent(wrongTarget) == AuthorityResult::LifecycleRejected,
+              "Heal terminal for a different recipient is rejected");
+
+        AssignmentEvent wrongSpell = bind;
+        wrongSpell.kind = cases[index].kind;
+        ++wrongSpell.actionSpellId;
+        wrongSpell.nowMs += 3u;
+        Check(authority.ApplyEvent(wrongSpell) == AuthorityResult::LifecycleRejected,
+              "Heal terminal for a different spell is rejected");
+
+        AssignmentEvent terminal = bind;
+        terminal.kind = cases[index].kind;
+        terminal.nowMs += 4u;
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Accepted,
+              "the exact Heal Core terminal outcome is recorded");
+        Check(authority.ApplyEvent(terminal) == AuthorityResult::Duplicate,
+              "replaying the exact Heal Core terminal is idempotent");
+
+        AuthorizedAssignment afterTerminal;
+        Check(authority.CopyAssignment(assignment.lifecycle.id, afterTerminal) &&
+                  afterTerminal.lifecycle.state == AssignmentState::InFlight &&
+                  !afterTerminal.lifecycle.executionActionId &&
+                  afterTerminal.lifecycle.lastCoreActionId == bind.actionId &&
+                  afterTerminal.lifecycle.lastCoreActionTargetGuid ==
+                      assignment.slot.subjectGuid &&
+                  afterTerminal.lifecycle.lastCoreActionSpellId ==
+                      assignment.healSpellId &&
+                  afterTerminal.lifecycle.lastCoreActionOutcome == cases[index].outcome &&
+                  authority.ActiveCount() == 1u,
+              "Heal Core outcome is nested under, and does not release, the Group-wide responsibility");
+        lastTerminal = terminal;
+    }
+
+    // Rebinding the same stable Bot GUID creates a new actor generation. The
+    // previous Map/AI instance cannot report a delayed Core terminal afterward.
+    Check(authority.PublishObservation(MakeObservation(
+              2, 1, ObservationCompleteness::Complete, 2)) == AuthorityResult::Accepted,
+          "a new observation publishes the successor Bot binding");
+    AuthorizedAssignment retired;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, retired) &&
+              retired.lifecycle.state == AssignmentState::Cancelled &&
+              authority.ActiveCount() == 0u,
+          "Group authority retires the predecessor Heal assignment on Bot rebind");
+    Check(authority.ApplyEvent(lastTerminal) == AuthorityResult::StaleOwnerBinding,
+          "a late Heal terminal from the predecessor Bot binding is fenced");
+}
+
+void TestActionCorrelationIsClearedOnTransfer()
+{
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
+          "action transfer starts from a complete Group observation");
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({MakeCandidate(100, 972, 50)}, 100, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1,
+          "Group authority assigns the action-transfer responsibility");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const original = accepted[0];
+    MemberBindingGeneration binding;
+    binding.value = 1;
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = original.lifecycle.group;
+    start.membership = original.lifecycle.membership;
+    start.id = original.lifecycle.id;
+    start.generation = original.lifecycle.generation;
+    start.actorGuid = 100;
+    start.actorBinding = binding;
+    start.nowMs = 101;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "predecessor owner enters InFlight");
+    AssignmentEvent bind = start;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.actionId = 0x1111u;
+    bind.actionTargetGuid = 972;
+    bind.actionSpellId = 585u;
+    bind.nowMs = 102;
+    Check(authority.ApplyEvent(bind) == AuthorityResult::Accepted,
+          "predecessor binds its exact Core action");
+    AssignmentEvent predecessorActionTerminal = bind;
+    predecessorActionTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
+    predecessorActionTerminal.nowMs = 103;
+    Check(authority.ApplyEvent(predecessorActionTerminal) == AuthorityResult::Accepted,
+          "predecessor action result is retained before ownership transfer");
+
+    AssignmentEvent transfer = start;
+    transfer.kind = AssignmentEventKind::Transfer;
+    transfer.actorGuid = 0;
+    transfer.actorBinding = MemberBindingGeneration();
+    transfer.newOwnerGuid = 200;
+    transfer.nowMs = 104;
+    Check(authority.ApplyEvent(transfer, binding) == AuthorityResult::Accepted,
+          "global authority transfers the active responsibility");
+    AuthorizedAssignment successor;
+    Check(authority.CopyAssignment(original.lifecycle.id, successor) &&
+              successor.lifecycle.ownerGuid == 200 &&
+              successor.lifecycle.generation.value ==
+                  original.lifecycle.generation.value + 1u &&
+              successor.lifecycle.state == AssignmentState::Transferred &&
+              successor.lifecycle.executionActionId == 0u &&
+              successor.lifecycle.executionTargetGuid == 0u &&
+              successor.lifecycle.executionSpellId == 0u &&
+              successor.lifecycle.lastCoreActionId == 0u &&
+              successor.lifecycle.lastCoreActionTargetGuid == 0u &&
+              successor.lifecycle.lastCoreActionSpellId == 0u &&
+              successor.lifecycle.lastCoreActionOutcome == CoreActionOutcome::None,
+          "successor generation starts with no predecessor action identity");
+
+    AssignmentEvent staleTerminal = predecessorActionTerminal;
+    staleTerminal.nowMs = 105;
+    Check(authority.ApplyEvent(staleTerminal) == AuthorityResult::LifecycleRejected,
+          "predecessor Core terminal is fenced after transfer");
+
+    AssignmentEvent successorStart = start;
+    successorStart.generation = successor.lifecycle.generation;
+    successorStart.actorGuid = 200;
+    successorStart.nowMs = 106;
+    Check(authority.ApplyEvent(successorStart) == AuthorityResult::Accepted,
+          "new owner starts the transferred generation");
+    AssignmentEvent successorBind = successorStart;
+    successorBind.kind = AssignmentEventKind::BindAction;
+    successorBind.actionId = 0x2222u;
+    successorBind.actionTargetGuid = 972;
+    successorBind.actionSpellId = 585u;
+    successorBind.nowMs = 107;
+    Check(authority.ApplyEvent(successorBind) == AuthorityResult::Accepted,
+          "successor binds an independent Core action identity");
+    AssignmentEvent successorTerminal = successorBind;
+    successorTerminal.kind = AssignmentEventKind::CoreActionSucceeded;
+    successorTerminal.nowMs = 108;
+    Check(authority.ApplyEvent(successorTerminal) == AuthorityResult::Accepted,
+          "successor Core action result is attached only to the transferred generation");
+    AuthorizedAssignment afterAction;
+    Check(authority.CopyAssignment(original.lifecycle.id, afterAction) &&
+              afterAction.lifecycle.state == AssignmentState::InFlight &&
+              afterAction.lifecycle.lastCoreActionId == successorBind.actionId &&
+              afterAction.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Succeeded,
+          "successor action completion preserves the still-active responsibility");
+    AssignmentEvent responsibilityComplete = successorStart;
+    responsibilityComplete.kind = AssignmentEventKind::Succeed;
+    responsibilityComplete.nowMs = 109;
+    Check(authority.ApplyEvent(responsibilityComplete) == AuthorityResult::Accepted,
+          "successor owner later completes the long-lived assignment explicitly");
+}
+
+void TestRaidScaleOwnerLifecycleAt5_20_40()
+{
+    std::uint32_t const memberCounts[] = {5u, 20u, 40u};
+    for (std::size_t scenario = 0;
+         scenario < sizeof(memberCounts) / sizeof(memberCounts[0]); ++scenario)
+    {
+        std::uint32_t const memberCount = memberCounts[scenario];
+        std::uint32_t const mapCount = memberCount == 5u ? 1u : 4u;
+        GroupRaidObservation observation;
+        observation.group = MakeGroup();
+        observation.membership.value = 1u;
+        observation.epoch.value = 1u;
+        observation.sampledAtMs = 100u;
+        observation.completeness = ObservationCompleteness::Complete;
+        observation.rosterType = memberCount == 5u
+            ? GroupRosterType::Party : GroupRosterType::Raid;
+
+        std::map<std::uint32_t, std::uint32_t> partitionMemberCounts;
+        std::uint32_t expectedBots = 0u;
+        for (std::uint32_t index = 0; index < memberCount; ++index)
+        {
+            std::uint32_t const partitionIndex = index % mapCount;
+            std::uint32_t const mapId = 100u + partitionIndex;
+            bool const isBot = ((index / mapCount) % 2u) == 0u;
+
+            GroupRaidObservationMember member;
+            member.rosterMember.guid = static_cast<Guid>(1000u + index);
+            member.rosterMember.subgroup = memberCount == 5u
+                ? 0u : static_cast<std::uint8_t>(index / 5u);
+            member.rosterMember.participantKind = isBot
+                ? GroupParticipantKind::Bot : GroupParticipantKind::Human;
+            member.rosterMember.participantProvenance = isBot
+                ? GroupParticipantProvenance::PlayerBotRegistry
+                : GroupParticipantProvenance::LiveWorldSession;
+            member.completeness = ObservationCompleteness::Complete;
+            member.hasMapObservation = true;
+            member.partition.mapId = mapId;
+            member.partition.instanceId = 1001u;
+            member.partition.lifetimeGeneration = 1u;
+            member.mapObservation.memberGuid = member.rosterMember.guid;
+            member.mapObservation.bindingGeneration.value = 1u;
+            if (isBot)
+            {
+                member.mapObservation.validFields =
+                    MemberFieldCombat | MemberFieldTarget;
+                member.mapObservation.alive = true;
+                member.mapObservation.inCombat = true;
+                member.mapObservation.victimGuid =
+                    static_cast<Guid>(900000u + index);
+                ++expectedBots;
+            }
+            else
+            {
+                member.mapObservation.validFields = MemberFieldHealthResources;
+                member.mapObservation.health = 100u;
+                member.mapObservation.maxHealth = 100u;
+            }
+            ++partitionMemberCounts[mapId];
+            observation.members.push_back(member);
+        }
+
+        for (std::map<std::uint32_t, std::uint32_t>::const_iterator it =
+                 partitionMemberCounts.begin();
+             it != partitionMemberCounts.end(); ++it)
+        {
+            GroupRaidObservationPartition partition;
+            partition.partition.mapId = it->first;
+            partition.partition.instanceId = 1001u;
+            partition.partition.lifetimeGeneration = 1u;
+            partition.epoch = observation.epoch;
+            partition.sampledAtMs = observation.sampledAtMs;
+            partition.completeness = ObservationCompleteness::Complete;
+            partition.memberCount = it->second;
+            partition.fresh = true;
+            partition.usable = true;
+            observation.partitions.push_back(partition);
+        }
+
+        GroupRaidAssignmentAuthority authority(MakeGroup());
+        Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+              "5/20/40 mixed Group observation is accepted by one authority");
+
+        GroupRaidCandidateBatch batch;
+        Check(BuildGroupRaidCandidateBatch(
+                  observation, 101u, 4000u, batch) ==
+                  CandidateProductionResult::Produced,
+              "5/20/40 raid-wide candidate producer returns eligible Bot work");
+        Check(batch.observedBotMembers == expectedBots &&
+              batch.eligibleBotMembers == expectedBots &&
+              batch.sourcePartitionCount == mapCount &&
+              batch.candidates.size() == expectedBots,
+              "all eligible Bots contribute from every represented Map partition");
+
+        std::vector<AuthorizedAssignment> accepted;
+        Check(authority.Arbitrate(batch.candidates, 101u, accepted) ==
+                  AuthorityResult::Accepted &&
+              accepted.size() == expectedBots,
+              "one Group-wide authority arbitrates the complete 5/20/40 batch");
+        if (accepted.size() != expectedBots || accepted.empty())
+            continue;
+
+        for (std::size_t index = 0; index < accepted.size(); ++index)
+        {
+            AuthorizedAssignment const assignment = accepted[index];
+            Guid const ownerGuid = assignment.lifecycle.ownerGuid;
+            MemberBindingGeneration const ownerBinding = assignment.ownerBinding;
+            std::size_t const otherIndex = (index + 1u) % accepted.size();
+            Guid const otherOwnerGuid =
+                accepted[otherIndex].lifecycle.ownerGuid;
+            MemberBindingGeneration const otherOwnerBinding =
+                accepted[otherIndex].ownerBinding;
+
+            std::vector<AuthorizedAssignment> pending;
+            Check(authority.CopyPendingAssignmentsForOwner(
+                      ownerGuid, ownerBinding, 102u, pending) &&
+                  pending.size() == 1u &&
+                  pending[0].lifecycle.id == assignment.lifecycle.id,
+                  "only the exact addressed Bot binding receives its owner row");
+
+            std::vector<AuthorizedAssignment> wrongOwnerRows;
+            bool const wrongOwnerCanPoll =
+                authority.CopyPendingAssignmentsForOwner(
+                    otherOwnerGuid, otherOwnerBinding, 102u, wrongOwnerRows);
+            bool const peerRowLeaked = std::any_of(
+                wrongOwnerRows.begin(), wrongOwnerRows.end(),
+                [&](AuthorizedAssignment const& row) {
+                    return row.lifecycle.id == assignment.lifecycle.id;
+                });
+            Check(wrongOwnerCanPoll && !peerRowLeaked,
+                  "another live Bot cannot read a peer's assignment row");
+
+            AssignmentEvent start;
+            start.kind = AssignmentEventKind::Start;
+            start.group = assignment.lifecycle.group;
+            start.membership = assignment.lifecycle.membership;
+            start.hasEncounter = assignment.lifecycle.hasEncounter;
+            start.encounter = assignment.lifecycle.encounter;
+            start.id = assignment.lifecycle.id;
+            start.generation = assignment.lifecycle.generation;
+            start.actorGuid = ownerGuid;
+            start.actorBinding = ownerBinding;
+            start.nowMs = 103u;
+            Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+                  "the addressed owner starts its exact lifecycle generation");
+
+            std::vector<AuthorizedAssignment> inFlight;
+            Check(authority.CopyInFlightAssignmentsForOwner(
+                      ownerGuid, ownerBinding, 104u, inFlight) &&
+                  inFlight.size() == 1u &&
+                  inFlight[0].lifecycle.id == assignment.lifecycle.id,
+                  "the exact owner can observe its InFlight row at raid scale");
+
+            AssignmentEvent succeed = start;
+            succeed.kind = AssignmentEventKind::Succeed;
+            succeed.nowMs = 105u;
+            Check(authority.ApplyEvent(succeed) == AuthorityResult::Accepted &&
+                  authority.ApplyEvent(succeed) == AuthorityResult::Duplicate,
+                  "owner terminal and exact replay remain idempotent at raid scale");
+            AuthorizedAssignment completed;
+            Check(authority.CopyAssignment(
+                      assignment.lifecycle.id, completed) &&
+                  completed.lifecycle.state == AssignmentState::Satisfied,
+                  "completed owner lifecycle is retained as a terminal record");
+        }
+
+        Check(authority.ActiveCount() == 0u,
+              "5/20/40 lifecycle batch releases all global responsibility slots");
+    }
+}
+
+void TestProcessWideRegistryAndLifetimeFencing() {
+    GroupRaidAssignmentAuthorityRegistry& registry =
+        GroupRaidAssignmentAuthorityRegistry::Instance();
+    GroupIdentity group = MakeGroup();
+    std::shared_ptr<GroupRaidAssignmentAuthority> first = registry.Acquire(group);
+    std::shared_ptr<GroupRaidAssignmentAuthority> second = registry.Acquire(group);
+    Check(first && second && first.get() == second.get(),
+          "all consumers acquire one process-wide authority for a Group lifetime");
+    if (!first || !second)
+        return;
+
+    first->PublishObservation(MakeObservation(1));
+    std::vector<AuthorizedAssignment> accepted;
+    Check(second->Arbitrate({MakeCandidate(100, 908, 10)}, 100, accepted) ==
+          AuthorityResult::Accepted && accepted.size() == 1 && first->ActiveCount() == 1,
+          "separate callers share one global assignment namespace");
+
+    std::vector<std::shared_ptr<GroupRaidAssignmentAuthority> > handles(8);
+    std::vector<std::thread> threads;
+    for (std::size_t i = 0; i < handles.size(); ++i)
+        threads.push_back(std::thread([&registry, &handles, group, i]() {
+            handles[i] = registry.Acquire(group);
+        }));
+    for (std::thread& thread : threads)
+        thread.join();
+    bool allSame = true;
+    for (std::shared_ptr<GroupRaidAssignmentAuthority> const& handle : handles)
+        allSame = allSame && handle && handle.get() == first.get();
+    Check(allSame, "concurrent consumers cannot create duplicate Group authorities");
+
+    GroupIdentity successor = group;
+    ++successor.generation;
+    std::shared_ptr<GroupRaidAssignmentAuthority> next = registry.Acquire(successor);
+    Check(next && next.get() != first.get(),
+          "new Group lifetime receives a distinct authority");
+    Check(first->Arbitrate({}, 101, accepted) == AuthorityResult::Retired,
+          "superseded authority is fenced even while stale shared handles exist");
+    Check(!registry.Acquire(group), "older Group generation cannot resurrect authority");
+    Check(registry.Retire(successor), "Group lifetime retirement releases current authority");
+    Check(!registry.Acquire(successor), "retired Group lifetime cannot be reacquired");
+    GroupIdentity later = successor;
+    ++later.generation;
+    Check(static_cast<bool>(registry.Acquire(later)),
+          "strictly newer Group lifetime can acquire a fresh authority");
+    registry.Retire(later);
+
+    GroupIdentity absent = later;
+    ++absent.generation;
+    std::shared_ptr<GroupRaidAssignmentAuthority> absentAuthority =
+        registry.Acquire(absent);
+    Check(static_cast<bool>(absentAuthority),
+          "new current Group lifetime can acquire after prior retirement");
+    std::vector<GroupIdentity> activeGroups;
+    Check(registry.RetireAbsentGroups(activeGroups) == 1u,
+          "authoritative frame absence retires the Group authority");
+    std::vector<AssignmentCandidate> noCandidates;
+    Check(absentAuthority->Arbitrate(
+              noCandidates, 102, accepted) == AuthorityResult::Retired,
+          "absent Group lifetime fences retained authority handles");
+    Check(!registry.Acquire(absent),
+          "absent Group lifetime remains tombstoned against stale reacquisition");
+    GroupIdentity replacement = absent;
+    ++replacement.generation;
+    Check(static_cast<bool>(registry.Acquire(replacement)),
+          "a strictly newer Group lifetime can replace the tombstone");
+    registry.Retire(replacement);
+}
+
+}
+int main() {
+    TestHealAssignmentsAllowMultipleOwnersPerTarget();
+    TestHealAssignmentCancelledWhenTargetMovesToAnotherMap();
+    TestGroupIdentityAndGlobalConflict();
+    TestPriorityAndAtomicTransferFencing();
+    TestMembershipAndPartialFencing();
+    TestWrongGroupAndBindingDrift();
+    TestExpiryAndDeterministicBatchBoundary();
+    TestAddressedAssignmentDeliveryAndOwnerLifecycle();
+    TestInFlightLeaseRenewalAndOwnerOutcomes();
+    TestOwnerTypedTerminalOutcomes();
+    TestExactCoreActionAssignmentCorrelation();
+    TestHealCoreActionIdentityAndTerminalCorrelation();
+    TestActionCorrelationIsClearedOnTransfer();
+    TestRaidScaleOwnerLifecycleAt5_20_40();
+    TestProcessWideRegistryAndLifetimeFencing();
+    if (failures) return EXIT_FAILURE;
+    std::cout << "PASS: Group/Raid global Assignment authority tests" << std::endl;
+    return EXIT_SUCCESS;
+}

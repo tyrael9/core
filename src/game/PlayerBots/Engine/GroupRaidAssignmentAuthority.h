@@ -1,0 +1,759 @@
+#ifndef MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_AUTHORITY_H
+#define MANGOS_PARTYBOT_GROUP_RAID_ASSIGNMENT_AUTHORITY_H
+
+#include "GroupRaidObservationReducer.h"
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+namespace PartyBotEngine {
+namespace GroupRaid {
+
+// Phase 4 authority is rooted only in GroupIdentity. Map and subgroup are
+// deliberately absent from the authority key and from the conflict namespace.
+enum class AssignmentResponsibility : std::uint8_t
+{
+    PrimaryTarget, AddOwnership, Peel, DpsAssist, Healer, CrowdControl,
+    Interrupt, Dispel, EncounterMechanic, WorldInteraction
+};
+
+struct AssignmentSlot
+{
+    AssignmentResponsibility responsibility = AssignmentResponsibility::PrimaryTarget;
+    Guid subjectGuid = 0;
+    std::uint32_t discriminator = 0;
+};
+
+inline bool operator<(AssignmentSlot const& a, AssignmentSlot const& b)
+{
+    if (a.responsibility != b.responsibility)
+        return static_cast<std::uint8_t>(a.responsibility) <
+            static_cast<std::uint8_t>(b.responsibility);
+    if (a.subjectGuid != b.subjectGuid)
+        return a.subjectGuid < b.subjectGuid;
+    return a.discriminator < b.discriminator;
+}
+
+struct AssignmentCandidate
+{
+    AssignmentSlot slot;
+    Guid ownerGuid = 0;
+    MemberBindingGeneration ownerBinding;
+    std::uint32_t priority = 0;
+    AssignmentId id;
+    std::uint32_t expiresAtMs = 0;
+    bool hasExpiry = true;
+    // Heal-only, value-owned execution profile. coverageAmount is the
+    // conservative amount reserved by this assignment, not a target lock.
+    std::uint32_t healSpellId = 0;
+    std::uint32_t healCoverageAmount = 0;
+    std::uint32_t healManaCost = 0;
+    std::uint32_t healCastTimeMs = 0;
+};
+
+struct AuthorizedAssignment
+{
+    AssignmentRecord lifecycle;
+    AssignmentSlot slot;
+    MemberBindingGeneration ownerBinding;
+    std::uint32_t priority = 0;
+    std::uint32_t healSpellId = 0;
+    std::uint32_t healCoverageAmount = 0;
+    std::uint32_t healManaCost = 0;
+    std::uint32_t healCastTimeMs = 0;
+};
+
+enum class AuthorityResult : std::uint8_t
+{
+    Accepted, Duplicate, InvalidGroup, WrongGroup, StaleMembership,
+    StaleObservation, IncompleteObservation, InvalidCandidate, OwnerUnavailable,
+    SlotConflict, MissingAssignment, LifecycleRejected, GenerationExhausted,
+    IdExhausted, AlreadyArbitrated, StaleOwnerBinding, Expired, Retired,
+    InvalidLease, StaleLease
+};
+
+class GroupRaidAssignmentAuthority
+{
+public:
+    explicit GroupRaidAssignmentAuthority(GroupIdentity group) : m_group(group) {}
+
+    GroupIdentity GetGroupIdentity() const { return m_group; }
+
+    // Only Complete, current Group-wide observations can authorize arbitration.
+    // A Partial/Unknown update invalidates the previous decision context.
+    AuthorityResult PublishObservation(GroupRaidObservation const& observation)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (!m_group.IsValid())
+            return AuthorityResult::InvalidGroup;
+        if (observation.group != m_group)
+            return AuthorityResult::WrongGroup;
+        if (!observation.membership.IsValid() || !observation.epoch.IsValid() ||
+            !IsValidObservationCompleteness(observation.completeness) ||
+            (observation.completeness == ObservationCompleteness::Complete &&
+             !CompleteObservationIsWellFormed(observation)))
+            return AuthorityResult::StaleObservation;
+        if (m_hasObservation) {
+            if (observation.membership.value < m_observation.membership.value)
+                return AuthorityResult::StaleMembership;
+            if (observation.epoch.value <= m_observation.epoch.value)
+                return AuthorityResult::StaleObservation;
+        }
+        m_observation = observation;
+        m_hasObservation = true;
+        m_observationUsable =
+            observation.completeness == ObservationCompleteness::Complete;
+        m_arbitratedCurrentObservation = false;
+        if (!m_observationUsable)
+            CancelAllActiveLocked();
+        else
+            ReconcileAssignmentsLocked();
+        return m_observationUsable ? AuthorityResult::Accepted :
+            AuthorityResult::IncompleteObservation;
+    }
+
+    // Candidate ordering is deterministic across the whole Group: priority
+    // descending, then owner GUID, subject GUID, responsibility and discriminator.
+    // No subgroup/Map-local coordinator participates in arbitration.
+    AuthorityResult Arbitrate(std::vector<AssignmentCandidate> candidates,
+                              std::uint32_t nowMs,
+                              std::vector<AuthorizedAssignment>& accepted)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        accepted.clear();
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (!m_hasObservation || !m_observationUsable)
+            return AuthorityResult::IncompleteObservation;
+        // The caller must submit the complete Group-wide candidate set exactly
+        // once for this observation epoch. Per-Bot incremental arbitration
+        // would make ownership depend on scheduler arrival order.
+        if (m_arbitratedCurrentObservation)
+            return AuthorityResult::AlreadyArbitrated;
+        m_arbitratedCurrentObservation = true;
+        ExpireAssignmentsLocked(nowMs);
+
+        std::sort(candidates.begin(), candidates.end(),
+            [](AssignmentCandidate const& a, AssignmentCandidate const& b) {
+                if (a.priority != b.priority) return a.priority > b.priority;
+                if (a.ownerGuid != b.ownerGuid) return a.ownerGuid < b.ownerGuid;
+                if (a.slot.subjectGuid != b.slot.subjectGuid)
+                    return a.slot.subjectGuid < b.slot.subjectGuid;
+                if (a.slot.responsibility != b.slot.responsibility)
+                    return static_cast<std::uint8_t>(a.slot.responsibility) <
+                        static_cast<std::uint8_t>(b.slot.responsibility);
+                if (a.slot.discriminator != b.slot.discriminator)
+                    return a.slot.discriminator < b.slot.discriminator;
+                if (a.id.value != b.id.value)
+                    return a.id.value < b.id.value;
+                if (a.ownerBinding.value != b.ownerBinding.value)
+                    return a.ownerBinding.value < b.ownerBinding.value;
+                if (a.hasExpiry != b.hasExpiry)
+                    return a.hasExpiry < b.hasExpiry;
+                return a.expiresAtMs < b.expiresAtMs;
+            });
+
+        for (AssignmentCandidate const& candidate : candidates) {
+            if (!candidate.ownerGuid || !candidate.slot.subjectGuid ||
+                static_cast<std::uint8_t>(candidate.slot.responsibility) >
+                    static_cast<std::uint8_t>(AssignmentResponsibility::WorldInteraction) ||
+                !candidate.ownerBinding.IsValid() ||
+                (candidate.slot.responsibility == AssignmentResponsibility::Healer &&
+                 (!candidate.healSpellId || !candidate.healCoverageAmount)) ||
+                (candidate.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, candidate.expiresAtMs)))
+                continue;
+            if (!OwnerIsCurrentBot(candidate.ownerGuid, candidate.ownerBinding))
+                continue;
+            if (m_slots.find(candidate.slot) != m_slots.end())
+                continue;
+
+            AssignmentId id = candidate.id;
+            if (!id.IsValid()) {
+                if (!m_nextId) return AuthorityResult::IdExhausted;
+                id.value = m_nextId++;
+                if (!m_nextId) m_nextId = 0;
+            }
+            if (m_records.find(id.value) != m_records.end())
+                continue;
+
+            AuthorizedAssignment item;
+            if (!InitializeAssignmentProposal(item.lifecycle, m_group,
+                    m_observation.membership, false, EncounterIdentity(),
+                    id, AssignmentGeneration{1}, m_observation.epoch,
+                    candidate.hasExpiry, candidate.expiresAtMs))
+                continue;
+            item.slot = candidate.slot;
+            item.ownerBinding = candidate.ownerBinding;
+            item.priority = candidate.priority;
+            item.healSpellId = candidate.healSpellId;
+            item.healCoverageAmount = candidate.healCoverageAmount;
+            item.healManaCost = candidate.healManaCost;
+            item.healCastTimeMs = candidate.healCastTimeMs;
+
+            AssignmentEvent assign;
+            assign.kind = AssignmentEventKind::Assign;
+            assign.group = m_group;
+            assign.membership = m_observation.membership;
+            assign.id = id;
+            assign.generation = item.lifecycle.generation;
+            assign.newOwnerGuid = candidate.ownerGuid;
+            if (ApplyAssignmentEvent(item.lifecycle, assign) !=
+                AssignmentApplyResult::Applied)
+                continue;
+
+            m_records[id.value] = item;
+            m_slots[item.slot] = id.value;
+            accepted.push_back(item);
+        }
+        return AuthorityResult::Accepted;
+    }
+
+    // The authority serializes lifecycle transitions. Transfer changes owner
+    // and AssignmentGeneration in the same critical section (atomic handoff).
+    AuthorityResult ApplyEvent(AssignmentEvent const& event,
+                               MemberBindingGeneration newOwnerBinding =
+                                   MemberBindingGeneration())
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (event.group != m_group)
+            return AuthorityResult::WrongGroup;
+        if (!m_hasObservation || !m_observationUsable)
+            return AuthorityResult::IncompleteObservation;
+        if (event.membership != m_observation.membership)
+            return AuthorityResult::StaleMembership;
+        auto it = m_records.find(event.id.value);
+        if (it == m_records.end())
+            return AuthorityResult::MissingAssignment;
+        AuthorizedAssignment& assignment = it->second;
+        if (event.kind != AssignmentEventKind::Expire &&
+            ExpireAssignmentLocked(assignment, event.nowMs))
+            return AuthorityResult::Expired;
+        if (event.actorGuid) {
+            if (!event.actorBinding.IsValid() ||
+                event.actorBinding != assignment.ownerBinding ||
+                !OwnerIsCurrentBot(event.actorGuid, event.actorBinding))
+                return AuthorityResult::StaleOwnerBinding;
+        } else if (event.actorBinding.IsValid()) {
+            // Authority-originated transitions must not impersonate a Bot
+            // actor binding (including stale bindings from an earlier session).
+            return AuthorityResult::LifecycleRejected;
+        }
+        if (event.kind == AssignmentEventKind::BindAction &&
+            (!event.actionTargetGuid ||
+             event.actionTargetGuid != assignment.slot.subjectGuid))
+            return AuthorityResult::LifecycleRejected;
+        // A Heal assignment is a typed coverage responsibility, not merely a
+        // target lock. Its Core action must use the exact direct-Heal profile
+        // that was arbitrated into this slot; a different friendly spell must
+        // never be attached to the Heal lifecycle by a stale/misrouted caller.
+        if (event.kind == AssignmentEventKind::BindAction &&
+            assignment.slot.responsibility == AssignmentResponsibility::Healer &&
+            (!assignment.healSpellId ||
+             event.actionSpellId != assignment.healSpellId))
+            return AuthorityResult::LifecycleRejected;
+        AssignmentRecord next = assignment.lifecycle;
+        AssignmentApplyResult result = ApplyAssignmentEvent(next, event);
+        if (result == AssignmentApplyResult::Duplicate)
+            return AuthorityResult::Duplicate;
+        if (result == AssignmentApplyResult::GenerationExhausted)
+            return AuthorityResult::GenerationExhausted;
+        if (result == AssignmentApplyResult::InvalidLease)
+            return AuthorityResult::InvalidLease;
+        if (result == AssignmentApplyResult::StaleLease)
+            return AuthorityResult::StaleLease;
+        if (result != AssignmentApplyResult::Applied)
+            return AuthorityResult::LifecycleRejected;
+        if (event.kind == AssignmentEventKind::Transfer) {
+            if (!newOwnerBinding.IsValid() ||
+                !OwnerIsCurrentBot(event.newOwnerGuid, newOwnerBinding))
+                return AuthorityResult::OwnerUnavailable;
+            assignment.ownerBinding = newOwnerBinding;
+        }
+        assignment.lifecycle = next;
+        if (IsTerminalAssignmentState(next.state))
+            m_slots.erase(assignment.slot);
+        return AuthorityResult::Accepted;
+    }
+
+    bool CopyAssignment(AssignmentId id, AuthorizedAssignment& out) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired) return false;
+        auto it = m_records.find(id.value);
+        if (it == m_records.end()) return false;
+        out = it->second;
+        return true;
+    }
+
+    // Copy the current Group-wide Heal reservations as value-only coverage.
+    // The returned set is bounded by the 40-member roster and contains only
+    // live owner bindings whose advertised spell profile still supports the
+    // exact assigned direct-Heal spell. It is safe for the World-thread
+    // candidate producer; no Map-owned Core object crosses this boundary.
+    bool CopyActiveHealAssignments(
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable)
+            return false;
+
+        for (auto const& pair : m_records)
+        {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (assignment.slot.responsibility != AssignmentResponsibility::Healer ||
+                !IsActiveAssignmentState(lifecycle.state) ||
+                lifecycle.group != m_group ||
+                lifecycle.membership != m_observation.membership ||
+                !lifecycle.IsValid() ||
+                !assignment.ownerBinding.IsValid() ||
+                !assignment.healSpellId || !assignment.healCoverageAmount ||
+                (lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs)) ||
+                !OwnerIsCurrentBot(lifecycle.ownerGuid, assignment.ownerBinding))
+                continue;
+
+            GroupRaidObservationMember const* owner = nullptr;
+            GroupRaidObservationMember const* target = nullptr;
+            for (GroupRaidObservationMember const& member : m_observation.members)
+            {
+                if (member.rosterMember.guid == lifecycle.ownerGuid)
+                    owner = &member;
+                if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                    target = &member;
+            }
+            if (!owner || !target || !owner->hasMapObservation ||
+                !target->hasMapObservation ||
+                owner->completeness != ObservationCompleteness::Complete ||
+                target->completeness != ObservationCompleteness::Complete ||
+                owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+                !owner->mapObservation.alive ||
+                !target->mapObservation.alive ||
+                owner->partition.mapId != target->partition.mapId ||
+                owner->partition.instanceId != target->partition.instanceId ||
+                owner->partition.lifetimeGeneration !=
+                    target->partition.lifetimeGeneration ||
+                !(owner->mapObservation.validFields & MemberFieldHealerIdentity) ||
+                !(owner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
+                !(owner->mapObservation.validFields & MemberFieldHealthResources) ||
+                !(target->mapObservation.validFields & MemberFieldHealthResources) ||
+                !owner->mapObservation.isHealerBot)
+                continue;
+
+            bool hasAssignedSpell = false;
+            for (MapMemberDirectHealSpellProfile const& profile :
+                     owner->mapObservation.directHealSpellProfiles)
+                if (profile.spellId == assignment.healSpellId &&
+                    profile.supportedSingleTargetDirect && profile.IsValid() &&
+                    (lifecycle.state == AssignmentState::InFlight ||
+                     profile.manaCost <= owner->mapObservation.power))
+                {
+                    hasAssignedSpell = true;
+                    break;
+                }
+            if (!hasAssignedSpell)
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers)
+            {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
+
+    // Copy only assignments waiting for this exact Bot actor binding.
+    // The returned values are safe to hand to an owning-Map executor; no Core
+    // pointers cross the World/Map boundary. InFlight and terminal work is not
+    // redelivered, and the per-Bot result is bounded by the maximum Group size.
+    bool CopyPendingAssignmentsForOwner(
+        Guid ownerGuid, MemberBindingGeneration ownerBinding,
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable ||
+            !OwnerIsCurrentBot(ownerGuid, ownerBinding))
+            return false;
+
+        for (auto const& pair : m_records) {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentState const state = assignment.lifecycle.state;
+            if (assignment.lifecycle.ownerGuid != ownerGuid ||
+                assignment.ownerBinding != ownerBinding ||
+                (state != AssignmentState::Assigned &&
+                 state != AssignmentState::Transferred) ||
+                assignment.lifecycle.group != m_group ||
+                assignment.lifecycle.membership != m_observation.membership ||
+                !assignment.lifecycle.IsValid() ||
+                (assignment.lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs,
+                     assignment.lifecycle.expiresAtMs)))
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers) {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
+
+    // Copy only active InFlight work belonging to this exact live Bot
+    // binding. The Map-thread executor renews or terminates these rows after
+    // rechecking the local Core actor/subject; no Core pointer crosses threads.
+    bool CopyInFlightAssignmentsForOwner(
+        Guid ownerGuid, MemberBindingGeneration ownerBinding,
+        std::uint32_t nowMs,
+        std::vector<AuthorizedAssignment>& output) const
+    {
+        output.clear();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired || !m_observationUsable ||
+            !OwnerIsCurrentBot(ownerGuid, ownerBinding))
+            return false;
+
+        for (auto const& pair : m_records) {
+            AuthorizedAssignment const& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (lifecycle.ownerGuid != ownerGuid ||
+                assignment.ownerBinding != ownerBinding ||
+                lifecycle.state != AssignmentState::InFlight ||
+                lifecycle.group != m_group ||
+                lifecycle.membership != m_observation.membership ||
+                !lifecycle.IsValid() ||
+                (lifecycle.hasExpiry &&
+                 AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs)))
+                continue;
+
+            if (output.size() >= MaxGroupRaidMembers) {
+                output.clear();
+                return false;
+            }
+            output.push_back(assignment);
+        }
+        return true;
+    }
+
+    std::size_t ActiveCount() const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_retired ? 0 : m_slots.size();
+    }
+
+    bool Retire()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return false;
+        CancelAllActiveLocked();
+        m_observationUsable = false;
+        m_retired = true;
+        return true;
+    }
+
+private:
+    bool CompleteObservationIsWellFormed(
+        GroupRaidObservation const& observation) const
+    {
+        if (!IsValidGroupRosterType(observation.rosterType) ||
+            observation.rosterType == GroupRosterType::Unknown ||
+            observation.members.empty() ||
+            observation.members.size() > MaxGroupRaidMembers ||
+            observation.partitions.empty() ||
+            observation.partitions.size() > MaxGroupRaidPartitions ||
+            observation.issues != GroupRaidIssueNone)
+            return false;
+
+        std::size_t partitionMemberCount = 0;
+        for (std::size_t i = 0; i < observation.partitions.size(); ++i) {
+            GroupRaidObservationPartition const& partition = observation.partitions[i];
+            if (!partition.partition.IsValid() || !partition.epoch.IsValid() ||
+                partition.completeness != ObservationCompleteness::Complete ||
+                !partition.fresh || !partition.usable)
+                return false;
+            partitionMemberCount += partition.memberCount;
+            for (std::size_t j = i + 1; j < observation.partitions.size(); ++j) {
+                GroupRaidObservationPartition const& other = observation.partitions[j];
+                if (partition.partition.mapId == other.partition.mapId &&
+                    partition.partition.instanceId == other.partition.instanceId)
+                    return false;
+            }
+        }
+        if (partitionMemberCount != observation.members.size())
+            return false;
+
+        for (std::size_t i = 0; i < observation.members.size(); ++i) {
+            GroupRaidObservationMember const& member = observation.members[i];
+            if (!member.rosterMember.IsValid(observation.rosterType) ||
+                (i && observation.members[i - 1].rosterMember.guid >=
+                    member.rosterMember.guid) ||
+                member.completeness != ObservationCompleteness::Complete ||
+                !member.hasMapObservation ||
+                !member.partition.IsValid() ||
+                !member.mapObservation.IsValid() ||
+                member.mapObservation.memberGuid != member.rosterMember.guid)
+                return false;
+
+            std::size_t partitionMatches = 0;
+            for (GroupRaidObservationPartition const& partition : observation.partitions)
+                if (partition.partition == member.partition)
+                    ++partitionMatches;
+            if (partitionMatches != 1)
+                return false;
+        }
+        return true;
+    }
+
+    bool OwnerIsCurrentBot(Guid guid, MemberBindingGeneration binding) const
+    {
+        if (!guid || !binding.IsValid())
+            return false;
+        std::size_t matches = 0;
+        for (GroupRaidObservationMember const& member : m_observation.members) {
+            if (member.rosterMember.guid != guid)
+                continue;
+            ++matches;
+            if (member.rosterMember.participantKind != GroupParticipantKind::Bot ||
+                !member.hasMapObservation ||
+                member.mapObservation.memberGuid != guid ||
+                !member.mapObservation.IsValid() ||
+                member.mapObservation.bindingGeneration != binding)
+                return false;
+        }
+        return matches == 1;
+    }
+
+    void CancelAssignmentLocked(AuthorizedAssignment& assignment)
+    {
+        AssignmentRecord& record = assignment.lifecycle;
+        if (!IsActiveAssignmentState(record.state))
+            return;
+        AssignmentEvent cancel;
+        cancel.kind = AssignmentEventKind::Cancel;
+        cancel.group = record.group;
+        cancel.membership = record.membership;
+        cancel.hasEncounter = record.hasEncounter;
+        cancel.encounter = record.encounter;
+        cancel.id = record.id;
+        cancel.generation = record.generation;
+        ApplyAssignmentEvent(record, cancel);
+    }
+
+    bool ExpireAssignmentLocked(
+        AuthorizedAssignment& assignment, std::uint32_t nowMs)
+    {
+        AssignmentRecord& record = assignment.lifecycle;
+        if (!IsActiveAssignmentState(record.state) || !record.hasExpiry ||
+            !AssignmentDeadlineReached(nowMs, record.expiresAtMs))
+            return false;
+        AssignmentEvent expire;
+        expire.kind = AssignmentEventKind::Expire;
+        expire.group = record.group;
+        expire.membership = record.membership;
+        expire.hasEncounter = record.hasEncounter;
+        expire.encounter = record.encounter;
+        expire.id = record.id;
+        expire.generation = record.generation;
+        expire.nowMs = nowMs;
+        if (ApplyAssignmentEvent(record, expire) != AssignmentApplyResult::Applied)
+            return false;
+        m_slots.erase(assignment.slot);
+        return true;
+    }
+
+    void ExpireAssignmentsLocked(std::uint32_t nowMs)
+    {
+        for (auto& pair : m_records)
+            ExpireAssignmentLocked(pair.second, nowMs);
+    }
+
+    void CancelAllActiveLocked()
+    {
+        for (auto& pair : m_records)
+            CancelAssignmentLocked(pair.second);
+        m_slots.clear();
+    }
+
+    bool HealAssignmentMapScopeIsCurrentLocked(
+        AuthorizedAssignment const& assignment) const
+    {
+        GroupRaidObservationMember const* owner = nullptr;
+        GroupRaidObservationMember const* target = nullptr;
+        for (GroupRaidObservationMember const& member : m_observation.members)
+        {
+            if (member.rosterMember.guid == assignment.lifecycle.ownerGuid)
+                owner = &member;
+            if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                target = &member;
+        }
+        return owner && target &&
+            owner->completeness == ObservationCompleteness::Complete &&
+            target->completeness == ObservationCompleteness::Complete &&
+            owner->hasMapObservation && target->hasMapObservation &&
+            owner->rosterMember.participantKind == GroupParticipantKind::Bot &&
+            owner->partition.mapId == target->partition.mapId &&
+            owner->partition.instanceId == target->partition.instanceId &&
+            owner->partition.lifetimeGeneration ==
+                target->partition.lifetimeGeneration;
+    }
+
+    void ReconcileAssignmentsLocked()
+    {
+        for (auto& pair : m_records) {
+            AuthorizedAssignment& assignment = pair.second;
+            AssignmentRecord& record = assignment.lifecycle;
+            if (!IsActiveAssignmentState(record.state))
+                continue;
+            bool const staleMembership =
+                record.membership != m_observation.membership;
+            bool const staleOwnerBinding =
+                !OwnerIsCurrentBot(record.ownerGuid, assignment.ownerBinding);
+            bool const staleHealMapScope =
+                assignment.slot.responsibility == AssignmentResponsibility::Healer &&
+                !HealAssignmentMapScopeIsCurrentLocked(assignment);
+            if (!staleMembership && !staleOwnerBinding && !staleHealMapScope)
+                continue;
+            // Use the shared lifecycle contract rather than mutating state
+            // behind it. A rebind requires reacquisition or transfer to a
+            // different current Bot; the old actor binding is fenced.
+            CancelAssignmentLocked(assignment);
+            m_slots.erase(assignment.slot);
+        }
+    }
+
+    GroupIdentity m_group;
+    mutable std::mutex m_mutex;
+    GroupRaidObservation m_observation;
+    bool m_hasObservation = false;
+    bool m_observationUsable = false;
+    bool m_arbitratedCurrentObservation = false;
+    bool m_retired = false;
+    std::uint64_t m_nextId = 1;
+    std::map<std::uint64_t, AuthorizedAssignment> m_records;
+    std::map<AssignmentSlot, std::uint64_t> m_slots;
+};
+
+
+// Process-wide owner registry: every consumer for a Core Group lifetime must
+// obtain the same authority object. The key is the Core Group ID; generation
+// changes fence and retire the previous lifetime before a successor is made.
+class GroupRaidAssignmentAuthorityRegistry
+{
+public:
+    static GroupRaidAssignmentAuthorityRegistry& Instance()
+    {
+        static GroupRaidAssignmentAuthorityRegistry registry;
+        return registry;
+    }
+
+    std::shared_ptr<GroupRaidAssignmentAuthority> Acquire(GroupIdentity group)
+    {
+        if (!group.IsValid())
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(group.coreGroupId);
+        if (it == m_entries.end()) {
+            Entry entry;
+            entry.generation = group.generation;
+            entry.authority.reset(new GroupRaidAssignmentAuthority(group));
+            auto inserted = m_entries.emplace(group.coreGroupId, entry);
+            return inserted.first->second.authority;
+        }
+
+        Entry& entry = it->second;
+        if (group.generation < entry.generation)
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        if (group.generation == entry.generation)
+            return entry.authority; // null means this lifetime was retired.
+
+        if (entry.authority)
+            entry.authority->Retire();
+        entry.generation = group.generation;
+        entry.authority.reset(new GroupRaidAssignmentAuthority(group));
+        return entry.authority;
+    }
+
+    bool Retire(GroupIdentity group)
+    {
+        if (!group.IsValid())
+            return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(group.coreGroupId);
+        if (it == m_entries.end() || it->second.generation != group.generation ||
+            !it->second.authority)
+            return false;
+        it->second.authority->Retire();
+        it->second.authority.reset();
+        return true;
+    }
+
+    std::size_t RetireAbsentGroups(std::vector<GroupIdentity> const& activeGroups)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::size_t retired = 0;
+        for (auto itr = m_entries.begin(); itr != m_entries.end();)
+        {
+            bool active = false;
+            for (GroupIdentity const& group : activeGroups)
+                if (group.IsValid() && group.coreGroupId == itr->first &&
+                    group.generation == itr->second.generation)
+                {
+                    active = true;
+                    break;
+                }
+            if (active)
+            {
+                ++itr;
+                continue;
+            }
+            if (itr->second.authority)
+            {
+                itr->second.authority->Retire();
+                ++retired;
+            }
+            // Keep a lightweight generation tombstone. Dropping the authority
+            // releases all assignments, while retaining the high-water mark
+            // prevents a stale caller from reacquiring this exact Group lifetime.
+            itr->second.authority.reset();
+            ++itr;
+        }
+        return retired;
+    }
+
+private:
+    struct Entry
+    {
+        std::uint64_t generation = 0;
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    };
+
+    GroupRaidAssignmentAuthorityRegistry() {}
+    GroupRaidAssignmentAuthorityRegistry(
+        GroupRaidAssignmentAuthorityRegistry const&) = delete;
+    GroupRaidAssignmentAuthorityRegistry& operator=(
+        GroupRaidAssignmentAuthorityRegistry const&) = delete;
+
+    std::mutex m_mutex;
+    std::map<std::uint32_t, Entry> m_entries;
+};
+
+} // namespace GroupRaid
+} // namespace PartyBotEngine
+
+#endif

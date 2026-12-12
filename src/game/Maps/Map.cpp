@@ -22,6 +22,8 @@
 #include "Map.h"
 #include "MapManager.h"
 #include "Player.h"
+#include "AI/PlayerAI.h"
+#include "PlayerBots/CombatBotBaseAI.h"
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "GridStates.h"
@@ -56,10 +58,49 @@
 #include "world/world_event_wareffort.h"
 #include "CreatureGroups.h"
 #include "Geometry.h"
+#include "PlayerBots/Engine/GroupRosterRegistry.h"
+#include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
+#include "PlayerBots/Engine/CoreHealObservation.h"
+#include "PlayerBots/Engine/PartySnapshotBuilder.h"
+#include "Spell.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <cstdint>
+#include <map>
+#include <utility>
+#include <vector>
+
+namespace
+{
+// Shared only as a source of opaque, process-local fencing tokens. Map and
+// Player identities are compared within their own contract namespaces.
+std::atomic<std::uint64_t> s_partyBotRuntimeIdentityGeneration(0);
+
+std::uint64_t NextPartyBotRuntimeIdentityGeneration()
+{
+    std::uint64_t generation = s_partyBotRuntimeIdentityGeneration.load(
+        std::memory_order_relaxed);
+    while (generation != std::numeric_limits<std::uint64_t>::max())
+    {
+        if (s_partyBotRuntimeIdentityGeneration.compare_exchange_weak(
+                generation, generation + 1, std::memory_order_relaxed,
+                std::memory_order_relaxed))
+            return generation + 1;
+    }
+    // Exhaustion fails closed: zero remains the invalid/unbound identity.
+    return 0;
+}
+}
 
 Map::~Map()
 {
     UnloadAll(true);
+
+    PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
+        GetId(), GetInstanceId(), GetPartyBotPartitionGeneration() };
+    PartyBotEngine::MapMemberPartitionRegistry::Instance().RetirePartition(partition);
 
     if (!m_scriptSchedule.empty())
         sScriptMgr.DecreaseScheduledScriptCount(m_scriptSchedule.size());
@@ -121,7 +162,8 @@ void Map::LoadMapAndVMap(int gx, int gy)
 
 Map::Map(uint32 id, time_t expiry, uint32 InstanceId)
     : m_mapEntry(sMapStorage.LookupEntry<MapEntry>(id)),
-      m_id(id), m_instanceId(InstanceId), m_unloadTimer(0),
+      m_id(id), m_instanceId(InstanceId),
+      m_partyBotPartitionGeneration(NextPartyBotRuntimeIdentityGeneration()), m_unloadTimer(0),
       m_visibilityDistance(DEFAULT_VISIBILITY_DISTANCE), m_persistentState(nullptr),
       m_activeNonPlayersIter(m_activeNonPlayers.end()), m_transportsUpdateIter(m_transports.end()),
       m_createTime(time(nullptr)), m_gridExpiry(expiry), m_terrainData(sTerrainMgr.LoadTerrain(id)),
@@ -415,6 +457,9 @@ void Map::LoadGrid(Cell const& cell, bool no_unload)
 
 bool Map::Add(Player* player)
 {
+    // A Player's Map-local binding changes on login/reconnect and on every
+    // Map transfer, even when the character GUID remains unchanged.
+    player->SetPartyBotBindingGeneration(NextPartyBotRuntimeIdentityGeneration());
     player->GetMapRef().link(this, player);
     player->SetMap(this);
 
@@ -1080,7 +1125,208 @@ void Map::Update(uint32 t_diff)
                 m_visibilityDistance = World::GetMaxVisibleDistanceOnContinents();
         }
     }
+    // Publish only value copies from this Map's owner thread. Map workers may
+    // run concurrently, but no Player/Unit pointer escapes this Map.
+    PublishPartyBotMemberPartitionFrame();
     m_updateFinished = true;
+}
+
+void Map::PublishPartyBotMemberPartitionFrame()
+{
+    using namespace PartyBotEngine::GroupRaid;
+
+    MapPartitionIdentity const partition = {
+        GetId(), GetInstanceId(), GetPartyBotPartitionGeneration() };
+    std::uint32_t const sampledAtMs = WorldTimer::getMSTime();
+    std::map<std::uint32_t, MapMemberPartitionObservation> observationsByGroup;
+
+    for (MapRefManager::iterator itr = m_mapRefManager.begin();
+         itr != m_mapRefManager.end(); ++itr)
+    {
+        Player* const player = itr->getSource();
+        if (!player || !player->IsInWorld() || player->GetMap() != this)
+            continue;
+
+        Group* const group = player->GetGroup();
+        if (!group || group->isBGGroup() || !group->GetId() ||
+            !group->GetPartyBotLifetimeGeneration())
+            continue;
+
+        GroupIdentity const identity = {
+            group->GetId(), group->GetPartyBotLifetimeGeneration() };
+        GroupRosterCursor roster;
+        if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(identity, roster))
+            continue;
+
+        MapMemberPartitionObservation& local = observationsByGroup[group->GetId()];
+        if (!local.group.IsValid())
+        {
+            local.group = identity;
+            local.membership = roster.membership;
+            local.partition = partition;
+            local.sampledAtMs = sampledAtMs;
+            local.completeness = ObservationCompleteness::Complete;
+        }
+        else if (local.group != identity || local.membership != roster.membership)
+        {
+            // Never merge rows from different Group lifetimes or roster frames.
+            local.completeness = ObservationCompleteness::Unknown;
+            local.members.clear();
+            continue;
+        }
+
+        PartyBotEngine::Guid const memberGuid = player->GetObjectGuid().GetRawValue();
+        auto const rosterMember = std::lower_bound(
+            roster.members.begin(), roster.members.end(), memberGuid,
+            [](GroupRosterMember const& member, PartyBotEngine::Guid guid)
+            { return member.guid < guid; });
+        if (rosterMember == roster.members.end() || rosterMember->guid != memberGuid)
+        {
+            local.completeness = ObservationCompleteness::Partial;
+            continue;
+        }
+
+        std::uint64_t const bindingGeneration = player->GetPartyBotBindingGeneration();
+        if (!bindingGeneration)
+        {
+            local.completeness = ObservationCompleteness::Partial;
+            continue;
+        }
+
+        MapMemberObservation member;
+        member.memberGuid = memberGuid;
+        member.bindingGeneration.value = bindingGeneration;
+
+        // Class/role facts are copied locally. Only a Bot in the authoritative
+        // roster can become a healer candidate; Human healer casts still
+        // contribute through the separate in-flight Heal value below.
+        member.classId = player->GetClass();
+        if (rosterMember->participantKind == GroupParticipantKind::Bot)
+        {
+            bool const supportedHealerClass =
+                member.classId == CLASS_PRIEST ||
+                member.classId == CLASS_PALADIN ||
+                member.classId == CLASS_SHAMAN ||
+                member.classId == CLASS_DRUID;
+            CombatBotBaseAI* const combatAI =
+                dynamic_cast<CombatBotBaseAI*>(player->AI());
+            member.isHealerBot = supportedHealerClass && combatAI &&
+                combatAI->GetRole() == ROLE_HEALER;
+        }
+        member.validFields |= MemberFieldHealerIdentity;
+        // Spell profiles are capability claims, not generic Player facts.
+        // Publish them only when the complete Group roster identifies this
+        // actor as a healer Bot; legacy/incomplete test rosters may omit the
+        // participant kind and must not accidentally advertise Bot profiles.
+        if (member.isHealerBot)
+            PartyBotEngine::CaptureCoreDirectHealSpellProfiles(
+                player, member.directHealSpellProfiles);
+        member.validFields |= MemberFieldHealSpellProfiles;
+
+        std::uint32_t const maxHealth = player->GetMaxHealth();
+        std::uint32_t const health = player->GetHealth();
+        if (maxHealth && health <= maxHealth)
+        {
+            member.health = health;
+            member.maxHealth = maxHealth;
+            member.power = player->GetPower(player->GetPowerType());
+            member.maxPower = player->GetMaxPower(player->GetPowerType());
+            member.validFields |= MemberFieldHealthResources;
+        }
+
+        // Reuse the exact conservative HoT/absorb projection used by the
+        // existing local HealerPolicy. Only guaranteed HoT lower bounds and
+        // audited all-school absorb pools become Group-wide value credit.
+        PartyBotEngine::CaptureCoreIncomingHealCredits(
+            player, this, member.periodicHealRemainingAmount,
+            member.allSchoolAbsorbRemainingAmount);
+        member.validFields |= MemberFieldIncomingHealCredit;
+
+        float const x = player->GetPositionX();
+        float const y = player->GetPositionY();
+        float const z = player->GetPositionZ();
+        float const orientation = player->GetOrientation();
+        if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+            std::isfinite(orientation))
+        {
+            member.x = x;
+            member.y = y;
+            member.z = z;
+            member.orientation = orientation;
+            member.validFields |= MemberFieldPosition;
+        }
+
+        member.alive = player->IsAlive();
+        member.inCombat = player->IsInCombat();
+        member.validFields |= MemberFieldCombat;
+
+        Unit* const victim = player->GetVictim();
+        member.victimGuid = victim ? victim->GetObjectGuid().GetRawValue() : 0;
+        member.validFields |= MemberFieldTarget;
+
+        Spell* currentSpell = player->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!currentSpell)
+            currentSpell = player->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        if (!currentSpell)
+            currentSpell = player->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
+        if (currentSpell)
+        {
+            if (!currentSpell->m_spellInfo)
+            {
+                local.completeness = ObservationCompleteness::Partial;
+                continue;
+            }
+            member.currentSpellId = currentSpell->m_spellInfo->Id;
+            member.currentSpellState = static_cast<std::uint32_t>(currentSpell->getState());
+
+            // Estimate only supported direct heals against a live same-Map
+            // Group Player. Unsupported shapes remain zero/Unknown credit.
+            Unit* const healTarget = currentSpell->m_targets.getUnitTarget();
+            if (healTarget && healTarget->IsInWorld() &&
+                healTarget->GetTypeId() == TYPEID_PLAYER &&
+                healTarget->GetMap() == this &&
+                healTarget->GetMapId() == GetId() &&
+                healTarget->GetInstanceId() == GetInstanceId() &&
+                group->IsMember(healTarget->GetObjectGuid()) &&
+                healTarget->GetObjectGuid().GetRawValue() ==
+                    currentSpell->m_targets.getUnitTargetGuid().GetRawValue())
+            {
+                std::uint32_t const healAmount =
+                    PartyBotEngine::CoreHealObservation::EstimateInFlightDirectHeal(
+                        currentSpell, healTarget);
+                if (healAmount)
+                {
+                    member.inFlightHealTargetGuid =
+                        healTarget->GetObjectGuid().GetRawValue();
+                    member.inFlightHealSpellId = currentSpell->m_spellInfo->Id;
+                    member.inFlightHealAmount = healAmount;
+                    member.inFlightHealRemainingCastMs =
+                        currentSpell->GetCastedTime();
+                    member.inFlightHealActionId =
+                        currentSpell->GetPartyBotTraceActionId();
+                    member.inFlightHealEngineAction =
+                        currentSpell->IsPartyBotTraceEngineAction() &&
+                        member.inFlightHealActionId != 0;
+                }
+            }
+        }
+        member.validFields |= MemberFieldCurrentSpell | MemberFieldInFlightHeal;
+
+        if (!member.IsValid())
+        {
+            local.completeness = ObservationCompleteness::Partial;
+            continue;
+        }
+        local.members.push_back(std::move(member));
+    }
+
+    std::vector<MapMemberPartitionObservation> frame;
+    frame.reserve(observationsByGroup.size());
+    for (auto& entry : observationsByGroup)
+        frame.push_back(std::move(entry.second));
+
+    PartyBotEngine::MapMemberPartitionRegistry::Instance().PublishFrame(
+        partition, sampledAtMs, frame);
 }
 
 void Map::UpdateScriptedEvents()
@@ -1215,6 +1461,27 @@ void ScriptedEvent::SendEventToAllTargets(uint32 uiData)
 
 void Map::Remove(Player* player, bool remove)
 {
+    // Fence the detached actor before OnMapLeave/RemoveFromWorld can expose
+    // a stale local observation to a reducer running on another Map.
+    std::uint64_t const oldBindingGeneration = player->GetPartyBotBindingGeneration();
+    if (oldBindingGeneration)
+    {
+        // Reserve a tombstone from the same process-wide token source, so a
+        // later Map::Add() always gets a strictly greater binding generation.
+        std::uint64_t const tombstoneBindingGeneration =
+            NextPartyBotRuntimeIdentityGeneration();
+        PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
+            GetId(), GetInstanceId(), GetPartyBotPartitionGeneration() };
+        PartyBotEngine::MapMemberPartitionRegistry::Instance().InvalidateMember(
+            partition, player->GetObjectGuid().GetRawValue(),
+            oldBindingGeneration, tombstoneBindingGeneration, WorldTimer::getMSTime());
+    }
+    player->SetPartyBotBindingGeneration(0);
+
+    // Map removal/transfer is executed by this Map's owner thread.
+    if (player->AI())
+        player->AI()->OnMapLeave(GetId(), GetInstanceId());
+
     if (m_data)
         m_data->OnPlayerLeave(player);
 

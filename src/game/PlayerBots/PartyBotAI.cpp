@@ -15,7 +15,9 @@
 */
 
 #include "PartyBotAI.h"
+#include "Config/Config.h"
 #include "Player.h"
+#include "Map.h"
 #include "CreatureAI.h"
 #include "MotionMaster.h"
 #include "ObjectMgr.h"
@@ -25,10 +27,32 @@
 #include "WorldPacket.h"
 #include "Spell.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "Chat.h"
 #include "Utilities/Random.h"
+#include "Engine/PartySnapshotBuilder.h"
+#include "Engine/DecisionContext.h"
+#include "Engine/GroupRaidAssignmentAuthority.h"
+#include "Engine/GroupRaidObservationRegistry.h"
+#include "Engine/GroupRosterRegistry.h"
+#include "Engine/DirectHealThreatComponents.h"
+#include "Engine/CoreThreatImpactEstimator.h"
+#include "Engine/ShadowStrategies.h"
+#include "Engine/ProductionStrategies.h"
+#include "Engine/TankTauntPolicy.h"
+#include "Engine/TankLastStandPolicy.h"
+#include "Engine/TankShieldBlockPolicy.h"
+#include "Engine/TankShieldWallPolicy.h"
+#include "Engine/WarriorDefensiveSpellProfile.h"
+#include "Engine/CrowdControlPolicy.h"
+#include "Engine/ExecutionAuthority.h"
+#include "Engine/ThreatBudgetPolicy.h"
+#include "Timer.h"
 
+#include <algorithm>
+#include <cstring>
 #include <random>
+#include <limits>
 
 enum PartyBotSpells
 {
@@ -44,6 +68,709 @@ enum PartyBotSpells
 #define PB_MAX_FOLLOW_DIST 6.0f
 #define PB_MIN_FOLLOW_ANGLE 0.0f
 #define PB_MAX_FOLLOW_ANGLE 6.0f
+
+namespace
+{
+    PartyBotEngine::ExecutionAuthorityMode GetPartyBotExecutionAuthority(int32 simulatorOverride)
+    {
+        int32 const configuredValue = simulatorOverride >= 0
+            ? simulatorOverride
+            : sConfig.GetIntDefault("PlayerBot.EngineAuthority", 0);
+        return PartyBotEngine::ResolveExecutionAuthorityMode(configuredValue);
+    }
+
+    bool ReserveDirectDamageThreatRows(
+        PartyBotEngine::PartyCoordinator& coordinator,
+        PartyBotEngine::Guid ownerGuid,
+        PartyBotEngine::ActionId actionId,
+        PartyBotEngine::ThreatImpactEstimate const& estimate,
+        uint32 nowMs)
+    {
+        using namespace PartyBotEngine;
+        if (!ownerGuid || !actionId ||
+            estimate.completeness != ThreatImpactCompleteness::Complete ||
+            !IsWellFormedThreatImpactEstimate(estimate))
+            return false;
+
+        ThreatImpactTotals totals;
+        for (ThreatImpactEntry const& impact : estimate.impacts)
+        {
+            if (impact.threatPoints <= 0.0f)
+                continue;
+            ThreatImpactKey const key(impact.hostileGuid, impact.threatOwnerGuid);
+            totals[key] += static_cast<double>(impact.threatPoints);
+            if (!std::isfinite(totals[key]))
+                return false;
+        }
+        if (totals.empty())
+            return false;
+
+        for (auto const& entry : totals)
+        {
+            if (!entry.first.first || !entry.first.second ||
+                !std::isfinite(entry.second) || entry.second <= 0.0 ||
+                entry.second > static_cast<double>(
+                    std::numeric_limits<float>::max()))
+            {
+                coordinator.ReleaseThreatAction(actionId, ownerGuid);
+                return false;
+            }
+
+            ThreatReservation reservation;
+            reservation.ownerGuid = ownerGuid;
+            reservation.threatOwnerGuid = entry.first.second;
+            reservation.hostileGuid = entry.first.first;
+            reservation.actionId = actionId;
+            reservation.threatPoints = static_cast<float>(entry.second);
+            reservation.expiresAtMs = nowMs + estimate.reservationDurationMs;
+            if (!coordinator.TryReserveThreatImpact(reservation, nowMs))
+            {
+                coordinator.ReleaseThreatAction(actionId, ownerGuid);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool AdmitPartyEncounterTrace(
+        PartyBotEngine::DecisionTrace const& trace, Player const* bot,
+        PartyBotEngine::PartyCoordinator& coordinator, uint64 encounterId,
+        uint32 groupId, uint32 mapId, uint32 instanceId, uint32 elapsedMs,
+        PartyBotEngine::EncounterTraceEventClass eventClass)
+    {
+        PartyBotEngine::EncounterTraceAdmission const admission =
+            coordinator.TryAdmitEncounterTraceEvent(encounterId, eventClass);
+        if (admission == PartyBotEngine::EncounterTraceAdmission::EmitLimitMarker)
+        {
+            uint32 const sequence = coordinator.NextEncounterSequence();
+            if (sequence)
+            {
+                char const* reason = eventClass == PartyBotEngine::EncounterTraceEventClass::Important
+                    ? "important_budget_exhausted" : "detail_budget_exhausted";
+                trace.RecordEncounterBoundary(bot, "trace_limit", groupId, mapId,
+                    instanceId, encounterId, sequence, elapsedMs, reason);
+            }
+        }
+        return admission == PartyBotEngine::EncounterTraceAdmission::Accepted;
+    }
+
+    // First addressed-execution slice: confirm an AddOwnership assignment only
+    // when the addressed Bot is still attacking that exact hostile on its owning
+    // Map. This is an ownership continuation, not permission to retarget or to
+    // execute a different responsibility.
+    struct AddressedAssignmentProgress
+    {
+        std::uint32_t started = 0;
+        std::uint32_t renewed = 0;
+        std::uint32_t succeeded = 0;
+        std::uint32_t rejected = 0;
+        std::uint32_t failed = 0;
+        std::uint32_t interrupted = 0;
+        // Test-only diagnostic breadcrumbs; do not affect the receipt decision.
+        std::uint32_t receiptStage = 0;
+        std::uint32_t pendingCount = 0;
+        std::uint32_t pendingHealerCount = 0;
+        std::uint32_t healGateMask = 0;
+        std::uint32_t healCastPreflightStage = 0;
+        std::uint32_t healRuntimeIsPartyBot = 0;
+        std::uint32_t healRuntimeMatchesActor = 0;
+        std::int32_t healRuntimeAuthorityBefore = -1;
+        std::uint32_t healPreflightCalled = 0;
+        std::uint32_t healDecisionStage = 0;
+        std::uint32_t healRejectEvidenceMask = 0;
+        std::uint32_t healCurrentSpellId = 0;
+        std::uint32_t healStartResult = 0;
+        std::uint64_t healAssignmentId = 0;
+    };
+
+    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(
+        Player* actor,
+        PartyBotEngine::PartySnapshot const& snapshot,
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
+        PartyBotEngine::PartyCoordinator& coordinator,
+        PartyBotEngine::CoreActionRuntime& coreActionRuntime,
+        PartyBotAI* expectedRuntime,
+        std::uint32_t nowMs)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        AddressedAssignmentProgress progress;
+        if (!actor || !actor->IsInWorld() || actor->IsBeingTeleported() ||
+            !actor->GetMap() || !botSnapshot.isPlayerBot ||
+            !snapshot.hasCompleteGroupRoster ||
+            !snapshot.hasGroupRaidObservation ||
+            snapshot.groupRaidObservation.completeness !=
+                ObservationCompleteness::Complete ||
+            !snapshot.groupRaidObservation.epoch.IsValid())
+            { progress.receiptStage = 0; return progress; }
+
+        progress.receiptStage = 1;
+        Group* const coreGroup = actor->GetGroup();
+        if (!coreGroup || coreGroup->isBGGroup() || !coreGroup->GetId())
+        { progress.receiptStage = 2; return progress; }
+        progress.receiptStage = 3;
+
+        GroupIdentity identity;
+        identity.coreGroupId = coreGroup->GetId();
+        identity.generation = coreGroup->GetPartyBotLifetimeGeneration();
+        if (!identity.IsValid() || snapshot.groupIdentity != identity ||
+            snapshot.groupRoster.group != identity ||
+            snapshot.groupRaidObservation.group != identity ||
+            snapshot.groupRaidObservation.membership !=
+                snapshot.groupRoster.membership)
+        { progress.receiptStage = 3; return progress; }
+        progress.receiptStage = 4;
+
+        GroupRosterCursor currentRoster;
+        if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(
+                identity, currentRoster) ||
+            currentRoster.membership != snapshot.groupRoster.membership)
+        { progress.receiptStage = 4; return progress; }
+        progress.receiptStage = 5;
+
+        GroupRaidObservation currentObservation;
+        if (!PartyBotEngine::GroupRaidObservationRegistry::Instance().CopyCurrent(
+                identity, currentRoster.membership, nowMs,
+                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                currentObservation) ||
+            currentObservation.completeness != ObservationCompleteness::Complete ||
+            currentObservation.epoch != snapshot.groupRaidObservation.epoch)
+        { progress.receiptStage = 5; return progress; }
+        progress.receiptStage = 6;
+
+        MemberBindingGeneration currentBinding;
+        currentBinding.value = actor->GetPartyBotBindingGeneration();
+        if (!currentBinding.IsValid())
+        { progress.receiptStage = 6; return progress; }
+        progress.receiptStage = 7;
+
+        PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
+        GroupRaidAssignmentAuthorityRegistry& registry =
+            GroupRaidAssignmentAuthorityRegistry::Instance();
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+            registry.Acquire(identity);
+        if (!authority)
+        { progress.receiptStage = 7; return progress; }
+        progress.receiptStage = 8;
+
+        GroupRaidObservationMember const* observedOwner = nullptr;
+        for (GroupRaidObservationMember const& member : currentObservation.members)
+            if (member.rosterMember.guid == ownerGuid)
+            {
+                observedOwner = &member;
+                break;
+            }
+        if (!observedOwner ||
+            observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            !observedOwner->hasMapObservation ||
+            observedOwner->mapObservation.bindingGeneration != currentBinding ||
+            observedOwner->partition.mapId != actor->GetMapId() ||
+            observedOwner->partition.instanceId != actor->GetInstanceId())
+        { progress.receiptStage = 8; return progress; }
+        progress.receiptStage = 9;
+
+        std::vector<AuthorizedAssignment> pending;
+        if (!authority->CopyPendingAssignmentsForOwner(
+                ownerGuid, currentBinding, nowMs, pending))
+        { progress.receiptStage = 9; return progress; }
+        progress.receiptStage = 10;
+        progress.pendingCount = static_cast<std::uint32_t>(pending.size());
+        progress.pendingHealerCount = static_cast<std::uint32_t>(
+            std::count_if(pending.begin(), pending.end(),
+                [](AuthorizedAssignment const& row)
+                {
+                    return row.slot.responsibility == AssignmentResponsibility::Healer;
+                }));
+
+        // Heal receipt/preflight runs on the assigned Bot's owning Map. This
+        // acknowledges an existing global responsibility only; 7C.6d must
+        // not select another recipient or start a Core Spell.
+        PartyBotEngine::DecisionContext const healContext(
+            snapshot, botSnapshot, coordinator, nowMs,
+            nullptr, nullptr, nullptr, nullptr, &coreActionRuntime);
+
+        // Receipt/Start is deliberately not a target-selection action. It is
+        // accepted only while the Bot already owns the exact live same-Map
+        // victim represented by the Group/Raid observation. Heal assignments
+        // follow their own exact-recipient contract.
+        for (AuthorizedAssignment const& assignment : pending)
+        {
+            if (assignment.slot.responsibility ==
+                    AssignmentResponsibility::Healer)
+            {
+                progress.healDecisionStage = 1u; // entered the pending Heal row
+                progress.receiptStage = 11;
+                progress.healAssignmentId = assignment.lifecycle.id.value;
+                if (!assignment.slot.subjectGuid ||
+                    assignment.lifecycle.group != identity ||
+                    assignment.lifecycle.membership != currentRoster.membership ||
+                    assignment.ownerBinding != currentBinding ||
+                    !assignment.lifecycle.id.IsValid() ||
+                    !assignment.lifecycle.generation.IsValid() ||
+                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                    assignment.lifecycle.sourceObservationEpoch.value >
+                        currentObservation.epoch.value ||
+                    !assignment.healSpellId || !assignment.healCoverageAmount)
+                {
+                    progress.healGateMask |= 1u << 31;
+                    continue;
+                }
+                progress.receiptStage = 12;
+                progress.healDecisionStage = 2u; // assignment identity accepted
+
+                GroupRaidObservationMember const* observedRecipient = nullptr;
+                for (GroupRaidObservationMember const& member : currentObservation.members)
+                    if (member.rosterMember.guid == assignment.slot.subjectGuid)
+                    {
+                        observedRecipient = &member;
+                        break;
+                    }
+
+                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
+                    snapshot.FindMember(assignment.slot.subjectGuid);
+                Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                    ObjectGuid(assignment.slot.subjectGuid));
+                Player* const recipient = recipientUnit
+                    ? recipientUnit->ToPlayer() : nullptr;
+
+                bool const sameOwningPartition = observedRecipient &&
+                    observedRecipient->completeness == ObservationCompleteness::Complete &&
+                    observedRecipient->hasMapObservation &&
+                    observedRecipient->partition.mapId == observedOwner->partition.mapId &&
+                    observedRecipient->partition.instanceId == observedOwner->partition.instanceId &&
+                    observedRecipient->partition.lifetimeGeneration ==
+                        observedOwner->partition.lifetimeGeneration &&
+                    observedRecipient->partition.mapId == actor->GetMapId() &&
+                    observedRecipient->partition.instanceId == actor->GetInstanceId() &&
+                    (observedRecipient->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealthResources);
+
+                bool const supportedHealer =
+                    actor->GetClass() == CLASS_PRIEST &&
+                    botSnapshot.classId == CLASS_PRIEST &&
+                    botSnapshot.roleId == static_cast<std::uint8_t>(
+                        PartyBotEngine::PartyRole::Healer) &&
+                    observedOwner->mapObservation.isHealerBot &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
+
+                PartyBotEngine::DirectHealSpellSnapshot const* assignedSpell = nullptr;
+                std::size_t matchingSpells = 0;
+                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
+                         botSnapshot.directHealSpells)
+                    if (profile.spellId == assignment.healSpellId &&
+                        profile.baseHealing && profile.supportedSingleTargetDirect)
+                    {
+                        assignedSpell = &profile;
+                        ++matchingSpells;
+                    }
+
+                bool const validSpellProfile = matchingSpells == 1u &&
+                    assignedSpell &&
+                    assignedSpell->manaCost == assignment.healManaCost &&
+                    assignedSpell->castTimeMs == assignment.healCastTimeMs &&
+                    assignment.healCoverageAmount <= assignedSpell->baseHealing;
+
+                bool const validRecipientSnapshot = sameOwningPartition &&
+                    recipientSnapshot && recipientSnapshot->online &&
+                    recipientSnapshot->alive && recipientSnapshot->maxHealth &&
+                    recipientSnapshot->health < recipientSnapshot->maxHealth &&
+                    recipientSnapshot->mapId == actor->GetMapId() &&
+                    recipientSnapshot->instanceId == actor->GetInstanceId();
+
+                bool const validLiveRecipient = recipient && recipientUnit == recipient &&
+                    recipient->IsInWorld() && recipient->IsAlive() &&
+                    recipient->GetGroup() == coreGroup &&
+                    coreGroup->IsMember(recipient->GetObjectGuid()) &&
+                    recipient->GetMap() == actor->GetMap() &&
+                    recipient->GetHealth() < recipient->GetMaxHealth();
+                progress.healGateMask =
+                    (sameOwningPartition ? (1u << 0) : 0u) |
+                    (supportedHealer ? (1u << 1) : 0u) |
+                    (validSpellProfile ? (1u << 2) : 0u) |
+                    (validRecipientSnapshot ? (1u << 3) : 0u) |
+                    (validLiveRecipient ? (1u << 4) : 0u) |
+                    (botSnapshot.currentSpellId ? 0u : (1u << 5));
+                progress.healDecisionStage = 3u; // all local evidence evaluated
+                progress.healRejectEvidenceMask =
+                    (!supportedHealer ? (1u << 0) : 0u) |
+                    (!validSpellProfile ? (1u << 1) : 0u) |
+                    (!validRecipientSnapshot ? (1u << 2) : 0u) |
+                    (!validLiveRecipient ? (1u << 3) : 0u);
+                progress.healCurrentSpellId = botSnapshot.currentSpellId;
+
+                // Complete, contradictory local evidence can reject the exact
+                // proposal. A busy Bot or a transient live readiness/range/LOS
+                // veto is not a terminal: leave it pending until a later Map
+                // tick or let its bounded assignment lease expire.
+                if (!supportedHealer || !validSpellProfile ||
+                    !validRecipientSnapshot || !validLiveRecipient)
+                {
+                    progress.healDecisionStage = 4u; // contradictory live proposal rejected
+                    AssignmentEvent rejectEvent;
+                    rejectEvent.kind = AssignmentEventKind::Reject;
+                    rejectEvent.group = identity;
+                    rejectEvent.membership = assignment.lifecycle.membership;
+                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                    rejectEvent.encounter = assignment.lifecycle.encounter;
+                    rejectEvent.id = assignment.lifecycle.id;
+                    rejectEvent.generation = assignment.lifecycle.generation;
+                    rejectEvent.actorGuid = ownerGuid;
+                    rejectEvent.actorBinding = currentBinding;
+                    rejectEvent.nowMs = nowMs;
+                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                        ++progress.rejected;
+                    continue;
+                }
+
+                progress.healDecisionStage = 5u; // nonterminal evidence gates passed
+                if (botSnapshot.currentSpellId)
+                {
+                    progress.healDecisionStage = 6u; // Bot is already casting
+                    progress.healGateMask &= ~(1u << 5);
+                    continue;
+                }
+                progress.healDecisionStage = 7u; // ready to invoke live Core preflight
+                // Simulator-only dispatch identity diagnostics. The sentinel
+                // proves whether the virtual call reaches this exact owning Bot
+                // override, rather than silently falling back to the fail-closed
+                // base capability or another Bot instance.
+                // Identify the exact owning host without RTTI. The expected
+                // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
+                // compare its CoreActionRuntime base subobject with the actual
+                // interface reference passed into this receipt function.
+                PartyBotAI* const partyBotRuntime = expectedRuntime;
+                PartyBotEngine::CoreActionRuntime* const expectedRuntimeBase =
+                    partyBotRuntime
+                        ? static_cast<PartyBotEngine::CoreActionRuntime*>(partyBotRuntime)
+                        : nullptr;
+                progress.healRuntimeIsPartyBot =
+                    expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
+                progress.healRuntimeMatchesActor =
+                    partyBotRuntime &&
+                    static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
+                progress.healRuntimeAuthorityBefore = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
+                if (partyBotRuntime &&
+                    partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
+                    partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+                progress.healPreflightCalled = 1u;
+                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                    healContext, assignment.slot.subjectGuid, assignment.healSpellId);
+                progress.healCastPreflightStage = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                progress.healDecisionStage = 8u; // live virtual preflight returned
+                if (!canCastAssignedHeal)
+                    continue;
+                progress.healGateMask |= (1u << 6);
+
+                AssignmentEvent startHeal;
+                startHeal.kind = AssignmentEventKind::Start;
+                startHeal.group = identity;
+                startHeal.membership = assignment.lifecycle.membership;
+                startHeal.hasEncounter = assignment.lifecycle.hasEncounter;
+                startHeal.encounter = assignment.lifecycle.encounter;
+                startHeal.id = assignment.lifecycle.id;
+                startHeal.generation = assignment.lifecycle.generation;
+                startHeal.actorGuid = ownerGuid;
+                startHeal.actorBinding = currentBinding;
+                startHeal.nowMs = nowMs;
+                AuthorityResult const startResult = authority->ApplyEvent(startHeal);
+                progress.healStartResult = static_cast<std::uint32_t>(startResult);
+                if (startResult == AuthorityResult::Accepted)
+                {
+                    progress.healGateMask |= (1u << 7);
+                    ++progress.started;
+                    progress.receiptStage = 13;
+                }
+                else
+                    progress.receiptStage = 14;
+                continue;
+            }
+
+            if (assignment.slot.responsibility !=
+                    AssignmentResponsibility::AddOwnership ||
+                !assignment.slot.subjectGuid ||
+                assignment.lifecycle.group != identity ||
+                assignment.lifecycle.membership != currentRoster.membership ||
+                assignment.ownerBinding != currentBinding ||
+                !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                assignment.lifecycle.sourceObservationEpoch.value >
+                    currentObservation.epoch.value)
+                continue;
+
+            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+            PartyBotEngine::HostileSnapshot const* hostile = snapshot.FindHostile(subjectGuid);
+            Unit* const liveVictim = actor->GetVictim();
+            Unit* const localSubject = actor->GetMap()->GetUnit(
+                ObjectGuid(subjectGuid));
+            bool const ownsObservedVictim =
+                snapshot.hostilesComplete && botSnapshot.online &&
+                botSnapshot.alive && botSnapshot.inCombat &&
+                botSnapshot.victimGuid == subjectGuid &&
+                observedOwner->mapObservation.alive &&
+                observedOwner->mapObservation.inCombat &&
+                observedOwner->mapObservation.victimGuid == subjectGuid &&
+                hostile && hostile->alive && !hostile->crowdControlProtected &&
+                liveVictim && liveVictim == localSubject &&
+                liveVictim->IsAlive() && liveVictim->IsInWorld() &&
+                liveVictim->GetMap() == actor->GetMap() &&
+                liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
+            if (!ownsObservedVictim)
+            {
+                // The assignment was produced from a complete Group/Raid
+                // observation. If the owning Map now has complete hostile
+                // evidence and the Bot's live victim/subject no longer matches,
+                // the exact owner can decline this work before Start. Missing
+                // or incomplete observations remain fail-closed and are not
+                // converted into a speculative terminal.
+                bool const completeOwnerPreflight =
+                    snapshot.hostilesComplete && botSnapshot.online &&
+                    botSnapshot.alive && observedOwner->mapObservation.alive;
+                bool const ownerOrTargetRefutesAssignment =
+                    !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                    !liveVictim || liveVictim != localSubject ||
+                    !localSubject || !localSubject->IsAlive() ||
+                    !localSubject->IsInWorld() ||
+                    localSubject->GetMap() != actor->GetMap() ||
+                    !hostile || !hostile->alive ||
+                    hostile->crowdControlProtected;
+                if (completeOwnerPreflight && ownerOrTargetRefutesAssignment)
+                {
+                    AssignmentEvent rejectEvent;
+                    rejectEvent.kind = AssignmentEventKind::Reject;
+                    rejectEvent.group = identity;
+                    rejectEvent.membership = assignment.lifecycle.membership;
+                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                    rejectEvent.encounter = assignment.lifecycle.encounter;
+                    rejectEvent.id = assignment.lifecycle.id;
+                    rejectEvent.generation = assignment.lifecycle.generation;
+                    rejectEvent.actorGuid = ownerGuid;
+                    rejectEvent.actorBinding = currentBinding;
+                    rejectEvent.nowMs = nowMs;
+                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                        ++progress.rejected;
+                }
+                continue;
+            }
+
+            AssignmentEvent startEvent;
+            startEvent.kind = AssignmentEventKind::Start;
+            startEvent.group = identity;
+            startEvent.membership = assignment.lifecycle.membership;
+            startEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+            startEvent.encounter = assignment.lifecycle.encounter;
+            startEvent.id = assignment.lifecycle.id;
+            startEvent.generation = assignment.lifecycle.generation;
+            startEvent.actorGuid = ownerGuid;
+            startEvent.actorBinding = currentBinding;
+            startEvent.nowMs = nowMs;
+            if (authority->ApplyEvent(startEvent) == AuthorityResult::Accepted)
+                ++progress.started;
+        }
+
+        // Every later Map-local tick rechecks the exact InFlight work. A live
+        // target drift interrupts only this Bot's exact assignment generation;
+        // a dead target satisfies the ownership task; an unchanged live victim
+        // receives one bounded lease heartbeat. Missing/incomplete evidence
+        // makes no terminal claim and lets the lease expire fail-closed.
+        std::vector<AuthorizedAssignment> inFlight;
+        if (!authority->CopyInFlightAssignmentsForOwner(
+                ownerGuid, currentBinding, nowMs, inFlight))
+            return progress;
+
+        for (AuthorizedAssignment const& assignment : inFlight)
+        {
+            if (assignment.slot.responsibility ==
+                    AssignmentResponsibility::Healer)
+            {
+                PartyBotEngine::Guid const recipientGuid =
+                    assignment.slot.subjectGuid;
+                if (!recipientGuid ||
+                    assignment.lifecycle.group != identity ||
+                    assignment.lifecycle.membership != currentRoster.membership ||
+                    assignment.ownerBinding != currentBinding ||
+                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                    assignment.lifecycle.sourceObservationEpoch.value >
+                        currentObservation.epoch.value ||
+                    !assignment.healSpellId || !assignment.healCoverageAmount)
+                    continue;
+
+                GroupRaidObservationMember const* observedRecipient = nullptr;
+                for (GroupRaidObservationMember const& member : currentObservation.members)
+                    if (member.rosterMember.guid == recipientGuid)
+                    {
+                        observedRecipient = &member;
+                        break;
+                    }
+                if (!observedRecipient ||
+                    observedRecipient->completeness != ObservationCompleteness::Complete ||
+                    !observedRecipient->hasMapObservation ||
+                    observedRecipient->partition.mapId != observedOwner->partition.mapId ||
+                    observedRecipient->partition.instanceId != observedOwner->partition.instanceId ||
+                    observedRecipient->partition.lifetimeGeneration !=
+                        observedOwner->partition.lifetimeGeneration ||
+                    !(observedRecipient->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealthResources))
+                    continue; // the Group authority reconciles Map/instance/lifetime changes
+
+                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
+                    snapshot.FindMember(recipientGuid);
+                Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                    ObjectGuid(recipientGuid));
+                Player* const recipient = recipientUnit
+                    ? recipientUnit->ToPlayer() : nullptr;
+                if (!recipientSnapshot || !recipient || recipientUnit != recipient ||
+                    !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
+                    recipient->GetGroup() != coreGroup ||
+                    !coreGroup->IsMember(recipient->GetObjectGuid()))
+                    continue; // absent local evidence is not a terminal fact
+
+                AssignmentEvent healOwnerEvent;
+                healOwnerEvent.group = identity;
+                healOwnerEvent.membership = assignment.lifecycle.membership;
+                healOwnerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                healOwnerEvent.encounter = assignment.lifecycle.encounter;
+                healOwnerEvent.id = assignment.lifecycle.id;
+                healOwnerEvent.generation = assignment.lifecycle.generation;
+                healOwnerEvent.actorGuid = ownerGuid;
+                healOwnerEvent.actorBinding = currentBinding;
+                healOwnerEvent.nowMs = nowMs;
+
+                if (!recipient->IsAlive())
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.interrupted;
+                    continue;
+                }
+
+                if (recipient->GetHealth() >= recipient->GetMaxHealth() &&
+                    !assignment.lifecycle.executionActionId)
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Succeed;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.succeeded;
+                    continue;
+                }
+
+                bool const supportedHealer =
+                    actor->GetClass() == CLASS_PRIEST &&
+                    botSnapshot.classId == CLASS_PRIEST &&
+                    botSnapshot.roleId == static_cast<std::uint8_t>(
+                        PartyBotEngine::PartyRole::Healer) &&
+                    observedOwner->mapObservation.isHealerBot &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
+                    (observedOwner->mapObservation.validFields &
+                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
+                bool matchingProfile = false;
+                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
+                         botSnapshot.directHealSpells)
+                    if (profile.spellId == assignment.healSpellId &&
+                        profile.baseHealing && profile.supportedSingleTargetDirect &&
+                        profile.manaCost == assignment.healManaCost &&
+                        profile.castTimeMs == assignment.healCastTimeMs &&
+                        assignment.healCoverageAmount <= profile.baseHealing)
+                    {
+                        matchingProfile = true;
+                        break;
+                    }
+                if (!supportedHealer || !matchingProfile)
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.interrupted;
+                    continue;
+                }
+
+                bool const sameHealAlreadyCasting =
+                    botSnapshot.currentSpellId == assignment.healSpellId &&
+                    botSnapshot.currentSpellTargetGuid == recipientGuid;
+                if (!sameHealAlreadyCasting &&
+                    (botSnapshot.currentSpellId ||
+                     !coreActionRuntime.CanCastDirectHeal(
+                        healContext, recipientGuid, assignment.healSpellId)))
+                    continue;
+
+                healOwnerEvent.kind = AssignmentEventKind::RenewLease;
+                healOwnerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
+                if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    ++progress.renewed;
+                continue;
+            }
+
+            if (assignment.slot.responsibility !=
+                    AssignmentResponsibility::AddOwnership ||
+                !assignment.slot.subjectGuid ||
+                assignment.lifecycle.group != identity ||
+                assignment.lifecycle.membership != currentRoster.membership ||
+                assignment.ownerBinding != currentBinding ||
+                !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
+                assignment.lifecycle.sourceObservationEpoch.value >
+                    currentObservation.epoch.value)
+                continue;
+
+            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+            Unit* const localSubject = actor->GetMap()->GetUnit(
+                ObjectGuid(subjectGuid));
+            if (!localSubject || !localSubject->IsInWorld() ||
+                localSubject->GetMap() != actor->GetMap() ||
+                localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
+                continue;
+
+            AssignmentEvent ownerEvent;
+            ownerEvent.group = identity;
+            ownerEvent.membership = assignment.lifecycle.membership;
+            ownerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+            ownerEvent.encounter = assignment.lifecycle.encounter;
+            ownerEvent.id = assignment.lifecycle.id;
+            ownerEvent.generation = assignment.lifecycle.generation;
+            ownerEvent.actorGuid = ownerGuid;
+            ownerEvent.actorBinding = currentBinding;
+            ownerEvent.nowMs = nowMs;
+
+            if (!localSubject->IsAlive())
+            {
+                ownerEvent.kind = AssignmentEventKind::Succeed;
+                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                    ++progress.succeeded;
+                continue;
+            }
+
+            Unit* const liveVictim = actor->GetVictim();
+            bool const victimDrifted =
+                !actor->IsAlive() || !botSnapshot.online || !botSnapshot.alive ||
+                !liveVictim || liveVictim != localSubject ||
+                !liveVictim->IsAlive() || !liveVictim->IsInWorld() ||
+                liveVictim->GetMap() != actor->GetMap();
+            if (victimDrifted)
+            {
+                ownerEvent.kind = AssignmentEventKind::Interrupt;
+                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                    ++progress.interrupted;
+                continue;
+            }
+
+            PartyBotEngine::HostileSnapshot const* hostile =
+                snapshot.FindHostile(subjectGuid);
+            if (!snapshot.hostilesComplete || !hostile || !hostile->alive ||
+                hostile->crowdControlProtected ||
+                !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                !observedOwner->mapObservation.inCombat ||
+                observedOwner->mapObservation.victimGuid != subjectGuid)
+                continue;
+
+            ownerEvent.kind = AssignmentEventKind::RenewLease;
+            ownerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
+            AuthorityResult const renewed = authority->ApplyEvent(ownerEvent);
+            if (renewed == AuthorityResult::Accepted)
+                ++progress.renewed;
+        }
+        return progress;
+    }
+}
 
 bool PartyBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {
@@ -118,15 +845,47 @@ Player* PartyBotAI::GetPartyLeader() const
             if (pGroup != originalLeader->GetGroup())
                 return nullptr;
 
-            // In case the current leader is the bot itself and it's not inside a Battleground.
+            // If the original owner has returned, restore their leadership when a
+            // PartyBot was promoted during the disconnect.
             ObjectGuid currentLeaderGuid = pGroup->GetLeaderGuid();
             if (currentLeaderGuid == me->GetObjectGuid() && !me->InBattleGround())
+            {
+                if (originalLeader->IsInWorld())
+                {
+                    pGroup->ChangeLeader(originalLeader->GetObjectGuid());
+                    return originalLeader;
+                }
+
+                // The owner is still loading/reconnecting; let the offline grace
+                // handling below retain the bots until the owner is in the world.
                 return nullptr;
+            }
         }
 
         return originalLeader;
     }
     return nullptr;
+}
+
+bool PartyBotAI::IsPartyInCombat() const
+{
+    if (!me)
+        return false;
+
+    if (Group* pGroup = me->GetGroup())
+    {
+        for (GroupReference* itr = pGroup->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            if (Player* pMember = itr->getSource())
+            {
+                // Only coordinate with members in this map/instance.
+                if (pMember->GetMap() == me->GetMap() && pMember->IsInCombat())
+                    return true;
+            }
+        }
+    }
+
+    return me->IsInCombat();
 }
 
 bool PartyBotAI::IsValidDistancingTarget(Unit* pTarget, Unit* pEnemy)
@@ -273,7 +1032,11 @@ bool PartyBotAI::CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpell
     if (pSpellEntry->IsAreaOfEffectSpell() && !pSpellEntry->IsPositiveSpell() && !IsInDuel())
     {
         if (!m_marksToCC.empty())
+        {
+            TraceDecision("spell_rejected", pTarget, pSpellEntry, "crowd_control_marks_active",
+                          static_cast<uint32>(m_marksToCC.size()));
             return false;
+        }
 
         // do not cast aoe if it will pull aggro
         if (m_role != ROLE_TANK)
@@ -303,13 +1066,2256 @@ bool PartyBotAI::CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpell
                     float const victimThreat = pEnemy->GetThreatManager().getThreat(pEnemy->GetVictim());
 
                     if (victimThreat < (myThreat + me->GetMaxHealth()))
+                    {
+                        TraceDecision("spell_rejected", pTarget, pSpellEntry, "aoe_threat_safety_gate", 0);
                         return false;
+                    }
                 }
             }
         }
     }
 
     return true;
+}
+
+void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntry const* pSpellEntry,
+                               char const* reason, uint32 detail) const
+{
+    if (!me)
+        return;
+
+    m_decisionTrace.Record(me, event, pTarget, pSpellEntry, reason, detail);
+
+    bool const castAttempt = event && std::strcmp(event, "spell_cast_attempt") == 0;
+    bool const castResult = event && std::strcmp(event, "spell_cast_result") == 0;
+    if (!castAttempt && !castResult)
+        return;
+
+    if (castAttempt)
+    {
+        // DoCastSpell calls this immediately before the real Core Player::CastSpell.
+        // Use the attempt sequence as the action ID so its synchronous result can
+        // be paired with it even though the result gets its own later sequence.
+        m_pendingCastTraceActionId = 0;
+        m_pendingCastTraceEncounterId = 0;
+        m_pendingCastTraceTargetGuid = 0;
+        m_pendingCastTraceSpellId = 0;
+        m_pendingCastTraceSpellBound = false;
+    }
+
+    if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
+        !m_partyCoordinator->HasActiveEncounter())
+    {
+        if (castResult)
+        {
+            m_pendingCastTraceActionId = 0;
+            m_pendingCastTraceEncounterId = 0;
+            m_pendingCastTraceTargetGuid = 0;
+            m_pendingCastTraceSpellId = 0;
+            m_pendingCastTraceSpellBound = false;
+        }
+        return;
+    }
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+    {
+        if (castResult)
+        {
+            m_pendingCastTraceActionId = 0;
+            m_pendingCastTraceEncounterId = 0;
+            m_pendingCastTraceTargetGuid = 0;
+            m_pendingCastTraceSpellId = 0;
+            m_pendingCastTraceSpellBound = false;
+        }
+        return;
+    }
+
+    uint64 const encounterId = m_partyCoordinator->GetEncounterId();
+    uint32 const elapsedMs =
+        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    uint64 const targetGuid =
+        pTarget ? pTarget->GetObjectGuid().GetRawValue() : 0;
+    uint32 const spellId = pSpellEntry ? pSpellEntry->Id : 0;
+
+    if (castAttempt)
+    {
+        if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+                instanceId, elapsedMs,
+                PartyBotEngine::EncounterTraceEventClass::Important))
+        {
+            m_pendingCastTraceActionId = 0;
+            m_pendingCastTraceEncounterId = 0;
+            m_pendingCastTraceTargetGuid = 0;
+            m_pendingCastTraceSpellId = 0;
+            m_pendingCastTraceSpellBound = false;
+            return;
+        }
+        uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+        bool const matchesEngineAction = m_activeEngineActionId &&
+            m_activeEngineActionEncounterId == encounterId &&
+            (!m_activeEngineActionSpellId || m_activeEngineActionSpellId == spellId) &&
+            (!m_activeEngineActionTargetGuid || m_activeEngineActionTargetGuid == targetGuid);
+        uint64 const actionId = matchesEngineAction ? m_activeEngineActionId : sequence;
+        if (m_decisionTrace.RecordEncounterCastAttempt(
+                me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+                encounterId, sequence, elapsedMs, actionId, targetGuid, spellId))
+        {
+            m_pendingCastTraceActionId = actionId;
+            m_pendingCastTraceEncounterId = encounterId;
+            m_pendingCastTraceTargetGuid = targetGuid;
+            m_pendingCastTraceSpellId = spellId;
+            m_pendingCastTraceSpellBound = false;
+        }
+        return;
+    }
+
+    // The result callback is synchronous with DoCastSpell. Pair it only with
+    // the attempt just emitted for this same active encounter.
+    if (!m_pendingCastTraceActionId ||
+        m_pendingCastTraceEncounterId != encounterId)
+    {
+        m_pendingCastTraceActionId = 0;
+        m_pendingCastTraceEncounterId = 0;
+        m_pendingCastTraceTargetGuid = 0;
+        m_pendingCastTraceSpellId = 0;
+        m_pendingCastTraceSpellBound = false;
+        return;
+    }
+
+    if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+            instanceId, elapsedMs,
+            PartyBotEngine::EncounterTraceEventClass::Important))
+    {
+        m_pendingCastTraceActionId = 0;
+        m_pendingCastTraceEncounterId = 0;
+        m_pendingCastTraceTargetGuid = 0;
+        m_pendingCastTraceSpellId = 0;
+        m_pendingCastTraceSpellBound = false;
+        return;
+    }
+    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+    m_decisionTrace.RecordEncounterCastResult(
+        me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        encounterId, sequence, elapsedMs, m_pendingCastTraceActionId,
+        targetGuid, spellId, detail, detail == SPELL_CAST_OK,
+        reason ? reason : "unspecified");
+    m_pendingCastTraceActionId = 0;
+    m_pendingCastTraceEncounterId = 0;
+    m_pendingCastTraceTargetGuid = 0;
+    m_pendingCastTraceSpellId = 0;
+    m_pendingCastTraceSpellBound = false;
+}
+
+uint64 PartyBotAI::OnSpellCastPreparing(Spell const* spell, uint32 spellId,
+                                        uint64 coreTargetGuid, uint64& encounterId,
+                                        uint64& traceTargetGuid, bool& engineAction)
+{
+    encounterId = 0;
+    traceTargetGuid = 0;
+    engineAction = false;
+    if (me)
+        m_partyBotEngine.InvalidateDecisionState();
+
+    // EngineActionObserver brackets Action::Execute even with DecisionTrace off.
+    // Bind the action ID to this root Spell independently of diagnostics; Spell
+    // carries the source bit until its later Core finish/cancel callback.
+    bool const matchesActiveEngineAction = m_activeEngineActionId &&
+        !m_activeEngineActionSpellBound &&
+        (!m_activeEngineActionSpellId || m_activeEngineActionSpellId == spellId) &&
+        (!m_activeEngineActionTargetGuid ||
+         !coreTargetGuid || m_activeEngineActionTargetGuid == coreTargetGuid);
+    if (matchesActiveEngineAction)
+    {
+        engineAction = true;
+        encounterId = m_activeEngineActionEncounterId;
+        traceTargetGuid = m_activeEngineActionTargetGuid
+            ? m_activeEngineActionTargetGuid : coreTargetGuid;
+        m_activeEngineActionSpellBound = true;
+        if (m_pendingDirectDamageActionId == m_activeEngineActionId &&
+            m_pendingDirectDamageSpellId == spellId &&
+            m_pendingDirectDamageTargetGuid == traceTargetGuid &&
+            m_pendingDirectDamageEncounterId == m_activeEngineActionEncounterId)
+            m_pendingDirectDamageSpellBound = true;
+        if (m_pendingGroupRaidCoreActionId == m_activeEngineActionId &&
+            m_pendingGroupRaidActionSpellId == spellId &&
+            m_pendingGroupRaidActionTargetGuid == traceTargetGuid)
+            m_pendingGroupRaidActionSpellBound = true;
+        if (m_pendingCrowdControlActionId == m_activeEngineActionId &&
+            m_pendingCrowdControlSpellId == spellId &&
+            m_pendingCrowdControlTargetGuid == traceTargetGuid &&
+            m_pendingCrowdControlEncounterId == m_activeEngineActionEncounterId)
+            m_pendingCrowdControlSpellBound = true;
+
+        // Preserve diagnostic cast_terminal correlation if an active encounter
+        // and trace window exist. Listener delivery does not depend on this.
+        if (!m_pendingCastTraceActionId && me && m_decisionTrace.IsEnabled() &&
+            m_partyCoordinator && m_partyCoordinator->HasActiveEncounter() &&
+            m_partyCoordinatorMapId == me->GetMapId() &&
+            m_partyCoordinatorInstanceId == me->GetInstanceId() &&
+            m_partyCoordinator->GetEncounterId() == m_activeEngineActionEncounterId)
+        {
+            m_pendingCastTraceActionId = m_activeEngineActionId;
+            m_pendingCastTraceEncounterId = m_activeEngineActionEncounterId;
+            m_pendingCastTraceTargetGuid = traceTargetGuid;
+            m_pendingCastTraceSpellId = spellId;
+            m_pendingCastTraceSpellBound = false;
+        }
+        if (!m_decisionTrace.IsEnabled() || !m_pendingCastTraceActionId ||
+            m_pendingCastTraceActionId != m_activeEngineActionId)
+            return m_activeEngineActionId;
+    }
+
+    // Legacy DoCastSpell correlation remains trace-only and never masquerades
+    // as an Engine action ID.
+    if (!me || !m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        !m_pendingCastTraceActionId || m_pendingCastTraceSpellBound ||
+        m_pendingCastTraceSpellId != spellId ||
+        (coreTargetGuid && coreTargetGuid != m_pendingCastTraceTargetGuid))
+        return 0;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId ||
+        m_partyCoordinator->GetEncounterId() != m_pendingCastTraceEncounterId)
+        return 0;
+
+    m_pendingCastTraceSpellBound = true;
+    encounterId = m_pendingCastTraceEncounterId;
+    traceTargetGuid = m_pendingCastTraceTargetGuid;
+    return m_pendingCastTraceActionId;
+}
+
+void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
+                                     uint64 encounterId, uint32 spellId,
+                                     uint64 targetGuid, bool success,
+                                     bool interrupted, bool engineAction)
+{
+    if (me)
+        m_partyBotEngine.InvalidateDecisionState();
+
+    // A resurrection action owns one exact corpse reservation while the Core
+    // Spell is in flight. Release only that (type,target,caster) row at terminal;
+    // other Bots' and this Bot's unrelated reservations remain untouched.
+    if (engineAction && me && m_resurrectionSpell &&
+        spellId == m_resurrectionSpell->Id && targetGuid && m_partyCoordinator &&
+        m_partyCoordinatorMapId == me->GetMapId() &&
+        m_partyCoordinatorInstanceId == me->GetInstanceId())
+        m_partyCoordinator->ReleaseReservation(
+            PartyBotEngine::ReservationType::Resurrection, targetGuid,
+            me->GetObjectGuid().GetRawValue());
+
+    // Translate the genuine Core Spell terminal into the exact global owner row.
+    // The value identity was captured on the owning Map before cast dispatch;
+    // the authority rechecks Group lifetime, membership and actor binding.
+    if (engineAction && actionId && m_pendingGroupRaidActionBound &&
+        actionId == m_pendingGroupRaidCoreActionId &&
+        m_pendingGroupRaidActionSpellBound &&
+        targetGuid == m_pendingGroupRaidActionTargetGuid &&
+        spellId == m_pendingGroupRaidActionSpellId && me &&
+        me->GetPartyBotBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        GroupIdentity identity;
+        identity.coreGroupId = m_pendingGroupRaidCoreGroupId;
+        identity.generation = m_pendingGroupRaidGroupGeneration;
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+        if (authority)
+        {
+            AssignmentEvent terminal;
+            terminal.kind = interrupted ? AssignmentEventKind::CoreActionInterrupted
+                : (success ? AssignmentEventKind::CoreActionSucceeded
+                           : AssignmentEventKind::CoreActionFailed);
+            terminal.group = identity;
+            terminal.membership.value = m_pendingGroupRaidMembershipGeneration;
+            terminal.id.value = m_pendingGroupRaidAssignmentId;
+            terminal.generation.value = m_pendingGroupRaidAssignmentGeneration;
+            terminal.actorGuid = me->GetObjectGuid().GetRawValue();
+            terminal.actorBinding.value = m_pendingGroupRaidOwnerBindingGeneration;
+            terminal.actionId = actionId;
+            terminal.actionTargetGuid = targetGuid;
+            terminal.actionSpellId = spellId;
+            terminal.nowMs = WorldTimer::getMSTime();
+            authority->ApplyEvent(terminal);
+        }
+    }
+
+    // Core terminal is separate from the synchronous Action::Execute result.
+    // Notify before trace gates so listeners work with DecisionTrace disabled.
+    if (engineAction && actionId)
+    {
+        PartyBotEngine::CoreSpellTerminalEvent event;
+        event.actionId = actionId;
+        event.encounterId = encounterId;
+        event.targetGuid = targetGuid;
+        event.spellId = spellId;
+        event.occurredAtMs = WorldTimer::getMSTime();
+        event.status = interrupted
+            ? PartyBotEngine::CoreSpellTerminalStatus::Interrupted
+            : (success ? PartyBotEngine::CoreSpellTerminalStatus::Succeeded
+                       : PartyBotEngine::CoreSpellTerminalStatus::Failed);
+        m_partyBotEngine.NotifyCoreSpellTerminal(event);
+    }
+
+    if (actionId && actionId == m_pendingGroupRaidCoreActionId)
+        ClearPendingGroupRaidAction();
+    if (actionId && actionId == m_pendingDirectDamageActionId)
+        ClearPendingDirectDamageAction();
+    if (actionId && actionId == m_pendingCrowdControlActionId)
+        ClearPendingCrowdControlAction();
+
+    bool const matchingPendingCast = actionId &&
+        actionId == m_pendingCastTraceActionId &&
+        encounterId == m_pendingCastTraceEncounterId;
+    if (matchingPendingCast)
+    {
+        m_pendingCastTraceActionId = 0;
+        m_pendingCastTraceEncounterId = 0;
+        m_pendingCastTraceTargetGuid = 0;
+        m_pendingCastTraceSpellId = 0;
+        m_pendingCastTraceSpellBound = false;
+    }
+
+    if (!me || !m_decisionTrace.IsEnabled() || !actionId || !encounterId ||
+        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != encounterId)
+        return;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        return;
+
+    uint32 const elapsedMs = m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+            instanceId, elapsedMs,
+            PartyBotEngine::EncounterTraceEventClass::Important))
+        return;
+    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+    m_decisionTrace.RecordEncounterCastTerminal(
+        me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        encounterId, sequence,
+        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
+        actionId, spellId, targetGuid, success, interrupted);
+}
+
+std::uint32_t PartyBotAI::GetResurrectionSpellId() const
+{
+    return m_resurrectionSpell ? m_resurrectionSpell->Id : 0;
+}
+
+bool PartyBotAI::CanResurrectGroupMember(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    if (!me || !me->IsInWorld() || !me->IsAlive() || !targetGuid ||
+        targetGuid == me->GetObjectGuid().GetRawValue() ||
+        !m_resurrectionSpell || m_resurrectionSpell->Id != spellId ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.resurrectionSpellId != spellId ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        !me->GetMap() || context.snapshot.mapId != me->GetMap()->GetId() ||
+        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
+        IsInDuel() || me->InBattleGround() || me->IsInCombat() ||
+        me->GetVictim() || me->IsNonMeleeSpellCasted())
+        return false;
+
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !target || targetUnit != target || !target->IsInWorld() ||
+        target->IsAlive() || target->GetDeathState() != CORPSE ||
+        target->IsRessurectRequested() || target->GetGroup() != group ||
+        !group->IsMember(target->GetObjectGuid()) ||
+        target->GetMap() != me->GetMap() ||
+        target->GetMapId() != context.snapshot.mapId ||
+        target->GetInstanceId() != context.snapshot.instanceId ||
+        !me->IsWithinLOSInMap(target) ||
+        !m_resurrectionSpell->IsTargetInRange(me, target) ||
+        !CanTryToCastSpell(target, m_resurrectionSpell) ||
+        context.coordinator.HasReservation(
+            PartyBotEngine::ReservationType::Resurrection, targetGuid, 0,
+            context.nowMs))
+        return false;
+
+    return true;
+}
+
+bool PartyBotAI::StartGroupResurrection(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (!CanResurrectGroupMember(context, targetGuid, spellId))
+        return false;
+
+    Player* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid))->ToPlayer();
+    PartyBotEngine::Reservation reservation;
+    reservation.type = PartyBotEngine::ReservationType::Resurrection;
+    reservation.targetGuid = targetGuid;
+    reservation.ownerGuid = me->GetObjectGuid().GetRawValue();
+    reservation.spellId = spellId;
+    reservation.expiresAtMs = context.nowMs + 60000u;
+    if (!context.coordinator.TryReserve(reservation, context.nowMs))
+        return false;
+
+    // Match the established Bot spell helper's dismount/facing/target behavior,
+    // while retaining Engine action correlation through Core Spell prepare/finish.
+    me->RemoveSpellsCausingAura(SPELL_AURA_MOUNTED);
+    me->SetFacingToObject(target);
+    me->SetTargetGuid(target->GetObjectGuid());
+    SpellCastResult const castResult = me->CastSpell(target, m_resurrectionSpell, false);
+    if (castResult != SPELL_CAST_OK)
+    {
+        context.coordinator.ReleaseReservation(
+            PartyBotEngine::ReservationType::Resurrection, targetGuid,
+            me->GetObjectGuid().GetRawValue());
+        return false;
+    }
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    ThreatImpactEstimate estimate;
+    estimate.snapshotEpoch = context.snapshot.epoch;
+    estimate.reason = "priest_direct_heal_core_context_unresolved";
+
+    if (!CanCastDirectHeal(context, targetGuid, spellId))
+    {
+        estimate.reason = "priest_direct_heal_live_preflight_rejected";
+        return estimate;
+    }
+
+    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!target || !target->IsPlayer() || !spell)
+    {
+        estimate.reason = "priest_direct_heal_target_or_spell_unresolved";
+        return estimate;
+    }
+
+    return EstimateSupportedInstantDirectHealThreat(
+        me, target, spell, context.snapshot);
+}
+
+bool PartyBotAI::CanCastDirectHeal(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    auto setSimulatorPreflightStage = [this](std::uint32_t stage)
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidHealCastPreflightStage = stage;
+    };
+    setSimulatorPreflightStage(1u); // entered live Core preflight
+
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_HEALER ||
+        !targetGuid || !spellId || !me->GetMap() ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_PRIEST ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Healer) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.bot.currentSpellId ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != me->GetMap()->GetId() ||
+        context.snapshot.instanceId != me->GetMap()->GetInstanceId())
+    {
+        setSimulatorPreflightStage(2u); // actor, role, cast-state or shard gate
+        return false;
+    }
+
+    PartyMemberSnapshot const* targetSnapshot =
+        context.snapshot.FindMember(targetGuid);
+    if (!targetSnapshot || !targetSnapshot->online || !targetSnapshot->alive ||
+        !targetSnapshot->maxHealth ||
+        targetSnapshot->mapId != context.snapshot.mapId ||
+        targetSnapshot->instanceId != context.snapshot.instanceId ||
+        targetSnapshot->health >= targetSnapshot->maxHealth)
+    {
+        setSimulatorPreflightStage(3u); // recipient snapshot gate
+        return false;
+    }
+
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+    {
+        setSimulatorPreflightStage(4u); // live Group identity/membership gate
+        return false;
+    }
+
+    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    if (!target || targetUnit != target)
+    {
+        setSimulatorPreflightStage(5u); // live recipient resolution/type gate
+        return false;
+    }
+
+    if (!target->IsInWorld() || !target->IsAlive() ||
+        target->GetHealth() >= target->GetMaxHealth())
+    {
+        setSimulatorPreflightStage(6u); // live recipient state gate
+        return false;
+    }
+
+    if (target->GetGroup() != group ||
+        !group->IsMember(target->GetObjectGuid()))
+    {
+        setSimulatorPreflightStage(7u); // recipient Group membership gate
+        return false;
+    }
+
+    if (target->GetMap() != me->GetMap() ||
+        target->GetMapId() != context.snapshot.mapId ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+    {
+        setSimulatorPreflightStage(8u); // recipient Map/instance gate
+        return false;
+    }
+
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!spell || spell->IsAreaOfEffectSpell() ||
+        !spell->IsPositiveSpell() || spell->ScriptId != 0 ||
+        spell->CanTriggerWeaponProcs() || spell->IsReflectableSpell() ||
+        m_spellListDirectHeal.find(spell) == m_spellListDirectHeal.end())
+    {
+        setSimulatorPreflightStage(9u); // live supported spell/profile gate
+        return false;
+    }
+
+    if (!me->IsWithinLOSInMap(target))
+    {
+        setSimulatorPreflightStage(10u); // line-of-sight gate
+        return false;
+    }
+
+    if (!IsSupportedSingleTargetDirectHealSpellShape(spell))
+    {
+        setSimulatorPreflightStage(11u); // supported spell shape gate
+        return false;
+    }
+
+    bool hasCasterTargetSelector = false;
+    for (std::uint32_t effect = 0; effect < MAX_SPELL_EFFECTS; ++effect)
+    {
+        if (spell->Effect[effect] != SPELL_EFFECT_HEAL)
+            continue;
+        hasCasterTargetSelector =
+            spell->EffectImplicitTargetA[effect] == TARGET_UNIT_CASTER ||
+            spell->EffectImplicitTargetB[effect] == TARGET_UNIT_CASTER;
+        break;
+    }
+    if (!IsSupportedDirectHealTargetRelation(
+            hasCasterTargetSelector, target == me))
+    {
+        setSimulatorPreflightStage(12u); // caster/recipient target relation
+        return false;
+    }
+
+    if (!spell->IsTargetInRange(me, target))
+    {
+        setSimulatorPreflightStage(13u); // spell's actual Core range
+        return false;
+    }
+    setSimulatorPreflightStage(14u); // reached Core CanTryToCastSpell policy
+    if (!CanTryToCastSpell(target, spell))
+    {
+        setSimulatorPreflightStage(15u); // cooldown/GCD/power/Core cast policy
+        return false;
+    }
+
+    setSimulatorPreflightStage(16u); // all live gates accepted
+    return true;
+}
+
+bool PartyBotAI::StartDirectHeal(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+    PartyBotEngine::ActionId actionId)
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+    if (!actionId || !me || !me->IsInWorld() ||
+        m_activeEngineActionId != actionId ||
+        m_activeEngineActionTargetGuid != targetGuid ||
+        m_activeEngineActionSpellId != spellId ||
+        m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
+        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
+        !CanCastDirectHeal(context, targetGuid, spellId))
+        return false;
+
+    Group* const coreGroup = me->GetGroup();
+    if (!coreGroup || coreGroup->isBGGroup() || !coreGroup->GetId() ||
+        !context.snapshot.hasCompleteGroupRoster ||
+        !context.snapshot.hasGroupRaidObservation ||
+        context.snapshot.groupRaidObservation.completeness !=
+            ObservationCompleteness::Complete)
+        return false;
+
+    GroupIdentity identity;
+    identity.coreGroupId = coreGroup->GetId();
+    identity.generation = coreGroup->GetPartyBotLifetimeGeneration();
+    if (!identity.IsValid() || context.snapshot.groupIdentity != identity ||
+        context.snapshot.groupRoster.group != identity ||
+        context.snapshot.groupRaidObservation.group != identity ||
+        context.snapshot.groupRaidObservation.membership !=
+            context.snapshot.groupRoster.membership)
+        return false;
+
+    GroupRosterCursor currentRoster;
+    GroupRaidObservation currentObservation;
+    if (!GroupRosterRegistry::Instance().CopyCurrentComplete(identity, currentRoster) ||
+        currentRoster.membership != context.snapshot.groupRoster.membership ||
+        !GroupRaidObservationRegistry::Instance().CopyCurrent(
+            identity, currentRoster.membership, context.nowMs,
+            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            currentObservation) ||
+        currentObservation.completeness != ObservationCompleteness::Complete ||
+        currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
+        return false;
+
+    MemberBindingGeneration ownerBinding;
+    ownerBinding.value = me->GetPartyBotBindingGeneration();
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    if (!ownerBinding.IsValid() || context.bot.guid != ownerGuid ||
+        context.bot.classId != CLASS_PRIEST ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Healer) ||
+        !context.bot.isPlayerBot)
+        return false;
+
+    GroupRaidObservationMember const* observedOwner = nullptr;
+    GroupRaidObservationMember const* observedRecipient = nullptr;
+    for (GroupRaidObservationMember const& member : currentObservation.members)
+    {
+        if (member.rosterMember.guid == ownerGuid)
+            observedOwner = &member;
+        if (member.rosterMember.guid == targetGuid)
+            observedRecipient = &member;
+    }
+    if (!observedOwner || !observedRecipient ||
+        observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+        observedOwner->completeness != ObservationCompleteness::Complete ||
+        !observedOwner->hasMapObservation ||
+        observedOwner->mapObservation.bindingGeneration != ownerBinding ||
+        !observedOwner->mapObservation.alive ||
+        !observedOwner->mapObservation.isHealerBot ||
+        !(observedOwner->mapObservation.validFields & MemberFieldHealerIdentity) ||
+        !(observedOwner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
+        !observedRecipient->hasMapObservation ||
+        observedRecipient->completeness != ObservationCompleteness::Complete ||
+        !(observedRecipient->mapObservation.validFields & MemberFieldHealthResources) ||
+        observedRecipient->partition.mapId != me->GetMapId() ||
+        observedRecipient->partition.instanceId != me->GetInstanceId() ||
+        observedRecipient->partition.lifetimeGeneration !=
+            observedOwner->partition.lifetimeGeneration ||
+        observedOwner->partition.mapId != me->GetMapId() ||
+        observedOwner->partition.instanceId != me->GetInstanceId())
+        return false;
+
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+        GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+    if (!authority)
+        return false;
+
+    std::vector<AuthorizedAssignment> inFlight;
+    if (!authority->CopyInFlightAssignmentsForOwner(
+            ownerGuid, ownerBinding, context.nowMs, inFlight))
+        return false;
+
+    AuthorizedAssignment const* matchingAssignment = nullptr;
+    std::size_t matchingCount = 0;
+    for (AuthorizedAssignment const& assignment : inFlight)
+        if (assignment.slot.responsibility == AssignmentResponsibility::Healer &&
+            assignment.slot.subjectGuid == targetGuid &&
+            assignment.healSpellId == spellId &&
+            assignment.lifecycle.group == identity &&
+            assignment.lifecycle.membership == currentRoster.membership &&
+            assignment.lifecycle.ownerGuid == ownerGuid &&
+            assignment.ownerBinding == ownerBinding &&
+            assignment.lifecycle.state == AssignmentState::InFlight &&
+            !assignment.lifecycle.executionActionId &&
+            assignment.lifecycle.sourceObservationEpoch.IsValid() &&
+            assignment.lifecycle.sourceObservationEpoch.value <=
+                currentObservation.epoch.value &&
+            assignment.healCoverageAmount)
+        {
+            matchingAssignment = &assignment;
+            ++matchingCount;
+        }
+    if (matchingCount != 1u || !matchingAssignment)
+        return false;
+
+    AssignmentEvent bind;
+    bind.kind = AssignmentEventKind::BindAction;
+    bind.group = identity;
+    bind.membership = currentRoster.membership;
+    bind.hasEncounter = matchingAssignment->lifecycle.hasEncounter;
+    bind.encounter = matchingAssignment->lifecycle.encounter;
+    bind.id = matchingAssignment->lifecycle.id;
+    bind.generation = matchingAssignment->lifecycle.generation;
+    bind.actorGuid = ownerGuid;
+    bind.actorBinding = ownerBinding;
+    bind.actionId = actionId;
+    bind.actionTargetGuid = targetGuid;
+    bind.actionSpellId = spellId;
+    bind.nowMs = context.nowMs;
+    if (authority->ApplyEvent(bind) != AuthorityResult::Accepted)
+        return false;
+
+    m_pendingGroupRaidActionBound = true;
+    m_pendingGroupRaidCoreActionId = actionId;
+    m_pendingGroupRaidActionTargetGuid = targetGuid;
+    m_pendingGroupRaidActionSpellId = spellId;
+    m_pendingGroupRaidActionSpellBound = false;
+    m_pendingGroupRaidCoreGroupId = identity.coreGroupId;
+    m_pendingGroupRaidGroupGeneration = identity.generation;
+    m_pendingGroupRaidMembershipGeneration = currentRoster.membership.value;
+    m_pendingGroupRaidAssignmentId = matchingAssignment->lifecycle.id.value;
+    m_pendingGroupRaidAssignmentGeneration =
+        matchingAssignment->lifecycle.generation.value;
+    m_pendingGroupRaidOwnerBindingGeneration = ownerBinding.value;
+
+    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!target || !spell || DoCastSpell(target, spell) != SPELL_CAST_OK)
+    {
+        AssignmentEvent rejected = bind;
+        rejected.kind = AssignmentEventKind::CoreActionRejected;
+        rejected.nowMs = WorldTimer::getMSTime();
+        authority->ApplyEvent(rejected);
+        ClearPendingGroupRaidAction();
+        return false;
+    }
+
+    context.coordinator.InvalidateSnapshot();
+    m_partyBotEngine.InvalidateDecisionState();
+    return true;
+}
+
+char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_RANGE_DPS ||
+        spellId != 585u || !mainTankGuid || !targetGuid || !me->GetMap())
+        return "priest_smite_actor_or_request_invalid";
+
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_PRIEST ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive)
+        return "priest_smite_bot_snapshot_invalid";
+
+    if (context.bot.currentSpellId)
+        return "priest_smite_bot_already_casting";
+
+    Map* const map = me->GetMap();
+    if (context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete)
+        return "priest_smite_snapshot_context_invalid";
+
+    if (static_cast<std::uint32_t>(context.nowMs -
+            context.snapshot.capturedAtMs) > 250u)
+        return "priest_smite_snapshot_stale";
+
+    PartyMemberSnapshot const* mainTankSnapshot = nullptr;
+    std::size_t mainTankMatches = 0;
+    for (PartyMemberSnapshot const& member : context.snapshot.members)
+    {
+        if (member.guid != mainTankGuid)
+            continue;
+        mainTankSnapshot = &member;
+        ++mainTankMatches;
+    }
+    if (mainTankMatches != 1 || !mainTankSnapshot ||
+        !mainTankSnapshot->online || !mainTankSnapshot->alive ||
+        !mainTankSnapshot->isMainTank ||
+        mainTankSnapshot->mapId != context.snapshot.mapId ||
+        mainTankSnapshot->instanceId != context.snapshot.instanceId ||
+        mainTankSnapshot->victimGuid != targetGuid)
+        return "priest_smite_main_tank_snapshot_invalid";
+
+    HostileSnapshot const* hostileSnapshot = nullptr;
+    std::size_t hostileMatches = 0;
+    for (HostileSnapshot const& hostile : context.snapshot.hostiles)
+    {
+        if (hostile.guid != targetGuid)
+            continue;
+        hostileSnapshot = &hostile;
+        ++hostileMatches;
+    }
+    if (hostileMatches != 1 || !hostileSnapshot ||
+        !hostileSnapshot->alive || hostileSnapshot->crowdControlProtected ||
+        hostileSnapshot->victimGuid != mainTankGuid)
+        return "priest_smite_hostile_snapshot_invalid";
+
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "priest_smite_live_group_context_invalid";
+
+    if (!hostile || targetUnit != hostile || !hostile->IsInWorld() ||
+        !hostile->IsAlive() || hostile->GetMap() != map ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        !me->CanAttack(hostile))
+        return "priest_smite_live_hostile_invalid";
+
+    if (IsLiveCrowdControlProtected(hostile))
+        return "priest_smite_live_hostile_crowd_control_protected";
+
+    char const* const assistRejection =
+        GetDpsMainTankAssistPreflightRejectionReason(
+            context, mainTankGuid, targetGuid);
+    if (assistRejection)
+        return assistRejection;
+
+    if (!spell || spell->Id != 585u)
+        return "priest_smite_spell_entry_invalid";
+    if (!me->HasSpell(spellId))
+        return "priest_smite_spell_not_known";
+    if (!SpellMgr::IsSpellValid(spell, me, false))
+        return "priest_smite_spell_invalid_for_actor";
+    if (!spell->IsTargetInRange(me, hostile))
+        return "priest_smite_target_out_of_range";
+    if (!me->IsWithinLOSInMap(hostile))
+        return "priest_smite_target_not_in_los";
+    if (!me->IsSpellReady(spell))
+        return "priest_smite_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "priest_smite_global_cooldown";
+    if (!CanTryToCastSpell(hostile, spell))
+        return "priest_smite_core_cast_policy_rejected";
+
+    return nullptr;
+}
+
+bool PartyBotAI::CanCastDirectDamage(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    return GetDirectDamagePreflightRejectionReason(
+        context, mainTankGuid, targetGuid, spellId) == nullptr;
+}
+
+PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpact(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    ThreatImpactEstimate estimate;
+    estimate.snapshotEpoch = context.snapshot.epoch;
+    char const* const preflightRejection =
+        GetDirectDamagePreflightRejectionReason(
+            context, mainTankGuid, targetGuid, spellId);
+    if (preflightRejection)
+    {
+        estimate.reason = preflightRejection;
+        return estimate;
+    }
+
+    Unit* const targetUnit =
+        me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+    {
+        estimate.reason = "priest_smite_core_target_or_spell_unresolved";
+        return estimate;
+    }
+
+    return EstimateSupportedDirectDamageThreatUpperBound(
+        me, hostile, spell, context.snapshot.epoch).threatImpact;
+}
+
+bool PartyBotAI::StartDirectDamage(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+    PartyBotEngine::ActionId actionId,
+    PartyBotEngine::ThreatActionId threatActionId)
+{
+    using namespace PartyBotEngine;
+    if (!actionId || threatActionId != actionId ||
+        m_activeEngineActionId != actionId ||
+        m_activeEngineActionTargetGuid != targetGuid ||
+        m_activeEngineActionSpellId != spellId ||
+        m_pendingDirectDamageActionId)
+        return false;
+    if (!CanCastDirectDamage(context, mainTankGuid, targetGuid, spellId))
+        return false;
+
+    Unit* const targetUnit =
+        me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+        return false;
+
+    DirectDamageThreatUpperBound const upperBound =
+        EstimateSupportedDirectDamageThreatUpperBound(
+            me, hostile, spell, context.snapshot.epoch);
+    if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
+        !IsThreatImpactEstimateForSnapshot(
+            upperBound.threatImpact, context.snapshot.epoch))
+        return false;
+
+    ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
+        context.snapshot, upperBound.threatImpact, context.coordinator,
+        context.nowMs, 250u, nullptr, actionId);
+    if (budget.status != ThreatImpactBudgetStatus::Safe)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    if (!ReserveDirectDamageThreatRows(
+            context.coordinator, ownerGuid, actionId,
+            upperBound.threatImpact, context.nowMs))
+        return false;
+
+    m_pendingDirectDamageActionId = actionId;
+    m_pendingDirectDamageEncounterId = context.coordinator.GetEncounterId();
+    m_pendingDirectDamageMainTankGuid = mainTankGuid;
+    m_pendingDirectDamageTargetGuid = targetGuid;
+    m_pendingDirectDamageSpellId = spellId;
+    m_pendingDirectDamageGroupId = context.snapshot.groupId;
+    m_pendingDirectDamageMapId = context.snapshot.mapId;
+    m_pendingDirectDamageInstanceId = context.snapshot.instanceId;
+    m_pendingDirectDamageSpellBound = false;
+
+    // If this Bot has a current Group/Raid observation, a real Core action must
+    // be bound to the exact AddOwnership row already in InFlight. This keeps
+    // the first execution slice deliberately narrow and fail-closed: no local
+    // target selection, no independent planner, and no cross-Map Core pointer.
+    using namespace GroupRaid;
+    bool groupRaidActionBound = false;
+    GroupIdentity boundGroup;
+    MembershipGeneration boundMembership;
+    AssignmentId boundAssignment;
+    AssignmentGeneration boundGeneration;
+    MemberBindingGeneration boundOwnerBinding;
+    if (context.snapshot.hasGroupRaidObservation)
+    {
+        using namespace GroupRaid;
+        Group* const coreGroup = me->GetGroup();
+        if (!coreGroup || coreGroup->isBGGroup() ||
+            !context.snapshot.hasCompleteGroupRoster ||
+            context.snapshot.groupRaidObservation.completeness !=
+                ObservationCompleteness::Complete)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        boundGroup.coreGroupId = coreGroup->GetId();
+        boundGroup.generation = coreGroup->GetPartyBotLifetimeGeneration();
+        GroupRosterCursor currentRoster;
+        GroupRaidObservation currentObservation;
+        boundOwnerBinding.value = me->GetPartyBotBindingGeneration();
+        if (!boundGroup.IsValid() || context.snapshot.groupIdentity != boundGroup ||
+            !boundOwnerBinding.IsValid() ||
+            !GroupRosterRegistry::Instance().CopyCurrentComplete(boundGroup, currentRoster) ||
+            currentRoster.membership != context.snapshot.groupRoster.membership ||
+            !GroupRaidObservationRegistry::Instance().CopyCurrent(
+                boundGroup, currentRoster.membership, context.nowMs,
+                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs, currentObservation) ||
+            currentObservation.completeness != ObservationCompleteness::Complete ||
+            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+        boundMembership = currentRoster.membership;
+
+        GroupRaidObservationMember const* observedOwner = nullptr;
+        for (GroupRaidObservationMember const& member : currentObservation.members)
+            if (member.rosterMember.guid == ownerGuid)
+            {
+                observedOwner = &member;
+                break;
+            }
+        if (!observedOwner ||
+            observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            !observedOwner->hasMapObservation ||
+            observedOwner->mapObservation.bindingGeneration != boundOwnerBinding ||
+            observedOwner->partition.mapId != me->GetMapId() ||
+            observedOwner->partition.instanceId != me->GetInstanceId() ||
+            !observedOwner->mapObservation.inCombat ||
+            observedOwner->mapObservation.victimGuid != targetGuid)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(boundGroup);
+        std::vector<AuthorizedAssignment> inFlight;
+        if (!authority || !authority->CopyInFlightAssignmentsForOwner(
+                ownerGuid, boundOwnerBinding, context.nowMs, inFlight))
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        AuthorizedAssignment const* matchingAssignment = nullptr;
+        std::size_t matchingCount = 0;
+        for (AuthorizedAssignment const& assignment : inFlight)
+            if (assignment.slot.responsibility == AssignmentResponsibility::AddOwnership &&
+                assignment.slot.subjectGuid == targetGuid &&
+                assignment.lifecycle.group == boundGroup &&
+                assignment.lifecycle.membership == boundMembership &&
+                assignment.lifecycle.ownerGuid == ownerGuid &&
+                assignment.ownerBinding == boundOwnerBinding &&
+                assignment.lifecycle.state == AssignmentState::InFlight &&
+                assignment.lifecycle.executionActionId == 0 &&
+                assignment.lifecycle.sourceObservationEpoch.IsValid() &&
+                assignment.lifecycle.sourceObservationEpoch.value <= currentObservation.epoch.value)
+            {
+                matchingAssignment = &assignment;
+                ++matchingCount;
+            }
+        if (matchingCount != 1 || !matchingAssignment)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+
+        AssignmentEvent bind;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.group = boundGroup;
+        bind.membership = boundMembership;
+        bind.id = matchingAssignment->lifecycle.id;
+        bind.generation = matchingAssignment->lifecycle.generation;
+        bind.actorGuid = ownerGuid;
+        bind.actorBinding = boundOwnerBinding;
+        bind.actionId = actionId;
+        bind.actionTargetGuid = targetGuid;
+        bind.actionSpellId = spellId;
+        bind.nowMs = context.nowMs;
+        if (authority->ApplyEvent(bind) != AuthorityResult::Accepted)
+        {
+            ClearPendingDirectDamageAction();
+            context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+            return false;
+        }
+        boundAssignment = matchingAssignment->lifecycle.id;
+        boundGeneration = matchingAssignment->lifecycle.generation;
+        groupRaidActionBound = true;
+    }
+    else if (!m_simulatorAllowUnassignedDirectDamageForFixture)
+    {
+        // An absent/Unknown Group/Raid observation is not permission to fall
+        // back to Bot-local combat execution. Only an explicitly opted-in
+        // isolated simulator fixture may exercise the action adapter without
+        // a globally addressed assignment.
+        ClearPendingDirectDamageAction();
+        context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+        return false;
+    }
+
+    if (groupRaidActionBound)
+    {
+        m_pendingGroupRaidActionBound = true;
+        m_pendingGroupRaidCoreActionId = actionId;
+        m_pendingGroupRaidActionTargetGuid = targetGuid;
+        m_pendingGroupRaidActionSpellId = spellId;
+        m_pendingGroupRaidActionSpellBound = false;
+        m_pendingGroupRaidCoreGroupId = boundGroup.coreGroupId;
+        m_pendingGroupRaidGroupGeneration = boundGroup.generation;
+        m_pendingGroupRaidMembershipGeneration = boundMembership.value;
+        m_pendingGroupRaidAssignmentId = boundAssignment.value;
+        m_pendingGroupRaidAssignmentGeneration = boundGeneration.value;
+        m_pendingGroupRaidOwnerBindingGeneration = boundOwnerBinding.value;
+    }
+
+    me->SetFacingToObject(hostile);
+    me->SetTargetGuid(hostile->GetObjectGuid());
+    if (DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+    {
+        if (m_pendingGroupRaidActionBound)
+        {
+            using namespace PartyBotEngine::GroupRaid;
+            GroupIdentity identity;
+            identity.coreGroupId = m_pendingGroupRaidCoreGroupId;
+            identity.generation = m_pendingGroupRaidGroupGeneration;
+            std::shared_ptr<GroupRaidAssignmentAuthority> authority =
+                GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+            if (authority)
+            {
+                AssignmentEvent rejected;
+                rejected.kind = AssignmentEventKind::CoreActionRejected;
+                rejected.group = identity;
+                rejected.membership.value = m_pendingGroupRaidMembershipGeneration;
+                rejected.id.value = m_pendingGroupRaidAssignmentId;
+                rejected.generation.value = m_pendingGroupRaidAssignmentGeneration;
+                rejected.actorGuid = ownerGuid;
+                rejected.actorBinding.value = m_pendingGroupRaidOwnerBindingGeneration;
+                rejected.actionId = actionId;
+                rejected.actionTargetGuid = targetGuid;
+                rejected.actionSpellId = spellId;
+                rejected.nowMs = WorldTimer::getMSTime();
+                authority->ApplyEvent(rejected);
+            }
+        }
+        ClearPendingGroupRaidAction();
+        ClearPendingDirectDamageAction();
+        context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
+        return false;
+    }
+
+    context.coordinator.InvalidateSnapshot();
+    m_partyBotEngine.InvalidateDecisionState();
+    return true;
+}
+
+void PartyBotAI::ClearPendingGroupRaidAction()
+{
+    m_pendingGroupRaidActionBound = false;
+    m_pendingGroupRaidCoreActionId = 0;
+    m_pendingGroupRaidActionTargetGuid = 0;
+    m_pendingGroupRaidActionSpellId = 0;
+    m_pendingGroupRaidActionSpellBound = false;
+    m_pendingGroupRaidCoreGroupId = 0;
+    m_pendingGroupRaidGroupGeneration = 0;
+    m_pendingGroupRaidMembershipGeneration = 0;
+    m_pendingGroupRaidAssignmentId = 0;
+    m_pendingGroupRaidAssignmentGeneration = 0;
+    m_pendingGroupRaidOwnerBindingGeneration = 0;
+}
+
+void PartyBotAI::ClearPendingDirectDamageAction()
+{
+    m_pendingDirectDamageActionId = 0;
+    m_pendingDirectDamageEncounterId = 0;
+    m_pendingDirectDamageMainTankGuid = 0;
+    m_pendingDirectDamageTargetGuid = 0;
+    m_pendingDirectDamageSpellId = 0;
+    m_pendingDirectDamageGroupId = 0;
+    m_pendingDirectDamageMapId = 0;
+    m_pendingDirectDamageInstanceId = 0;
+    m_pendingDirectDamageSpellBound = false;
+}
+
+void PartyBotAI::ClearPendingCrowdControlAction()
+{
+    m_pendingCrowdControlActionId = 0;
+    m_pendingCrowdControlTargetGuid = 0;
+    m_pendingCrowdControlEncounterId = 0;
+    m_pendingCrowdControlSpellId = 0;
+    m_pendingCrowdControlGroupId = 0;
+    m_pendingCrowdControlMapId = 0;
+    m_pendingCrowdControlInstanceId = 0;
+    m_pendingCrowdControlSpellBound = false;
+}
+
+bool PartyBotAI::CanCastCrowdControl(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
+        spellId != 118u || !targetGuid || !me->GetMap() ||
+        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        m_partyCoordinator->GetEncounterId() != context.coordinator.GetEncounterId() ||
+        m_pendingCrowdControlActionId ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_MAGE ||
+        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
+        static_cast<std::uint32_t>(context.nowMs - context.snapshot.capturedAtMs) > 250u)
+        return false;
+
+    PartyMemberSnapshot const* botSnapshot =
+        context.snapshot.FindMember(me->GetObjectGuid().GetRawValue());
+    HostileSnapshot const* hostileSnapshot =
+        context.snapshot.FindHostile(targetGuid);
+    if (!botSnapshot || !hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected ||
+        context.coordinator.HasReservation(
+            ReservationType::CrowdControl, targetGuid, 0u, context.nowMs))
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        group->GetId() != context.coordinator.GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !hostile || targetUnit != hostile ||
+        !hostile->IsInWorld() || !hostile->IsAlive() ||
+        hostile->GetMap() != map ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        IsLiveCrowdControlProtected(hostile) ||
+        !spell || spell->Id != 118u || !me->HasSpell(spellId) ||
+        !SpellMgr::IsSpellValid(spell, me, false) ||
+        spell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        (spell->Mechanic && hostile->IsImmuneToMechanic(
+            static_cast<Mechanics>(spell->Mechanic))) ||
+        !spell->IsTargetInRange(me, hostile) ||
+        !me->IsSpellReady(spell) || me->HasGCD(spell) ||
+        !CanTryToCastSpell(hostile, spell))
+        return false;
+
+    return true;
+}
+
+bool PartyBotAI::StartCrowdControl(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
+    PartyBotEngine::ActionId actionId)
+{
+    using namespace PartyBotEngine;
+    if (!actionId || m_activeEngineActionId != actionId ||
+        m_activeEngineActionTargetGuid != targetGuid ||
+        m_activeEngineActionSpellId != spellId ||
+        m_pendingCrowdControlActionId ||
+        !CanCastCrowdControl(context, targetGuid, spellId))
+        return false;
+
+    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    Reservation reservation;
+    reservation.type = ReservationType::CrowdControl;
+    reservation.targetGuid = targetGuid;
+    reservation.ownerGuid = ownerGuid;
+    reservation.expiresAtMs = nowMs + 15000u;
+    reservation.spellId = spellId;
+    reservation.actionId = actionId;
+    if (!context.coordinator.TryReserve(reservation, nowMs))
+        return false;
+
+    m_pendingCrowdControlActionId = actionId;
+    m_pendingCrowdControlTargetGuid = targetGuid;
+    m_pendingCrowdControlEncounterId = context.coordinator.GetEncounterId();
+    m_pendingCrowdControlSpellId = spellId;
+    m_pendingCrowdControlGroupId = context.snapshot.groupId;
+    m_pendingCrowdControlMapId = context.snapshot.mapId;
+    m_pendingCrowdControlInstanceId = context.snapshot.instanceId;
+    m_pendingCrowdControlSpellBound = false;
+
+    me->SetFacingToObject(hostile);
+    me->SetTargetGuid(hostile->GetObjectGuid());
+    SpellCastResult const castResult = DoCastSpell(hostile, spell);
+    if (castResult != SPELL_CAST_OK)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotCrowdControl] Core DoCastSpell rejected: spell=%u result=%u actionId=%llu target=%llu spellReady=%u gcd=%u currentGeneric=%u pendingAction=%llu spellBound=%u.",
+            spellId, static_cast<uint32>(castResult),
+            static_cast<unsigned long long>(actionId),
+            static_cast<unsigned long long>(targetGuid),
+            me->IsSpellReady(spell) ? 1u : 0u,
+            me->HasGCD(spell) ? 1u : 0u,
+            me->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? 1u : 0u,
+            static_cast<unsigned long long>(m_pendingCrowdControlActionId),
+            m_pendingCrowdControlSpellBound ? 1u : 0u);
+        context.coordinator.ReleaseReservation(
+            ReservationType::CrowdControl, targetGuid, ownerGuid,
+            actionId, spellId);
+        ClearPendingCrowdControlAction();
+        return false;
+    }
+
+    context.coordinator.InvalidateSnapshot();
+    m_partyBotEngine.InvalidateDecisionState();
+    return true;
+}
+
+bool PartyBotAI::OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell)
+{
+    using namespace PartyBotEngine;
+    if (!spell || !me || !m_pendingCrowdControlActionId ||
+        !m_pendingCrowdControlSpellBound ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingCrowdControlActionId ||
+        spell->GetPartyBotTraceEncounterId() != m_pendingCrowdControlEncounterId ||
+        spell->GetPartyBotTraceTargetGuid() != m_pendingCrowdControlTargetGuid ||
+        spell->m_casterUnit != me || !spell->m_spellInfo ||
+        spell->m_spellInfo->Id != m_pendingCrowdControlSpellId ||
+        m_pendingCrowdControlSpellId != 118u ||
+        !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
+        !m_partyCoordinator ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != m_pendingCrowdControlEncounterId ||
+        m_pendingCrowdControlMapId != me->GetMapId() ||
+        m_pendingCrowdControlInstanceId != me->GetInstanceId())
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(m_pendingCrowdControlTargetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    if (!group || group->isBGGroup() ||
+        group->GetId() != m_pendingCrowdControlGroupId ||
+        group->GetId() != m_partyCoordinator->GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        !hostile || targetUnit != hostile ||
+        spell->m_targets.getUnitTarget() != hostile ||
+        me->GetCurrentSpell(CURRENT_GENERIC_SPELL) != spell ||
+        !hostile->IsInWorld() || !hostile->IsAlive() ||
+        hostile->GetMap() != map ||
+        hostile->GetInstanceId() != m_pendingCrowdControlInstanceId ||
+        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        IsLiveCrowdControlProtected(hostile) ||
+        !spell->m_spellInfo || spell->m_spellInfo->Id != 118u ||
+        spell->m_spellInfo->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
+        spell->m_spellInfo->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        (spell->m_spellInfo->Mechanic && hostile->IsImmuneToMechanic(
+            static_cast<Mechanics>(spell->m_spellInfo->Mechanic))) ||
+        !spell->m_spellInfo->IsTargetInRange(me, hostile) ||
+        !me->IsSpellReady(spell->m_spellInfo) ||
+        me->HasGCD(spell->m_spellInfo) ||
+        me->GetPower(POWER_MANA) < spell->GetPowerCost())
+        return false;
+
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    m_partyCoordinator->InvalidateSnapshot();
+    PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
+        me, *m_partyCoordinator, nowMs, 0u);
+    if (!snapshot ||
+        static_cast<std::uint32_t>(nowMs - snapshot->capturedAtMs) > 250u ||
+        snapshot->groupId != m_pendingCrowdControlGroupId ||
+        snapshot->mapId != m_pendingCrowdControlMapId ||
+        snapshot->instanceId != m_pendingCrowdControlInstanceId ||
+        !snapshot->hostilesComplete)
+        return false;
+
+    HostileSnapshot const* hostileSnapshot =
+        snapshot->FindHostile(m_pendingCrowdControlTargetGuid);
+    if (!hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected)
+        return false;
+
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    bool ownReservationFound = false;
+    for (Reservation const& row : m_partyCoordinator->GetReservations())
+    {
+        if (row.type != ReservationType::CrowdControl ||
+            row.targetGuid != m_pendingCrowdControlTargetGuid)
+            continue;
+        if (row.ownerGuid != ownerGuid)
+            return false;
+        if (row.actionId == m_pendingCrowdControlActionId &&
+            row.spellId == m_pendingCrowdControlSpellId &&
+            static_cast<std::int32_t>(row.expiresAtMs - nowMs) > 0)
+            ownReservationFound = true;
+    }
+    return ownReservationFound;
+}
+
+PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
+    Spell const* spell)
+{
+    if (spell && m_pendingCrowdControlActionId &&
+        spell->IsPartyBotTraceEngineAction() &&
+        spell->GetPartyBotTraceActionId() == m_pendingCrowdControlActionId)
+        return PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact;
+
+    if (!spell || !m_pendingDirectDamageActionId ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId)
+        return PlayerSpellCastAdmissionPolicy::Unmanaged;
+
+    // Once the exact pending Engine action ID matches, keep this root cast
+    // on the deferred/fail-closed path even if spell/target/encounter metadata
+    // differs. The typed pre-impact hook rejects the mismatch; never let it
+    // fall back to unmanaged Core damage effects.
+    return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
+}
+
+bool PartyBotAI::OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell)
+{
+    using namespace PartyBotEngine;
+    if (!spell || !me || !m_pendingDirectDamageActionId ||
+        !m_pendingDirectDamageSpellBound ||
+        !spell->IsPartyBotTraceEngineAction() ||
+        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId ||
+        spell->GetPartyBotTraceEncounterId() !=
+            m_pendingDirectDamageEncounterId ||
+        spell->GetPartyBotTraceTargetGuid() !=
+            m_pendingDirectDamageTargetGuid ||
+        spell->m_casterUnit != me || !spell->m_spellInfo ||
+        spell->m_spellInfo->Id != m_pendingDirectDamageSpellId ||
+        m_pendingDirectDamageSpellId != 585u ||
+        !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
+        !m_partyCoordinator ||
+        m_partyCoordinatorMapId != me->GetMapId() ||
+        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() !=
+            m_pendingDirectDamageEncounterId ||
+        m_pendingDirectDamageMapId != me->GetMapId() ||
+        m_pendingDirectDamageInstanceId != me->GetInstanceId())
+        return false;
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != m_pendingDirectDamageGroupId ||
+        group->GetId() != m_partyCoordinator->GetEncounterGroupId() ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        spell->m_targets.getUnitTarget() !=
+            map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid)) ||
+        me->GetCurrentSpell(CURRENT_GENERIC_SPELL) != spell)
+        return false;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    m_partyCoordinator->InvalidateSnapshot();
+    PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
+        me, *m_partyCoordinator, nowMs, 0u);
+    if (!snapshot ||
+        static_cast<std::uint32_t>(nowMs - snapshot->capturedAtMs) > 250u ||
+        snapshot->groupId != m_pendingDirectDamageGroupId ||
+        snapshot->mapId != m_pendingDirectDamageMapId ||
+        snapshot->instanceId != m_pendingDirectDamageInstanceId ||
+        !snapshot->hostilesComplete)
+        return false;
+
+    PartyMemberSnapshot const* botSnapshot =
+        snapshot->FindMember(me->GetObjectGuid().GetRawValue());
+    if (!botSnapshot)
+        return false;
+    DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
+        nowMs, nullptr, nullptr, nullptr, nullptr, this);
+
+    if (GetDpsMainTankAssistPreflightRejectionReason(
+            context, m_pendingDirectDamageMainTankGuid,
+            m_pendingDirectDamageTargetGuid) != nullptr)
+        return false;
+
+    Unit* const targetUnit =
+        map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid));
+    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
+    SpellEntry const* const spellInfo = spell->m_spellInfo;
+    HostileSnapshot const* hostileSnapshot =
+        snapshot->FindHostile(m_pendingDirectDamageTargetGuid);
+    if (!hostile || !hostileSnapshot || !hostileSnapshot->alive ||
+        hostileSnapshot->crowdControlProtected ||
+        IsLiveCrowdControlProtected(hostile) ||
+        spell->m_targets.getUnitTarget() != hostile ||
+        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
+        !spellInfo || spellInfo->Id != 585u ||
+        !me->IsSpellReady(spellInfo) || me->HasGCD(spellInfo) ||
+        me->GetPower(POWER_MANA) < spell->GetPowerCost())
+        return false;
+
+    DirectDamageThreatUpperBound const upperBound =
+        EstimateSupportedDirectDamageThreatUpperBound(
+            me, hostile, spellInfo, snapshot->epoch);
+    if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
+        !IsThreatImpactEstimateForSnapshot(
+            upperBound.threatImpact, snapshot->epoch))
+        return false;
+
+    ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
+        *snapshot, upperBound.threatImpact, *m_partyCoordinator,
+        nowMs, 250u, nullptr, m_pendingDirectDamageActionId);
+    if (budget.status != ThreatImpactBudgetStatus::Safe)
+        return false;
+
+    return ReserveDirectDamageThreatRows(
+        *m_partyCoordinator, me->GetObjectGuid().GetRawValue(),
+        m_pendingDirectDamageActionId, upperBound.threatImpact, nowMs);
+}
+
+bool PartyBotAI::CanCastWarriorTaunt(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    return GetWarriorTauntPreflightRejectionReason(context, targetGuid, spellId) == nullptr;
+}
+
+char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != WarriorTauntSpellId || !targetGuid || !me->GetMap())
+        return "warrior_taunt_actor_state_invalid";
+
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_WARRIOR ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId || !context.snapshot.hostilesComplete)
+        return "warrior_taunt_snapshot_context_invalid";
+
+    if (context.bot.currentSpellId)
+        return "warrior_taunt_actor_busy";
+
+    TankTauntSpellSnapshot const* selectedSnapshot = nullptr;
+    for (TankTauntSpellSnapshot const& spellSnapshot : context.bot.tankTauntSpells)
+    {
+        if (spellSnapshot.spellId != spellId)
+            continue;
+        if (selectedSnapshot)
+            return "warrior_taunt_spell_snapshot_ambiguous";
+        selectedSnapshot = &spellSnapshot;
+    }
+    if (!selectedSnapshot)
+        return "warrior_taunt_spell_snapshot_missing";
+    if (!selectedSnapshot->supportedSingleTargetTaunt)
+        return "warrior_taunt_spell_shape_unsupported";
+    if (!selectedSnapshot->ready)
+        return "warrior_taunt_spell_not_ready";
+    if (selectedSnapshot->hasGlobalCooldown)
+        return "warrior_taunt_gcd_active";
+    if (selectedSnapshot->powerType != context.bot.powerType)
+        return "warrior_taunt_power_type_mismatch";
+    if (selectedSnapshot->powerCost > context.bot.power)
+        return "warrior_taunt_insufficient_resource";
+
+    Group* const group = me->GetGroup();
+    Unit* const hostile = map->GetUnit(ObjectGuid(targetGuid));
+    Creature* const creature = hostile ? hostile->ToCreature() : nullptr;
+    HostileSnapshot const* hostileSnapshot = nullptr;
+    for (HostileSnapshot const& candidate : context.snapshot.hostiles)
+    {
+        if (candidate.guid != targetGuid)
+            continue;
+        if (hostileSnapshot)
+            return "warrior_taunt_hostile_snapshot_ambiguous";
+        hostileSnapshot = &candidate;
+    }
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "warrior_taunt_group_unavailable";
+    if (!creature || hostile != creature || !hostile->IsInWorld() ||
+        hostile->GetMap() != map || hostile->GetMapId() != context.snapshot.mapId ||
+        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        !hostile->IsAlive())
+        return "warrior_taunt_target_not_live_on_actor_map";
+    if (!me->CanAttack(hostile))
+        return "warrior_taunt_target_not_attackable";
+    if (!hostileSnapshot || !hostileSnapshot->alive || !hostileSnapshot->victimGuid)
+        return "warrior_taunt_hostile_snapshot_unavailable";
+    if (hostileSnapshot->crowdControlProtected)
+        return "warrior_taunt_target_cc_protected";
+
+    if (IsLiveCrowdControlProtected(hostile))
+        return "warrior_taunt_target_live_cc_protected";
+
+    Unit* const currentVictim = hostile->GetVictim();
+    Player* const victim = currentVictim ? currentVictim->ToPlayer() : nullptr;
+    if (!victim || currentVictim->GetObjectGuid().GetRawValue() !=
+            hostileSnapshot->victimGuid ||
+        victim == me || !victim->IsInWorld() || !victim->IsAlive() ||
+        victim->GetMap() != map || victim->GetMapId() != context.snapshot.mapId ||
+        victim->GetInstanceId() != context.snapshot.instanceId ||
+        victim->GetGroup() != group || !group->IsMember(victim->GetObjectGuid()))
+        return "warrior_taunt_victim_not_current_group_member";
+    if (group->GetMainTankGuid() == victim->GetObjectGuid())
+        return "warrior_taunt_victim_is_main_tank";
+
+    PartyMemberSnapshot const* victimSnapshot = nullptr;
+    for (PartyMemberSnapshot const& member : context.snapshot.members)
+    {
+        if (member.guid != hostileSnapshot->victimGuid)
+            continue;
+        if (victimSnapshot)
+            return "warrior_taunt_victim_snapshot_ambiguous";
+        victimSnapshot = &member;
+    }
+    if (!victimSnapshot || !victimSnapshot->online || !victimSnapshot->alive ||
+        victimSnapshot->mapId != context.snapshot.mapId ||
+        victimSnapshot->instanceId != context.snapshot.instanceId)
+        return "warrior_taunt_victim_snapshot_unavailable";
+    if (victimSnapshot->isMainTank ||
+        victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::Tank) ||
+        victimSnapshot->roleId == static_cast<std::uint8_t>(PartyRole::MainTank))
+        return "warrior_taunt_victim_is_tank";
+
+    CombatBotBaseAI* const victimAI =
+        dynamic_cast<CombatBotBaseAI*>(victim->AI());
+    if (victimAI && victimAI->GetRole() == ROLE_TANK)
+        return "warrior_taunt_victim_ai_is_tank";
+
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!spell || std::find(m_spellListTaunt.begin(), m_spellListTaunt.end(), spell) ==
+            m_spellListTaunt.end())
+        return "warrior_taunt_not_in_spellbook";
+    if (!spell->IsTargetInRange(me, hostile))
+        return "warrior_taunt_out_of_range";
+    if (!me->IsWithinLOSInMap(hostile))
+        return "warrior_taunt_line_of_sight_blocked";
+    if (!CanTryToCastSpell(hostile, spell))
+        return "warrior_taunt_core_cast_not_ready";
+
+    return nullptr;
+}
+
+bool PartyBotAI::StartWarriorTaunt(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (!CanCastWarriorTaunt(context, targetGuid, spellId))
+        return false;
+
+    Unit* const hostile = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!hostile || !spell || DoCastSpell(hostile, spell) != SPELL_CAST_OK)
+        return false;
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != WarriorLastStandSpellId || !targetGuid ||
+        targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
+        return "warrior_last_stand_actor_state_invalid";
+
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_WARRIOR ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId ||
+        !IsWarriorLastStandSnapshotEligible(
+            context.snapshot, context.bot, spellId))
+        return "warrior_last_stand_snapshot_context_invalid";
+
+    if (!me->IsInCombat() || !context.bot.inCombat)
+        return "warrior_last_stand_not_in_combat";
+    if (context.bot.currentSpellId)
+        return "warrior_last_stand_actor_busy";
+
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "warrior_last_stand_group_unavailable";
+
+    if (!me->GetMaxHealth() ||
+        static_cast<std::uint64_t>(me->GetHealth()) * 5u >= me->GetMaxHealth())
+        return "warrior_last_stand_live_health_above_threshold";
+
+    SpellEntry const* const spell = m_spells.warrior.pLastStand;
+    if (!spell || spell->Id != spellId)
+        return "warrior_last_stand_not_in_spellbook";
+    SpellEntry const* const healthAuraSpell =
+        sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId);
+    if (!IsSupportedWarriorLastStandProfile(spell, healthAuraSpell))
+        return "warrior_last_stand_spell_shape_unsupported";
+    if (me->HasAura(WarriorLastStandHealthAuraSpellId))
+        return "warrior_last_stand_aura_already_active";
+    if (!me->IsSpellReady(spell))
+        return "warrior_last_stand_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "warrior_last_stand_gcd_active";
+    if (!CanTryToCastSpell(me, spell))
+        return "warrior_last_stand_core_cast_not_ready";
+
+    return nullptr;
+}
+
+bool PartyBotAI::StartWarriorLastStand(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (GetWarriorLastStandPreflightRejectionReason(
+            context, targetGuid, spellId))
+        return false;
+
+    SpellEntry const* const spell = m_spells.warrior.pLastStand;
+    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK)
+        return false;
+
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+char const* PartyBotAI::GetWarriorShieldBlockPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() || me->GetClass() != CLASS_WARRIOR ||
+        GetRole() != ROLE_TANK || spellId != WarriorShieldBlockSpellId || !targetGuid ||
+        targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
+        return "warrior_shield_block_actor_state_invalid";
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() || context.bot.classId != CLASS_WARRIOR ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() || context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() || context.snapshot.instanceId != map->GetInstanceId() ||
+        !context.snapshot.groupId || !IsWarriorShieldBlockSnapshotEligible(context.snapshot, context.bot, spellId))
+        return "warrior_shield_block_snapshot_context_invalid";
+    if (!me->IsInCombat() || !context.bot.inCombat) return "warrior_shield_block_not_in_combat";
+    if (context.bot.currentSpellId) return "warrior_shield_block_actor_busy";
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid())) return "warrior_shield_block_group_unavailable";
+    if (me->GetShapeshiftForm() != FORM_DEFENSIVESTANCE) return "warrior_shield_block_not_in_defensive_stance";
+    if (!IsWearingShield(me)) return "warrior_shield_block_shield_not_equipped";
+    SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
+    if (!spell || spell->Id != spellId) return "warrior_shield_block_not_in_spellbook";
+    if (!IsSupportedWarriorShieldBlockProfile(spell)) return "warrior_shield_block_spell_shape_unsupported";
+    if (me->HasAura(WarriorShieldBlockSpellId)) return "warrior_shield_block_aura_already_active";
+    if (!me->IsSpellReady(spell)) return "warrior_shield_block_spell_not_ready";
+    if (me->HasGCD(spell)) return "warrior_shield_block_gcd_active";
+    if (!CanTryToCastSpell(me, spell)) return "warrior_shield_block_core_cast_not_ready";
+    return nullptr;
+}
+bool PartyBotAI::StartWarriorShieldBlock(
+    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+{
+    if (GetWarriorShieldBlockPreflightRejectionReason(context, targetGuid, spellId)) return false;
+    SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
+    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK) return false;
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid,
+    std::uint32_t spellId) const
+{
+    using namespace PartyBotEngine;
+    if (!me || !me->IsInWorld() || !me->IsAlive() || me->GetClass() != CLASS_WARRIOR ||
+        GetRole() != ROLE_TANK || spellId != WarriorShieldWallSpellId || !targetGuid ||
+        targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
+        return "warrior_shield_wall_actor_state_invalid";
+    Map* const map = me->GetMap();
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.classId != CLASS_WARRIOR ||
+        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
+         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
+        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
+        context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !IsWarriorShieldWallSnapshotEligible(context.snapshot, context.bot, spellId))
+        return "warrior_shield_wall_snapshot_context_invalid";
+    if (!me->IsInCombat() || !context.bot.inCombat)
+        return "warrior_shield_wall_not_in_combat";
+    if (me->GetHealthPercent() >= 40.0f ||
+        context.bot.currentSpellId || me->GetAttackers().empty())
+        return "warrior_shield_wall_no_critical_incoming_pressure";
+    Group* const group = me->GetGroup();
+    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "warrior_shield_wall_group_unavailable";
+    if (me->GetShapeshiftForm() != FORM_DEFENSIVESTANCE)
+        return "warrior_shield_wall_not_in_defensive_stance";
+    if (!IsWearingShield(me))
+        return "warrior_shield_wall_shield_not_equipped";
+    SpellEntry const* const spell = m_spells.warrior.pShieldWall;
+    if (!spell || spell->Id != spellId)
+        return "warrior_shield_wall_not_in_spellbook";
+    if (!IsSupportedWarriorShieldWallProfile(spell))
+        return "warrior_shield_wall_spell_shape_unsupported";
+    if (me->HasAura(WarriorShieldWallSpellId))
+        return "warrior_shield_wall_aura_already_active";
+    if (!me->IsSpellReady(spell))
+        return "warrior_shield_wall_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "warrior_shield_wall_gcd_active";
+    if (!CanTryToCastSpell(me, spell))
+        return "warrior_shield_wall_core_cast_not_ready";
+    return nullptr;
+}
+
+bool PartyBotAI::StartWarriorShieldWall(
+    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid,
+    std::uint32_t spellId)
+{
+    if (GetWarriorShieldWallPreflightRejectionReason(context, targetGuid, spellId))
+        return false;
+    SpellEntry const* const spell = m_spells.warrior.pShieldWall;
+    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK)
+        return false;
+    context.coordinator.InvalidateSnapshot();
+    return true;
+}
+
+PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid) const
+{
+    using namespace PartyBotEngine;
+    CoreActionResolution result;
+    if (!me)
+        return result;
+
+    if (context.bot.guid != me->GetObjectGuid().GetRawValue() || !context.bot.online)
+    {
+        result.status = CoreActionResolveStatus::ActorSnapshotMismatch;
+        result.reason = "core_action_actor_snapshot_guid_mismatch";
+        return result;
+    }
+
+    if (!me->IsInWorld())
+    {
+        result.status = CoreActionResolveStatus::ActorOutOfWorld;
+        result.reason = "core_action_actor_not_in_world";
+        return result;
+    }
+
+    Map* const currentMap = me->GetMap();
+    if (!currentMap)
+    {
+        result.status = CoreActionResolveStatus::MissingMap;
+        result.reason = "core_action_actor_map_missing";
+        return result;
+    }
+
+    if (context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.mapId != currentMap->GetId() ||
+        context.bot.mapId != context.snapshot.mapId)
+    {
+        result.status = CoreActionResolveStatus::SnapshotMapMismatch;
+        result.reason = "core_action_snapshot_map_mismatch";
+        return result;
+    }
+
+    if (context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.instanceId != currentMap->GetInstanceId() ||
+        context.bot.instanceId != context.snapshot.instanceId)
+    {
+        result.status = CoreActionResolveStatus::SnapshotInstanceMismatch;
+        result.reason = "core_action_snapshot_instance_mismatch";
+        return result;
+    }
+
+    if (context.coordinator.HasActiveEncounter() &&
+        (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
+         context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId))
+    {
+        result.status = CoreActionResolveStatus::EncounterScopeMismatch;
+        result.reason = "core_action_encounter_scope_mismatch";
+        return result;
+    }
+
+    Unit* target = nullptr;
+    if (targetGuid)
+    {
+        target = currentMap->GetUnit(ObjectGuid(targetGuid));
+        if (!target)
+        {
+            result.status = CoreActionResolveStatus::TargetNotFound;
+            result.reason = "core_action_target_not_found_on_actor_map";
+            return result;
+        }
+
+        if (!target->IsInWorld())
+        {
+            result.status = CoreActionResolveStatus::TargetOutOfWorld;
+            result.reason = "core_action_target_not_in_world";
+            return result;
+        }
+
+        if (target->GetMap() != currentMap ||
+            target->GetMapId() != context.snapshot.mapId)
+        {
+            result.status = CoreActionResolveStatus::TargetMapMismatch;
+            result.reason = "core_action_target_map_mismatch";
+            return result;
+        }
+
+        if (target->GetInstanceId() != context.snapshot.instanceId)
+        {
+            result.status = CoreActionResolveStatus::TargetInstanceMismatch;
+            result.reason = "core_action_target_instance_mismatch";
+            return result;
+        }
+    }
+
+    result.status = CoreActionResolveStatus::Resolved;
+    result.actor = me;
+    result.target = target;
+    result.map = currentMap;
+    result.reason = "core_action_context_resolved";
+    return result;
+}
+
+char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid mainTankGuid,
+    PartyBotEngine::Guid targetGuid) const
+{
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        !mainTankGuid || !targetGuid)
+        return "dps_assist_main_tank_live_context_invalid";
+
+    Map* const map = me->GetMap();
+    Group* const group = me->GetGroup();
+    if (!map || !group || group->isBGGroup() ||
+        !context.snapshot.groupId || group->GetId() != context.snapshot.groupId ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        !group->IsMember(me->GetObjectGuid()))
+        return "dps_assist_main_tank_group_context_invalid";
+
+    ObjectGuid const expectedMainTank(mainTankGuid);
+    if (group->GetMainTankGuid() != expectedMainTank)
+        return "dps_assist_main_tank_changed";
+
+    Unit* const mainTankUnit = map->GetUnit(expectedMainTank);
+    Player* const mainTank = mainTankUnit ? mainTankUnit->ToPlayer() : nullptr;
+    if (!mainTank || !mainTank->IsInWorld() || !mainTank->IsAlive() ||
+        mainTank->GetMap() != map ||
+        mainTank->GetInstanceId() != context.snapshot.instanceId ||
+        mainTank->GetGroup() != group || !group->IsMember(expectedMainTank))
+        return "dps_assist_main_tank_unavailable";
+
+    ObjectGuid const expectedTarget(targetGuid);
+    Unit* const target = map->GetUnit(expectedTarget);
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetMap() != map ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+        return "dps_assist_main_tank_target_unavailable";
+
+    if (mainTank->GetVictim() != target)
+        return "dps_assist_main_tank_target_changed";
+
+    return nullptr;
+}
+
+uint64 PartyBotAI::OnItemUsePreparing(
+    uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
+    uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)
+{
+    if (!me || !itemGuid || !itemEntry)
+        return 0;
+
+    PartyBotEngine::ItemUseRequestDescriptor request;
+    request.actionId = m_activeEngineActionId;
+    request.encounterId = m_activeEngineActionEncounterId;
+    request.actorGuid = me->GetObjectGuid().GetRawValue();
+    request.itemGuid = itemGuid;
+    request.itemEntry = itemEntry;
+    request.bagIndex = bagIndex;
+    request.itemSlot = itemSlot;
+    request.requestedSpellSlot = requestedSpellSlot;
+    request.itemCountBefore = itemCount;
+    request.startedAtMs = WorldTimer::getMSTime();
+    request.lifetimeMs = 15000;
+
+    PartyBotEngine::ItemUseId itemUseId = 0;
+    if (m_partyBotEngine.BeginItemUse(request, itemUseId) !=
+        PartyBotEngine::ItemUseTrackerResult::Accepted)
+        return 0;
+    m_partyBotEngine.InvalidateDecisionState();
+    return itemUseId;
+}
+
+uint64 PartyBotAI::OnItemUseChildPreparing(
+    uint64 itemUseId, uint8 slotIndex, uint32 spellId, bool triggered)
+{
+    PartyBotEngine::ItemUseChildId childId = 0;
+    if (m_partyBotEngine.RegisterItemUseChild(
+            itemUseId, slotIndex, spellId, triggered, childId) !=
+        PartyBotEngine::ItemUseTrackerResult::Accepted)
+        return 0;
+    return childId;
+}
+
+void PartyBotAI::OnItemUseSlotSkipped(uint64 itemUseId, uint8 slotIndex)
+{
+    m_partyBotEngine.MarkItemUseSlotSkipped(itemUseId, slotIndex);
+}
+
+void PartyBotAI::OnItemUseDispatchComplete(uint64 itemUseId)
+{
+    m_partyBotEngine.CloseItemUseDispatch(itemUseId, WorldTimer::getMSTime());
+}
+
+void PartyBotAI::OnItemUseChildFinished(
+    uint64 itemUseId, uint64 childId, uint32 /*spellId*/,
+    bool success, bool interrupted)
+{
+    PartyBotEngine::ItemUseChildStatus status =
+        interrupted ? PartyBotEngine::ItemUseChildStatus::Interrupted :
+        success ? PartyBotEngine::ItemUseChildStatus::Succeeded :
+                  PartyBotEngine::ItemUseChildStatus::Failed;
+    m_partyBotEngine.RecordItemUseChildTerminal(
+        itemUseId, childId, status, WorldTimer::getMSTime());
+    m_partyBotEngine.InvalidateDecisionState();
+}
+
+void PartyBotAI::OnItemUseMutation(
+    uint64 itemUseId, uint64 childId, uint64 itemGuid, uint32 itemEntry,
+    uint8 kind, uint8 phase, uint8 slotIndex, uint32 beforeCount,
+    uint32 afterCount, int32 beforeCharges, int32 afterCharges,
+    bool itemExistsAfter)
+{
+    PartyBotEngine::ItemUseMutationEvent event;
+    event.itemUseId = itemUseId;
+    event.childId = childId;
+    event.itemGuid = itemGuid;
+    event.itemEntry = itemEntry;
+    event.kind = static_cast<PartyBotEngine::ItemUseMutationKind>(kind);
+    event.phase = static_cast<PartyBotEngine::ItemUseMutationPhase>(phase);
+    event.slotIndex = slotIndex;
+    event.beforeCount = beforeCount;
+    event.afterCount = afterCount;
+    event.beforeCharges = beforeCharges;
+    event.afterCharges = afterCharges;
+    event.itemExistsAfter = itemExistsAfter;
+    event.occurredAtMs = WorldTimer::getMSTime();
+    m_partyBotEngine.RecordItemUseMutation(event);
+    m_partyBotEngine.InvalidateDecisionState();
+}
+
+void PartyBotAI::OnPointMovementResult(uint64 actionId, uint64 encounterId,
+                                       uint32 pointId,
+                                       PlayerPointMovementResult result,
+                                       float finalDistance)
+{
+    if (!actionId || !encounterId)
+        return;
+
+    m_partyBotEngine.InvalidateDecisionState();
+    PartyBotEngine::PointMovementTerminalEvent event;
+    event.actionId = actionId;
+    event.encounterId = encounterId;
+    event.moverGuid = me ? me->GetObjectGuid().GetRawValue() : 0;
+    event.pointId = pointId;
+    event.status = result == PlayerPointMovementResult::Reached
+        ? PartyBotEngine::PointMovementTerminalStatus::Reached
+        : (result == PlayerPointMovementResult::Interrupted
+            ? PartyBotEngine::PointMovementTerminalStatus::Interrupted
+            : PartyBotEngine::PointMovementTerminalStatus::Failed);
+    event.occurredAtMs = WorldTimer::getMSTime();
+    event.finalDistance = finalDistance;
+    m_partyBotEngine.NotifyPointMovementTerminal(event);
+}
+
+void PartyBotAI::OnEngineActionEvent(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::EngineActionTraceEvent const& event)
+{
+    if (event.stage == PartyBotEngine::EngineActionTraceStage::Attempt)
+    {
+        m_activeEngineActionId = event.actionId;
+        m_activeEngineActionEncounterId = context.coordinator.GetEncounterId();
+        m_activeEngineActionTargetGuid = event.targetGuid;
+        m_activeEngineActionSpellId = event.spellId;
+        m_activeEngineActionSpellBound = false;
+        return;
+    }
+
+    if (m_activeEngineActionId != event.actionId)
+        return;
+
+    if (m_pendingGroupRaidCoreActionId == event.actionId &&
+        !m_pendingGroupRaidActionSpellBound)
+        ClearPendingGroupRaidAction();
+    if (m_pendingDirectDamageActionId == event.actionId &&
+        !m_pendingDirectDamageSpellBound)
+        ClearPendingDirectDamageAction();
+    if (m_pendingCrowdControlActionId == event.actionId &&
+        !m_pendingCrowdControlSpellBound)
+    {
+        context.coordinator.ReleaseReservation(
+            PartyBotEngine::ReservationType::CrowdControl,
+            m_pendingCrowdControlTargetGuid,
+            me ? me->GetObjectGuid().GetRawValue() : 0u,
+            m_pendingCrowdControlActionId, m_pendingCrowdControlSpellId);
+        ClearPendingCrowdControlAction();
+    }
+
+    // A Core cast can be rejected before Spell::prepare creates/binds a root
+    // Spell object. Do not leave that unbound action in the one-slot pending
+    // cast correlation state, or it could mask a later successful cast.
+    if (m_pendingCastTraceActionId == event.actionId &&
+        !m_pendingCastTraceSpellBound)
+    {
+        m_pendingCastTraceActionId = 0;
+        m_pendingCastTraceEncounterId = 0;
+        m_pendingCastTraceTargetGuid = 0;
+        m_pendingCastTraceSpellId = 0;
+        m_pendingCastTraceSpellBound = false;
+    }
+
+    // A prepared Spell owns a copy of this ID and may finish asynchronously.
+    // Clearing only the active dispatch slot allows a later movement action
+    // without losing the in-flight spell's terminal correlation.
+    m_activeEngineActionId = 0;
+    m_activeEngineActionEncounterId = 0;
+    m_activeEngineActionTargetGuid = 0;
+    m_activeEngineActionSpellId = 0;
+    m_activeEngineActionSpellBound = false;
+}
+
+void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
+{
+    if (!me || wasAlive == isAlive)
+        return;
+    // Death invalidates every deferred intent owned by this Bot, not just
+    // cached values. Another party member may be the first AI to observe the
+    // shared wipe transition, so each Bot must clear its own pending queue and
+    // asynchronous continuations from the Core alive-state callback.
+    if (isAlive)
+        m_partyBotEngine.InvalidateDecisionState();
+    else
+    {
+        ClearPendingDirectDamageAction();
+        ClearPendingCrowdControlAction();
+        m_partyBotEngine.ResetDecisionState();
+        // Release this Bot's own reservations immediately on its map thread.
+        // Do not mutate a retained coordinator from a different Map after a
+        // teleport; the destination shard will be reacquired on its next tick.
+        if (m_partyCoordinator &&
+            m_partyCoordinatorMapId == me->GetMapId() &&
+            m_partyCoordinatorInstanceId == me->GetInstanceId())
+        {
+            PartyBotEngine::Guid const deceasedGuid = me->GetObjectGuid().GetRawValue();
+            // A dead member cannot receive a pending heal. Clear reservations
+            // targeting it across all healer owners before releasing this Bot's
+            // own rows; another healer may have reserved the same target.
+            m_partyCoordinator->ReleaseReservationsForTarget(deceasedGuid);
+            m_partyCoordinator->ReleaseOwner(deceasedGuid);
+        }
+    }
+
+    if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
+        !m_partyCoordinator->HasActiveEncounter())
+        return;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        return;
+
+    uint32 const elapsedMs = m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    uint64 const encounterId = m_partyCoordinator->GetEncounterId();
+    if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+            instanceId, elapsedMs,
+            PartyBotEngine::EncounterTraceEventClass::Important))
+        return;
+    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+    m_decisionTrace.RecordEncounterAliveState(
+        me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        m_partyCoordinator->GetEncounterId(), sequence,
+        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
+        wasAlive, isAlive);
+}
+
+void PartyBotAI::OnDamageTaken(uint64 attackerGuid, uint32 damage,
+                                  uint32 healthBefore, uint32 healthAfter,
+                                  uint32 spellId, uint8 damageType)
+{
+    if (!me || !damage || healthBefore <= healthAfter)
+        return;
+    m_partyBotEngine.InvalidateDecisionState();
+    if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
+        !m_partyCoordinator->HasActiveEncounter())
+        return;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        return;
+
+    uint64 const encounterId = m_partyCoordinator->GetEncounterId();
+    uint32 const elapsedMs =
+        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+            instanceId, elapsedMs,
+            PartyBotEngine::EncounterTraceEventClass::Detail))
+        return;
+    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+    m_decisionTrace.RecordEncounterDamageTaken(
+        me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        encounterId, sequence,
+        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
+        attackerGuid, damage, healthBefore, healthAfter, spellId, damageType);
 }
 
 bool PartyBotAI::CanUseCrowdControl(SpellEntry const* pSpellEntry, Unit* pTarget) const
@@ -338,8 +3344,40 @@ bool PartyBotAI::AttackStart(Unit* pVictim)
     if (me->IsMounted())
         me->RemoveSpellsCausingAura(SPELL_AURA_MOUNTED);
 
+    uint64 const oldVictimGuid = me->GetVictim()
+        ? me->GetVictim()->GetObjectGuid().GetRawValue() : 0;
     if (me->Attack(pVictim, true))
     {
+        uint64 const newVictimGuid = me->GetVictim()
+            ? me->GetVictim()->GetObjectGuid().GetRawValue() : 0;
+        if (oldVictimGuid != newVictimGuid)
+            m_partyBotEngine.InvalidateDecisionState();
+        if (oldVictimGuid != newVictimGuid && m_decisionTrace.IsEnabled() &&
+            m_partyCoordinator && m_partyCoordinator->HasActiveEncounter())
+        {
+            uint32 const mapId = me->GetMapId();
+            uint32 const instanceId = me->GetInstanceId();
+            if (m_partyCoordinatorMapId == mapId &&
+                m_partyCoordinatorInstanceId == instanceId &&
+                m_partyCoordinator->GetEncounterMapId() == mapId &&
+                m_partyCoordinator->GetEncounterInstanceId() == instanceId)
+            {
+                uint64 const encounterId = m_partyCoordinator->GetEncounterId();
+                uint32 const elapsedMs = m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+                if (AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                        encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+                        instanceId, elapsedMs,
+                        PartyBotEngine::EncounterTraceEventClass::Detail))
+                {
+                    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+                    m_decisionTrace.RecordEncounterTargetChange(
+                        me, m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+                        encounterId, sequence, elapsedMs,
+                        oldVictimGuid, newVictimGuid, "legacy_attack_start");
+                }
+            }
+        }
+
         BeginChasing(pVictim);
         return true;
     }
@@ -595,6 +3633,105 @@ void PartyBotAI::OnPacketReceived(WorldPacket const* packet)
     CombatBotBaseAI::OnPacketReceived(packet);
 }
 
+void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
+{
+    m_partyBotEngine.ExpireAllItemUses(WorldTimer::getMSTime());
+    if (!me || !m_partyCoordinator ||
+        m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId)
+        return;
+
+    // This callback runs from Map::Remove on the source Map thread. Keep the
+    // encounter alive while another PartyBotAI from this Group still belongs
+    // to the old (map, instance) shard; the last bot leaving owns the close.
+    bool anotherPartyBotRemains = false;
+    Group* group = me->GetGroup();
+    Map* map = me->GetMap();
+    if (group && map)
+    {
+        for (Group::MemberSlotList::const_iterator itr = group->GetMemberSlots().begin();
+             itr != group->GetMemberSlots().end(); ++itr)
+        {
+            if (itr->guid == me->GetObjectGuid())
+                continue;
+
+            Unit* unit = map->GetUnit(itr->guid);
+            if (!unit || unit->GetTypeId() != TYPEID_PLAYER)
+                continue;
+
+            Player* member = static_cast<Player*>(unit);
+            if (member->GetMapId() == mapId && member->GetInstanceId() == instanceId &&
+                dynamic_cast<CombatBotBaseAI*>(member->AI()))
+            {
+                anotherPartyBotRemains = true;
+                break;
+            }
+        }
+    }
+
+    m_partyBotEngine.ResetDecisionState();
+    ClearPendingCrowdControlAction();
+    PartyBotEngine::Guid const leavingGuid = me->GetObjectGuid().GetRawValue();
+    // Reservations targeting this member are stale for every owner once the
+    // target leaves the source shard. Heal rows are additive across Bots, so
+    // ReleaseOwner alone cannot remove another healer's pending reservation.
+    m_partyCoordinator->ReleaseReservationsForTarget(leavingGuid);
+    m_partyCoordinator->ReleaseOwner(leavingGuid);
+    if (!anotherPartyBotRemains && m_partyCoordinator->HasActiveEncounter())
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        PartyBotEngine::EncounterTransition const transition =
+            m_partyCoordinator->CloseEncounter(nowMs, "last_partybot_left_map");
+        if (transition.kind == PartyBotEngine::EncounterTransitionKind::Ended &&
+            m_decisionTrace.IsEnabled() &&
+            m_partyCoordinator->TryAdmitEncounterTraceEvent(
+                transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) ==
+                PartyBotEngine::EncounterTraceAdmission::Accepted)
+            m_decisionTrace.RecordEncounterBoundary(
+                me, "encounter_end", transition.groupId, transition.mapId,
+                transition.instanceId, transition.encounterId, transition.sequence,
+                transition.elapsedMs, transition.reason);
+    }
+
+    // Drop only this AI's reference. Any remaining bots keep the old shard alive
+    // and will close it when the final bot leaves; a later return can reacquire it.
+    m_partyCoordinator.reset();
+    m_partyCoordinatorMapId = 0;
+    m_partyCoordinatorInstanceId = 0;
+}
+
+void PartyBotAI::OnServerShutdown()
+{
+    m_partyBotEngine.ExpireAllItemUses(WorldTimer::getMSTime());
+    m_partyBotEngine.ResetDecisionState();
+    if (!me || !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter())
+        return;
+
+    // Shutdown runs after the world update loop has stopped, so all coordinator
+    // shards are quiescent. Still require this AI's retained shard identity to
+    // match before closing it; a stale cross-map AI must never close another shard.
+    if (m_partyCoordinatorMapId != m_partyCoordinator->GetEncounterMapId() ||
+        m_partyCoordinatorInstanceId != m_partyCoordinator->GetEncounterInstanceId())
+        return;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    PartyBotEngine::EncounterTransition const transition =
+        m_partyCoordinator->CloseEncounter(nowMs, "server_shutdown");
+    if (transition.kind != PartyBotEngine::EncounterTransitionKind::Ended ||
+        !m_decisionTrace.IsEnabled())
+        return;
+
+    if (m_partyCoordinator->TryAdmitEncounterTraceEvent(
+            transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) !=
+        PartyBotEngine::EncounterTraceAdmission::Accepted)
+        return;
+
+    m_decisionTrace.RecordEncounterBoundary(
+        me, "encounter_end", transition.groupId, transition.mapId,
+        transition.instanceId, transition.encounterId, transition.sequence,
+        transition.elapsedMs, transition.reason);
+}
+
 void PartyBotAI::OnPlayerLogin()
 {
     if (!m_initialized)
@@ -603,14 +3740,27 @@ void PartyBotAI::OnPlayerLogin()
 
 void PartyBotAI::UpdateAI(uint32 const diff)
 {
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 1u; // entered; timer gate not yet passed
     m_updateTimer.Update(diff);
     if (m_updateTimer.Passed())
+    {
         m_updateTimer.Reset(PB_UPDATE_INTERVAL);
+        m_decisionTrace.BeginTick();
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 2u; // timer admitted this AI tick
+    }
     else
         return;
 
+    m_partyBotEngine.PruneExpiredItemUses(WorldTimer::getMSTime());
+
     if (!me->IsInWorld() || me->IsBeingTeleported())
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 3u;
         return;
+    }
 
     if (!m_initialized)
     {
@@ -673,8 +3823,12 @@ void PartyBotAI::UpdateAI(uint32 const diff)
         me->UpdateZone(newzone, newarea);
 
         m_initialized = true;
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 4u; // first-time initialization returned
         return;
     }
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 5u; // initialized; resolving original owner
 
     if (m_resetSpellData)
     {
@@ -684,14 +3838,100 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     }
 
     Player* pLeader = GetPartyLeader();
-    if (!pLeader)
+    if (!pLeader || !pLeader->IsInWorld())
     {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 6u; // owner unavailable; NewEngine not entered
+        // A disconnected or still-loading owner remains a member slot in the persisted group.
+        // Keep the PartyBots in the instance during a bounded reconnect window.
+        Group* pGroup = me->GetGroup();
+        bool const ownerStillInGroup = pGroup && pGroup->IsMember(m_leaderGuid);
+        Player* pOwner = ObjectAccessor::FindPlayerNotInWorld(m_leaderGuid);
+        bool const ownerOffline = !pOwner || !pOwner->IsInWorld();
+
+        if (ownerStillInGroup && ownerOffline)
+        {
+            int32 const configuredGraceMs = sConfig.GetIntDefault("PlayerBot.OwnerOfflineGraceMs", 600000);
+            uint32 const graceMs = configuredGraceMs > 0 ? static_cast<uint32>(configuredGraceMs) : 0;
+
+            if (m_ownerOfflineTimer < graceMs)
+            {
+                // UpdateAI reaches this branch once per PB_UPDATE_INTERVAL;
+                // the current call's diff is only the final sub-tick, not the
+                // elapsed time since the previous PartyBot decision tick.
+                uint32 const elapsedMs = PB_UPDATE_INTERVAL;
+                uint32 const remainingMs = graceMs - m_ownerOfflineTimer;
+                if (elapsedMs >= remainingMs)
+                    m_ownerOfflineTimer = graceMs;
+                else
+                    m_ownerOfflineTimer += elapsedMs;
+            }
+
+            if (m_ownerOfflineTimer < graceMs)
+            {
+                // Log at disconnect detection and then at most once per minute.
+                if (m_ownerOfflineTimer == PB_UPDATE_INTERVAL || m_ownerOfflineTimer % 60000 == 0)
+                    TraceDecision("owner_offline", me, nullptr, "waiting_for_owner_reconnect",
+                                  graceMs - m_ownerOfflineTimer);
+                return;
+            }
+
+            TraceDecision("owner_offline_expired", me, nullptr, "reconnect_grace_elapsed", graceMs);
+        }
+
+        m_partyBotEngine.ResetDecisionState();
+        if (m_partyCoordinator && m_partyCoordinatorMapId == me->GetMapId() &&
+            m_partyCoordinatorInstanceId == me->GetInstanceId())
+            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+        m_partyCoordinator.reset();
+        m_partyCoordinatorMapId = 0;
+        m_partyCoordinatorInstanceId = 0;
         botEntry->requestRemoval = true;
         return;
     }
 
-    if (!pLeader->IsInWorld())
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 7u; // original owner is available
+
+    // A returning owner resumes control of the existing PartyBot group.
+    if (m_ownerOfflineTimer)
+        m_partyBotEngine.InvalidateDecisionState();
+    m_ownerOfflineTimer = 0;
+
+    // Legacy remains the default. Shadow evaluates read-only; NewEngine is an
+    // explicit exclusive authority mode and never falls through to Legacy policy.
+    PartyBotEngine::ExecutionAuthorityMode const authority =
+        GetPartyBotExecutionAuthority(m_simulatorExecutionAuthorityOverride);
+    UpdatePartyBotEngineShadow();
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 8u; // NewEngine/shadow evaluation returned
+    if (!PartyBotEngine::ShouldRunLegacyPolicy(authority))
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            ++m_simulatorNewEngineTickCount;
         return;
+    }
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        ++m_simulatorLegacyPolicyEntryCount;
+
+    // Healers must support the group even when they have not personally entered combat.
+    bool const partyInCombat = IsHealerClass(me->GetClass()) && IsPartyInCombat();
+    bool const healerSupportingPartyCombat = GetRole() == ROLE_HEALER && partyInCombat;
+    if (partyInCombat && !me->IsInCombat() && IsHealerClass(me->GetClass()) &&
+        GetRole() != ROLE_HEALER)
+        TraceDecision("healing_skipped", me, nullptr, "healer_class_assigned_non_healer_role",
+                      static_cast<uint32>(GetRole()));
+    if (healerSupportingPartyCombat && !me->IsInCombat())
+    {
+        if (Spell* pCurrentSpell = me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        {
+            if (pCurrentSpell->m_spellInfo->Id == PB_SPELL_FOOD ||
+                pCurrentSpell->m_spellInfo->Id == PB_SPELL_DRINK)
+                me->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+        }
+
+        TraceDecision("healer_party_combat", me, nullptr, "supporting_same_map_party_combat", 0);
+    }
 
     if (pLeader->InBattleGround() &&
         !me->InBattleGround())
@@ -791,7 +4031,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
 
     if (!me->IsInCombat())
     {
-        if (DrinkAndEat())
+        if (!healerSupportingPartyCombat && DrinkAndEat())
         {
             if (!me->IsWithinDistInMap(pLeader, 100.0f))
             {
@@ -824,8 +4064,10 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     if (me->GetSheath() == SHEATH_STATE_UNARMED && !me->IsMounted())
         me->SetSheath(SHEATH_STATE_MELEE);
 
-    if (!me->IsInCombat() && !me->IsMounted())
+    if (!me->IsInCombat() && !healerSupportingPartyCombat && !me->IsMounted())
     {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            ++m_simulatorLegacyPolicyDispatchCount;
         UpdateOutOfCombatAI();
 
         if (m_isBuffing)
@@ -907,10 +4149,546 @@ void PartyBotAI::UpdateAI(uint32 const diff)
         }
     }
 
-    if (me->IsInCombat())
+    if (me->IsInCombat() || healerSupportingPartyCombat)
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            ++m_simulatorLegacyPolicyDispatchCount;
         UpdateInCombatAI();
+    }
 }
 
+
+
+namespace
+{
+char const* ShadowRoleName(uint8 roleId)
+{
+    using PartyBotEngine::PartyRole;
+    switch (static_cast<PartyRole>(roleId))
+    {
+        case PartyRole::Tank: return "tank";
+        case PartyRole::MainTank: return "main_tank";
+        case PartyRole::Healer: return "healer";
+        case PartyRole::RangedDamage: return "ranged_dps";
+        case PartyRole::MeleeDamage: return "melee_dps";
+        case PartyRole::Support: return "support";
+        default: return "unknown";
+    }
+}
+
+char const* ShadowTriggerStatusName(PartyBotEngine::TriggerEvaluationStatus status)
+{
+    using PartyBotEngine::TriggerEvaluationStatus;
+    switch (status)
+    {
+        case TriggerEvaluationStatus::CadenceSkipped: return "cadence_skipped";
+        case TriggerEvaluationStatus::Inactive: return "inactive";
+        case TriggerEvaluationStatus::Active: return "active";
+        default: return "unknown";
+    }
+}
+
+char const* ShadowCandidateStatusName(PartyBotEngine::CandidateStatus status)
+{
+    using PartyBotEngine::CandidateStatus;
+    switch (status)
+    {
+        case CandidateStatus::RejectedMissingAction: return "rejected_missing_action";
+        case CandidateStatus::RejectedImpossible: return "rejected_impossible";
+        case CandidateStatus::RejectedUseless: return "rejected_useless";
+        case CandidateStatus::RejectedMultiplier: return "rejected_multiplier";
+        case CandidateStatus::RejectedInvalidPriority: return "rejected_invalid_priority";
+        case CandidateStatus::RejectedThreatUnknown: return "rejected_threat_unknown";
+        case CandidateStatus::RejectedThreatBudget: return "rejected_threat_budget";
+        case CandidateStatus::NotSelected: return "not_selected";
+        case CandidateStatus::Selected: return "selected";
+        case CandidateStatus::Queued: return "queued";
+        case CandidateStatus::Executed: return "executed";
+        case CandidateStatus::ExecutionFailed: return "execution_failed";
+        default: return "unknown";
+    }
+}
+} // namespace
+
+void PartyBotAI::UpdatePartyBotEngineShadow()
+{
+    auto setSimulatorStage = [this](uint32 stage)
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidShadowStage = stage;
+    };
+    setSimulatorStage(1u); // entered shadow/NewEngine evaluation
+    if (!me || !me->IsInWorld())
+    {
+        setSimulatorStage(2u);
+        return;
+    }
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    uint32 const nowMs = WorldTimer::getMSTime();
+    PartyBotEngine::ExecutionAuthorityMode const authority =
+        GetPartyBotExecutionAuthority(m_simulatorExecutionAuthorityOverride);
+    bool const enabled = PartyBotEngine::ShouldEvaluateEngine(
+        authority, sConfig.GetBoolDefault("PlayerBot.EngineShadow", false));
+    int32 const configuredSettleMs =
+        sConfig.GetIntDefault("PlayerBot.EngineEncounterSettleMs", 30000);
+    uint32 const settleMs = configuredSettleMs > 0
+        ? std::min<uint32>(static_cast<uint32>(configuredSettleMs), 300000u)
+        : 30000u;
+    int32 const configuredHeartbeatMs =
+        sConfig.GetIntDefault("PlayerBot.EngineEncounterHeartbeatMs", 2000);
+    uint32 const heartbeatMs = configuredHeartbeatMs > 0
+        ? std::max<uint32>(1000u, std::min<uint32>(
+            static_cast<uint32>(configuredHeartbeatMs), 60000u))
+        : 0u;
+    int32 const configuredDetailBudget =
+        sConfig.GetIntDefault("PlayerBot.EngineEncounterMaxDetailEvents", 1024);
+    uint32 const detailBudget = configuredDetailBudget > 0
+        ? std::min<uint32>(static_cast<uint32>(configuredDetailBudget),
+                           PartyBotEngine::PartyCoordinator::HardMaxDetailTraceEvents)
+        : 1u;
+    int32 const configuredImportantBudget =
+        sConfig.GetIntDefault("PlayerBot.EngineEncounterMaxImportantEvents", 256);
+    uint32 const importantBudget = configuredImportantBudget > 0
+        ? std::min<uint32>(static_cast<uint32>(configuredImportantBudget),
+                           PartyBotEngine::PartyCoordinator::HardMaxImportantTraceEvents)
+        : 1u;
+
+    auto traceEncounter = [this](PartyBotEngine::EncounterTransition const& transition)
+    {
+        if (transition.kind == PartyBotEngine::EncounterTransitionKind::None)
+            return;
+
+        // A queued action belongs to exactly one encounter. A start/end
+        // boundary invalidates deferred intents even when trace output is off.
+        m_partyBotEngine.ClearPendingActions();
+        m_partyBotEngine.InvalidateDecisionState();
+        if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator)
+            return;
+
+        bool const started =
+            transition.kind == PartyBotEngine::EncounterTransitionKind::Started;
+        if (started)
+        {
+            if (!AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                    transition.encounterId, transition.groupId, transition.mapId,
+                    transition.instanceId, transition.elapsedMs,
+                    PartyBotEngine::EncounterTraceEventClass::Important))
+                return;
+        }
+        else if (m_partyCoordinator->TryAdmitEncounterTraceEvent(
+                     transition.encounterId,
+                     PartyBotEngine::EncounterTraceEventClass::Terminal) !=
+                 PartyBotEngine::EncounterTraceAdmission::Accepted)
+            return;
+
+        m_decisionTrace.RecordEncounterBoundary(
+            me, started ? "encounter_start" : "encounter_end",
+            transition.groupId, transition.mapId, transition.instanceId,
+            transition.encounterId, transition.sequence, transition.elapsedMs,
+            transition.reason);
+    };
+
+    if (!enabled)
+    {
+        setSimulatorStage(3u); // engine evaluation disabled
+        m_botBehaviorStateMachine.Reset();
+        if (m_engineShadowStrategiesRegistered || m_newEngineStrategiesRegistered)
+        {
+            m_partyBotEngine.ClearPolicies();
+            m_engineShadowStrategiesRegistered = false;
+            m_newEngineStrategiesRegistered = false;
+        }
+        else
+            m_partyBotEngine.ResetDecisionState();
+        // A bot can change maps before its next AI tick. Never mutate a shard owned by another map thread.
+        if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
+            m_partyCoordinatorInstanceId == instanceId)
+        {
+            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "engine_shadow_disabled"));
+            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+        }
+        m_partyCoordinator.reset();
+        m_partyCoordinatorMapId = 0;
+        m_partyCoordinatorInstanceId = 0;
+        m_engineShadowTraceMs = 0;
+        return;
+    }
+    setSimulatorStage(4u); // engine evaluation is enabled
+
+    // Share the same per-bot ten-second rate limit between successful summaries
+    // and failure statuses so missing snapshots are visible without log spam.
+    auto traceStatus = [this, mapId, instanceId](char const* status, uint32 groupId)
+    {
+        if (m_engineShadowTraceMs <= PB_UPDATE_INTERVAL)
+        {
+            m_decisionTrace.RecordShadowStatus(me, status, groupId, mapId, instanceId);
+            m_engineShadowTraceMs = 10000;
+        }
+        else
+            m_engineShadowTraceMs -= PB_UPDATE_INTERVAL;
+    };
+
+    if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
+    {
+        if (!m_newEngineStrategiesRegistered)
+        {
+            // Shadow policies are candidate-only. Clear them before installing
+            // the exclusive CoreAction-backed NewEngine policy.
+            m_partyBotEngine.ClearPolicies();
+            m_engineShadowStrategiesRegistered = false;
+            m_newEngineStrategiesRegistered =
+                PartyBotEngine::RegisterInitialNewEngineStrategies(m_partyBotEngine);
+        }
+        if (!m_newEngineStrategiesRegistered)
+        {
+            setSimulatorStage(5u); // NewEngine policy registration failed
+            traceStatus("new_engine_policy_registration_failed", 0);
+            return;
+        }
+        traceStatus("new_engine_authoritative_no_legacy_fallback", 0);
+    }
+    else
+    {
+        if (m_newEngineStrategiesRegistered)
+        {
+            m_partyBotEngine.ClearPolicies();
+            m_newEngineStrategiesRegistered = false;
+            m_engineShadowStrategiesRegistered = false;
+        }
+        if (!m_engineShadowStrategiesRegistered)
+        {
+            PartyBotEngine::RegisterDefaultShadowStrategies(m_partyBotEngine);
+            m_engineShadowStrategiesRegistered = true;
+        }
+    }
+    setSimulatorStage(6u); // policy registration succeeded
+
+    Group* group = me->GetGroup();
+    if (!group || group->isBGGroup() || group->GetId() == 0)
+    {
+        setSimulatorStage(7u); // no supported live Group
+        m_partyBotEngine.ResetDecisionState();
+        if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
+            m_partyCoordinatorInstanceId == instanceId)
+        {
+            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_unavailable"));
+            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+        }
+        m_partyCoordinator.reset();
+        m_partyCoordinatorMapId = 0;
+        m_partyCoordinatorInstanceId = 0;
+        m_botBehaviorStateMachine.Reset();
+        traceStatus("no_supported_group", 0);
+        return;
+    }
+
+    setSimulatorStage(8u); // supported Group found
+    std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator =
+        PartyBotEngine::PartyCoordinatorRegistry::GetOrCreate(group->GetId(), mapId, instanceId);
+    if (!coordinator)
+    {
+        setSimulatorStage(9u); // Map-local coordinator unavailable
+        traceStatus("coordinator_unavailable", group->GetId());
+        return;
+    }
+
+    setSimulatorStage(10u); // Map-local coordinator acquired
+    if (m_partyCoordinator != coordinator)
+    {
+        m_partyBotEngine.ResetDecisionState();
+        // Release only when the old shard belongs to this same map update thread.
+        if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
+            m_partyCoordinatorInstanceId == instanceId)
+        {
+            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_changed"));
+            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+        }
+
+        m_partyCoordinator = coordinator;
+        m_partyCoordinatorMapId = mapId;
+        m_partyCoordinatorInstanceId = instanceId;
+    }
+
+    // Keep one terminal listener per bot and rebind its weak shard reference
+    // when Group/map/instance ownership changes. A terminal from an old
+    // encounter cannot release a reservation in the new shard.
+    if (!m_threatReservationTerminalListener)
+    {
+        std::shared_ptr<PartyBotEngine::ThreatReservationTerminalListener> listener =
+            std::make_shared<PartyBotEngine::ThreatReservationTerminalListener>(
+                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+        if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
+            m_threatReservationTerminalListener = listener;
+    }
+    else
+        m_threatReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+
+    if (!m_healReservationTerminalListener) {
+        std::shared_ptr<PartyBotEngine::HealReservationTerminalListener> listener =
+            std::make_shared<PartyBotEngine::HealReservationTerminalListener>(
+                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+        if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
+            m_healReservationTerminalListener = listener;
+    } else
+        m_healReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+
+    if (!m_controlReservationTerminalListener)
+    {
+        std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> listener =
+            std::make_shared<PartyBotEngine::ControlReservationTerminalListener>(
+                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+        if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
+            m_controlReservationTerminalListener = listener;
+    }
+    else
+        m_controlReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+
+    m_partyCoordinator->ConfigureEncounterTraceBudget(detailBudget, importantBudget);
+    m_partyCoordinator->PruneExpired(nowMs);
+    PartyBotEngine::PartySnapshot const* snapshot =
+        PartyBotEngine::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
+    if (!snapshot)
+    {
+        setSimulatorStage(11u); // complete PartySnapshot unavailable
+        traceStatus("snapshot_unavailable", group->GetId());
+        return;
+    }
+
+    setSimulatorStage(12u); // complete PartySnapshot available
+    traceEncounter(m_partyCoordinator->ObserveEncounter(*snapshot, nowMs, settleMs));
+
+    if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
+    {
+        std::vector<PartyBotEngine::PartyMemberStateChange> const changes =
+            m_partyCoordinator->ObserveNonBotPartyMemberStateChanges(*snapshot);
+        for (PartyBotEngine::PartyMemberStateChange const& change : changes)
+            m_decisionTrace.RecordEncounterPartyMemberState(
+                me, *m_partyCoordinator, snapshot->groupId, snapshot->mapId,
+                snapshot->instanceId, m_partyCoordinator->GetEncounterId(),
+                m_partyCoordinator->GetEncounterElapsedMs(nowMs), change);
+    }
+
+    if (heartbeatMs && m_decisionTrace.IsEnabled())
+    {
+        PartyBotEngine::EncounterHeartbeat heartbeat;
+        if (m_partyCoordinator->TryBeginEncounterHeartbeat(nowMs, heartbeatMs, heartbeat) &&
+            AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                heartbeat.encounterId, heartbeat.groupId, heartbeat.mapId,
+                heartbeat.instanceId, heartbeat.elapsedMs,
+                PartyBotEngine::EncounterTraceEventClass::Detail))
+            m_decisionTrace.RecordPartyHeartbeat(me, *snapshot, heartbeat);
+    }
+
+    PartyBotEngine::Guid const botGuid = me->GetObjectGuid().GetRawValue();
+    PartyBotEngine::PartyMemberSnapshot const* botSnapshot = snapshot->FindMember(botGuid);
+    if (!botSnapshot)
+    {
+        setSimulatorStage(13u); // addressed Bot absent from snapshot
+        traceStatus("bot_missing_from_snapshot", group->GetId());
+        return;
+    }
+
+    setSimulatorStage(14u); // addressed Bot snapshot found
+    if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
+    {
+        setSimulatorStage(15u); // entering owning-Map assignment receipt
+        AddressedAssignmentProgress const assignmentProgress =
+            ProcessAddressedGroupRaidAssignments(
+                me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, this, nowMs);
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+        {
+            m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;
+            m_simulatorGroupRaidReceiptStage = assignmentProgress.receiptStage;
+            m_simulatorGroupRaidPendingCount = assignmentProgress.pendingCount;
+            m_simulatorGroupRaidPendingHealerCount = assignmentProgress.pendingHealerCount;
+            m_simulatorGroupRaidHealGateMask = assignmentProgress.healGateMask;
+            m_simulatorGroupRaidHealCastPreflightStage = assignmentProgress.healCastPreflightStage;
+            m_simulatorGroupRaidHealRuntimeIsPartyBot = assignmentProgress.healRuntimeIsPartyBot;
+            m_simulatorGroupRaidHealRuntimeMatchesActor = assignmentProgress.healRuntimeMatchesActor;
+            m_simulatorGroupRaidHealRuntimeAuthorityBefore = assignmentProgress.healRuntimeAuthorityBefore;
+            m_simulatorGroupRaidHealPreflightCalled = assignmentProgress.healPreflightCalled;
+            m_simulatorGroupRaidHealDecisionStage = assignmentProgress.healDecisionStage;
+            m_simulatorGroupRaidHealRejectEvidenceMask = assignmentProgress.healRejectEvidenceMask;
+            m_simulatorGroupRaidHealCurrentSpellId = assignmentProgress.healCurrentSpellId;
+            m_simulatorGroupRaidHealStartResult = assignmentProgress.healStartResult;
+            m_simulatorGroupRaidHealAssignmentId = assignmentProgress.healAssignmentId;
+        }
+        setSimulatorStage(16u); // owning-Map assignment receipt returned
+        std::uint32_t const addressedEvents =
+            assignmentProgress.started + assignmentProgress.renewed +
+            assignmentProgress.succeeded + assignmentProgress.rejected +
+            assignmentProgress.failed + assignmentProgress.interrupted;
+        if (addressedEvents)
+            TraceDecision("group_raid_assignment_lifecycle", me->GetVictim(), nullptr,
+                          "owning_map_addressed_assignment_lifecycle",
+                          addressedEvents);
+    }
+
+    PartyBotEngine::BotBehaviorStateObservation const behaviorState =
+        m_botBehaviorStateMachine.Observe(*snapshot, *botSnapshot, nowMs);
+    if (behaviorState.changed)
+        m_decisionTrace.Record(me, "engine_state_transition", nullptr, nullptr,
+            behaviorState.reason,
+            (static_cast<uint32>(behaviorState.previousState) << 8) |
+                static_cast<uint32>(behaviorState.state));
+
+    PartyBotEngine::DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
+                                               nowMs, &m_decisionTrace, nullptr, this,
+                                               &m_partyBotEngine, this,
+                                               behaviorState.state, behaviorState.elapsedMs);
+    PartyBotEngine::DecisionReport report = m_partyBotEngine.Evaluate(context);
+    if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
+        m_partyBotEngine.ExecuteDecisionCycle(context, report);
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+    {
+        ++m_simulatorEngineDecisionCycleCount;
+        m_simulatorEngineCandidateCount = static_cast<uint32>(report.candidates.size());
+    }
+
+    if (m_engineShadowTraceMs <= PB_UPDATE_INTERVAL)
+    {
+        PartyBotEngine::DecisionSummary const decisionSummary =
+            PartyBotEngine::SummarizeDecisionReport(report);
+        m_decisionTrace.RecordShadowSummary(
+            me, snapshot->groupId, snapshot->mapId, snapshot->instanceId, snapshot->epoch,
+            static_cast<uint32>(snapshot->members.size()),
+            static_cast<uint32>(snapshot->hostiles.size()),
+            static_cast<uint32>(report.candidates.size()),
+            static_cast<uint32>(report.selectedIndices.size()));
+
+        if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter() &&
+            AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                snapshot->mapId, snapshot->instanceId,
+                m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                PartyBotEngine::EncounterTraceEventClass::Detail))
+        {
+            uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+            m_decisionTrace.RecordEncounterDecisionSummary(
+                me, snapshot->groupId, snapshot->mapId, snapshot->instanceId,
+                snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
+                m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                ShadowRoleName(botSnapshot->roleId), decisionSummary);
+        }
+
+        if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
+        {
+            uint32 triggerEvaluated = 0;
+            uint32 triggerActive = 0;
+            uint32 triggerInactive = 0;
+            uint32 triggerCadenceSkipped = 0;
+            for (PartyBotEngine::TriggerEvaluation const& trigger : report.triggerEvaluations)
+            {
+                switch (trigger.status)
+                {
+                    case PartyBotEngine::TriggerEvaluationStatus::CadenceSkipped:
+                        ++triggerCadenceSkipped;
+                        break;
+                    case PartyBotEngine::TriggerEvaluationStatus::Inactive:
+                        ++triggerEvaluated;
+                        ++triggerInactive;
+                        break;
+                    case PartyBotEngine::TriggerEvaluationStatus::Active:
+                        ++triggerEvaluated;
+                        ++triggerActive;
+                        break;
+                }
+            }
+
+            std::vector<std::size_t> const triggerTraceIndices =
+                PartyBotEngine::SelectPriorityTriggerEvaluationIndices(report, 4);
+            uint32 const triggerDetailOmitted = static_cast<uint32>(
+                report.triggerEvaluations.size() - triggerTraceIndices.size());
+
+            if (AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                    m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                    snapshot->mapId, snapshot->instanceId,
+                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    PartyBotEngine::EncounterTraceEventClass::Detail))
+            {
+                uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+                m_decisionTrace.RecordEncounterTriggerSummary(
+                    me, snapshot->groupId, snapshot->mapId, snapshot->instanceId,
+                    m_partyCoordinator->GetEncounterId(), sequence,
+                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    static_cast<uint32>(report.triggerEvaluations.size() +
+                        report.omittedTriggerEvaluations),
+                    triggerEvaluated, triggerActive, triggerInactive,
+                    triggerCadenceSkipped, report.omittedTriggerEvaluations,
+                    4, triggerDetailOmitted);
+            }
+
+            // Prefer actionable triggers while preserving registration order
+            // within equal-priority rows. The summary reports rows omitted by this cap.
+            for (std::size_t triggerIndex : triggerTraceIndices)
+            {
+                PartyBotEngine::TriggerEvaluation const& trigger =
+                    report.triggerEvaluations[triggerIndex];
+                if (AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                        m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                        snapshot->mapId, snapshot->instanceId,
+                        m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                        PartyBotEngine::EncounterTraceEventClass::Detail))
+                {
+                    uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+                    m_decisionTrace.RecordEncounterTrigger(
+                        me, snapshot->groupId, snapshot->mapId, snapshot->instanceId,
+                        m_partyCoordinator->GetEncounterId(), sequence,
+                        m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                        ShadowRoleName(botSnapshot->roleId),
+                        trigger.strategyName.c_str(), trigger.triggerName.c_str(),
+                        trigger.intervalMs, ShadowTriggerStatusName(trigger.status),
+                        trigger.candidateCount);
+                }
+            }
+        }
+
+        std::vector<std::size_t> const decisionOrder =
+            PartyBotEngine::SelectPriorityCandidateEvaluationIndices(
+                report, PartyBotEngine::DecisionReport::MaxCandidateTraceRows);
+
+        // Log arbitration-selected candidates first, even if an earlier
+        // executor has already changed their status to Executed/ExecutionFailed.
+        // Evaluation remains read-only; this path never executes actions.
+        for (std::size_t index : decisionOrder)
+        {
+            PartyBotEngine::CandidateEvaluation const& evaluation = report.candidates[index];
+            PartyBotEngine::ActionCandidate const& candidate = evaluation.candidate;
+            m_decisionTrace.RecordShadowDecision(
+                me, snapshot->groupId, snapshot->mapId, snapshot->instanceId, snapshot->epoch,
+                ShadowRoleName(botSnapshot->roleId),
+                candidate.strategyName.c_str(), candidate.actionName.c_str(),
+                candidate.targetGuid, candidate.finalPriority,
+                ShadowCandidateStatusName(evaluation.status),
+                evaluation.reason.empty() ? "none" : evaluation.reason.c_str());
+            if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter() &&
+                AdmitPartyEncounterTrace(m_decisionTrace, me, *m_partyCoordinator,
+                    m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                    snapshot->mapId, snapshot->instanceId,
+                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    PartyBotEngine::EncounterTraceEventClass::Detail))
+            {
+                uint32 const sequence = m_partyCoordinator->NextEncounterSequence();
+                m_decisionTrace.RecordEncounterCandidate(
+                    me, snapshot->groupId, snapshot->mapId, snapshot->instanceId,
+                    snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
+                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    ShadowRoleName(botSnapshot->roleId),
+                    candidate.strategyName.c_str(), candidate.triggerName.c_str(),
+                    candidate.actionName.c_str(), candidate.targetGuid, candidate.spellId,
+                    static_cast<uint32>(candidate.channel), candidate.finalPriority,
+                    ShadowCandidateStatusName(evaluation.status),
+                    evaluation.reason.empty() ? "none" : evaluation.reason.c_str());
+            }
+        }
+        m_engineShadowTraceMs = 10000;
+    }
+    else
+        m_engineShadowTraceMs -= PB_UPDATE_INTERVAL;
+
+}
 
 void PartyBotAI::UpdateOutOfCombatAI()
 {
@@ -974,9 +4752,14 @@ void PartyBotAI::UpdateInCombatAI()
             {
                 if (pVictim = SelectPartyAttackTarget())
                 {
+                    TraceDecision("tank_assist_target", pVictim, nullptr,
+                                  "party_member_attacker_selected", 0);
                     me->AttackStop(true);
                     AttackStart(pVictim);
                 }
+                else
+                    TraceDecision("tank_assist_skipped", me, nullptr,
+                                  "no_party_member_attacker_found", 0);
             }
 
             // Taunt target if its attacking someone else.
@@ -990,6 +4773,10 @@ void PartyBotAI::UpdateInCombatAI()
                             return;
                     }
                 }
+
+                TraceDecision("tank_taunt_no_action", pVictim, nullptr,
+                              m_spellListTaunt.empty() ? "no_taunt_spell_known" : "no_usable_taunt_spell",
+                              static_cast<uint32>(m_spellListTaunt.size()));
             }
         }
         else if (CrowdControlMarkedTargets())
@@ -1502,9 +5289,20 @@ void PartyBotAI::UpdateInCombatAI_Shaman()
 
         if (FindAndPreHealTarget())
             return;
+
+        TraceDecision("healer_cycle_no_action", me, nullptr, "no_eligible_heal_spell_or_target",
+                      static_cast<uint32>(me->GetPowerPercent(POWER_MANA) * 100.0f));
     }
-    else if (me->GetHealthPercent() < 20.0f)
-        HealInjuredTarget(me);
+    else
+    {
+        if (me->GetHealthPercent() < 20.0f)
+        {
+            if (!HealInjuredTarget(me))
+                TraceDecision("healing_skipped", me, nullptr, "self_heal_spell_unavailable", 0);
+        }
+        else
+            TraceDecision("healing_skipped", me, nullptr, "role_not_healer", static_cast<uint32>(GetRole()));
+    }
 }
 
 void PartyBotAI::UpdateOutOfCombatAI_Hunter()
@@ -1814,7 +5612,8 @@ void PartyBotAI::UpdateInCombatAI_Mage()
             }
         }
 
-        if (me->GetEnemyCountInRadiusAround(me, 10.0f) > 1)
+        uint32 const enemiesNearCaster = me->GetEnemyCountInRadiusAround(me, 10.0f);
+        if (enemiesNearCaster > 1)
         {
             if (m_spells.mage.pConeofCold && !me->IsMoving() &&
                 CanTryToCastSpell(me, m_spells.mage.pConeofCold))
@@ -1836,6 +5635,11 @@ void PartyBotAI::UpdateInCombatAI_Mage()
                 if (DoCastSpell(me, m_spells.mage.pArcaneExplosion) == SPELL_CAST_OK)
                     return;
             }
+        }
+        else if (m_spells.mage.pArcaneExplosion)
+        {
+            TraceDecision("aoe_skipped", me, m_spells.mage.pArcaneExplosion,
+                          "insufficient_enemies_near_caster", enemiesNearCaster);
         }
 
         if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == DISTANCING_MOTION_TYPE)
@@ -2067,9 +5871,16 @@ void PartyBotAI::UpdateInCombatAI_Priest()
 
         if (GetRole() == ROLE_HEALER && FindAndPreHealTarget())
             return;
+
+        if (GetRole() == ROLE_HEALER)
+            TraceDecision("healer_cycle_no_action", me, nullptr, "no_eligible_heal_spell_or_target",
+                          static_cast<uint32>(me->GetPowerPercent(POWER_MANA) * 100.0f));
     }
     else if (Unit* pVictim = me->GetVictim())
     {
+        if (GetRole() != ROLE_HEALER)
+            TraceDecision("healing_skipped", me, nullptr, "role_not_healer", static_cast<uint32>(GetRole()));
+
         if (m_spells.priest.pShadowform &&
             CanTryToCastSpell(me, m_spells.priest.pShadowform))
         {
@@ -3040,6 +6851,16 @@ void PartyBotAI::UpdateInCombatAI_Druid()
 {
     ShapeshiftForm const form = me->GetShapeshiftForm();
 
+    // Healers must leave combat forms before trying to heal the party.
+    if (GetRole() == ROLE_HEALER && form != FORM_NONE &&
+        me->HasAuraType(SPELL_AURA_MOD_SHAPESHIFT))
+    {
+        TraceDecision("healing_skipped", me, nullptr, "druid_healer_leaving_shapeshift_form",
+                      static_cast<uint32>(form));
+        me->RemoveSpellsCausingAura(SPELL_AURA_MOD_SHAPESHIFT);
+        return;
+    }
+
     if (m_spells.druid.pBarkskin &&
         (form == FORM_NONE || form == FORM_MOONKIN) &&
         (me->GetHealthPercent() < 50.0f) &&
@@ -3086,9 +6907,17 @@ void PartyBotAI::UpdateInCombatAI_Druid()
         if (GetRole() == ROLE_HEALER && FindAndPreHealTarget())
             return;
 
+        if (GetRole() == ROLE_HEALER)
+            TraceDecision("healer_cycle_no_action", me, nullptr, "no_eligible_heal_spell_or_target",
+                          static_cast<uint32>(me->GetPowerPercent(POWER_MANA) * 100.0f));
+
         if (EnterCombatDruidForm())
             return;
     }
+
+    if (form != FORM_NONE && GetRole() == ROLE_HEALER)
+        TraceDecision("healing_skipped", me, nullptr, "druid_form_prevents_healing",
+                      static_cast<uint32>(form));
 
     Unit* pVictim = me->GetVictim();
     if (!pVictim)

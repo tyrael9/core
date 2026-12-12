@@ -29,6 +29,13 @@
 #include "World.h"
 #include "Player.h"
 #include "Group.h"
+#include "ObjectMgr.h"
+#include "PlayerBots/Engine/GroupRosterRegistry.h"
+#include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
+#include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
+#include "PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+#include "PlayerBots/Engine/GroupRaidCandidateProducer.h"
+#include "PlayerBots/PlayerBotMgr.h"
 #include "ZoneScriptMgr.h"
 #include "Map.h"
 #include "BattleGround.h"
@@ -302,6 +309,65 @@ void MapManager::Update(uint32 diff)
     // eg. area triggers, world port acks
     ExecuteDelayedPlayerTeleports();
 
+    // Group::MemberSlot is the authoritative offline-preserving roster. Copy
+    // only scalar/string values here on the World thread, before Map updates
+    // fan out to worker threads; never publish GroupReference Player pointers.
+    std::vector<PartyBotEngine::GroupRaid::GroupRosterObservation> groupRosterFrame;
+    uint32 const rosterSampledAtMs = WorldTimer::getMSTime();
+    for (auto groupItr = sObjectMgr.GetGroupMapBegin();
+         groupItr != sObjectMgr.GetGroupMapEnd(); ++groupItr)
+    {
+        Group* const group = groupItr->second;
+        if (!group || group->isBGGroup() || !group->GetId() ||
+            !group->GetPartyBotLifetimeGeneration())
+            continue;
+
+        PartyBotEngine::GroupRaid::GroupRosterObservation observation;
+        observation.group.coreGroupId = group->GetId();
+        observation.group.generation = group->GetPartyBotLifetimeGeneration();
+        observation.sampledAtMs = rosterSampledAtMs;
+        observation.completeness =
+            PartyBotEngine::GroupRaid::ObservationCompleteness::Complete;
+        observation.rosterType = group->isRaidGroup()
+            ? PartyBotEngine::GroupRaid::GroupRosterType::Raid
+            : PartyBotEngine::GroupRaid::GroupRosterType::Party;
+        observation.members.reserve(group->GetMembersCount());
+
+        for (Group::MemberSlotList::const_iterator member =
+                 group->GetMemberSlots().begin();
+             member != group->GetMemberSlots().end(); ++member)
+        {
+            PartyBotEngine::GroupRaid::GroupRosterMember value;
+            value.guid = member->guid.GetRawValue();
+            value.name = member->name;
+            value.subgroup = member->group;
+            value.assistant = member->assistant;
+            // PlayerBotMgr retains authoritative Bot identities, including offline Bots.
+            if (sPlayerBotMgr.IsPermanentBot(member->guid.GetCounter()))
+            {
+                value.participantKind =
+                    PartyBotEngine::GroupRaid::GroupParticipantKind::Bot;
+                value.participantProvenance =
+                    PartyBotEngine::GroupRaid::GroupParticipantProvenance::PlayerBotRegistry;
+            }
+            else
+            {
+                value.participantKind =
+                    PartyBotEngine::GroupRaid::GroupParticipantKind::Human;
+                value.participantProvenance =
+                    PartyBotEngine::GroupRaid::GroupParticipantProvenance::CharacterCache;
+            }
+            observation.members.push_back(std::move(value));
+        }
+
+        groupRosterFrame.push_back(std::move(observation));
+    }
+    PartyBotEngine::GroupRosterRegistry::Instance().PublishFrame(groupRosterFrame);
+    // Expire stalled Map observations after the previous fan-out has joined
+    // and before the next one starts. Map/Group cursors retain epoch fencing.
+    PartyBotEngine::MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+        rosterSampledAtMs, 5000u);
+
     uint32 mapsDiff = (uint32)i_timer.GetCurrent();
     asyncMapUpdating = true;
 
@@ -410,6 +476,81 @@ void MapManager::Update(uint32 diff)
         else
             ++iter;
     }
+
+    // All Map::DoUpdate workers, instance switches and delayed far teleports
+    // have completed. Reduce every current Map partition exactly once on the
+    // World thread and publish one shared Group/Raid value for the next fan-out.
+    std::vector<PartyBotEngine::GroupRaid::GroupRosterCursor> currentGroupRosters;
+    PartyBotEngine::GroupRosterRegistry::Instance().CopyAllCurrentComplete(
+        currentGroupRosters);
+
+    PartyBotEngine::GroupRaidObservationRegistry& groupObservationRegistry =
+        PartyBotEngine::GroupRaidObservationRegistry::Instance();
+    groupObservationRegistry.BeginFrame();
+    uint32 const groupObservationSampledAtMs = WorldTimer::getMSTime();
+    for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
+         currentGroupRosters)
+    {
+        std::vector<PartyBotEngine::GroupRaid::MapMemberPartitionCursor> partitions;
+        PartyBotEngine::MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+            roster.group, partitions);
+        groupObservationRegistry.ReduceAndPublish(
+            roster, partitions, groupObservationSampledAtMs,
+            PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
+    }
+    groupObservationRegistry.EndFrame();
+
+    // One World-thread producer builds one complete candidate batch from all
+    // Map partitions and submits it once to the process-wide Group authority.
+    std::vector<PartyBotEngine::GroupRaid::GroupIdentity> activeGroupIdentities;
+    activeGroupIdentities.reserve(currentGroupRosters.size());
+    PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
+        PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry::Instance();
+    for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
+         currentGroupRosters)
+    {
+        activeGroupIdentities.push_back(roster.group);
+        std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>
+            authority = assignmentRegistry.Acquire(roster.group);
+        if (!authority)
+            continue;
+        uint32 const arbitrationNowMs = WorldTimer::getMSTime();
+        PartyBotEngine::GroupRaid::GroupRaidObservation observation;
+        if (!groupObservationRegistry.CopyCurrent(
+                roster.group, roster.membership, arbitrationNowMs,
+                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                observation))
+            continue;
+        PartyBotEngine::GroupRaid::AuthorityResult const published =
+            authority->PublishObservation(observation);
+        if (published != PartyBotEngine::GroupRaid::AuthorityResult::Accepted)
+            continue; // Partial/Unknown closes and cancels the gate.
+        PartyBotEngine::GroupRaid::GroupRaidCandidateBatch batch;
+        PartyBotEngine::GroupRaid::CandidateProductionResult const produced =
+            PartyBotEngine::GroupRaid::BuildGroupRaidCandidateBatch(
+                observation, arbitrationNowMs, 5000u, batch);
+        if (produced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
+            produced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
+            continue;
+        // Include active Group-wide Heal reservations before deriving new
+        // coverage. The same batch is arbitrated once; no Map owns a planner.
+        std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment>
+            activeHealAssignments;
+        if (!authority->CopyActiveHealAssignments(
+                arbitrationNowMs, activeHealAssignments))
+            continue;
+        PartyBotEngine::GroupRaid::CandidateProductionResult const healProduced =
+            PartyBotEngine::GroupRaid::AppendGroupRaidHealCandidates(
+                observation, activeHealAssignments, arbitrationNowMs, 5000u, batch);
+        if (healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
+            healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
+            continue;
+
+        std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment> accepted;
+        authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
+    }
+    assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
 
     i_timer.SetCurrent(0);
 }

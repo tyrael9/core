@@ -418,6 +418,9 @@ class Map : public GridRefManager<NGridType>
         static bool CheckGridIntegrity(Creature* c, bool moved);
 
         uint32 GetInstanceId() const { return m_instanceId; }
+        // Process-local identity for this concrete Map object lifetime. The
+        // generation prevents stale observations from surviving instance-id reuse.
+        uint64 GetPartyBotPartitionGeneration() const { return m_partyBotPartitionGeneration; }
         virtual bool CanEnter(Player* /*player*/) { return true; }
         char const* GetMapName() const;
 
@@ -644,6 +647,7 @@ class Map : public GridRefManager<NGridType>
 
         void SendObjectUpdates();
         void UpdateVisibilityForRelocations();
+        void PublishPartyBotMemberPartitionFrame();
 
         bool                    m_processingSendObjUpdates = false;
         uint32                  m_objUpdatesThreads = 0;
@@ -678,6 +682,7 @@ class Map : public GridRefManager<NGridType>
         MapEntry const* m_mapEntry;
         uint32 m_id;
         uint32 m_instanceId;
+        uint64 m_partyBotPartitionGeneration = 0;
         uint32 m_unloadTimer = 0;
         float m_visibilityDistance;
         float m_gridActivationDistance;

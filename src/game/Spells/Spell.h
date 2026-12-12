@@ -31,6 +31,8 @@
 #include "Player.h"
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
+#include "PlayerBots/Engine/DirectHealImpactContract.h"
+#include "PlayerBots/Engine/DirectDamageImpactContract.h"
 #include <vector>
 #include <memory>
 
@@ -290,6 +292,45 @@ class Spell
         int32 m_currentBasePoints[MAX_EFFECT_INDEX];        // cache SpellEntry::CalculateSimpleValue and use for set custom base points
         Item* m_CastItem = nullptr;
         SpellCastTargets m_targets;
+        // Optional PartyBot trace correlation copied from the owning PlayerAI.
+        uint64 m_partyBotTraceActionId = 0;
+        uint64 m_partyBotTraceEncounterId = 0;
+        uint64 m_partyBotTraceTargetGuid = 0;
+        bool m_partyBotTraceInterrupted = false;
+        bool m_partyBotTraceEngineAction = false;
+        bool m_partyBotDeferredEffectsRequested = false;
+        bool m_partyBotDeferredDirectDamageEffectsRequested = false;
+        bool m_partyBotDeferredDirectDamageContextCaptured = false;
+        bool m_partyBotDeferredCrowdControlEffectsRequested = false;
+        bool m_partyBotDeferredCrowdControlContextCaptured = false;
+        uint64 m_partyBotDeferredCrowdControlExpectedCasterGuid = 0;
+        uint64 m_partyBotDeferredCrowdControlExpectedTargetGuid = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedGroupId = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedMapId = 0;
+        uint32 m_partyBotDeferredCrowdControlExpectedInstanceId = 0;
+        uint64 m_partyBotDeferredDamageExpectedCasterGuid = 0;
+        uint64 m_partyBotDeferredDamageExpectedTargetGuid = 0;
+        uint32 m_partyBotDeferredDamageExpectedGroupId = 0;
+        uint32 m_partyBotDeferredDamageExpectedMapId = 0;
+        uint32 m_partyBotDeferredDamageExpectedInstanceId = 0;
+        bool m_partyBotDeferredImpactContextCaptured = false;
+        uint64 m_partyBotDeferredExpectedCasterGuid = 0;
+        uint64 m_partyBotDeferredExpectedRecipientGuid = 0;
+        uint32 m_partyBotDeferredExpectedGroupId = 0;
+        uint32 m_partyBotDeferredExpectedMapId = 0;
+        uint32 m_partyBotDeferredExpectedInstanceId = 0;
+        std::vector<uint64> m_partyBotDeferredExpectedHostileGuids;
+        std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
+        bool m_partyBotDeferredEffectsCommitted = false;
+        uint32 m_partyBotDeferredInterruptFlags = 0;
+        uint64 m_partyBotItemUseId = 0;
+        uint64 m_partyBotItemUseChildId = 0;
+
+        void SetPartyBotItemUseCorrelation(uint64 itemUseId, uint64 childId)
+        {
+            m_partyBotItemUseId = itemUseId;
+            m_partyBotItemUseChildId = childId;
+        }
 
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
@@ -313,6 +354,14 @@ class Spell
         bool IsTriggeredSpellWithRedundentData() const;     // use for ignore some spell data for triggered spells like cast time, some triggered spells have redundent copy data from main spell for client use purpose
 
         CurrentSpellTypes GetCurrentContainer() const;
+
+        // Stable value-only identity for the PartyBotEngine action that owns
+        // this root Spell. These identifiers are copied into PartySnapshot;
+        // no Spell pointer crosses the map-thread execution boundary.
+        uint64 GetPartyBotTraceActionId() const { return m_partyBotTraceActionId; }
+        uint64 GetPartyBotTraceEncounterId() const { return m_partyBotTraceEncounterId; }
+        uint64 GetPartyBotTraceTargetGuid() const { return m_partyBotTraceTargetGuid; }
+        bool IsPartyBotTraceEngineAction() const { return m_partyBotTraceEngineAction; }
 
         // caster types:
         // formal spell caster, in game source of spell affects cast
@@ -515,6 +564,17 @@ class Spell
         void AddItemTarget(Item* target, SpellEffectIndex effIndex);
         void DoAllEffectOnTarget(TargetInfo *target);
         void HandleDelayedSpellLaunch(TargetInfo *target);
+        bool IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) const;
+        bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
+        bool IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const;
+        bool CapturePartyBotDeferredCrowdControlImpactContext();
+        bool IsPartyBotDeferredCrowdControlImpactContextCurrent() const;
+        bool CapturePartyBotDeferredImpactContext();
+        bool IsPartyBotDeferredImpactContextCurrent() const;
+        bool CapturePartyBotDeferredDirectDamageImpactContext();
+        bool IsPartyBotDeferredDirectDamageImpactContextCurrent() const;
+        bool CommitPartyBotDeferredEffects();
+        void RejectPartyBotDeferredEffects();
         void InitializeDamageMultipliers();
         void ResetEffectDamageAndHeal();
         void DoSpellHitOnUnit(Unit* unit, uint32 effectMask);

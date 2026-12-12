@@ -40147,6 +40147,21 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 phase6h20UniqueTargetCount = 0u;
     bool phase6h20DistinctSlots = false;
     bool phase6h20BothOwnersAssigned = false;
+    bool phase6h20CoreHealPassed = false;
+    ActionId phase6h20FirstActionId = 0u;
+    ActionId phase6h20SecondActionId = 0u;
+    bool phase6h20FirstStarted = false;
+    bool phase6h20FirstActionBound = false;
+    bool phase6h20FirstHealEffect = false;
+    bool phase6h20FirstSucceeded = false;
+    bool phase6h20SecondStarted = false;
+    bool phase6h20SecondActionBound = false;
+    bool phase6h20SecondHealEffect = false;
+    bool phase6h20SecondSucceeded = false;
+    bool phase6h20DistinctActionIds = false;
+    bool phase6h20DistinctAssignmentIds = false;
+    bool phase6h20CrossOwnerRejected = false;
+    bool phase6h20AssignmentsPreserved = false;
     std::shared_ptr<PlayerBotEntry> phase6fSecondHealerEntry;
     PartyBotAI* phase6fSecondHealerAI = nullptr;
     PlayerAI* phase6fPreviousSecondHealerAI = nullptr;
@@ -41330,6 +41345,312 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             phase6h20DistinctSlots &&
                             phase6h20BothOwnersAssigned &&
                             acceptedHealRows20.size() >= 2u;
+
+                        if (phase6h20ProducerAccepted)
+                        {
+                            AssignmentId const firstAssignmentId20 =
+                                firstAccepted20->lifecycle.id;
+                            AssignmentId const secondAssignmentId20 =
+                                secondAccepted20->lifecycle.id;
+                            MemberBindingGeneration const firstBinding20 =
+                                firstObservation20->mapObservation.bindingGeneration;
+                            MemberBindingGeneration const secondBinding20 =
+                                secondObservation20->mapObservation.bindingGeneration;
+                            Guid const firstGuid20 =
+                                firstHealer20->GetObjectGuid().GetRawValue();
+                            Guid const secondGuid20 =
+                                secondHealer20->GetObjectGuid().GetRawValue();
+                            Guid const recipientGuid20 =
+                                recipient20->GetObjectGuid().GetRawValue();
+
+                            // Reuse the same exact-owner NewEngine receipt and
+                            // CoreAction path as the 40-member fixture. Each
+                            // invocation must consume only its own addressed
+                            // Group assignment and complete one real Root Spell.
+                            auto executeOwnerHeal20 = [&](Player* owner,
+                                    PartyBotAI* ownerAI, Guid ownerGuid,
+                                    MemberBindingGeneration const& binding,
+                                    AssignmentId assignmentId,
+                                    GroupRaidObservation const& expectedObservation,
+                                    ActionId& actionId, bool& ownerStarted,
+                                    bool& actionBound, bool& healEffect,
+                                    bool& terminalSucceeded) -> bool
+                            {
+                                if (!owner || !ownerAI ||
+                                    !ownerAI->m_partyCoordinator ||
+                                    !owner->IsInWorld() || owner->GetMap() != maps[0] ||
+                                    owner->GetGroup() != group.get() ||
+                                    owner->GetObjectGuid().GetRawValue() != ownerGuid ||
+                                    !binding.IsValid())
+                                    return false;
+
+                                ownerAI->m_partyCoordinator->InvalidateSnapshot();
+                                ownerAI->m_updateTimer.Reset(1000u);
+                                ownerAI->UpdateAI(1000u);
+
+                                AuthorizedAssignment started;
+                                ownerStarted =
+                                    phase4Authority->CopyAssignment(
+                                        assignmentId, started) &&
+                                    started.lifecycle.state == AssignmentState::InFlight &&
+                                    started.lifecycle.ownerGuid == ownerGuid &&
+                                    started.ownerBinding == binding &&
+                                    started.lifecycle.executionActionId == 0u;
+                                if (!ownerStarted)
+                                    return false;
+
+                                uint32 const dispatchNow20 = WorldTimer::getMSTime();
+                                PartySnapshot const* snapshot =
+                                    PartySnapshotBuilder::GetOrBuild(
+                                        owner, *ownerAI->m_partyCoordinator,
+                                        dispatchNow20, 0u);
+                                PartyMemberSnapshot const* ownerSnapshot =
+                                    snapshot ? snapshot->FindMember(ownerGuid) : nullptr;
+                                if (!snapshot || !ownerSnapshot ||
+                                    !snapshot->hasCompleteGroupRoster ||
+                                    !snapshot->hasGroupRaidObservation ||
+                                    snapshot->groupIdentity != expectedObservation.group ||
+                                    snapshot->groupRoster.membership !=
+                                        expectedObservation.membership ||
+                                    snapshot->groupRaidObservation.epoch !=
+                                        expectedObservation.epoch)
+                                    return false;
+
+                                DecisionContext context(
+                                    *snapshot, *ownerSnapshot,
+                                    *ownerAI->m_partyCoordinator, dispatchNow20,
+                                    nullptr, nullptr, ownerAI, nullptr, ownerAI);
+                                PartyBotEngine actionEngine;
+                                bool const actionRegistered =
+                                    actionEngine.RegisterAction(
+                                        std::shared_ptr<Action>(
+                                            new PriestDirectHealAction()));
+                                if (!actionRegistered)
+                                    return false;
+
+                                CandidateEvaluation evaluation;
+                                evaluation.candidate.actionName =
+                                    "core_priest_direct_heal";
+                                evaluation.candidate.targetGuid = recipientGuid20;
+                                evaluation.candidate.spellId = healSpell20->Id;
+                                evaluation.candidate.basePriority = 1000000.0f;
+                                evaluation.candidate.finalPriority = 1000000.0f;
+                                evaluation.candidate.channel =
+                                    ActionChannel::GlobalCooldown;
+                                evaluation.status = CandidateStatus::Selected;
+                                evaluation.threatImpact.completeness =
+                                    ThreatImpactCompleteness::NoThreat;
+                                evaluation.threatImpact.snapshotEpoch = snapshot->epoch;
+                                DecisionReport report;
+                                report.candidates.push_back(evaluation);
+                                report.selectedIndices.push_back(0u);
+
+                                ownerAI->m_updateTimer.Reset(60000u);
+                                actionEngine.ExecuteSelected(context, report);
+                                if (report.candidates.empty())
+                                    return false;
+                                CandidateEvaluation const& executed =
+                                    report.candidates[0];
+                                actionId = executed.actionId;
+                                bool const actionDispatched =
+                                    actionId != 0u &&
+                                    executed.actionResult == ActionResult::Success;
+                                Spell* const currentHealSpell =
+                                    owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                AuthorizedAssignment bound;
+                                actionBound =
+                                    actionDispatched &&
+                                    phase4Authority->CopyAssignment(
+                                        assignmentId, bound) &&
+                                    bound.lifecycle.executionActionId == actionId &&
+                                    bound.lifecycle.executionTargetGuid == recipientGuid20 &&
+                                    bound.lifecycle.executionSpellId == healSpell20->Id &&
+                                    bound.lifecycle.ownerGuid == ownerGuid &&
+                                    bound.ownerBinding == binding &&
+                                    ownerAI->m_pendingGroupRaidActionBound &&
+                                    ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
+                                    ownerAI->m_pendingGroupRaidActionSpellBound &&
+                                    currentHealSpell &&
+                                    currentHealSpell->GetPartyBotTraceActionId() == actionId &&
+                                    currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                        recipientGuid20 &&
+                                    currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                    currentHealSpell->m_spellInfo &&
+                                    currentHealSpell->m_spellInfo->Id == healSpell20->Id;
+                                if (!actionBound)
+                                    return false;
+
+                                uint32 const healthBeforeHeal =
+                                    recipient20->GetHealth();
+                                uint32 const manaBeforeHeal =
+                                    owner->GetPower(POWER_MANA);
+                                for (uint32 tick = 0u; tick < 100u; ++tick)
+                                {
+                                    owner->Unit::Update(50u, 50u);
+                                    AuthorizedAssignment current;
+                                    if (phase4Authority->CopyAssignment(
+                                            assignmentId, current) &&
+                                        current.lifecycle.lastCoreActionId == actionId &&
+                                        current.lifecycle.lastCoreActionOutcome ==
+                                            CoreActionOutcome::Succeeded)
+                                        break;
+                                }
+
+                                healEffect =
+                                    recipient20->GetHealth() > healthBeforeHeal &&
+                                    owner->GetPower(POWER_MANA) < manaBeforeHeal;
+                                AuthorizedAssignment terminal;
+                                terminalSucceeded =
+                                    healEffect &&
+                                    phase4Authority->CopyAssignment(
+                                        assignmentId, terminal) &&
+                                    terminal.lifecycle.state == AssignmentState::InFlight &&
+                                    terminal.lifecycle.executionActionId == 0u &&
+                                    terminal.lifecycle.lastCoreActionId == actionId &&
+                                    terminal.lifecycle.lastCoreActionTargetGuid ==
+                                        recipientGuid20 &&
+                                    terminal.lifecycle.lastCoreActionSpellId ==
+                                        healSpell20->Id &&
+                                    terminal.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded &&
+                                    terminal.lifecycle.ownerGuid == ownerGuid &&
+                                    terminal.ownerBinding == binding &&
+                                    !ownerAI->m_pendingGroupRaidActionBound;
+                                return terminalSucceeded;
+                            };
+
+                            bool const firstHealExecuted20 =
+                                executeOwnerHeal20(
+                                    firstHealer20, firstHealerAI20, firstGuid20,
+                                    firstBinding20, firstAssignmentId20,
+                                    healObservation20, phase6h20FirstActionId,
+                                    phase6h20FirstStarted, phase6h20FirstActionBound,
+                                    phase6h20FirstHealEffect, phase6h20FirstSucceeded);
+
+                            GroupRaidObservation afterFirstObservation20;
+                            bool afterFirstObservationReady20 = false;
+                            if (firstHealExecuted20)
+                            {
+                                for (Map* map : maps)
+                                    map->Update(0u);
+                                GroupRosterCursor afterFirstRoster20;
+                                GroupRaidReductionResult afterFirstReduction20 =
+                                    GroupRaidReductionResult::InvalidRoster;
+                                afterFirstObservationReady20 =
+                                    publishRoster(afterFirstRoster20) &&
+                                    afterFirstRoster20.members.size() == 20u &&
+                                    afterFirstRoster20.membership.value == membership20 &&
+                                    reduceCurrentRaidView(
+                                        afterFirstRoster20, afterFirstObservation20,
+                                        afterFirstReduction20) &&
+                                    afterFirstReduction20 ==
+                                        GroupRaidReductionResult::AcceptedComplete &&
+                                    verifyReducedRaidView(
+                                        afterFirstRoster20, afterFirstObservation20,
+                                        20u, expectedRows, true) &&
+                                    phase4Authority->PublishObservation(
+                                        afterFirstObservation20) ==
+                                        AuthorityResult::Accepted;
+                            }
+
+                            bool const secondHealExecuted20 =
+                                afterFirstObservationReady20 &&
+                                executeOwnerHeal20(
+                                    secondHealer20, secondHealerAI20, secondGuid20,
+                                    secondBinding20, secondAssignmentId20,
+                                    afterFirstObservation20, phase6h20SecondActionId,
+                                    phase6h20SecondStarted, phase6h20SecondActionBound,
+                                    phase6h20SecondHealEffect, phase6h20SecondSucceeded);
+
+                            phase6h20DistinctActionIds =
+                                phase6h20FirstActionId != 0u &&
+                                phase6h20SecondActionId != 0u &&
+                                phase6h20FirstActionId != phase6h20SecondActionId;
+                            phase6h20DistinctAssignmentIds =
+                                firstAssignmentId20 != secondAssignmentId20;
+
+                            AuthorizedAssignment firstTerminal20;
+                            AuthorizedAssignment secondTerminal20;
+                            bool const bothOwnTerminalsSucceeded20 =
+                                phase6h20FirstSucceeded && phase6h20SecondSucceeded &&
+                                phase4Authority->CopyAssignment(
+                                    firstAssignmentId20, firstTerminal20) &&
+                                phase4Authority->CopyAssignment(
+                                    secondAssignmentId20, secondTerminal20);
+
+                            if (bothOwnTerminalsSucceeded20)
+                            {
+                                auto makeCrossOwnerTerminal20 =
+                                    [&](AuthorizedAssignment const& assignment,
+                                        Guid actorGuid, MemberBindingGeneration const& actorBinding,
+                                        ActionId wrongActionId) -> AssignmentEvent
+                                {
+                                    AssignmentEvent event;
+                                    event.kind =
+                                        AssignmentEventKind::CoreActionSucceeded;
+                                    event.group = assignment.lifecycle.group;
+                                    event.membership = assignment.lifecycle.membership;
+                                    event.hasEncounter =
+                                        assignment.lifecycle.hasEncounter;
+                                    event.encounter = assignment.lifecycle.encounter;
+                                    event.id = assignment.lifecycle.id;
+                                    event.generation =
+                                        assignment.lifecycle.generation;
+                                    event.actorGuid = actorGuid;
+                                    event.actorBinding = actorBinding;
+                                    event.actionId = wrongActionId;
+                                    event.actionTargetGuid = recipientGuid20;
+                                    event.actionSpellId = healSpell20->Id;
+                                    event.nowMs = WorldTimer::getMSTime();
+                                    return event;
+                                };
+                                AssignmentEvent const firstCrossOwner20 =
+                                    makeCrossOwnerTerminal20(
+                                        firstTerminal20, firstGuid20, firstBinding20,
+                                        phase6h20SecondActionId);
+                                AssignmentEvent const secondCrossOwner20 =
+                                    makeCrossOwnerTerminal20(
+                                        secondTerminal20, secondGuid20, secondBinding20,
+                                        phase6h20FirstActionId);
+                                phase6h20CrossOwnerRejected =
+                                    phase4Authority->ApplyEvent(firstCrossOwner20) ==
+                                        AuthorityResult::LifecycleRejected &&
+                                    phase4Authority->ApplyEvent(secondCrossOwner20) ==
+                                        AuthorityResult::LifecycleRejected;
+
+                                AuthorizedAssignment firstAfterCross20;
+                                AuthorizedAssignment secondAfterCross20;
+                                phase6h20AssignmentsPreserved =
+                                    phase6h20CrossOwnerRejected &&
+                                    phase4Authority->CopyAssignment(
+                                        firstAssignmentId20, firstAfterCross20) &&
+                                    phase4Authority->CopyAssignment(
+                                        secondAssignmentId20, secondAfterCross20) &&
+                                    firstAfterCross20.lifecycle.id == firstAssignmentId20 &&
+                                    secondAfterCross20.lifecycle.id == secondAssignmentId20 &&
+                                    firstAfterCross20.lifecycle.state == AssignmentState::InFlight &&
+                                    secondAfterCross20.lifecycle.state == AssignmentState::InFlight &&
+                                    firstAfterCross20.lifecycle.ownerGuid == firstGuid20 &&
+                                    secondAfterCross20.lifecycle.ownerGuid == secondGuid20 &&
+                                    firstAfterCross20.ownerBinding == firstBinding20 &&
+                                    secondAfterCross20.ownerBinding == secondBinding20 &&
+                                    firstAfterCross20.lifecycle.lastCoreActionId ==
+                                        phase6h20FirstActionId &&
+                                    secondAfterCross20.lifecycle.lastCoreActionId ==
+                                        phase6h20SecondActionId &&
+                                    firstAfterCross20.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded &&
+                                    secondAfterCross20.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Succeeded;
+                            }
+
+                            phase6h20CoreHealPassed =
+                                firstHealExecuted20 && secondHealExecuted20 &&
+                                phase6h20DistinctActionIds &&
+                                phase6h20DistinctAssignmentIds &&
+                                phase6h20CrossOwnerRejected &&
+                                phase6h20AssignmentsPreserved;
+                        }
                     }
 
                     // Restore the temporary healer adapters and the disposable
@@ -45003,6 +45324,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the 20-member/four-Map Group-wide Heal producer allocated two distinct same-recipient slots to two exact Priest Bot owners under one Group assignment authority; each owner retained its own Assigned generation.");
 
+    sLog.Out(LOG_BASIC, phase6h20CoreHealPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal Core overlap: firstStarted=%u firstActionBound=%u firstHealEffect=%u firstSucceeded=%u secondStarted=%u secondActionBound=%u secondHealEffect=%u secondSucceeded=%u distinctActionIds=%u distinctAssignmentIds=%u crossOwnerRejected=%u assignmentsPreserved=%u.",
+        phase6h20FirstStarted ? 1u : 0u,
+        phase6h20FirstActionBound ? 1u : 0u,
+        phase6h20FirstHealEffect ? 1u : 0u,
+        phase6h20FirstSucceeded ? 1u : 0u,
+        phase6h20SecondStarted ? 1u : 0u,
+        phase6h20SecondActionBound ? 1u : 0u,
+        phase6h20SecondHealEffect ? 1u : 0u,
+        phase6h20SecondSucceeded ? 1u : 0u,
+        phase6h20DistinctActionIds ? 1u : 0u,
+        phase6h20DistinctAssignmentIds ? 1u : 0u,
+        phase6h20CrossOwnerRejected ? 1u : 0u,
+        phase6h20AssignmentsPreserved ? 1u : 0u);
+    if (phase6h20CoreHealPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, and both assignments preserved their own success.");
+
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - started).count());
@@ -45046,7 +45385,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
         phase5RebindCancelled &&
         phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed && phase6h20ProducerAccepted;
+        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed;
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();

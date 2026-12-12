@@ -41465,6 +41465,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     bound.lifecycle.executionActionId == actionId &&
                                     bound.lifecycle.executionTargetGuid == recipientGuid20 &&
                                     bound.lifecycle.executionSpellId == healSpell20->Id &&
+                                    bound.lifecycle.generation == started.lifecycle.generation &&
                                     bound.lifecycle.ownerGuid == ownerGuid &&
                                     bound.ownerBinding == binding &&
                                     ownerAI->m_pendingGroupRaidActionBound &&
@@ -41506,6 +41507,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         assignmentId, terminal) &&
                                     terminal.lifecycle.state == AssignmentState::InFlight &&
                                     terminal.lifecycle.executionActionId == 0u &&
+                                    terminal.lifecycle.generation == started.lifecycle.generation &&
                                     terminal.lifecycle.lastCoreActionId == actionId &&
                                     terminal.lifecycle.lastCoreActionTargetGuid ==
                                         recipientGuid20 &&
@@ -41628,6 +41630,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         secondAssignmentId20, secondAfterCross20) &&
                                     firstAfterCross20.lifecycle.id == firstAssignmentId20 &&
                                     secondAfterCross20.lifecycle.id == secondAssignmentId20 &&
+                                    firstAfterCross20.lifecycle.generation ==
+                                        firstTerminal20.lifecycle.generation &&
+                                    secondAfterCross20.lifecycle.generation ==
+                                        secondTerminal20.lifecycle.generation &&
                                     firstAfterCross20.lifecycle.state == AssignmentState::InFlight &&
                                     secondAfterCross20.lifecycle.state == AssignmentState::InFlight &&
                                     firstAfterCross20.lifecycle.ownerGuid == firstGuid20 &&

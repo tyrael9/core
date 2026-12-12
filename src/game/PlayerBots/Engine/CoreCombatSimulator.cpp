@@ -45091,11 +45091,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                         phase6eAssignmentObserved ? 1u : 0u,
                                         static_cast<unsigned long long>(
                                             phase6eAssignmentObserved
-                                                ? phase6eObservedAssignment.lifecycle.executionActionId.value
+                                                ? phase6eObservedAssignment.lifecycle.executionActionId
                                                 : 0u),
                                         static_cast<unsigned long long>(
                                             phase6eAssignmentObserved
-                                                ? phase6eObservedAssignment.lifecycle.lastCoreActionId.value
+                                                ? phase6eObservedAssignment.lifecycle.lastCoreActionId
                                                 : 0u),
                                         phase6eAssignmentObserved
                                             ? static_cast<unsigned>(phase6eObservedAssignment.lifecycle.lastCoreActionOutcome)

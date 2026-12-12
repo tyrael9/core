@@ -837,6 +837,19 @@ if ! grep -Fq "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest 
     exit 1
 fi
 
+# 7C.6e must be a genuine stationary-caster Core Heal, not a successful
+# dispatch followed by a movement-driven Core interrupt.
+phase6e_heal_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in "stationary=1" "dispatched=1" "exactCoreSpellBound=1" "healEffect=1" "succeededTerminal=1" "wrongActionRejected=1" "duplicateTerminal=1"; do
+    if [[ "$phase6e_heal_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] 7C.6e real Core Heal lifecycle missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: the real PriestDirectHealAction received a coordinator-issued Engine ActionId, bound that exact Root Core Spell to the unique owning-Map InFlight Heal assignment, healed its Group recipient, and fed Core's genuine Succeeded terminal back to the Group authority; wrong-action replay was rejected and exact terminal replay was Duplicate." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] 7C.6e Core Heal PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
 
 # 7C.6h adds 20-member/four-Map candidate-production and additive-slot coverage.
 phase6h20_line="$(grep -F '[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal producer overlap:' "$LOG_FILE" | tail -n 1)"
@@ -906,7 +919,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot W
     echo "[PartyBotSimulator] The Group/Raid Phase 2c 20/40-member multi-Map Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1" "groupRaidScale=1"; do
+for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1" "groupRaidScale=1" "groupRaidCoordination=1" "groupRaidHeal=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"
         exit 1

@@ -44495,10 +44495,17 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real Group-wide Heal candidate producer allocated two distinct same-recipient coverage slots to two Priest Bots on one owning Map inside a 40-member/four-Map Raid; one Bot completed a real Core Heal/Group terminal while the other Bot's independent slot remained Assigned.");
     sLog.Out(LOG_BASIC, phase6gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u snapshotInvalidated=%u coordinatorReady=%u ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
+        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u snapshotInvalidated=%u coordinatorReady=%u receiptStage=%u pending=%u pendingHealer=%u healGateMask=0x%08x healStartResult=%u healAssignment=%llu ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
         phase6gSecondOwnerInitialized ? 1u : 0u,
         phase6gSecondOwnerSnapshotInvalidated ? 1u : 0u,
         phase6gSecondOwnerCoordinatorReady ? 1u : 0u,
+        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidReceiptStage : 0u,
+        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingCount : 0u,
+        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingHealerCount : 0u,
+        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealGateMask : 0u,
+        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidHealStartResult : 0u,
+        static_cast<unsigned long long>(phase6fSecondHealerAI ?
+            phase6fSecondHealerAI->m_simulatorGroupRaidHealAssignmentId : 0u),
         phase6gSecondOwnerStarted ? 1u : 0u,
         phase6gActionDispatched ? 1u : 0u,
         phase6gCoreActionBound ? 1u : 0u,

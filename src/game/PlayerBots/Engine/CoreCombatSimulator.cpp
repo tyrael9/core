@@ -40434,11 +40434,26 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         std::unique_ptr<WorldSession> session(
             new WorldSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS));
         Player* player = nullptr;
+        float playerX = 4.0f + static_cast<float>(localIndex) * 2.0f;
+        float playerY = 6.0f + static_cast<float>(localIndex % 3u) * 2.0f;
+        float playerZ = 0.0f;
+        float playerO = 0.0f;
+        // The second Priest Bot used by 7C.6g must be able to cast the exact
+        // same recipient Heal from a real Core-visible position. The original
+        // default slot (14,10) is on the far side of this simulator Map's LOS
+        // geometry from the recipient; the first healer's (10,6) position has
+        // already passed the same live Core LOS gate. Keep both healers on the
+        // same Map/instance and preserve the actual CanCastDirectHeal LOS check.
+        if (index == 20u && players.size() > 12u && players[12])
+        {
+            playerX = players[12]->GetPositionX();
+            playerY = players[12]->GetPositionY();
+            playerZ = players[12]->GetPositionZ();
+            playerO = players[12]->GetOrientation();
+        }
         bool const created = CreateSimulatorPlayer(
             *maps[mapIndex], partyFaction, *session, player,
-            4.0f + static_cast<float>(localIndex) * 2.0f,
-            6.0f + static_cast<float>(localIndex % 3u) * 2.0f,
-            0.0f, CLASS_PRIEST, 0u);
+            playerX, playerY, playerZ, playerO, CLASS_PRIEST, 0u);
         sessions.push_back(std::move(session));
         if (!created || !player || !player->IsInWorld())
         {

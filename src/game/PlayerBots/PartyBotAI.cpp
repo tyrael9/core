@@ -1563,31 +1563,63 @@ bool PartyBotAI::CanCastDirectHeal(
     }
 
     Group* const group = me->GetGroup();
-    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
-    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!group || group->isBGGroup() ||
         group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()) ||
-        !target || targetUnit != target || !target->IsInWorld() ||
-        !target->IsAlive() || target->GetHealth() >= target->GetMaxHealth() ||
-        target->GetGroup() != group || !group->IsMember(target->GetObjectGuid()) ||
-        target->GetMap() != me->GetMap() ||
+        !group->IsMember(me->GetObjectGuid()))
+    {
+        setSimulatorPreflightStage(4u); // live Group identity/membership gate
+        return false;
+    }
+
+    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    if (!target || targetUnit != target)
+    {
+        setSimulatorPreflightStage(5u); // live recipient resolution/type gate
+        return false;
+    }
+
+    if (!target->IsInWorld() || !target->IsAlive() ||
+        target->GetHealth() >= target->GetMaxHealth())
+    {
+        setSimulatorPreflightStage(6u); // live recipient state gate
+        return false;
+    }
+
+    if (target->GetGroup() != group ||
+        !group->IsMember(target->GetObjectGuid()))
+    {
+        setSimulatorPreflightStage(7u); // recipient Group membership gate
+        return false;
+    }
+
+    if (target->GetMap() != me->GetMap() ||
         target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId ||
-        !spell || spell->IsAreaOfEffectSpell() ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+    {
+        setSimulatorPreflightStage(8u); // recipient Map/instance gate
+        return false;
+    }
+
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!spell || spell->IsAreaOfEffectSpell() ||
         !spell->IsPositiveSpell() || spell->ScriptId != 0 ||
         spell->CanTriggerWeaponProcs() || spell->IsReflectableSpell() ||
-        m_spellListDirectHeal.find(spell) == m_spellListDirectHeal.end() ||
-        !me->IsWithinLOSInMap(target))
+        m_spellListDirectHeal.find(spell) == m_spellListDirectHeal.end())
     {
-        setSimulatorPreflightStage(4u); // live Group/target/LOS/spell gate
+        setSimulatorPreflightStage(9u); // live supported spell/profile gate
+        return false;
+    }
+
+    if (!me->IsWithinLOSInMap(target))
+    {
+        setSimulatorPreflightStage(10u); // line-of-sight gate
         return false;
     }
 
     if (!IsSupportedSingleTargetDirectHealSpellShape(spell))
     {
-        setSimulatorPreflightStage(5u); // supported spell shape gate
+        setSimulatorPreflightStage(11u); // supported spell shape gate
         return false;
     }
 
@@ -1604,23 +1636,23 @@ bool PartyBotAI::CanCastDirectHeal(
     if (!IsSupportedDirectHealTargetRelation(
             hasCasterTargetSelector, target == me))
     {
-        setSimulatorPreflightStage(6u); // caster/recipient target relation
+        setSimulatorPreflightStage(12u); // caster/recipient target relation
         return false;
     }
 
     if (!spell->IsTargetInRange(me, target))
     {
-        setSimulatorPreflightStage(7u); // spell's actual Core range
+        setSimulatorPreflightStage(13u); // spell's actual Core range
         return false;
     }
-    setSimulatorPreflightStage(8u); // reached Core CanTryToCastSpell policy
+    setSimulatorPreflightStage(14u); // reached Core CanTryToCastSpell policy
     if (!CanTryToCastSpell(target, spell))
     {
-        setSimulatorPreflightStage(9u); // cooldown/GCD/power/Core cast policy
+        setSimulatorPreflightStage(15u); // cooldown/GCD/power/Core cast policy
         return false;
     }
 
-    setSimulatorPreflightStage(10u); // all live gates accepted
+    setSimulatorPreflightStage(16u); // all live gates accepted
     return true;
 }
 

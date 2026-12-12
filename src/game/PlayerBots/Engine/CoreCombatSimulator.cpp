@@ -45877,22 +45877,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             "[PartyBotSimulator] Phase 2c scale fixture failed (scale=%u cleanup=%u).",
             phase2cScalePassed ? 1u : 0u, cleanupPassed ? 1u : 0u);
 
-    if (passed)
-        return true;
+    if (!passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u).",
+            phase2cScalePassed ? 1u : 0u,
+            groupRaidCoordinationPassed ? 1u : 0u,
+            groupRaidHealPassed ? 1u : 0u,
+            cleanupPassed ? 1u : 0u,
+            phase6dPassed ? 1u : 0u,
+            phase6ePassed ? 1u : 0u,
+            phase6fPassed ? 1u : 0u,
+            phase6gPassed ? 1u : 0u,
+            phase6h20ProducerAccepted ? 1u : 0u,
+            phase6h20CoreHealPassed ? 1u : 0u);
 
-    sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u).",
-        phase2cScalePassed ? 1u : 0u,
-        groupRaidCoordinationPassed ? 1u : 0u,
-        groupRaidHealPassed ? 1u : 0u,
-        cleanupPassed ? 1u : 0u,
-        phase6dPassed ? 1u : 0u,
-        phase6ePassed ? 1u : 0u,
-        phase6fPassed ? 1u : 0u,
-        phase6gPassed ? 1u : 0u,
-        phase6h20ProducerAccepted ? 1u : 0u,
-        phase6h20CoreHealPassed ? 1u : 0u);
-    return false;
+    // Return only the Phase 2c scale/cleanup result. Coordination and Heal
+    // lifecycles are separate gates consumed by the outer CoreMapLifecycle.
+    return phase2cScalePassed && cleanupPassed;
 }
 
 

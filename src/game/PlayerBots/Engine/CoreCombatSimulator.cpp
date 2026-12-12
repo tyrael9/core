@@ -41413,7 +41413,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                     PartySnapshotBuilder::GetOrBuild(
                                         owner, *ownerAI->m_partyCoordinator,
                                         dispatchNow20, 0u);
-                                PartyBotEngine::PartyMemberSnapshot const* ownerSnapshot =
+                                PartyMemberSnapshot const* ownerSnapshot =
                                     snapshot ? snapshot->FindMember(ownerGuid) : nullptr;
                                 if (!snapshot || !ownerSnapshot ||
                                     !snapshot->hasCompleteGroupRoster ||

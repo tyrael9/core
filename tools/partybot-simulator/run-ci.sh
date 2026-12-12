@@ -784,6 +784,22 @@ if ! grep -Fq "[PartyBotSimulator] PASS: one real Core Bot received and complete
     echo "[PartyBotSimulator] Phase 5b Core-backed owner 5/20/40 scale PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+# The Phase 5c disposable Smite target must be a bounded, no-Holy-resistance
+# fixture. Natural Core SPELL_MISS_RESIST terminals may retry only eight times,
+# each with a fresh ActionId while preserving the same InFlight responsibility.
+phase5c_diagnostics="$(grep -F '[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics:' "$LOG_FILE" | tail -n 1)"
+for expected in "holyResistance=0" "impactBaselineSafe=1" "resistRetries="; do
+    if [[ "$phase5c_diagnostics" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Phase 5c deterministic Core Smite fixture missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+phase5c_resist_retries="$(sed -n 's/.*resistRetries=\([0-9][0-9]*\).*/\1/p' <<< "$phase5c_diagnostics")"
+if [[ -z "$phase5c_resist_retries" ]] || (( phase5c_resist_retries > 8 )); then
+    echo "[PartyBotSimulator] Phase 5c Core resist retry count outside the bounded 0..8 range: ${phase5c_resist_retries:-missing}." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 phase5_final_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 5 lifecycle result:' "$LOG_FILE" | tail -n 1)"
 for expected in "passed=1" "cleanup=1" "phase4=1" "phase5a=1" "phase5b=1"; do
     if [[ "$phase5_final_line" != *"$expected"* ]]; then

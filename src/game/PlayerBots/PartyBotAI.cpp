@@ -3628,11 +3628,15 @@ void PartyBotAI::OnPlayerLogin()
 
 void PartyBotAI::UpdateAI(uint32 const diff)
 {
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 1u; // entered; timer gate not yet passed
     m_updateTimer.Update(diff);
     if (m_updateTimer.Passed())
     {
         m_updateTimer.Reset(PB_UPDATE_INTERVAL);
         m_decisionTrace.BeginTick();
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 2u; // timer admitted this AI tick
     }
     else
         return;
@@ -3640,7 +3644,11 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     m_partyBotEngine.PruneExpiredItemUses(WorldTimer::getMSTime());
 
     if (!me->IsInWorld() || me->IsBeingTeleported())
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 3u;
         return;
+    }
 
     if (!m_initialized)
     {
@@ -3703,8 +3711,12 @@ void PartyBotAI::UpdateAI(uint32 const diff)
         me->UpdateZone(newzone, newarea);
 
         m_initialized = true;
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 4u; // first-time initialization returned
         return;
     }
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 5u; // initialized; resolving original owner
 
     if (m_resetSpellData)
     {
@@ -3716,6 +3728,8 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     Player* pLeader = GetPartyLeader();
     if (!pLeader || !pLeader->IsInWorld())
     {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidUpdateStage = 6u; // owner unavailable; NewEngine not entered
         // A disconnected or still-loading owner remains a member slot in the persisted group.
         // Keep the PartyBots in the instance during a bounded reconnect window.
         Group* pGroup = me->GetGroup();
@@ -3764,6 +3778,9 @@ void PartyBotAI::UpdateAI(uint32 const diff)
         return;
     }
 
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 7u; // original owner is available
+
     // A returning owner resumes control of the existing PartyBot group.
     if (m_ownerOfflineTimer)
         m_partyBotEngine.InvalidateDecisionState();
@@ -3774,6 +3791,8 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     PartyBotEngine::ExecutionAuthorityMode const authority =
         GetPartyBotExecutionAuthority(m_simulatorExecutionAuthorityOverride);
     UpdatePartyBotEngineShadow();
+    if (m_simulatorExecutionAuthorityOverride >= 0)
+        m_simulatorGroupRaidUpdateStage = 8u; // NewEngine/shadow evaluation returned
     if (!PartyBotEngine::ShouldRunLegacyPolicy(authority))
     {
         if (m_simulatorExecutionAuthorityOverride >= 0)
@@ -4081,8 +4100,17 @@ char const* ShadowCandidateStatusName(PartyBotEngine::CandidateStatus status)
 
 void PartyBotAI::UpdatePartyBotEngineShadow()
 {
+    auto setSimulatorStage = [this](uint32 stage)
+    {
+        if (m_simulatorExecutionAuthorityOverride >= 0)
+            m_simulatorGroupRaidShadowStage = stage;
+    };
+    setSimulatorStage(1u); // entered shadow/NewEngine evaluation
     if (!me || !me->IsInWorld())
+    {
+        setSimulatorStage(2u);
         return;
+    }
 
     uint32 const mapId = me->GetMapId();
     uint32 const instanceId = me->GetInstanceId();
@@ -4152,6 +4180,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     if (!enabled)
     {
+        setSimulatorStage(3u); // engine evaluation disabled
         m_botBehaviorStateMachine.Reset();
         if (m_engineShadowStrategiesRegistered || m_newEngineStrategiesRegistered)
         {
@@ -4174,6 +4203,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         m_engineShadowTraceMs = 0;
         return;
     }
+    setSimulatorStage(4u); // engine evaluation is enabled
 
     // Share the same per-bot ten-second rate limit between successful summaries
     // and failure statuses so missing snapshots are visible without log spam.
@@ -4201,6 +4231,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         }
         if (!m_newEngineStrategiesRegistered)
         {
+            setSimulatorStage(5u); // NewEngine policy registration failed
             traceStatus("new_engine_policy_registration_failed", 0);
             return;
         }
@@ -4220,10 +4251,12 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_engineShadowStrategiesRegistered = true;
         }
     }
+    setSimulatorStage(6u); // policy registration succeeded
 
     Group* group = me->GetGroup();
     if (!group || group->isBGGroup() || group->GetId() == 0)
     {
+        setSimulatorStage(7u); // no supported live Group
         m_partyBotEngine.ResetDecisionState();
         if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
             m_partyCoordinatorInstanceId == instanceId)
@@ -4239,14 +4272,17 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         return;
     }
 
+    setSimulatorStage(8u); // supported Group found
     std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator =
         PartyBotEngine::PartyCoordinatorRegistry::GetOrCreate(group->GetId(), mapId, instanceId);
     if (!coordinator)
     {
+        setSimulatorStage(9u); // Map-local coordinator unavailable
         traceStatus("coordinator_unavailable", group->GetId());
         return;
     }
 
+    setSimulatorStage(10u); // Map-local coordinator acquired
     if (m_partyCoordinator != coordinator)
     {
         m_partyBotEngine.ResetDecisionState();
@@ -4303,10 +4339,12 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         PartyBotEngine::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
     if (!snapshot)
     {
+        setSimulatorStage(11u); // complete PartySnapshot unavailable
         traceStatus("snapshot_unavailable", group->GetId());
         return;
     }
 
+    setSimulatorStage(12u); // complete PartySnapshot available
     traceEncounter(m_partyCoordinator->ObserveEncounter(*snapshot, nowMs, settleMs));
 
     if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
@@ -4335,12 +4373,15 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     PartyBotEngine::PartyMemberSnapshot const* botSnapshot = snapshot->FindMember(botGuid);
     if (!botSnapshot)
     {
+        setSimulatorStage(13u); // addressed Bot absent from snapshot
         traceStatus("bot_missing_from_snapshot", group->GetId());
         return;
     }
 
+    setSimulatorStage(14u); // addressed Bot snapshot found
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
     {
+        setSimulatorStage(15u); // entering owning-Map assignment receipt
         AddressedAssignmentProgress const assignmentProgress =
             ProcessAddressedGroupRaidAssignments(
                 me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, nowMs);
@@ -4354,6 +4395,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_simulatorGroupRaidHealStartResult = assignmentProgress.healStartResult;
             m_simulatorGroupRaidHealAssignmentId = assignmentProgress.healAssignmentId;
         }
+        setSimulatorStage(16u); // owning-Map assignment receipt returned
         std::uint32_t const addressedEvents =
             assignmentProgress.started + assignmentProgress.renewed +
             assignmentProgress.succeeded + assignmentProgress.rejected +

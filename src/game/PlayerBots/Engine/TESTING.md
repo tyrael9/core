@@ -337,6 +337,14 @@ PR-safe PartyBot build #2565 [passed](https://github.com/tyrael9/core/actions/ru
 This is a named, measured fixture graph, not generalized AuraScript/script closure or permission to whitelist arbitrary multi-recipient heals. Unknown effect graphs remain fail-closed; no healer action is production-registered.
 
 F56f/F56g are narrow natural-proc and two-recipient fan-out proofs, not universal AuraScript/SpellScript/effect closure, not cast-time admission, and not authorization for a healer action.
+## F56h — recipient-only hostile-reference threat split (Trusted runtime validation pending)
+
+F56h keeps the real non-triggered Player Desperate Prayer (19236) root cast, natural AuraScript OnProc callback, and two distinct triggered Lesser Heal (2050) recipients from F56g. It adds one third hostile Creature reference that belongs only to the second recipient: the Player has its complete live set (two shared references plus its pre-existing reference), while the second recipient has exactly three references (the same two shared references plus the new recipient-only reference). The new reference's pre-cast healer-threat baseline must be zero and it must be absent from the Player's HostileRefManager.
+
+The exact contract is per recipient and per hostile reference: each shared hostile gets the Player root+child share plus the second-recipient child share; the hostile reference unique to the second recipient gets only that recipient's split; the Player-only reference gets only the Player split. The fixture enumerates both complete HostileRefManager sets, requires the exact expected per-reference values, rejects any recipient-only hostile in the Player set, and retains no-flat-threat, event/fixture cleanup and state-restoration checks. This is a threat-accounting regression only; it adds no production supported spell shape and does not authorize timed casts.
+
+Implementation: [64a686f](https://github.com/tyrael9/core/commit/64a686f). Trusted [#49031455094](https://github.com/tyrael9/core/actions/runs/49031455094) has passed pure tests, report collector, full ARM64/Vanilla 5875 build, harness syntax and fixture-secret preflight; Core-backed runtime remains in progress. PR-safe [#49031460861](https://github.com/tyrael9/core/actions/runs/49031460861) passed public validation and skipped the secret-backed runtime by policy. Keep F56h pending until actual threat deltas, cleanup, CoreMapLifecycle and aggregate Runtime PASS are confirmed.
+
 ## F57a — deferred cast-time veto regression (trusted runtime validated)
 
 F57a adds a negative regression for the existing `Spell::prepare` guard that rejects deferred Engine heal effects when Core has resolved a nonzero cast timer. The guard remains unchanged; the fixture does not accept or authorize a cast-time heal.

@@ -40263,6 +40263,23 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     bool phase6gFirstAssignmentPreserved = false;
     bool phase6gPassed = false;
     ActionId phase6gActionId = 0u;
+    bool phase6iFailedActionDispatched = false;
+    bool phase6iFailedActionBound = false;
+    bool phase6iFailedTerminalObserved = false;
+    bool phase6iFailedNoHealEffect = false;
+    bool phase6iFailedReplayDuplicate = false;
+    bool phase6iFailedWrongActionRejected = false;
+    bool phase6iInterruptedActionDispatched = false;
+    bool phase6iInterruptedActionBound = false;
+    bool phase6iInterruptedTerminalObserved = false;
+    bool phase6iInterruptedNoHealEffect = false;
+    bool phase6iInterruptedReplayDuplicate = false;
+    bool phase6iInterruptedWrongActionRejected = false;
+    bool phase6iSpellEventsReaped = false;
+    bool phase6iAssignmentPreserved = false;
+    bool phase6iPassed = false;
+    ActionId phase6iFailedActionId = 0u;
+    ActionId phase6iInterruptedActionId = 0u;
     uint32 phase6gSavedSecondHealerMana = 0u;
     bool phase6gSecondHealerManaSaved = false;
     bool phase6eCasterStationary = false;
@@ -45584,6 +45601,389 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         CoreActionOutcome::Succeeded &&
                                                     primaryAfterSecondHeal.ownerBinding ==
                                                         healerObservation->mapObservation.bindingGeneration;
+
+                                                // 7C.6i: the same real addressed
+                                                // Priest Heal assignment accepts successive Root
+                                                // actions. Drive two genuine Core terminal paths:
+                                                // cast-time power revalidation -> Failed, and
+                                                // SpellCaster::InterruptSpell -> Interrupted.
+                                                // Both nested outcomes must preserve the longer-lived
+                                                // Group/Raid InFlight responsibility.
+                                                std::shared_ptr<CaptureCoreSpellTerminalListener>
+                                                    phase6iTerminalCapture(
+                                                        new CaptureCoreSpellTerminalListener());
+                                                bool const phase6iListenerAdded =
+                                                    phase6fSecondHealerAI->m_partyBotEngine
+                                                        .AddCoreSpellTerminalListener(
+                                                            phase6iTerminalCapture);
+
+                                                auto runPhase6iHealTerminal =
+                                                    [&](bool forcePowerFailure,
+                                                        ActionId& actionIdOut) -> bool
+                                                {
+                                                    if (!phase6iListenerAdded ||
+                                                        !phase6fSecondHealerAI->m_partyCoordinator ||
+                                                        !phase6gFirstAssignmentPreserved)
+                                                        return false;
+
+                                                    recipient->SetHealth(savedRecipientHealth);
+                                                    secondHealActor->SetPower(
+                                                        POWER_MANA,
+                                                        secondHealActor->GetMaxPower(POWER_MANA));
+                                                    secondHealActor->RemoveAllCooldowns(false);
+                                                    secondHealActor->ResetGCD();
+                                                    secondHealActor->SetFacingToObject(recipient);
+
+                                                    for (Map* raidMap : maps)
+                                                        raidMap->Update(0u);
+
+                                                    GroupRosterCursor attemptRoster;
+                                                    GroupRaidObservation attemptObservation;
+                                                    GroupRaidReductionResult attemptReduction =
+                                                        GroupRaidReductionResult::InvalidRoster;
+                                                    bool const attemptObservationReady =
+                                                        publishRoster(attemptRoster) &&
+                                                        attemptRoster.membership.value == membership40 &&
+                                                        reduceCurrentRaidView(
+                                                            attemptRoster, attemptObservation,
+                                                            attemptReduction) &&
+                                                        attemptReduction ==
+                                                            GroupRaidReductionResult::AcceptedComplete &&
+                                                        verifyReducedRaidView(
+                                                            attemptRoster, attemptObservation,
+                                                            40u, healExpectedRows, true) &&
+                                                        phase4Authority->PublishObservation(
+                                                            attemptObservation) ==
+                                                            AuthorityResult::Accepted;
+                                                    if (!attemptObservationReady)
+                                                        return false;
+
+                                                    phase6fSecondHealerAI->m_partyCoordinator
+                                                        ->InvalidateSnapshot();
+                                                    uint32 const attemptNow =
+                                                        WorldTimer::getMSTime();
+                                                    PartySnapshot const* attemptSnapshot =
+                                                        PartySnapshotBuilder::GetOrBuild(
+                                                            secondHealActor,
+                                                            *phase6fSecondHealerAI->m_partyCoordinator,
+                                                            attemptNow, 0u);
+                                                    PartyMemberSnapshot const* attemptBot =
+                                                        attemptSnapshot
+                                                            ? attemptSnapshot->FindMember(
+                                                                phase6fSecondHealerGuid)
+                                                            : nullptr;
+                                                    if (!attemptSnapshot || !attemptBot ||
+                                                        !attemptSnapshot->hasGroupRaidObservation ||
+                                                        attemptSnapshot->groupRaidObservation.epoch !=
+                                                            attemptObservation.epoch ||
+                                                        !attemptSnapshot->FindMember(
+                                                            recipient->GetObjectGuid().GetRawValue()))
+                                                        return false;
+
+                                                    DecisionContext attemptContext(
+                                                        *attemptSnapshot, *attemptBot,
+                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                        attemptNow, nullptr, nullptr,
+                                                        phase6fSecondHealerAI, nullptr,
+                                                        phase6fSecondHealerAI);
+                                                    CandidateEvaluation attemptEvaluation;
+                                                    attemptEvaluation.candidate.actionName =
+                                                        "core_priest_direct_heal";
+                                                    attemptEvaluation.candidate.targetGuid =
+                                                        recipient->GetObjectGuid().GetRawValue();
+                                                    attemptEvaluation.candidate.spellId =
+                                                        healSpell->Id;
+                                                    attemptEvaluation.candidate.basePriority =
+                                                        1000000.0f;
+                                                    attemptEvaluation.candidate.finalPriority =
+                                                        1000000.0f;
+                                                    attemptEvaluation.candidate.channel =
+                                                        ActionChannel::GlobalCooldown;
+                                                    attemptEvaluation.status =
+                                                        CandidateStatus::Selected;
+                                                    attemptEvaluation.threatImpact.completeness =
+                                                        ThreatImpactCompleteness::NoThreat;
+                                                    attemptEvaluation.threatImpact.snapshotEpoch =
+                                                        attemptSnapshot->epoch;
+                                                    DecisionReport attemptReport;
+                                                    attemptReport.candidates.push_back(
+                                                        attemptEvaluation);
+                                                    attemptReport.selectedIndices.push_back(0u);
+
+                                                    phase6fSecondHealerAI->m_updateTimer.Reset(
+                                                        60000u);
+                                                    secondHealActionEngine.ExecuteSelected(
+                                                        attemptContext, attemptReport);
+                                                    if (attemptReport.candidates.empty())
+                                                        return false;
+
+                                                    CandidateEvaluation const& executedAttempt =
+                                                        attemptReport.candidates[0];
+                                                    actionIdOut = executedAttempt.actionId;
+                                                    Spell* const attemptSpell =
+                                                        secondHealActor->GetCurrentSpell(
+                                                            CURRENT_GENERIC_SPELL);
+                                                    AuthorizedAssignment boundAttempt;
+                                                    bool const actionDispatched =
+                                                        actionIdOut &&
+                                                        actionIdOut != phase6gActionId &&
+                                                        executedAttempt.actionResult ==
+                                                            ActionResult::Success;
+                                                    bool const actionBound =
+                                                        actionDispatched && attemptSpell &&
+                                                        phase4Authority->CopyAssignment(
+                                                            phase6fSecondHealerAssignmentId,
+                                                            boundAttempt) &&
+                                                        boundAttempt.lifecycle.state ==
+                                                            AssignmentState::InFlight &&
+                                                        boundAttempt.lifecycle.executionActionId ==
+                                                            actionIdOut &&
+                                                        boundAttempt.lifecycle.executionTargetGuid ==
+                                                            recipient->GetObjectGuid().GetRawValue() &&
+                                                        boundAttempt.lifecycle.executionSpellId ==
+                                                            healSpell->Id &&
+                                                        boundAttempt.lifecycle.ownerGuid ==
+                                                            phase6fSecondHealerGuid &&
+                                                        boundAttempt.lifecycle.generation ==
+                                                            secondStarted.lifecycle.generation &&
+                                                        boundAttempt.ownerBinding ==
+                                                            phase6fSecondHealerBinding &&
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidActionBound &&
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId ==
+                                                            actionIdOut &&
+                                                        phase6fSecondHealerAI->m_pendingGroupRaidActionSpellBound &&
+                                                        attemptSpell->GetPartyBotTraceActionId() ==
+                                                            actionIdOut &&
+                                                        attemptSpell->GetPartyBotTraceTargetGuid() ==
+                                                            recipient->GetObjectGuid().GetRawValue() &&
+                                                        attemptSpell->IsPartyBotTraceEngineAction() &&
+                                                        attemptSpell->m_spellInfo &&
+                                                        attemptSpell->m_spellInfo->Id == healSpell->Id &&
+                                                        healSpell->GetCastTime(secondHealActor) > 0u;
+                                                    if (forcePowerFailure)
+                                                    {
+                                                        phase6iFailedActionDispatched =
+                                                            actionDispatched;
+                                                        phase6iFailedActionBound = actionBound;
+                                                    }
+                                                    else
+                                                    {
+                                                        phase6iInterruptedActionDispatched =
+                                                            actionDispatched;
+                                                        phase6iInterruptedActionBound =
+                                                            actionBound;
+                                                    }
+                                                    if (!actionBound)
+                                                        return false;
+
+                                                    uint32 const healthBeforeAttempt =
+                                                        recipient->GetHealth();
+                                                    if (forcePowerFailure)
+                                                    {
+                                                        // Spell::cast re-runs CheckPower
+                                                        // at cast completion. Removing Mana only
+                                                        // after the Root Spell is live exercises
+                                                        // its real finish(false) Failed path.
+                                                        secondHealActor->SetPower(POWER_MANA, 0u);
+                                                    }
+                                                    else
+                                                    {
+                                                        Spell* const liveSpell =
+                                                            secondHealActor->GetCurrentSpell(
+                                                                CURRENT_GENERIC_SPELL);
+                                                        if (!liveSpell)
+                                                            return false;
+                                                        secondHealActor->InterruptSpell(
+                                                            CURRENT_GENERIC_SPELL, true);
+                                                    }
+
+                                                    for (uint32 tick = 0u; tick < 120u; ++tick)
+                                                    {
+                                                        secondHealActor->Unit::Update(50u, 50u);
+                                                        AuthorizedAssignment currentAttempt;
+                                                        if (phase4Authority->CopyAssignment(
+                                                                phase6fSecondHealerAssignmentId,
+                                                                currentAttempt) &&
+                                                            currentAttempt.lifecycle.lastCoreActionId ==
+                                                                actionIdOut &&
+                                                            currentAttempt.lifecycle.lastCoreActionOutcome !=
+                                                                CoreActionOutcome::None)
+                                                            break;
+                                                    }
+                                                    // Drain the FINISHED SpellEvent from the
+                                                    // owner's Core event queue before reusing it.
+                                                    for (uint32 tick = 0u; tick < 4u; ++tick)
+                                                        secondHealActor->Unit::Update(50u, 50u);
+
+                                                    AuthorizedAssignment terminalAttempt;
+                                                    bool const assignmentObserved =
+                                                        phase4Authority->CopyAssignment(
+                                                            phase6fSecondHealerAssignmentId,
+                                                            terminalAttempt);
+                                                    CoreActionOutcome const expectedOutcome =
+                                                        forcePowerFailure
+                                                            ? CoreActionOutcome::Failed
+                                                            : CoreActionOutcome::Interrupted;
+                                                    CoreSpellTerminalStatus const expectedStatus =
+                                                        forcePowerFailure
+                                                            ? CoreSpellTerminalStatus::Failed
+                                                            : CoreSpellTerminalStatus::Interrupted;
+                                                    bool const exactAssignmentTerminal =
+                                                        assignmentObserved &&
+                                                        terminalAttempt.lifecycle.state ==
+                                                            AssignmentState::InFlight &&
+                                                        terminalAttempt.lifecycle.executionActionId == 0u &&
+                                                        terminalAttempt.lifecycle.lastCoreActionId ==
+                                                            actionIdOut &&
+                                                        terminalAttempt.lifecycle.lastCoreActionTargetGuid ==
+                                                            recipient->GetObjectGuid().GetRawValue() &&
+                                                        terminalAttempt.lifecycle.lastCoreActionSpellId ==
+                                                            healSpell->Id &&
+                                                        terminalAttempt.lifecycle.lastCoreActionOutcome ==
+                                                            expectedOutcome &&
+                                                        terminalAttempt.lifecycle.id ==
+                                                            phase6fSecondHealerAssignmentId &&
+                                                        terminalAttempt.lifecycle.generation ==
+                                                            secondStarted.lifecycle.generation &&
+                                                        terminalAttempt.lifecycle.ownerGuid ==
+                                                            phase6fSecondHealerGuid &&
+                                                        terminalAttempt.ownerBinding ==
+                                                            phase6fSecondHealerBinding &&
+                                                        !phase6fSecondHealerAI->m_pendingGroupRaidActionBound;
+                                                    bool const exactTerminalEvent =
+                                                        !phase6iTerminalCapture->events.empty() &&
+                                                        phase6iTerminalCapture->events.back().actionId ==
+                                                            actionIdOut &&
+                                                        phase6iTerminalCapture->events.back().targetGuid ==
+                                                            recipient->GetObjectGuid().GetRawValue() &&
+                                                        phase6iTerminalCapture->events.back().spellId ==
+                                                            healSpell->Id &&
+                                                        phase6iTerminalCapture->events.back().status ==
+                                                            expectedStatus;
+
+                                                    AssignmentEvent terminalReplay;
+                                                    terminalReplay.kind = forcePowerFailure
+                                                        ? AssignmentEventKind::CoreActionFailed
+                                                        : AssignmentEventKind::CoreActionInterrupted;
+                                                    terminalReplay.group =
+                                                        terminalAttempt.lifecycle.group;
+                                                    terminalReplay.membership =
+                                                        terminalAttempt.lifecycle.membership;
+                                                    terminalReplay.hasEncounter =
+                                                        terminalAttempt.lifecycle.hasEncounter;
+                                                    terminalReplay.encounter =
+                                                        terminalAttempt.lifecycle.encounter;
+                                                    terminalReplay.id =
+                                                        terminalAttempt.lifecycle.id;
+                                                    terminalReplay.generation =
+                                                        terminalAttempt.lifecycle.generation;
+                                                    terminalReplay.actorGuid =
+                                                        phase6fSecondHealerGuid;
+                                                    terminalReplay.actorBinding =
+                                                        phase6fSecondHealerBinding;
+                                                    terminalReplay.actionId = actionIdOut;
+                                                    terminalReplay.actionTargetGuid =
+                                                        recipient->GetObjectGuid().GetRawValue();
+                                                    terminalReplay.actionSpellId =
+                                                        healSpell->Id;
+                                                    terminalReplay.nowMs =
+                                                        WorldTimer::getMSTime();
+                                                    bool const replayDuplicate =
+                                                        exactAssignmentTerminal &&
+                                                        phase4Authority->ApplyEvent(
+                                                            terminalReplay) ==
+                                                            AuthorityResult::Duplicate;
+                                                    AssignmentEvent wrongActionReplay =
+                                                        terminalReplay;
+                                                    ++wrongActionReplay.actionId;
+                                                    bool const wrongActionRejected =
+                                                        exactAssignmentTerminal &&
+                                                        phase4Authority->ApplyEvent(
+                                                            wrongActionReplay) ==
+                                                            AuthorityResult::LifecycleRejected;
+
+                                                    uint32 matchingEvents = 0u;
+                                                    for (auto const& event :
+                                                             secondHealActor->m_Events.GetEvents())
+                                                    {
+                                                        SpellEvent* spellEvent =
+                                                            dynamic_cast<SpellEvent*>(event.second);
+                                                        if (spellEvent && spellEvent->GetSpell() &&
+                                                            spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                                actionIdOut)
+                                                            ++matchingEvents;
+                                                    }
+                                                    bool const eventReaped =
+                                                        !secondHealActor->GetCurrentSpell(
+                                                            CURRENT_GENERIC_SPELL) &&
+                                                        matchingEvents == 0u;
+                                                    bool const noHealEffect =
+                                                        recipient->GetHealth() == healthBeforeAttempt;
+
+                                                    if (forcePowerFailure)
+                                                    {
+                                                        phase6iFailedTerminalObserved =
+                                                            exactAssignmentTerminal &&
+                                                            exactTerminalEvent;
+                                                        phase6iFailedNoHealEffect = noHealEffect;
+                                                        phase6iFailedReplayDuplicate =
+                                                            replayDuplicate;
+                                                        phase6iFailedWrongActionRejected =
+                                                            wrongActionRejected;
+                                                    }
+                                                    else
+                                                    {
+                                                        phase6iInterruptedTerminalObserved =
+                                                            exactAssignmentTerminal &&
+                                                            exactTerminalEvent;
+                                                        phase6iInterruptedNoHealEffect =
+                                                            noHealEffect;
+                                                        phase6iInterruptedReplayDuplicate =
+                                                            replayDuplicate;
+                                                        phase6iInterruptedWrongActionRejected =
+                                                            wrongActionRejected;
+                                                    }
+                                                    return exactAssignmentTerminal &&
+                                                        exactTerminalEvent && noHealEffect &&
+                                                        replayDuplicate && wrongActionRejected &&
+                                                        eventReaped;
+                                                };
+
+                                                if (phase6gFirstAssignmentPreserved)
+                                                {
+                                                    bool const phase6iFailedPass =
+                                                        runPhase6iHealTerminal(
+                                                            true, phase6iFailedActionId);
+                                                    bool const phase6iInterruptedPass =
+                                                        runPhase6iHealTerminal(
+                                                            false, phase6iInterruptedActionId);
+                                                    phase6iSpellEventsReaped =
+                                                        phase6iFailedPass &&
+                                                        phase6iInterruptedPass;
+                                                    AuthorizedAssignment phase6iPreserved;
+                                                    phase6iAssignmentPreserved =
+                                                        phase4Authority->CopyAssignment(
+                                                            phase6fSecondHealerAssignmentId,
+                                                            phase6iPreserved) &&
+                                                        phase6iPreserved.lifecycle.state ==
+                                                            AssignmentState::InFlight &&
+                                                        phase6iPreserved.lifecycle.executionActionId == 0u &&
+                                                        phase6iPreserved.lifecycle.lastCoreActionId ==
+                                                            phase6iInterruptedActionId &&
+                                                        phase6iPreserved.lifecycle.lastCoreActionOutcome ==
+                                                            CoreActionOutcome::Interrupted &&
+                                                        phase6iPreserved.lifecycle.generation ==
+                                                            secondStarted.lifecycle.generation &&
+                                                        phase6iPreserved.lifecycle.ownerGuid ==
+                                                            phase6fSecondHealerGuid &&
+                                                        phase6iPreserved.ownerBinding ==
+                                                            phase6fSecondHealerBinding;
+                                                    phase6iPassed =
+                                                        phase6iFailedPass &&
+                                                        phase6iInterruptedPass &&
+                                                        phase6iAssignmentPreserved &&
+                                                        phase6iSpellEventsReaped;
+                                                }
                                             }
                                         }
                                     }

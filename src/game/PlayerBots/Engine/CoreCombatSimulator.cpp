@@ -40142,6 +40142,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6dStarted = false;
     bool phase6dNoCastSideEffects = false;
     bool phase6dPassed = false;
+    bool phase6h20ProducerAccepted = false;
+    uint32 phase6h20HealCandidateCount = 0u;
+    uint32 phase6h20UniqueTargetCount = 0u;
+    bool phase6h20DistinctSlots = false;
+    bool phase6h20BothOwnersAssigned = false;
     std::shared_ptr<PlayerBotEntry> phase6fSecondHealerEntry;
     PartyBotAI* phase6fSecondHealerAI = nullptr;
     PlayerAI* phase6fPreviousSecondHealerAI = nullptr;
@@ -41026,6 +41031,321 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
                 phase4SingleAuthority = secondConsumer &&
                     secondConsumer.get() == phase4Authority.get();
+
+                // 7C.6h begins with the 20-member/four-Map scale slice.
+                // Two same-Map Priest Bots must receive distinct Heal slots
+                // for one recipient through the same Group authority.
+                if (phase4SingleAuthority && players.size() >= 20u &&
+                    maps.size() == 4u && players[0] && players[4] &&
+                    players[12] && players[0]->IsInWorld() &&
+                    players[4]->IsInWorld() && players[12]->IsInWorld() &&
+                    players[0]->GetMap() == maps[0] &&
+                    players[4]->GetMap() == maps[0] &&
+                    players[12]->GetMap() == maps[0] &&
+                    players[0]->GetGroup() == group.get() &&
+                    players[4]->GetGroup() == group.get() &&
+                    players[12]->GetGroup() == group.get() &&
+                    players[4]->IsBot() && players[12]->IsBot())
+                {
+                    Player* const recipient20 = players[0];
+                    Player* const firstHealer20 = players[4];
+                    Player* const secondHealer20 = players[12];
+                    std::shared_ptr<PlayerBotEntry> firstEntry20;
+                    std::shared_ptr<PlayerBotEntry> secondEntry20;
+                    for (std::shared_ptr<PlayerBotEntry> const& entry : botEntries)
+                    {
+                        if (!entry)
+                            continue;
+                        if (entry->playerGUID == firstHealer20->GetGUIDLow())
+                            firstEntry20 = entry;
+                        if (entry->playerGUID == secondHealer20->GetGUIDLow())
+                            secondEntry20 = entry;
+                    }
+
+                    SpellEntry const* const healSpell20 =
+                        sSpellMgr.GetSpellEntry(2050u);
+                    PlayerAI* const firstPreviousAI20 = firstHealer20->AI();
+                    PlayerAI* const secondPreviousAI20 = secondHealer20->AI();
+                    uint32 const savedRecipientHealth20 =
+                        recipient20->GetHealth();
+                    uint32 const savedFirstMana20 =
+                        firstHealer20->GetPower(POWER_MANA);
+                    uint32 const savedSecondMana20 =
+                        secondHealer20->GetPower(POWER_MANA);
+                    PartyBotAI* firstHealerAI20 = nullptr;
+                    PartyBotAI* secondHealerAI20 = nullptr;
+
+                    auto attachHealer20 = [&](Player* owner,
+                            std::shared_ptr<PlayerBotEntry> const& entry) -> PartyBotAI*
+                    {
+                        if (!owner || !entry || !healSpell20)
+                            return nullptr;
+                        owner->LearnSpell(healSpell20->Id, false);
+                        entry->ai.reset(new PartyBotAI(
+                            recipient20, nullptr, ROLE_HEALER,
+                            owner->GetRace(), owner->GetClass(),
+                            owner->GetLevel(), maps[0]->GetId(),
+                            maps[0]->GetInstanceId(), owner->GetPositionX(),
+                            owner->GetPositionY(), owner->GetPositionZ(),
+                            owner->GetOrientation()));
+                        PartyBotAI* const ai =
+                            static_cast<PartyBotAI*>(entry->ai.get());
+                        if (!ai)
+                        {
+                            entry->ai.reset();
+                            return nullptr;
+                        }
+                        ai->SetPlayer(owner);
+                        ai->m_initialized = true;
+                        ai->m_simulatorExecutionAuthorityOverride =
+                            static_cast<int32>(ExecutionAuthorityMode::NewEngine);
+                        ai->ResetSpellData();
+                        ai->PopulateSpellData();
+                        ai->m_spellListDirectHeal.insert(healSpell20);
+                        ai->m_updateTimer.Reset(60000u);
+                        owner->SetAI(ai);
+                        return ai;
+                    };
+
+                    bool const entriesReady20 = firstEntry20 && secondEntry20 &&
+                        firstEntry20 != secondEntry20 && healSpell20;
+                    if (entriesReady20)
+                    {
+                        firstHealerAI20 = attachHealer20(
+                            firstHealer20, firstEntry20);
+                        secondHealerAI20 = attachHealer20(
+                            secondHealer20, secondEntry20);
+                    }
+
+                    if (firstHealerAI20 && secondHealerAI20)
+                    {
+                        recipient20->SetHealth(std::max<uint32>(
+                            1u, recipient20->GetMaxHealth() / 2u));
+                        firstHealer20->SetPower(
+                            POWER_MANA, firstHealer20->GetMaxPower(POWER_MANA));
+                        secondHealer20->SetPower(
+                            POWER_MANA, secondHealer20->GetMaxPower(POWER_MANA));
+                        firstHealer20->AttackStop();
+                        firstHealer20->CombatStop(false);
+                        secondHealer20->AttackStop();
+                        secondHealer20->CombatStop(false);
+
+                        GroupRosterCursor healRoster20;
+                        bool healObservationReady20 =
+                            publishRoster(healRoster20) &&
+                            healRoster20.members.size() == 20u &&
+                            healRoster20.membership.value == membership20;
+                        if (healObservationReady20)
+                            for (Map* map : maps)
+                                map->Update(0u);
+
+                        uint32 healRows20 = 0u;
+                        uint32 healMaxRows20 = 0u;
+                        healObservationReady20 = healObservationReady20 &&
+                            verifyPartitions(20u, expectedRows, healRoster20,
+                                healRows20, healMaxRows20) &&
+                            healRows20 == 20u && healMaxRows20 == 5u;
+
+                        GroupRaidObservation healObservation20;
+                        GroupRaidReductionResult healReduction20 =
+                            GroupRaidReductionResult::InvalidRoster;
+                        healObservationReady20 = healObservationReady20 &&
+                            reduceCurrentRaidView(
+                                healRoster20, healObservation20,
+                                healReduction20) &&
+                            healReduction20 ==
+                                GroupRaidReductionResult::AcceptedComplete &&
+                            verifyReducedRaidView(
+                                healRoster20, healObservation20,
+                                20u, expectedRows, true) &&
+                            phase4Authority->PublishObservation(
+                                healObservation20) == AuthorityResult::Accepted;
+
+                        auto findHealMember20 = [&](Guid guid)
+                            -> GroupRaidObservationMember const*
+                        {
+                            for (GroupRaidObservationMember const& member :
+                                     healObservation20.members)
+                                if (member.rosterMember.guid == guid)
+                                    return &member;
+                            return nullptr;
+                        };
+                        GroupRaidObservationMember const* firstObservation20 =
+                            findHealMember20(
+                                firstHealer20->GetObjectGuid().GetRawValue());
+                        GroupRaidObservationMember const* secondObservation20 =
+                            findHealMember20(
+                                secondHealer20->GetObjectGuid().GetRawValue());
+                        GroupRaidObservationMember const* recipientObservation20 =
+                            findHealMember20(
+                                recipient20->GetObjectGuid().GetRawValue());
+
+                        auto hasHealProfile20 = [&](GroupRaidObservationMember const* member)
+                            -> bool
+                        {
+                            if (!member || !member->hasMapObservation ||
+                                !member->mapObservation.isHealerBot ||
+                                !member->mapObservation.bindingGeneration.IsValid())
+                                return false;
+                            for (MapMemberDirectHealSpellProfile const& profile :
+                                     member->mapObservation.directHealSpellProfiles)
+                                if (profile.spellId == healSpell20->Id &&
+                                    profile.supportedSingleTargetDirect &&
+                                    profile.IsValid())
+                                    return true;
+                            return false;
+                        };
+
+                        bool const healOwnersObserved20 =
+                            healObservationReady20 && firstObservation20 &&
+                            secondObservation20 &&
+                            firstObservation20->rosterMember.participantKind ==
+                                GroupParticipantKind::Bot &&
+                            secondObservation20->rosterMember.participantKind ==
+                                GroupParticipantKind::Bot &&
+                            firstObservation20->partition.mapId == maps[0]->GetId() &&
+                            secondObservation20->partition.mapId == maps[0]->GetId() &&
+                            firstObservation20->partition.instanceId ==
+                                maps[0]->GetInstanceId() &&
+                            secondObservation20->partition.instanceId ==
+                                maps[0]->GetInstanceId() &&
+                            hasHealProfile20(firstObservation20) &&
+                            hasHealProfile20(secondObservation20);
+                        bool const healRecipientObserved20 =
+                            recipientObservation20 &&
+                            recipientObservation20->hasMapObservation &&
+                            recipientObservation20->mapObservation.alive &&
+                            (recipientObservation20->mapObservation.validFields &
+                                MemberFieldHealthResources) &&
+                            recipientObservation20->partition.mapId ==
+                                maps[0]->GetId() &&
+                            recipientObservation20->partition.instanceId ==
+                                maps[0]->GetInstanceId() &&
+                            recipient20->GetHealth() < recipient20->GetMaxHealth();
+
+                        GroupRaidCandidateBatch healBatch20;
+                        std::vector<AuthorizedAssignment> activeHealRows20;
+                        uint32 const healNow20 = WorldTimer::getMSTime();
+                        CandidateProductionResult const baseResult20 =
+                            healObservationReady20 && healOwnersObserved20 &&
+                                healRecipientObserved20
+                                ? BuildGroupRaidCandidateBatch(
+                                    healObservation20, healNow20,
+                                    MaxAssignmentLeaseDurationMs, healBatch20)
+                                : CandidateProductionResult::InvalidObservation;
+                        bool const baseReady20 =
+                            baseResult20 == CandidateProductionResult::Produced ||
+                            baseResult20 == CandidateProductionResult::NoCandidates;
+                        bool const activeRowsReady20 = baseReady20 &&
+                            phase4Authority->CopyActiveHealAssignments(
+                                healNow20, activeHealRows20);
+                        CandidateProductionResult const producerResult20 =
+                            activeRowsReady20
+                                ? AppendGroupRaidHealCandidates(
+                                    healObservation20, activeHealRows20,
+                                    healNow20, MaxAssignmentLeaseDurationMs,
+                                    healBatch20)
+                                : CandidateProductionResult::InvalidObservation;
+
+                        std::vector<AssignmentCandidate const*> targetCandidates20;
+                        AssignmentCandidate const* firstCandidate20 = nullptr;
+                        AssignmentCandidate const* secondCandidate20 = nullptr;
+                        Guid const firstGuid20 =
+                            firstHealer20->GetObjectGuid().GetRawValue();
+                        Guid const secondGuid20 =
+                            secondHealer20->GetObjectGuid().GetRawValue();
+                        Guid const recipientGuid20 =
+                            recipient20->GetObjectGuid().GetRawValue();
+                        for (AssignmentCandidate const& candidate :
+                                 healBatch20.candidates)
+                        {
+                            if (candidate.slot.responsibility !=
+                                    AssignmentResponsibility::Healer ||
+                                candidate.slot.subjectGuid != recipientGuid20)
+                                continue;
+                            targetCandidates20.push_back(&candidate);
+                            if (candidate.ownerGuid == firstGuid20)
+                                firstCandidate20 = &candidate;
+                            if (candidate.ownerGuid == secondGuid20)
+                                secondCandidate20 = &candidate;
+                        }
+                        phase6h20HealCandidateCount =
+                            static_cast<uint32>(targetCandidates20.size());
+                        phase6h20UniqueTargetCount =
+                            healBatch20.uniqueHealTargetCount;
+                        phase6h20DistinctSlots =
+                            firstCandidate20 && secondCandidate20 &&
+                            firstCandidate20->slot.subjectGuid ==
+                                secondCandidate20->slot.subjectGuid &&
+                            firstCandidate20->slot.discriminator !=
+                                secondCandidate20->slot.discriminator &&
+                            firstCandidate20->ownerGuid != secondCandidate20->ownerGuid;
+
+                        std::vector<AuthorizedAssignment> acceptedHealRows20;
+                        AuthorityResult const arbitration20 =
+                            producerResult20 == CandidateProductionResult::Produced &&
+                                phase6h20DistinctSlots
+                                ? phase4Authority->Arbitrate(
+                                    healBatch20.candidates,
+                                    healNow20, acceptedHealRows20)
+                                : AuthorityResult::InvalidCandidate;
+                        auto findAccepted20 = [&](Guid ownerGuid)
+                            -> std::vector<AuthorizedAssignment>::const_iterator
+                        {
+                            return std::find_if(
+                                acceptedHealRows20.begin(),
+                                acceptedHealRows20.end(),
+                                [&](AuthorizedAssignment const& assignment)
+                                {
+                                    return assignment.slot.responsibility ==
+                                            AssignmentResponsibility::Healer &&
+                                        assignment.slot.subjectGuid == recipientGuid20 &&
+                                        assignment.lifecycle.ownerGuid == ownerGuid;
+                                });
+                        };
+                        auto firstAccepted20 = findAccepted20(firstGuid20);
+                        auto secondAccepted20 = findAccepted20(secondGuid20);
+                        phase6h20BothOwnersAssigned =
+                            arbitration20 == AuthorityResult::Accepted &&
+                            firstAccepted20 != acceptedHealRows20.end() &&
+                            secondAccepted20 != acceptedHealRows20.end() &&
+                            firstAccepted20->lifecycle.state == AssignmentState::Assigned &&
+                            secondAccepted20->lifecycle.state == AssignmentState::Assigned &&
+                            firstAccepted20->ownerBinding ==
+                                firstObservation20->mapObservation.bindingGeneration &&
+                            secondAccepted20->ownerBinding ==
+                                secondObservation20->mapObservation.bindingGeneration &&
+                            firstAccepted20->lifecycle.ownerGuid == firstGuid20 &&
+                            secondAccepted20->lifecycle.ownerGuid == secondGuid20;
+                        phase6h20ProducerAccepted =
+                            healObservationReady20 && healOwnersObserved20 &&
+                            healRecipientObserved20 && baseReady20 &&
+                            producerResult20 == CandidateProductionResult::Produced &&
+                            healBatch.group == healObservation20.group &&
+                            healBatch.membership == healObservation20.membership &&
+                            healBatch.epoch == healObservation20.epoch &&
+                            healBatch.healCandidateCount == 2u &&
+                            phase6h20HealCandidateCount == 2u &&
+                            phase6h20UniqueTargetCount == 1u &&
+                            phase6h20DistinctSlots &&
+                            phase6h20BothOwnersAssigned &&
+                            acceptedHealRows20.size() >= 2u;
+                    }
+
+                    // Restore the temporary healer adapters and the disposable
+                    // recipient state before the fixture grows to 40 members.
+                    if (firstHealerAI20 && firstHealer20->AI() == firstHealerAI20)
+                        firstHealer20->SetAI(firstPreviousAI20);
+                    if (firstEntry20)
+                        firstEntry20->ai.reset();
+                    if (secondHealerAI20 && secondHealer20->AI() == secondHealerAI20)
+                        secondHealer20->SetAI(secondPreviousAI20);
+                    if (secondEntry20)
+                        secondEntry20->ai.reset();
+                    recipient20->SetHealth(savedRecipientHealth20);
+                    firstHealer20->SetPower(POWER_MANA, savedFirstMana20);
+                    secondHealer20->SetPower(POWER_MANA, savedSecondMana20);
+                }
             }
         }
     }
@@ -44669,7 +44989,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     phase6gPassed = phase6gSecondOwnerStarted && phase6gActionDispatched &&
         phase6gCoreActionBound && phase6gHealEffectApplied &&
         phase6gSecondTerminalSucceeded && phase6gCrossOwnerTerminalsRejected &&
-        phase6gFirstAssignmentPreserved;
+        phase6gFirstAssignmentPreserved && phase6h20ProducerAccepted;
+
+
+    sLog.Out(LOG_BASIC, phase6h20ProducerAccepted ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid 7C.6h 20-member four-Map Heal producer overlap: producer=%u healCandidates=%u uniqueTargets=%u distinctSlots=%u bothOwnersAssigned=%u.\",
+        phase6h20ProducerAccepted ? 1u : 0u,
+        phase6h20HealCandidateCount,
+        phase6h20UniqueTargetCount,
+        phase6h20DistinctSlots ? 1u : 0u,
+        phase6h20BothOwnersAssigned ? 1u : 0u);
+    if (phase6h20ProducerAccepted)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: the 20-member/four-Map Group-wide Heal producer allocated two distinct same-recipient slots to two exact Priest Bot owners under one Group assignment authority; each owner retained its own Assigned generation.\");
 
     uint32 const elapsedMs = static_cast<uint32>(
         std::chrono::duration_cast<std::chrono::milliseconds>(

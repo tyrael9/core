@@ -3715,6 +3715,29 @@ void Spell::cancel()
 
     m_partyBotTraceInterrupted = true;
 
+    if (m_partyBotTraceEngineAction && m_partyBotTraceActionId && m_casterUnit)
+    {
+        Player* const tracePlayer = m_casterUnit->ToPlayer();
+        Unit* const traceTarget = m_targets.getUnitTarget();
+        std::uint32_t const movementFlags =
+            tracePlayer ? tracePlayer->m_movementInfo.moveFlags : 0u;
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSpellAdmission] Engine Core spell cancel: spell=%u actionId=%llu encounterId=%llu priorState=%u timer=%u casterState=0x%x movementFlags=0x%x castPos=%.3f,%.3f,%.3f currentPos=%.3f,%.3f,%.3f targetGuid=%llu targetPresent=%u targetAlive=%u targetSameMap=%u.",
+            m_spellInfo ? m_spellInfo->Id : 0u,
+            static_cast<unsigned long long>(m_partyBotTraceActionId),
+            static_cast<unsigned long long>(m_partyBotTraceEncounterId),
+            static_cast<unsigned>(m_spellState), m_timer,
+            m_casterUnit->GetUnitState(), movementFlags,
+            m_castPosition.x, m_castPosition.y, m_castPosition.z,
+            m_caster->GetPositionX(), m_caster->GetPositionY(),
+            m_caster->GetPositionZ(),
+            static_cast<unsigned long long>(
+                m_targets.getUnitTargetGuid().GetRawValue()),
+            traceTarget ? 1u : 0u,
+            traceTarget && traceTarget->IsAlive() ? 1u : 0u,
+            traceTarget && traceTarget->GetMap() == m_caster->GetMap() ? 1u : 0u);
+    }
+
     // channeled spells don't display interrupted message even if they are interrupted, possible other cases with no "Interrupted" message
     bool sendInterrupt = !(m_channeled && m_spellState != SPELL_STATE_PREPARING);
 

@@ -40156,6 +40156,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     bool phase6gSecondOwnerInitialized = false;
     bool phase6gSecondOwnerSnapshotInvalidated = false;
     bool phase6gSecondOwnerCoordinatorReady = false;
+    int32 phase6gSecondOwnerAuthorityBefore = -999;
+    int32 phase6gSecondOwnerAuthorityAfter = -999;
+    uint32 phase6gSecondOwnerUpdateStageBefore = 0u;
+    uint32 phase6gSecondOwnerUpdateStageAfter = 0u;
+    uint32 phase6gSecondOwnerShadowStageBefore = 0u;
+    uint32 phase6gSecondOwnerShadowStageAfter = 0u;
+    bool phase6gSecondOwnerEntryMatches = false;
+    bool phase6gSecondOwnerPlayerMatches = false;
     bool phase6gSecondOwnerStarted = false;
     bool phase6gActionDispatched = false;
     bool phase6gCoreActionBound = false;
@@ -44323,8 +44331,33 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                             phase6dHealerAI->m_partyCoordinator->InvalidateSnapshot();
                                             phase6gSecondOwnerSnapshotInvalidated = true;
                                         }
+                                        phase6gSecondOwnerAuthorityBefore =
+                                            phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride;
+                                        phase6gSecondOwnerEntryMatches =
+                                            phase6fSecondHealerEntry &&
+                                            phase6fSecondHealerEntry->ai.get() ==
+                                                phase6fSecondHealerAI;
+                                        phase6gSecondOwnerPlayerMatches =
+                                            secondHealActor->AI() == phase6fSecondHealerAI;
+                                        phase6gSecondOwnerUpdateStageBefore =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
+                                        phase6gSecondOwnerShadowStageBefore =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage;
+
+                                        // Sentinel values distinguish "UpdateAI was called but
+                                        // simulator instrumentation was disabled" from "the
+                                        // fixture never reached the call". The test-only override
+                                        // should replace these with its first stage markers.
+                                        phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage = 0xfffffffeu;
+                                        phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage = 0xfffffffeu;
                                         phase6fSecondHealerAI->m_updateTimer.Reset(1000u);
                                         phase6fSecondHealerAI->UpdateAI(1000u);
+                                        phase6gSecondOwnerAuthorityAfter =
+                                            phase6fSecondHealerAI->m_simulatorExecutionAuthorityOverride;
+                                        phase6gSecondOwnerUpdateStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage;
+                                        phase6gSecondOwnerShadowStageAfter =
+                                            phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage;
                                         phase6gSecondOwnerCoordinatorReady =
                                             static_cast<bool>(phase6fSecondHealerAI->m_partyCoordinator);
                                         AuthorizedAssignment secondStarted;
@@ -44668,12 +44701,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: the real Group-wide Heal candidate producer allocated two distinct same-recipient coverage slots to two Priest Bots on one owning Map inside a 40-member/four-Map Raid; one Bot completed a real Core Heal/Group terminal while the other Bot's independent slot remained Assigned.");
     sLog.Out(LOG_BASIC, phase6gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u snapshotInvalidated=%u coordinatorReady=%u updateStage=%u shadowStage=%u receiptStage=%u pending=%u pendingHealer=%u healGateMask=0x%08x healStartResult=%u healAssignment=%llu ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
+        "[PartyBotSimulator] Group/Raid 7C.6g second real Heal: ownerInitialized=%u snapshotInvalidated=%u coordinatorReady=%u authorityBefore=%d authorityAfter=%d entryMatches=%u playerMatches=%u updateStageBefore=%u updateStageAfter=%u shadowStageBefore=%u shadowStageAfter=%u receiptStage=%u pending=%u pendingHealer=%u healGateMask=0x%08x healStartResult=%u healAssignment=%llu ownerStarted=%u actionDispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u crossOwnerRejected=%u firstAssignmentPreserved=%u actionId=%llu.",
         phase6gSecondOwnerInitialized ? 1u : 0u,
         phase6gSecondOwnerSnapshotInvalidated ? 1u : 0u,
         phase6gSecondOwnerCoordinatorReady ? 1u : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidUpdateStage : 0u,
-        phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidShadowStage : 0u,
+        phase6gSecondOwnerAuthorityBefore,
+        phase6gSecondOwnerAuthorityAfter,
+        phase6gSecondOwnerEntryMatches ? 1u : 0u,
+        phase6gSecondOwnerPlayerMatches ? 1u : 0u,
+        phase6gSecondOwnerUpdateStageBefore,
+        phase6gSecondOwnerUpdateStageAfter,
+        phase6gSecondOwnerShadowStageBefore,
+        phase6gSecondOwnerShadowStageAfter,
         phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidReceiptStage : 0u,
         phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingCount : 0u,
         phase6fSecondHealerAI ? phase6fSecondHealerAI->m_simulatorGroupRaidPendingHealerCount : 0u,

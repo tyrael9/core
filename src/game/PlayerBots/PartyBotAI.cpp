@@ -171,6 +171,11 @@ namespace
         std::uint32_t pendingCount = 0;
         std::uint32_t pendingHealerCount = 0;
         std::uint32_t healGateMask = 0;
+        std::uint32_t healCastPreflightStage = 0;
+        std::uint32_t healRuntimeIsPartyBot = 0;
+        std::uint32_t healRuntimeMatchesActor = 0;
+        std::int32_t healRuntimeAuthorityBefore = -1;
+        std::uint32_t healPreflightCalled = 0;
         std::uint32_t healStartResult = 0;
         std::uint64_t healAssignmentId = 0;
     };
@@ -410,9 +415,27 @@ namespace
                     progress.healGateMask &= ~(1u << 5);
                     continue;
                 }
-                if (!coreActionRuntime.CanCastDirectHeal(
-                        healContext, assignment.slot.subjectGuid,
-                        assignment.healSpellId))
+                // Simulator-only dispatch identity diagnostics. The sentinel
+                // proves whether the virtual call reaches this exact owning Bot
+                // override, rather than silently falling back to the fail-closed
+                // base capability or another Bot instance.
+                PartyBotAI* const partyBotRuntime =
+                    dynamic_cast<PartyBotAI*>(&coreActionRuntime);
+                progress.healRuntimeIsPartyBot = partyBotRuntime ? 1u : 0u;
+                progress.healRuntimeMatchesActor =
+                    partyBotRuntime && static_cast<PlayerAI*>(partyBotRuntime) == actor->AI()
+                        ? 1u : 0u;
+                progress.healRuntimeAuthorityBefore = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
+                if (partyBotRuntime &&
+                    partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
+                    partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+                progress.healPreflightCalled = 1u;
+                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                    healContext, assignment.slot.subjectGuid, assignment.healSpellId);
+                progress.healCastPreflightStage = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                if (!canCastAssignedHeal)
                     continue;
                 progress.healGateMask |= (1u << 6);
 

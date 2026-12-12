@@ -2167,6 +2167,19 @@ void SpellCaster::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed)
 
     if (m_currentSpells[spellType] && (withDelayed || m_currentSpells[spellType]->getState() != SPELL_STATE_DELAYED))
     {
+        Spell* const interruptedSpell = m_currentSpells[spellType];
+        if (interruptedSpell->m_partyBotTraceEngineAction &&
+            interruptedSpell->m_partyBotTraceActionId)
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                "[PartyBotSpellAdmission] Engine Core SpellCaster interrupt: spell=%u actionId=%llu encounterId=%llu spellType=%u withDelayed=%u state=%u.",
+                interruptedSpell->m_spellInfo ? interruptedSpell->m_spellInfo->Id : 0u,
+                static_cast<unsigned long long>(interruptedSpell->m_partyBotTraceActionId),
+                static_cast<unsigned long long>(interruptedSpell->m_partyBotTraceEncounterId),
+                static_cast<unsigned>(spellType), withDelayed ? 1u : 0u,
+                static_cast<unsigned>(interruptedSpell->getState()));
+        }
+
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
         {

@@ -246,6 +246,9 @@ public:
     // Production direct damage requires a complete Group/Raid assignment.
     bool m_simulatorAllowUnassignedDirectDamageForFixture = false;
     uint32 m_simulatorNewEngineTickCount = 0;
+    // Test-only stage markers used by the Core-backed Group/Raid simulator.
+    uint32 m_simulatorGroupRaidUpdateStage = 0;
+    uint32 m_simulatorGroupRaidShadowStage = 0;
     uint32 m_simulatorGroupRaidLeaseRenewalCount = 0;
     uint32 m_simulatorGroupRaidReceiptStage = 0;
     uint32 m_simulatorGroupRaidPendingCount = 0;

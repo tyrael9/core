@@ -15,7 +15,7 @@ Status: normative implementation contract, refreshed 2026-12-12 PT. This documen
 
 The track-local labels remain in existing simulator markers and historical CI artifacts for traceability; current planning names the master IDs above. The earlier Foundation Phases 0–5 are a separate, retained Engine/Core substrate and are not renamed or replaced by this contract.
 
-**Current acceptance state — refreshed 2026-12-11 PT.** This document implements master Phase 7C. Historical Group/Raid track-local Phase 1–5 labels map to 7C.1–7C.5; those marker names remain for traceability.
+**Current acceptance state — refreshed 2026-12-12 PT.** This document implements master Phase 7C. Historical Group/Raid track-local Phase 1–5 labels map to 7C.1–7C.5; those marker names remain for traceability.
 
 - **7C.1–7C.4:** accepted at documented identity/contract, complete roster, four-Map observation/reduction and global producer/arbitration Trusted-runtime boundaries. Product-scale acceptance includes mixed 20/40-member Groups across four Maps.
 - **7C.5a/7C.5b:** accepted at bounded Trusted-runtime scope, including exact-owner delivery, lifecycle leases, stale-generation/membership fencing, target-death Succeeded, victim-drift Interrupted and real owner-side 5/20/40 scale.

@@ -507,6 +507,12 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
         return false;
     }
 
+    // Keep the real Core Spell/Aura reapplication deterministic: this fixture
+    // tests refresh semantics, not random spell-hit outcomes.
+    SpellEntry* const mutableDotSpell = const_cast<SpellEntry*>(dotSpell);
+    uint32 const originalDotSpellAttributesEx3 = dotSpell->AttributesEx3;
+    bool const dotSpellAlwaysHitEligible = true;
+
     struct InstanceBindingSnapshot
     {
         uint32 mapId;
@@ -603,6 +609,7 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
     bool refreshRejected = false;
     bool noPartialOutput = false;
     bool cleanup = false;
+    bool dotSpellRowRestored = false;
     uint32 initialCastAttempts = 0u;
     SpellCastResult initialCastResult = SPELL_FAILED_ERROR;
     SpellCastResult refreshCastResult = SPELL_FAILED_ERROR;
@@ -618,6 +625,7 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
     std::vector<ObservedDamageEvent> events;
     PeriodicDamageObservationAssessment assessment;
 
+    mutableDotSpell->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
     target->SetMaxHealth(FixtureHealth);
     target->SetHealth(FixtureHealth);
     target->SetInt32Value(
@@ -842,6 +850,9 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
         map.AddObjectToRemoveList(caster);
         map.Update(1u);
     }
+    mutableDotSpell->AttributesEx3 = originalDotSpellAttributesEx3;
+    dotSpellRowRestored = mutableDotSpell->AttributesEx3 ==
+        originalDotSpellAttributesEx3;
     if (encounterStarted && coordinator->HasActiveEncounter())
         coordinator->CloseEncounter(
             WorldTimer::getMSTime(), "simulator_f58q_complete");
@@ -874,10 +885,11 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
         initialAuraApplied && naturalTickObserved && refreshCastAccepted &&
         sameAuraIdentity && applyTimeAdvanced && tickCounterReset &&
         periodicTimerReset && durationExtended && eventHistoryComplete &&
-        oneNaturalTickEvent && refreshRejected && noPartialOutput && cleanup;
+        oneNaturalTickEvent && refreshRejected && noPartialOutput &&
+        dotSpellAlwaysHitEligible && dotSpellRowRestored && cleanup;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F58q natural SW:P refresh: encounter=%u initialCast=%u attempts=%u initialAura=%u naturalTick=%u tickHpLoss=%u refreshCast=%u sameAura=%u applyTimeAdvanced=%u tickReset=%u timerReset=%u durationExtended=%u eventHistoryComplete=%u events=%u tickEventDamage=%u refreshRejected=%u rejectionReason=%u noPartial=%u cleanup=%u.",
+        "[PartyBotSimulator] F58q natural SW:P refresh: encounter=%u initialCast=%u attempts=%u initialAura=%u naturalTick=%u tickHpLoss=%u refreshCast=%u sameAura=%u applyTimeAdvanced=%u tickReset=%u timerReset=%u durationExtended=%u eventHistoryComplete=%u events=%u tickEventDamage=%u refreshRejected=%u rejectionReason=%u noPartial=%u alwaysHit=%u spellRowRestored=%u cleanup=%u.",
         encounterStarted ? 1u : 0u, initialCastAccepted ? 1u : 0u,
         initialCastAttempts, initialAuraApplied ? 1u : 0u,
         naturalTickObserved ? 1u : 0u, tickHpLoss,
@@ -886,7 +898,10 @@ bool RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
         periodicTimerReset ? 1u : 0u, durationExtended ? 1u : 0u,
         eventHistoryComplete ? 1u : 0u, eventCount, tickEventDamage,
         refreshRejected ? 1u : 0u, static_cast<uint32>(assessment.reason),
-        noPartialOutput ? 1u : 0u, cleanup ? 1u : 0u);
+        noPartialOutput ? 1u : 0u,
+        dotSpellAlwaysHitEligible ? 1u : 0u,
+        dotSpellRowRestored ? 1u : 0u,
+        cleanup ? 1u : 0u);
 
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

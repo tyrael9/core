@@ -44972,7 +44972,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 !healerOwner->HasUnitState(
                                     UNIT_STATE_FOLLOW | UNIT_STATE_FOLLOW_MOVE) &&
                                 healerOwner->GetMotionMaster()->GetCurrentMovementGeneratorType() ==
-                                    IDLE_MOTION_TYPE && healerOwner->movespline->Finalized();
+                                    IDLE_MOTION_TYPE;
                             if (healActionRegistered && phase6eCasterStationary)
                                 healActionEngine.ExecuteSelected(healContext, healReport);
                             if (healActionRegistered && !healReport.candidates.empty())

@@ -45626,7 +45626,13 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         !phase6gFirstAssignmentPreserved)
                                                         return false;
 
-                                                    recipient->SetHealth(savedRecipientHealth);
+                                                    // The earlier 7C.6g success heals this recipient to full. Re-establish an
+                                                    // injured target for each negative terminal attempt; restoring
+                                                    // savedRecipientHealth here would restore the original full-health
+                                                    // baseline and make PriestDirectHealAction correctly reject it
+                                                    // before the Root Spell/terminal path is reached.
+                                                    recipient->SetHealth(std::max<std::uint32_t>(
+                                                        1u, recipient->GetMaxHealth() / 2u));
                                                     secondHealActor->SetPower(
                                                         POWER_MANA,
                                                         secondHealActor->GetMaxPower(POWER_MANA));

@@ -41757,6 +41757,24 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     recipient20->SetHealth(savedRecipientHealth20);
                     firstHealer20->SetPower(POWER_MANA, savedFirstMana20);
                     secondHealer20->SetPower(POWER_MANA, savedSecondMana20);
+
+                    // These two Bots are reused by the later 7C.5c/7C.6d
+                    // fixtures. A real Heal correctly starts Core's shared
+                    // global cooldown; remove only this disposable test cast's
+                    // spell/category cooldown and GCD so the next fixture gets
+                    // its original clean-caster precondition.
+                    auto clearHealTestCooldowns20 = [&](Player* owner)
+                    {
+                        if (!owner || !healSpell20)
+                            return;
+                        owner->RemoveSpellCooldown(healSpell20, false);
+                        if (healSpell20->Category)
+                            owner->RemoveSpellCategoryCooldown(
+                                healSpell20->Category, false);
+                        owner->ResetGCD(healSpell20);
+                    };
+                    clearHealTestCooldowns20(firstHealer20);
+                    clearHealTestCooldowns20(secondHealer20);
                 }
             }
         }

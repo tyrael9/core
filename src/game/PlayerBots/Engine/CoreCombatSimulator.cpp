@@ -40085,6 +40085,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     uint32 phase5cOwnerAuraCountBefore = 0u;
     bool phase5cOwnerAurasCleared = false;
     uint32 phase5cHostileAuraCount = 0u;
+    int32 phase5cHolyResistance = -1;
+    uint32 phase5cHostileLevel = 0u;
+    uint32 phase5cOwnerLevel = 0u;
+    uint32 phase5cResistRetries = 0u;
     int32 phase5cHolySpellPowerDone = -1;
     int32 phase5cHolySpellPowerTaken = -1;
     bool phase5cImpactBaselineSafe = false;
@@ -41982,6 +41986,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                         }
                     }
                     Creature* const actionHostile = phase5ActionHostile.creature;
+                    if (actionHostile && owner)
+                    {
+                        uint32 const deterministicTargetLevel =
+                            owner->GetLevel() > 3u ? owner->GetLevel() - 3u : 1u;
+                        actionHostile->SetLevel(deterministicTargetLevel);
+                        actionHostile->SetInt32Value(
+                            UNIT_FIELD_RESISTANCES + SPELL_SCHOOL_HOLY, 0);
+                    }
+                    phase5cHolyResistance = actionHostile
+                        ? actionHostile->GetResistance(SPELL_SCHOOL_HOLY) : -1;
+                    phase5cHostileLevel = actionHostile ? actionHostile->GetLevel() : 0u;
+                    phase5cOwnerLevel = owner ? owner->GetLevel() : 0u;
                     phase5cHostileAuraCount = actionHostile
                         ? static_cast<uint32>(
                             actionHostile->GetSpellAuraHolderMap().size()) : UINT32_MAX;
@@ -41992,6 +42008,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                     phase5cImpactBaselineSafe =
                         phase5cOwnerAurasCleared &&
                         phase5cHostileAuraCount == 0u &&
+                        phase5cHolyResistance == 0 &&
+                        phase5cOwnerLevel > phase5cHostileLevel &&
+                        phase5cOwnerLevel - phase5cHostileLevel >= 3u &&
                         phase5cHolySpellPowerDone == 0 &&
                         phase5cHolySpellPowerTaken == 0;
                     bool const tankAttackStarted = actionHostileCreated && actionHostile &&
@@ -42224,6 +42243,27 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 *phase5BotAI->m_partyCoordinator, actionNow,
                                 nullptr, nullptr, phase5BotAI,
                                 &phase5BotAI->m_partyBotEngine, phase5BotAI);
+                            SpellMissInfo phase5cLastSmiteMiss = SPELL_MISS_NONE;
+                            bool phase5cSmiteTargetInfoObserved = false;
+                            auto capturePhase5cSmiteTargetInfo = [&]()
+                            {
+                                Spell* const currentSpell =
+                                    owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                                if (!currentSpell || !currentSpell->m_spellInfo ||
+                                    currentSpell->m_spellInfo->Id !=
+                                        PriestSmiteDirectDamageAction::SmiteRank1SpellId)
+                                    return;
+                                ObjectGuid const targetGuid = actionHostile->GetObjectGuid();
+                                for (Spell::TargetInfo const& targetInfo :
+                                     currentSpell->m_UniqueTargetInfo)
+                                {
+                                    if (targetInfo.targetGUID != targetGuid)
+                                        continue;
+                                    phase5cSmiteTargetInfoObserved = true;
+                                    phase5cLastSmiteMiss = targetInfo.missCondition;
+                                    return;
+                                }
+                            };
                             DecisionReport actionReport =
                                 phase5BotAI->m_partyBotEngine.Evaluate(actionContext);
                             phase5cCandidateCount =
@@ -42272,13 +42312,146 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             // processor, matching the already-accepted F66j terminal
                             // loop. Map::Update alone does not advance this Bot's
                             // pending Unit event to Spell::finish in the simulator.
+                            capturePhase5cSmiteTargetInfo();
                             for (uint32 tick = 0u;
                                  phase5CoreActionDispatched && tick < 80u &&
                                  coreTerminalProbe->events.empty(); ++tick)
                             {
+                                capturePhase5cSmiteTargetInfo();
                                 owner->Unit::Update(50u, 50u);
+                                capturePhase5cSmiteTargetInfo();
                                 std::this_thread::sleep_for(
                                     std::chrono::milliseconds(5));
+                            }
+
+                            // A real binary-spell resist is a valid Core Failed
+                            // terminal, not a fixture error. Keep the same Group
+                            // InFlight responsibility and retry with a fresh Engine
+                            // ActionId, but only when Core TargetInfo explicitly
+                            // reports SPELL_MISS_RESIST. Other failures remain fatal.
+                            for (uint32 retry = 0u;
+                                 retry < 8u && phase5CoreActionDispatched &&
+                                 coreTerminalProbe->events.size() == 1u &&
+                                 coreTerminalProbe->events[0].actionId == phase5CoreActionId &&
+                                 coreTerminalProbe->events[0].targetGuid ==
+                                     actionHostile->GetObjectGuid().GetRawValue() &&
+                                 coreTerminalProbe->events[0].spellId ==
+                                     PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                 coreTerminalProbe->events[0].status ==
+                                     CoreSpellTerminalStatus::Failed &&
+                                 phase5cSmiteTargetInfoObserved &&
+                                 phase5cLastSmiteMiss == SPELL_MISS_RESIST; ++retry)
+                            {
+                                AuthorizedAssignment resistedAttempt;
+                                bool const failedSlotPreserved =
+                                    phase4Authority->CopyAssignment(
+                                        actionAssignments[0].lifecycle.id,
+                                        resistedAttempt) &&
+                                    resistedAttempt.lifecycle.state ==
+                                        AssignmentState::InFlight &&
+                                    !resistedAttempt.lifecycle.executionActionId &&
+                                    resistedAttempt.lifecycle.lastCoreActionId ==
+                                        phase5CoreActionId &&
+                                    resistedAttempt.lifecycle.lastCoreActionTargetGuid ==
+                                        actionHostile->GetObjectGuid().GetRawValue() &&
+                                    resistedAttempt.lifecycle.lastCoreActionSpellId ==
+                                        PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                    resistedAttempt.lifecycle.lastCoreActionOutcome ==
+                                        CoreActionOutcome::Failed;
+                                if (!failedSlotPreserved)
+                                    break;
+
+                                ++phase5cResistRetries;
+                                coreTerminalProbe->events.clear();
+                                phase5cSmiteTargetInfoObserved = false;
+                                phase5cLastSmiteMiss = SPELL_MISS_NONE;
+                                phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                                uint32 const retryNow = WorldTimer::getMSTime();
+                                PartySnapshot const* retrySnapshot =
+                                    PartySnapshotBuilder::GetOrBuild(
+                                        owner, *phase5BotAI->m_partyCoordinator,
+                                        retryNow, 0u);
+                                PartyMemberSnapshot const* retryBotSnapshot =
+                                    retrySnapshot
+                                        ? retrySnapshot->FindMember(phase5OwnerGuid)
+                                        : nullptr;
+                                bool const retrySnapshotReady =
+                                    retrySnapshot && retryBotSnapshot &&
+                                    retrySnapshot->hasGroupRaidObservation &&
+                                    retrySnapshot->hasCompleteGroupRoster &&
+                                    retrySnapshot->groupRaidObservation.completeness ==
+                                        ObservationCompleteness::Complete &&
+                                    retrySnapshot->groupIdentity == identity &&
+                                    retrySnapshot->groupRoster.membership ==
+                                        actionRoster.membership &&
+                                    retrySnapshot->FindMember(
+                                        mainTank->GetObjectGuid().GetRawValue()) &&
+                                    retrySnapshot->FindMember(
+                                        mainTank->GetObjectGuid().GetRawValue())->isMainTank &&
+                                    retrySnapshot->FindMember(
+                                        mainTank->GetObjectGuid().GetRawValue())->victimGuid ==
+                                        actionHostile->GetObjectGuid().GetRawValue() &&
+                                    retrySnapshot->FindHostile(
+                                        actionHostile->GetObjectGuid().GetRawValue()) &&
+                                    retrySnapshot->FindHostile(
+                                        actionHostile->GetObjectGuid().GetRawValue())->victimGuid ==
+                                        mainTank->GetObjectGuid().GetRawValue();
+                                if (!retrySnapshotReady)
+                                {
+                                    phase5CoreActionDispatched = false;
+                                    break;
+                                }
+
+                                DecisionContext retryContext(
+                                    *retrySnapshot, *retryBotSnapshot,
+                                    *phase5BotAI->m_partyCoordinator, retryNow,
+                                    nullptr, nullptr, phase5BotAI,
+                                    &phase5BotAI->m_partyBotEngine, phase5BotAI);
+                                DecisionReport retryReport =
+                                    phase5BotAI->m_partyBotEngine.Evaluate(retryContext);
+                                bool const retrySelected =
+                                    retryReport.selectedIndices.size() == 1u &&
+                                    retryReport.selectedIndices[0] <
+                                        retryReport.candidates.size();
+                                phase5cCandidateCount =
+                                    static_cast<uint32>(retryReport.candidates.size());
+                                phase5cSelectedCount =
+                                    static_cast<uint32>(retryReport.selectedIndices.size());
+                                if (!retrySelected)
+                                {
+                                    phase5CoreActionDispatched = false;
+                                    break;
+                                }
+
+                                std::size_t const retrySelectedIndex =
+                                    retryReport.selectedIndices[0];
+                                phase5BotAI->m_partyBotEngine.ExecuteSelected(
+                                    retryContext, retryReport);
+                                CandidateEvaluation const& retryEvaluation =
+                                    retryReport.candidates[retrySelectedIndex];
+                                phase5CoreActionId = retryEvaluation.candidate.actionId;
+                                phase5CoreActionDispatched =
+                                    phase5CoreActionId != 0u &&
+                                    retryEvaluation.status == CandidateStatus::Executed &&
+                                    retryEvaluation.actionResult == ActionResult::Success;
+                                phase5cCandidateStatus =
+                                    static_cast<uint32>(retryEvaluation.status);
+                                phase5cCandidateResult =
+                                    static_cast<uint32>(retryEvaluation.actionResult);
+                                phase5cCandidateReason = retryEvaluation.reason;
+                                if (!phase5CoreActionDispatched)
+                                    break;
+
+                                capturePhase5cSmiteTargetInfo();
+                                for (uint32 tick = 0u;
+                                     tick < 80u && coreTerminalProbe->events.empty(); ++tick)
+                                {
+                                    capturePhase5cSmiteTargetInfo();
+                                    owner->Unit::Update(50u, 50u);
+                                    capturePhase5cSmiteTargetInfo();
+                                    std::this_thread::sleep_for(
+                                        std::chrono::milliseconds(5));
+                                }
                             }
 
                             AuthorizedAssignment actionCompleted;
@@ -44548,14 +44721,17 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5CoreActionFailedSlotPreserved &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u ownerAuraBefore=%u ownerAurasCleared=%u hostileAuraCount=%u holySpellPowerDone=%d holySpellPowerTaken=%d impactBaselineSafe=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
+        "[PartyBotSimulator] Group/Raid Phase 5c dispatch diagnostics: rosterReady=%u targetLos=%u ownerAuraBefore=%u ownerAurasCleared=%u hostileAuraCount=%u holyResistance=%d targetLevel=%u ownerLevel=%u holySpellPowerDone=%d holySpellPowerTaken=%d impactBaselineSafe=%u resistRetries=%u assignmentAccepted=%u ownerInFlight=%u snapshotReady=%u mainTankMarked=%u mainTankVictim=%u hostileVictim=%u liveCanCast=%u ownerClass=%u ownerRole=%u snapshotRole=%u smiteKnown=%u candidateCount=%u selectedCount=%u candidateStatus=%u candidateResult=%u candidateReason=%s estimateReason=%s assistReject=%s directDamageReject=%s.",
         phase5cRosterReady ? 1u : 0u,
         phase5cTargetLosEstablished ? 1u : 0u,
         phase5cOwnerAuraCountBefore,
         phase5cOwnerAurasCleared ? 1u : 0u,
         phase5cHostileAuraCount,
+        phase5cHolyResistance,
+        phase5cHostileLevel, phase5cOwnerLevel,
         phase5cHolySpellPowerDone, phase5cHolySpellPowerTaken,
         phase5cImpactBaselineSafe ? 1u : 0u,
+        phase5cResistRetries,
         phase5cAssignmentAccepted ? 1u : 0u,
         phase5cOwnerInFlight ? 1u : 0u,
         phase5cActionSnapshotReady ? 1u : 0u,

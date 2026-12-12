@@ -39965,7 +39965,9 @@ bool RunGroupLifetimeGenerationSmokeTest()
 }
 
 
-bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
+bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
+                                         bool& groupRaidCoordinationPassed,
+                                         bool& groupRaidHealPassed)
 {
     using namespace GroupRaid;
     using ::PartyBotEngine::GroupRaid::GroupIdentity;
@@ -40211,6 +40213,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     ActionId phase6gActionId = 0u;
     uint32 phase6gSavedSecondHealerMana = 0u;
     bool phase6gSecondHealerManaSaved = false;
+    bool phase6eCasterStationary = false;
     bool phase6eActionDispatched = false;
     bool phase6eCoreActionBound = false;
     bool phase6eCoreTerminalSucceeded = false;
@@ -44958,7 +44961,19 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                             // Do not let the owning Bot's periodic AI tick race
                             // this isolated dispatch/terminal lifecycle fixture.
                             phase6dHealerAI->m_updateTimer.Reset(60000u);
-                            if (healActionRegistered)
+                            // This fixture validates the cast/terminal path, not Follow movement.
+                            // Stop and remove the simulator Bot's follow generator so Core's
+                            // ordinary movement-interrupt rule remains intact for real movement.
+                            healerOwner->StopMoving(true);
+                            healerOwner->GetMotionMaster()->Clear(false, true);
+                            healerOwner->GetMotionMaster()->MoveIdle();
+                            phase6eCasterStationary = healerOwner->IsStopped() &&
+                                !healerOwner->IsMoving() &&
+                                !healerOwner->HasUnitState(
+                                    UNIT_STATE_FOLLOW | UNIT_STATE_FOLLOW_MOVE) &&
+                                healerOwner->GetMotionMaster()->GetCurrentMovementGeneratorType() ==
+                                    IDLE_MOTION_TYPE && healerOwner->movespline->Finalized();
+                            if (healActionRegistered && phase6eCasterStationary)
                                 healActionEngine.ExecuteSelected(healContext, healReport);
                             if (healActionRegistered && !healReport.candidates.empty())
                             {
@@ -44967,7 +44982,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
                                 phase6eActionId = executedHeal.actionId;
                                 phase6eActionDispatched =
                                     phase6dStarted && phase6dNoCastSideEffects &&
-                                    phase6eActionId != 0u &&
+                                    phase6eCasterStationary && phase6eActionId != 0u &&
                                     executedHeal.actionResult == ActionResult::Success;
                                 AuthorizedAssignment boundHeal;
                                 Spell* const currentHealSpell =
@@ -45584,7 +45599,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         maxRows40 == 10u && maxRowsAfterTransfer == 11u &&
         elapsedMs < 45000u;
 
-    bool const passed = mapsCreated && mapCapacitySafe &&
+    bool const phase2cScalePassed = mapsCreated && mapCapacitySafe &&
         playersCreated && groupCreated && roster20 && partitions20 &&
         unique20 && subgroups20 && roster40 && partitions40 && unique40 &&
         subgroups40 && mixedParticipants && membershipAdvanced &&
@@ -45593,33 +45608,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         transferRebind && membershipStable && expiryUnknown && freshEpoch &&
         boundedRows && reducer20 && reducer40 && reducerTransfer &&
         reducerExpiry && reducerRecovery && botSnapshots20 && botSnapshots40 &&
-        botSnapshotsTransfer && botSnapshotsPartialExpiry && botSnapshotsRecovery &&
-        phase4Authority20 && phase4Authority40 && phase4TransferRebind &&
-        phase4PartialFailClosed && phase4Recovery && phase4SingleAuthority &&
-        phase4Candidates20 == 8u && phase4Candidates40 == 20u &&
-        phase4Partitions20 == 4u && phase4Partitions40 == 4u &&
-        phase4Assignments20 == 2u && phase4Assignments40 == 2u &&
-        phase5Prepared && phase5WrongOwnerRejected && phase5OwnerDelivery &&
-        phase5LeaseRenewal && phase5LeaseExpiry &&
-        phase5ExpiredTerminalRejected && phase5PostExpiryReacquired &&
-        phase5TargetDeathSucceeded &&
-        phase5SuccessReplayDuplicate && phase5CoreActionDispatched &&
-        phase5CoreActionBound && phase5CoreActionTerminalSucceeded &&
-        phase5CoreActionReplayDuplicate && phase5CoreActionWrongActionRejected &&
-        phase5CoreActionHostileCleaned &&
-        phase5CoreActionFailureAttempted &&
-        phase5CoreActionTerminalFailed &&
-        phase5CoreActionFailedBound &&
-        phase5CoreActionFailedReplayDuplicate &&
-        phase5CoreActionFailedWrongActionRejected &&
-        phase5CoreActionFailedNoPendingEvent &&
-        phase5CoreActionFailedNoSideEffects &&
-        phase5CoreActionFailedSlotPreserved &&
-        phase5VictimDriftInterrupted &&
-        phase5InterruptReplayDuplicate && phase5OwnerScalePassed &&
-        phase5RebindCancelled &&
-        phase5StaleBindingRejected && phase5StaleBindingTerminalRejected &&
-        phase6dPassed && phase6ePassed && phase6fPassed && phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed;
+        botSnapshotsTransfer && botSnapshotsPartialExpiry && botSnapshotsRecovery;
+
 
     uint32 const mapCount = static_cast<uint32>(maps.size());
     cleanupPassed = cleanup();
@@ -45640,7 +45630,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a real Core insufficient-power preflight veto left it Assigned, restoring Mana moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana.");
     sLog.Out(LOG_BASIC, phase6ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle: dispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u wrongActionRejected=%u duplicateTerminal=%u actionId=%llu.",
+        "[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle: stationary=%u dispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u wrongActionRejected=%u duplicateTerminal=%u actionId=%llu.",
+        phase6eCasterStationary ? 1u : 0u,
         phase6eActionDispatched ? 1u : 0u,
         phase6eCoreActionBound ? 1u : 0u,
         phase6eHealEffectApplied ? 1u : 0u,
@@ -45788,6 +45779,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         phase5MembershipRetired && phase5MembershipStaleTerminalRejected &&
         phase5MembershipRestored && phase5bTerminalsPassed &&
         phase5OwnerScalePassed;
+    groupRaidCoordinationPassed = phase4Passed && phase5aPassed &&
+        phase5bPassed;
+    groupRaidHealPassed = phase6dPassed && phase6ePassed && phase6fPassed &&
+        phase6gPassed && phase6h20ProducerAccepted && phase6h20CoreHealPassed;
+    bool const passed = phase2cScalePassed && groupRaidCoordinationPassed &&
+        groupRaidHealPassed && cleanupPassed;
     sLog.Out(LOG_BASIC, phase5bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 5b owner lifecycle slices: ownerPreflightRejected=%u leaseRenewal=%u leaseExpiry=%u expiredTerminalRejected=%u postExpiryReacquired=%u membershipRetired=%u staleMembershipTerminalRejected=%u membershipRestored=%u coreTerminals=%u ownerScale5=%u ownerScale20=%u ownerScale40=%u scaleMembershipRestored=%u.",
         phase5AssignmentRejected ? 1u : 0u,
@@ -45823,14 +45820,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
     if (phase4Passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: one process-wide Group authority consumed one candidate batch from all four live Core Map partitions at 20 and 40 members; cross-Map contenders collapsed to deterministic unique target owners, Bot transfer fenced the previous binding, Partial expiry cancelled all assignments, Complete recovery reopened arbitration, and Group teardown retired the authority.");
-    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed &&
-                 phase5aPassed && phase5bPassed
-                 ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+    sLog.Out(LOG_BASIC, groupRaidCoordinationPassed && cleanupPassed
+                  ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 5 lifecycle result: passed=%u cleanup=%u phase4=%u phase5a=%u phase5b=%u.",
-        passed ? 1u : 0u, cleanupPassed ? 1u : 0u,
+        groupRaidCoordinationPassed ? 1u : 0u, cleanupPassed ? 1u : 0u,
         phase4Passed ? 1u : 0u, phase5aPassed ? 1u : 0u,
         phase5bPassed ? 1u : 0u);
-    sLog.Out(LOG_BASIC, passed && cleanupPassed && phase4Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+    sLog.Out(LOG_BASIC, phase2cScalePassed && cleanupPassed
+                  ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] Group/Raid Phase 2c scale: mapCount=%u mapIds=%u,%u,%u,%u minMapCapacity=%u mapCapacitySafe=%u roster20=%u partitions20=%u unique20=%u subgroups20=%u roster40=%u partitions40=%u unique40=%u subgroups40=%u humans40=%u bots40=%u membershipAdvanced=%u firstRemoved=%u firstDetached=%u firstAdded=%u secondRemoved=%u secondDetached=%u secondAdded=%u transferRebind=%u membershipStable=%u expiryUnknown=%u freshEpoch=%u boundedRows=%u reducer20=%u reducer40=%u reducerTransfer=%u reducerExpiry=%u reducerRecovery=%u botSnapshots20=%u botSnapshots40=%u botSnapshotsTransfer=%u botSnapshotsPartialExpiry=%u botSnapshotsRecovery=%u reducerEpoch20=%llu reducerEpoch40=%llu reducerEpochTransfer=%llu reducerEpochExpiry=%llu reducerEpochRecovery=%llu cleanupRestore=%u cleanup=%u rows20=%u rows40=%u rowsAfterTransfer=%u maxPartitionRows=%u elapsedMs=%u.",
         mapCount,
         mapIds.size() > 0u ? mapIds[0] : 0u,
@@ -45871,16 +45868,30 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId)
         std::max(maxRows20, std::max(maxRows40, maxRowsAfterTransfer)),
         elapsedMs);
 
-    if (passed && cleanupPassed)
-    {
+    if (phase2cScalePassed && cleanupPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot WorldSessions grew from 20 to 40 members across four raid Maps; one Group/Raid reducer combined all Map cursors, every Map-local PartySnapshot and DecisionContext observed the same Group-wide epoch, Partial/Unknown expiry was preserved, Complete recovery advanced the epoch, and all 40 rows and fixture objects were cleaned up.");
+
+    if (!phase2cScalePassed || !cleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Phase 2c scale fixture failed (scale=%u cleanup=%u).",
+            phase2cScalePassed ? 1u : 0u, cleanupPassed ? 1u : 0u);
+
+    if (passed)
         return true;
-    }
 
     sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-        "[PartyBotSimulator] Phase 2c scale fixture failed (passed=%u cleanup=%u).",
-        passed ? 1u : 0u, cleanupPassed ? 1u : 0u);
+        "[PartyBotSimulator] Group/Raid composite fixture failed (scale=%u coordination=%u heal=%u cleanup=%u 7C.6d=%u 7C.6e=%u 7C.6f=%u 7C.6g=%u 7C.6hProducer=%u 7C.6hCore=%u).",
+        phase2cScalePassed ? 1u : 0u,
+        groupRaidCoordinationPassed ? 1u : 0u,
+        groupRaidHealPassed ? 1u : 0u,
+        cleanupPassed ? 1u : 0u,
+        phase6dPassed ? 1u : 0u,
+        phase6ePassed ? 1u : 0u,
+        phase6fPassed ? 1u : 0u,
+        phase6gPassed ? 1u : 0u,
+        phase6h20ProducerAccepted ? 1u : 0u,
+        phase6h20CoreHealPassed ? 1u : 0u);
     return false;
 }
 

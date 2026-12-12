@@ -46039,8 +46039,10 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     if (warriorTauntEngineMap)
         sMapMgr.DeleteTestMap(warriorTauntEngineMap);
 
-    bool const groupRaidScalePassed =
-        RunGroupRaidPhase2cScaleSmokeTest(mapId);
+    bool groupRaidCoordinationPassed = false;
+    bool groupRaidHealPassed = false;
+    bool const groupRaidScalePassed = RunGroupRaidPhase2cScaleSmokeTest(
+        mapId, groupRaidCoordinationPassed, groupRaidHealPassed);
 
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
@@ -46069,10 +46071,11 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               playerHealRevalidationPassed && playerHealLosPassed &&
                               movePointControlSafetyPassed && movementInterruptPassed &&
                               realGroupThreatSnapshotPassed &&
-                              groupRaidScalePassed;
+                              groupRaidScalePassed && groupRaidCoordinationPassed &&
+                              groupRaidHealPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u groupRaidCoordination=%u groupRaidHeal=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -46118,7 +46121,9 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              movePointControlSafetyPassed ? 1u : 0u,
              movementInterruptPassed ? 1u : 0u,
              realGroupThreatSnapshotPassed ? 1u : 0u,
-             groupRaidScalePassed ? 1u : 0u);
+             groupRaidScalePassed ? 1u : 0u,
+             groupRaidCoordinationPassed ? 1u : 0u,
+             groupRaidHealPassed ? 1u : 0u);
 
     sMapMgr.DeleteTestMap(map);
 

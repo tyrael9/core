@@ -15,6 +15,8 @@ The Group/Raid track-local Phase 1–5 labels map to master 7C.1–7C.5; histori
 
 **Next slice — 7C.6g:** second real Heal cast from the second addressed Bot; exact independent ActionId/AssignmentId/Generation terminal correlation; 20-member/four-Map multi-healer overlap; genuine Core Failed/Interrupted assignment terminals; and stale-terminal fencing after Bot binding rebind. No Priest production registration until threat/proc closure is Complete.
 
+**7C.6g — second real Heal attempt is not accepted yet:** the initial implementation at [f79f1f1](https://github.com/tyrael9/core/commit/f79f1f165daa0d8c95c0ca7ddcaa063dff31e21c) passed PR-safe build/pure/harness validation [#48905137685](https://github.com/tyrael9/core/actions/runs/48905137685), but Trusted [#48905131419](https://github.com/tyrael9/core/actions/runs/48905131419) failed before the second owner's addressed receipt and Core dispatch (`receiptStage=0`, `actionDispatched=0`). Debug-only update-tick and NewEngine snapshot stages were added in [8604337](https://github.com/tyrael9/core/commit/8604337b53a274bc25022d969fb553beb3127be7); Trusted run [#48912664668](https://github.com/tyrael9/core/actions/runs/48912664668) is validating the diagnostic output. No second cast, 20-member overlap, assignment Failed/Interrupted or stale-rebind terminal acceptance is claimed from this attempt.
+
 The detailed scenarios below are historical records at their respective dates; ROADMAP.md and GROUP-RAID-CONTRACT.md are the current status authorities.
 
 

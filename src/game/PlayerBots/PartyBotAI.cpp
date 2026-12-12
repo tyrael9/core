@@ -176,6 +176,9 @@ namespace
         std::uint32_t healRuntimeMatchesActor = 0;
         std::int32_t healRuntimeAuthorityBefore = -1;
         std::uint32_t healPreflightCalled = 0;
+        std::uint32_t healDecisionStage = 0;
+        std::uint32_t healRejectEvidenceMask = 0;
+        std::uint32_t healCurrentSpellId = 0;
         std::uint32_t healStartResult = 0;
         std::uint64_t healAssignmentId = 0;
     };
@@ -186,6 +189,7 @@ namespace
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
         PartyBotEngine::PartyCoordinator& coordinator,
         PartyBotEngine::CoreActionRuntime& coreActionRuntime,
+        PartyBotAI* expectedRuntime,
         std::uint32_t nowMs)
     {
         using namespace PartyBotEngine::GroupRaid;
@@ -293,6 +297,7 @@ namespace
             if (assignment.slot.responsibility ==
                     AssignmentResponsibility::Healer)
             {
+                progress.healDecisionStage = 1u; // entered the pending Heal row
                 progress.receiptStage = 11;
                 progress.healAssignmentId = assignment.lifecycle.id.value;
                 if (!assignment.slot.subjectGuid ||
@@ -310,6 +315,7 @@ namespace
                     continue;
                 }
                 progress.receiptStage = 12;
+                progress.healDecisionStage = 2u; // assignment identity accepted
 
                 GroupRaidObservationMember const* observedRecipient = nullptr;
                 for (GroupRaidObservationMember const& member : currentObservation.members)
@@ -386,6 +392,13 @@ namespace
                     (validRecipientSnapshot ? (1u << 3) : 0u) |
                     (validLiveRecipient ? (1u << 4) : 0u) |
                     (botSnapshot.currentSpellId ? 0u : (1u << 5));
+                progress.healDecisionStage = 3u; // all local evidence evaluated
+                progress.healRejectEvidenceMask =
+                    (!supportedHealer ? (1u << 0) : 0u) |
+                    (!validSpellProfile ? (1u << 1) : 0u) |
+                    (!validRecipientSnapshot ? (1u << 2) : 0u) |
+                    (!validLiveRecipient ? (1u << 3) : 0u);
+                progress.healCurrentSpellId = botSnapshot.currentSpellId;
 
                 // Complete, contradictory local evidence can reject the exact
                 // proposal. A busy Bot or a transient live readiness/range/LOS
@@ -394,6 +407,7 @@ namespace
                 if (!supportedHealer || !validSpellProfile ||
                     !validRecipientSnapshot || !validLiveRecipient)
                 {
+                    progress.healDecisionStage = 4u; // contradictory live proposal rejected
                     AssignmentEvent rejectEvent;
                     rejectEvent.kind = AssignmentEventKind::Reject;
                     rejectEvent.group = identity;
@@ -410,21 +424,32 @@ namespace
                     continue;
                 }
 
+                progress.healDecisionStage = 5u; // nonterminal evidence gates passed
                 if (botSnapshot.currentSpellId)
                 {
+                    progress.healDecisionStage = 6u; // Bot is already casting
                     progress.healGateMask &= ~(1u << 5);
                     continue;
                 }
+                progress.healDecisionStage = 7u; // ready to invoke live Core preflight
                 // Simulator-only dispatch identity diagnostics. The sentinel
                 // proves whether the virtual call reaches this exact owning Bot
                 // override, rather than silently falling back to the fail-closed
                 // base capability or another Bot instance.
-                PartyBotAI* const partyBotRuntime =
-                    dynamic_cast<PartyBotAI*>(&coreActionRuntime);
-                progress.healRuntimeIsPartyBot = partyBotRuntime ? 1u : 0u;
+                // Identify the exact owning host without RTTI. The expected
+                // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
+                // compare its CoreActionRuntime base subobject with the actual
+                // interface reference passed into this receipt function.
+                PartyBotAI* const partyBotRuntime = expectedRuntime;
+                PartyBotEngine::CoreActionRuntime* const expectedRuntimeBase =
+                    partyBotRuntime
+                        ? static_cast<PartyBotEngine::CoreActionRuntime*>(partyBotRuntime)
+                        : nullptr;
+                progress.healRuntimeIsPartyBot =
+                    expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
                 progress.healRuntimeMatchesActor =
-                    partyBotRuntime && static_cast<PlayerAI*>(partyBotRuntime) == actor->AI()
-                        ? 1u : 0u;
+                    partyBotRuntime &&
+                    static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
                 progress.healRuntimeAuthorityBefore = partyBotRuntime
                     ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
                 if (partyBotRuntime &&
@@ -435,6 +460,7 @@ namespace
                     healContext, assignment.slot.subjectGuid, assignment.healSpellId);
                 progress.healCastPreflightStage = partyBotRuntime
                     ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                progress.healDecisionStage = 8u; // live virtual preflight returned
                 if (!canCastAssignedHeal)
                     continue;
                 progress.healGateMask |= (1u << 6);
@@ -4438,7 +4464,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         setSimulatorStage(15u); // entering owning-Map assignment receipt
         AddressedAssignmentProgress const assignmentProgress =
             ProcessAddressedGroupRaidAssignments(
-                me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, nowMs);
+                me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, this, nowMs);
         if (m_simulatorExecutionAuthorityOverride >= 0)
         {
             m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;
@@ -4451,6 +4477,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_simulatorGroupRaidHealRuntimeMatchesActor = assignmentProgress.healRuntimeMatchesActor;
             m_simulatorGroupRaidHealRuntimeAuthorityBefore = assignmentProgress.healRuntimeAuthorityBefore;
             m_simulatorGroupRaidHealPreflightCalled = assignmentProgress.healPreflightCalled;
+            m_simulatorGroupRaidHealDecisionStage = assignmentProgress.healDecisionStage;
+            m_simulatorGroupRaidHealRejectEvidenceMask = assignmentProgress.healRejectEvidenceMask;
+            m_simulatorGroupRaidHealCurrentSpellId = assignmentProgress.healCurrentSpellId;
             m_simulatorGroupRaidHealStartResult = assignmentProgress.healStartResult;
             m_simulatorGroupRaidHealAssignmentId = assignmentProgress.healAssignmentId;
         }

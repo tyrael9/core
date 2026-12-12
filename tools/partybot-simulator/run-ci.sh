@@ -860,7 +860,7 @@ for expected in "firstStarted=1" "firstActionBound=1" "firstHealEffect=1" "first
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, and both assignments preserved their own success, and both finished Core SpellEvents/current-spell slots were reaped before the Bot actors were reused." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: the 20-member/four-Map Group executed two genuine Root Core Heals for two distinct additive same-recipient slots through their exact owning Priest Bots; each ActionId/AssignmentId/Generation matched its own Succeeded terminal, both cross-owner terminal attempts were rejected, both assignments preserved their own success, and both finished Core SpellEvents/current-spell slots were reaped before the Bot actors were reused." "$LOG_FILE"; then
     echo "[PartyBotSimulator] 7C.6h two-real-Heal Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

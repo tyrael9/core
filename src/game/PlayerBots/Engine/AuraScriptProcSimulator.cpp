@@ -265,6 +265,8 @@ struct FlashOfLightChildScriptState
     uint32 suppressedEffectCount = 0;
     bool rejectCast = false;
     bool suppressEffect = false;
+    Unit* invalidateTargetOnStart = nullptr;
+    uint32 invalidatedTargetCount = 0;
 };
 
 FlashOfLightChildScriptState* s_flashOfLightChildScriptState = nullptr;
@@ -297,8 +299,19 @@ public:
 
     void OnSuccessfulStart(Spell* /*spell*/) const override
     {
-        if (s_flashOfLightChildScriptState)
-            ++s_flashOfLightChildScriptState->successfulStartCount;
+        if (!s_flashOfLightChildScriptState)
+            return;
+
+        FlashOfLightChildScriptState& state = *s_flashOfLightChildScriptState;
+        ++state.successfulStartCount;
+        if (state.invalidateTargetOnStart)
+        {
+            Unit* const target = state.invalidateTargetOnStart;
+            state.invalidateTargetOnStart = nullptr;
+            target->SetHealth(0);
+            target->SetDeathState(JUST_DIED);
+            ++state.invalidatedTargetCount;
+        }
     }
 
     void OnCast(Spell* /*spell*/) const override
@@ -884,6 +897,23 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     bool f56nThreatParity = false;
     bool f56nNoCrossRecipientThreat = false;
     bool f56nPassed = false;
+    FlashOfLightChildScriptState targetInvalidatedState;
+    SpellCastResult f56oRootCastResult = SPELL_FAILED_ERROR;
+    uint32 f56oTargetHealthBefore = 0;
+    uint32 f56oTargetHealthAfter = 0;
+    uint32 f56oDecoyHealthBefore = 0;
+    uint32 f56oDecoyHealthAfter = 0;
+    uint32 f56oDecoyHealGain = 0;
+    float f56oHealerThreatDelta0 = 0.0f;
+    float f56oHealerThreatDelta1 = 0.0f;
+    float f56oDecoyHealerThreatDelta = 0.0f;
+    float f56oTargetRecipientThreatDelta0 = 0.0f;
+    float f56oTargetRecipientThreatDelta1 = 0.0f;
+    bool f56oCallbacksOrdered = false;
+    bool f56oTargetInvalidated = false;
+    bool f56oNoHeal = false;
+    bool f56oNoThreat = false;
+    bool f56oPassed = false;
     SpellCastResult f56jRootCastResult = SPELL_FAILED_ERROR;
     uint32 f56jTargetHealthBefore = 0;
     uint32 f56jTargetHealthAfter = 0;
@@ -1467,6 +1497,81 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             f56nCallbackParity &&
             f56nThreatParity &&
             f56nNoCrossRecipientThreat;
+        // F56o closes the live-recipient race after the child has already
+        // passed Core OnCheckCast. OnSuccessfulStart runs next in Spell::prepare;
+        // invalidate the exact child recipient there, before Core builds/applies
+        // the child hit. The ScriptEffect root must not turn that into a heal.
+        targetInvalidatedState = FlashOfLightChildScriptState();
+        targetInvalidatedState.invalidateTargetOnStart = decoyTarget;
+        s_flashOfLightChildScriptState = &targetInvalidatedState;
+        target->SetHealth(1);
+        decoyTarget->SetHealth(1);
+        f56oTargetHealthBefore = target->GetHealth();
+        f56oDecoyHealthBefore = decoyTarget->GetHealth();
+
+        float const f56oHealerThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(caster);
+        float const f56oHealerThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(caster);
+        float const f56oDecoyHealerThreatBefore =
+            hostile2->GetThreatManager().getThreat(caster);
+        float const f56oTargetRecipientThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(target);
+        float const f56oTargetRecipientThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(target);
+
+        f56oRootCastResult = caster->CastSpell(
+            decoyTarget, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
+        map->Update(1);
+
+        f56oTargetHealthAfter = target->GetHealth();
+        f56oDecoyHealthAfter = decoyTarget->GetHealth();
+        f56oDecoyHealGain = f56oDecoyHealthAfter > f56oDecoyHealthBefore
+            ? f56oDecoyHealthAfter - f56oDecoyHealthBefore
+            : 0;
+        f56oHealerThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(caster) - f56oHealerThreatBefore0;
+        f56oHealerThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(caster) - f56oHealerThreatBefore1;
+        f56oDecoyHealerThreatDelta =
+            hostile2->GetThreatManager().getThreat(caster) - f56oDecoyHealerThreatBefore;
+        f56oTargetRecipientThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(target) -
+            f56oTargetRecipientThreatBefore0;
+        f56oTargetRecipientThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(target) -
+            f56oTargetRecipientThreatBefore1;
+
+        f56oCallbacksOrdered =
+            targetInvalidatedState.factoryCount == 1 &&
+            targetInvalidatedState.initCount == 1 &&
+            targetInvalidatedState.checkCount == 1 &&
+            targetInvalidatedState.acceptedCheckCount == 1 &&
+            targetInvalidatedState.rejectedCheckCount == 0 &&
+            targetInvalidatedState.successfulStartCount == 1 &&
+            targetInvalidatedState.invalidatedTargetCount == 1 &&
+            targetInvalidatedState.onCastCount == 1 &&
+            targetInvalidatedState.successfulFinishCount == 1;
+        f56oTargetInvalidated =
+            !decoyTarget->IsAlive() &&
+            f56oDecoyHealthAfter == 0 &&
+            target->IsAlive() &&
+            f56oTargetHealthAfter == f56oTargetHealthBefore;
+        f56oNoHeal =
+            f56oTargetInvalidated &&
+            f56oDecoyHealGain == 0;
+        f56oNoThreat =
+            Near(f56oHealerThreatDelta0, 0.0f) &&
+            Near(f56oHealerThreatDelta1, 0.0f) &&
+            Near(f56oDecoyHealerThreatDelta, 0.0f) &&
+            Near(f56oTargetRecipientThreatDelta0, 0.0f) &&
+            Near(f56oTargetRecipientThreatDelta1, 0.0f);
+        f56oPassed =
+            f56oRootCastResult == SPELL_CAST_OK &&
+            f56oCallbacksOrdered &&
+            f56oTargetInvalidated &&
+            f56oNoHeal &&
+            f56oNoThreat;
         s_flashOfLightChildScriptState = &state;
     }
     while (false);
@@ -1537,6 +1642,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     f56lPassed = f56lPassed && fixtureActorsRemoved && scriptSlotRestored;
     f56mPassed = f56mPassed && fixtureActorsRemoved && scriptSlotRestored;
     f56nPassed = f56nPassed && fixtureActorsRemoved && scriptSlotRestored;
+    f56oPassed = f56oPassed && fixtureActorsRemoved && scriptSlotRestored;
     passed = passed && fixtureActorsRemoved;
     sMapMgr.DeleteTestMap(map);
 
@@ -1711,6 +1817,35 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56n successful child callback/threat fixture failed.");
 
+    sLog.Out(LOG_BASIC, f56oPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56o child target death after accepted CheckCast: "
+        "rootCastResult=%u factory=%u init=%u check=%u acceptedCheck=%u rejectedCheck=%u "
+        "start=%u onCast=%u invalidated=%u finish=%u "
+        "controlHealth=%u/%u decoyHealth=%u/%u decoyHealGain=%u "
+        "healerThreatDelta=%.3f/%.3f decoyHealerThreatDelta=%.3f "
+        "targetRecipientThreatDelta=%.3f/%.3f callbacksOrdered=%u "
+        "targetInvalidated=%u noHeal=%u noThreat=%u scriptSlotRestored=%u cleanup=%u.",
+        static_cast<uint32>(f56oRootCastResult),
+        targetInvalidatedState.factoryCount, targetInvalidatedState.initCount,
+        targetInvalidatedState.checkCount, targetInvalidatedState.acceptedCheckCount,
+        targetInvalidatedState.rejectedCheckCount, targetInvalidatedState.successfulStartCount,
+        targetInvalidatedState.onCastCount, targetInvalidatedState.invalidatedTargetCount,
+        targetInvalidatedState.successfulFinishCount,
+        f56oTargetHealthBefore, f56oTargetHealthAfter,
+        f56oDecoyHealthBefore, f56oDecoyHealthAfter, f56oDecoyHealGain,
+        f56oHealerThreatDelta0, f56oHealerThreatDelta1,
+        f56oDecoyHealerThreatDelta,
+        f56oTargetRecipientThreatDelta0, f56oTargetRecipientThreatDelta1,
+        f56oCallbacksOrdered ? 1u : 0u, f56oTargetInvalidated ? 1u : 0u,
+        f56oNoHeal ? 1u : 0u, f56oNoThreat ? 1u : 0u,
+        scriptSlotRestored ? 1u : 0u, fixtureActorsRemoved ? 1u : 0u);
+    if (f56oPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56o invalidated the real 19993 recipient after OnCheckCast accepted and from OnSuccessfulStart; Core applied no child Heal or heal-assist threat, and the independent control recipient remained unchanged.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56o child target-invalidation fixture failed.");
+
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F56e executed the real Vanilla Flash of Light "
@@ -1723,7 +1858,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             "[PartyBotSimulator] F56e Flash of Light ScriptEffect/child-heal/threat "
             "fixture failed or did not restore its temporary ScriptMgr slot.");
 
-    return passed && f56iBehaviorPassed && f56jPassed && f56kPassed && f56lPassed && f56mPassed && f56nPassed;
+    return passed && f56iBehaviorPassed && f56jPassed && f56kPassed && f56lPassed && f56mPassed && f56nPassed && f56oPassed;
 }
 
 

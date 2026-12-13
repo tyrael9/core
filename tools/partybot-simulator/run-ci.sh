@@ -2907,7 +2907,7 @@ PY
 grep -F "[PartyBotSimulator] PASS: F56y rejected the first natural AuraScript child at CheckCast while the second sibling child still healed its independent recipient; only the successful sibling received its recipient-scoped Heal threat, shared hostile deltas matched both live recipient sets, and the secondary recipient's threat rows were unchanged." "$LOG_FILE" >/dev/null
 
 f56z_line="$(grep -F '[PartyBotSimulator] F56z sibling success then CheckCast rejection isolation:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCast=255" "firstChildCast=255" "secondChildCast=10" "rejectedSecondChildHeal=0" "secondaryRefs=4" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
+for expected in "rootCast=255" "firstChildCast=255" "secondChildCast=10" "rejectedSecondChildHeal=0" "secondaryRefs=5" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
     if [[ "$f56z_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56z sibling success/rejected-later assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -2946,7 +2946,7 @@ recipient_delta = number("secondaryRecipientThreatDelta")
 
 if root_heal <= 0 or first_child_heal <= 0 or rejected_second_heal != 0:
     fail("the later rejected sibling erased or added Heal effects instead of preserving only the first child")
-if primary_refs < 2 or secondary_refs != 4:
+if primary_refs < 2 or secondary_refs != 5:
     fail("unexpected recipient hostile-reference cardinality")
 if root_expected <= 0 or first_child_expected <= 0:
     fail("missing positive root/first-child Core threat shares")

@@ -2720,6 +2720,66 @@ for expected in "secondaryRefs=3" "sharedRefs=2" "secondaryUniqueRefs=1" "unique
 done
 grep -F "[PartyBotSimulator] PASS: F56h proved a recipient-only hostile reference receives exactly the secondary triggered Heal's Core assist-threat share, while the two shared references receive the combined primary and secondary shares and the secondary-only hostile is absent from the primary recipient's set." "$LOG_FILE" >/dev/null
 
+f56w_line="$(grep -F '[PartyBotSimulator] F56w natural AuraScript rejected-child recovery:' "$LOG_FILE" | tail -n 1)"
+for expected in "rejectedRootCast=255" "rejectedChildCheck=1" "rejectedChildHealGain=0" "rejectedThreatParity=1" "recoveryRootCast=255" "recoveryChildCheck=1" "recoveryThreatParity=1" "procCallbacks=1" "rejectedSpellCallbacks=1" "recoverySpellCallbacks=1" "noPendingRoot=1" "auraRestored=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56w_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56w natural AuraScript rejected-child assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56w_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56w dynamic natural AuraScript recovery assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+rejected_root = number("rejectedRootHealGain")
+rejected_child = number("rejectedChildHealGain")
+rejected_expected = number("rejectedExpected")
+recovery_root = number("recoveryRootHealGain")
+recovery_child = number("recoveryChildHealGain")
+recovery_expected = number("recoveryExpected")
+
+# Threat vectors are slash-separated fields; parse them independently.
+for field, expected in (("rejectedThreat", rejected_expected), ("recoveryThreat", recovery_expected)):
+    try:
+        actual = [float(v) for v in fields[field].split("/")]
+    except (KeyError, ValueError):
+        fail(f"malformed {field}")
+    if len(actual) != 2 or not all(math.isfinite(v) for v in actual):
+        fail(f"invalid {field} vector")
+    if not math.isclose(actual[0], expected, rel_tol=0.0, abs_tol=0.02) or not math.isclose(actual[1], expected, rel_tol=0.0, abs_tol=0.02):
+        fail(f"{field} does not match Core per-reference expectation")
+
+if rejected_root <= 0 or rejected_child != 0 or rejected_expected <= 0:
+    fail("the rejected child applied healing or the parent-root baseline was invalid")
+if recovery_root <= 0 or recovery_child <= 0 or recovery_expected <= 0:
+    fail("the fresh independent root did not complete both heals")
+
+print(
+    "[PartyBotSimulator] PASS: F56w dynamic natural AuraScript child rejection/recovery "
+    f"rejectedRootHeal={rejected_root:.0f} rejectedChildHeal=0 "
+    f"recoveryRootHeal={recovery_root:.0f} recoveryChildHeal={recovery_child:.0f} "
+    f"rejectedThreatPerReference={rejected_expected:.3f} "
+    f"recoveryThreatPerReference={recovery_expected:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56w rejected the natural AuraScript-triggered Lesser Heal at Core SpellScript OnCheckCast with no child heal or child threat, then a fresh independent Player root/proc completed both Core heals with exact combined per-reference threat and restored all temporary state." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

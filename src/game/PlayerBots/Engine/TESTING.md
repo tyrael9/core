@@ -1514,3 +1514,27 @@ The first attempt on [#49159133866](https://github.com/tyrael9/core/actions/runs
 Trusted [#49169704611](https://github.com/tyrael9/core/actions/runs/49169704611) passed pure Engine tests, report collector, full Linux ARM64 / Vanilla 5875 build, simulator harness and fixture-secret preflight, Core-backed simulator, dynamic assertions and aggregate Runtime wrapper. The simulator reported CoreMapLifecycle=1, every Test-map stage passed, passed=1 exitCode=0, normal GDB/timeout exits and aggregate Runtime PASS. Artifact [#16699219444](https://github.com/tyrael9/core/actions/runs/49169704611/artifacts/16699219444). Matching PR-safe [#49169709457](https://github.com/tyrael9/core/actions/runs/49169709457) passed public validation; its secret-backed runtime was skipped by policy.
 
 Boundary: F56y accepts this one natural AuraScript sibling ordering and recipient/threat topology only. It does not prove every proc graph, arbitrary-depth recursion, all child failure modes, positive timed-cast admission or production healer permission. Preserve fail-closed handling of unknown graphs and the m_timer > 0 veto; keep healer actions unregistered.
+## F56z — successful first sibling preserved after second sibling CheckCast rejection (aggregate Trusted runtime accepted)
+
+F56z reverses F56y's ordering within the same natural Player-cast AuraScript OnProc. The first triggered Lesser Heal targets the Player and succeeds; the second sibling targets a distinct friendly Creature and is rejected by Core's real SpellScript OnCheckCast with SPELL_FAILED_BAD_TARGETS. This verifies that a later sibling's failed CheckCast does not roll back the already-applied first child's Heal or Core heal-assist threat.
+
+Trusted marker from [#49172678451](https://github.com/tyrael9/core/actions/runs/49172678451):
+
+```text
+rootCast=255 firstChildCast=255 secondChildCast=10
+rootHeal=342 firstChildHeal=56 rejectedSecondChildHeal=0
+primaryRefs=5 secondaryRefs=5
+rootExpected=34.200 firstChildExpected=5.600
+sharedThreat0=39.800 sharedThreat1=39.800
+secondaryOnlyThreat=0.000 secondaryRecipientThreatDelta=0.000
+procCallbacks=1 spellCallbacks=1
+threatParity=1 recipientRowsUnchanged=1 pendingRoot=1 cleanup=1
+```
+
+Root and first-child healing each completed (342 and 56 HP); the rejected second child produced no Heal. Root and first-child threat shares add to 39.800 on each shared hostile reference. The new secondary-only hostile receives 0.000 healer threat, and every secondary recipient-side ThreatManager row remains unchanged. Both recipients have five live hostile references in this sequential fixture: F56y's earlier successful secondary heal has changed the previously unique hostile's current Player reference topology, so F56z creates a fresh secondary-only hostile and verifies its identity/cardinality rather than reusing a contaminated baseline.
+
+The fixture requires one root AuraScript proc, two SpellScript factory/init/check executions, exactly one accepted and one rejected child CheckCast, and exactly one successful Start/OnCast/effect/OnHit/OnAfterHit/Finish chain. No pending root cast remains and all temporary AuraScript/SpellScript/actor resources are restored.
+
+Trusted [#49172678451](https://github.com/tyrael9/core/actions/runs/49172678451) passed pure Engine tests, report collector, Linux ARM64 / Vanilla 5875 build, runner syntax, fixture-secret preflight, Core-backed simulator, F56z dynamic numeric assertions and aggregate Runtime wrapper. It reported CoreMapLifecycle=1, every Test-map stage passed, passed=1 exitCode=0, GDB inferior and wrapper exit 0, and Runtime PASS. Artifact [#16700669233](https://github.com/tyrael9/core/actions/runs/49172678451/artifacts/16700669233). Matching PR-safe [#49172683038](https://github.com/tyrael9/core/actions/runs/49172683038) passed public validation; its secret-backed runtime was skipped by policy.
+
+Boundary: F56z accepts this one natural AuraScript sibling order and recipient/threat topology. It does not establish arbitrary proc/effect graph closure, arbitrary-depth child graphs, positive timed-cast admission or production healer permission. Keep unknown graphs fail-closed, preserve the m_timer > 0 veto, and leave healer actions unregistered.

@@ -353,6 +353,22 @@ Trusted push [#49034097182](https://github.com/tyrael9/core/actions/runs/4903409
 
 F56i closes only this named Flash of Light root/child exact-recipient and decoy-isolation case. It does not authorize other ScriptEffect spells, Holy Light, DB `spell_scripts`, arbitrary callback/child graphs, cast-time healing or Paladin production registration.
 
+## F56j — Flash of Light child OnCheckCast veto (Trusted runtime accepted)
+
+F56j attaches a temporary Core SpellScript to the real Flash of Light rank-1 (19750) ScriptEffect child, Lesser Heal (19993), and vetoes that child in its real `OnCheckCast` callback. The parent ScriptEffect still completes. The child factory/init/check callbacks each run exactly once; the Core check is rejected before the child effect, effect-index-0 or hit callback. Neither the primary recipient nor the decoy gains health, and the measured healer/recipient ThreatManager deltas on all three hostile references remain exactly zero. The ScriptMgr slot is restored and all temporary actors are removed.
+
+Trusted [#49036529987](https://github.com/tyrael9/core/actions/runs/49036529987) on [9b95b09](https://github.com/tyrael9/core/commit/9b95b090af6ae51a2c65cd77c1339b2554729644) passed the complete Linux ARM64 / Vanilla 5875 and Core-backed simulator pipeline through aggregate Runtime PASS. Marker values included `rootCastResult=255 factory=1 init=1 check=1 acceptedCheck=0 rejectedCheck=1 effect=0 effect0=0 hit=0 noEffects=1`; primary/decoy health stayed `1/1`, all measured healer/recipient threat deltas were `0.000), and the final Test-map matrix, CoreMapLifecycle and outer wrapper passed. F56j accepts only this named real ScriptEffect child-veto path; it does not authorize arbitrary ScriptEffect graphs, timed casts or Paladin registration.
+
+## F56k — inverse Flash of Light recipient/reference split (implementation present; Trusted validation pending)
+
+F56k reverses the F56i reference arrangement. The two-reference target becomes the untouched control, and the one-reference decoy is the real root ScriptEffect recipient. The expected child behavior is positive healing on the one-reference decoy and its full Core heal-assist share on that one hostile reference, while the two-reference target's health and both recipient-threat entries remain unchanged. Callback cardinality, no cross-recipient threat, exact ScriptMgr restoration and fixture cleanup are all hard-gated.
+
+The fixture was added in [acd3d09](https://github.com/tyrael9/core/commit/acd3d09e30349308e12205fe23d469fe3e097616) and its runner gate was added in [9c12a43](https://github.com/tyrael9/core/commit/9c12a43c6617bdf2ccfd357e1afd47d53bcec135). The first Trusted attempt [#49040867831](https://github.com/tyrael9/core/actions/runs/49040867831) failed earlier at F60c and never entered the AuraScript/SpellScript/Flash of Light stage; F56k was not reached. Thus F56k has neither passed nor failed at runtime. The preceding F60c sampling issue is fixed in [ec00b46f](https://github.com/tyrael9/core/commit/ec00b46f11e2af002e924b0407080bd3a20f9f5d) and its shell gate in [d68712da](https://github.com/tyrael9/core/commit/d68712daebde61276f87d64eb65ca3809ea0ff42). PR-safe [#49045165593](https://github.com/tyrael9/core/actions/runs/49045165593) passed the public build/test path. Trusted [#49045161754](https://github.com/tyrael9/core/actions/runs/49045161754) had reached the Core-backed simulator stage but had not completed when this entry was written.
+
+**Acceptance boundary:** only a reached F56k marker plus CoreMapLifecycle, all simulator stages, clean GDB/timeout wrapper exits and aggregate Trusted Runtime PASS can accept this fixture. A skipped/unreached stage is not a pass. This test alone does not close H3 or authorize production Priest/Paladin healing.
+
+## F57a — deferred cast-time veto regression (trusted runtime validated)
+
 ## F57a — deferred cast-time veto regression (trusted runtime validated)
 
 F57a adds a negative regression for the existing `Spell::prepare` guard that rejects deferred Engine heal effects when Core has resolved a nonzero cast timer. The guard remains unchanged; the fixture does not accept or authorize a cast-time heal.
@@ -1145,6 +1161,14 @@ The fixture first selects a valid item then destroys it before dispatch, requiri
 
 
 
+
+## F60c — bounded natural Tank swing sample hardening (runtime revalidation pending)
+
+The original 18-attempt fixture could produce fewer than ten landed main-hand swings because the actual Vanilla melee outcome includes misses/evades. Trusted [#49040867831](https://github.com/tyrael9/core/actions/runs/49040867831) observed only eight landed swings; F60c correctly rejected the run at its ten-hit floor, so F61a–F61d did not execute in that attempt. This does not count as a failure of those downstream fixtures.
+
+Simulator-only [ec00b46f](https://github.com/tyrael9/core/commit/ec00b46f11e2af002e924b0407080bd3a20f9f5d) changes the bounded sample to at most 32 attempts and stops at ten actual landed Core hits. The follow-up runner change [d68712da](https://github.com/tyrael9/core/commit/d68712daebde61276f87d64eb65ca3809ea0ff42) accepts only a numeric 10–32 attempt count while retaining the ten-landed-hit floor, DPS pressure, Tank strict threat lead, current-victim retention and cleanup assertions. No production code or combat threshold changed. PR-safe [#49045165593](https://github.com/tyrael9/core/actions/runs/49045165593) passed; Trusted [#49045161754](https://github.com/tyrael9/core/actions/runs/49045161754) was still running the Core-backed simulator at the time of this update.
+
+**Boundary:** this is test-harness determinism work only. The F60c Core behavior contract is unchanged, and F61a–d remain separately gated acceptance cases.
 
 ## F61a — multi-add Tank retarget and complete competitor-threat gate (trusted-runtime accepted)
 

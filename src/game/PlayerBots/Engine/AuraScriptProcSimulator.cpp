@@ -5483,6 +5483,38 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56z sibling success/rejected-later isolation fixture failed.");
 
+    sLog.Out(LOG_BASIC, f56aaPassed && fixtureCleanupPassed
+        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56aa sibling continuation after middle CheckCast rejection: "
+        "rootCast=%u firstChildCast=%u rejectedMiddleChildCast=%u finalChildCast=%u "
+        "rootHeal=%u firstChildHeal=%u rejectedMiddleChildHeal=%u finalChildHeal=%u "
+        "primaryRefs=%u secondaryRefs=%u rootExpected=%.3f firstChildExpected=%.3f finalChildExpected=%.3f "
+        "sharedThreat0=%.3f sharedThreat1=%.3f secondaryOnlyThreat=%.3f "
+        "secondaryRecipientThreatDelta=%.3f procCallbacks=%u spellCallbacks=%u "
+        "threatParity=%u recipientRowsUnchanged=%u pendingRoot=%u cleanup=%u.",
+        static_cast<uint32>(f56aaRootCastResult),
+        static_cast<uint32>(f56aaFirstChildCastResult),
+        static_cast<uint32>(f56aaRejectedMiddleChildCastResult),
+        static_cast<uint32>(f56aaFinalChildCastResult),
+        f56aaRootHealGain, f56aaFirstChildHealGain,
+        f56aaRejectedMiddleChildHealGain, f56aaFinalChildHealGain,
+        f56aaPrimaryRefCount, f56aaSecondaryRefCount,
+        f56aaRootExpectedPerReference, f56aaFirstChildExpectedPerReference,
+        f56aaFinalChildExpectedPerReference, f56aaSharedHostile0Delta,
+        f56aaSharedHostile1Delta, f56aaSecondaryOnlyHostileDelta,
+        f56aaSecondaryRecipientThreatDelta,
+        f56aaProcCallbacks ? 1u : 0u, f56aaSpellCallbacks ? 1u : 0u,
+        f56aaThreatParity ? 1u : 0u,
+        f56aaRecipientRowsUnchanged ? 1u : 0u,
+        f56aaNoPendingRootCast ? 1u : 0u,
+        fixtureCleanupPassed ? 1u : 0u);
+    if (f56aaPassed && fixtureCleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56aa continued a natural AuraScript OnProc sibling sequence after its middle child was rejected at CheckCast; the first and third children both healed, the middle child had no effect, and all per-recipient threat rows matched only the successful casts.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56aa three-sibling continuation fixture failed.");
+
     if (passed)
         passed = RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
             map, caster, hostileFaction);

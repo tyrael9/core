@@ -8760,7 +8760,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 uint64 f55sSourceBindingAfterReturn = 0;
 
                 bool const f55sTargetIsHumanMember =
-                    tank && tank->AI() == nullptr && tank->IsInWorld() &&
+                    group && tank && tank->AI() == nullptr && tank->IsInWorld() &&
                     tank->GetMap() == &map && tank->GetGroup() == group.get() &&
                     group->IsMember(tank->GetObjectGuid());
                 bool const f55sDestinationAvailable =
@@ -8943,21 +8943,26 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         restoredSnapshot->FindMember(f55sTankGuid);
                 }
 
-                if (f55sPriestTargetActionId)
-                    f53bCoordinator->ReleaseReservation(
-                        ReservationType::Heal, f55sTankGuid, f55sPriestGuid,
-                        f55sPriestTargetActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
-                if (f55sOtherBotTargetActionId)
-                    f53bCoordinator->ReleaseReservation(
-                        ReservationType::Heal, f55sTankGuid, f55sOtherOwnerGuid,
-                        f55sOtherBotTargetActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
-                if (f55sUnrelatedActionId)
-                    f53bCoordinator->ReleaseReservation(
-                        ReservationType::Heal, f55sUnrelatedTargetGuid, f55sPriestGuid,
-                        f55sUnrelatedActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
+                if (f53bCoordinator)
+                {
+                    if (f55sPriestTargetActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55sTankGuid, f55sPriestGuid,
+                            f55sPriestTargetActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
+                    if (f55sOtherBotTargetActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55sTankGuid, f55sOtherOwnerGuid,
+                            f55sOtherBotTargetActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
+                    if (f55sUnrelatedActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55sUnrelatedTargetGuid, f55sPriestGuid,
+                            f55sUnrelatedActionId, f55sHealSpell ? f55sHealSpell->Id : 0u);
+                }
 
-                auto const reservationsAfterCleanup = f53bCoordinator->GetReservations();
-                f55sCleanup =
+                auto const reservationsAfterCleanup = f53bCoordinator
+                    ? f53bCoordinator->GetReservations()
+                    : std::vector<Reservation>();
+                f55sCleanup = f53bCoordinator &&
                     std::none_of(
                         reservationsAfterCleanup.begin(), reservationsAfterCleanup.end(),
                         [f55sPriestTargetActionId, f55sOtherBotTargetActionId,

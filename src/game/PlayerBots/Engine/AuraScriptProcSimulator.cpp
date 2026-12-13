@@ -258,6 +258,7 @@ struct FlashOfLightChildScriptState
     uint32 effectCount = 0;
     uint32 effectIndexZeroCount = 0;
     uint32 hitCount = 0;
+    uint32 afterHitCount = 0;
     uint32 successfulStartCount = 0;
     uint32 onCastCount = 0;
     uint32 successfulFinishCount = 0;
@@ -329,6 +330,12 @@ public:
     {
         if (s_flashOfLightChildScriptState && missInfo == SPELL_MISS_NONE)
             ++s_flashOfLightChildScriptState->hitCount;
+    }
+
+    void OnAfterHit(Spell* /*spell*/) const override
+    {
+        if (s_flashOfLightChildScriptState)
+            ++s_flashOfLightChildScriptState->afterHitCount;
     }
 
     void OnSuccessfulFinish(Spell* /*spell*/) const override
@@ -1239,6 +1246,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             // Core still delivers the hit callback after effect dispatch even
             // when OnEffectExecute suppressed the Heal effect itself.
             effectVetoState.hitCount == 1 &&
+            effectVetoState.afterHitCount == 1 &&
             effectVetoState.successfulFinishCount == 1 &&
             f56lNoEffects;
         s_flashOfLightChildScriptState = &state;
@@ -1393,7 +1401,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         "[PartyBotSimulator] F56l ScriptEffect child OnEffectExecute veto: "
         "rootCastResult=%u factory=%u init=%u check=%u acceptedCheck=%u "
         "rejectedCheck=%u start=%u onCast=%u effect=%u effect0=%u "
-        "suppressedEffect=%u hit=%u finish=%u targetHealth=%u/%u "
+        "suppressedEffect=%u hit=%u afterHit=%u finish=%u targetHealth=%u/%u "
         "targetHealthUnchanged=%u decoyHealth=%u/%u decoyHealthUnchanged=%u "
         "healerThreatDelta=%.3f/%.3f "
         "decoyHealerThreatDelta=%.3f recipientThreatDelta=%.3f/%.3f "
@@ -1404,8 +1412,8 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         effectVetoState.rejectedCheckCount, effectVetoState.successfulStartCount,
         effectVetoState.onCastCount, effectVetoState.effectCount,
         effectVetoState.effectIndexZeroCount, effectVetoState.suppressedEffectCount,
-        effectVetoState.hitCount, effectVetoState.successfulFinishCount,
-        f56lTargetHealthBefore, f56lTargetHealthAfter,
+        effectVetoState.hitCount, effectVetoState.afterHitCount,
+        effectVetoState.successfulFinishCount, f56lTargetHealthBefore, f56lTargetHealthAfter,
         f56lTargetHealthUnchanged ? 1u : 0u,
         f56lDecoyHealthBefore, f56lDecoyHealthAfter,
         f56lDecoyHealthUnchanged ? 1u : 0u,

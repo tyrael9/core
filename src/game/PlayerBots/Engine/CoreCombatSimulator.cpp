@@ -9027,10 +9027,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             }
 
             priestHealerAI->m_partyCoordinator.reset();
-                }
-            }
-
-            priestHealerAI->m_partyCoordinator.reset();            priestHealerAI->m_partyCoordinatorMapId = 0;
+            priestHealerAI->m_partyCoordinatorMapId = 0;
             priestHealerAI->m_partyCoordinatorInstanceId = 0;
             f53bCoordinator->CloseEncounter(
                 WorldTimer::getMSTime(), "f53b_fixture_cleanup");

@@ -175,7 +175,9 @@ struct SpellScriptFixtureState
     uint32 hitCount = 0;
     uint32 afterHitCount = 0;
     uint32 successfulFinishCount = 0;
+    uint32 suppressedEffectCount = 0;
     bool rejectNextCast = false;
+    bool suppressEffect = false;
 };
 
 SpellScriptFixtureState* s_spellScriptFixtureState = nullptr;
@@ -220,11 +222,19 @@ public:
 
     bool OnEffectExecute(Spell* /*spell*/, SpellEffectIndex effIdx) const override
     {
-        if (s_spellScriptFixtureState)
+        if (!s_spellScriptFixtureState)
+            return true;
+
+        SpellScriptFixtureState& state = *s_spellScriptFixtureState;
+        ++state.effectExecuteCount;
+        if (effIdx == EFFECT_INDEX_0)
         {
-            ++s_spellScriptFixtureState->effectExecuteCount;
-            if (effIdx == EFFECT_INDEX_0)
-                ++s_spellScriptFixtureState->effectIndexZeroCount;
+            ++state.effectIndexZeroCount;
+            if (state.suppressEffect)
+            {
+                ++state.suppressedEffectCount;
+                return false;
+            }
         }
         return true;
     }
@@ -246,6 +256,23 @@ public:
         if (s_spellScriptFixtureState)
             ++s_spellScriptFixtureState->successfulFinishCount;
     }
+};
+
+struct F56xTrialResult
+{
+    SpellCastResult rootCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult childCastResult = SPELL_FAILED_ERROR;
+    uint32 rootHealGain = 0;
+    uint32 childHealGain = 0;
+    uint32 hostileRefCount = 0;
+    float expectedPerReference = 0.0f;
+    float hostile0Delta = 0.0f;
+    float hostile1Delta = 0.0f;
+    bool refsReady = false;
+    bool procCallbacks = false;
+    bool spellCallbacks = false;
+    bool threatParity = false;
+    bool noPendingRootCast = false;
 };
 
 struct FlashOfLightChildScriptState
@@ -3584,6 +3611,14 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     AuraProcFixtureState f56wRecoveryProcState;
     SpellScriptFixtureState f56wRejectedSpellState;
     SpellScriptFixtureState f56wRecoverySpellState;
+    bool f56xPassed = false;
+    bool f56xNoPendingRootCast = false;
+    F56xTrialResult f56xSuppressedTrial;
+    F56xTrialResult f56xRecoveryTrial;
+    AuraProcFixtureState f56xSuppressedProcState;
+    AuraProcFixtureState f56xRecoveryProcState;
+    SpellScriptFixtureState f56xSuppressedSpellState;
+    SpellScriptFixtureState f56xRecoverySpellState;
     uint32 hostileRefCount = 0;
     struct HostileThreatSnapshot
     {
@@ -4103,6 +4138,130 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56wRecoverySpellState.successfulFinishCount == 1;
         f56wNoPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
 
+        // F56x extends the natural Player AuraScript path through a later
+        // child boundary: allow the triggered Lesser Heal through CheckCast,
+        // suppress its actual Heal effect in OnEffectExecute, then prove a
+        // fresh Player root/proc completes both heals without inherited veto.
+        auto f56xRunTrial = [&](
+            AuraProcFixtureState& procState,
+            SpellScriptFixtureState& spellState,
+            bool suppressChildEffect) -> F56xTrialResult
+        {
+            F56xTrialResult result;
+            caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
+            procState = AuraProcFixtureState();
+            procState.rootSpellId = RootHealSpellId;
+            procState.target = caster;
+            s_auraProcFixtureState = &procState;
+            SpellAuraHolder* aura =
+                caster->AddAura(SimulatorAuraSpellId, 0, auraSource);
+            procState.scriptAttached =
+                aura && aura->GetAuraScript() != nullptr;
+
+            spellState = SpellScriptFixtureState();
+            spellState.suppressEffect = suppressChildEffect;
+            s_spellScriptFixtureState = &spellState;
+
+            caster->RemoveAllCooldowns();
+            caster->ResetGCD(rootSpellConst);
+            caster->SetHealth(1);
+            result.refsReady = f56wCaptureHostileRefs();
+            float const hostile0Before =
+                hostile0->GetThreatManager().getThreat(caster);
+            float const hostile1Before =
+                hostile1->GetThreatManager().getThreat(caster);
+
+            result.rootCastResult =
+                caster->CastSpell(caster, rootSpellConst, false);
+            caster->Update(playerUpdateMs, playerUpdateMs);
+            caster->Update(playerUpdateMs, playerUpdateMs);
+
+            uint32 const healthAfter = caster->GetHealth();
+            uint32 const totalHealGain = healthAfter > 1 ? healthAfter - 1 : 0;
+            result.childHealGain = procState.childEffectiveGain;
+            result.rootHealGain = totalHealGain >= result.childHealGain
+                ? totalHealGain - result.childHealGain : 0;
+            result.childCastResult = procState.childCastResult;
+            result.hostile0Delta =
+                hostile0->GetThreatManager().getThreat(caster) - hostile0Before;
+            result.hostile1Delta =
+                hostile1->GetThreatManager().getThreat(caster) - hostile1Before;
+            result.hostileRefCount = f56wHostileRefCount;
+
+            float const classThreatModifier =
+                caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+            float const rootThreat =
+                classThreatModifier *
+                static_cast<float>(result.rootHealGain) *
+                sSpellMgr.GetSpellThreatMultiplier(rootSpellConst);
+            float const childThreat =
+                classThreatModifier *
+                static_cast<float>(result.childHealGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst);
+            float const totalThreat = rootThreat + childThreat;
+            result.expectedPerReference = result.hostileRefCount
+                ? totalThreat / static_cast<float>(result.hostileRefCount)
+                : 0.0f;
+
+            result.procCallbacks =
+                procState.scriptAttached &&
+                procState.rootCastEndCheckProcCount == 1 &&
+                procState.rootCheckProcCount == 2 &&
+                procState.rootAttackerCheckProcCount == 1 &&
+                procState.rootRecipientCheckProcCount == 1 &&
+                procState.childCheckProcCount == 0 &&
+                procState.onProcCount == 1 &&
+                procState.childCastResult == SPELL_CAST_OK;
+            result.spellCallbacks =
+                spellState.factoryCount == 1 &&
+                spellState.initCount == 1 &&
+                spellState.checkCount == 1 &&
+                spellState.acceptedCheckCount == 1 &&
+                spellState.rejectedCheckCount == 0 &&
+                spellState.successfulStartCount == 1 &&
+                spellState.onCastCount == 1 &&
+                spellState.effectExecuteCount == 1 &&
+                spellState.effectIndexZeroCount == 1 &&
+                spellState.suppressedEffectCount ==
+                    (suppressChildEffect ? 1u : 0u) &&
+                spellState.hitCount == 1 &&
+                spellState.afterHitCount == 1 &&
+                spellState.successfulFinishCount == 1;
+            result.threatParity =
+                noFlatThreat &&
+                result.refsReady &&
+                result.expectedPerReference > 0.0f &&
+                f56wAllThreatRefsMatch(result.expectedPerReference);
+            result.noPendingRootCast =
+                !caster->IsNonMeleeSpellCasted(false);
+            return result;
+        };
+
+        f56xSuppressedTrial = f56xRunTrial(
+            f56xSuppressedProcState, f56xSuppressedSpellState, true);
+        f56xRecoveryTrial = f56xRunTrial(
+            f56xRecoveryProcState, f56xRecoverySpellState, false);
+        f56xNoPendingRootCast =
+            f56xSuppressedTrial.noPendingRootCast &&
+            f56xRecoveryTrial.noPendingRootCast;
+        f56xPassed =
+            f56xSuppressedTrial.rootCastResult == SPELL_CAST_OK &&
+            f56xSuppressedTrial.childCastResult == SPELL_CAST_OK &&
+            f56xSuppressedTrial.rootHealGain > 0 &&
+            f56xSuppressedTrial.childHealGain == 0 &&
+            f56xSuppressedTrial.procCallbacks &&
+            f56xSuppressedTrial.spellCallbacks &&
+            f56xSuppressedTrial.threatParity &&
+            f56xRecoveryTrial.rootCastResult == SPELL_CAST_OK &&
+            f56xRecoveryTrial.childCastResult == SPELL_CAST_OK &&
+            f56xRecoveryTrial.rootHealGain > 0 &&
+            f56xRecoveryTrial.childHealGain > 0 &&
+            f56xRecoveryTrial.procCallbacks &&
+            f56xRecoveryTrial.spellCallbacks &&
+            f56xRecoveryTrial.threatParity &&
+            f56xNoPendingRootCast;
+        passed = passed && f56xPassed;
+
         if (caster->HasAura(SimulatorAuraSpellId))
             caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
         f56wAuraRestored = !caster->HasAura(SimulatorAuraSpellId);
@@ -4129,7 +4288,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56wNoPendingRootCast &&
             f56wAuraRestored &&
             f56wScriptSlotRestored;
-        passed = passed && f56wPassed;
+        passed = passed && f56wPassed && f56xPassed;
     }
     while (false);
 
@@ -4295,6 +4454,48 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56w natural AuraScript rejected-child recovery fixture failed.");
+
+
+    sLog.Out(LOG_BASIC, f56xPassed && fixtureCleanupPassed
+        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56x natural AuraScript child effect suppression: "
+        "suppressedRootCast=%u suppressedChildCast=%u suppressedRootHealGain=%u "
+        "suppressedChildHealGain=%u suppressedExpected=%.3f "
+        "suppressedThreat=%.3f/%.3f suppressedEffect=%u "
+        "suppressedProcCallbacks=%u suppressedSpellCallbacks=%u "
+        "recoveryRootCast=%u recoveryChildCast=%u recoveryRootHealGain=%u "
+        "recoveryChildHealGain=%u recoveryExpected=%.3f recoveryThreat=%.3f/%.3f "
+        "recoveryProcCallbacks=%u recoverySpellCallbacks=%u "
+        "hostileRefs=%u noPendingRoot=%u scriptSlotRestored=%u cleanup=%u.",
+        static_cast<uint32>(f56xSuppressedTrial.rootCastResult),
+        static_cast<uint32>(f56xSuppressedTrial.childCastResult),
+        f56xSuppressedTrial.rootHealGain,
+        f56xSuppressedTrial.childHealGain,
+        f56xSuppressedTrial.expectedPerReference,
+        f56xSuppressedTrial.hostile0Delta,
+        f56xSuppressedTrial.hostile1Delta,
+        f56xSuppressedSpellState.suppressedEffectCount,
+        f56xSuppressedTrial.procCallbacks ? 1u : 0u,
+        f56xSuppressedTrial.spellCallbacks ? 1u : 0u,
+        static_cast<uint32>(f56xRecoveryTrial.rootCastResult),
+        static_cast<uint32>(f56xRecoveryTrial.childCastResult),
+        f56xRecoveryTrial.rootHealGain,
+        f56xRecoveryTrial.childHealGain,
+        f56xRecoveryTrial.expectedPerReference,
+        f56xRecoveryTrial.hostile0Delta,
+        f56xRecoveryTrial.hostile1Delta,
+        f56xRecoveryTrial.procCallbacks ? 1u : 0u,
+        f56xRecoveryTrial.spellCallbacks ? 1u : 0u,
+        f56xSuppressedTrial.hostileRefCount,
+        f56xNoPendingRootCast ? 1u : 0u,
+        f56wScriptSlotRestored ? 1u : 0u,
+        fixtureCleanupPassed ? 1u : 0u);
+    if (f56xPassed && fixtureCleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56x let the natural Player AuraScript trigger its Lesser Heal child through CheckCast and the complete callback chain, suppressed only the child Heal effect at OnEffectExecute with exact root-only threat, then completed both heals on a fresh independent proc.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56x natural AuraScript child effect-suppression fixture failed.");
 
     if (passed)
         passed = RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(

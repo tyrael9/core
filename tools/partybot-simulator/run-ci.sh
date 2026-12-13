@@ -2784,6 +2784,68 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56w rejected the natural AuraScript-triggered Lesser Heal at Core SpellScript OnCheckCast with no child heal or child threat, then a fresh independent Player root/proc completed both Core heals with exact combined per-reference threat and restored all temporary state." "$LOG_FILE" >/dev/null
 
+
+f56x_line="$(grep -F '[PartyBotSimulator] F56x natural AuraScript child effect suppression:' "$LOG_FILE" | tail -n 1)"
+for expected in "suppressedRootCast=255" "suppressedChildCast=255" "suppressedChildHealGain=0" "suppressedEffect=1" "suppressedProcCallbacks=1" "suppressedSpellCallbacks=1" "recoveryRootCast=255" "recoveryChildCast=255" "recoveryProcCallbacks=1" "recoverySpellCallbacks=1" "noPendingRoot=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56x_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56x natural AuraScript effect-suppression assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56x_line" <<'PY'
+import math
+import sys
+
+fields = {}
+for token in sys.argv[1].split():
+    if "=" in token:
+        name, value = token.split("=", 1)
+        fields[name] = value
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56x dynamic natural AuraScript effect-suppression assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+suppressed_root = number("suppressedRootHealGain")
+suppressed_child = number("suppressedChildHealGain")
+suppressed_expected = number("suppressedExpected")
+recovery_root = number("recoveryRootHealGain")
+recovery_child = number("recoveryChildHealGain")
+recovery_expected = number("recoveryExpected")
+for field, expected in (("suppressedThreat", suppressed_expected), ("recoveryThreat", recovery_expected)):
+    try:
+        actual = [float(v) for v in fields[field].split("/")]
+    except (KeyError, ValueError):
+        fail(f"malformed {field}")
+    if len(actual) != 2 or not all(math.isfinite(v) for v in actual):
+        fail(f"invalid {field} vector")
+    if expected <= 0 or any(abs(value - expected) > 0.02 for value in actual):
+        fail(f"{field} does not match Core per-reference expectation")
+
+if suppressed_root <= 0 or suppressed_child != 0:
+    fail("the suppressed child changed HP or the root baseline was invalid")
+if recovery_root <= 0 or recovery_child <= 0:
+    fail("the fresh proc did not complete both independent Core heals")
+
+print(
+    "[PartyBotSimulator] PASS: F56x dynamic natural AuraScript child effect-suppression/recovery "
+    f"suppressedRootHeal={suppressed_root:.0f} suppressedChildHeal=0 "
+    f"recoveryRootHeal={recovery_root:.0f} recoveryChildHeal={recovery_child:.0f} "
+    f"suppressedThreatPerReference={suppressed_expected:.3f} "
+    f"recoveryThreatPerReference={recovery_expected:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56x let the natural Player AuraScript trigger its Lesser Heal child through CheckCast and the complete callback chain, suppressed only the child Heal effect at OnEffectExecute with exact root-only threat, then completed both heals on a fresh independent proc." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

@@ -3003,7 +3003,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         scriptSlotRestored ? 1u : 0u, fixtureActorsRemoved ? 1u : 0u);
     if (f56tPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56t followed a rejected-after-CheckCast ScriptEffect child with a separate successful root; the second root healed only its live recipient, credited only that recipient's exact hostile references, and left the failed root's unique hostile without healer threat.");
+            "[PartyBotSimulator] PASS: F56t followed a invalidated-after-CheckCast ScriptEffect child with a separate successful root; the second root healed only its live recipient, credited only that recipient's exact hostile references, and left the failed root's unique hostile without healer threat.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56t failed-root/independent-root isolation fixture failed.");

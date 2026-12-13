@@ -4317,13 +4317,15 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
 
         struct F56yThreatSnapshot
         {
-            Unit* hostile = nullptr;
-            float healerThreatBefore = 0.0f;
-            float secondaryRecipientThreatBefore = 0.0f;
-            bool primary = false;
-            bool secondary = false;
+            Unit* hostile;
+            float healerThreatBefore;
+            float secondaryRecipientThreatBefore;
+            bool primary;
+            bool secondary;
         };
         std::vector<F56yThreatSnapshot> f56yThreatSnapshots;
+        uint32 f56ySecondaryObservedRefCount = 0;
+        bool f56ySecondaryUniqueOnly = false;
         bool f56ySawPrimaryHostile0 = false;
         bool f56ySawPrimaryHostile1 = false;
         bool f56ySawSecondaryHostile0 = false;
@@ -4355,6 +4357,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
         {
+            ++f56ySecondaryObservedRefCount;
             ThreatManager* threatManager = ref->getSource();
             Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
             if (!hostile || !hostile->IsInWorld())
@@ -4386,16 +4389,20 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56ySawSecondaryHostile2 =
                 f56ySawSecondaryHostile2 || hostile == hostile2;
         }
-        f56ySecondaryRefCount =
-            static_cast<uint32>(secondaryTarget->GetHostileRefManager().getSize());
+        f56ySecondaryRefCount = f56ySecondaryObservedRefCount;
+        for (F56yThreatSnapshot const& snapshot : f56yThreatSnapshots)
+            if (snapshot.hostile == hostile2)
+                f56ySecondaryUniqueOnly = snapshot.secondary && !snapshot.primary;
 
         bool const f56yReferencesReady =
             f56yPrimaryRefCount == caster->GetHostileRefManager().getSize() &&
             f56yPrimaryRefCount >= 2 &&
+            f56ySecondaryRefCount ==
+                secondaryTarget->GetHostileRefManager().getSize() &&
             f56ySecondaryRefCount == 3 &&
             f56ySawPrimaryHostile0 && f56ySawPrimaryHostile1 &&
             f56ySawSecondaryHostile0 && f56ySawSecondaryHostile1 &&
-            f56ySawSecondaryHostile2 &&
+            f56ySawSecondaryHostile2 && f56ySecondaryUniqueOnly &&
             f56yThreatSnapshots.size() >= f56yPrimaryRefCount;
 
         f56yRootCastResult =

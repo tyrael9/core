@@ -1230,7 +1230,9 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             effectVetoState.effectCount == 1 &&
             effectVetoState.effectIndexZeroCount == 1 &&
             effectVetoState.suppressedEffectCount == 1 &&
-            effectVetoState.hitCount == 0 &&
+            // Core still delivers the hit callback after effect dispatch even
+            // when OnEffectExecute suppressed the Heal effect itself.
+            effectVetoState.hitCount == 1 &&
             effectVetoState.successfulFinishCount == 1 &&
             f56lNoEffects;
         s_flashOfLightChildScriptState = &state;

@@ -2846,6 +2846,66 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56x let the natural Player AuraScript trigger its Lesser Heal child through CheckCast and the complete callback chain, suppressed only the child Heal effect at OnEffectExecute with exact root-only threat, then completed both heals on a fresh independent proc." "$LOG_FILE" >/dev/null
 
+f56y_line="$(grep -F '[PartyBotSimulator] F56y sibling AuraScript child CheckCast isolation:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=255" "primaryChildCast=10" "secondaryChildCast=255" "primaryChildHeal=0" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
+    if [[ "$f56y_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56y sibling child isolation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56y_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56y dynamic sibling child isolation assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+primary_heal = number("primaryHeal")
+primary_child_heal = number("primaryChildHeal")
+secondary_child_heal = number("secondaryChildHeal")
+primary_refs = number("primaryRefs")
+secondary_refs = number("secondaryRefs")
+primary_expected = number("primaryExpected")
+secondary_expected = number("secondaryExpected")
+shared = [number("sharedThreat0"), number("sharedThreat1")]
+secondary_only = number("secondaryOnlyThreat")
+recipient_delta = number("secondaryRecipientThreatDelta")
+
+if primary_heal <= 0 or primary_child_heal != 0 or secondary_child_heal <= 0:
+    fail("one sibling's failed CheckCast affected the other recipient's Heal outcome")
+if primary_refs < 2 or secondary_refs != 3:
+    fail("unexpected recipient hostile-reference cardinality")
+if primary_expected <= 0 or secondary_expected <= 0:
+    fail("missing positive Core per-reference threat estimate")
+if any(abs(value - (primary_expected + secondary_expected)) > 0.02 for value in shared):
+    fail("shared hostile threat does not equal the two recipient-local Heal shares")
+if abs(secondary_only - secondary_expected) > 0.02:
+    fail("secondary-only hostile received a non-recipient Heal share")
+if abs(recipient_delta) > 0.02:
+    fail("secondary recipient's own threat row changed")
+
+print(
+    "[PartyBotSimulator] PASS: F56y dynamic sibling isolation "
+    f"primaryHeal={primary_heal:.0f} secondaryChildHeal={secondary_child_heal:.0f} "
+    f"sharedThreat={shared[0]:.3f}/{shared[1]:.3f} "
+    f"secondaryOnlyThreat={secondary_only:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56y rejected the first natural AuraScript child at CheckCast while the second sibling child still healed its independent recipient; only the successful sibling received its recipient-scoped Heal threat, shared hostile deltas matched both live recipient sets, and the secondary recipient's threat rows were unchanged." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

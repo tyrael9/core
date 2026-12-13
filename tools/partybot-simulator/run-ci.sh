@@ -2313,7 +2313,7 @@ import re
 import sys
 
 line = sys.argv[1]
-fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", line))
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", line))
 
 def fail(message):
     print(f"[PartyBotSimulator] F56q dynamic contraction assertion failed: {message}.", file=sys.stderr)

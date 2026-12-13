@@ -2732,7 +2732,11 @@ import math
 import re
 import sys
 
-fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+fields = {}
+for token in sys.argv[1].split():
+    if "=" in token:
+        name, value = token.split("=", 1)
+        fields[name] = value
 
 def fail(message):
     print(f"[PartyBotSimulator] F56w dynamic natural AuraScript recovery assertion failed: {message}.", file=sys.stderr)

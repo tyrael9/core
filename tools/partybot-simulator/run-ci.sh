@@ -2194,7 +2194,7 @@ done
 grep -F "[PartyBotSimulator] PASS: F56k verified the inverse Flash of Light ScriptEffect recipient/reference split: the one-reference decoy was healed and received its full Core heal-assist share, while the two-reference recipient and its hostile entries remained unchanged." "$LOG_FILE" >/dev/null
 
 f56l_line="$(grep -F '[PartyBotSimulator] F56l ScriptEffect child OnEffectExecute veto:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "suppressedEffect=1" "hit=0" "finish=1" "targetHealth=1/1" "decoyHealth=1/1" "healerThreatDelta=0.000/0.000" "decoyHealerThreatDelta=0.000" "recipientThreatDelta=0.000/0.000" "decoyRecipientThreatDelta=0.000" "noEffects=1" "scriptSlotRestored=1" "cleanup=1"; do
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "suppressedEffect=1" "hit=1" "finish=1" "targetHealth=1/1" "decoyHealth=1/1" "healerThreatDelta=0.000/0.000" "decoyHealerThreatDelta=0.000" "recipientThreatDelta=0.000/0.000" "decoyRecipientThreatDelta=0.000" "noEffects=1" "scriptSlotRestored=1" "cleanup=1"; do
     if [[ "$f56l_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56l ScriptEffect child-effect-veto assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

@@ -415,8 +415,6 @@ Implementation [a530394](https://github.com/tyrael9/core/commit/a530394e045781a2
 **Boundary:** one named 19750→19993 post-CheckCast hostile-reference contraction topology only. It does not authorize arbitrary ScriptEffect/proc graphs, positive timed-cast admission or production Priest/Paladin healing. Unknown graphs remain fail-closed; preserve `m_timer > 0` and keep healer actions unregistered.
 
 
-**Boundary:** one real 19750→19993 child path with a hostile-reference mutation after CheckCast acceptance only. It does not authorize arbitrary ScriptEffect graphs, positive timed-cast admission, production Priest/Paladin healing or H3 completion. Unknown graphs remain fail-closed; preserve `m_timer > 0`.
-
 ## F57a — deferred cast-time veto regression (trusted runtime validated)
 
 F57a is a negative safety regression for the existing Core guard in `Spell::prepare` that rejects deferred Engine heal effects when the resolved cast timer is nonzero. It does not remove that guard and does not authorize a timed heal.

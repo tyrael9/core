@@ -2847,7 +2847,7 @@ PY
 grep -F "[PartyBotSimulator] PASS: F56x let the natural Player AuraScript trigger its Lesser Heal child through CheckCast and the complete callback chain, suppressed only the child Heal effect at OnEffectExecute with exact root-only threat, then completed both heals on a fresh independent proc." "$LOG_FILE" >/dev/null
 
 f56y_line="$(grep -F '[PartyBotSimulator] F56y sibling AuraScript child CheckCast isolation:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCast=255" "primaryChildCast=10" "secondaryChildCast=255" "primaryChildHeal=0" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
+for expected in "rootCast=255" "primaryChildCast=10" "secondaryChildCast=255" "primaryChildHeal=0" "secondaryRefs=4" "secondaryOnlyUnique=1" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
     if [[ "$f56y_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56y sibling child isolation assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -2886,7 +2886,7 @@ recipient_delta = number("secondaryRecipientThreatDelta")
 
 if primary_heal <= 0 or primary_child_heal != 0 or secondary_child_heal <= 0:
     fail("one sibling's failed CheckCast affected the other recipient's Heal outcome")
-if primary_refs < 2 or secondary_refs != 3:
+if primary_refs < 2 or secondary_refs != 4:
     fail("unexpected recipient hostile-reference cardinality")
 if primary_expected <= 0 or secondary_expected <= 0:
     fail("missing positive Core per-reference threat estimate")

@@ -1909,7 +1909,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55r real Core Group::Disband removed e
     exit 1
 fi
 f55r_state_line="$(grep -F '[PartyBotSimulator] F55r real Group::Disband HealReservation lifecycle:' "$LOG_FILE" | tail -n 1)"
-for expected in coordinatorShared=1 encounterActiveBefore=1 rowsSeeded=1 rowsPresentBefore=1 disbanded=1 allMembersUngrouped=1 allBotsObservedNoGroup=1 allBotCoordinatorsReleased=1 encounterClosed=1 allHealRowsCleared=1 noActionRowsRetained=1 cleanup=1; do
+for expected in sourceReady=1 botCoordinatorsReacquired=1 coordinatorShared=1 encounterActiveBefore=1 rowsSeeded=1 rowsPresentBefore=1 disbanded=1 allMembersUngrouped=1 allBotsObservedNoGroup=1 allBotCoordinatorsReleased=1 encounterClosed=1 allHealRowsCleared=1 noActionRowsRetained=1 cleanup=1; do
     if [[ "$f55r_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55r Group::Disband cleanup assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

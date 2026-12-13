@@ -3959,6 +3959,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56wRejectedSpellState.rejectNextCast = true;
         s_spellScriptFixtureState = &f56wRejectedSpellState;
         caster->RemoveAllCooldowns();
+        caster->ResetGCD(rootSpellConst);
         caster->SetHealth(1);
         bool const f56wRejectedRefsReady = f56wCaptureHostileRefs();
         float const f56wRejectedHostile0Before =

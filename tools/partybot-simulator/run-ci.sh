@@ -2239,12 +2239,62 @@ done
 grep -F "[PartyBotSimulator] PASS: F56o invalidated the real 19993 recipient after OnCheckCast accepted and from OnSuccessfulStart; Core applied no child Heal or heal-assist threat, and the independent control recipient remained unchanged." "$LOG_FILE" >/dev/null
 
 f56p_line="$(grep -F '[PartyBotSimulator] F56p child impact-time hostile-reference expansion:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "addedReference=1" "initialRecipientRefs=1" "finalRecipientRefs=2" "decoyHealth=1/77" "decoyHealGain=76" "controlHealth=1/1" "healerThreatDelta=19.000/0.000/19.000" "expectedPerReference=19.000" "decoyRecipientThreatDelta=0.000/0.000" "controlRecipientThreatDelta=0.000/0.000" "callbacksOrdered=1" "threatParity=1" "noCrossRecipientThreat=1" "scriptSlotRestored=1" "cleanup=1"; do
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "addedReference=1" "initialRecipientRefs=1" "finalRecipientRefs=2" "controlHealth=1/1" "decoyRecipientThreatDelta=0.000/0.000" "controlRecipientThreatDelta=0.000/0.000" "callbacksOrdered=1" "threatParity=1" "noCrossRecipientThreat=1" "scriptSlotRestored=1" "cleanup=1"; do
     if [[ "$f56p_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56p impact-time recipient-reference assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
+# Heal amount and per-reference threat are Core-derived and may vary with the
+# real child spell's effective heal. Validate the measured health delta and
+# compare every hostile threat delta to the expected value emitted by the
+# simulator's independently checked Core formula; do not pin one RNG outcome.
+python3 - "$f56p_line" <<'PY'
+import math
+import re
+import sys
+
+line = sys.argv[1]
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", line))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56p dynamic impact assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def required(name):
+    value = fields.get(name)
+    if value is None:
+        fail(f"missing {name}")
+    return value
+
+try:
+    before, after = (int(value) for value in required("decoyHealth").split("/"))
+    heal_gain = int(required("decoyHealGain"))
+    expected_per_reference = float(required("expectedPerReference"))
+    threat_deltas = [float(value) for value in required("healerThreatDelta").split("/")]
+except (TypeError, ValueError):
+    fail("malformed dynamic health or threat values")
+
+if before != 1:
+    fail(f"unexpected decoy health baseline {before}")
+if heal_gain <= 0 or after - before != heal_gain:
+    fail(f"decoy HP delta {after - before} does not equal effective heal {heal_gain}")
+if not math.isfinite(expected_per_reference) or expected_per_reference <= 0:
+    fail(f"invalid Core-derived expected per-reference threat {expected_per_reference}")
+if len(threat_deltas) != 3 or not all(math.isfinite(value) for value in threat_deltas):
+    fail("expected three finite hostile threat deltas")
+
+expected_deltas = (expected_per_reference, 0.0, expected_per_reference)
+for index, (actual, expected) in enumerate(zip(threat_deltas, expected_deltas)):
+    if abs(actual - expected) > 0.02:
+        fail(f"hostile[{index}] threat delta {actual:.3f} != Core-derived {expected:.3f}")
+
+print(
+    "[PartyBotSimulator] PASS: F56p dynamic impact values "
+    f"healGain={heal_gain} expectedPerReference={expected_per_reference:.3f} "
+    f"threat={threat_deltas[0]:.3f}/{threat_deltas[1]:.3f}/{threat_deltas[2]:.3f}."
+)
+PY
 grep -F "[PartyBotSimulator] PASS: F56p added a second live hostile reference to the real 19993 child recipient after CheckCast acceptance; Core split the child heal-assist threat over the updated two-reference set and left control/recipient threat entries unchanged." "$LOG_FILE" >/dev/null
 
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"

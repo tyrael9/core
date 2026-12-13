@@ -429,7 +429,7 @@ Trusted [#49082404345](https://github.com/tyrael9/core/actions/runs/49082404345)
 
 
 
-## F56q — live hostile-reference contraction after accepted child CheckCast (implemented; aggregate Trusted acceptance pending)
+## F56q — live hostile-reference contraction after accepted child CheckCast (aggregate Trusted runtime accepted)
 
 F56q is the inverse of F56p. The preceding real 19750→19993 child fixture leaves the exact recipient with two live hostile references. After the child's real `OnCheckCast` accepts, the temporary child SpellScript calls the pinned Core `HostileRefManager::deleteReference()` from `OnSuccessfulStart` to remove the secondary hostile reference before the Heal effect. The fixture requires the set to contract from two references to exactly the surviving hostile0 reference; a positive Core Heal; the full Core-derived heal-assist threat only on hostile0; zero healer threat on hostile1/hostile2; the removed hostile's recipient-side ThreatManager row to disappear; no change to the control recipient's HP/threat or surviving recipient-side threat; callback order through OnAfterHit/finish; ScriptMgr restoration and actor cleanup.
 

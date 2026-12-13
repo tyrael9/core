@@ -930,6 +930,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     bool f56oNoHeal = false;
     bool f56oNoThreat = false;
     bool f56oPassed = false;
+    FlashOfLightChildScriptState dynamicReferenceState;
     SpellCastResult f56pRootCastResult = SPELL_FAILED_ERROR;
     uint32 f56pTargetHealthBefore = 0;
     uint32 f56pTargetHealthAfter = 0;
@@ -1540,7 +1541,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         // its real CheckCast has been accepted. A second hostile is attached from
         // OnSuccessfulStart; Core's subsequent Heal must use the new two-reference
         // set for heal-assist threat instead of the stale pre-check count of one.
-        FlashOfLightChildScriptState dynamicReferenceState;
+        dynamicReferenceState = FlashOfLightChildScriptState();
         dynamicReferenceState.addHostileReferenceOnStart = hostile0;
         dynamicReferenceState.addReferenceRecipientOnStart = decoyTarget;
         s_flashOfLightChildScriptState = &dynamicReferenceState;

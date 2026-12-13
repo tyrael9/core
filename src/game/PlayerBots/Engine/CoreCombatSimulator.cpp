@@ -26321,11 +26321,69 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 "[PartyBotSimulator] PASS: F52g-C8 transferred the resurrection caster through real Core Map::Remove/Map::Add into a distinct dungeon instance; OnMapLeave released only its source-shard reservations, preserved another Bot's source shard/row, acquired a destination coordinator and fresh snapshot, and safely restored the caster to the original coordinator without a resurrection offer.");
 
         // F55r: a real Group::Disband removes every member without invoking
-        // PartyBotAI::OnMapLeave. Each Bot must discover the missing Group on
-        // its next owning-Map NewEngine update; the first such update closes
-        // the single shared encounter and clears Heal rows owned by every Bot.
-        bool f55rCoordinatorShared = false;
-        bool f55rEncounterActiveBefore = false;
+        // PartyBotAI::OnMapLeave. Establish a fresh active encounter after F52f's
+        // deliberate wipe/recovery test, and reacquire the current source shard
+        // after the intervening Map-transfer fixtures before seeding reservations.
+        bool f55rSourceReady = group && group->GetId() &&
+            players.size() == 5u && botAIs.size() == 4u &&
+            group->GetMembersCount() == players.size() &&
+            group->GetMemberSlots().size() == players.size();
+        if (f55rSourceReady)
+            for (Player const* member : players)
+                f55rSourceReady = f55rSourceReady && member &&
+                    member->IsInWorld() && member->IsAlive() &&
+                    member->GetMap() == &map && member->GetGroup() == group.get();
+
+        bool f55rBotCoordinatorsReacquired = f55rSourceReady;
+        std::shared_ptr<PartyCoordinator> f55rCoordinator;
+        if (f55rSourceReady)
+        {
+            // The preceding wipe fixture intentionally left the Group out of
+            // combat. Start a new encounter through Core's normal observation
+            // path rather than borrowing the already-closed wipe coordinator.
+            players[0]->SetInCombatState();
+            for (std::size_t index = 0; index < botAIs.size(); ++index)
+            {
+                std::unique_ptr<PartyBotAI>& ai = botAIs[index];
+                if (!ai || !players[index + 1])
+                {
+                    f55rBotCoordinatorsReacquired = false;
+                    continue;
+                }
+                if (ai->m_partyCoordinator &&
+                    ai->m_partyCoordinatorMapId == map.GetId() &&
+                    ai->m_partyCoordinatorInstanceId == map.GetInstanceId())
+                    ai->m_partyCoordinator->InvalidateSnapshot();
+                ai->m_updateTimer.Reset(1000);
+                ai->UpdateAI(1000);
+
+                if (!ai->m_partyCoordinator)
+                {
+                    f55rBotCoordinatorsReacquired = false;
+                    continue;
+                }
+                if (!f55rCoordinator)
+                    f55rCoordinator = ai->m_partyCoordinator;
+                f55rBotCoordinatorsReacquired =
+                    f55rBotCoordinatorsReacquired &&
+                    ai->m_partyCoordinator == f55rCoordinator &&
+                    ai->m_partyCoordinatorMapId == map.GetId() &&
+                    ai->m_partyCoordinatorInstanceId == map.GetInstanceId();
+            }
+        }
+
+        bool f55rCoordinatorShared = f55rSourceReady &&
+            f55rBotCoordinatorsReacquired && f55rCoordinator &&
+            std::all_of(botAIs.begin(), botAIs.end(),
+                [&f55rCoordinator, &map](std::unique_ptr<PartyBotAI> const& ai)
+                {
+                    return ai && ai->m_partyCoordinator == f55rCoordinator &&
+                        ai->m_partyCoordinatorMapId == map.GetId() &&
+                        ai->m_partyCoordinatorInstanceId == map.GetInstanceId();
+                });
+        bool f55rEncounterActiveBefore = f55rCoordinatorShared &&
+            f55rCoordinator->HasActiveEncounter() &&
+            f55rCoordinator->GetEncounterId() != 0;
         bool f55rRowsSeeded = false;
         bool f55rRowsPresentBefore = false;
         bool f55rGroupDisbanded = false;
@@ -26347,16 +26405,6 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
         };
         uint32 const f55rNowMs = WorldTimer::getMSTime();
         SpellEntry const* const f55rHealSpell = sSpellMgr.GetSpellEntry(2050);
-        f55rCoordinatorShared = wipeCoordinator && botAIs.size() == 4 &&
-            std::all_of(botAIs.begin(), botAIs.end(),
-                [&wipeCoordinator, &map](std::unique_ptr<PartyBotAI> const& ai)
-                {
-                    return ai && ai->m_partyCoordinator == wipeCoordinator &&
-                        ai->m_partyCoordinatorMapId == map.GetId() &&
-                        ai->m_partyCoordinatorInstanceId == map.GetInstanceId();
-                });
-        f55rEncounterActiveBefore = f55rCoordinatorShared &&
-            wipeCoordinator->HasActiveEncounter() && wipeCoordinator->GetEncounterId() != 0;
         bool f55rSeedResults[4] = {};
         if (f55rEncounterActiveBefore && f55rHealSpell &&
             f55rTargetA && f55rTargetB && f55rTargetA != f55rTargetB)
@@ -26381,12 +26429,12 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             {
                 rows[index].expiresAtMs = f55rNowMs + 60000u;
                 rows[index].spellId = f55rHealSpell->Id;
-                f55rActionIds[index] = wipeCoordinator->NextActionId();
+                f55rActionIds[index] = f55rCoordinator->NextActionId();
                 rows[index].actionId = f55rActionIds[index];
                 f55rSeedResults[index] =
                     f55rOwners[index] && f55rActionIds[index] &&
                     f55rOwners[index] != rows[index].targetGuid &&
-                    wipeCoordinator->TryReserve(rows[index], f55rNowMs);
+                    f55rCoordinator->TryReserve(rows[index], f55rNowMs);
             }
             f55rRowsSeeded = std::all_of(
                 std::begin(f55rSeedResults), std::end(f55rSeedResults),
@@ -26394,7 +26442,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             auto hasF55rAction = [&](ActionId actionId,
                                      Guid targetGuid, Guid ownerGuid)
             {
-                auto const& reservations = wipeCoordinator->GetReservations();
+                auto const& reservations = f55rCoordinator->GetReservations();
                 return std::any_of(reservations.begin(), reservations.end(),
                     [actionId, targetGuid, ownerGuid, f55rHealSpell](Reservation const& row)
                     {
@@ -26450,10 +26498,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 }
                 f55rAllBotsObservedNoGroup = allObserved;
                 f55rAllBotCoordinatorsReleased = allReleased;
-                f55rEncounterClosed = !wipeCoordinator->HasActiveEncounter() &&
-                    wipeCoordinator->GetEncounterId() == 0;
+                f55rEncounterClosed = !f55rCoordinator->HasActiveEncounter() &&
+                    f55rCoordinator->GetEncounterId() == 0;
                 auto const& reservationsAfterDisband =
-                    wipeCoordinator->GetReservations();
+                    f55rCoordinator->GetReservations();
                 f55rAllHealRowsCleared = f55rEncounterClosed &&
                     std::none_of(reservationsAfterDisband.begin(),
                         reservationsAfterDisband.end(),
@@ -26473,16 +26521,16 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
 
         // Best-effort exact cleanup also covers partial fixture seeding or a
         // failed precondition without masking the acceptance flags above.
-        if (wipeCoordinator && f55rHealSpell)
+        if (f55rCoordinator && f55rHealSpell)
             for (uint32 index = 0; index < 4; ++index)
                 if (f55rActionIds[index])
-                    wipeCoordinator->ReleaseReservation(
+                    f55rCoordinator->ReleaseReservation(
                         ReservationType::Heal,
                         index == 2 ? f55rTargetB : f55rTargetA,
                         f55rOwners[index], f55rActionIds[index],
                         f55rHealSpell->Id);
-        auto const reservationsAfterF55rCleanup = wipeCoordinator
-            ? wipeCoordinator->GetReservations()
+        auto const reservationsAfterF55rCleanup = f55rCoordinator
+            ? f55rCoordinator->GetReservations()
             : std::vector<Reservation>();
         f55rCleanup = std::none_of(
             reservationsAfterF55rCleanup.begin(), reservationsAfterF55rCleanup.end(),
@@ -26494,6 +26542,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                               row.actionId) != std::end(f55rActionIds);
             });
         f55rGroupDisbandCleanupPassed =
+            f55rSourceReady && f55rBotCoordinatorsReacquired &&
             f55rCoordinatorShared && f55rEncounterActiveBefore &&
             f55rRowsSeeded && f55rRowsPresentBefore &&
             f55rGroupDisbanded && f55rAllMembersUngrouped &&
@@ -26502,7 +26551,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             f55rNoActionRowsRetained && f55rCleanup;
         sLog.Out(LOG_BASIC,
             f55rGroupDisbandCleanupPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F55r real Group::Disband HealReservation lifecycle: coordinatorShared=%u encounterActiveBefore=%u rowsSeeded=%u rowsPresentBefore=%u disbanded=%u allMembersUngrouped=%u allBotsObservedNoGroup=%u allBotCoordinatorsReleased=%u encounterClosed=%u allHealRowsCleared=%u noActionRowsRetained=%u cleanup=%u.",
+            "[PartyBotSimulator] F55r real Group::Disband HealReservation lifecycle: sourceReady=%u botCoordinatorsReacquired=%u groupMembers=%u coordinatorShared=%u encounterActiveBefore=%u rowsSeeded=%u rowsPresentBefore=%u disbanded=%u allMembersUngrouped=%u allBotsObservedNoGroup=%u allBotCoordinatorsReleased=%u encounterClosed=%u allHealRowsCleared=%u noActionRowsRetained=%u cleanup=%u.",
+            f55rSourceReady ? 1u : 0u,
+            f55rBotCoordinatorsReacquired ? 1u : 0u,
+            group ? group->GetMembersCount() : 0u,
             f55rCoordinatorShared ? 1u : 0u,
             f55rEncounterActiveBefore ? 1u : 0u,
             f55rRowsSeeded ? 1u : 0u,

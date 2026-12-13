@@ -1489,3 +1489,28 @@ F56x extends the natural Player AuraScript → triggered Lesser Heal path beyond
 Implementation and corrected callback expectations are on [97bfe315](https://github.com/tyrael9/core/commit/97bfe31552a7ca946483e1ee90e5b51ac81bda79). Trusted push [#49153903507](https://github.com/tyrael9/core/actions/runs/49153903507) passed the Linux ARM64 / Vanilla 5875 build, pure Engine tests, report collector, harness/fixture-secret preflight, Core-backed simulator, dynamic numeric assertions and aggregate Runtime wrapper. The simulator reported `CoreMapLifecycle=1`, every Test-map stage passed, `passed=1 exitCode=0`, normal GDB/timeout exits and aggregate Runtime PASS. The matching PR-safe run [#49153908804](https://github.com/tyrael9/core/actions/runs/49153908804) passed public validation; the generic CI Build workflow was skipped by path filtering and the PR-safe job correctly did not run the secret-backed simulator. The preceding trusted attempt [#49152342888](https://github.com/tyrael9/core/actions/runs/49152342888) exposed the fixture's incorrect expectation that OnHit fires after the Heal effect is vetoed; [97bfe315](https://github.com/tyrael9/core/commit/97bfe31552a7ca946483e1ee90e5b51ac81bda79) aligns the assertion with Core's actual callback order and records OnHit/OnAfterHit/Finish separately.
 
 **Boundary:** F56x is one named natural AuraScript child-effect-suppression/recovery proof, not general effect-graph or threat closure. It does not authorize production Priest healing, a Paladin adapter, or positive timed casts. Keep unsupported graphs fail-closed, preserve the `m_timer > 0` veto, and leave healer actions unregistered.
+
+## F56y — natural AuraScript sibling child CheckCast isolation (aggregate Trusted runtime accepted)
+
+F56y extends the natural Player-cast AuraScript proc fixture with two sibling Lesser Heal child casts in a single OnProc callback. The first child targets the Player healer itself and is rejected by the real Core SpellScript OnCheckCast callback with SPELL_FAILED_BAD_TARGETS; the second child targets an independent friendly Creature and must still complete. This tests sibling-local CheckCast failure semantics, not a fresh-root recovery path.
+
+Trusted marker from [#49169704611](https://github.com/tyrael9/core/actions/runs/49169704611):
+
+```text
+rootCast=255 primaryChildCast=10 secondaryChildCast=255
+primaryHeal=329 primaryChildHeal=0 secondaryChildHeal=52
+primaryRefs=4 secondaryRefs=4
+primaryExpected=41.125 secondaryExpected=6.500
+sharedThreat0=47.625 sharedThreat1=47.625
+secondaryOnlyThreat=6.500 secondaryRecipientThreatDelta=0.000
+secondaryOnlyUnique=1 procCallbacks=1 spellCallbacks=1
+threatParity=1 recipientRowsUnchanged=1 pendingRoot=1 cleanup=1
+```
+
+The root contributes 329 HP effective healing. The rejected primary child contributes neither Heal nor child threat. Its sibling contributes 52 HP to the secondary recipient. The two shared hostile-reference rows receive exactly the sum 41.125 + 6.500 = 47.625; the separate secondary-only hostile receives only 6.500; the secondary recipient's own threat rows do not change. The complete live reference sets are four references each. The proc callback ran once; two child SpellScript instances reached factory/init/check, with one accepted and one rejected, and only the accepted child reached successful Start, OnCast, effect, OnHit, OnAfterHit and successful Finish. No pending root cast remained, and the AuraScript, SpellScript slot, temporary actors and fixture resources were restored.
+
+The first attempt on [#49159133866](https://github.com/tyrael9/core/actions/runs/49159133866) correctly caught that the originally selected secondary-only hostile had become a shared reference during earlier F56g/F56h cases. The fixture now creates a fresh hostile attached only to the secondary recipient and validates its identity in the complete union; it does not weaken reference or threat assertions. The source/runner correction is in [93626b8](https://github.com/tyrael9/core/commit/93626b83f3ad6c3fe2107ca3b4f56cabe55983eb), [908b57c](https://github.com/tyrael9/core/commit/908b57c53cad29bc3d5935096cebbdfc61a5a23e) and [e4d6fb5](https://github.com/tyrael9/core/commit/e4d6fb5041ada28551ae20ddf0f8b66dbbc4caad).
+
+Trusted [#49169704611](https://github.com/tyrael9/core/actions/runs/49169704611) passed pure Engine tests, report collector, full Linux ARM64 / Vanilla 5875 build, simulator harness and fixture-secret preflight, Core-backed simulator, dynamic assertions and aggregate Runtime wrapper. The simulator reported CoreMapLifecycle=1, every Test-map stage passed, passed=1 exitCode=0, normal GDB/timeout exits and aggregate Runtime PASS. Artifact [#16699219444](https://github.com/tyrael9/core/actions/runs/49169704611/artifacts/16699219444). Matching PR-safe [#49169709457](https://github.com/tyrael9/core/actions/runs/49169709457) passed public validation; its secret-backed runtime was skipped by policy.
+
+Boundary: F56y accepts this one natural AuraScript sibling ordering and recipient/threat topology only. It does not prove every proc graph, arbitrary-depth recursion, all child failure modes, positive timed-cast admission or production healer permission. Preserve fail-closed handling of unknown graphs and the m_timer > 0 veto; keep healer actions unregistered.

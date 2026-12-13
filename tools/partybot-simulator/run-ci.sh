@@ -2906,6 +2906,65 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56y rejected the first natural AuraScript child at CheckCast while the second sibling child still healed its independent recipient; only the successful sibling received its recipient-scoped Heal threat, shared hostile deltas matched both live recipient sets, and the secondary recipient's threat rows were unchanged." "$LOG_FILE" >/dev/null
 
+f56z_line="$(grep -F '[PartyBotSimulator] F56z sibling success then CheckCast rejection isolation:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=255" "firstChildCast=255" "secondChildCast=10" "rejectedSecondChildHeal=0" "secondaryRefs=4" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
+    if [[ "$f56z_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56z sibling success/rejected-later assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56z_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56z dynamic sibling success/rejection assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+root_heal = number("rootHeal")
+first_child_heal = number("firstChildHeal")
+rejected_second_heal = number("rejectedSecondChildHeal")
+primary_refs = number("primaryRefs")
+secondary_refs = number("secondaryRefs")
+root_expected = number("rootExpected")
+first_child_expected = number("firstChildExpected")
+shared = [number("sharedThreat0"), number("sharedThreat1")]
+secondary_only = number("secondaryOnlyThreat")
+recipient_delta = number("secondaryRecipientThreatDelta")
+
+if root_heal <= 0 or first_child_heal <= 0 or rejected_second_heal != 0:
+    fail("the later rejected sibling erased or added Heal effects instead of preserving only the first child")
+if primary_refs < 2 or secondary_refs != 4:
+    fail("unexpected recipient hostile-reference cardinality")
+if root_expected <= 0 or first_child_expected <= 0:
+    fail("missing positive root/first-child Core threat shares")
+if any(abs(value - (root_expected + first_child_expected)) > 0.02 for value in shared):
+    fail("shared hostile threat does not retain both successful root and first-child Heal shares")
+if abs(secondary_only) > 0.02:
+    fail("rejected second child credited threat to its secondary-only hostile")
+if abs(recipient_delta) > 0.02:
+    fail("secondary recipient threat rows changed despite its child CheckCast rejection")
+
+print(
+    "[PartyBotSimulator] PASS: F56z dynamic sibling success/rejection isolation "
+    f"rootHeal={root_heal:.0f} firstChildHeal={first_child_heal:.0f} rejectedSecondChildHeal=0 "
+    f"sharedThreat={shared[0]:.3f}/{shared[1]:.3f} secondaryOnlyThreat={secondary_only:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56z completed the first AuraScript sibling child and retained its Heal/threat effects when the second sibling was rejected at CheckCast; the rejected sibling produced no Heal/threat and did not alter the secondary recipient's threat rows." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

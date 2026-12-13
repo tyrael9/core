@@ -834,6 +834,8 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     float f56lRecipientThreatDelta0 = 0.0f;
     float f56lRecipientThreatDelta1 = 0.0f;
     float f56lDecoyRecipientThreatDelta = 0.0f;
+    bool f56lTargetHealthUnchanged = false;
+    bool f56lDecoyHealthUnchanged = false;
     bool f56lNoEffects = false;
     bool f56lPassed = false;
     SpellCastResult f56jRootCastResult = SPELL_FAILED_ERROR;
@@ -1209,9 +1211,13 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         f56lDecoyRecipientThreatDelta =
             hostile2->GetThreatManager().getThreat(decoyTarget) -
             f56lDecoyRecipientThreatBefore;
+        f56lTargetHealthUnchanged =
+            f56lTargetHealthAfter == f56lTargetHealthBefore;
+        f56lDecoyHealthUnchanged =
+            f56lDecoyHealthAfter == f56lDecoyHealthBefore;
         f56lNoEffects =
-            f56lTargetHealthAfter == f56lTargetHealthBefore &&
-            f56lDecoyHealthAfter == f56lDecoyHealthBefore &&
+            f56lTargetHealthUnchanged &&
+            f56lDecoyHealthUnchanged &&
             Near(f56lHealerThreatDelta0, 0.0f) &&
             Near(f56lHealerThreatDelta1, 0.0f) &&
             Near(f56lDecoyHealerThreatDelta, 0.0f) &&
@@ -1388,7 +1394,8 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         "rootCastResult=%u factory=%u init=%u check=%u acceptedCheck=%u "
         "rejectedCheck=%u start=%u onCast=%u effect=%u effect0=%u "
         "suppressedEffect=%u hit=%u finish=%u targetHealth=%u/%u "
-        "decoyHealth=%u/%u healerThreatDelta=%.3f/%.3f "
+        "targetHealthUnchanged=%u decoyHealth=%u/%u decoyHealthUnchanged=%u "
+        "healerThreatDelta=%.3f/%.3f "
         "decoyHealerThreatDelta=%.3f recipientThreatDelta=%.3f/%.3f "
         "decoyRecipientThreatDelta=%.3f noEffects=%u scriptSlotRestored=%u cleanup=%u.",
         static_cast<uint32>(f56lRootCastResult),
@@ -1399,7 +1406,9 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         effectVetoState.effectIndexZeroCount, effectVetoState.suppressedEffectCount,
         effectVetoState.hitCount, effectVetoState.successfulFinishCount,
         f56lTargetHealthBefore, f56lTargetHealthAfter,
+        f56lTargetHealthUnchanged ? 1u : 0u,
         f56lDecoyHealthBefore, f56lDecoyHealthAfter,
+        f56lDecoyHealthUnchanged ? 1u : 0u,
         f56lHealerThreatDelta0, f56lHealerThreatDelta1,
         f56lDecoyHealerThreatDelta,
         f56lRecipientThreatDelta0, f56lRecipientThreatDelta1,

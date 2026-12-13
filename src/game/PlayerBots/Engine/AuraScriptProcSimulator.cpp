@@ -4224,7 +4224,11 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 spellState.effectIndexZeroCount == 1 &&
                 spellState.suppressedEffectCount ==
                     (suppressChildEffect ? 1u : 0u) &&
-                spellState.hitCount == 1 &&
+                // A direct Heal's OnHit is reached only when Core actually
+                // calculates a Heal amount. If OnEffectExecute vetoes the
+                // effect, HandleEffects returns before SpellEffects dispatch,
+                // so OnHit is correctly absent while OnAfterHit/finish remain.
+                spellState.hitCount == (suppressChildEffect ? 0u : 1u) &&
                 spellState.afterHitCount == 1 &&
                 spellState.successfulFinishCount == 1;
             result.threatParity =
@@ -4462,9 +4466,11 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "suppressedRootCast=%u suppressedChildCast=%u suppressedRootHealGain=%u "
         "suppressedChildHealGain=%u suppressedExpected=%.3f "
         "suppressedThreat=%.3f/%.3f suppressedEffect=%u "
+        "suppressedHit=%u suppressedAfterHit=%u suppressedFinish=%u "
         "suppressedProcCallbacks=%u suppressedSpellCallbacks=%u "
         "recoveryRootCast=%u recoveryChildCast=%u recoveryRootHealGain=%u "
         "recoveryChildHealGain=%u recoveryExpected=%.3f recoveryThreat=%.3f/%.3f "
+        "recoveryHit=%u recoveryAfterHit=%u recoveryFinish=%u "
         "recoveryProcCallbacks=%u recoverySpellCallbacks=%u "
         "hostileRefs=%u noPendingRoot=%u scriptSlotRestored=%u cleanup=%u.",
         static_cast<uint32>(f56xSuppressedTrial.rootCastResult),
@@ -4475,6 +4481,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56xSuppressedTrial.hostile0Delta,
         f56xSuppressedTrial.hostile1Delta,
         f56xSuppressedSpellState.suppressedEffectCount,
+        f56xSuppressedSpellState.hitCount,
+        f56xSuppressedSpellState.afterHitCount,
+        f56xSuppressedSpellState.successfulFinishCount,
         f56xSuppressedTrial.procCallbacks ? 1u : 0u,
         f56xSuppressedTrial.spellCallbacks ? 1u : 0u,
         static_cast<uint32>(f56xRecoveryTrial.rootCastResult),
@@ -4484,6 +4493,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56xRecoveryTrial.expectedPerReference,
         f56xRecoveryTrial.hostile0Delta,
         f56xRecoveryTrial.hostile1Delta,
+        f56xRecoverySpellState.hitCount,
+        f56xRecoverySpellState.afterHitCount,
+        f56xRecoverySpellState.successfulFinishCount,
         f56xRecoveryTrial.procCallbacks ? 1u : 0u,
         f56xRecoveryTrial.spellCallbacks ? 1u : 0u,
         f56xSuppressedTrial.hostileRefCount,

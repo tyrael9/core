@@ -2786,7 +2786,7 @@ grep -F "[PartyBotSimulator] PASS: F56w rejected the natural AuraScript-triggere
 
 
 f56x_line="$(grep -F '[PartyBotSimulator] F56x natural AuraScript child effect suppression:' "$LOG_FILE" | tail -n 1)"
-for expected in "suppressedRootCast=255" "suppressedChildCast=255" "suppressedChildHealGain=0" "suppressedEffect=1" "suppressedProcCallbacks=1" "suppressedSpellCallbacks=1" "recoveryRootCast=255" "recoveryChildCast=255" "recoveryProcCallbacks=1" "recoverySpellCallbacks=1" "noPendingRoot=1" "scriptSlotRestored=1" "cleanup=1"; do
+for expected in "suppressedRootCast=255" "suppressedChildCast=255" "suppressedChildHealGain=0" "suppressedEffect=1" "suppressedHit=0" "suppressedAfterHit=1" "suppressedFinish=1" "suppressedProcCallbacks=1" "suppressedSpellCallbacks=1" "recoveryRootCast=255" "recoveryChildCast=255" "recoveryHit=1" "recoveryAfterHit=1" "recoveryFinish=1" "recoveryProcCallbacks=1" "recoverySpellCallbacks=1" "noPendingRoot=1" "scriptSlotRestored=1" "cleanup=1"; do
     if [[ "$f56x_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56x natural AuraScript effect-suppression assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

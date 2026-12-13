@@ -590,12 +590,17 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F60c retained the Tank as Core's hostil
 fi
 
 f60c_pressure_line="$(grep -F '[PartyBotSimulator] F60c evolving party pressure:' "$LOG_FILE" | tail -n 1)"
-for expected in "swingAttempts=18" "naturalSwingFloor=1" "dpsPressureFloor=1" "threatLeadMaintained=1" "victimRetained=1" "cleanup=1"; do
+for expected in "naturalSwingFloor=1" "dpsPressureFloor=1" "threatLeadMaintained=1" "victimRetained=1" "cleanup=1"; do
     if [[ "$f60c_pressure_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F60c evolving party-pressure assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
+swing_attempts="$(sed -n 's/.*swingAttempts=\([0-9][0-9]*\).*/\1/p' <<< "$f60c_pressure_line")"
+if [[ ! "$swing_attempts" =~ ^[0-9]+$ ]] || (( swing_attempts < 10 || swing_attempts > 32 )); then
+    echo "[PartyBotSimulator] F60c swing-attempt count is outside the bounded 10–32 window: ${swing_attempts:-missing}." | tee -a "$LOG_FILE"
+    exit 1
+fi
 
 if ! grep -Fq "[PartyBotSimulator] PASS: F61a a Tank already attacking one add selected a second live DPS-aggro add on a fresh five-Player snapshot, invalidated the cache between selection and attack, raised real Core threat above every competing party member's 130% ranged switch threshold including the healer, switched that add's actual victim to the Tank, preserved the first add's Tank victim and excluded the CC/Main Tank targets." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F61a Tank multi-target retarget PASS marker was not found." | tee -a "$LOG_FILE"

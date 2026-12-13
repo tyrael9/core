@@ -3888,7 +3888,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         SpellEntry* const f56wChildSpell =
             const_cast<SpellEntry*>(childSpellConst);
         uint32 const f56wOldChildScriptId = f56wChildSpell->ScriptId;
-        uint32 const f56wSyntheticChildScriptId = sScriptMgr.GetScriptIdsCount();
+        // The natural AuraScript fixture already occupies GetScriptIdsCount().
+        // ExchangeScript replaces an existing slot; it does not allocate one.
+        // Give the child SpellScript a distinct slot so it cannot displace the
+        // AuraScript responsible for generating the natural Player proc.
+        uint32 const f56wSyntheticChildScriptId =
+            sScriptMgr.GetScriptIdsCount() + 1;
         Script f56wChildFixtureScript;
         f56wChildFixtureScript.Name = "PartyBotNaturalAuraChildHealSpellFixture";
         f56wChildFixtureScript.GetSpellScript = &CreateSimulatorSpellScript;
@@ -4253,6 +4258,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "recoveryRootCast=%u recoveryChildCast=%u recoveryChildCheck=%u "
         "recoveryRootHealGain=%u recoveryChildHealGain=%u recoveryExpected=%.3f "
         "recoveryThreat=%.3f/%.3f recoveryThreatParity=%u "
+        "procScriptAttached=%u rejectedProcOnProc=%u recoveryProcOnProc=%u "
+        "rejectedSpellFactory=%u recoverySpellFactory=%u "
         "procCallbacks=%u rejectedSpellCallbacks=%u recoverySpellCallbacks=%u "
         "hostileRefs=%u noPendingRoot=%u auraRestored=%u "
         "scriptSlotRestored=%u cleanup=%u.",
@@ -4270,6 +4277,11 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56wRecoveryExpectedPerReference,
         f56wRecoveryHostile0Delta, f56wRecoveryHostile1Delta,
         f56wRecoveryThreatParity ? 1u : 0u,
+        f56wRejectedProcState.scriptAttached ? 1u : 0u,
+        f56wRejectedProcState.onProcCount,
+        f56wRecoveryProcState.onProcCount,
+        f56wRejectedSpellState.factoryCount,
+        f56wRecoverySpellState.factoryCount,
         f56wRejectedProcCallbacks && f56wRecoveryProcCallbacks ? 1u : 0u,
         f56wRejectedSpellCallbacks ? 1u : 0u,
         f56wRecoverySpellCallbacks ? 1u : 0u,

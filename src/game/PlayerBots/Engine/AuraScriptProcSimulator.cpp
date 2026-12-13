@@ -3564,6 +3564,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool f56wRecoverySpellCallbacks = false;
     bool f56wRejectedThreatParity = false;
     bool f56wRecoveryThreatParity = false;
+    bool f56wRejectedRootSettled = false;
     bool f56wNoPendingRootCast = false;
     SpellCastResult f56wRejectedRootCastResult = SPELL_FAILED_ERROR;
     SpellCastResult f56wRecoveryRootCastResult = SPELL_FAILED_ERROR;
@@ -3968,6 +3969,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             caster->CastSpell(caster, rootSpellConst, false);
         caster->Update(playerUpdateMs, playerUpdateMs);
         caster->Update(playerUpdateMs, playerUpdateMs);
+        f56wRejectedRootSettled = !caster->IsNonMeleeSpellCasted(false);
         uint32 const f56wRejectedHealthAfter = caster->GetHealth();
         f56wRejectedRootHealGain = f56wRejectedHealthAfter > 1
             ? f56wRejectedHealthAfter - 1 : 0;
@@ -4119,6 +4121,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56wRecoveryProcCallbacks &&
             f56wRecoverySpellCallbacks &&
             f56wRecoveryThreatParity &&
+            f56wRejectedRootSettled &&
             f56wNoPendingRootCast &&
             f56wAuraRestored &&
             f56wScriptSlotRestored;
@@ -4252,7 +4255,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "recoveryRootHealGain=%u recoveryChildHealGain=%u recoveryExpected=%.3f "
         "recoveryThreat=%.3f/%.3f recoveryThreatParity=%u "
         "procCallbacks=%u rejectedSpellCallbacks=%u recoverySpellCallbacks=%u "
-        "hostileRefs=%u noPendingRoot=%u auraRestored=%u "
+        "hostileRefs=%u rejectedRootSettled=%u noPendingRoot=%u auraRestored=%u "
         "scriptSlotRestored=%u cleanup=%u.",
         static_cast<uint32>(f56wRejectedRootCastResult),
         static_cast<uint32>(f56wRejectedChildCastResult),
@@ -4271,8 +4274,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56wRejectedProcCallbacks && f56wRecoveryProcCallbacks ? 1u : 0u,
         f56wRejectedSpellCallbacks ? 1u : 0u,
         f56wRecoverySpellCallbacks ? 1u : 0u,
-        f56wHostileRefCount, f56wNoPendingRootCast ? 1u : 0u,
-        f56wAuraRestored ? 1u : 0u,
+        f56wHostileRefCount, f56wRejectedRootSettled ? 1u : 0u,
+        f56wNoPendingRootCast ? 1u : 0u, f56wAuraRestored ? 1u : 0u,
         f56wScriptSlotRestored ? 1u : 0u,
         fixtureCleanupPassed ? 1u : 0u);
     if (f56wPassed && fixtureCleanupPassed)

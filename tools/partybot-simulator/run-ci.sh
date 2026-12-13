@@ -2721,7 +2721,7 @@ done
 grep -F "[PartyBotSimulator] PASS: F56h proved a recipient-only hostile reference receives exactly the secondary triggered Heal's Core assist-threat share, while the two shared references receive the combined primary and secondary shares and the secondary-only hostile is absent from the primary recipient's set." "$LOG_FILE" >/dev/null
 
 f56w_line="$(grep -F '[PartyBotSimulator] F56w natural AuraScript rejected-child recovery:' "$LOG_FILE" | tail -n 1)"
-for expected in "rejectedRootCast=255" "rejectedChildCheck=1" "rejectedChildHealGain=0" "rejectedThreatParity=1" "recoveryRootCast=255" "recoveryChildCheck=1" "recoveryThreatParity=1" "procCallbacks=1" "rejectedSpellCallbacks=1" "recoverySpellCallbacks=1" "noPendingRoot=1" "auraRestored=1" "scriptSlotRestored=1" "cleanup=1"; do
+for expected in "rejectedRootCast=255" "rejectedChildCheck=1" "rejectedChildHealGain=0" "rejectedThreatParity=1" "recoveryRootCast=255" "recoveryChildCheck=1" "recoveryThreatParity=1" "procCallbacks=1" "rejectedSpellCallbacks=1" "recoverySpellCallbacks=1" "rejectedRootSettled=1" "noPendingRoot=1" "auraRestored=1" "scriptSlotRestored=1" "cleanup=1"; do
     if [[ "$f56w_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56w natural AuraScript rejected-child assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -2732,7 +2732,7 @@ import math
 import re
 import sys
 
-fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
 
 def fail(message):
     print(f"[PartyBotSimulator] F56w dynamic natural AuraScript recovery assertion failed: {message}.", file=sys.stderr)

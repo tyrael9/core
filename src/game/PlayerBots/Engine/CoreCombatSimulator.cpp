@@ -31039,10 +31039,16 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                                             !healer->HasSpell(tankSustainedHealSpell->Id))
                                                             healer->LearnSpell(tankSustainedHealSpell->Id, false);
                                                         // Landed swings are probabilistic (misses do not count).
-                                                        // The measured fixture profile crosses the healer's raw
-                                                        // threat lead near swing 20; cap this controlled window
-                                                        // at 18 attempts and require at least ten landed swings.
-                                                        for (uint32 swing = 0; swing < 18; ++swing)
+                                                        // Require ten real Core hits, but bound the sampling window
+                                                        // generously enough that ordinary misses do not make the
+                                                        // fixture flaky. Stop as soon as the landed-hit contract is met
+                                                        // so additional swings cannot inflate Tank/healer threat.
+                                                        uint32 const requiredNaturalSwingCount = 10u;
+                                                        uint32 const maxNaturalSwingAttempts = 32u;
+                                                        for (uint32 swing = 0;
+                                                             swing < maxNaturalSwingAttempts &&
+                                                             tankSustainedNaturalSwings < requiredNaturalSwingCount;
+                                                             ++swing)
                                                         {
                                                             ++tankSustainedSwingAttempts;
                                                             uint32 const healthBefore = sustainedTarget->GetHealth();

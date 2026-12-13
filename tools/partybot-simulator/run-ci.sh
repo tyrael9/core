@@ -2437,6 +2437,89 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56r removed the secondary hostile reference inside the accepted child OnEffectExecute callback immediately before Core Heal dispatch; the surviving reference received the complete assist-threat share and the removed recipient row was cleared." "$LOG_FILE" >/dev/null
 
+f56s_line="$(grep -F '[PartyBotSimulator] F56s two-root exact-recipient/shared-hostile isolation:' "$LOG_FILE" | tail -n 1)"
+for expected in "targetRootCastResult=255" "decoyRootCastResult=255" "targetRefs=2/2" "decoyRefs=2/2" "targetRootCallbacks=1" "decoyRootCallbacks=1" "targetRootIsolated=1" "decoyRootIsolated=1" "referenceSetsExact=1" "recipientRowsUnchanged=1" "threatParity=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56s_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56s cross-root exact-recipient assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+# Validate each root independently, then verify the shared hostile's total is
+# exactly the sum of both recipient-specific Core heal-assist shares.
+python3 - "$f56s_line" <<'PY'
+import math
+import re
+import sys
+
+line = sys.argv[1]
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", line))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56s dynamic cross-root isolation assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def required(name):
+    value = fields.get(name)
+    if value is None:
+        fail(f"missing {name}")
+    return value
+
+try:
+    target_health = [int(value) for value in required("targetHealth").split("/")]
+    decoy_health = [int(value) for value in required("decoyHealth").split("/")]
+    target_gain = int(required("targetHealGain"))
+    decoy_gain = int(required("decoyHealGain"))
+    target_expected = float(required("expectedTargetPerReference"))
+    decoy_expected = float(required("expectedDecoyPerReference"))
+    target_deltas = [float(value) for value in required("targetRootHealerThreatDelta").split("/")]
+    decoy_deltas = [float(value) for value in required("decoyRootHealerThreatDelta").split("/")]
+    shared_total = float(required("sharedHostileTotalThreatDelta"))
+    expected_shared = float(required("expectedSharedTotal"))
+    recipient_deltas = [float(value) for value in required("recipientThreatDelta").split("/")]
+except (TypeError, ValueError):
+    fail("malformed health/threat values")
+
+if len(target_health) != 3 or len(decoy_health) != 3:
+    fail("expected three health checkpoints for each recipient")
+if target_health[0] != 1 or target_gain <= 0 or target_health[1] - target_health[0] != target_gain:
+    fail("first root effective heal does not match target HP delta")
+if target_health[2] != target_health[1]:
+    fail("second root changed the first root's target")
+if decoy_health[0] != 1 or decoy_health[1] != decoy_health[0]:
+    fail("first root changed the second root's recipient")
+if decoy_gain <= 0 or decoy_health[2] - decoy_health[1] != decoy_gain:
+    fail("second root effective heal does not match decoy HP delta")
+if not math.isfinite(target_expected) or target_expected <= 0:
+    fail("invalid first-root Core expected per-reference share")
+if not math.isfinite(decoy_expected) or decoy_expected <= 0:
+    fail("invalid second-root Core expected per-reference share")
+if len(target_deltas) != 3 or len(decoy_deltas) != 3:
+    fail("expected three hostile threat deltas per root")
+expected_target = (target_expected, target_expected, 0.0)
+expected_decoy = (decoy_expected, 0.0, decoy_expected)
+for root_name, actuals, expecteds in (
+    ("target", target_deltas, expected_target),
+    ("decoy", decoy_deltas, expected_decoy),
+):
+    for index, (actual, expected) in enumerate(zip(actuals, expecteds)):
+        if not math.isfinite(actual) or abs(actual - expected) > 0.02:
+            fail(f"{root_name} root hostile[{index}] delta {actual:.3f} != {expected:.3f}")
+if not math.isfinite(shared_total) or not math.isfinite(expected_shared):
+    fail("non-finite shared-hostile total")
+if abs(shared_total - (target_expected + decoy_expected)) > 0.02 or abs(expected_shared - (target_expected + decoy_expected)) > 0.02:
+    fail("shared hostile did not receive exactly the sum of both root-local shares")
+if len(recipient_deltas) != 4 or not all(math.isfinite(value) and abs(value) <= 0.02 for value in recipient_deltas):
+    fail("recipient-side threat rows changed or were not fully reported")
+
+print(
+    "[PartyBotSimulator] PASS: F56s dynamic two-root isolation "
+    f"targetHeal={target_gain} decoyHeal={decoy_gain} "
+    f"targetShare={target_expected:.3f} decoyShare={decoy_expected:.3f} "
+    f"sharedHostileTotal={shared_total:.3f} recipientRowsUnchanged=1."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56s kept two separate Flash of Light roots isolated across their exact recipients; a shared hostile received the sum of each recipient's per-reference assist threat, while each unique hostile received only its own root share and recipient-side rows stayed unchanged." "$LOG_FILE" >/dev/null
+
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do
     if [[ "$f56f_line" != *"$expected"* ]]; then

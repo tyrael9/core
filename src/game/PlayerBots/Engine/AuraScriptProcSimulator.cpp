@@ -785,6 +785,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     FlashOfLightChildScriptState state;
     FlashOfLightChildScriptState rejectedState;
     FlashOfLightChildScriptState decoyRecipientState;
+    FlashOfLightChildScriptState effectVetoState;
     s_flashOfLightChildScriptState = &state;
 
     SpellCastResult castResult = SPELL_FAILED_ERROR;
@@ -1170,7 +1171,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         // effect callback, but OnEffectExecute vetoes effect zero before Core
         // invokes SPELL_EFFECT_HEAL. The parent root cast still reports success;
         // neither recipient HP nor any healer/recipient threat entry may move.
-        FlashOfLightChildScriptState effectVetoState;
+        effectVetoState = FlashOfLightChildScriptState();
         effectVetoState.suppressEffect = true;
         s_flashOfLightChildScriptState = &effectVetoState;
         target->SetHealth(1);

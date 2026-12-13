@@ -2574,7 +2574,65 @@ print(
     "failedRootNoThreat=1 recipientRowsUnchanged=1."
 )
 PY
-grep -F "[PartyBotSimulator] PASS: F56t followed a invalidated-after-CheckCast ScriptEffect child with a separate successful root; the second root healed only its live recipient, credited only that recipient's exact hostile references, and left the failed root's unique hostile without healer threat." "$LOG_FILE" >/dev/null
+grep -F "[PartyBotSimulator] PASS: F56t followed an invalidated-after-CheckCast ScriptEffect child with a separate successful root; the second root healed only its live recipient, credited only that recipient's exact hostile references, and left the failed root's unique hostile without healer threat." "$LOG_FILE" >/dev/null
+
+f56u_line="$(grep -F '[PartyBotSimulator] F56u suppressed child effect then independent-root recovery:' "$LOG_FILE" | tail -n 1)"
+for expected in "failedRootCastResult=255" "validRootCastResult=255" "targetRefs=2/2" "suppressedCallbacksComplete=1" "validCallbacksComplete=1" "suppressedRootNoImpact=1" "validRootIsolated=1" "referenceSetExact=1" "recipientRowsUnchanged=1" "threatParity=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56u_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56u suppressed-effect recovery assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56u_line" <<'PY'
+import math
+import re
+import sys
+
+line = sys.argv[1]
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", line))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56u dynamic suppressed-effect recovery assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def required(name):
+    value = fields.get(name)
+    if value is None:
+        fail(f"missing {name}")
+    return value
+
+try:
+    target_health = [int(value) for value in required("targetHealth").split("/")]
+    heal_gain = int(required("validRootHealGain"))
+    suppressed = [float(value) for value in required("suppressedRootThreatDelta").split("/")]
+    healer = [float(value) for value in required("healerThreatDelta").split("/")]
+    expected = float(required("expectedPerReference"))
+    recipient = [float(value) for value in required("recipientThreatDelta").split("/")]
+except (TypeError, ValueError):
+    fail("malformed health/threat values")
+
+if len(target_health) != 3 or target_health[0] != 1 or target_health[1] != 1:
+    fail("suppressed root changed recipient health or invalid initial state")
+if heal_gain <= 0 or target_health[2] - target_health[1] != heal_gain:
+    fail("independent successful root heal does not match Core HP delta")
+if len(suppressed) != 3 or not all(math.isfinite(v) and abs(v) <= 0.02 for v in suppressed):
+    fail("suppressed child effect produced healer threat")
+if len(healer) != 3 or not math.isfinite(expected) or expected <= 0:
+    fail("missing or invalid independent-root Core threat expectation")
+for index, (actual, wanted) in enumerate(zip(healer, (expected, expected, 0.0))):
+    if not math.isfinite(actual) or abs(actual - wanted) > 0.02:
+        fail(f"valid root hostile[{index}] delta {actual:.3f} != expected {wanted:.3f}")
+if len(recipient) != 2 or not all(math.isfinite(v) and abs(v) <= 0.02 for v in recipient):
+    fail("recipient-side threat rows changed or were not fully reported")
+
+print(
+    "[PartyBotSimulator] PASS: F56u dynamic suppressed-effect isolation "
+    f"validRootHeal={heal_gain} expectedPerReference={expected:.3f} "
+    f"suppressedRootThreat=0.000/0.000/0.000 "
+    f"validRootThreat={healer[0]:.3f}/{healer[1]:.3f}/{healer[2]:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56u suppressed the accepted child Heal effect at OnEffectExecute without health/threat impact, then a fresh independent ScriptEffect root healed the same recipient with exact per-reference threat and no inherited suppression state." "$LOG_FILE" >/dev/null
 
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do

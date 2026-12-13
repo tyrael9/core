@@ -1538,3 +1538,27 @@ The fixture requires one root AuraScript proc, two SpellScript factory/init/chec
 Trusted [#49172678451](https://github.com/tyrael9/core/actions/runs/49172678451) passed pure Engine tests, report collector, Linux ARM64 / Vanilla 5875 build, runner syntax, fixture-secret preflight, Core-backed simulator, F56z dynamic numeric assertions and aggregate Runtime wrapper. It reported CoreMapLifecycle=1, every Test-map stage passed, passed=1 exitCode=0, GDB inferior and wrapper exit 0, and Runtime PASS. Artifact [#16700669233](https://github.com/tyrael9/core/actions/runs/49172678451/artifacts/16700669233). Matching PR-safe [#49172683038](https://github.com/tyrael9/core/actions/runs/49172683038) passed public validation; its secret-backed runtime was skipped by policy.
 
 Boundary: F56z accepts this one natural AuraScript sibling order and recipient/threat topology. It does not establish arbitrary proc/effect graph closure, arbitrary-depth child graphs, positive timed-cast admission or production healer permission. Keep unknown graphs fail-closed, preserve the m_timer > 0 veto, and leave healer actions unregistered.
+## F56aa — three-sibling continuation after a middle CheckCast rejection (aggregate Trusted runtime accepted)
+
+F56aa exercises one natural Player-cast AuraScript OnProc with three ordered Lesser Heal siblings. The first child heals the Player; the second child targets the secondary Creature and is rejected at Core SpellScript OnCheckCast; the third child targets that same secondary recipient and must still succeed later in the same callback. This isolates the rejected middle cast's own HP/threat delta from the third cast's later successful contribution.
+
+Trusted marker from [#49173937594](https://github.com/tyrael9/core/actions/runs/49173937594):
+
+```text
+rootCast=255 firstChildCast=255 rejectedMiddleChildCast=10 finalChildCast=255
+rootHeal=311 firstChildHeal=49 rejectedMiddleChildHeal=0 finalChildHeal=58
+primaryRefs=5 secondaryRefs=5
+rootExpected=31.100 firstChildExpected=4.900 finalChildExpected=5.800
+sharedThreat0=41.800 sharedThreat1=41.800
+secondaryOnlyThreat=5.800 secondaryRecipientThreatDelta=0.000
+procCallbacks=1 spellCallbacks=1
+threatParity=1 recipientRowsUnchanged=1 pendingRoot=1 cleanup=1
+```
+
+The first and third children each apply Heal; the middle child contributes no Heal despite sharing its recipient with the third child. Per-reference threat is computed independently using each successful recipient's complete live reference set. The shared hostile rows receive the sum of root + first-child + final-child shares (`41.800`); the secondary-only hostile receives only the final child's `5.800`; the secondary recipient's own threat rows remain unchanged. Both recipients have five hostile references and the union contains the one explicitly identified secondary-only hostile.
+
+The callback gate requires one natural root OnProc and three child SpellScript factory/init/check executions, exactly two accepted and one rejected CheckCast, and two complete success callback chains: successful Start, OnCast, effect execution, OnHit, OnAfterHit and Finish. The rejected middle child does not produce a success callback chain. The root cast settles; all AuraScript/SpellScript/actor cleanup and dynamic per-reference threat checks pass.
+
+Trusted [#49173937594](https://github.com/tyrael9/core/actions/runs/49173937594) passed pure Engine tests, report collector, Linux ARM64 / Vanilla 5875 build, runner syntax, fixture-secret preflight, Core-backed simulator, F56aa dynamic numeric gate and aggregate Runtime wrapper. It reported CoreMapLifecycle=1, every Test-map stage passed, passed=1 exitCode=0, normal GDB/timeout exits and Runtime PASS. Artifact [#16700594014](https://github.com/tyrael9/core/actions/runs/49173937594/artifacts/16700594014). Matching PR-safe [#49173943975](https://github.com/tyrael9/core/actions/runs/49173943975) passed public validation; its secret-backed runtime was skipped by policy.
+
+Boundary: this is one named natural AuraScript three-sibling sequence and recipient/reference topology. It does not establish arbitrary proc/effect graph closure, arbitrary-depth child graphs, positive timed-cast admission or production healer permission. Unknown graphs remain fail-closed; preserve the m_timer > 0 veto and keep healer actions unregistered.

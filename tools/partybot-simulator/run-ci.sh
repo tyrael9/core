@@ -1904,6 +1904,18 @@ for expected in targetCoordinatorShared=1 rowsSeeded=1 targetRowsReleased=1 unre
     fi
 done
 
+if ! grep -Fq "[PartyBotSimulator] PASS: F55r real Core Group::Disband removed every member; the next owning-Map NewEngine update for each Bot closed the shared encounter, cleared every cross-owner HealReservation, and released all four shard references." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F55r Group::Disband HealReservation cleanup Core PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+f55r_state_line="$(grep -F '[PartyBotSimulator] F55r real Group::Disband HealReservation lifecycle:' "$LOG_FILE" | tail -n 1)"
+for expected in coordinatorShared=1 encounterActiveBefore=1 rowsSeeded=1 rowsPresentBefore=1 disbanded=1 allMembersUngrouped=1 allBotsObservedNoGroup=1 allBotCoordinatorsReleased=1 encounterClosed=1 allHealRowsCleared=1 noActionRowsRetained=1 cleanup=1; do
+    if [[ "$f55r_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55r Group::Disband cleanup assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
 if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C lifecycle checks retained exclusive NewEngine authority without Legacy policy entry or dispatch." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F52g-C exclusive NewEngine authority PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

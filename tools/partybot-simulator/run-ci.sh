@@ -2858,7 +2858,7 @@ import math
 import re
 import sys
 
-fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
 
 def fail(message):
     print(f"[PartyBotSimulator] F56y dynamic sibling child isolation assertion failed: {message}.", file=sys.stderr)

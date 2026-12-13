@@ -2297,6 +2297,76 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56p added a second live hostile reference to the real 19993 child recipient after CheckCast acceptance; Core split the child heal-assist threat over the updated two-reference set and left control/recipient threat entries unchanged." "$LOG_FILE" >/dev/null
 
+f56q_line="$(grep -F '[PartyBotSimulator] F56q child impact-time hostile-reference contraction:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "hit=1" "afterHit=1" "finish=1" "removedReference=1" "initialRecipientRefs=2" "finalRecipientRefs=1" "controlHealth=1/1" "controlRecipientThreatDelta=0.000/0.000" "removedReferenceThreatAfter=0.000" "callbacksOrdered=1" "threatParity=1" "noCrossRecipientThreat=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56q_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56q impact-time recipient-reference assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+# The Core fixture must heal using the contracted live reference set. Validate
+# its random effective heal, full remaining-reference share and explicit
+# removal of the departed recipient-side threat row.
+python3 - "$f56q_line" <<'PY'
+import math
+import re
+import sys
+
+line = sys.argv[1]
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", line))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56q dynamic contraction assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def required(name):
+    value = fields.get(name)
+    if value is None:
+        fail(f"missing {name}")
+    return value
+
+try:
+    before, after = (int(value) for value in required("decoyHealth").split("/"))
+    heal_gain = int(required("decoyHealGain"))
+    expected_per_reference = float(required("expectedPerReference"))
+    healer_deltas = [float(value) for value in required("healerThreatDelta").split("/")]
+    removed_threat_before, removed_threat_after = (
+        float(value) for value in required("removedRecipientThreat").split("/")
+    )
+    recipient_deltas = [float(value) for value in required("decoyRecipientThreatDelta").split("/")]
+except (TypeError, ValueError):
+    fail("malformed dynamic health, threat or reference-removal values")
+
+if before != 1 or heal_gain <= 0 or after - before != heal_gain:
+    fail(f"effective heal {heal_gain} does not match decoy HP delta {after - before}")
+if not math.isfinite(expected_per_reference) or expected_per_reference <= 0:
+    fail(f"invalid Core-derived expected per-reference threat {expected_per_reference}")
+if len(healer_deltas) != 3 or not all(math.isfinite(value) for value in healer_deltas):
+    fail("expected three finite hostile healer-threat deltas")
+expected_healer_deltas = (expected_per_reference, 0.0, 0.0)
+for index, (actual, expected) in enumerate(zip(healer_deltas, expected_healer_deltas)):
+    if abs(actual - expected) > 0.02:
+        fail(f"hostile[{index}] threat delta {actual:.3f} != expected {expected:.3f}")
+if not math.isfinite(removed_threat_before) or removed_threat_before <= 0:
+    fail("removed hostile did not have a positive pre-removal recipient threat row")
+if not math.isfinite(removed_threat_after) or abs(removed_threat_after) > 0.02:
+    fail(f"removed hostile retained recipient threat {removed_threat_after:.3f}")
+if len(recipient_deltas) != 2 or not all(math.isfinite(value) for value in recipient_deltas):
+    fail("expected both retained and removed recipient-side threat deltas")
+expected_recipient_deltas = (0.0, -removed_threat_before)
+for index, (actual, expected) in enumerate(zip(recipient_deltas, expected_recipient_deltas)):
+    if abs(actual - expected) > 0.02:
+        fail(f"recipient-side row[{index}] delta {actual:.3f} != expected {expected:.3f}")
+
+print(
+    "[PartyBotSimulator] PASS: F56q dynamic contraction values "
+    f"healGain={heal_gain} expectedPerReference={expected_per_reference:.3f} "
+    f"healerThreat={healer_deltas[0]:.3f}/{healer_deltas[1]:.3f}/{healer_deltas[2]:.3f} "
+    f"removedRecipientThreat={removed_threat_before:.3f}/{removed_threat_after:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56q removed the secondary live hostile reference after child CheckCast acceptance; Core credited the full one-reference Heal assist only to the remaining hostile and removed the deleted reference's recipient threat entry." "$LOG_FILE" >/dev/null
+
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do
     if [[ "$f56f_line" != *"$expected"* ]]; then

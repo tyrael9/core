@@ -3534,6 +3534,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* hostile1 = nullptr;
     Creature* hostile2 = nullptr;
     Creature* secondaryTarget = nullptr;
+    // F56y gets its own fresh secondary-only hostile. The original hostile2
+    // has already acquired a healer reference during earlier fan-out trials.
+    Creature* f56ySecondaryOnlyHostile = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -3637,7 +3640,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     float f56ySecondaryExpectedPerReference = 0.0f;
     float f56ySharedHostile0Delta = 0.0f;
     float f56ySharedHostile1Delta = 0.0f;
-    float f56ySecondaryOnlyHostile2Delta = 0.0f;
+    float f56ySecondaryOnlyHostileDelta = 0.0f;
     float f56ySecondaryRecipientThreatDelta = 0.0f;
     SpellCastResult f56yRootCastResult = SPELL_FAILED_ERROR;
     SpellCastResult f56yPrimaryChildCastResult = SPELL_FAILED_ERROR;
@@ -4294,6 +4297,17 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         // F56y verifies sibling isolation inside one natural AuraScript OnProc:
         // the first child (Player recipient) is rejected at CheckCast, but the
         // second child (distinct Creature recipient) must still complete.
+        // Earlier fan-out trials have legitimately added the healer to hostile2's
+        // threat rows, so create a new hostile that belongs only to secondaryTarget.
+        f56ySecondaryOnlyHostile = map.SummonCreature(
+            creatureEntry, 12.0f, 6.0f, 0.0f, 0.0f);
+        if (!f56ySecondaryOnlyHostile)
+            break;
+        f56ySecondaryOnlyHostile->SetFactionTemplateId(hostileFaction);
+        f56ySecondaryOnlyHostile->SetLevel(60);
+        f56ySecondaryOnlyHostile->SetInCombatWith(secondaryTarget);
+        f56ySecondaryOnlyHostile->AddThreat(secondaryTarget, 100.0f);
+
         f56yProcState = AuraProcFixtureState();
         f56yProcState.rootSpellId = RootHealSpellId;
         f56yProcState.target = caster;
@@ -4331,6 +4345,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         bool f56ySawSecondaryHostile0 = false;
         bool f56ySawSecondaryHostile1 = false;
         bool f56ySawSecondaryHostile2 = false;
+        bool f56ySawSecondaryOnlyHostile = false;
 
         for (auto* ref = caster->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
@@ -4388,10 +4403,13 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 f56ySawSecondaryHostile1 || hostile == hostile1;
             f56ySawSecondaryHostile2 =
                 f56ySawSecondaryHostile2 || hostile == hostile2;
+            f56ySawSecondaryOnlyHostile =
+                f56ySawSecondaryOnlyHostile ||
+                hostile == f56ySecondaryOnlyHostile;
         }
         f56ySecondaryRefCount = f56ySecondaryObservedRefCount;
         for (F56yThreatSnapshot const& snapshot : f56yThreatSnapshots)
-            if (snapshot.hostile == hostile2)
+            if (snapshot.hostile == f56ySecondaryOnlyHostile)
                 f56ySecondaryUniqueOnly = snapshot.secondary && !snapshot.primary;
 
         bool const f56yReferencesReady =
@@ -4399,10 +4417,11 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56yPrimaryRefCount >= 2 &&
             f56ySecondaryRefCount ==
                 secondaryTarget->GetHostileRefManager().getSize() &&
-            f56ySecondaryRefCount == 3 &&
+            f56ySecondaryRefCount == 4 &&
             f56ySawPrimaryHostile0 && f56ySawPrimaryHostile1 &&
             f56ySawSecondaryHostile0 && f56ySawSecondaryHostile1 &&
-            f56ySawSecondaryHostile2 && f56ySecondaryUniqueOnly &&
+            f56ySawSecondaryHostile2 && f56ySawSecondaryOnlyHostile &&
+            f56ySecondaryUniqueOnly &&
             f56yThreatSnapshots.size() == f56yPrimaryRefCount + 1;
 
         f56yRootCastResult =
@@ -4485,10 +4504,10 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56yFindSnapshot(hostile0);
         F56yThreatSnapshot const* f56yHostile1Snapshot =
             f56yFindSnapshot(hostile1);
-        F56yThreatSnapshot const* f56yHostile2Snapshot =
-            f56yFindSnapshot(hostile2);
+        F56yThreatSnapshot const* f56ySecondaryOnlyHostileSnapshot =
+            f56yFindSnapshot(f56ySecondaryOnlyHostile);
         if (f56yHostile0Snapshot && f56yHostile1Snapshot &&
-            f56yHostile2Snapshot)
+            f56ySecondaryOnlyHostileSnapshot)
         {
             f56ySharedHostile0Delta =
                 hostile0->GetThreatManager().getThreat(caster) -
@@ -4496,12 +4515,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56ySharedHostile1Delta =
                 hostile1->GetThreatManager().getThreat(caster) -
                 f56yHostile1Snapshot->healerThreatBefore;
-            f56ySecondaryOnlyHostile2Delta =
-                hostile2->GetThreatManager().getThreat(caster) -
-                f56yHostile2Snapshot->healerThreatBefore;
+            f56ySecondaryOnlyHostileDelta =
+                f56ySecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                f56ySecondaryOnlyHostileSnapshot->healerThreatBefore;
             f56ySecondaryRecipientThreatDelta =
-                hostile2->GetThreatManager().getThreat(secondaryTarget) -
-                f56yHostile2Snapshot->secondaryRecipientThreatBefore;
+                f56ySecondaryOnlyHostile->GetThreatManager().getThreat(secondaryTarget) -
+                f56ySecondaryOnlyHostileSnapshot->secondaryRecipientThreatBefore;
         }
         else
         {
@@ -4602,6 +4621,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         hostile2 ? hostile2->GetObjectGuid() : ObjectGuid();
     ObjectGuid const secondaryTargetGuid =
         secondaryTarget ? secondaryTarget->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const f56ySecondaryOnlyHostileGuid =
+        f56ySecondaryOnlyHostile ?
+            f56ySecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
     if (hostile0)
@@ -4612,6 +4634,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(hostile2);
     if (secondaryTarget)
         map.AddObjectToRemoveList(secondaryTarget);
+    if (f56ySecondaryOnlyHostile)
+        map.AddObjectToRemoveList(f56ySecondaryOnlyHostile);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
@@ -4619,7 +4643,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         (!hostile0Guid || map.GetCreature(hostile0Guid) == nullptr) &&
         (!hostile1Guid || map.GetCreature(hostile1Guid) == nullptr) &&
         (!hostile2Guid || map.GetCreature(hostile2Guid) == nullptr) &&
-        (!secondaryTargetGuid || map.GetCreature(secondaryTargetGuid) == nullptr);
+        (!secondaryTargetGuid || map.GetCreature(secondaryTargetGuid) == nullptr) &&
+        (!f56ySecondaryOnlyHostileGuid ||
+            map.GetCreature(f56ySecondaryOnlyHostileGuid) == nullptr);
     bool const fixtureCleanupPassed =
         actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
     passed = passed && fixtureCleanupPassed;
@@ -4799,7 +4825,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "primaryHeal=%u primaryChildHeal=%u secondaryChildHeal=%u "
         "primaryRefs=%u secondaryRefs=%u primaryExpected=%.3f secondaryExpected=%.3f "
         "sharedThreat0=%.3f sharedThreat1=%.3f secondaryOnlyThreat=%.3f "
-        "secondaryRecipientThreatDelta=%.3f procCallbacks=%u spellCallbacks=%u "
+        "secondaryRecipientThreatDelta=%.3f secondaryOnlyUnique=%u "
+        "procCallbacks=%u spellCallbacks=%u "
         "threatParity=%u recipientRowsUnchanged=%u pendingRoot=%u cleanup=%u.",
         static_cast<uint32>(f56yRootCastResult),
         static_cast<uint32>(f56yPrimaryChildCastResult),
@@ -4808,8 +4835,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56ySecondaryChildHealGain, f56yPrimaryRefCount,
         f56ySecondaryRefCount, f56yPrimaryExpectedPerReference,
         f56ySecondaryExpectedPerReference, f56ySharedHostile0Delta,
-        f56ySharedHostile1Delta, f56ySecondaryOnlyHostile2Delta,
+        f56ySharedHostile1Delta, f56ySecondaryOnlyHostileDelta,
         f56ySecondaryRecipientThreatDelta,
+        f56ySecondaryUniqueOnly ? 1u : 0u,
         f56yProcCallbacks ? 1u : 0u, f56ySpellCallbacks ? 1u : 0u,
         f56yThreatParity ? 1u : 0u,
         f56yRecipientRowsUnchanged ? 1u : 0u,

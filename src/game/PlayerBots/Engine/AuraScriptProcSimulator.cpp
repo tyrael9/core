@@ -4403,7 +4403,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56ySawPrimaryHostile0 && f56ySawPrimaryHostile1 &&
             f56ySawSecondaryHostile0 && f56ySawSecondaryHostile1 &&
             f56ySawSecondaryHostile2 && f56ySecondaryUniqueOnly &&
-            f56yThreatSnapshots.size() >= f56yPrimaryRefCount;
+            f56yThreatSnapshots.size() == f56yPrimaryRefCount + 1;
 
         f56yRootCastResult =
             caster->CastSpell(caster, rootSpellConst, false);

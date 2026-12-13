@@ -417,6 +417,16 @@ Trusted [#5006](https://github.com/tyrael9/core/actions/runs/49076015037) on [da
 
 **Acceptance boundary:** F56o accepts only the named target-death race after child CheckCast acceptance in this real 19750→19993 path. It does not establish general ScriptEffect/child graph closure, universal post-CheckCast revalidation, other Paladin spells, positive timed-cast admission or H3 completion. Unknown shapes remain fail-closed; preserve `m_timer > 0` and keep all healer actions unregistered.
 
+
+## F56p — live hostile-reference expansion after accepted child CheckCast (aggregate Trusted acceptance pending)
+
+F56p executes the real Vanilla Flash of Light rank-1 (19750) ScriptEffect and its triggered Lesser Heal child (19993). The child passes its real `OnCheckCast`; the temporary SpellScript adds a second live hostile reference to the exact child recipient from `OnSuccessfulStart`, before the Heal effect. The fixture requires factory/init/check/acceptedCheck/start/OnCast/effect/effect-index-0/OnHit/OnAfterHit/finish exactly once, the recipient's reference set to change from one to two, positive effective Core healing, matching per-hostile healer threat on the two references, zero delta on the unrelated hostile, unchanged control health/threat and recipient-side threat, ScriptMgr restoration and actor cleanup.
+
+Trusted [#49077885716](https://github.com/tyrael9/core/actions/runs/49077885716) on [61c78c6d](https://github.com/tyrael9/core/commit/61c78c6d0b2cb60ef1bb67c1e17c2bf02fe40593) passed pure tests, report collection, Configure, Linux ARM64 / Vanilla 5875 build, harness syntax, fixture-secret preflight and the Core-backed simulator. F56p's simulator marker and PASS text were present; the measured values were `decoyHealth=1/68`, `decoyHealGain=67`, `healerThreatDelta=16.750/0.000/16.750` and `expectedPerReference=16.750`. The simulator reported `passed=1 exitCode=0`, CoreMapLifecycle=1 and clean GDB/timeout exits. The Trusted job failed only in the outer runner because it hard-coded `1/77`, 76 and 19.000. PR-safe [#49077889650](https://github.com/tyrael9/core/actions/runs/49077889650) passed public build/pure/harness validation; its private runtime was skipped by policy. The runner now validates the actual decoy HP delta against effective healing and checks the three measured hostile deltas against the C++ fixture's Core-derived per-reference expectation within 0.02. Do not call F56p aggregate-accepted until a corrected Trusted run passes.
+
+**Acceptance boundary:** this is one real 19750→19993 child path with a hostile-reference mutation after CheckCast acceptance. It does not authorize arbitrary ScriptEffect graphs, positive timed-cast admission, production Priest/Paladin healing or H3 completion. Keep unknown shapes fail-closed and preserve `m_timer > 0`.
+
+
 ## F57a — deferred cast-time veto regression (trusted runtime validated)
 
 ## F57a — deferred cast-time veto regression (trusted runtime validated)

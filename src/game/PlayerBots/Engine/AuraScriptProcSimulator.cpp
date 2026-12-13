@@ -1144,6 +1144,39 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     bool f56uRecipientRowsUnchanged = false;
     bool f56uThreatParity = false;
     bool f56uPassed = false;
+    FlashOfLightChildScriptState f56vRejectedRootState;
+    FlashOfLightChildScriptState f56vValidRootState;
+    SpellCastResult f56vRejectedRootCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56vValidRootCastResult = SPELL_FAILED_ERROR;
+    uint32 f56vTargetHealthBefore = 0;
+    uint32 f56vTargetHealthAfterRejectedRoot = 0;
+    uint32 f56vTargetHealthAfterValidRoot = 0;
+    uint32 f56vValidRootHealGain = 0;
+    uint32 f56vTargetInitialRefs = 0;
+    uint32 f56vTargetFinalRefs = 0;
+    uint32 f56vTargetObservedRefs = 0;
+    uint32 f56vFinalObservedRefs = 0;
+    float f56vRejectedRootThreatDelta0 = 0.0f;
+    float f56vRejectedRootThreatDelta1 = 0.0f;
+    float f56vRejectedRootThreatDelta2 = 0.0f;
+    float f56vHealerThreatDelta0 = 0.0f;
+    float f56vHealerThreatDelta1 = 0.0f;
+    float f56vHealerThreatDelta2 = 0.0f;
+    float f56vRecipientThreatDelta0 = 0.0f;
+    float f56vRecipientThreatDelta1 = 0.0f;
+    float f56vExpectedPerReference = 0.0f;
+    bool f56vSawHostile0 = false;
+    bool f56vSawHostile1 = false;
+    bool f56vFinalSawHostile0 = false;
+    bool f56vFinalSawHostile1 = false;
+    bool f56vReferenceSetExact = false;
+    bool f56vRejectedCallbacksComplete = false;
+    bool f56vValidCallbacksComplete = false;
+    bool f56vRejectedRootNoImpact = false;
+    bool f56vValidRootIsolated = false;
+    bool f56vRecipientRowsUnchanged = false;
+    bool f56vThreatParity = false;
+    bool f56vPassed = false;
     SpellCastResult f56jRootCastResult = SPELL_FAILED_ERROR;
     uint32 f56jTargetHealthBefore = 0;
     uint32 f56jTargetHealthAfter = 0;
@@ -2734,6 +2767,166 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             f56uValidRootIsolated &&
             f56uThreatParity;
 
+        // F56v rejects the real ScriptEffect child during CheckCast, then
+        // proves a fresh independent root can still complete against the same
+        // live recipient with no inherited rejection state or side effects.
+        f56vRejectedRootState = FlashOfLightChildScriptState();
+        f56vRejectedRootState.rejectCast = true;
+        s_flashOfLightChildScriptState = &f56vRejectedRootState;
+        target->SetHealth(1);
+        f56vTargetHealthBefore = target->GetHealth();
+        f56vTargetInitialRefs = target->GetHostileRefManager().getSize();
+        for (auto* ref = target->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+            {
+                f56vTargetObservedRefs = 0;
+                break;
+            }
+
+            ++f56vTargetObservedRefs;
+            f56vSawHostile0 = f56vSawHostile0 || hostile == hostile0;
+            f56vSawHostile1 = f56vSawHostile1 || hostile == hostile1;
+        }
+        f56vReferenceSetExact =
+            f56vTargetObservedRefs == f56vTargetInitialRefs &&
+            f56vTargetInitialRefs == 2 && f56vSawHostile0 && f56vSawHostile1;
+
+        float const f56vRejectedHealerThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(caster);
+        float const f56vRejectedHealerThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(caster);
+        float const f56vRejectedHealerThreatBefore2 =
+            hostile2->GetThreatManager().getThreat(caster);
+        float const f56vRecipientThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(target);
+        float const f56vRecipientThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(target);
+
+        f56vRejectedRootCastResult = caster->CastSpell(
+            target, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
+        map->Update(1);
+        f56vTargetHealthAfterRejectedRoot = target->GetHealth();
+        f56vRejectedRootThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(caster) - f56vRejectedHealerThreatBefore0;
+        f56vRejectedRootThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(caster) - f56vRejectedHealerThreatBefore1;
+        f56vRejectedRootThreatDelta2 =
+            hostile2->GetThreatManager().getThreat(caster) - f56vRejectedHealerThreatBefore2;
+        f56vRejectedCallbacksComplete =
+            f56vRejectedRootState.factoryCount == 1 &&
+            f56vRejectedRootState.initCount == 1 &&
+            f56vRejectedRootState.checkCount == 1 &&
+            f56vRejectedRootState.acceptedCheckCount == 0 &&
+            f56vRejectedRootState.rejectedCheckCount == 1 &&
+            f56vRejectedRootState.successfulStartCount == 0 &&
+            f56vRejectedRootState.onCastCount == 0 &&
+            f56vRejectedRootState.effectCount == 0 &&
+            f56vRejectedRootState.effectIndexZeroCount == 0 &&
+            f56vRejectedRootState.suppressedEffectCount == 0 &&
+            f56vRejectedRootState.hitCount == 0 &&
+            f56vRejectedRootState.afterHitCount == 0 &&
+            f56vRejectedRootState.successfulFinishCount == 0;
+        f56vRejectedRootNoImpact =
+            f56vRejectedRootCastResult == SPELL_CAST_OK &&
+            f56vTargetHealthAfterRejectedRoot == f56vTargetHealthBefore &&
+            Near(f56vRejectedRootThreatDelta0, 0.0f) &&
+            Near(f56vRejectedRootThreatDelta1, 0.0f) &&
+            Near(f56vRejectedRootThreatDelta2, 0.0f);
+
+        f56vValidRootState = FlashOfLightChildScriptState();
+        s_flashOfLightChildScriptState = &f56vValidRootState;
+        float const f56vValidHealerThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(caster);
+        float const f56vValidHealerThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(caster);
+        float const f56vValidHealerThreatBefore2 =
+            hostile2->GetThreatManager().getThreat(caster);
+        f56vValidRootCastResult = caster->CastSpell(
+            target, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
+        map->Update(1);
+        f56vTargetHealthAfterValidRoot = target->GetHealth();
+        f56vValidRootHealGain =
+            f56vTargetHealthAfterValidRoot > f56vTargetHealthAfterRejectedRoot
+                ? f56vTargetHealthAfterValidRoot - f56vTargetHealthAfterRejectedRoot : 0;
+        f56vTargetFinalRefs = target->GetHostileRefManager().getSize();
+        for (auto* ref = target->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+            {
+                f56vFinalObservedRefs = 0;
+                break;
+            }
+
+            ++f56vFinalObservedRefs;
+            f56vFinalSawHostile0 = f56vFinalSawHostile0 || hostile == hostile0;
+            f56vFinalSawHostile1 = f56vFinalSawHostile1 || hostile == hostile1;
+        }
+        f56vHealerThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(caster) - f56vValidHealerThreatBefore0;
+        f56vHealerThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(caster) - f56vValidHealerThreatBefore1;
+        f56vHealerThreatDelta2 =
+            hostile2->GetThreatManager().getThreat(caster) - f56vValidHealerThreatBefore2;
+        f56vRecipientThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(target) - f56vRecipientThreatBefore0;
+        f56vRecipientThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(target) - f56vRecipientThreatBefore1;
+        f56vExpectedPerReference =
+            noFlatThreat && f56vTargetInitialRefs == 2 && f56vValidRootHealGain > 0
+                ? (caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f) *
+                    static_cast<float>(f56vValidRootHealGain) *
+                    sSpellMgr.GetSpellThreatMultiplier(childSpellConst) / 2.0f
+                : 0.0f;
+        f56vValidCallbacksComplete =
+            f56vValidRootState.factoryCount == 1 &&
+            f56vValidRootState.initCount == 1 &&
+            f56vValidRootState.checkCount == 1 &&
+            f56vValidRootState.acceptedCheckCount == 1 &&
+            f56vValidRootState.rejectedCheckCount == 0 &&
+            f56vValidRootState.successfulStartCount == 1 &&
+            f56vValidRootState.onCastCount == 1 &&
+            f56vValidRootState.effectCount == 1 &&
+            f56vValidRootState.effectIndexZeroCount == 1 &&
+            f56vValidRootState.suppressedEffectCount == 0 &&
+            f56vValidRootState.hitCount == 1 &&
+            f56vValidRootState.afterHitCount == 1 &&
+            f56vValidRootState.successfulFinishCount == 1;
+        f56vValidRootIsolated =
+            f56vValidRootCastResult == SPELL_CAST_OK &&
+            target->IsAlive() &&
+            f56vTargetHealthBefore == 1 &&
+            f56vTargetHealthAfterRejectedRoot == f56vTargetHealthBefore &&
+            f56vValidRootHealGain > 0 &&
+            f56vTargetHealthAfterValidRoot - f56vTargetHealthAfterRejectedRoot ==
+                f56vValidRootHealGain;
+        f56vRecipientRowsUnchanged =
+            Near(f56vRecipientThreatDelta0, 0.0f) &&
+            Near(f56vRecipientThreatDelta1, 0.0f);
+        f56vThreatParity =
+            noFlatThreat &&
+            f56vExpectedPerReference > 0.0f &&
+            Near(f56vHealerThreatDelta0, f56vExpectedPerReference) &&
+            Near(f56vHealerThreatDelta1, f56vExpectedPerReference) &&
+            Near(f56vHealerThreatDelta2, 0.0f) &&
+            f56vRecipientRowsUnchanged;
+        f56vPassed =
+            f56vReferenceSetExact &&
+            f56vRejectedCallbacksComplete &&
+            f56vRejectedRootNoImpact &&
+            f56vValidCallbacksComplete &&
+            f56vValidRootIsolated &&
+            f56vTargetFinalRefs == 2 &&
+            f56vFinalObservedRefs == f56vTargetFinalRefs &&
+            f56vFinalSawHostile0 && f56vFinalSawHostile1 &&
+            f56vThreatParity;
+
         s_flashOfLightChildScriptState = &state;
     }
     while (false);
@@ -3232,6 +3425,43 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56u suppressed-effect/independent-root recovery fixture failed.");
 
+    sLog.Out(LOG_BASIC, f56vPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56v rejected child CheckCast then independent-root recovery: "
+        "rejectedRootCastResult=%u validRootCastResult=%u targetRefs=%u/%u "
+        "targetHealth=%u/%u/%u validRootHealGain=%u "
+        "rejectedRootThreatDelta=%.3f/%.3f/%.3f "
+        "healerThreatDelta=%.3f/%.3f/%.3f expectedPerReference=%.3f "
+        "recipientThreatDelta=%.3f/%.3f "
+        "rejectedCallbacksComplete=%u validCallbacksComplete=%u "
+        "rejectedRootNoImpact=%u validRootIsolated=%u referenceSetExact=%u "
+        "recipientRowsUnchanged=%u threatParity=%u finalReferenceSetExact=%u "
+        "scriptSlotRestored=%u cleanup=%u.",
+        static_cast<uint32>(f56vRejectedRootCastResult),
+        static_cast<uint32>(f56vValidRootCastResult),
+        f56vTargetInitialRefs, f56vTargetFinalRefs,
+        f56vTargetHealthBefore, f56vTargetHealthAfterRejectedRoot,
+        f56vTargetHealthAfterValidRoot, f56vValidRootHealGain,
+        f56vRejectedRootThreatDelta0, f56vRejectedRootThreatDelta1,
+        f56vRejectedRootThreatDelta2,
+        f56vHealerThreatDelta0, f56vHealerThreatDelta1, f56vHealerThreatDelta2,
+        f56vExpectedPerReference,
+        f56vRecipientThreatDelta0, f56vRecipientThreatDelta1,
+        f56vRejectedCallbacksComplete ? 1u : 0u,
+        f56vValidCallbacksComplete ? 1u : 0u,
+        f56vRejectedRootNoImpact ? 1u : 0u,
+        f56vValidRootIsolated ? 1u : 0u,
+        f56vReferenceSetExact ? 1u : 0u,
+        f56vRecipientRowsUnchanged ? 1u : 0u, f56vThreatParity ? 1u : 0u,
+        f56vFinalObservedRefs == f56vTargetFinalRefs &&
+            f56vFinalSawHostile0 && f56vFinalSawHostile1 ? 1u : 0u,
+        scriptSlotRestored ? 1u : 0u, fixtureActorsRemoved ? 1u : 0u);
+    if (f56vPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56v rejected the real Flash of Light child at OnCheckCast with no Heal/threat impact, then a fresh independent ScriptEffect root healed the same live recipient with exact per-reference threat and a complete callback chain.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56v rejected-child/independent-root recovery fixture failed.");
+
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F56e executed the real Vanilla Flash of Light "
@@ -3244,7 +3474,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             "[PartyBotSimulator] F56e Flash of Light ScriptEffect/child-heal/threat "
             "fixture failed or did not restore its temporary ScriptMgr slot.");
 
-    return passed && f56iBehaviorPassed && f56jPassed && f56kPassed && f56lPassed && f56mPassed && f56nPassed && f56oPassed && f56pPassed && f56qPassed && f56rPassed && f56sPassed && f56tPassed && f56uPassed;
+    return passed && f56iBehaviorPassed && f56jPassed && f56kPassed && f56lPassed && f56mPassed && f56nPassed && f56oPassed && f56pPassed && f56qPassed && f56rPassed && f56sPassed && f56tPassed && f56uPassed && f56vPassed;
 }
 
 

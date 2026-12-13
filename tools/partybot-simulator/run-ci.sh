@@ -2634,6 +2634,64 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56u suppressed the accepted child Heal effect at OnEffectExecute without health/threat impact, then a fresh independent ScriptEffect root healed the same recipient with exact per-reference threat and no inherited suppression state." "$LOG_FILE" >/dev/null
 
+f56v_line="$(grep -F '[PartyBotSimulator] F56v rejected child CheckCast then independent-root recovery:' "$LOG_FILE" | tail -n 1)"
+for expected in "rejectedRootCastResult=255" "validRootCastResult=255" "targetRefs=2/2" "rejectedCallbacksComplete=1" "validCallbacksComplete=1" "rejectedRootNoImpact=1" "validRootIsolated=1" "referenceSetExact=1" "recipientRowsUnchanged=1" "threatParity=1" "finalReferenceSetExact=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56v_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56v rejected-child recovery assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56v_line" <<'PY'
+import math
+import re
+import sys
+
+line = sys.argv[1]
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", line))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56v dynamic rejected-child recovery assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def required(name):
+    value = fields.get(name)
+    if value is None:
+        fail(f"missing {name}")
+    return value
+
+try:
+    health = [int(value) for value in required("targetHealth").split("/")]
+    heal_gain = int(required("validRootHealGain"))
+    rejected = [float(value) for value in required("rejectedRootThreatDelta").split("/")]
+    healer = [float(value) for value in required("healerThreatDelta").split("/")]
+    expected = float(required("expectedPerReference"))
+    recipient = [float(value) for value in required("recipientThreatDelta").split("/")]
+except (TypeError, ValueError):
+    fail("malformed health/threat values")
+
+if len(health) != 3 or health[0] != 1 or health[1] != 1:
+    fail("rejected root changed recipient health or invalid initial state")
+if heal_gain <= 0 or health[2] - health[1] != heal_gain:
+    fail("independent successful root heal does not match Core HP delta")
+if len(rejected) != 3 or not all(math.isfinite(v) and abs(v) <= 0.02 for v in rejected):
+    fail("rejected child CheckCast produced healer threat")
+if len(healer) != 3 or not math.isfinite(expected) or expected <= 0:
+    fail("missing or invalid independent-root Core threat expectation")
+for index, (actual, wanted) in enumerate(zip(healer, (expected, expected, 0.0))):
+    if not math.isfinite(actual) or abs(actual - wanted) > 0.02:
+        fail(f"valid root hostile[{index}] delta {actual:.3f} != expected {wanted:.3f}")
+if len(recipient) != 2 or not all(math.isfinite(value) and abs(value) <= 0.02 for value in recipient):
+    fail("recipient-side threat rows changed or were not fully reported")
+
+print(
+    "[PartyBotSimulator] PASS: F56v dynamic rejected-child recovery "
+    f"validRootHeal={heal_gain} expectedPerReference={expected:.3f} "
+    "rejectedRootThreat=0.000/0.000/0.000 "
+    f"validRootThreat={healer[0]:.3f}/{healer[1]:.3f}/{healer[2]:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56v rejected the real Flash of Light child at OnCheckCast with no Heal/threat impact, then a fresh independent ScriptEffect root healed the same live recipient with exact per-reference threat and a complete callback chain." "$LOG_FILE" >/dev/null
+
 f56f_line="$(grep -F '[PartyBotSimulator] F56f natural Player AuraScript proc:' "$LOG_FILE" | tail -n 1)"
 for expected in "naturalPlayerCast=1" "rootSpell=19236" "castResult=255" "class=5" "rootCheck=2" "castEndCheck=1" "attackerCheck=1" "recipientCheck=1" "childCheck=0" "onProc=1" "childCast=1" "hostileRefCoverage=1" "allThreatRefsMatch=1" "noFlatThreat=1" "callbackParity=1" "threatParity=1" "noPendingRootCast=1" "actorAuraRestored=1" "scriptSlotRestored=1" "fixtureActorsRemoved=1"; do
     if [[ "$f56f_line" != *"$expected"* ]]; then

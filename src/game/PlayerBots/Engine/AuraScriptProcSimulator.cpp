@@ -3631,6 +3631,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool f56ySpellCallbacks = false;
     bool f56yThreatParity = false;
     bool f56yRecipientRowsUnchanged = false;
+    bool f56ySecondaryOnlyUnique = false;
     uint32 f56yPrimaryHealGain = 0;
     uint32 f56yPrimaryChildHealGain = 0;
     uint32 f56ySecondaryChildHealGain = 0;
@@ -4411,6 +4412,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         for (F56yThreatSnapshot const& snapshot : f56yThreatSnapshots)
             if (snapshot.hostile == f56ySecondaryOnlyHostile)
                 f56ySecondaryUniqueOnly = snapshot.secondary && !snapshot.primary;
+        f56ySecondaryOnlyUnique = f56ySecondaryUniqueOnly;
 
         bool const f56yReferencesReady =
             f56yPrimaryRefCount == caster->GetHostileRefManager().getSize() &&
@@ -4837,7 +4839,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56ySecondaryExpectedPerReference, f56ySharedHostile0Delta,
         f56ySharedHostile1Delta, f56ySecondaryOnlyHostileDelta,
         f56ySecondaryRecipientThreatDelta,
-        f56ySecondaryUniqueOnly ? 1u : 0u,
+        f56ySecondaryOnlyUnique ? 1u : 0u,
         f56yProcCallbacks ? 1u : 0u, f56ySpellCallbacks ? 1u : 0u,
         f56yThreatParity ? 1u : 0u,
         f56yRecipientRowsUnchanged ? 1u : 0u,

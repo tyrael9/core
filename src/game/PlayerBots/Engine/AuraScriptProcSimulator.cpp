@@ -4033,6 +4033,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56wRecoverySpellState = SpellScriptFixtureState();
         s_spellScriptFixtureState = &f56wRecoverySpellState;
         caster->RemoveAllCooldowns();
+        caster->ResetGCD(rootSpellConst);
         caster->SetHealth(1);
         bool const f56wRecoveryRefsReady = f56wCaptureHostileRefs();
         float const f56wRecoveryHostile0Before =

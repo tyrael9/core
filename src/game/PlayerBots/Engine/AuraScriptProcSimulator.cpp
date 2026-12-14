@@ -3864,6 +3864,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool f56aeTargetInvalidated = false;
     uint32 f56aePrimaryRefCount = 0;
     uint32 f56aeSecondaryRefCount = 0;
+    uint32 f56aeUnexpectedSecondaryRefsRemoved = 0;
     uint32 f56aeRootHealGain = 0;
     uint32 f56aeFirstChildHealGain = 0;
     uint32 f56aeSecondChildHealGain = 0;
@@ -6267,6 +6268,25 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56aeSecondaryOnlyHostile->SetInCombatWith(f56aeSecondaryTarget);
         f56aeSecondaryOnlyHostile->AddThreat(f56aeSecondaryTarget, 100.0f);
 
+        // Creature creation and the preceding fixtures may leave unrelated
+        // proximity/combat references on this fresh actor. Retire those exact
+        // source links so the fixture measures a controlled 2-shared + 1-unique
+        // recipient topology, without carrying their threat into the assertion.
+        for (auto* ref = f56aeSecondaryTarget->GetHostileRefManager().getFirst();
+             ref; )
+        {
+            auto* nextRef = ref->next();
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (hostile && hostile != hostile0 && hostile != hostile1 &&
+                hostile != f56aeSecondaryOnlyHostile)
+            {
+                f56aeSecondaryTarget->GetHostileRefManager().deleteReference(hostile);
+                ++f56aeUnexpectedSecondaryRefsRemoved;
+            }
+            ref = nextRef;
+        }
+
         // F56ae composes a successful earlier child with a later live-recipient
         // invalidation inside the same natural AuraScript OnProc. The fourth
         // sibling must still heal the live primary recipient.
@@ -7020,7 +7040,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "[PartyBotSimulator] F56ae sibling target-invalidation continuation: "
         "rootCast=%u firstChildCast=%u secondChildCast=%u invalidatedChildCast=%u finalChildCast=%u "
         "rootHeal=%u firstChildHeal=%u secondChildHeal=%u invalidatedChildHeal=%u finalChildHeal=%u "
-        "primaryRefs=%u secondaryRefs=%u rootExpected=%.3f firstChildExpected=%.3f "
+        "primaryRefs=%u secondaryRefs=%u prunedRefs=%u rootExpected=%.3f firstChildExpected=%.3f "
         "secondChildExpected=%.3f finalChildExpected=%.3f sharedThreat0=%.3f "
         "sharedThreat1=%.3f secondaryOnlyThreat=%.3f secondaryOnlyUnique=%u "
         "invalidatedCount=%u targetInvalidated=%u hitCount=%u afterHitCount=%u finishCount=%u "
@@ -7033,6 +7053,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56aeRootHealGain, f56aeFirstChildHealGain,
         f56aeSecondChildHealGain, f56aeInvalidatedChildHealGain,
         f56aeFinalChildHealGain, f56aePrimaryRefCount, f56aeSecondaryRefCount,
+        f56aeUnexpectedSecondaryRefsRemoved,
         f56aeRootExpectedPerReference, f56aeFirstChildExpectedPerReference,
         f56aeSecondChildExpectedPerReference, f56aeFinalChildExpectedPerReference,
         f56aeSharedHostile0Delta, f56aeSharedHostile1Delta,

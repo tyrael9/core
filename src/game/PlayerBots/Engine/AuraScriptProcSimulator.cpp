@@ -5683,7 +5683,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56acFinalChildCastResult = f56acProcState.tertiaryChildCastResult;
             f56acFinalSecondaryRefCount =
                 secondaryTarget->GetHostileRefManager().getSize();
-            f56acRemovedReference =
+            f56acReferenceRemoved =
                 f56acSpellState.removedHostileReferenceOnSuppressedEffectCount == 1 &&
                 f56acFinalSecondaryRefCount + 1 == f56acInitialSecondaryRefCount &&
                 !f56abSecondaryOnlyHostile->GetHostileRefManager().getFirst();

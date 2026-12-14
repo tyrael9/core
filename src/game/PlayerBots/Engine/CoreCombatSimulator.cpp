@@ -15765,7 +15765,8 @@ if (f54mPassed)
                     if (spell->Reagent[reagent] || spell->ReagentCount[reagent])
                         noReagents = false;
 
-            bool const rankReady = spell && f57cShaman->HasSpell(spellId) &&
+            bool const rankReady = f57cFirstRank && spell &&
+                f57cShaman->HasSpell(spellId) &&
                 spell->GetCastTime(f57cShaman) == f57cReferenceCastTimeMs &&
                 spell->GetCastTime(f57cShaman) == 1500 &&
                 spell->powerType == POWER_MANA &&

@@ -1209,6 +1209,14 @@ The first attempt [#49189534027](https://github.com/tyrael9/core/actions/runs/49
 
 Boundary: one natural AuraScript sibling ordering and one recipient-reference topology only. This does not establish arbitrary proc/effect graph closure, arbitrary-depth child graphs, positive timed-cast admission or production healer permission. Keep unknown graphs fail-closed, preserve the m_timer > 0 veto and leave healer actions unregistered.
 
+## F56ad — four-sibling mixed-failure continuation (aggregate Trusted-runtime accepted)
+
+One natural Desperate Prayer (19236) AuraScript OnProc runs four Lesser Heal (19993) sibling attempts: the primary Heal succeeds; child 2 is rejected at CheckCast; child 3 passes CheckCast but its Heal effect is suppressed at OnEffectExecute; child 4 still heals the secondary recipient. Exact hostile-reference sets and per-recipient heal-assist threat are asserted.
+
+Trusted [#49328763199](https://github.com/tyrael9/core/actions/runs/49328763199) passed ARM64/Vanilla 5875 build, pure Engine tests, report collector, harness/secret preflight, Core-backed simulator and aggregate Runtime. Gains were root/first/rejected-second/suppressed-third/final **317/51/0/0/54**; seven references per recipient; shared-hostile threat **30.143/30.143**; secondary-only threat **3.857**; secondary-recipient threat delta **0.000**; OnHit/OnAfterHit/Finish **2/3/3**. Callback, threat parity, unique secondary-only identity, no pending root and cleanup gates passed. CoreMapLifecycle=1, simulator passed=1/exitCode=0, GDB/timeout exits=0. Matching PR-safe [#49328779188](https://github.com/tyrael9/core/actions/runs/49328779188) passed; generic CI Build was path-filter skipped. Artifact [#16779762202](https://github.com/tyrael9/core/actions/runs/49328763199/artifacts/16779762202).
+
+**Boundary:** one named mixed-failure sibling sequence only; no universal proc/effect closure, timed-cast admission or production healer permission.
+
 ## F57b — real Shaman Lesser Healing Wave prepare rejection (aggregate Trusted-runtime accepted)
 
 F57b complements F57a with the actual Vanilla Shaman spell rather than copying a cast-time index onto a Priest spell. The fixture creates an Orc Shaman Player, puts Lesser Healing Wave rank 1 (8004) in that Player's spellbook, and checks the resolved 1,500ms cast time, one direct Heal effect, mana cost type, non-Area shape, no script/extra effects and a friendly-unit selector distinct from TARGET_UNIT_CASTER.

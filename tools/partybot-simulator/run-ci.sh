@@ -3311,6 +3311,59 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56ae invalidated the third sibling's recipient after CheckCast accepted, preserved the preceding successful child Heal, and accounted for the secondary Heal's expansion of the healer's live threat-reference set before checking the fourth sibling." "$LOG_FILE" >/dev/null
 
+f56af_line="$(grep -F '[PartyBotSimulator] F56af effect-time hostile-reference expansion:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "effect0=1" "addedOnEffect=1" "hit=1" "afterHit=1" "finish=1" "initialRecipientRefs=1" "finalRecipientRefs=2" "callbacksOrdered=1" "threatParity=1" "noCrossRecipientThreat=1" "pendingRoot=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56af_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56af effect-time expansion assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56af_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56af effect-time expansion assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+gain = number("decoyHealGain")
+initial_refs = number("initialRecipientRefs")
+final_refs = number("finalRecipientRefs")
+expected = number("expectedPerReference")
+healer = [number("healerThreatDelta0"), number("healerThreatDelta1"), number("healerThreatDelta2")]
+recipient = [number("recipientThreatDelta0"), number("recipientThreatDelta2")]
+added_recipient_threat = number("addedRecipientThreat")
+control = [number("controlRecipientThreatDelta0"), number("controlRecipientThreatDelta1")]
+if gain <= 0 or initial_refs != 1 or final_refs != 2:
+    fail("the child did not transition from one exact hostile reference to two")
+if expected <= 0:
+    fail("missing positive Core-derived per-reference threat share")
+if abs(healer[0] - expected) > 0.02 or abs(healer[2] - expected) > 0.02 or abs(healer[1]) > 0.02:
+    fail("Core heal-assist threat did not use the updated two-reference set")
+if abs(added_recipient_threat - 100.0) > 0.02 or abs(recipient[0]) > 0.02 or abs(recipient[1] - added_recipient_threat) > 0.02:
+    fail("the new target reference row was not the only recipient ThreatManager change")
+if any(abs(value) > 0.02 for value in control):
+    fail("the independent control recipient received threat")
+print(
+    "[PartyBotSimulator] PASS: F56af effect-time expansion "
+    f"heal={gain:.0f} refs={initial_refs:.0f}->{final_refs:.0f} "
+    f"sharedThreat={healer[0]:.3f}/{healer[2]:.3f} expected={expected:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56af added the third live hostile reference inside the accepted child OnEffectExecute callback immediately before Core Heal dispatch; actual heal-assist threat was split over the updated two-reference set." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

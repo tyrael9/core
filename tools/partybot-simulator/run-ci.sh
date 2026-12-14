@@ -3028,6 +3028,69 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56aa continued a natural AuraScript OnProc sibling sequence after its middle child was rejected at CheckCast; the first and third children both healed, the middle child had no effect, and all per-recipient threat rows matched only the successful casts." "$LOG_FILE" >/dev/null
 
+f56ab_line="$(grep -F '[PartyBotSimulator] F56ab sibling continuation after middle OnEffectExecute suppression:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=255" "firstChildCast=255" "suppressedMiddleChildCast=255" "finalChildCast=255" "suppressedMiddleChildHeal=0" "secondaryOnlyUnique=1" "middleEffectSuppressed=1" "hitCount=2" "afterHitCount=3" "finishCount=3" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsUnchanged=1" "pendingRoot=1" "cleanup=1"; do
+    if [[ "$f56ab_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ab three-sibling continuation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56ab_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56ab dynamic three-sibling continuation assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+root_heal = number("rootHeal")
+first_child_heal = number("firstChildHeal")
+rejected_middle_heal = number("suppressedMiddleChildHeal")
+final_child_heal = number("finalChildHeal")
+primary_refs = number("primaryRefs")
+secondary_refs = number("secondaryRefs")
+root_expected = number("rootExpected")
+first_child_expected = number("firstChildExpected")
+final_child_expected = number("finalChildExpected")
+shared = [number("sharedThreat0"), number("sharedThreat1")]
+secondary_only = number("secondaryOnlyThreat")
+recipient_delta = number("secondaryRecipientThreatDelta")
+
+if root_heal <= 0 or first_child_heal <= 0 or rejected_middle_heal != 0 or final_child_heal <= 0:
+    fail("the suppressed middle effect produced a Heal or blocked the later sibling")
+if primary_refs < 2 or secondary_refs < 2:
+    fail("unexpected recipient hostile-reference cardinality")
+if min(root_expected, first_child_expected, final_child_expected) <= 0:
+    fail("missing positive root/child Core per-reference threat expectations")
+combined_shared = root_expected + first_child_expected + final_child_expected
+if any(abs(value - combined_shared) > 0.02 for value in shared):
+    fail("shared hostile threat does not equal all successful root/first/final child shares")
+if abs(secondary_only - final_child_expected) > 0.02:
+    fail("secondary-only hostile did not receive exactly the final successful child's share")
+if abs(recipient_delta) > 0.02:
+    fail("secondary recipient threat rows changed")
+print(
+    "[PartyBotSimulator] PASS: F56ab dynamic three-sibling continuation "
+    f"rootHeal={root_heal:.0f} firstChildHeal={first_child_heal:.0f} "
+    f"suppressedMiddleChildHeal=0 finalChildHeal={final_child_heal:.0f} "
+    f"sharedThreat={shared[0]:.3f}/{shared[1]:.3f} "
+    f"secondaryOnlyThreat={secondary_only:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56ab continued a natural AuraScript OnProc sibling sequence after the middle child passed CheckCast but its Heal effect was suppressed at OnEffectExecute; the third sibling still healed, only successful Heal effects contributed threat, and all three children completed the expected AfterHit/Finish callbacks." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

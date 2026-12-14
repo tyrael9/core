@@ -9047,6 +9047,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55tSnapshotRebuilt = false;
                 bool f55tStaleRowsAbsentAfterRebind = false;
                 bool f55tCleanup = false;
+                SpellEntry const* const f55tHealSpell =
+                    sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
                 ActionId f55tPriestTargetActionId = 0;
                 ActionId f55tOtherOwnerTargetActionId = 0;
                 ActionId f55tUnrelatedActionId = 0;
@@ -9063,7 +9065,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     ? tank->GetPartyBotBindingGeneration() : 0u;
 
                 f55tFixtureReady =
-                    tank && priest && group && f53bCoordinator && f55gSpell &&
+                    tank && priest && group && f53bCoordinator && f55tHealSpell &&
                     tank->IsInWorld() && tank->GetMap() == &map &&
                     tank->GetGroup() == group.get() &&
                     group->IsMember(tank->GetObjectGuid()) &&
@@ -9082,7 +9084,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55tPriestTarget.ownerGuid = f55tPriestGuid;
                     f55tPriestTarget.expiresAtMs = f55tNowMs + 60000u;
                     f55tPriestTarget.amount = 47u;
-                    f55tPriestTarget.spellId = f55gSpell->Id;
+                    f55tPriestTarget.spellId = f55tHealSpell->Id;
                     f55tPriestTargetActionId = f53bCoordinator->NextActionId();
                     f55tPriestTarget.actionId = f55tPriestTargetActionId;
 
@@ -9224,15 +9226,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     if (f55tPriestTargetActionId)
                         f53bCoordinator->ReleaseReservation(
                             ReservationType::Heal, f55tTargetGuid, f55tPriestGuid,
-                            f55tPriestTargetActionId, f55gSpell ? f55gSpell->Id : 0u);
+                            f55tPriestTargetActionId, f55tHealSpell ? f55tHealSpell->Id : 0u);
                     if (f55tOtherOwnerTargetActionId)
                         f53bCoordinator->ReleaseReservation(
                             ReservationType::Heal, f55tTargetGuid, f55tOtherOwnerGuid,
-                            f55tOtherOwnerTargetActionId, f55gSpell ? f55gSpell->Id : 0u);
+                            f55tOtherOwnerTargetActionId, f55tHealSpell ? f55tHealSpell->Id : 0u);
                     if (f55tUnrelatedActionId)
                         f53bCoordinator->ReleaseReservation(
                             ReservationType::Heal, f55tUnrelatedTargetGuid, f55tPriestGuid,
-                            f55tUnrelatedActionId, f55gSpell ? f55gSpell->Id : 0u);
+                            f55tUnrelatedActionId, f55tHealSpell ? f55tHealSpell->Id : 0u);
                 }
                 auto const afterCleanup = f53bCoordinator
                     ? f53bCoordinator->GetReservations()

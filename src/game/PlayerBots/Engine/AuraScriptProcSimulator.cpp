@@ -45,6 +45,8 @@ struct AuraProcFixtureState
     uint32 secondaryChildEffectiveGain = 0;
     Unit* tertiaryChildTarget = nullptr;
     uint32 tertiaryChildEffectiveGain = 0;
+    Unit* quaternaryChildTarget = nullptr;
+    uint32 quaternaryChildEffectiveGain = 0;
     uint32 rootCheckProcCount = 0;
     uint32 rootCastEndCheckProcCount = 0;
     uint32 rootAttackerCheckProcCount = 0;
@@ -55,6 +57,7 @@ struct AuraProcFixtureState
     SpellCastResult childCastResult = SPELL_FAILED_ERROR;
     SpellCastResult secondaryChildCastResult = SPELL_FAILED_ERROR;
     SpellCastResult tertiaryChildCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult quaternaryChildCastResult = SPELL_FAILED_ERROR;
 };
 
 AuraProcFixtureState* s_auraProcFixtureState = nullptr;
@@ -164,6 +167,22 @@ public:
             state.tertiaryChildEffectiveGain =
                 state.tertiaryChildTarget->GetHealth() > tertiaryHealthBefore
                     ? state.tertiaryChildTarget->GetHealth() - tertiaryHealthBefore
+                    : 0;
+        }
+
+        // F56ad appends a fourth sibling after an earlier CheckCast rejection
+        // and an accepted child whose Heal effect is suppressed. It must still
+        // reach its own successful Core callbacks and effect.
+        if (state.quaternaryChildTarget)
+        {
+            uint32 const quaternaryHealthBefore =
+                state.quaternaryChildTarget->GetHealth();
+            state.quaternaryChildCastResult = owner->CastSpell(
+                state.quaternaryChildTarget, ChildHealSpellId, true, nullptr,
+                triggeredByAura, owner->GetObjectGuid(), procSpell);
+            state.quaternaryChildEffectiveGain =
+                state.quaternaryChildTarget->GetHealth() > quaternaryHealthBefore
+                    ? state.quaternaryChildTarget->GetHealth() - quaternaryHealthBefore
                     : 0;
         }
 
@@ -3602,6 +3621,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* f56zSecondaryOnlyHostile = nullptr;
     Creature* f56abSecondaryOnlyHostile = nullptr;
     Creature* f56acSecondaryOnlyHostile = nullptr;
+    Creature* f56adSecondaryOnlyHostile = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -3787,6 +3807,34 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     SpellCastResult f56abFinalChildCastResult = SPELL_FAILED_ERROR;
     AuraProcFixtureState f56abProcState;
     SpellScriptFixtureState f56abSpellState;
+    bool f56adPassed = false;
+    bool f56adNoPendingRootCast = false;
+    bool f56adProcCallbacks = false;
+    bool f56adSpellCallbacks = false;
+    bool f56adThreatParity = false;
+    bool f56adRecipientRowsUnchanged = false;
+    bool f56adSecondaryOnlyUnique = false;
+    uint32 f56adPrimaryRefCount = 0;
+    uint32 f56adSecondaryRefCount = 0;
+    uint32 f56adRootHealGain = 0;
+    uint32 f56adFirstChildHealGain = 0;
+    uint32 f56adSuppressedMiddleChildHealGain = 0;
+    uint32 f56adFinalChildHealGain = 0;
+    float f56adRootExpectedPerReference = 0.0f;
+    float f56adFirstChildExpectedPerReference = 0.0f;
+    float f56adFinalChildExpectedPerReference = 0.0f;
+    float f56adSharedHostile0Delta = 0.0f;
+    float f56adSharedHostile1Delta = 0.0f;
+    float f56adSecondaryOnlyHostileDelta = 0.0f;
+    float f56adSecondaryRecipientThreatDelta = 0.0f;
+    SpellCastResult f56adRootCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56adFirstChildCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56adSuppressedMiddleChildCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56adFinalChildCastResult = SPELL_FAILED_ERROR;
+    AuraProcFixtureState f56adProcState;
+    SpellScriptFixtureState f56adSpellState;
+    uint32 f56adRejectedSecondChildHealGain = 0;
+    SpellCastResult f56adRejectedSecondChildCastResult = SPELL_FAILED_ERROR;
     bool f56acPassed = false;
     bool f56acNoPendingRootCast = false;
     bool f56acProcCallbacks = false;
@@ -5861,6 +5909,292 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56acPassed = false;
         passed = passed && f56acPassed;
 
+        // F56ad composes two distinct child failures in one natural OnProc:
+        // child 2 is rejected at CheckCast; child 3 passes CheckCast but its
+        // Heal effect is vetoed; child 4 must still complete successfully.
+        f56adSecondaryOnlyHostile = map.SummonCreature(
+            creatureEntry, 18.0f, 10.0f, 0.0f, 0.0f);
+        if (!f56adSecondaryOnlyHostile)
+            break;
+        f56adSecondaryOnlyHostile->SetFactionTemplateId(hostileFaction);
+        f56adSecondaryOnlyHostile->SetLevel(60);
+        f56adSecondaryOnlyHostile->SetInCombatWith(secondaryTarget);
+        f56adSecondaryOnlyHostile->AddThreat(secondaryTarget, 100.0f);
+
+        // F56ad executes four ordered child attempts: success, CheckCast
+        // rejection, OnEffectExecute Heal suppression, then a fresh success.
+        f56adProcState = AuraProcFixtureState();
+        f56adProcState.rootSpellId = RootHealSpellId;
+        f56adProcState.target = caster;
+        f56adProcState.secondaryChildTarget = secondaryTarget;
+        // All three secondary attempts use the same recipient, allowing the
+        // rejected, suppressed and final successful HP deltas to be isolated.
+        f56adProcState.tertiaryChildTarget = secondaryTarget;
+        f56adProcState.quaternaryChildTarget = secondaryTarget;
+        f56adProcState.scriptAttached = caster->HasAura(SimulatorAuraSpellId);
+        s_auraProcFixtureState = &f56adProcState;
+
+        f56adSpellState = SpellScriptFixtureState();
+        f56adSpellState.rejectCheckNumber = 2;
+        f56adSpellState.suppressEffectCheckNumber = 3;
+        s_spellScriptFixtureState = &f56adSpellState;
+
+        caster->RemoveAllCooldowns();
+        caster->ResetGCD(rootSpellConst);
+        caster->SetHealth(1);
+        secondaryTarget->SetHealth(1);
+
+        struct F56adThreatSnapshot
+        {
+            Unit* hostile;
+            float healerThreatBefore;
+            float secondaryRecipientThreatBefore;
+            bool primary;
+            bool secondary;
+        };
+        std::vector<F56adThreatSnapshot> f56adThreatSnapshots;
+        uint32 f56adSecondaryObservedRefCount = 0;
+        bool f56adSawPrimaryHostile0 = false;
+        bool f56adSawPrimaryHostile1 = false;
+        bool f56adSawSecondaryHostile0 = false;
+        bool f56adSawSecondaryHostile1 = false;
+        bool f56adSawSecondaryOnlyHostile = false;
+
+        for (auto* ref = caster->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            f56adThreatSnapshots.push_back({
+                hostile,
+                threatManager->getThreat(caster),
+                threatManager->getThreat(secondaryTarget),
+                true,
+                false});
+            f56adSawPrimaryHostile0 =
+                f56adSawPrimaryHostile0 || hostile == hostile0;
+            f56adSawPrimaryHostile1 =
+                f56adSawPrimaryHostile1 || hostile == hostile1;
+        }
+        f56adPrimaryRefCount =
+            static_cast<uint32>(f56adThreatSnapshots.size());
+
+        for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ++f56adSecondaryObservedRefCount;
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+
+            bool alreadyCaptured = false;
+            for (F56adThreatSnapshot& snapshot : f56adThreatSnapshots)
+            {
+                if (snapshot.hostile == hostile)
+                {
+                    snapshot.secondary = true;
+                    alreadyCaptured = true;
+                    break;
+                }
+            }
+            if (!alreadyCaptured)
+                f56adThreatSnapshots.push_back({
+                    hostile,
+                    threatManager->getThreat(caster),
+                    threatManager->getThreat(secondaryTarget),
+                    false,
+                    true});
+
+            f56adSawSecondaryHostile0 =
+                f56adSawSecondaryHostile0 || hostile == hostile0;
+            f56adSawSecondaryHostile1 =
+                f56adSawSecondaryHostile1 || hostile == hostile1;
+            f56adSawSecondaryOnlyHostile =
+                f56adSawSecondaryOnlyHostile ||
+                hostile == f56adSecondaryOnlyHostile;
+        }
+        f56adSecondaryRefCount = f56adSecondaryObservedRefCount;
+        for (F56adThreatSnapshot const& snapshot : f56adThreatSnapshots)
+            if (snapshot.hostile == f56adSecondaryOnlyHostile)
+                f56adSecondaryOnlyUnique = snapshot.secondary && !snapshot.primary;
+        bool const f56adReferencesReady =
+            f56adSecondaryOnlyHostile != nullptr &&
+            f56adPrimaryRefCount == caster->GetHostileRefManager().getSize() &&
+            f56adPrimaryRefCount >= 2 &&
+            f56adSecondaryRefCount ==
+                secondaryTarget->GetHostileRefManager().getSize() &&
+            f56adSecondaryRefCount >= 2 &&
+            f56adSawPrimaryHostile0 && f56adSawPrimaryHostile1 &&
+            f56adSawSecondaryHostile0 && f56adSawSecondaryHostile1 &&
+            f56adSawSecondaryOnlyHostile && f56adSecondaryOnlyUnique &&
+            f56adSecondaryRefCount >= f56adPrimaryRefCount + 1 &&
+            f56adThreatSnapshots.size() >= f56adPrimaryRefCount + 1;
+
+        f56adRootCastResult = f56adReferencesReady
+            ? caster->CastSpell(caster, rootSpellConst, false)
+            : SPELL_FAILED_ERROR;
+        if (f56adRootCastResult == SPELL_CAST_OK)
+        {
+            caster->Update(playerUpdateMs, playerUpdateMs);
+            caster->Update(playerUpdateMs, playerUpdateMs);
+        }
+
+        uint32 const f56adTotalPrimaryHeal = caster->GetHealth() > 1
+            ? caster->GetHealth() - 1 : 0;
+        f56adFirstChildHealGain = f56adProcState.childEffectiveGain;
+        f56adRootHealGain = f56adTotalPrimaryHeal >= f56adFirstChildHealGain
+            ? f56adTotalPrimaryHeal - f56adFirstChildHealGain : 0;
+        f56adRejectedSecondChildHealGain =
+            f56adProcState.secondaryChildEffectiveGain;
+        f56adSuppressedMiddleChildHealGain =
+            f56adProcState.tertiaryChildEffectiveGain;
+        f56adFinalChildHealGain =
+            f56adProcState.quaternaryChildEffectiveGain;
+        f56adFirstChildCastResult = f56adProcState.childCastResult;
+        f56adRejectedSecondChildCastResult =
+            f56adProcState.secondaryChildCastResult;
+        f56adSuppressedMiddleChildCastResult =
+            f56adProcState.tertiaryChildCastResult;
+        f56adFinalChildCastResult = f56adProcState.quaternaryChildCastResult;
+
+        float const f56adClassThreatModifier =
+            caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+        f56adRootExpectedPerReference = f56adPrimaryRefCount
+            ? f56adClassThreatModifier * static_cast<float>(f56adRootHealGain) *
+                sSpellMgr.GetSpellThreatMultiplier(rootSpellConst) /
+                static_cast<float>(f56adPrimaryRefCount)
+            : 0.0f;
+        f56adFirstChildExpectedPerReference = f56adPrimaryRefCount
+            ? f56adClassThreatModifier *
+                static_cast<float>(f56adFirstChildHealGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                static_cast<float>(f56adPrimaryRefCount)
+            : 0.0f;
+        f56adFinalChildExpectedPerReference = f56adSecondaryRefCount
+            ? f56adClassThreatModifier *
+                static_cast<float>(f56adFinalChildHealGain) *
+                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                static_cast<float>(f56adSecondaryRefCount)
+            : 0.0f;
+
+        f56adThreatParity = noFlatThreat && f56adReferencesReady &&
+            f56adRootHealGain > 0 && f56adFirstChildHealGain > 0 &&
+            f56adSuppressedMiddleChildHealGain == 0 &&
+            f56adFinalChildHealGain > 0 &&
+            f56adRootExpectedPerReference > 0.0f &&
+            f56adFirstChildExpectedPerReference > 0.0f &&
+            f56adFinalChildExpectedPerReference > 0.0f;
+        f56adRecipientRowsUnchanged = f56adReferencesReady;
+        for (F56adThreatSnapshot const& snapshot : f56adThreatSnapshots)
+        {
+            if (!snapshot.hostile || !snapshot.hostile->IsInWorld())
+            {
+                f56adThreatParity = false;
+                f56adRecipientRowsUnchanged = false;
+                continue;
+            }
+
+            float expectedThreat = snapshot.primary
+                ? f56adRootExpectedPerReference +
+                    f56adFirstChildExpectedPerReference
+                : 0.0f;
+            if (snapshot.secondary)
+                expectedThreat += f56adFinalChildExpectedPerReference;
+            float const actualThreat =
+                snapshot.hostile->GetThreatManager().getThreat(caster) -
+                snapshot.healerThreatBefore;
+            if (!Near(actualThreat, expectedThreat))
+                f56adThreatParity = false;
+
+            if (snapshot.secondary)
+            {
+                float const recipientDelta =
+                    snapshot.hostile->GetThreatManager().getThreat(secondaryTarget) -
+                    snapshot.secondaryRecipientThreatBefore;
+                if (!Near(recipientDelta, 0.0f))
+                    f56adRecipientRowsUnchanged = false;
+                f56adSecondaryRecipientThreatDelta += recipientDelta;
+            }
+        }
+
+        auto f56adFindSnapshot = [&](Unit* hostile) -> F56adThreatSnapshot const*
+        {
+            for (F56adThreatSnapshot const& snapshot : f56adThreatSnapshots)
+                if (snapshot.hostile == hostile)
+                    return &snapshot;
+            return nullptr;
+        };
+        F56adThreatSnapshot const* f56adHostile0Snapshot =
+            f56adFindSnapshot(hostile0);
+        F56adThreatSnapshot const* f56adHostile1Snapshot =
+            f56adFindSnapshot(hostile1);
+        F56adThreatSnapshot const* f56adSecondaryOnlySnapshot =
+            f56adFindSnapshot(f56adSecondaryOnlyHostile);
+        if (f56adHostile0Snapshot && f56adHostile1Snapshot &&
+            f56adSecondaryOnlySnapshot)
+        {
+            f56adSharedHostile0Delta =
+                hostile0->GetThreatManager().getThreat(caster) -
+                f56adHostile0Snapshot->healerThreatBefore;
+            f56adSharedHostile1Delta =
+                hostile1->GetThreatManager().getThreat(caster) -
+                f56adHostile1Snapshot->healerThreatBefore;
+            f56adSecondaryOnlyHostileDelta =
+                f56adSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                f56adSecondaryOnlySnapshot->healerThreatBefore;
+        }
+        else
+            f56adThreatParity = false;
+
+        f56adProcCallbacks =
+            f56adProcState.scriptAttached &&
+            f56adProcState.rootCastEndCheckProcCount == 1 &&
+            f56adProcState.rootCheckProcCount == 2 &&
+            f56adProcState.rootAttackerCheckProcCount == 1 &&
+            f56adProcState.rootRecipientCheckProcCount == 1 &&
+            f56adProcState.childCheckProcCount == 0 &&
+            f56adProcState.onProcCount == 1 &&
+            f56adFirstChildCastResult == SPELL_CAST_OK &&
+            f56adRejectedSecondChildCastResult == SPELL_FAILED_BAD_TARGETS &&
+            f56adSuppressedMiddleChildCastResult == SPELL_CAST_OK &&
+            f56adFinalChildCastResult == SPELL_CAST_OK;
+        f56adSpellCallbacks =
+            f56adSpellState.factoryCount == 4 &&
+            f56adSpellState.initCount == 4 &&
+            f56adSpellState.checkCount == 4 &&
+            f56adSpellState.acceptedCheckCount == 3 &&
+            f56adSpellState.rejectedCheckCount == 1 &&
+            f56adSpellState.successfulStartCount == 3 &&
+            f56adSpellState.onCastCount == 3 &&
+            f56adSpellState.effectExecuteCount == 3 &&
+            f56adSpellState.effectIndexZeroCount == 3 &&
+            f56adSpellState.suppressedEffectCount == 1 &&
+            f56adSpellState.hitCount == 2 &&
+            f56adSpellState.afterHitCount == 3 &&
+            f56adSpellState.successfulFinishCount == 3;
+        f56adNoPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
+        f56adPassed =
+            f56adRootCastResult == SPELL_CAST_OK &&
+            f56adFirstChildCastResult == SPELL_CAST_OK &&
+            f56adRejectedSecondChildCastResult == SPELL_FAILED_BAD_TARGETS &&
+            f56adSuppressedMiddleChildCastResult == SPELL_CAST_OK &&
+            f56adFinalChildCastResult == SPELL_CAST_OK &&
+            f56adRootHealGain > 0 &&
+            f56adFirstChildHealGain > 0 &&
+            f56adRejectedSecondChildHealGain == 0 &&
+            f56adSuppressedMiddleChildHealGain == 0 &&
+            f56adFinalChildHealGain > 0 &&
+            secondaryTarget->GetHealth() > 1 &&
+            secondaryTarget->GetHealth() - 1 == f56adFinalChildHealGain &&
+            f56adProcCallbacks && f56adSpellCallbacks &&
+            f56adThreatParity && f56adRecipientRowsUnchanged &&
+            f56adNoPendingRootCast;
+        passed = passed && f56adPassed;
+
+
         if (caster->HasAura(SimulatorAuraSpellId))
             caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
         f56wAuraRestored = !caster->HasAura(SimulatorAuraSpellId);
@@ -5926,6 +6260,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     ObjectGuid const f56acSecondaryOnlyHostileGuid =
         f56acSecondaryOnlyHostile ?
             f56acSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const f56adSecondaryOnlyHostileGuid =
+        f56adSecondaryOnlyHostile ?
+            f56adSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
     if (hostile0)
@@ -5944,6 +6281,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(f56abSecondaryOnlyHostile);
     if (f56acSecondaryOnlyHostile)
         map.AddObjectToRemoveList(f56acSecondaryOnlyHostile);
+    if (f56adSecondaryOnlyHostile)
+        map.AddObjectToRemoveList(f56adSecondaryOnlyHostile);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
@@ -5959,7 +6298,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         (!f56abSecondaryOnlyHostileGuid ||
             map.GetCreature(f56abSecondaryOnlyHostileGuid) == nullptr) &&
         (!f56acSecondaryOnlyHostileGuid ||
-            map.GetCreature(f56acSecondaryOnlyHostileGuid) == nullptr);
+            map.GetCreature(f56acSecondaryOnlyHostileGuid) == nullptr) &&
+        (!f56adSecondaryOnlyHostileGuid ||
+            map.GetCreature(f56adSecondaryOnlyHostileGuid) == nullptr);
     bool const fixtureCleanupPassed =
         actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
     passed = passed && fixtureCleanupPassed;
@@ -6304,6 +6645,47 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56ac suppression/reference-contraction sibling fixture failed.");
 
+    sLog.Out(LOG_BASIC, f56adPassed && fixtureCleanupPassed
+        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56ad four-child mixed-failure continuation: "
+        "rootCast=%u firstChildCast=%u rejectedSecondChildCast=%u suppressedThirdChildCast=%u finalChildCast=%u "
+        "rootHeal=%u firstChildHeal=%u rejectedSecondChildHeal=%u suppressedThirdChildHeal=%u finalChildHeal=%u "
+        "primaryRefs=%u secondaryRefs=%u rootExpected=%.3f firstChildExpected=%.3f finalChildExpected=%.3f "
+        "sharedThreat0=%.3f sharedThreat1=%.3f secondaryOnlyThreat=%.3f "
+        "secondaryRecipientThreatDelta=%.3f secondaryOnlyUnique=%u rejectedCheck=%u "
+        "middleEffectSuppressed=%u hitCount=%u afterHitCount=%u finishCount=%u "
+        "procCallbacks=%u spellCallbacks=%u threatParity=%u recipientRowsUnchanged=%u "
+        "pendingRoot=%u cleanup=%u.",
+        static_cast<uint32>(f56adRootCastResult),
+        static_cast<uint32>(f56adFirstChildCastResult),
+        static_cast<uint32>(f56adRejectedSecondChildCastResult),
+        static_cast<uint32>(f56adSuppressedMiddleChildCastResult),
+        static_cast<uint32>(f56adFinalChildCastResult),
+        f56adRootHealGain, f56adFirstChildHealGain,
+        f56adRejectedSecondChildHealGain, f56adSuppressedMiddleChildHealGain,
+        f56adFinalChildHealGain,
+        f56adPrimaryRefCount, f56adSecondaryRefCount,
+        f56adRootExpectedPerReference, f56adFirstChildExpectedPerReference,
+        f56adFinalChildExpectedPerReference, f56adSharedHostile0Delta,
+        f56adSharedHostile1Delta, f56adSecondaryOnlyHostileDelta,
+        f56adSecondaryRecipientThreatDelta,
+        f56adSecondaryOnlyUnique ? 1u : 0u,
+        f56adSpellState.rejectedCheckCount,
+        f56adSpellState.suppressedEffectCount,
+        f56adSpellState.hitCount, f56adSpellState.afterHitCount,
+        f56adSpellState.successfulFinishCount,
+        f56adProcCallbacks ? 1u : 0u, f56adSpellCallbacks ? 1u : 0u,
+        f56adThreatParity ? 1u : 0u,
+        f56adRecipientRowsUnchanged ? 1u : 0u,
+        f56adNoPendingRootCast ? 1u : 0u,
+        fixtureCleanupPassed ? 1u : 0u);
+    if (f56adPassed && fixtureCleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56ad ran four natural AuraScript sibling attempts: the second was rejected at CheckCast, the third passed CheckCast but its Heal effect was suppressed at OnEffectExecute, and the fourth still healed; only successful child effects contributed recipient-scoped threat, with exact callback and cleanup parity.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56ad mixed-failure sibling continuation fixture failed.");
+
     if (passed)
         passed = RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
             map, caster, hostileFaction);
@@ -6316,7 +6698,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         passed = RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
             map, caster, hostileFaction);
 
-    return passed && f56yPassed && f56zPassed && f56aaPassed && f56abPassed && f56acPassed;
+    return passed && f56yPassed && f56zPassed && f56aaPassed && f56abPassed && f56acPassed && f56adPassed;
 }
 
 } // namespace PartyBotEngine

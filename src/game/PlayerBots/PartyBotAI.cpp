@@ -1296,7 +1296,7 @@ uint64 PartyBotAI::OnSpellCastPreparing(Spell const* spell, uint32 spellId,
     return m_pendingCastTraceActionId;
 }
 
-void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
+void PartyBotAI::OnSpellCastFinished(Spell const* spell, uint64 actionId,
                                      uint64 encounterId, uint32 spellId,
                                      uint64 targetGuid, bool success,
                                      bool interrupted, bool engineAction)
@@ -1365,6 +1365,18 @@ void PartyBotAI::OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
             ? PartyBotEngine::CoreSpellTerminalStatus::Interrupted
             : (success ? PartyBotEngine::CoreSpellTerminalStatus::Succeeded
                        : PartyBotEngine::CoreSpellTerminalStatus::Failed);
+        if (spell && targetGuid)
+        {
+            for (Spell::TargetInfo const& targetInfo : spell->m_UniqueTargetInfo)
+            {
+                if (targetInfo.targetGUID.GetRawValue() != targetGuid)
+                    continue;
+                event.hasTargetMissCondition = true;
+                event.targetMissCondition =
+                    static_cast<std::uint8_t>(targetInfo.missCondition);
+                break;
+            }
+        }
         m_partyBotEngine.NotifyCoreSpellTerminal(event);
     }
 

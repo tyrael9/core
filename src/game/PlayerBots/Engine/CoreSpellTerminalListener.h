@@ -11,6 +11,9 @@ struct CoreSpellTerminalEvent {
     std::uint32_t spellId = 0;
     std::uint32_t occurredAtMs = 0;
     CoreSpellTerminalStatus status = CoreSpellTerminalStatus::Failed;
+    // Captured from the exact target row before Spell::finish tears it down.
+    bool hasTargetMissCondition = false;
+    std::uint8_t targetMissCondition = 0;
 };
 class CoreSpellTerminalListener {
 public:

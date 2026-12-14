@@ -5318,7 +5318,6 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56abPrimaryRefCount >= 2 &&
             f56abSecondaryRefCount ==
                 secondaryTarget->GetHostileRefManager().getSize() &&
-            f56abSecondaryRefCount == secondaryTarget->GetHostileRefManager().getSize() &&
             f56abSecondaryRefCount >= 2 &&
             f56abSawPrimaryHostile0 && f56abSawPrimaryHostile1 &&
             f56abSawSecondaryHostile0 && f56abSawSecondaryHostile1 &&

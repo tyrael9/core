@@ -43751,27 +43751,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 *phase5BotAI->m_partyCoordinator, actionNow,
                                 nullptr, nullptr, phase5BotAI,
                                 &phase5BotAI->m_partyBotEngine, phase5BotAI);
-                            SpellMissInfo phase5cLastSmiteMiss = SPELL_MISS_NONE;
-                            bool phase5cSmiteTargetInfoObserved = false;
-                            auto capturePhase5cSmiteTargetInfo = [&]()
-                            {
-                                Spell* const currentSpell =
-                                    owner->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-                                if (!currentSpell || !currentSpell->m_spellInfo ||
-                                    currentSpell->m_spellInfo->Id !=
-                                        PriestSmiteDirectDamageAction::SmiteRank1SpellId)
-                                    return;
-                                ObjectGuid const targetGuid = actionHostile->GetObjectGuid();
-                                for (Spell::TargetInfo const& targetInfo :
-                                     currentSpell->m_UniqueTargetInfo)
-                                {
-                                    if (targetInfo.targetGUID != targetGuid)
-                                        continue;
-                                    phase5cSmiteTargetInfoObserved = true;
-                                    phase5cLastSmiteMiss = targetInfo.missCondition;
-                                    return;
-                                }
-                            };
                             DecisionReport actionReport =
                                 phase5BotAI->m_partyBotEngine.Evaluate(actionContext);
                             phase5cCandidateCount =
@@ -43820,14 +43799,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                             // processor, matching the already-accepted F66j terminal
                             // loop. Map::Update alone does not advance this Bot's
                             // pending Unit event to Spell::finish in the simulator.
-                            capturePhase5cSmiteTargetInfo();
                             for (uint32 tick = 0u;
                                  phase5CoreActionDispatched && tick < 80u &&
                                  coreTerminalProbe->events.empty(); ++tick)
                             {
-                                capturePhase5cSmiteTargetInfo();
                                 owner->Unit::Update(50u, 50u);
-                                capturePhase5cSmiteTargetInfo();
                                 std::this_thread::sleep_for(
                                     std::chrono::milliseconds(5));
                             }
@@ -43847,8 +43823,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                      PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
                                  coreTerminalProbe->events[0].status ==
                                      CoreSpellTerminalStatus::Failed &&
-                                 phase5cSmiteTargetInfoObserved &&
-                                 phase5cLastSmiteMiss == SPELL_MISS_RESIST; ++retry)
+                                 coreTerminalProbe->events[0].hasTargetMissCondition &&
+                                 coreTerminalProbe->events[0].targetMissCondition ==
+                                     SPELL_MISS_RESIST; ++retry)
                             {
                                 AuthorizedAssignment resistedAttempt;
                                 bool const failedSlotPreserved =
@@ -43871,8 +43848,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                 ++phase5cResistRetries;
                                 coreTerminalProbe->events.clear();
-                                phase5cSmiteTargetInfoObserved = false;
-                                phase5cLastSmiteMiss = SPELL_MISS_NONE;
                                 phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
                                 uint32 const retryNow = WorldTimer::getMSTime();
                                 PartySnapshot const* retrySnapshot =
@@ -43950,13 +43925,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 if (!phase5CoreActionDispatched)
                                     break;
 
-                                capturePhase5cSmiteTargetInfo();
                                 for (uint32 tick = 0u;
                                      tick < 80u && coreTerminalProbe->events.empty(); ++tick)
                                 {
-                                    capturePhase5cSmiteTargetInfo();
                                     owner->Unit::Update(50u, 50u);
-                                    capturePhase5cSmiteTargetInfo();
                                     std::this_thread::sleep_for(
                                         std::chrono::milliseconds(5));
                                 }

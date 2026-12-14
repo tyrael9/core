@@ -203,7 +203,7 @@ Paladin remains in scope, but its first implementation must be a separately audi
 
 ## H3 progress — F55 admission/reservation gates including F55u, F56a–F56af scoped effect/recipient fixtures, F57a–F57b accepted negative gates and F57c accepted all-rank profile audit
 
- 
+
 **Latest named effect/recipient evidence — F56ae and F56af (2026-12-14):** both passed aggregate Trusted Core runtime [#5333](https://github.com/tyrael9/core/actions/runs/49407699044) with matching PR-safe public validation [#5334](https://github.com/tyrael9/core/actions/runs/49407712236). F56ae preserved prior successful child Heals, rejected the invalidated third child's effect, and completed the later sibling while accounting for the live reference-set expansion (gains 293/57/49/0/52; primary refs 8→9; shared hostile threat 32.931/32.931; secondary-only 11.056). F56af added a live recipient hostile reference from the real Flash of Light child OnEffectExecute callback immediately before Core Heal dispatch and matched 68 HP of Heal with 17.000 threat on each of the two live references. Artifact [#16816982822](https://github.com/tyrael9/core/actions/runs/49407699044/artifacts/16816982822). These are narrow named Core proofs only: H3 remains partial, unknown graphs remain fail-closed, the nonzero cast-timer veto remains, and no healer action is production-registered.
 
 F55a extracts Core's exact resolved single Unit-target shape into `DirectHealImpactContract.h` and reuses it from the narrow F54o deferred self-heal gate. Pure tests cover exact GUID, single Unit count, zero GO/Item targets, effect mask, 64-bit zero delay, miss/reflect, and deleted/processed state. F55a does not enable party-target or cast-time healing.

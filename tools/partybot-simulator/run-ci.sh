@@ -3225,8 +3225,10 @@ if root_heal <= 0 or first_heal <= 0 or rejected_heal != 0 or suppressed_heal !=
     fail("rejected/suppressed children had a Heal or blocked the fourth sibling")
 if rejected_cast == 255:
     fail("the second child was not rejected at CheckCast")
-if primary_refs < 2 or secondary_refs < primary_refs + 1:
-    fail("expected a separate secondary-only hostile reference")
+if primary_refs < 2 or secondary_refs < 2:
+    fail("expected complete primary and secondary hostile-reference sets with at least two entries")
+if fields.get("secondaryOnlyUnique") != "1":
+    fail("expected the secondary recipient to own a hostile reference absent from the primary recipient")
 if min(root_share, first_share, final_share) <= 0:
     fail("missing positive successful-effect threat shares")
 combined_shared = root_share + first_share + final_share

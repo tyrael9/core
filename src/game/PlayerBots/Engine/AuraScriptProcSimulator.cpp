@@ -200,6 +200,10 @@ struct SpellScriptFixtureState
     uint32 suppressEffectCheckNumber = 0;
     Spell* suppressEffectSpell = nullptr;
     bool suppressEffect = false;
+    Unit* removeHostileReferenceOnSuppressedEffect = nullptr;
+    Unit* removeReferenceRecipientOnSuppressedEffect = nullptr;
+    uint32 removedHostileReferenceOnSuppressedEffectCount = 0;
+    float removedRecipientThreatAfterSuppressedEffect = 0.0f;
 };
 
 SpellScriptFixtureState* s_spellScriptFixtureState = nullptr;
@@ -265,6 +269,30 @@ public:
                 state.suppressEffectSpell && spell == state.suppressEffectSpell;
             if (state.suppressEffect || suppressSelectedSpell)
             {
+                // F56ac composes reference-set mutation and Heal suppression in
+                // one accepted sibling callback. Capture and clear only the
+                // exact configured recipient/hostile pair before vetoing Heal.
+                if (suppressSelectedSpell &&
+                    state.removeHostileReferenceOnSuppressedEffect &&
+                    state.removeReferenceRecipientOnSuppressedEffect)
+                {
+                    Unit* const hostile =
+                        state.removeHostileReferenceOnSuppressedEffect;
+                    Unit* const recipient =
+                        state.removeReferenceRecipientOnSuppressedEffect;
+                    state.removeHostileReferenceOnSuppressedEffect = nullptr;
+                    state.removeReferenceRecipientOnSuppressedEffect = nullptr;
+                    uint32 const referencesBefore =
+                        recipient->GetHostileRefManager().getSize();
+                    recipient->GetHostileRefManager().deleteReference(hostile);
+                    uint32 const referencesAfter =
+                        recipient->GetHostileRefManager().getSize();
+                    state.removedHostileReferenceOnSuppressedEffectCount =
+                        referencesBefore > referencesAfter
+                            ? referencesBefore - referencesAfter : 0;
+                    state.removedRecipientThreatAfterSuppressedEffect =
+                        hostile->GetThreatManager().getThreat(recipient);
+                }
                 ++state.suppressedEffectCount;
                 return false;
             }
@@ -3758,6 +3786,35 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     SpellCastResult f56abFinalChildCastResult = SPELL_FAILED_ERROR;
     AuraProcFixtureState f56abProcState;
     SpellScriptFixtureState f56abSpellState;
+    bool f56acPassed = false;
+    bool f56acNoPendingRootCast = false;
+    bool f56acProcCallbacks = false;
+    bool f56acSpellCallbacks = false;
+    bool f56acReferencesReady = false;
+    bool f56acReferenceRemoved = false;
+    bool f56acThreatParity = false;
+    bool f56acRecipientRowsReconciled = false;
+    uint32 f56acPrimaryRefCount = 0;
+    uint32 f56acInitialSecondaryRefCount = 0;
+    uint32 f56acFinalSecondaryRefCount = 0;
+    uint32 f56acRootHealGain = 0;
+    uint32 f56acFirstChildHealGain = 0;
+    uint32 f56acSuppressedMiddleChildHealGain = 0;
+    uint32 f56acFinalChildHealGain = 0;
+    float f56acRootExpectedPerReference = 0.0f;
+    float f56acFirstChildExpectedPerReference = 0.0f;
+    float f56acFinalChildExpectedPerReference = 0.0f;
+    float f56acSharedHostile0Delta = 0.0f;
+    float f56acSharedHostile1Delta = 0.0f;
+    float f56acRemovedHostileHealerThreatDelta = 0.0f;
+    float f56acRemovedRecipientThreatBefore = 0.0f;
+    float f56acRemovedRecipientThreatAfter = 0.0f;
+    SpellCastResult f56acRootCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56acFirstChildCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56acSuppressedMiddleChildCastResult = SPELL_FAILED_ERROR;
+    SpellCastResult f56acFinalChildCastResult = SPELL_FAILED_ERROR;
+    AuraProcFixtureState f56acProcState;
+    SpellScriptFixtureState f56acSpellState;
     uint32 hostileRefCount = 0;
     struct HostileThreatSnapshot
     {
@@ -5477,6 +5534,317 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56abThreatParity && f56abRecipientRowsUnchanged &&
             f56abNoPendingRootCast;
         passed = passed && f56abPassed;
+
+        // F56ac combines F56ab's accepted-child Heal suppression with F56r's
+        // effect-time recipient-reference contraction. The suppressed middle
+        // sibling removes the exact secondary-only hostile reference, then
+        // the final sibling must still heal the same recipient using the
+        // contracted live reference set.
+        if (passed && f56abPassed && f56abSecondaryOnlyHostile &&
+            secondaryTarget && f56abSecondaryOnlyHostile->IsInWorld())
+        {
+            f56acProcState = AuraProcFixtureState();
+            f56acProcState.rootSpellId = RootHealSpellId;
+            f56acProcState.target = caster;
+            f56acProcState.secondaryChildTarget = secondaryTarget;
+            f56acProcState.tertiaryChildTarget = secondaryTarget;
+            f56acProcState.scriptAttached = caster->HasAura(SimulatorAuraSpellId);
+            s_auraProcFixtureState = &f56acProcState;
+
+            f56acSpellState = SpellScriptFixtureState();
+            f56acSpellState.suppressEffectCheckNumber = 2;
+            f56acSpellState.removeHostileReferenceOnSuppressedEffect =
+                f56abSecondaryOnlyHostile;
+            f56acSpellState.removeReferenceRecipientOnSuppressedEffect =
+                secondaryTarget;
+            s_spellScriptFixtureState = &f56acSpellState;
+
+            caster->RemoveAllCooldowns();
+            caster->ResetGCD(rootSpellConst);
+            caster->SetHealth(1);
+            secondaryTarget->SetHealth(1);
+
+            struct F56acThreatSnapshot
+            {
+                Unit* hostile = nullptr;
+                float healerThreatBefore = 0.0f;
+                float secondaryRecipientThreatBefore = 0.0f;
+                bool primary = false;
+                bool secondary = false;
+            };
+            std::vector<F56acThreatSnapshot> f56acThreatSnapshots;
+            bool f56acSawPrimaryHostile0 = false;
+            bool f56acSawPrimaryHostile1 = false;
+            bool f56acSawSecondaryHostile0 = false;
+            bool f56acSawSecondaryHostile1 = false;
+            bool f56acSawRemovedSecondaryOnly = false;
+
+            for (auto* ref = caster->GetHostileRefManager().getFirst();
+                 ref; ref = ref->next())
+            {
+                ThreatManager* const threatManager = ref->getSource();
+                Unit* const hostile = threatManager
+                    ? threatManager->getOwner() : nullptr;
+                if (!hostile || !hostile->IsInWorld())
+                    break;
+                f56acThreatSnapshots.push_back({
+                    hostile,
+                    threatManager->getThreat(caster),
+                    threatManager->getThreat(secondaryTarget),
+                    true,
+                    false});
+                f56acSawPrimaryHostile0 =
+                    f56acSawPrimaryHostile0 || hostile == hostile0;
+                f56acSawPrimaryHostile1 =
+                    f56acSawPrimaryHostile1 || hostile == hostile1;
+            }
+            f56acPrimaryRefCount =
+                static_cast<uint32>(f56acThreatSnapshots.size());
+
+            for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
+                 ref; ref = ref->next())
+            {
+                ThreatManager* const threatManager = ref->getSource();
+                Unit* const hostile = threatManager
+                    ? threatManager->getOwner() : nullptr;
+                if (!hostile || !hostile->IsInWorld())
+                    break;
+                bool alreadyCaptured = false;
+                for (F56acThreatSnapshot& snapshot : f56acThreatSnapshots)
+                {
+                    if (snapshot.hostile == hostile)
+                    {
+                        snapshot.secondary = true;
+                        alreadyCaptured = true;
+                        break;
+                    }
+                }
+                if (!alreadyCaptured)
+                    f56acThreatSnapshots.push_back({
+                        hostile,
+                        threatManager->getThreat(caster),
+                        threatManager->getThreat(secondaryTarget),
+                        false,
+                        true});
+                f56acSawSecondaryHostile0 =
+                    f56acSawSecondaryHostile0 || hostile == hostile0;
+                f56acSawSecondaryHostile1 =
+                    f56acSawSecondaryHostile1 || hostile == hostile1;
+                f56acSawRemovedSecondaryOnly =
+                    f56acSawRemovedSecondaryOnly ||
+                    hostile == f56abSecondaryOnlyHostile;
+            }
+            f56acInitialSecondaryRefCount =
+                secondaryTarget->GetHostileRefManager().getSize();
+            bool f56acRemovedWasUnique = false;
+            for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
+            {
+                if (snapshot.hostile == f56abSecondaryOnlyHostile)
+                    f56acRemovedWasUnique =
+                        snapshot.secondary && !snapshot.primary;
+            }
+            f56acRemovedRecipientThreatBefore =
+                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(
+                    secondaryTarget);
+            f56acReferencesReady =
+                f56acPrimaryRefCount == caster->GetHostileRefManager().getSize() &&
+                f56acPrimaryRefCount >= 2 &&
+                f56acInitialSecondaryRefCount ==
+                    secondaryTarget->GetHostileRefManager().getSize() &&
+                f56acInitialSecondaryRefCount >= 2 &&
+                f56acSawPrimaryHostile0 && f56acSawPrimaryHostile1 &&
+                f56acSawSecondaryHostile0 && f56acSawSecondaryHostile1 &&
+                f56acSawRemovedSecondaryOnly && f56acRemovedWasUnique &&
+                f56acThreatSnapshots.size() == f56acPrimaryRefCount + 1 &&
+                f56acRemovedRecipientThreatBefore > 0.0f;
+
+            f56acRootCastResult = f56acReferencesReady
+                ? caster->CastSpell(caster, rootSpellConst, false)
+                : SPELL_FAILED_ERROR;
+            if (f56acRootCastResult == SPELL_CAST_OK)
+            {
+                caster->Update(playerUpdateMs, playerUpdateMs);
+                caster->Update(playerUpdateMs, playerUpdateMs);
+            }
+
+            uint32 const f56acTotalPrimaryHeal = caster->GetHealth() > 1
+                ? caster->GetHealth() - 1 : 0;
+            f56acFirstChildHealGain = f56acProcState.childEffectiveGain;
+            f56acRootHealGain =
+                f56acTotalPrimaryHeal >= f56acFirstChildHealGain
+                    ? f56acTotalPrimaryHeal - f56acFirstChildHealGain : 0;
+            f56acSuppressedMiddleChildHealGain =
+                f56acProcState.secondaryChildEffectiveGain;
+            f56acFinalChildHealGain =
+                f56acProcState.tertiaryChildEffectiveGain;
+            f56acFirstChildCastResult = f56acProcState.childCastResult;
+            f56acSuppressedMiddleChildCastResult =
+                f56acProcState.secondaryChildCastResult;
+            f56acFinalChildCastResult = f56acProcState.tertiaryChildCastResult;
+            f56acFinalSecondaryRefCount =
+                secondaryTarget->GetHostileRefManager().getSize();
+            f56acRemovedReference =
+                f56acSpellState.removedHostileReferenceOnSuppressedEffectCount == 1 &&
+                f56acFinalSecondaryRefCount + 1 == f56acInitialSecondaryRefCount &&
+                !f56abSecondaryOnlyHostile->GetHostileRefManager().getFirst();
+            // The removed hostile can still retain other references (e.g. to
+            // the caster); only the secondary recipient's edge is expected gone.
+            bool removedReferenceAbsent = true;
+            for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
+                 ref; ref = ref->next())
+            {
+                ThreatManager* const threatManager = ref->getSource();
+                if (threatManager &&
+                    threatManager->getOwner() == f56abSecondaryOnlyHostile)
+                    removedReferenceAbsent = false;
+            }
+            f56acReferenceRemoved =
+                f56acSpellState.removedHostileReferenceOnSuppressedEffectCount == 1 &&
+                f56acFinalSecondaryRefCount + 1 ==
+                    f56acInitialSecondaryRefCount &&
+                removedReferenceAbsent &&
+                Near(f56acSpellState.removedRecipientThreatAfterSuppressedEffect, 0.0f);
+            f56acRemovedRecipientThreatAfter =
+                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(
+                    secondaryTarget);
+            f56acRemovedHostileHealerThreatDelta =
+                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                f56acThreatSnapshots.back().healerThreatBefore;
+
+            float const classThreatModifier =
+                caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+            f56acRootExpectedPerReference = f56acPrimaryRefCount
+                ? classThreatModifier * static_cast<float>(f56acRootHealGain) *
+                    sSpellMgr.GetSpellThreatMultiplier(rootSpellConst) /
+                    static_cast<float>(f56acPrimaryRefCount)
+                : 0.0f;
+            f56acFirstChildExpectedPerReference = f56acPrimaryRefCount
+                ? classThreatModifier * static_cast<float>(f56acFirstChildHealGain) *
+                    sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                    static_cast<float>(f56acPrimaryRefCount)
+                : 0.0f;
+            f56acFinalChildExpectedPerReference = f56acFinalSecondaryRefCount
+                ? classThreatModifier * static_cast<float>(f56acFinalChildHealGain) *
+                    sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
+                    static_cast<float>(f56acFinalSecondaryRefCount)
+                : 0.0f;
+
+            f56acThreatParity = noFlatThreat && f56acReferencesReady &&
+                f56acReferenceRemoved &&
+                f56acRootHealGain > 0 && f56acFirstChildHealGain > 0 &&
+                f56acSuppressedMiddleChildHealGain == 0 &&
+                f56acFinalChildHealGain > 0 &&
+                f56acRootExpectedPerReference > 0.0f &&
+                f56acFirstChildExpectedPerReference > 0.0f &&
+                f56acFinalChildExpectedPerReference > 0.0f;
+            f56acRecipientRowsReconciled = f56acReferencesReady &&
+                f56acRemovedRecipientThreatBefore > 0.0f &&
+                Near(f56acRemovedRecipientThreatAfter, 0.0f) &&
+                Near(f56acRemovedHostileHealerThreatDelta, 0.0f);
+            for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
+            {
+                if (!snapshot.hostile || !snapshot.hostile->IsInWorld())
+                {
+                    f56acThreatParity = false;
+                    f56acRecipientRowsReconciled = false;
+                    continue;
+                }
+                float expectedThreat = snapshot.primary
+                    ? f56acRootExpectedPerReference +
+                        f56acFirstChildExpectedPerReference
+                    : 0.0f;
+                if (snapshot.secondary &&
+                    snapshot.hostile != f56abSecondaryOnlyHostile)
+                    expectedThreat += f56acFinalChildExpectedPerReference;
+                float const actualThreat =
+                    snapshot.hostile->GetThreatManager().getThreat(caster) -
+                    snapshot.healerThreatBefore;
+                if (!Near(actualThreat, expectedThreat))
+                    f56acThreatParity = false;
+                if (snapshot.secondary)
+                {
+                    float const recipientAfter =
+                        snapshot.hostile->GetThreatManager().getThreat(secondaryTarget);
+                    if (snapshot.hostile == f56abSecondaryOnlyHostile)
+                    {
+                        if (!Near(recipientAfter, 0.0f))
+                            f56acRecipientRowsReconciled = false;
+                    }
+                    else if (!Near(
+                                 recipientAfter -
+                                     snapshot.secondaryRecipientThreatBefore,
+                                 0.0f))
+                        f56acRecipientRowsReconciled = false;
+                }
+            }
+
+            auto f56acFindSnapshot = [&](Unit* hostile) -> F56acThreatSnapshot const*
+            {
+                for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
+                    if (snapshot.hostile == hostile)
+                        return &snapshot;
+                return nullptr;
+            };
+            F56acThreatSnapshot const* f56acHostile0Snapshot =
+                f56acFindSnapshot(hostile0);
+            F56acThreatSnapshot const* f56acHostile1Snapshot =
+                f56acFindSnapshot(hostile1);
+            if (f56acHostile0Snapshot && f56acHostile1Snapshot)
+            {
+                f56acSharedHostile0Delta =
+                    hostile0->GetThreatManager().getThreat(caster) -
+                    f56acHostile0Snapshot->healerThreatBefore;
+                f56acSharedHostile1Delta =
+                    hostile1->GetThreatManager().getThreat(caster) -
+                    f56acHostile1Snapshot->healerThreatBefore;
+            }
+            else
+                f56acThreatParity = false;
+
+            f56acProcCallbacks =
+                f56acProcState.scriptAttached &&
+                f56acProcState.rootCastEndCheckProcCount == 1 &&
+                f56acProcState.rootCheckProcCount == 2 &&
+                f56acProcState.rootAttackerCheckProcCount == 1 &&
+                f56acProcState.rootRecipientCheckProcCount == 1 &&
+                f56acProcState.childCheckProcCount == 0 &&
+                f56acProcState.onProcCount == 1 &&
+                f56acFirstChildCastResult == SPELL_CAST_OK &&
+                f56acSuppressedMiddleChildCastResult == SPELL_CAST_OK &&
+                f56acFinalChildCastResult == SPELL_CAST_OK;
+            f56acSpellCallbacks =
+                f56acSpellState.factoryCount == 3 &&
+                f56acSpellState.initCount == 3 &&
+                f56acSpellState.checkCount == 3 &&
+                f56acSpellState.acceptedCheckCount == 3 &&
+                f56acSpellState.rejectedCheckCount == 0 &&
+                f56acSpellState.successfulStartCount == 3 &&
+                f56acSpellState.onCastCount == 3 &&
+                f56acSpellState.effectExecuteCount == 3 &&
+                f56acSpellState.effectIndexZeroCount == 3 &&
+                f56acSpellState.suppressedEffectCount == 1 &&
+                f56acSpellState.hitCount == 2 &&
+                f56acSpellState.afterHitCount == 3 &&
+                f56acSpellState.successfulFinishCount == 3;
+            f56acNoPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
+            f56acPassed =
+                f56acRootCastResult == SPELL_CAST_OK &&
+                f56acFirstChildCastResult == SPELL_CAST_OK &&
+                f56acSuppressedMiddleChildCastResult == SPELL_CAST_OK &&
+                f56acFinalChildCastResult == SPELL_CAST_OK &&
+                f56acRootHealGain > 0 &&
+                f56acFirstChildHealGain > 0 &&
+                f56acSuppressedMiddleChildHealGain == 0 &&
+                f56acFinalChildHealGain > 0 &&
+                f56acProcCallbacks && f56acSpellCallbacks &&
+                f56acReferencesReady && f56acReferenceRemoved &&
+                f56acThreatParity && f56acRecipientRowsReconciled &&
+                f56acNoPendingRootCast;
+        }
+        else
+            f56acPassed = false;
+        passed = passed && f56acPassed;
+
         if (caster->HasAura(SimulatorAuraSpellId))
             caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
         f56wAuraRestored = !caster->HasAura(SimulatorAuraSpellId);
@@ -5872,6 +6240,45 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56ab three-sibling continuation fixture failed.");
 
+    sLog.Out(LOG_BASIC, f56acPassed && fixtureCleanupPassed
+        ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56ac sibling suppression after recipient-reference contraction: "
+        "rootCast=%u firstChildCast=%u suppressedMiddleChildCast=%u finalChildCast=%u "
+        "rootHeal=%u firstChildHeal=%u suppressedMiddleChildHeal=%u finalChildHeal=%u "
+        "primaryRefs=%u initialSecondaryRefs=%u finalSecondaryRefs=%u "
+        "rootExpected=%.3f firstChildExpected=%.3f finalChildExpected=%.3f "
+        "sharedThreat0=%.3f sharedThreat1=%.3f removedHostileHealerThreatDelta=%.3f "
+        "removedRecipientThreat=%.3f/%.3f referenceRemoved=%u middleEffectSuppressed=%u "
+        "hitCount=%u afterHitCount=%u finishCount=%u procCallbacks=%u spellCallbacks=%u "
+        "threatParity=%u recipientRowsReconciled=%u pendingRoot=%u cleanup=%u.",
+        static_cast<uint32>(f56acRootCastResult),
+        static_cast<uint32>(f56acFirstChildCastResult),
+        static_cast<uint32>(f56acSuppressedMiddleChildCastResult),
+        static_cast<uint32>(f56acFinalChildCastResult),
+        f56acRootHealGain, f56acFirstChildHealGain,
+        f56acSuppressedMiddleChildHealGain, f56acFinalChildHealGain,
+        f56acPrimaryRefCount, f56acInitialSecondaryRefCount,
+        f56acFinalSecondaryRefCount, f56acRootExpectedPerReference,
+        f56acFirstChildExpectedPerReference, f56acFinalChildExpectedPerReference,
+        f56acSharedHostile0Delta, f56acSharedHostile1Delta,
+        f56acRemovedHostileHealerThreatDelta,
+        f56acRemovedRecipientThreatBefore, f56acRemovedRecipientThreatAfter,
+        f56acReferenceRemoved ? 1u : 0u,
+        f56acSpellState.suppressedEffectCount,
+        f56acSpellState.hitCount, f56acSpellState.afterHitCount,
+        f56acSpellState.successfulFinishCount,
+        f56acProcCallbacks ? 1u : 0u, f56acSpellCallbacks ? 1u : 0u,
+        f56acThreatParity ? 1u : 0u,
+        f56acRecipientRowsReconciled ? 1u : 0u,
+        f56acNoPendingRootCast ? 1u : 0u,
+        fixtureCleanupPassed ? 1u : 0u);
+    if (f56acPassed && fixtureCleanupPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56ac contracted the exact secondary recipient's hostile-reference set inside the middle accepted sibling's OnEffectExecute before vetoing Heal; the final sibling still healed using the contracted set, the removed recipient row was cleared, and all remaining ThreatManager deltas matched only successful effects.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56ac suppression/reference-contraction sibling fixture failed.");
+
     if (passed)
         passed = RunNaturalSpellDirectDamageObservationSimulatorSmokeTest(
             map, caster, hostileFaction);
@@ -5884,7 +6291,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         passed = RunNaturalPeriodicDamageRefreshSimulatorSmokeTest(
             map, caster, hostileFaction);
 
-    return passed && f56yPassed && f56zPassed && f56aaPassed && f56abPassed;
+    return passed && f56yPassed && f56zPassed && f56aaPassed && f56abPassed && f56acPassed;
 }
 
 } // namespace PartyBotEngine

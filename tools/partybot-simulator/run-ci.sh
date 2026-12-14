@@ -3091,6 +3091,72 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56ab continued a natural AuraScript OnProc sibling sequence after the middle child passed CheckCast but its Heal effect was suppressed at OnEffectExecute; the third sibling still healed, only successful Heal effects contributed threat, and all three children completed the expected AfterHit/Finish callbacks." "$LOG_FILE" >/dev/null
 
+f56ac_line="$(grep -F '[PartyBotSimulator] F56ac sibling suppression after recipient-reference contraction:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=255" "firstChildCast=255" "suppressedMiddleChildCast=255" "finalChildCast=255" "suppressedMiddleChildHeal=0" "initialSecondaryRefs=" "finalSecondaryRefs=" "removedHostileHealerThreatDelta=0.000" "referenceRemoved=1" "middleEffectSuppressed=1" "hitCount=2" "afterHitCount=3" "finishCount=3" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsReconciled=1" "pendingRoot=1" "cleanup=1"; do
+    if [[ "$f56ac_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ac sibling suppression/reference contraction assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56ac_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56ac dynamic suppression/reference assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+root_heal = number("rootHeal")
+first_heal = number("firstChildHeal")
+middle_heal = number("suppressedMiddleChildHeal")
+final_heal = number("finalChildHeal")
+primary_refs = number("primaryRefs")
+initial_refs = number("initialSecondaryRefs")
+final_refs = number("finalSecondaryRefs")
+root_share = number("rootExpected")
+first_share = number("firstChildExpected")
+final_share = number("finalChildExpected")
+shared = [number("sharedThreat0"), number("sharedThreat1")]
+removed_healer_delta = number("removedHostileHealerThreatDelta")
+recipient_before = number("removedRecipientThreatBefore")
+recipient_after = number("removedRecipientThreatAfter")
+
+if root_heal <= 0 or first_heal <= 0 or middle_heal != 0 or final_heal <= 0:
+    fail("the suppressed middle child had a Heal or prevented the final sibling")
+if primary_refs < 2 or initial_refs < 2 or final_refs != initial_refs - 1:
+    fail("the recipient reference set did not contract exactly once")
+if min(root_share, first_share, final_share) <= 0:
+    fail("missing positive successful-effect threat shares")
+combined = root_share + first_share + final_share
+if any(abs(value - combined) > 0.02 for value in shared):
+    fail("remaining shared references do not equal root+first+final shares")
+if abs(removed_healer_delta) > 0.02:
+    fail("removed hostile received healer threat from this proc sequence")
+if recipient_before <= 0 or abs(recipient_after) > 0.02:
+    fail("removed recipient-side ThreatManager row was not cleared")
+print(
+    "[PartyBotSimulator] PASS: F56ac dynamic combined-boundary "
+    f"rootHeal={root_heal:.0f} firstChildHeal={first_heal:.0f} "
+    f"suppressedMiddleChildHeal=0 finalChildHeal={final_heal:.0f} "
+    f"refs={initial_refs:.0f}->{final_refs:.0f} "
+    f"sharedThreat={shared[0]:.3f}/{shared[1]:.3f} "
+    f"removedRecipientThreat={recipient_before:.3f}/0.000."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56ac contracted the exact secondary recipient's hostile-reference set inside the middle accepted sibling's OnEffectExecute before vetoing Heal; the final sibling still healed using the contracted set, the removed recipient row was cleared, and all remaining ThreatManager deltas matched only successful effects." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

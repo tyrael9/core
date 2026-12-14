@@ -17,9 +17,9 @@ inline bool IsShamanLesserHealingWaveRank(std::uint32_t spellId)
         case 8004:  // Rank 1
         case 8008:  // Rank 2
         case 8010:  // Rank 3
-        case 10469: // Rank 4
-        case 10470: // Rank 5
-        case 10471: // Rank 6
+        case 10466: // Rank 4
+        case 10467: // Rank 5
+        case 10468: // Rank 6
             return true;
         default:
             return false;

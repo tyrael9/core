@@ -15730,7 +15730,7 @@ if (f54mPassed)
     uint32 f57cReferenceCastTimeMs = 0;
     ObjectGuid f57cShamanGuid;
     static uint32 const f57cLesserHealingWaveRanks[] = {
-        8004, 8008, 8010, 10469, 10470, 10471
+        8004, 8008, 8010, 10466, 10467, 10468
     };
     WorldSession f57cSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     Player* f57cShaman = nullptr;

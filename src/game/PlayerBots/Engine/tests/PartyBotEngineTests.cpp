@@ -6180,9 +6180,9 @@ void TestShamanLesserHealingWavePolicyUsesExplicitRankAllowList()
         {8004, 170, 105, 1500, true},
         {8008, 257, 145, 1500, true},
         {8010, 349, 185, 1500, true},
-        {10469, 450, 240, 1500, true},
-        {10470, 620, 330, 1500, true},
-        {10471, 850, 440, 1500, true},
+        {10466, 450, 235, 1500, true},
+        {10467, 620, 305, 1500, true},
+        {10468, 850, 380, 1500, true},
         // Chain Heal has a Heal effect, but is not a Lesser Healing Wave rank
         // and its target fan-out is not supported by the one-target adapter.
         {1064, 1200, 260, 2500, false},
@@ -6230,7 +6230,15 @@ void TestShamanLesserHealingWavePolicyUsesExplicitRankAllowList()
     assert(!selected.IsValid());
 
     assert(IsShamanLesserHealingWaveRank(8004));
-    assert(IsShamanLesserHealingWaveRank(10471));
+    assert(IsShamanLesserHealingWaveRank(8008));
+    assert(IsShamanLesserHealingWaveRank(8010));
+    assert(IsShamanLesserHealingWaveRank(10466));
+    assert(IsShamanLesserHealingWaveRank(10467));
+    assert(IsShamanLesserHealingWaveRank(10468));
+    // These stale IDs are not Lesser Healing Wave ranks in Vanilla 1.12.1.
+    assert(!IsShamanLesserHealingWaveRank(10469));
+    assert(!IsShamanLesserHealingWaveRank(10470));
+    assert(!IsShamanLesserHealingWaveRank(10471));
     assert(!IsShamanLesserHealingWaveRank(1064));
     assert(!IsShamanLesserHealingWaveRank(2050));
 }

@@ -161,7 +161,7 @@ The adapter returns a value-only candidate/description to the common pipeline; i
 
 Use Shaman Lesser Healing Wave (six known ranks) as the next pure class-adapter trial. The Vanilla 1.12 spell profiles identify these ranks as one friendly-target Heal effect; the rank allow-list is explicit:
 
-- 8004, 8008, 8010, 10469, 10470, 10471;
+- 8004, 8008, 8010, 10466, 10467, 10468;
 - use only rows whose snapshot also has `supportedSingleTargetDirect=true`;
 - exclude Chain Heal, Healing Wave ranks with unsupported target metadata, totems, proc-triggered spells and all other Shaman healing abilities from this first adapter.
 
@@ -518,8 +518,8 @@ This is one named three-sibling natural AuraScript case only. It remains test-on
 
 ## F57c — six-rank Shaman Lesser Healing Wave Core SpellEntry audit (implementation pushed; validation in progress)
 
-F57c creates a real Orc Shaman Player on the pinned Vanilla 5875 Core and learns all six H2-allow-listed Lesser Healing Wave ranks: 8004, 8008, 8010, 10469, 10470 and 10471. It requires all six live SpellEntry rows to resolve to the same 1,500ms Player cast time and the same positive, Mana-powered, single direct Heal friendly-unit selector shape as rank 1; all extra effect slots and target selectors must be empty, with no ScriptId, projectile speed, Area profile, equipped-item requirement or reagents. It also requires all six IDs to be present in the Shaman spellbook and complete Player/session/Map cleanup.
+F57c creates a real Orc Shaman Player on the pinned Vanilla 5875 Core and learns all six H2-allow-listed Lesser Healing Wave ranks: 8004, 8008, 8010, 10466, 10467 and 10468. It requires all six live SpellEntry rows to resolve to the same 1,500ms Player cast time and the same positive, Mana-powered, single direct Heal friendly-unit selector shape as rank 1; all extra effect slots and target selectors must be empty, with no ScriptId, projectile speed, Area profile, equipped-item requirement or reagents. It also requires all six IDs to be present in the Shaman spellbook and complete Player/session/Map cleanup.
 
 This is a Core data/profile audit only. It does not call CastSpell, register a Shaman action, relax the self-target-only deferred-heal contract, override the nonzero-timer veto, or grant any production dispatch permission. F57b remains the separate real Player CastSpell negative-Prepare proof for rank 1.
 
-Implementation [7a05162](https://github.com/tyrael9/core/commit/7a051628dd646b8d7b782024d639b5be5b30c697) adds the six-rank fixture to the aggregate Core simulator; follow-up [2be69db](https://github.com/tyrael9/core/commit/2be69db17808e4cedf1e8ce85440f66627ca0c80) guards the missing-baseline-rank case before dereferencing the rank-1 SpellEntry. Validation is pending on the current branch head; F57c is not accepted until the trusted ARM64/5875 build, all-rank marker, aggregate Core-backed Runtime and matching PR-safe public checks pass.
+Trusted [#49210440574](https://github.com/tyrael9/core/actions/runs/49210440574) compiled and reached F57c, then exposed the stale rank 4–6 IDs 10469/10470/10471 (only three valid ranks; ranksValidated=3, badSpell=10471). PR-safe [#49210445641](https://github.com/tyrael9/core/actions/runs/49210445641) passed public checks but skipped secret-backed simulation by policy. The canonical Vanilla 1.12.1 rank family is 8004/8008/8010/10466/10467/10468. Policy, pure allow-list tests and the real Core fixture now use the corrected IDs, including the actual 235/305/380 Mana costs for ranks 4–6. This correction does not change cast admission. F57c remains unaccepted until the corrected Trusted ARM64/5875 build, six-rank marker, aggregate Core-backed Runtime and matching PR-safe public checks pass.

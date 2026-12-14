@@ -9704,6 +9704,385 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         "[PartyBotSimulator] PASS: DungeonMap::UnloadAll retired the human target's cross-owner HealReservations through real delayed Core homebind removal, then retired each Bot owner's rows through PartyBotAI::OnMapLeave while preserving an unrelated foreign reservation; sessions, Group and temporary dungeon Map were cleanly retired.");
             }
 
+
+            // F55v: exercise real WorldSession owner logout while another
+            // PartyBotAI remains in the same Group/Map shard. LogoutPlayer
+            // reaches Map::Remove while Group membership is still available;
+            // owner cleanup must be scoped to the departing Bot and must not
+            // erase a peer healer's additive recipient slot.
+            {
+                bool f55vMapReady = !map.IsNonRaidDungeon();
+                bool f55vPlayersReady = false;
+                bool f55vGroupReady = false;
+                bool f55vGroupRegistered = false;
+                bool f55vMembersAdded = false;
+                bool f55vAIsInstalled = false;
+                bool f55vCoordinatorShared = false;
+                bool f55vEncounterStarted = false;
+                bool f55vReservationsSeeded = false;
+                bool f55vFirstLogoutCompleted = false;
+                bool f55vLeaverOwnerRowsReleased = false;
+                bool f55vLeaverTargetRowsReleased = false;
+                bool f55vPeerReservationPreserved = false;
+                bool f55vPeerBotRemained = false;
+                bool f55vEncounterPreserved = false;
+                bool f55vGroupSlotsPreserved = false;
+                bool f55vPeerCoordinatorPreserved = false;
+                bool f55vLastLogoutCompleted = false;
+                bool f55vLastBotClosedEncounter = false;
+                bool f55vAllReservationsReleased = false;
+                bool f55vHumanLogoutCompleted = false;
+                bool f55vSessionsCleaned = false;
+                bool f55vMapActorsGone = false;
+                bool f55vGroupCleaned = false;
+                bool f55vGroupUnregistered = false;
+                bool f55vRegistryRetired = false;
+                bool f55vCleanup = false;
+
+                std::unique_ptr<Group> f55vGroup(new Group());
+                WorldSession f55vLeaverSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                WorldSession f55vPeerSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                WorldSession f55vHumanSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                Player* f55vLeaver = nullptr;
+                Player* f55vPeer = nullptr;
+                Player* f55vHuman = nullptr;
+                PartyBotAI* f55vLeaverAI = nullptr;
+                PartyBotAI* f55vPeerAI = nullptr;
+                std::shared_ptr<PartyCoordinator> f55vCoordinator;
+                uint32 f55vGroupId = 0;
+                uint32 f55vMapId = map.GetId();
+                uint32 f55vInstanceId = map.GetInstanceId();
+                ObjectGuid f55vLeaverObjectGuid;
+                ObjectGuid f55vPeerObjectGuid;
+                ObjectGuid f55vHumanObjectGuid;
+                Guid f55vLeaverGuid = 0;
+                Guid f55vPeerGuid = 0;
+                Guid f55vHumanGuid = 0;
+                ActionId f55vLeaverToHumanActionId = 0;
+                ActionId f55vPeerToHumanActionId = 0;
+                ActionId f55vLeaverToPeerActionId = 0;
+                ActionId f55vPeerToLeaverActionId = 0;
+                uint64 f55vEncounterId = 0;
+                uint32 const f55vNowMs = WorldTimer::getMSTime();
+                SpellEntry const* const f55vHealSpell =
+                    sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
+
+                bool const f55vLeaverCreated = f55vMapReady &&
+                    CreateSimulatorPlayer(
+                        map, partyFaction, f55vLeaverSession, f55vLeaver,
+                        35.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
+                bool const f55vPeerCreated = f55vLeaverCreated &&
+                    CreateSimulatorPlayer(
+                        map, partyFaction, f55vPeerSession, f55vPeer,
+                        40.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
+                bool const f55vHumanCreated = f55vPeerCreated &&
+                    CreateSimulatorPlayer(
+                        map, partyFaction, f55vHumanSession, f55vHuman,
+                        45.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
+                f55vPlayersReady = f55vLeaverCreated &&
+                    f55vPeerCreated && f55vHumanCreated;
+
+                if (f55vPlayersReady && f55vGroup)
+                {
+                    f55vGroupReady = f55vGroup->Create(
+                        f55vLeaver->GetObjectGuid(), f55vLeaver->GetName());
+                    if (f55vGroupReady)
+                    {
+                        f55vGroupId = f55vGroup->GetId();
+                        sObjectMgr.AddGroup(f55vGroup.get());
+                        f55vGroupRegistered = true;
+                        bool const peerAdded = f55vGroup->AddMember(
+                            f55vPeer->GetObjectGuid(), f55vPeer->GetName());
+                        bool const humanAdded = f55vGroup->AddMember(
+                            f55vHuman->GetObjectGuid(), f55vHuman->GetName());
+                        f55vMembersAdded = peerAdded && humanAdded &&
+                            f55vGroup->GetMembersCount() == 3u &&
+                            f55vLeaver->GetGroup() == f55vGroup.get() &&
+                            f55vPeer->GetGroup() == f55vGroup.get() &&
+                            f55vHuman->GetGroup() == f55vGroup.get();
+                    }
+                }
+
+                if (f55vMembersAdded)
+                {
+                    f55vLeaverAI = new PartyBotAI(
+                        f55vLeaver, map.GetId(), map.GetInstanceId(),
+                        f55vLeaver->GetPositionX(), f55vLeaver->GetPositionY(),
+                        f55vLeaver->GetPositionZ(), f55vLeaver->GetOrientation());
+                    f55vPeerAI = new PartyBotAI(
+                        f55vPeer, map.GetId(), map.GetInstanceId(),
+                        f55vPeer->GetPositionX(), f55vPeer->GetPositionY(),
+                        f55vPeer->GetPositionZ(), f55vPeer->GetOrientation());
+                    f55vLeaverAI->SetPlayer(f55vLeaver);
+                    f55vPeerAI->SetPlayer(f55vPeer);
+                    f55vLeaver->SetAI(f55vLeaverAI);
+                    f55vPeer->SetAI(f55vPeerAI);
+
+                    f55vCoordinator = PartyCoordinatorRegistry::GetOrCreate(
+                        f55vGroupId, f55vMapId, f55vInstanceId);
+                    if (f55vCoordinator)
+                    {
+                        f55vLeaverAI->m_partyCoordinator = f55vCoordinator;
+                        f55vLeaverAI->m_partyCoordinatorMapId = f55vMapId;
+                        f55vLeaverAI->m_partyCoordinatorInstanceId = f55vInstanceId;
+                        f55vPeerAI->m_partyCoordinator = f55vCoordinator;
+                        f55vPeerAI->m_partyCoordinatorMapId = f55vMapId;
+                        f55vPeerAI->m_partyCoordinatorInstanceId = f55vInstanceId;
+                    }
+                    f55vAIsInstalled =
+                        f55vLeaver->AI() == f55vLeaverAI &&
+                        f55vPeer->AI() == f55vPeerAI;
+                    f55vCoordinatorShared = f55vCoordinator &&
+                        f55vLeaverAI->m_partyCoordinator == f55vCoordinator &&
+                        f55vPeerAI->m_partyCoordinator == f55vCoordinator;
+                }
+
+                if (f55vPlayersReady)
+                {
+                    f55vLeaverObjectGuid = f55vLeaver->GetObjectGuid();
+                    f55vPeerObjectGuid = f55vPeer->GetObjectGuid();
+                    f55vHumanObjectGuid = f55vHuman->GetObjectGuid();
+                    f55vLeaverGuid = f55vLeaverObjectGuid.GetRawValue();
+                    f55vPeerGuid = f55vPeerObjectGuid.GetRawValue();
+                    f55vHumanGuid = f55vHumanObjectGuid.GetRawValue();
+                }
+
+                if (f55vAIsInstalled && f55vCoordinatorShared && f55vHealSpell)
+                {
+                    PartySnapshot f55vSnapshot;
+                    f55vSnapshot.groupId = f55vGroupId;
+                    f55vSnapshot.mapId = f55vMapId;
+                    f55vSnapshot.instanceId = f55vInstanceId;
+                    f55vSnapshot.epoch = 1u;
+                    f55vSnapshot.capturedAtMs = f55vNowMs;
+
+                    PartyMemberSnapshot leaverMember;
+                    leaverMember.guid = f55vLeaverGuid;
+                    leaverMember.mapId = f55vMapId;
+                    leaverMember.instanceId = f55vInstanceId;
+                    leaverMember.online = true;
+                    leaverMember.alive = true;
+                    leaverMember.inCombat = true;
+                    f55vSnapshot.members.push_back(leaverMember);
+
+                    PartyMemberSnapshot peerMember;
+                    peerMember.guid = f55vPeerGuid;
+                    peerMember.mapId = f55vMapId;
+                    peerMember.instanceId = f55vInstanceId;
+                    peerMember.online = true;
+                    peerMember.alive = true;
+                    peerMember.inCombat = true;
+                    f55vSnapshot.members.push_back(peerMember);
+
+                    PartyMemberSnapshot humanMember;
+                    humanMember.guid = f55vHumanGuid;
+                    humanMember.mapId = f55vMapId;
+                    humanMember.instanceId = f55vInstanceId;
+                    humanMember.online = true;
+                    humanMember.alive = true;
+                    f55vSnapshot.members.push_back(humanMember);
+
+                    EncounterTransition const started =
+                        f55vCoordinator->ObserveEncounter(
+                            f55vSnapshot, f55vNowMs, 30000u);
+                    f55vEncounterStarted =
+                        started.kind == EncounterTransitionKind::Started &&
+                        f55vCoordinator->HasActiveEncounter();
+                    f55vEncounterId = f55vCoordinator->GetEncounterId();
+
+                    auto seedHealReservation = [&](Guid ownerGuid, Guid targetGuid,
+                                                    uint32 amount) -> ActionId
+                    {
+                        Reservation reservation;
+                        reservation.type = ReservationType::Heal;
+                        reservation.targetGuid = targetGuid;
+                        reservation.ownerGuid = ownerGuid;
+                        reservation.expiresAtMs = f55vNowMs + 60000u;
+                        reservation.amount = amount;
+                        reservation.spellId = f55vHealSpell->Id;
+                        reservation.actionId = f55vCoordinator->NextActionId();
+                        return f55vCoordinator->TryReserve(reservation, f55vNowMs)
+                            ? reservation.actionId : 0;
+                    };
+
+                    f55vLeaverToHumanActionId = seedHealReservation(
+                        f55vLeaverGuid, f55vHumanGuid, 45u);
+                    f55vPeerToHumanActionId = seedHealReservation(
+                        f55vPeerGuid, f55vHumanGuid, 31u);
+                    f55vLeaverToPeerActionId = seedHealReservation(
+                        f55vLeaverGuid, f55vPeerGuid, 19u);
+                    f55vPeerToLeaverActionId = seedHealReservation(
+                        f55vPeerGuid, f55vLeaverGuid, 13u);
+                    f55vReservationsSeeded =
+                        f55vLeaverToHumanActionId &&
+                        f55vPeerToHumanActionId &&
+                        f55vLeaverToPeerActionId &&
+                        f55vPeerToLeaverActionId;
+                }
+
+                auto f55vHasReservation = [&](ActionId actionId, Guid targetGuid,
+                                               Guid ownerGuid) -> bool
+                {
+                    if (!f55vCoordinator || !actionId)
+                        return false;
+                    std::vector<Reservation> const& rows =
+                        f55vCoordinator->GetReservations();
+                    return std::any_of(
+                        rows.begin(), rows.end(),
+                        [actionId, targetGuid, ownerGuid,
+                         f55vHealSpell](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.actionId == actionId &&
+                                row.targetGuid == targetGuid &&
+                                row.ownerGuid == ownerGuid &&
+                                f55vHealSpell &&
+                                row.spellId == f55vHealSpell->Id;
+                        });
+                };
+
+                bool const f55vFixtureReady = f55vMapReady &&
+                    f55vPlayersReady && f55vGroupRegistered &&
+                    f55vMembersAdded && f55vAIsInstalled &&
+                    f55vCoordinatorShared && f55vEncounterStarted &&
+                    f55vReservationsSeeded;
+                if (f55vFixtureReady)
+                {
+                    // Real WorldSession logout performs Group status updates,
+                    // then Map::Remove(true), which calls the owning Bot AI's
+                    // OnMapLeave before Player cleanup/deletion.
+                    f55vLeaverSession.LogoutPlayer(false);
+                    f55vFirstLogoutCompleted =
+                        !f55vLeaverSession.GetPlayer() &&
+                        map.GetUnit(f55vLeaverObjectGuid) == nullptr;
+                    f55vLeaverOwnerRowsReleased =
+                        !f55vHasReservation(
+                            f55vLeaverToHumanActionId,
+                            f55vHumanGuid, f55vLeaverGuid) &&
+                        !f55vHasReservation(
+                            f55vLeaverToPeerActionId,
+                            f55vPeerGuid, f55vLeaverGuid);
+                    f55vLeaverTargetRowsReleased =
+                        !f55vHasReservation(
+                            f55vPeerToLeaverActionId,
+                            f55vLeaverGuid, f55vPeerGuid);
+                    f55vPeerReservationPreserved =
+                        f55vHasReservation(
+                            f55vPeerToHumanActionId,
+                            f55vHumanGuid, f55vPeerGuid);
+                    f55vPeerBotRemained =
+                        map.GetUnit(f55vPeerObjectGuid) == f55vPeer &&
+                        dynamic_cast<CombatBotBaseAI*>(f55vPeer->AI()) != nullptr;
+                    f55vEncounterPreserved =
+                        f55vCoordinator->HasActiveEncounter() &&
+                        f55vCoordinator->GetEncounterId() == f55vEncounterId;
+                    f55vGroupSlotsPreserved =
+                        f55vGroup->GetMembersCount() == 3u &&
+                        f55vPeer->GetGroup() == f55vGroup.get() &&
+                        f55vHuman->GetGroup() == f55vGroup.get();
+                    f55vPeerCoordinatorPreserved =
+                        f55vPeer->AI() == f55vPeerAI &&
+                        f55vPeerAI->m_partyCoordinator == f55vCoordinator;
+                }
+
+                if (f55vPeerSession.GetPlayer())
+                {
+                    f55vPeerSession.LogoutPlayer(false);
+                    f55vLastLogoutCompleted = !f55vPeerSession.GetPlayer() &&
+                        map.GetUnit(f55vPeerObjectGuid) == nullptr;
+                    if (f55vCoordinator)
+                    {
+                        f55vLastBotClosedEncounter =
+                            f55vFirstLogoutCompleted &&
+                            !f55vCoordinator->HasActiveEncounter();
+                        f55vAllReservationsReleased =
+                            f55vCoordinator->GetReservations().empty();
+                    }
+                }
+
+                if (f55vHumanSession.GetPlayer())
+                {
+                    f55vHumanSession.LogoutPlayer(false);
+                    f55vHumanLogoutCompleted = !f55vHumanSession.GetPlayer() &&
+                        map.GetUnit(f55vHumanObjectGuid) == nullptr;
+                }
+
+                f55vSessionsCleaned =
+                    !f55vLeaverSession.GetPlayer() &&
+                    !f55vPeerSession.GetPlayer() &&
+                    !f55vHumanSession.GetPlayer();
+                f55vMapActorsGone =
+                    f55vPlayersReady &&
+                    !map.GetUnit(f55vLeaverObjectGuid) &&
+                    !map.GetUnit(f55vPeerObjectGuid) &&
+                    !map.GetUnit(f55vHumanObjectGuid);
+
+                if (f55vGroup && f55vGroup->GetMembersCount())
+                    f55vGroup->Disband(true, ObjectGuid());
+                if (f55vGroupRegistered)
+                {
+                    sObjectMgr.RemoveGroup(f55vGroup.get());
+                    f55vGroupUnregistered = true;
+                }
+                f55vGroupCleaned =
+                    f55vGroup && f55vGroup->GetMembersCount() == 0;
+                f55vGroup.reset();
+
+                f55vCoordinator.reset();
+                f55vRegistryRetired = f55vGroupId &&
+                    !PartyCoordinatorRegistry::GetExisting(
+                        f55vGroupId, f55vMapId, f55vInstanceId);
+
+                f55vCleanup = f55vSessionsCleaned && f55vMapActorsGone &&
+                    f55vGroupCleaned && f55vGroupUnregistered &&
+                    f55vRegistryRetired;
+                bool const f55vPassed = f55vFixtureReady &&
+                    f55vFirstLogoutCompleted &&
+                    f55vLeaverOwnerRowsReleased &&
+                    f55vLeaverTargetRowsReleased &&
+                    f55vPeerReservationPreserved &&
+                    f55vPeerBotRemained &&
+                    f55vEncounterPreserved &&
+                    f55vGroupSlotsPreserved &&
+                    f55vPeerCoordinatorPreserved &&
+                    f55vLastLogoutCompleted &&
+                    f55vLastBotClosedEncounter &&
+                    f55vAllReservationsReleased &&
+                    f55vHumanLogoutCompleted &&
+                    f55vCleanup;
+
+                sLog.Out(LOG_BASIC,
+                    f55vPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                    "[PartyBotSimulator] F55v real WorldSession Bot-owner logout lifecycle: mapReady=%u playersReady=%u groupReady=%u groupRegistered=%u membersAdded=%u aisInstalled=%u coordinatorShared=%u encounterStarted=%u reservationsSeeded=%u firstLogoutCompleted=%u leaverOwnerRowsReleased=%u leaverTargetRowsReleased=%u peerReservationPreserved=%u peerBotRemained=%u encounterPreserved=%u groupSlotsPreserved=%u peerCoordinatorPreserved=%u lastLogoutCompleted=%u lastBotClosedEncounter=%u allReservationsReleased=%u humanLogoutCompleted=%u sessionsCleaned=%u mapActorsGone=%u groupCleaned=%u groupUnregistered=%u registryRetired=%u cleanup=%u.",
+                    f55vMapReady ? 1u : 0u, f55vPlayersReady ? 1u : 0u,
+                    f55vGroupReady ? 1u : 0u, f55vGroupRegistered ? 1u : 0u,
+                    f55vMembersAdded ? 1u : 0u, f55vAIsInstalled ? 1u : 0u,
+                    f55vCoordinatorShared ? 1u : 0u,
+                    f55vEncounterStarted ? 1u : 0u,
+                    f55vReservationsSeeded ? 1u : 0u,
+                    f55vFirstLogoutCompleted ? 1u : 0u,
+                    f55vLeaverOwnerRowsReleased ? 1u : 0u,
+                    f55vLeaverTargetRowsReleased ? 1u : 0u,
+                    f55vPeerReservationPreserved ? 1u : 0u,
+                    f55vPeerBotRemained ? 1u : 0u,
+                    f55vEncounterPreserved ? 1u : 0u,
+                    f55vGroupSlotsPreserved ? 1u : 0u,
+                    f55vPeerCoordinatorPreserved ? 1u : 0u,
+                    f55vLastLogoutCompleted ? 1u : 0u,
+                    f55vLastBotClosedEncounter ? 1u : 0u,
+                    f55vAllReservationsReleased ? 1u : 0u,
+                    f55vHumanLogoutCompleted ? 1u : 0u,
+                    f55vSessionsCleaned ? 1u : 0u,
+                    f55vMapActorsGone ? 1u : 0u,
+                    f55vGroupCleaned ? 1u : 0u,
+                    f55vGroupUnregistered ? 1u : 0u,
+                    f55vRegistryRetired ? 1u : 0u,
+                    f55vCleanup ? 1u : 0u);
+                if (f55vPassed)
+                    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                        "[PartyBotSimulator] PASS: real WorldSession::LogoutPlayer(false) retired only the departing Bot owner's HealReservations and target rows, preserved the peer Bot's additive Heal slot and active Group-shard encounter, then the last Bot logout closed the encounter and all sessions, Group and registry state were cleaned.");
+            }
+
             priestHealerAI->m_partyCoordinator.reset();
             priestHealerAI->m_partyCoordinatorMapId = 0;
             priestHealerAI->m_partyCoordinatorInstanceId = 0;

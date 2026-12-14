@@ -1947,6 +1947,32 @@ for expected in destinationMapCreated=1 rowsSeeded=1 snapshotBefore=1 sourceRemo
 done
 grep -F "[PartyBotSimulator] PASS: F55s transferred a human Group member through real Core Map::Remove/Map::Add into a distinct dungeon Map without removing the Group slot; source-Map roster reconciliation released both owners' HealReservations for that target, preserved an unrelated target reservation, and restored the member and temporary Map cleanly." "$LOG_FILE" >/dev/null
 
+
+f55v_state_line="$(grep -F '[PartyBotSimulator] F55v real WorldSession Bot-owner logout lifecycle:' "$LOG_FILE" | tail -n 1)"
+if [[ -z "$f55v_state_line" ]]; then
+    echo "[PartyBotSimulator] F55v real WorldSession logout lifecycle summary missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for expected in \
+    "mapReady=1" "playersReady=1" "groupReady=1" "groupRegistered=1" \
+    "membersAdded=1" "aisInstalled=1" "coordinatorShared=1" "encounterStarted=1" \
+    "reservationsSeeded=1" "firstLogoutCompleted=1" "leaverOwnerRowsReleased=1" \
+    "leaverTargetRowsReleased=1" "peerReservationPreserved=1" \
+    "peerBotRemained=1" "encounterPreserved=1" "groupSlotsPreserved=1" \
+    "peerCoordinatorPreserved=1" "lastLogoutCompleted=1" \
+    "lastBotClosedEncounter=1" "allReservationsReleased=1" \
+    "humanLogoutCompleted=1" "sessionsCleaned=1" "mapActorsGone=1" \
+    "groupCleaned=1" "groupUnregistered=1" "registryRetired=1" "cleanup=1"; do
+    if [[ "$f55v_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55v WorldSession logout assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: real WorldSession::LogoutPlayer(false) retired only the departing Bot owner's HealReservations and target rows, preserved the peer Bot's additive Heal slot and active Group-shard encounter, then the last Bot logout closed the encounter and all sessions, Group and registry state were cleaned." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55v WorldSession logout Core PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 if ! grep -Fq "[PartyBotSimulator] PASS: F52g-C lifecycle checks retained exclusive NewEngine authority without Legacy policy entry or dispatch." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F52g-C exclusive NewEngine authority PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

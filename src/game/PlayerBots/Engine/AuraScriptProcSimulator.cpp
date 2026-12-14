@@ -3625,9 +3625,10 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         "start=%u onCast=%u effect=%u effect0=%u addedOnEffect=%u hit=%u afterHit=%u finish=%u "
         "initialRecipientRefs=%u finalRecipientRefs=%u "
         "decoyHealth=%u/%u decoyHealGain=%u targetHealth=%u/%u "
-        "healerThreatDelta=%.3f/%.3f/%.3f expectedPerReference=%.3f "
-        "recipientThreatDelta=%.3f/%.3f addedRecipientThreat=%.3f "
-        "controlRecipientThreatDelta=%.3f/%.3f "
+        "healerThreatDelta0=%.3f healerThreatDelta1=%.3f healerThreatDelta2=%.3f "
+        "expectedPerReference=%.3f "
+        "recipientThreatDelta0=%.3f recipientThreatDelta2=%.3f addedRecipientThreat=%.3f "
+        "controlRecipientThreatDelta0=%.3f controlRecipientThreatDelta1=%.3f "
         "callbacksOrdered=%u threatParity=%u noCrossRecipientThreat=%u "
         "pendingRoot=%u scriptSlotRestored=%u cleanup=%u.",
         static_cast<uint32>(f56afRootCastResult),

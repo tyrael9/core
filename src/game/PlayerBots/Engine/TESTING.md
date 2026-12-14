@@ -1590,6 +1590,23 @@ Trusted [#49328763199](https://github.com/tyrael9/core/actions/runs/49328763199)
 
 **Boundary:** one named mixed-failure sibling sequence only; no universal proc/effect closure, timed-cast admission or production healer permission.
 
+
+## F56ae — sibling target-invalidation continuation (aggregate Trusted-runtime accepted)
+
+F56ae exercises a natural AuraScript sibling sequence with a real accepted child CheckCast followed by target invalidation before that child's Heal can apply. The fixture preserves the earlier successful sibling effects, requires zero Heal from the invalidated child, and continues to the later sibling. It also observes the healer's live hostile-reference set after a secondary-recipient Heal has expanded that set, so the later sibling's heal-assist threat is checked against the current topology rather than a stale snapshot.
+
+Trusted push [#5333](https://github.com/tyrael9/core/actions/runs/49407699044) on [6cfbc040](https://github.com/tyrael9/core/commit/6cfbc040cc12e834b67fd181cfe687bb89b880ab) passed the full ARM64 / Vanilla 5875 build and aggregate Core-backed simulator. The marker measured root/first/second/invalidated/final Heal gains **293/57/49/0/52**, primary references **8→9**, secondary references **3**, shared hostile deltas **32.931/32.931**, and secondary-only threat **11.056**; expected per-reference shares were **18.312/3.562/8.167/2.889**. The invalidated child applied no Heal, the later sibling completed, threat parity and callback counts matched, and pending-root/ScriptMgr/actor cleanup gates passed. CoreMapLifecycle=1, simulator passed=1/exitCode=0 and aggregate Runtime PASS. Artifact [#16816982822](https://github.com/tyrael9/core/actions/runs/49407699044/artifacts/16816982822). Matching PR-safe [#5334](https://github.com/tyrael9/core/actions/runs/49407712236) passed public validation; its private runtime was skipped by policy.
+
+**Boundary:** one named natural AuraScript sibling target-invalidation continuation and its current recipient/reference topology only. This does not establish universal proc/effect closure, timed-cast admission or production healer permission.
+
+## F56af — ScriptEffect child effect-time hostile-reference expansion (aggregate Trusted-runtime accepted)
+
+F56af uses the real Flash of Light (19750) → Lesser Heal (19993) ScriptEffect child. The child passes CheckCast and reaches OnEffectExecute(EFFECT_INDEX_0); that callback adds one additional live hostile reference for the exact recipient immediately before Core dispatches the Heal. The fixture requires Core's actual heal-assist threat to use the updated two-reference set, with no cross-recipient attribution and no unintended control-recipient threat change. It also checks the full child callback chain, ScriptMgr-slot restoration and actor/root cleanup.
+
+Trusted [#5333](https://github.com/tyrael9/core/actions/runs/49407699044) passed the real Core fixture and aggregate Runtime. The child healed **68 HP**; the exact recipient's hostile references changed **1→2**; the two live references each received **17.000** healer threat, matching the Core-derived **17.000** expected per-reference share. The independent recipient-side setup threat remained isolated, control-recipient threat deltas were zero, callback order and threat parity passed, and pending-root/ScriptMgr/actor cleanup passed. CoreMapLifecycle=1 and simulator passed=1/exitCode=0. Artifact [#16816982822](https://github.com/tyrael9/core/actions/runs/49407699044/artifacts/16816982822). Matching PR-safe [#5334](https://github.com/tyrael9/core/actions/runs/49407712236) passed public build/test/harness validation; the private simulator was skipped by policy.
+
+**Boundary:** one named Flash of Light ScriptEffect child and one effect-time recipient-reference expansion. This does not establish arbitrary ScriptEffect/proc graph closure, positive timed-cast admission or production healer permission; unknown graphs remain fail-closed and the m_timer > 0 veto remains unchanged.
+
 ## F57b — real Shaman Lesser Healing Wave prepare rejection (aggregate Trusted-runtime accepted)
 
 F57b complements F57a with the actual Vanilla Shaman spell rather than copying a cast-time index onto a Priest spell. The fixture creates an Orc Shaman Player, puts Lesser Healing Wave rank 1 (8004) in that Player's spellbook, and checks the resolved 1,500ms cast time, one direct Heal effect, mana cost type, non-Area shape, no script/extra effects and a friendly-unit selector distinct from TARGET_UNIT_CASTER.

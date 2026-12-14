@@ -1291,15 +1291,16 @@ bool RunEngineCoreSpellHealSmokeTest(Map& map)
 bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Player*& player,
                           float x = 0.0f, float y = 6.0f, float z = 4.0f,
                           uint8 classId = CLASS_PRIEST,
-                          uint32 requiredSpellId = SIMULATOR_HEAL_SPELL_ID)
+                          uint32 requiredSpellId = SIMULATOR_HEAL_SPELL_ID,
+                          uint8 raceId = RACE_HUMAN)
 {
     player = new Player(&session);
     uint8 gender = GENDER_MALE;
     uint8 skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialHair = 0;
-    Player::SelectRandomAppearance(RACE_HUMAN, gender, hairStyle, hairColor, face, facialHair, skin);
+    Player::SelectRandomAppearance(raceId, gender, hairStyle, hairColor, face, facialHair, skin);
     uint32 const guidLow = sObjectMgr.GeneratePlayerLowGuid();
     std::string const name = sObjectMgr.GenerateFreePlayerName();
-    if (!player->Create(guidLow, name, RACE_HUMAN, classId, gender,
+    if (!player->Create(guidLow, name, raceId, classId, gender,
                         skin, face, hairStyle, hairColor, facialHair))
     {
         delete player;
@@ -15436,6 +15437,280 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F57a applied Vanilla's real 1.5-second Lesser Healing Wave cast-time row to an otherwise admitted self-heal shape; Core rejected before starting the cast or authorizing deferred effects, preserved health/mana/threat/cooldown/GCD, emitted one failed terminal, reaped its SpellEvent and restored the SpellEntry.");
 
+    // F57b validates the real Shaman rank-1 spell, not a Priest spell with a
+    // borrowed cast-time row. The current deferred-heal contract is deliberately
+    // self-target-only, so Lesser Healing Wave's friendly-unit selector must
+    // fail closed before authorization. F57a independently guards the later
+    // nonzero-timer boundary for a shape that passes the current static gate.
+    uint64 const f57bActionId = 0xF57B0001ULL;
+    uint64 const f57bEncounterId = 0xF57B0002ULL;
+    bool f57bShamanCreated = false;
+    bool f57bSpellbookReady = false;
+    bool f57bProfileReady = false;
+    bool f57bHasNonCasterTargetSelector = false;
+    bool f57bIntentSeen = false;
+    bool f57bRejectedAtPrepare = false;
+    bool f57bAuthorizationSkipped = false;
+    bool f57bTerminalFailedOnce = false;
+    bool f57bCurrentSpellCleared = false;
+    bool f57bEventReaped = false;
+    bool f57bNoEffects = false;
+    bool f57bSpellReadyBefore = false;
+    bool f57bSpellReadyAfter = false;
+    bool f57bNoGcdBefore = false;
+    bool f57bNoGcdAfter = false;
+    bool f57bHostilesSeeded = false;
+    bool f57bHostileReferencesRetained = false;
+    bool f57bThreatRowsCleaned = false;
+    bool f57bOtherRowsPreserved = false;
+    bool f57bAdapterRestored = false;
+    bool f57bSessionCleaned = false;
+    bool f57bPlayerDetached = false;
+    bool f57bCleanup = false;
+    uint32 f57bCastTimeMs = 0;
+    uint32 f57bEffectTargetA = 0;
+    uint32 f57bEffectTargetB = 0;
+    uint32 f57bEffect0 = 0;
+    uint32 f57bHealthBefore = 0;
+    uint32 f57bHealthAfter = 0;
+    uint32 f57bManaBefore = 0;
+    uint32 f57bManaAfter = 0;
+    uint32 f57bEventUpdates = 0;
+    float f57bThreatDelta = 0.0f;
+    Player* f57bShaman = nullptr;
+    ObjectGuid f57bShamanGuid;
+    if (f57aPassed)
+    {
+        WorldSession f57bSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+        f57bShamanCreated = CreateSimulatorPlayer(
+            map, partyFaction, f57bSession, f57bShaman,
+            18.0f, 6.0f, 0.0f, CLASS_SHAMAN, 0, RACE_ORC);
+        if (f57bShamanCreated && f57bShaman)
+        {
+            f57bShamanGuid = f57bShaman->GetObjectGuid();
+            SpellEntry const* const f57bLesserHealingWave =
+                sSpellMgr.GetSpellEntry(8004);
+            if (f57bLesserHealingWave &&
+                !f57bShaman->HasSpell(f57bLesserHealingWave->Id))
+                f57bShaman->LearnSpell(f57bLesserHealingWave->Id, false);
+            f57bSpellbookReady = f57bLesserHealingWave &&
+                f57bShaman->HasSpell(f57bLesserHealingWave->Id);
+            if (f57bSpellbookReady)
+            {
+                f57bCastTimeMs = f57bLesserHealingWave->GetCastTime(f57bShaman);
+                f57bEffect0 = f57bLesserHealingWave->Effect[0];
+                f57bEffectTargetA =
+                    f57bLesserHealingWave->EffectImplicitTargetA[0];
+                f57bEffectTargetB =
+                    f57bLesserHealingWave->EffectImplicitTargetB[0];
+                f57bHasNonCasterTargetSelector =
+                    f57bEffectTargetA != TARGET_UNIT_CASTER ||
+                    f57bEffectTargetB != 0;
+                f57bProfileReady =
+                    f57bCastTimeMs == 1500 &&
+                    f57bEffect0 == SPELL_EFFECT_HEAL &&
+                    f57bLesserHealingWave->Effect[1] == 0 &&
+                    f57bLesserHealingWave->Effect[2] == 0 &&
+                    f57bHasNonCasterTargetSelector &&
+                    f57bLesserHealingWave->ScriptId == 0 &&
+                    f57bLesserHealingWave->speed == 0.0f &&
+                    f57bLesserHealingWave->powerType == POWER_MANA &&
+                    !f57bLesserHealingWave->IsAreaOfEffectSpell();
+
+                uint32 const originalHealth = f57bShaman->GetHealth();
+                uint32 const originalMana =
+                    f57bShaman->GetPower(POWER_MANA);
+                f57bShaman->RemoveSpellCooldown(f57bLesserHealingWave, false);
+                if (f57bLesserHealingWave->Category)
+                    f57bShaman->RemoveSpellCategoryCooldown(
+                        f57bLesserHealingWave->Category, false);
+                f57bShaman->ResetGCD(f57bLesserHealingWave);
+                f57bShaman->SetHealth(std::max<uint32>(
+                    1u, f57bShaman->GetMaxHealth() / 2u));
+                f57bShaman->SetPower(
+                    POWER_MANA, f57bShaman->GetMaxPower(POWER_MANA));
+                f57bHealthBefore = f57bShaman->GetHealth();
+                f57bManaBefore = f57bShaman->GetPower(POWER_MANA);
+                f57bSpellReadyBefore =
+                    f57bShaman->IsSpellReady(f57bLesserHealingWave);
+                f57bNoGcdBefore =
+                    !f57bShaman->HasGCD(f57bLesserHealingWave);
+
+                float f57bThreatBefore[3] = {};
+                float f57bOtherThreatBefore[3] = {};
+                bool f57bAllHostilesReady = true;
+                for (uint32 i = 0; i < 3; ++i)
+                {
+                    Creature* const hostile = f54nHostiles[i].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                    {
+                        f57bAllHostilesReady = false;
+                        continue;
+                    }
+                    f57bOtherThreatBefore[i] =
+                        hostile->GetThreatManager().getThreat(healer);
+                    hostile->AddThreat(
+                        f57bShaman, 100.0f, false,
+                        SPELL_SCHOOL_MASK_NORMAL, nullptr);
+                    f57bThreatBefore[i] =
+                        hostile->GetThreatManager().getThreat(f57bShaman);
+                    if (!Near(f57bThreatBefore[i], 100.0f))
+                        f57bAllHostilesReady = false;
+                }
+                f57bHostilesSeeded = f57bAllHostilesReady &&
+                    f57bShaman->GetHostileRefManager().getSize() == 3;
+
+                PlayerAI* const f57bPreviousAI = f57bShaman->AI();
+                SimulatorDeferredSpellAdmissionAI f57bAdapter(
+                    f57bShaman, true, f57bActionId, f57bEncounterId);
+                f57bShaman->SetAI(&f57bAdapter);
+                SpellCastResult const f57bCastResult =
+                    f57bShaman->CastSpell(
+                        f57bShaman, f57bLesserHealingWave, false);
+                f57bIntentSeen = f57bAdapter.intentCalls == 1;
+                f57bRejectedAtPrepare =
+                    f57bCastResult == SPELL_FAILED_ERROR;
+                f57bAuthorizationSkipped = f57bAdapter.authorizeCalls == 0;
+                f57bCurrentSpellCleared =
+                    f57bShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+                f57bTerminalFailedOnce =
+                    f57bAdapter.terminalCalls == 1 &&
+                    f57bAdapter.terminalActionId == f57bActionId &&
+                    f57bAdapter.terminalEncounterId == f57bEncounterId &&
+                    f57bAdapter.terminalEngineAction &&
+                    !f57bAdapter.terminalSuccess &&
+                    !f57bAdapter.terminalInterrupted;
+
+                auto countF57bQueuedEvents = [&]() -> uint32
+                {
+                    uint32 count = 0;
+                    for (auto const& event : f57bShaman->m_Events.GetEvents())
+                    {
+                        SpellEvent* const spellEvent =
+                            dynamic_cast<SpellEvent*>(event.second);
+                        Spell* const pendingSpell =
+                            spellEvent ? spellEvent->GetSpell() : nullptr;
+                        if (pendingSpell &&
+                            pendingSpell->GetPartyBotTraceActionId() == f57bActionId)
+                            ++count;
+                    }
+                    return count;
+                };
+                for (uint32 tick = 0;
+                     countF57bQueuedEvents() != 0 && tick < 20;
+                     ++tick)
+                {
+                    f57bShaman->Unit::Update(50, 50);
+                    ++f57bEventUpdates;
+                }
+                f57bEventReaped = countF57bQueuedEvents() == 0;
+
+                f57bHealthAfter = f57bShaman->GetHealth();
+                f57bManaAfter = f57bShaman->GetPower(POWER_MANA);
+                f57bSpellReadyAfter =
+                    f57bShaman->IsSpellReady(f57bLesserHealingWave);
+                f57bNoGcdAfter =
+                    !f57bShaman->HasGCD(f57bLesserHealingWave);
+                for (uint32 i = 0; i < 3; ++i)
+                {
+                    Creature* const hostile = f54nHostiles[i].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                        continue;
+                    f57bThreatDelta += std::fabs(
+                        hostile->GetThreatManager().getThreat(f57bShaman) -
+                        f57bThreatBefore[i]);
+                }
+                f57bHostileReferencesRetained =
+                    f57bShaman->GetHostileRefManager().getSize() == 3;
+                f57bNoEffects =
+                    f57bHealthAfter == f57bHealthBefore &&
+                    f57bManaAfter == f57bManaBefore &&
+                    f57bThreatDelta < 0.01f &&
+                    f57bSpellReadyBefore && f57bSpellReadyAfter &&
+                    f57bNoGcdBefore && f57bNoGcdAfter;
+
+                f57bShaman->GetHostileRefManager().deleteReferences();
+                f57bThreatRowsCleaned =
+                    f57bShaman->GetHostileRefManager().getSize() == 0;
+                f57bOtherRowsPreserved = true;
+                for (uint32 i = 0; i < 3; ++i)
+                {
+                    Creature* const hostile = f54nHostiles[i].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                    {
+                        f57bOtherRowsPreserved = false;
+                        continue;
+                    }
+                    if (!Near(
+                            hostile->GetThreatManager().getThreat(f57bShaman),
+                            0.0f) ||
+                        !Near(
+                            hostile->GetThreatManager().getThreat(healer),
+                            f57bOtherThreatBefore[i]))
+                        f57bOtherRowsPreserved = false;
+                }
+
+                f57bShaman->SetAI(f57bPreviousAI);
+                f57bAdapterRestored = f57bShaman->AI() == f57bPreviousAI;
+                f57bShaman->SetHealth(originalHealth);
+                f57bShaman->SetPower(POWER_MANA, originalMana);
+                f57bShaman->RemoveSpellCooldown(f57bLesserHealingWave, false);
+                if (f57bLesserHealingWave->Category)
+                    f57bShaman->RemoveSpellCategoryCooldown(
+                        f57bLesserHealingWave->Category, false);
+                f57bShaman->ResetGCD(f57bLesserHealingWave);
+            }
+        }
+
+        if (f57bShaman)
+        {
+            if (f57bSession.GetPlayer())
+                f57bSession.LogoutPlayer(false);
+            else
+                delete f57bShaman;
+        }
+        f57bSessionCleaned = f57bSession.GetPlayer() == nullptr;
+        f57bPlayerDetached =
+            !f57bShamanGuid || map.GetPlayer(f57bShamanGuid) == nullptr;
+        f57bCleanup = f57bSessionCleaned && f57bPlayerDetached &&
+            f57bThreatRowsCleaned && f57bOtherRowsPreserved;
+    }
+    f57bPassed =
+        f57bShamanCreated && f57bSpellbookReady && f57bProfileReady &&
+        f57bHasNonCasterTargetSelector && f57bHostilesSeeded &&
+        f57bIntentSeen && f57bRejectedAtPrepare &&
+        f57bAuthorizationSkipped && f57bTerminalFailedOnce &&
+        f57bCurrentSpellCleared && f57bEventReaped &&
+        f57bHostileReferencesRetained && f57bNoEffects &&
+        f57bAdapterRestored && f57bCleanup;
+    sLog.Out(LOG_BASIC, f57bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F57b real Shaman Lesser Healing Wave static-shape veto: shamanCreated=%u spellbook=%u profile=%u spell=8004 castTimeMs=%u effect0=%u targetA=%u targetB=%u nonCasterTarget=%u hostilesSeeded=%u intentSeen=%u rejectedAtPrepare=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f refsRetained=%u spellReadyBefore=%u spellReadyAfter=%u noGcdBefore=%u noGcdAfter=%u otherRowsPreserved=%u adapterRestored=%u cleanup=%u.",
+        f57bShamanCreated ? 1u : 0u,
+        f57bSpellbookReady ? 1u : 0u,
+        f57bProfileReady ? 1u : 0u,
+        f57bCastTimeMs, f57bEffect0, f57bEffectTargetA, f57bEffectTargetB,
+        f57bHasNonCasterTargetSelector ? 1u : 0u,
+        f57bHostilesSeeded ? 1u : 0u,
+        f57bIntentSeen ? 1u : 0u,
+        f57bRejectedAtPrepare ? 1u : 0u,
+        f57bAuthorizationSkipped ? 1u : 0u,
+        f57bTerminalFailedOnce ? 1u : 0u,
+        f57bCurrentSpellCleared ? 1u : 0u,
+        f57bEventReaped ? 1u : 0u, f57bEventUpdates,
+        f57bHealthBefore, f57bHealthAfter,
+        f57bManaBefore, f57bManaAfter, f57bThreatDelta,
+        f57bHostileReferencesRetained ? 1u : 0u,
+        f57bSpellReadyBefore ? 1u : 0u,
+        f57bSpellReadyAfter ? 1u : 0u,
+        f57bNoGcdBefore ? 1u : 0u,
+        f57bNoGcdAfter ? 1u : 0u,
+        f57bOtherRowsPreserved ? 1u : 0u,
+        f57bAdapterRestored ? 1u : 0u,
+        f57bCleanup ? 1u : 0u);
+    if (f57bPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F57b used an actual Orc Shaman Player with Lesser Healing Wave rank 1 in its spellbook; the current self-target-only deferred-heal contract rejected the spell's friendly-unit selector before authorization, with no Heal, Mana, hostile-threat, cooldown or GCD side effects and complete threat/session cleanup.");
+
     // F54v: observe a real non-triggered instant direct heal while its
     // Core Spell is still PREPARING with a zero timer and queued SpellEvent.
     // The value-only timeline must retain it at arrivalMs=0 before Core applies
@@ -20699,7 +20974,7 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f57aPassed || !f57bPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");

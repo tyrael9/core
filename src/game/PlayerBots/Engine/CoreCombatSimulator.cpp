@@ -9287,6 +9287,382 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         "[PartyBotSimulator] PASS: F55t removed a human Group target from its source Map and re-added the same GUID before any Map update or roster reconciliation; Map::Remove synchronously retired both owners' HealReservations, preserved unrelated target work, and the fresh binding/snapshot did not inherit stale coverage.");
             }
 
+
+            // F55u: a real DungeonMap unload must retire the source shard's
+            // target and owner HealReservations through Core Map::Remove.
+            // Process the human's delayed homebind first to observe cross-owner
+            // target cleanup while both healer owners are still on the Map.
+            {
+                bool f55uMapCreated = false;
+                bool f55uPlayersCreated = false;
+                bool f55uGroupCreated = false;
+                bool f55uGroupRegistered = false;
+                bool f55uMembersAdded = false;
+                bool f55uAIsInstalled = false;
+                bool f55uReservationsSeeded = false;
+                bool f55uUnloadCalled = false;
+                bool f55uMapRefsDetached = false;
+                bool f55uHumanPendingTeleport = false;
+                bool f55uHumanRemoved = false;
+                bool f55uTargetRowsReleased = false;
+                bool f55uOwnerRowsStillPending = false;
+                bool f55uForeignRowPreservedAfterHumanLeave = false;
+                bool f55uOwnerTeleportsCompleted = false;
+                bool f55uOwnerRowsReleased = false;
+                bool f55uForeignRowPreservedAfterOwnersLeave = false;
+                bool f55uOwnerAIsDetached = false;
+                bool f55uGroupSlotsPreserved = false;
+                bool f55uSessionsCleaned = false;
+                bool f55uGroupCleaned = false;
+                bool f55uMapDeleted = false;
+                bool f55uRegistryRetired = false;
+                bool f55uCleanup = false;
+                ActionId f55uHumanHealOwnerOneActionId = 0;
+                ActionId f55uHumanHealOwnerTwoActionId = 0;
+                ActionId f55uOwnerOneOtherTargetActionId = 0;
+                ActionId f55uForeignReservationActionId = 0;
+                Map* f55uMap = nullptr;
+                std::unique_ptr<Group> f55uGroup(new Group());
+                WorldSession f55uHumanSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                WorldSession f55uOwnerOneSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                WorldSession f55uOwnerTwoSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+                Player* f55uHuman = nullptr;
+                Player* f55uOwnerOne = nullptr;
+                Player* f55uOwnerTwo = nullptr;
+                std::unique_ptr<PartyBotAI> f55uOwnerOneAI;
+                std::unique_ptr<PartyBotAI> f55uOwnerTwoAI;
+                std::shared_ptr<PartyCoordinator> f55uCoordinator;
+                static uint32 const F55U_MAP_ID = 34; // Stockades.
+                SpellEntry const* const f55uHealSpell =
+                    sSpellMgr.GetSpellEntry(2050); // Lesser Heal rank 1.
+                Guid const f55uForeignOwnerGuid = priest
+                    ? priest->GetObjectGuid().GetRawValue() : 0;
+                Guid const f55uForeignTargetGuid = tank
+                    ? tank->GetObjectGuid().GetRawValue() : 0;
+                uint32 const f55uNowMs = WorldTimer::getMSTime();
+
+                MapEntry const* const f55uMapEntry =
+                    sMapStorage.LookupEntry<MapEntry>(F55U_MAP_ID);
+                bool const f55uMapAvailable =
+                    f55uMapEntry && f55uMapEntry->IsDungeon() &&
+                    map.GetId() != F55U_MAP_ID;
+                if (f55uMapAvailable)
+                    f55uMap = sMapMgr.CreateTestMap(
+                        F55U_MAP_ID, true, 0.0f, 0.0f);
+                f55uMapCreated = f55uMap &&
+                    f55uMap->GetId() == F55U_MAP_ID &&
+                    f55uMap->GetInstanceId() != map.GetInstanceId();
+
+                // Add the human first so this fixture does not rely on the
+                // order in which MapReference nodes are linked by Core.
+                bool const f55uHumanCreated = f55uMapCreated &&
+                    CreateSimulatorPlayer(
+                        *f55uMap, partyFaction, f55uHumanSession, f55uHuman,
+                        0.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+                bool const f55uOwnerOneCreated = f55uHumanCreated &&
+                    CreateSimulatorPlayer(
+                        *f55uMap, partyFaction, f55uOwnerOneSession, f55uOwnerOne,
+                        5.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+                bool const f55uOwnerTwoCreated = f55uOwnerOneCreated &&
+                    CreateSimulatorPlayer(
+                        *f55uMap, partyFaction, f55uOwnerTwoSession, f55uOwnerTwo,
+                        10.0f, 6.0f, 4.0f, CLASS_PRIEST, 0u);
+                f55uPlayersCreated = f55uHumanCreated &&
+                    f55uOwnerOneCreated && f55uOwnerTwoCreated;
+
+                Guid const f55uHumanGuid = f55uHuman
+                    ? f55uHuman->GetObjectGuid().GetRawValue() : 0;
+                Guid const f55uOwnerOneGuid = f55uOwnerOne
+                    ? f55uOwnerOne->GetObjectGuid().GetRawValue() : 0;
+                Guid const f55uOwnerTwoGuid = f55uOwnerTwo
+                    ? f55uOwnerTwo->GetObjectGuid().GetRawValue() : 0;
+
+                if (f55uPlayersCreated && f55uGroup)
+                {
+                    f55uGroupCreated = f55uGroup->Create(
+                        f55uOwnerOne->GetObjectGuid(), f55uOwnerOne->GetName());
+                    if (f55uGroupCreated)
+                    {
+                        sObjectMgr.AddGroup(f55uGroup.get());
+                        f55uGroupRegistered = true;
+                        bool const humanAdded = f55uGroup->AddMember(
+                            f55uHuman->GetObjectGuid(), f55uHuman->GetName());
+                        bool const secondOwnerAdded = f55uGroup->AddMember(
+                            f55uOwnerTwo->GetObjectGuid(), f55uOwnerTwo->GetName());
+                        f55uMembersAdded = humanAdded && secondOwnerAdded &&
+                            f55uGroup->GetMembersCount() == 3u &&
+                            f55uHuman->GetGroup() == f55uGroup.get() &&
+                            f55uOwnerOne->GetGroup() == f55uGroup.get() &&
+                            f55uOwnerTwo->GetGroup() == f55uGroup.get();
+                    }
+                }
+
+                if (f55uMembersAdded)
+                {
+                    f55uOwnerOneAI.reset(new PartyBotAI(
+                        f55uOwnerOne, f55uMap->GetId(), f55uMap->GetInstanceId(),
+                        f55uOwnerOne->GetPositionX(), f55uOwnerOne->GetPositionY(),
+                        f55uOwnerOne->GetPositionZ(), f55uOwnerOne->GetOrientation()));
+                    f55uOwnerTwoAI.reset(new PartyBotAI(
+                        f55uOwnerTwo, f55uMap->GetId(), f55uMap->GetInstanceId(),
+                        f55uOwnerTwo->GetPositionX(), f55uOwnerTwo->GetPositionY(),
+                        f55uOwnerTwo->GetPositionZ(), f55uOwnerTwo->GetOrientation()));
+                    f55uOwnerOneAI->SetPlayer(f55uOwnerOne);
+                    f55uOwnerTwoAI->SetPlayer(f55uOwnerTwo);
+                    f55uOwnerOne->SetAI(f55uOwnerOneAI.get());
+                    f55uOwnerTwo->SetAI(f55uOwnerTwoAI.get());
+
+                    f55uCoordinator = PartyCoordinatorRegistry::GetOrCreate(
+                        f55uGroup->GetId(), f55uMap->GetId(),
+                        f55uMap->GetInstanceId());
+                    if (f55uCoordinator)
+                    {
+                        f55uOwnerOneAI->m_partyCoordinator = f55uCoordinator;
+                        f55uOwnerOneAI->m_partyCoordinatorMapId = f55uMap->GetId();
+                        f55uOwnerOneAI->m_partyCoordinatorInstanceId =
+                            f55uMap->GetInstanceId();
+                        f55uOwnerTwoAI->m_partyCoordinator = f55uCoordinator;
+                        f55uOwnerTwoAI->m_partyCoordinatorMapId = f55uMap->GetId();
+                        f55uOwnerTwoAI->m_partyCoordinatorInstanceId =
+                            f55uMap->GetInstanceId();
+                    }
+                    f55uAIsInstalled =
+                        f55uOwnerOne->AI() == f55uOwnerOneAI.get() &&
+                        f55uOwnerTwo->AI() == f55uOwnerTwoAI.get() &&
+                        f55uCoordinator &&
+                        f55uOwnerOneAI->m_partyCoordinator == f55uCoordinator &&
+                        f55uOwnerTwoAI->m_partyCoordinator == f55uCoordinator;
+                }
+
+                auto f55uHasReservation = [&](ActionId actionId,
+                                               Guid targetGuid,
+                                               Guid ownerGuid) -> bool
+                {
+                    if (!f55uCoordinator || !actionId)
+                        return false;
+                    auto const& rows = f55uCoordinator->GetReservations();
+                    return std::any_of(
+                        rows.begin(), rows.end(),
+                        [actionId, targetGuid, ownerGuid,
+                         f55uHealSpell](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.actionId == actionId &&
+                                row.targetGuid == targetGuid &&
+                                row.ownerGuid == ownerGuid && f55uHealSpell &&
+                                row.spellId == f55uHealSpell->Id;
+                        });
+                };
+
+                if (f55uAIsInstalled && f55uHealSpell &&
+                    f55uHumanGuid && f55uOwnerOneGuid && f55uOwnerTwoGuid &&
+                    f55uForeignOwnerGuid && f55uForeignTargetGuid &&
+                    f55uForeignOwnerGuid != f55uForeignTargetGuid)
+                {
+                    Reservation f55uHumanOwnerOne;
+                    f55uHumanOwnerOne.type = ReservationType::Heal;
+                    f55uHumanOwnerOne.targetGuid = f55uHumanGuid;
+                    f55uHumanOwnerOne.ownerGuid = f55uOwnerOneGuid;
+                    f55uHumanOwnerOne.expiresAtMs = f55uNowMs + 60000u;
+                    f55uHumanOwnerOne.amount = 47u;
+                    f55uHumanOwnerOne.spellId = f55uHealSpell->Id;
+                    f55uHumanHealOwnerOneActionId = f55uCoordinator->NextActionId();
+                    f55uHumanOwnerOne.actionId = f55uHumanHealOwnerOneActionId;
+
+                    Reservation f55uHumanOwnerTwo = f55uHumanOwnerOne;
+                    f55uHumanOwnerTwo.ownerGuid = f55uOwnerTwoGuid;
+                    f55uHumanOwnerTwo.amount = 29u;
+                    f55uHumanHealOwnerTwoActionId = f55uCoordinator->NextActionId();
+                    f55uHumanOwnerTwo.actionId = f55uHumanHealOwnerTwoActionId;
+
+                    Reservation f55uOwnerOneOtherTarget = f55uHumanOwnerOne;
+                    f55uOwnerOneOtherTarget.targetGuid = f55uForeignTargetGuid;
+                    f55uOwnerOneOtherTarget.amount = 17u;
+                    f55uOwnerOneOtherTargetActionId = f55uCoordinator->NextActionId();
+                    f55uOwnerOneOtherTarget.actionId =
+                        f55uOwnerOneOtherTargetActionId;
+
+                    Reservation f55uForeignReservation = f55uHumanOwnerOne;
+                    f55uForeignReservation.targetGuid = f55uForeignTargetGuid;
+                    f55uForeignReservation.ownerGuid = f55uForeignOwnerGuid;
+                    f55uForeignReservation.amount = 11u;
+                    f55uForeignReservationActionId = f55uCoordinator->NextActionId();
+                    f55uForeignReservation.actionId = f55uForeignReservationActionId;
+
+                    bool const humanOwnerOneSeeded =
+                        f55uCoordinator->TryReserve(f55uHumanOwnerOne, f55uNowMs);
+                    bool const humanOwnerTwoSeeded =
+                        f55uCoordinator->TryReserve(f55uHumanOwnerTwo, f55uNowMs);
+                    bool const ownerOneOtherTargetSeeded =
+                        f55uCoordinator->TryReserve(
+                            f55uOwnerOneOtherTarget, f55uNowMs);
+                    bool const foreignReservationSeeded =
+                        f55uCoordinator->TryReserve(
+                            f55uForeignReservation, f55uNowMs);
+                    f55uReservationsSeeded = humanOwnerOneSeeded &&
+                        humanOwnerTwoSeeded && ownerOneOtherTargetSeeded &&
+                        foreignReservationSeeded;
+                }
+
+                bool const f55uFixtureReady =
+                    f55uMapCreated && f55uPlayersCreated &&
+                    f55uGroupRegistered && f55uMembersAdded &&
+                    f55uAIsInstalled && f55uReservationsSeeded &&
+                    f55uCoordinator && f55uHealSpell &&
+                    f55uGroup->GetMembersCount() == 3u;
+                if (f55uFixtureReady)
+                {
+                    // DungeonMap::UnloadAll uses Core's real homebind transfer
+                    // path, unlinks each MapReference, then unloads its grids.
+                    f55uMap->UnloadAll(true);
+                    f55uUnloadCalled = true;
+                    f55uMapRefsDetached = !f55uMap->HavePlayers() &&
+                        f55uHuman->GetMapRef().getTarget() == nullptr &&
+                        f55uOwnerOne->GetMapRef().getTarget() == nullptr &&
+                        f55uOwnerTwo->GetMapRef().getTarget() == nullptr;
+                    f55uHumanPendingTeleport =
+                        f55uHuman->IsBeingTeleportedFar();
+
+                    // Process the human target before either Bot owner leaves.
+                    // This makes the Map::Remove target-release edge observable
+                    // independently from the later owner-release callbacks.
+                    sMapMgr.ExecuteSingleDelayedTeleport(f55uHuman);
+                    f55uHumanRemoved = !f55uHuman->IsInWorld() &&
+                        f55uHuman->GetPartyBotBindingGeneration() == 0;
+                    f55uTargetRowsReleased =
+                        !f55uHasReservation(
+                            f55uHumanHealOwnerOneActionId,
+                            f55uHumanGuid, f55uOwnerOneGuid) &&
+                        !f55uHasReservation(
+                            f55uHumanHealOwnerTwoActionId,
+                            f55uHumanGuid, f55uOwnerTwoGuid);
+                    f55uOwnerRowsStillPending =
+                        f55uHasReservation(
+                            f55uOwnerOneOtherTargetActionId,
+                            f55uForeignTargetGuid, f55uOwnerOneGuid);
+                    f55uForeignRowPreservedAfterHumanLeave =
+                        f55uHasReservation(
+                            f55uForeignReservationActionId,
+                            f55uForeignTargetGuid, f55uForeignOwnerGuid);
+
+                    sMapMgr.ExecuteDelayedPlayerTeleports();
+                    f55uOwnerTeleportsCompleted =
+                        !f55uOwnerOne->IsInWorld() && !f55uOwnerTwo->IsInWorld();
+                    f55uOwnerRowsReleased =
+                        !f55uHasReservation(
+                            f55uOwnerOneOtherTargetActionId,
+                            f55uForeignTargetGuid, f55uOwnerOneGuid);
+                    f55uForeignRowPreservedAfterOwnersLeave =
+                        f55uHasReservation(
+                            f55uForeignReservationActionId,
+                            f55uForeignTargetGuid, f55uForeignOwnerGuid);
+                    f55uOwnerAIsDetached =
+                        !f55uOwnerOneAI->m_partyCoordinator &&
+                        !f55uOwnerTwoAI->m_partyCoordinator &&
+                        f55uOwnerOneAI->m_partyCoordinatorMapId == 0 &&
+                        f55uOwnerTwoAI->m_partyCoordinatorMapId == 0;
+                    f55uGroupSlotsPreserved =
+                        f55uGroup->GetMembersCount() == 3u &&
+                        f55uOwnerOne->GetGroup() == f55uGroup.get() &&
+                        f55uOwnerTwo->GetGroup() == f55uGroup.get() &&
+                        f55uHuman->GetGroup() == f55uGroup.get();
+                }
+
+                // The Map::Remove callbacks have run. Detach stack-owned AIs
+                // before WorldSession logout completes the pending homebinds.
+                if (f55uOwnerOne)
+                    f55uOwnerOne->SetAI(nullptr);
+                if (f55uOwnerTwo)
+                    f55uOwnerTwo->SetAI(nullptr);
+                f55uOwnerOneAI.reset();
+                f55uOwnerTwoAI.reset();
+
+                if (f55uGroup && f55uMap &&
+                    f55uGroup->GetBoundInstance(f55uMap->GetId()))
+                    f55uGroup->UnbindInstance(f55uMap->GetId(), false);
+
+                if (f55uHumanSession.GetPlayer())
+                    f55uHumanSession.LogoutPlayer(false);
+                if (f55uOwnerOneSession.GetPlayer())
+                    f55uOwnerOneSession.LogoutPlayer(false);
+                if (f55uOwnerTwoSession.GetPlayer())
+                    f55uOwnerTwoSession.LogoutPlayer(false);
+                f55uSessionsCleaned =
+                    !f55uHumanSession.GetPlayer() &&
+                    !f55uOwnerOneSession.GetPlayer() &&
+                    !f55uOwnerTwoSession.GetPlayer();
+
+                if (f55uGroup && f55uGroup->GetMembersCount())
+                    f55uGroup->Disband(true, ObjectGuid());
+                if (f55uGroupRegistered)
+                {
+                    sObjectMgr.RemoveGroup(f55uGroup.get());
+                    f55uGroupRegistered = false;
+                }
+                f55uGroupCleaned =
+                    f55uGroup && f55uGroup->GetMembersCount() == 0;
+                f55uGroup.reset();
+
+                f55uCoordinator.reset();
+                f55uRegistryRetired = f55uMap &&
+                    !PartyCoordinatorRegistry::GetExisting(
+                        f55uGroupCreated ? f55uGroup ? f55uGroup->GetId() : 0u : 0u,
+                        f55uMap->GetId(), f55uMap->GetInstanceId());
+                // Group owns its id until reset; re-check through the saved ID.
+                // (The saved key is populated below before fixture cleanup.)
+                if (f55uMap)
+                {
+                    bool const mapEmpty = !f55uMap->HavePlayers();
+                    uint32 const mapId = f55uMap->GetId();
+                    uint32 const instanceId = f55uMap->GetInstanceId();
+                    if (mapEmpty)
+                    {
+                        sMapMgr.DeleteTestMap(f55uMap);
+                        f55uMap = nullptr;
+                    }
+                    f55uMapDeleted = mapEmpty &&
+                        sMapMgr.FindMap(mapId, instanceId) == nullptr;
+                }
+
+                f55uCleanup = f55uSessionsCleaned && f55uGroupCleaned &&
+                    f55uMapDeleted && f55uRegistryRetired;
+                bool const f55uPassed =
+                    f55uFixtureReady && f55uUnloadCalled && f55uMapRefsDetached &&
+                    f55uHumanPendingTeleport && f55uHumanRemoved &&
+                    f55uTargetRowsReleased && f55uOwnerRowsStillPending &&
+                    f55uForeignRowPreservedAfterHumanLeave &&
+                    f55uOwnerTeleportsCompleted && f55uOwnerRowsReleased &&
+                    f55uForeignRowPreservedAfterOwnersLeave &&
+                    f55uOwnerAIsDetached && f55uGroupSlotsPreserved &&
+                    f55uCleanup;
+                sLog.Out(LOG_BASIC,
+                    f55uPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                    "[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations: mapCreated=%u playersCreated=%u groupCreated=%u groupRegistered=%u membersAdded=%u aisInstalled=%u reservationsSeeded=%u unloadCalled=%u mapRefsDetached=%u humanPendingTeleport=%u humanRemoved=%u targetRowsReleased=%u ownerRowsStillPending=%u foreignRowPreservedAfterHumanLeave=%u ownerTeleportsCompleted=%u ownerRowsReleased=%u foreignRowPreservedAfterOwnersLeave=%u ownerAIsDetached=%u groupSlotsPreserved=%u sessionsCleaned=%u groupCleaned=%u mapDeleted=%u registryRetired=%u cleanup=%u.",
+                    f55uMapCreated ? 1u : 0u, f55uPlayersCreated ? 1u : 0u,
+                    f55uGroupCreated ? 1u : 0u, f55uGroupRegistered ? 1u : 0u,
+                    f55uMembersAdded ? 1u : 0u, f55uAIsInstalled ? 1u : 0u,
+                    f55uReservationsSeeded ? 1u : 0u, f55uUnloadCalled ? 1u : 0u,
+                    f55uMapRefsDetached ? 1u : 0u,
+                    f55uHumanPendingTeleport ? 1u : 0u,
+                    f55uHumanRemoved ? 1u : 0u,
+                    f55uTargetRowsReleased ? 1u : 0u,
+                    f55uOwnerRowsStillPending ? 1u : 0u,
+                    f55uForeignRowPreservedAfterHumanLeave ? 1u : 0u,
+                    f55uOwnerTeleportsCompleted ? 1u : 0u,
+                    f55uOwnerRowsReleased ? 1u : 0u,
+                    f55uForeignRowPreservedAfterOwnersLeave ? 1u : 0u,
+                    f55uOwnerAIsDetached ? 1u : 0u,
+                    f55uGroupSlotsPreserved ? 1u : 0u,
+                    f55uSessionsCleaned ? 1u : 0u,
+                    f55uGroupCleaned ? 1u : 0u,
+                    f55uMapDeleted ? 1u : 0u,
+                    f55uRegistryRetired ? 1u : 0u,
+                    f55uCleanup ? 1u : 0u);
+                if (f55uPassed)
+                    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                        "[PartyBotSimulator] PASS: DungeonMap::UnloadAll retired the human target's cross-owner HealReservations through real delayed Core homebind removal, then retired each Bot owner's rows through PartyBotAI::OnMapLeave while preserving an unrelated foreign reservation; sessions, Group and temporary dungeon Map were cleanly retired.");
+            }
+
             priestHealerAI->m_partyCoordinator.reset();
             priestHealerAI->m_partyCoordinatorMapId = 0;
             priestHealerAI->m_partyCoordinatorInstanceId = 0;

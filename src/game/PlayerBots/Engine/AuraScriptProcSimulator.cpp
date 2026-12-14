@@ -5700,6 +5700,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             }
             f56acReferenceRemoved =
                 f56acSpellState.removedHostileReferenceOnSuppressedEffectCount == 1 &&
+                f56acRemovedWasUnique &&
                 f56acFinalSecondaryRefCount + 1 ==
                     f56acInitialSecondaryRefCount &&
                 removedReferenceAbsent &&
@@ -5707,9 +5708,19 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56acRemovedRecipientThreatAfter =
                 f56abSecondaryOnlyHostile->GetThreatManager().getThreat(
                     secondaryTarget);
-            f56acRemovedHostileHealerThreatDelta =
-                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
-                f56acThreatSnapshots.back().healerThreatBefore;
+            bool f56acRemovedHostileSnapshotFound = false;
+            for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
+            {
+                if (snapshot.hostile != f56abSecondaryOnlyHostile)
+                    continue;
+                f56acRemovedHostileHealerThreatDelta =
+                    f56abSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                    snapshot.healerThreatBefore;
+                f56acRemovedHostileSnapshotFound = true;
+                break;
+            }
+            if (!f56acRemovedHostileSnapshotFound)
+                f56acThreatParity = false;
 
             float const classThreatModifier =
                 caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
@@ -6248,7 +6259,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "primaryRefs=%u initialSecondaryRefs=%u finalSecondaryRefs=%u "
         "rootExpected=%.3f firstChildExpected=%.3f finalChildExpected=%.3f "
         "sharedThreat0=%.3f sharedThreat1=%.3f removedHostileHealerThreatDelta=%.3f "
-        "removedRecipientThreat=%.3f/%.3f referenceRemoved=%u middleEffectSuppressed=%u "
+        "removedRecipientThreatBefore=%.3f removedRecipientThreatAfter=%.3f "
+        "referenceRemoved=%u middleEffectSuppressed=%u "
         "hitCount=%u afterHitCount=%u finishCount=%u procCallbacks=%u spellCallbacks=%u "
         "threatParity=%u recipientRowsReconciled=%u pendingRoot=%u cleanup=%u.",
         static_cast<uint32>(f56acRootCastResult),

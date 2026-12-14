@@ -3092,7 +3092,7 @@ PY
 grep -F "[PartyBotSimulator] PASS: F56ab continued a natural AuraScript OnProc sibling sequence after the middle child passed CheckCast but its Heal effect was suppressed at OnEffectExecute; the third sibling still healed, only successful Heal effects contributed threat, and all three children completed the expected AfterHit/Finish callbacks." "$LOG_FILE" >/dev/null
 
 f56ac_line="$(grep -F '[PartyBotSimulator] F56ac sibling suppression after recipient-reference contraction:' "$LOG_FILE" | tail -n 1)"
-for expected in "rootCast=255" "firstChildCast=255" "suppressedMiddleChildCast=255" "finalChildCast=255" "suppressedMiddleChildHeal=0" "initialSecondaryRefs=" "finalSecondaryRefs=" "removedHostileHealerThreatDelta=0.000" "referenceRemoved=1" "middleEffectSuppressed=1" "hitCount=2" "afterHitCount=3" "finishCount=3" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsReconciled=1" "pendingRoot=1" "cleanup=1"; do
+for expected in "rootCast=255" "firstChildCast=255" "suppressedMiddleChildCast=255" "finalChildCast=255" "suppressedMiddleChildHeal=0" "initialSecondaryRefs=" "finalSecondaryRefs=" "removedHostileHealerThreatDelta=0.000" "removedRecipientThreatBefore=" "removedRecipientThreatAfter=" "referenceRemoved=1" "middleEffectSuppressed=1" "hitCount=2" "afterHitCount=3" "finishCount=3" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "recipientRowsReconciled=1" "pendingRoot=1" "cleanup=1"; do
     if [[ "$f56ac_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F56ac sibling suppression/reference contraction assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -3103,7 +3103,7 @@ import math
 import re
 import sys
 
-fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\\s]+)", sys.argv[1]))
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
 
 def fail(message):
     print(f"[PartyBotSimulator] F56ac dynamic suppression/reference assertion failed: {message}.", file=sys.stderr)

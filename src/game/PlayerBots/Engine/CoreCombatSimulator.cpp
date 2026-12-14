@@ -15716,6 +15716,104 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F57b used an actual Orc Shaman Player with Lesser Healing Wave rank 1 in its spellbook; the current self-target-only deferred-heal contract rejected the spell's friendly-unit selector before authorization, with no Heal, Mana, hostile-threat, cooldown or GCD side effects and complete threat/session cleanup.");
 
+
+    // F57c: audit every explicit H2 Shaman LHW rank against the live 5875
+    // SpellEntry data. This is a data-shape/metadata gate only: it does not
+    // register an action, authorize a cast, or weaken F57a/F57b's vetoes.
+    bool f57cShamanCreated = false;
+    bool f57cAllRanksReady = false;
+    bool f57cSessionCleaned = false;
+    bool f57cPlayerDetached = false;
+    bool f57cPassed = false;
+    uint32 f57cValidatedRanks = 0;
+    uint32 f57cBadSpellId = 0;
+    uint32 f57cReferenceCastTimeMs = 0;
+    ObjectGuid f57cShamanGuid;
+    static uint32 const f57cLesserHealingWaveRanks[] = {
+        8004, 8008, 8010, 10469, 10470, 10471
+    };
+    WorldSession f57cSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f57cShaman = nullptr;
+    f57cShamanCreated = CreateSimulatorPlayer(
+        map, partyFaction, f57cSession, f57cShaman,
+        18.0f, 9.0f, 0.0f, CLASS_SHAMAN, 0, RACE_ORC);
+    if (f57cShamanCreated && f57cShaman)
+    {
+        f57cShamanGuid = f57cShaman->GetObjectGuid();
+        SpellEntry const* const f57cFirstRank =
+            sSpellMgr.GetSpellEntry(f57cLesserHealingWaveRanks[0]);
+        f57cReferenceCastTimeMs = f57cFirstRank
+            ? f57cFirstRank->GetCastTime(f57cShaman) : 0;
+        f57cAllRanksReady = f57cFirstRank &&
+            f57cReferenceCastTimeMs == 1500 &&
+            f57cFirstRank->Effect[0] == SPELL_EFFECT_HEAL &&
+            f57cFirstRank->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER &&
+            f57cFirstRank->EffectImplicitTargetB[0] == 0;
+        for (uint32 index = 0;
+             index < sizeof(f57cLesserHealingWaveRanks) /
+                 sizeof(f57cLesserHealingWaveRanks[0]);
+             ++index)
+        {
+            uint32 const spellId = f57cLesserHealingWaveRanks[index];
+            SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+            if (spell && !f57cShaman->HasSpell(spellId))
+                f57cShaman->LearnSpell(spellId, false);
+
+            bool noReagents = spell != nullptr;
+            if (spell)
+                for (uint8 reagent = 0; reagent < MAX_SPELL_REAGENTS; ++reagent)
+                    if (spell->Reagent[reagent] || spell->ReagentCount[reagent])
+                        noReagents = false;
+
+            bool const rankReady = spell && f57cShaman->HasSpell(spellId) &&
+                spell->GetCastTime(f57cShaman) == f57cReferenceCastTimeMs &&
+                spell->GetCastTime(f57cShaman) == 1500 &&
+                spell->powerType == POWER_MANA &&
+                spell->Effect[0] == SPELL_EFFECT_HEAL &&
+                spell->EffectImplicitTargetA[0] ==
+                    f57cFirstRank->EffectImplicitTargetA[0] &&
+                spell->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER &&
+                spell->EffectImplicitTargetB[0] ==
+                    f57cFirstRank->EffectImplicitTargetB[0] &&
+                spell->Effect[1] == 0 && spell->Effect[2] == 0 &&
+                spell->EffectImplicitTargetA[1] == 0 &&
+                spell->EffectImplicitTargetA[2] == 0 &&
+                spell->EffectImplicitTargetB[1] == 0 &&
+                spell->EffectImplicitTargetB[2] == 0 &&
+                spell->ScriptId == 0 && spell->speed == 0.0f &&
+                !spell->IsAreaOfEffectSpell() &&
+                spell->IsPositiveSpell(f57cShaman, f57cShaman) &&
+                spell->EquippedItemClass == -1 && noReagents;
+            if (rankReady)
+                ++f57cValidatedRanks;
+            else
+                f57cBadSpellId = spellId;
+            f57cAllRanksReady = f57cAllRanksReady && rankReady;
+        }
+    }
+
+    if (f57cShaman)
+    {
+        if (f57cSession.GetPlayer())
+            f57cSession.LogoutPlayer(false);
+        else
+            delete f57cShaman;
+    }
+    f57cSessionCleaned = f57cSession.GetPlayer() == nullptr;
+    f57cPlayerDetached =
+        !f57cShamanGuid || map.GetPlayer(f57cShamanGuid) == nullptr;
+    f57cPassed = f57cShamanCreated && f57cAllRanksReady &&
+        f57cValidatedRanks == 6 && f57cSessionCleaned && f57cPlayerDetached;
+    sLog.Out(LOG_BASIC, f57cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F57c Shaman Lesser Healing Wave all-rank Core profile: shamanCreated=%u ranksValidated=%u referenceCastTimeMs=%u allRanksReady=%u badSpell=%u sessionCleaned=%u playerDetached=%u.",
+        f57cShamanCreated ? 1u : 0u, f57cValidatedRanks,
+        f57cReferenceCastTimeMs, f57cAllRanksReady ? 1u : 0u,
+        f57cBadSpellId, f57cSessionCleaned ? 1u : 0u,
+        f57cPlayerDetached ? 1u : 0u);
+    if (f57cPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F57c audited all six H2-allow-listed Shaman Lesser Healing Wave SpellEntry rows against a real Orc Shaman Player; every rank resolved to the same 1500ms Mana direct single-Heal friendly-unit shape with no extra effects, script, area, equipment or reagent requirements. The test grants no dispatch permission.");
+
     // F54v: observe a real non-triggered instant direct heal while its
     // Core Spell is still PREPARING with a zero timer and queued SpellEvent.
     // The value-only timeline must retain it at arrivalMs=0 before Core applies
@@ -20979,10 +21077,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f57bPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle, F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F57c all-rank LHW profile), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

@@ -9027,6 +9027,260 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         "[PartyBotSimulator] PASS: F55s transferred a human Group member through real Core Map::Remove/Map::Add into a distinct dungeon Map without removing the Group slot; source-Map roster reconciliation released both owners' HealReservations for that target, preserved an unrelated target reservation, and restored the member and temporary Map cleanly.");
             }
 
+
+            // F55t: a human Group target can detach and rebind to the same
+            // source Map before its next Map::Update/roster reconciliation.
+            // Map::Remove must retire cross-owner reservations synchronously;
+            // GUID presence after Map::Add must not resurrect stale coverage.
+            {
+                bool f55tFixtureReady = false;
+                bool f55tRowsSeeded = false;
+                bool f55tSnapshotBefore = false;
+                bool f55tNoPartyBotAI = false;
+                bool f55tMapRemove = false;
+                bool f55tBindingInvalidated = false;
+                bool f55tTargetRowsReleasedBeforeReadd = false;
+                bool f55tUnrelatedTargetPreserved = false;
+                bool f55tMapAdd = false;
+                bool f55tBindingAdvanced = false;
+                bool f55tGroupPreserved = false;
+                bool f55tSnapshotRebuilt = false;
+                bool f55tStaleRowsAbsentAfterRebind = false;
+                bool f55tCleanup = false;
+                ActionId f55tPriestTargetActionId = 0;
+                ActionId f55tOtherOwnerTargetActionId = 0;
+                ActionId f55tUnrelatedActionId = 0;
+                Guid const f55tTargetGuid = tank
+                    ? tank->GetObjectGuid().GetRawValue() : 0;
+                Guid const f55tPriestGuid = priest
+                    ? priest->GetObjectGuid().GetRawValue() : 0;
+                Guid const f55tOtherOwnerGuid = f55pOtherBotGuid;
+                Guid const f55tUnrelatedTargetGuid = f55tOtherOwnerGuid;
+                uint32 const f55tNowMs = WorldTimer::getMSTime();
+                uint32 const f55tMemberCount = group
+                    ? group->GetMembersCount() : 0u;
+                uint64 const f55tBindingBefore = tank
+                    ? tank->GetPartyBotBindingGeneration() : 0u;
+
+                f55tFixtureReady =
+                    tank && priest && group && f53bCoordinator && f55gSpell &&
+                    tank->IsInWorld() && tank->GetMap() == &map &&
+                    tank->GetGroup() == group.get() &&
+                    group->IsMember(tank->GetObjectGuid()) &&
+                    tank->AI() == nullptr &&
+                    f55tTargetGuid && f55tPriestGuid && f55tOtherOwnerGuid &&
+                    f55tTargetGuid != f55tPriestGuid &&
+                    f55tTargetGuid != f55tOtherOwnerGuid &&
+                    f55tPriestGuid != f55tOtherOwnerGuid &&
+                    f55tBindingBefore != 0 && f55tMemberCount >= 3u;
+
+                if (f55tFixtureReady)
+                {
+                    Reservation f55tPriestTarget;
+                    f55tPriestTarget.type = ReservationType::Heal;
+                    f55tPriestTarget.targetGuid = f55tTargetGuid;
+                    f55tPriestTarget.ownerGuid = f55tPriestGuid;
+                    f55tPriestTarget.expiresAtMs = f55tNowMs + 60000u;
+                    f55tPriestTarget.amount = 47u;
+                    f55tPriestTarget.spellId = f55gSpell->Id;
+                    f55tPriestTargetActionId = f53bCoordinator->NextActionId();
+                    f55tPriestTarget.actionId = f55tPriestTargetActionId;
+
+                    Reservation f55tOtherTarget = f55tPriestTarget;
+                    f55tOtherTarget.ownerGuid = f55tOtherOwnerGuid;
+                    f55tOtherTarget.amount = 29u;
+                    f55tOtherOwnerTargetActionId = f53bCoordinator->NextActionId();
+                    f55tOtherTarget.actionId = f55tOtherOwnerTargetActionId;
+
+                    Reservation f55tUnrelated = f55tPriestTarget;
+                    f55tUnrelated.targetGuid = f55tUnrelatedTargetGuid;
+                    f55tUnrelated.ownerGuid = f55tPriestGuid;
+                    f55tUnrelated.amount = 17u;
+                    f55tUnrelatedActionId = f53bCoordinator->NextActionId();
+                    f55tUnrelated.actionId = f55tUnrelatedActionId;
+
+                    bool const priestSeeded = f53bCoordinator->TryReserve(
+                        f55tPriestTarget, f55tNowMs);
+                    bool const otherSeeded = f53bCoordinator->TryReserve(
+                        f55tOtherTarget, f55tNowMs);
+                    bool const unrelatedSeeded = f53bCoordinator->TryReserve(
+                        f55tUnrelated, f55tNowMs);
+                    f55tRowsSeeded = priestSeeded && otherSeeded && unrelatedSeeded;
+
+                    if (f55tRowsSeeded)
+                    {
+                        f53bCoordinator->InvalidateSnapshot();
+                        PartySnapshot const* const beforeSnapshot =
+                            PartySnapshotBuilder::GetOrBuild(
+                                priest, *f53bCoordinator, f55tNowMs, 0u);
+                        f55tSnapshotBefore = beforeSnapshot &&
+                            beforeSnapshot->groupId == group->GetId() &&
+                            beforeSnapshot->mapId == map.GetId() &&
+                            beforeSnapshot->instanceId == map.GetInstanceId() &&
+                            beforeSnapshot->FindMember(f55tTargetGuid);
+                    }
+
+                    f55tNoPartyBotAI = tank && tank->AI() == nullptr;
+                    if (f55tSnapshotBefore && f55tNoPartyBotAI)
+                    {
+                        // Deliberately do not call Map::Update or rebuild a
+                        // snapshot between Remove and Add. Map::Remove itself
+                        // must retire the two target rows.
+                        map.Remove(tank, false);
+                        f55tMapRemove =
+                            !tank->IsInWorld() && tank->FindMap() == nullptr &&
+                            map.GetUnit(f55tTargetGuid) == nullptr;
+                        f55tBindingInvalidated =
+                            tank->GetPartyBotBindingGeneration() == 0;
+
+                        auto const afterRemove = f53bCoordinator->GetReservations();
+                        auto hasF55tRow = [&](ActionId actionId, Guid targetGuid,
+                                               Guid ownerGuid) -> bool
+                        {
+                            return std::any_of(
+                                afterRemove.begin(), afterRemove.end(),
+                                [actionId, targetGuid, ownerGuid](Reservation const& row)
+                                {
+                                    return row.type == ReservationType::Heal &&
+                                        row.actionId == actionId &&
+                                        row.targetGuid == targetGuid &&
+                                        row.ownerGuid == ownerGuid;
+                                });
+                        };
+                        f55tTargetRowsReleasedBeforeReadd =
+                            f55tMapRemove && f55tBindingInvalidated &&
+                            !hasF55tRow(f55tPriestTargetActionId,
+                                        f55tTargetGuid, f55tPriestGuid) &&
+                            !hasF55tRow(f55tOtherOwnerTargetActionId,
+                                        f55tTargetGuid, f55tOtherOwnerGuid);
+                        f55tUnrelatedTargetPreserved =
+                            hasF55tRow(f55tUnrelatedActionId,
+                                       f55tUnrelatedTargetGuid, f55tPriestGuid);
+
+                        if (f55tMapRemove)
+                        {
+                            f55tMapAdd = map.Add(tank) &&
+                                tank->IsInWorld() && tank->GetMap() == &map &&
+                                tank->GetMapId() == map.GetId() &&
+                                tank->GetInstanceId() == map.GetInstanceId();
+                            uint64 const bindingAfter =
+                                tank->GetPartyBotBindingGeneration();
+                            f55tBindingAdvanced = f55tMapAdd &&
+                                bindingAfter != 0 &&
+                                bindingAfter != f55tBindingBefore;
+                            f55tGroupPreserved = f55tMapAdd &&
+                                tank->GetGroup() == group.get() &&
+                                group->IsMember(tank->GetObjectGuid()) &&
+                                group->GetMembersCount() == f55tMemberCount;
+                        }
+                    }
+
+                    if (tank->IsInWorld() && tank->GetMap() == &map)
+                    {
+                        map.Update(0u);
+                        f53bCoordinator->InvalidateSnapshot();
+                        PartySnapshot const* const afterSnapshot =
+                            PartySnapshotBuilder::GetOrBuild(
+                                priest, *f53bCoordinator,
+                                WorldTimer::getMSTime(), 0u);
+                        f55tSnapshotRebuilt = afterSnapshot &&
+                            afterSnapshot->groupId == group->GetId() &&
+                            afterSnapshot->mapId == map.GetId() &&
+                            afterSnapshot->instanceId == map.GetInstanceId() &&
+                            afterSnapshot->FindMember(f55tTargetGuid);
+                    }
+                }
+
+                if (tank && !tank->IsInWorld() && tank->FindMap() == nullptr)
+                    map.Add(tank);
+
+                auto afterRebind = f53bCoordinator
+                    ? f53bCoordinator->GetReservations()
+                    : std::vector<Reservation>();
+                auto hasAfterRebind = [&](ActionId actionId, Guid targetGuid,
+                                          Guid ownerGuid) -> bool
+                {
+                    return std::any_of(
+                        afterRebind.begin(), afterRebind.end(),
+                        [actionId, targetGuid, ownerGuid](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                row.actionId == actionId &&
+                                row.targetGuid == targetGuid &&
+                                row.ownerGuid == ownerGuid;
+                        });
+                };
+                f55tStaleRowsAbsentAfterRebind =
+                    f55tSnapshotRebuilt &&
+                    !hasAfterRebind(f55tPriestTargetActionId,
+                                    f55tTargetGuid, f55tPriestGuid) &&
+                    !hasAfterRebind(f55tOtherOwnerTargetActionId,
+                                    f55tTargetGuid, f55tOtherOwnerGuid) &&
+                    hasAfterRebind(f55tUnrelatedActionId,
+                                   f55tUnrelatedTargetGuid, f55tPriestGuid);
+
+                if (f53bCoordinator)
+                {
+                    if (f55tPriestTargetActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55tTargetGuid, f55tPriestGuid,
+                            f55tPriestTargetActionId, f55gSpell ? f55gSpell->Id : 0u);
+                    if (f55tOtherOwnerTargetActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55tTargetGuid, f55tOtherOwnerGuid,
+                            f55tOtherOwnerTargetActionId, f55gSpell ? f55gSpell->Id : 0u);
+                    if (f55tUnrelatedActionId)
+                        f53bCoordinator->ReleaseReservation(
+                            ReservationType::Heal, f55tUnrelatedTargetGuid, f55tPriestGuid,
+                            f55tUnrelatedActionId, f55gSpell ? f55gSpell->Id : 0u);
+                }
+                auto const afterCleanup = f53bCoordinator
+                    ? f53bCoordinator->GetReservations()
+                    : std::vector<Reservation>();
+                f55tCleanup = tank && tank->IsInWorld() && tank->GetMap() == &map &&
+                    tank->GetPartyBotBindingGeneration() != 0 &&
+                    tank->GetGroup() == group.get() &&
+                    group->IsMember(tank->GetObjectGuid()) &&
+                    std::none_of(
+                        afterCleanup.begin(), afterCleanup.end(),
+                        [f55tPriestTargetActionId, f55tOtherOwnerTargetActionId,
+                         f55tUnrelatedActionId](Reservation const& row)
+                        {
+                            return row.type == ReservationType::Heal &&
+                                (row.actionId == f55tPriestTargetActionId ||
+                                 row.actionId == f55tOtherOwnerTargetActionId ||
+                                 row.actionId == f55tUnrelatedActionId);
+                        });
+                bool const f55tPassed =
+                    f55tFixtureReady && f55tRowsSeeded && f55tSnapshotBefore &&
+                    f55tNoPartyBotAI && f55tMapRemove && f55tBindingInvalidated &&
+                    f55tTargetRowsReleasedBeforeReadd &&
+                    f55tUnrelatedTargetPreserved && f55tMapAdd &&
+                    f55tBindingAdvanced && f55tGroupPreserved &&
+                    f55tSnapshotRebuilt && f55tStaleRowsAbsentAfterRebind &&
+                    f55tCleanup;
+                sLog.Out(LOG_BASIC,
+                    f55tPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                    "[PartyBotSimulator] F55t same-Map human Group target binding rebind: fixtureReady=%u rowsSeeded=%u snapshotBefore=%u noPartyBotAI=%u mapRemove=%u bindingInvalidated=%u targetRowsReleasedBeforeReadd=%u unrelatedTargetPreserved=%u mapAdd=%u bindingAdvanced=%u groupPreserved=%u snapshotRebuilt=%u staleRowsAbsentAfterRebind=%u cleanup=%u.",
+                    f55tFixtureReady ? 1u : 0u,
+                    f55tRowsSeeded ? 1u : 0u,
+                    f55tSnapshotBefore ? 1u : 0u,
+                    f55tNoPartyBotAI ? 1u : 0u,
+                    f55tMapRemove ? 1u : 0u,
+                    f55tBindingInvalidated ? 1u : 0u,
+                    f55tTargetRowsReleasedBeforeReadd ? 1u : 0u,
+                    f55tUnrelatedTargetPreserved ? 1u : 0u,
+                    f55tMapAdd ? 1u : 0u,
+                    f55tBindingAdvanced ? 1u : 0u,
+                    f55tGroupPreserved ? 1u : 0u,
+                    f55tSnapshotRebuilt ? 1u : 0u,
+                    f55tStaleRowsAbsentAfterRebind ? 1u : 0u,
+                    f55tCleanup ? 1u : 0u);
+                if (f55tPassed)
+                    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                        "[PartyBotSimulator] PASS: F55t removed a human Group target from its source Map and re-added the same GUID before any Map update or roster reconciliation; Map::Remove synchronously retired both owners' HealReservations, preserved unrelated target work, and the fresh binding/snapshot did not inherit stale coverage.");
+            }
+
             priestHealerAI->m_partyCoordinator.reset();
             priestHealerAI->m_partyCoordinatorMapId = 0;
             priestHealerAI->m_partyCoordinatorInstanceId = 0;

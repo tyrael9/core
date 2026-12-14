@@ -1482,6 +1482,19 @@ void Map::Remove(Player* player, bool remove)
     if (player->AI())
         player->AI()->OnMapLeave(GetId(), GetInstanceId());
 
+    // Human Group members have no PartyBotAI::OnMapLeave callback. Retire
+    // their source-shard reservations here as well, so a same-GUID rebind
+    // before the next Map::Update cannot carry stale Heal coverage forward.
+    if (Group* const group = player->GetGroup())
+    {
+        std::shared_ptr<PartyBotEngine::PartyCoordinator> const coordinator =
+            PartyBotEngine::PartyCoordinatorRegistry::GetExisting(
+                group->GetId(), GetId(), GetInstanceId());
+        if (coordinator)
+            coordinator->ReleaseReservationsForTarget(
+                player->GetObjectGuid().GetRawValue());
+    }
+
     if (m_data)
         m_data->OnPlayerLeave(player);
 

@@ -1916,6 +1916,28 @@ for expected in sourceReady=1 botCoordinatorsReacquired=1 coordinatorShared=1 en
     fi
 done
 
+
+f55t_state_line="$(grep -F '[PartyBotSimulator] F55t same-Map human Group target binding rebind:' "$LOG_FILE" | tail -n 1)"
+if [[ -z "$f55t_state_line" ]]; then
+    echo "[PartyBotSimulator] F55t same-Map human Group target binding-rebind summary missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for expected in \
+    "fixtureReady=1" "rowsSeeded=1" "snapshotBefore=1" "noPartyBotAI=1" \
+    "mapRemove=1" "bindingInvalidated=1" "targetRowsReleasedBeforeReadd=1" \
+    "unrelatedTargetPreserved=1" "mapAdd=1" "bindingAdvanced=1" \
+    "groupPreserved=1" "snapshotRebuilt=1" "staleRowsAbsentAfterRebind=1" \
+    "cleanup=1"; do
+    if [[ "$f55t_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55t same-Map binding-rebind assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F55t removed a human Group target from its source Map and re-added the same GUID before any Map update or roster reconciliation; Map::Remove synchronously retired both owners' HealReservations, preserved unrelated target work, and the fresh binding/snapshot did not inherit stale coverage." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55t same-Map binding-rebind Core PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f55s_state_line="$(grep -F '[PartyBotSimulator] F55s cross-Map human Group target HealReservation cleanup:' "$LOG_FILE" | tail -n 1)"
 for expected in destinationMapCreated=1 rowsSeeded=1 snapshotBefore=1 sourceRemove=1 bindingInvalidated=1 destinationAdd=1 destinationBindingIssued=1 groupSlotPreserved=1 sourceRosterRebuilt=1 targetRowsReleased=1 unrelatedTargetPreserved=1 returnedToSource=1 sourceBindingReissued=1 groupRestored=1 destinationMapCleaned=1 cleanup=1; do
     if [[ "$f55s_state_line" != *"$expected"* ]]; then

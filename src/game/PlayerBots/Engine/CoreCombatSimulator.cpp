@@ -31128,6 +31128,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool ccTargetTypeValid = false;
     bool ccTargetInRange = false;
     bool ccCastAccepted = false;
+    bool ccAlwaysHitApplied = false;
+    bool ccSpellRowRestored = false;
     uint32 ccTargetCreatureType = 0;
     uint32 ccCastResultValue = static_cast<uint32>(SPELL_FAILED_SPELL_UNAVAILABLE);
     bool ccAuraApplied = false;
@@ -31398,6 +31400,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             ccSelectReport.candidates[ccSelectIndex].status == CandidateStatus::Selected;
 
         SpellEntry const* const polymorphSpell = sSpellMgr.GetSpellEntry(118u);
+        SpellEntry* const mutablePolymorphSpell =
+            const_cast<SpellEntry*>(polymorphSpell);
+        uint32 const savedPolymorphAttributesEx3 =
+            mutablePolymorphSpell ? mutablePolymorphSpell->AttributesEx3 : 0u;
         if (polymorphSpell && crowdControlTarget.creature)
         {
             bot->LearnSpell(118u, false);
@@ -31406,8 +31412,15 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             ccTargetTypeValid = ccTargetCreatureType == CREATURE_TYPE_HUMANOID;
             ccTargetInRange = polymorphSpell->IsTargetInRange(
                 bot, crowdControlTarget.creature);
-            if (ccSpellKnown)
+            if (ccSpellKnown && mutablePolymorphSpell)
             {
+                // This fixture tests live CC snapshot invalidation, not spell
+                // hit RNG. Force the real Core Polymorph to land, then restore
+                // the shared SpellEntry before subsequent fixtures run.
+                mutablePolymorphSpell->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
+                ccAlwaysHitApplied =
+                    (mutablePolymorphSpell->AttributesEx3 &
+                     SPELL_ATTR_EX3_ALWAYS_HIT) != 0;
                 bot->RemoveAllCooldowns(false);
                 bot->ResetGCD();
                 SpellCastResult const ccResult =
@@ -31423,6 +31436,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     bot->Update(50u, 50u);
                 }
             }
+        }
+        if (mutablePolymorphSpell)
+        {
+            mutablePolymorphSpell->AttributesEx3 =
+                savedPolymorphAttributesEx3;
+            ccSpellRowRestored =
+                mutablePolymorphSpell->AttributesEx3 ==
+                    savedPolymorphAttributesEx3;
         }
         ccAuraApplied = ccCastAccepted &&
             crowdControlTarget.creature->IsPolymorphed() &&
@@ -34363,7 +34384,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
     bool const dpsPassed = actorsCreated && playersCreated && groupCreated &&
         f66mPassed &&
         groupMembersAdded && mainTankAssigned && rolesInstalled &&
-        ccSpellKnown && ccCastAccepted && ccAuraApplied && ccThreatSeeded &&
+        ccSpellKnown && ccCastAccepted && ccAlwaysHitApplied &&
+        ccSpellRowRestored && ccAuraApplied && ccThreatSeeded &&
         ccSnapshotCaptured && ccSelectRaceCandidate && ccSelectRaceRejected &&
         ccSelectRaceNoSideEffect && ccFreshSnapshotExcluded &&
         ccAttackRaceCandidate && ccAttackRaceRejected &&
@@ -34500,7 +34522,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F64b used a real five-Player Core Group with a Main Tank primary, healer peel and secondary Main-Tank add; two Tank bots acquired distinct leases, the old Tank Attack candidate was rejected after lease transfer without side effects, the second Tank attacked its leased SplitAdd, and DPS selected the Main Tank primary without proposing that SplitAdd.");
     sLog.Out(LOG_BASIC, dpsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffEpochAdvanced=%u handoffMembers=%u handoffBot=%u handoffTank=%u handoffMainTank=%u handoffTankVictim=%u handoffBotVictimClear=%u handoffBotSelection=%u handoffTargetVisible=%u handoffOldTargetVisible=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u handoffFixtureRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] DpsAssistGroupSnapshot: actors=%u players=%u group=%u members=%u mainTank=%u rolesInstalled=%u healerRoleSnapshot=%u ccSpellKnown=%u ccTargetTypeValid=%u ccTargetCreatureType=%u ccTargetInRange=%u ccCastResult=%u ccCastAccepted=%u ccAlwaysHitApplied=%u ccSpellRowRestored=%u ccAuraApplied=%u ccThreatSeeded=%u ccSnapshotCaptured=%u ccSelectRaceCandidate=%u ccSelectRaceRejected=%u ccSelectRaceNoSideEffect=%u ccFreshSnapshotExcluded=%u ccAttackRaceCandidate=%u ccAttackRaceRejected=%u ccAttackRaceNoSideEffect=%u firstSelection=%u selectionInvalidated=%u staleMainTankAssistCandidate=%u staleMainTankAssistRejected=%u staleMainTankAssistNoSideEffect=%u staleCacheObserved=%u explicitRetargetInvalidation=%u handoffThreatSeeded=%u handoffEpochAdvanced=%u handoffMembers=%u handoffBot=%u handoffTank=%u handoffMainTank=%u handoffTankVictim=%u handoffBotVictimClear=%u handoffBotSelection=%u handoffTargetVisible=%u handoffOldTargetVisible=%u handoffSnapshot=%u handoffSelection=%u handoffSelectionInvalidated=%u handoffAttack=%u handoffAttackInvalidated=%u handoffFixtureRestored=%u cleanup=%u.",
         actorsCreated ? 1u : 0u, playersCreated ? 1u : 0u,
         groupCreated ? 1u : 0u, groupMembersAdded ? 1u : 0u,
         mainTankAssigned ? 1u : 0u, rolesInstalled ? 1u : 0u,
@@ -34508,6 +34530,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         ccSpellKnown ? 1u : 0u, ccTargetTypeValid ? 1u : 0u,
         ccTargetCreatureType, ccTargetInRange ? 1u : 0u,
         ccCastResultValue, ccCastAccepted ? 1u : 0u,
+        ccAlwaysHitApplied ? 1u : 0u,
+        ccSpellRowRestored ? 1u : 0u,
         ccAuraApplied ? 1u : 0u, ccThreatSeeded ? 1u : 0u,
         ccSnapshotCaptured ? 1u : 0u, ccSelectRaceCandidate ? 1u : 0u,
         ccSelectRaceRejected ? 1u : 0u, ccSelectRaceNoSideEffect ? 1u : 0u,

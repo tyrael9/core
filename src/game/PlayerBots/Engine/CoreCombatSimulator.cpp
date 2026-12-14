@@ -9529,13 +9529,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55uHuman->GetMapRef().getTarget() == nullptr &&
                         f55uOwnerOne->GetMapRef().getTarget() == nullptr &&
                         f55uOwnerTwo->GetMapRef().getTarget() == nullptr;
-                    f55uHumanPendingTeleport =
-                        f55uHuman->IsBeingTeleportedFar();
-
                     // Process the human target before either Bot owner leaves.
                     // This makes the Map::Remove target-release edge observable
-                    // independently from the later owner-release callbacks.
+                    // independently from the later owner-release callbacks. The
+                    // delayed teleport may have been executed synchronously by
+                    // ScheduleFarTeleport or may still be in MapManager's queue.
                     sMapMgr.ExecuteSingleDelayedTeleport(f55uHuman);
+                    f55uHumanPendingTeleport =
+                        f55uHuman->IsBeingTeleportedFar();
                     f55uHumanRemoved = !f55uHuman->IsInWorld() &&
                         f55uHuman->GetPartyBotBindingGeneration() == 0;
                     f55uTargetRowsReleased =

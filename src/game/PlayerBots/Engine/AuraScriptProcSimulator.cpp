@@ -3642,6 +3642,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* f56abSecondaryOnlyHostile = nullptr;
     Creature* f56acSecondaryOnlyHostile = nullptr;
     Creature* f56adSecondaryOnlyHostile = nullptr;
+    Creature* f56aeSecondaryOnlyHostile = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -6244,6 +6245,17 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56adNoPendingRootCast;
         passed = passed && f56adPassed;
 
+        // F56ad's once-secondary-only hostile now has a healer reference from its
+        // successful child, so F56ae needs a fresh identity and clean threat baseline.
+        f56aeSecondaryOnlyHostile = map.SummonCreature(
+            creatureEntry, 20.0f, 10.0f, 0.0f, 0.0f);
+        if (!f56aeSecondaryOnlyHostile)
+            break;
+        f56aeSecondaryOnlyHostile->SetFactionTemplateId(hostileFaction);
+        f56aeSecondaryOnlyHostile->SetLevel(60);
+        f56aeSecondaryOnlyHostile->SetInCombatWith(secondaryTarget);
+        f56aeSecondaryOnlyHostile->AddThreat(secondaryTarget, 100.0f);
+
         // F56ae composes a successful earlier child with a later live-recipient
         // invalidation inside the same natural AuraScript OnProc. The fourth
         // sibling must still heal the live primary recipient.
@@ -6325,15 +6337,15 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 f56aeSawSecondaryHostile1 || hostile == hostile1;
             f56aeSawSecondaryOnlyHostile =
                 f56aeSawSecondaryOnlyHostile ||
-                hostile == f56adSecondaryOnlyHostile;
+                hostile == f56aeSecondaryOnlyHostile;
         }
         f56aeSecondaryRefCount =
             static_cast<uint32>(secondaryTarget->GetHostileRefManager().getSize());
         for (F56aeThreatSnapshot const& snapshot : f56aeThreatSnapshots)
-            if (snapshot.hostile == f56adSecondaryOnlyHostile)
+            if (snapshot.hostile == f56aeSecondaryOnlyHostile)
                 f56aeSecondaryOnlyUnique = snapshot.secondary && !snapshot.primary;
         bool const f56aeReferencesReady =
-            f56adSecondaryOnlyHostile != nullptr &&
+            f56aeSecondaryOnlyHostile != nullptr &&
             f56aePrimaryRefCount == caster->GetHostileRefManager().getSize() &&
             f56aePrimaryRefCount >= 2 &&
             f56aeSecondaryRefCount == secondaryTarget->GetHostileRefManager().getSize() &&
@@ -6431,7 +6443,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         F56aeThreatSnapshot const* f56aeHostile1Snapshot =
             f56aeFindSnapshot(hostile1);
         F56aeThreatSnapshot const* f56aeSecondaryOnlySnapshot =
-            f56aeFindSnapshot(f56adSecondaryOnlyHostile);
+            f56aeFindSnapshot(f56aeSecondaryOnlyHostile);
         if (f56aeHostile0Snapshot && f56aeHostile1Snapshot &&
             f56aeSecondaryOnlySnapshot)
         {
@@ -6442,7 +6454,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 hostile1->GetThreatManager().getThreat(caster) -
                 f56aeHostile1Snapshot->healerThreatBefore;
             f56aeSecondaryOnlyHostileDelta =
-                f56adSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                f56aeSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
                 f56aeSecondaryOnlySnapshot->healerThreatBefore;
         }
         else
@@ -6555,6 +6567,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     ObjectGuid const f56adSecondaryOnlyHostileGuid =
         f56adSecondaryOnlyHostile ?
             f56adSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const f56aeSecondaryOnlyHostileGuid =
+        f56aeSecondaryOnlyHostile ?
+            f56aeSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
     if (hostile0)
@@ -6575,6 +6590,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(f56acSecondaryOnlyHostile);
     if (f56adSecondaryOnlyHostile)
         map.AddObjectToRemoveList(f56adSecondaryOnlyHostile);
+    if (f56aeSecondaryOnlyHostile)
+        map.AddObjectToRemoveList(f56aeSecondaryOnlyHostile);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
@@ -6592,7 +6609,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         (!f56acSecondaryOnlyHostileGuid ||
             map.GetCreature(f56acSecondaryOnlyHostileGuid) == nullptr) &&
         (!f56adSecondaryOnlyHostileGuid ||
-            map.GetCreature(f56adSecondaryOnlyHostileGuid) == nullptr);
+            map.GetCreature(f56adSecondaryOnlyHostileGuid) == nullptr) &&
+        (!f56aeSecondaryOnlyHostileGuid ||
+            map.GetCreature(f56aeSecondaryOnlyHostileGuid) == nullptr);
     bool const fixtureCleanupPassed =
         actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
     passed = passed && fixtureCleanupPassed;

@@ -3861,9 +3861,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     bool f56aeSpellCallbacks = false;
     bool f56aeThreatParity = false;
     bool f56aeSecondaryOnlyUnique = false;
+    bool f56aeSecondaryOnlyFinalPrimary = false;
+    bool f56aeFinalPrimaryCoverage = false;
     bool f56aeTargetInvalidated = false;
     uint32 f56aePrimaryRefCount = 0;
     uint32 f56aeSecondaryRefCount = 0;
+    uint32 f56aeFinalPrimaryRefCount = 0;
     uint32 f56aeUnexpectedSecondaryRefsRemoved = 0;
     uint32 f56aeRootHealGain = 0;
     uint32 f56aeFirstChildHealGain = 0;
@@ -6315,6 +6318,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             float healerThreatBefore;
             bool primary;
             bool secondary;
+            bool finalPrimary;
         };
         std::vector<F56aeThreatSnapshot> f56aeThreatSnapshots;
         bool f56aeSawPrimaryHostile0 = false;
@@ -6331,7 +6335,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             if (!hostile || !hostile->IsInWorld())
                 break;
             f56aeThreatSnapshots.push_back({
-                hostile, threatManager->getThreat(caster), true, false});
+                hostile, threatManager->getThreat(caster), true, false, false});
             f56aeSawPrimaryHostile0 =
                 f56aeSawPrimaryHostile0 || hostile == hostile0;
             f56aeSawPrimaryHostile1 =
@@ -6360,7 +6364,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             }
             if (!alreadyCaptured)
                 f56aeThreatSnapshots.push_back({
-                    hostile, threatManager->getThreat(caster), false, true});
+                    hostile, threatManager->getThreat(caster), false, true, false});
 
             f56aeSawSecondaryHostile0 =
                 f56aeSawSecondaryHostile0 || hostile == hostile0;
@@ -6395,6 +6399,50 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             caster->Update(playerUpdateMs, playerUpdateMs);
         }
 
+        // Healing the secondary recipient adds healing-assist threat to the
+        // healer in each of that recipient's hostile ThreatManagers. Its
+        // secondary-only hostile therefore becomes a new hostile reference
+        // on the healer before the fourth sibling heals the primary target.
+        // Capture the final live set so the last sibling uses Core's updated
+        // denominator rather than the pre-proc primary reference count.
+        f56aeFinalPrimaryCoverage = true;
+        uint32 f56aeObservedFinalPrimaryRefs = 0;
+        for (auto* ref = caster->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+            {
+                f56aeFinalPrimaryCoverage = false;
+                continue;
+            }
+
+            ++f56aeObservedFinalPrimaryRefs;
+            bool foundSnapshot = false;
+            for (F56aeThreatSnapshot& snapshot : f56aeThreatSnapshots)
+            {
+                if (snapshot.hostile == hostile)
+                {
+                    snapshot.finalPrimary = true;
+                    foundSnapshot = true;
+                    break;
+                }
+            }
+            if (!foundSnapshot)
+                f56aeFinalPrimaryCoverage = false;
+        }
+        f56aeFinalPrimaryRefCount =
+            static_cast<uint32>(caster->GetHostileRefManager().getSize());
+        if (f56aeObservedFinalPrimaryRefs != f56aeFinalPrimaryRefCount ||
+            f56aeFinalPrimaryRefCount != f56aePrimaryRefCount + 1)
+            f56aeFinalPrimaryCoverage = false;
+        for (F56aeThreatSnapshot const& snapshot : f56aeThreatSnapshots)
+            if (snapshot.hostile == f56aeSecondaryOnlyHostile)
+                f56aeSecondaryOnlyFinalPrimary = snapshot.finalPrimary;
+        f56aeFinalPrimaryCoverage =
+            f56aeFinalPrimaryCoverage && f56aeSecondaryOnlyFinalPrimary;
+
         uint32 const f56aeTotalPrimaryHeal = caster->GetHealth() > 1
             ? caster->GetHealth() - 1 : 0;
         f56aeFirstChildHealGain = f56aeProcState.childEffectiveGain;
@@ -6427,13 +6475,14 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
                 static_cast<float>(f56aeSecondaryRefCount)
             : 0.0f;
-        f56aeFinalChildExpectedPerReference = f56aePrimaryRefCount
+        f56aeFinalChildExpectedPerReference = f56aeFinalPrimaryRefCount
             ? f56aeClassThreatModifier * static_cast<float>(f56aeFinalChildHealGain) *
                 sSpellMgr.GetSpellThreatMultiplier(childSpellConst) /
-                static_cast<float>(f56aePrimaryRefCount)
+                static_cast<float>(f56aeFinalPrimaryRefCount)
             : 0.0f;
 
         f56aeThreatParity = noFlatThreat && f56aeReferencesReady &&
+            f56aeFinalPrimaryCoverage &&
             f56aeRootHealGain > 0 && f56aeFirstChildHealGain > 0 &&
             f56aeSecondChildHealGain > 0 && f56aeInvalidatedChildHealGain == 0 &&
             f56aeFinalChildHealGain > 0 &&
@@ -6450,11 +6499,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             }
             float expectedThreat = snapshot.primary
                 ? f56aeRootExpectedPerReference +
-                    f56aeFirstChildExpectedPerReference +
-                    f56aeFinalChildExpectedPerReference
+                    f56aeFirstChildExpectedPerReference
                 : 0.0f;
             if (snapshot.secondary)
                 expectedThreat += f56aeSecondChildExpectedPerReference;
+            if (snapshot.finalPrimary)
+                expectedThreat += f56aeFinalChildExpectedPerReference;
             float const actualThreat =
                 snapshot.hostile->GetThreatManager().getThreat(caster) -
                 snapshot.healerThreatBefore;
@@ -7040,7 +7090,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "[PartyBotSimulator] F56ae sibling target-invalidation continuation: "
         "rootCast=%u firstChildCast=%u secondChildCast=%u invalidatedChildCast=%u finalChildCast=%u "
         "rootHeal=%u firstChildHeal=%u secondChildHeal=%u invalidatedChildHeal=%u finalChildHeal=%u "
-        "primaryRefs=%u secondaryRefs=%u prunedRefs=%u rootExpected=%.3f firstChildExpected=%.3f "
+        "primaryRefs=%u finalPrimaryRefs=%u secondaryRefs=%u prunedRefs=%u rootExpected=%.3f firstChildExpected=%.3f "
         "secondChildExpected=%.3f finalChildExpected=%.3f sharedThreat0=%.3f "
         "sharedThreat1=%.3f secondaryOnlyThreat=%.3f secondaryOnlyUnique=%u "
         "invalidatedCount=%u targetInvalidated=%u hitCount=%u afterHitCount=%u finishCount=%u "
@@ -7052,7 +7102,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         static_cast<uint32>(f56aeFinalChildCastResult),
         f56aeRootHealGain, f56aeFirstChildHealGain,
         f56aeSecondChildHealGain, f56aeInvalidatedChildHealGain,
-        f56aeFinalChildHealGain, f56aePrimaryRefCount, f56aeSecondaryRefCount,
+        f56aeFinalChildHealGain, f56aePrimaryRefCount,
+        f56aeFinalPrimaryRefCount, f56aeSecondaryRefCount,
         f56aeUnexpectedSecondaryRefsRemoved,
         f56aeRootExpectedPerReference, f56aeFirstChildExpectedPerReference,
         f56aeSecondChildExpectedPerReference, f56aeFinalChildExpectedPerReference,
@@ -7066,7 +7117,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         fixtureCleanupPassed ? 1u : 0u);
     if (f56aePassed && fixtureCleanupPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56ae invalidated the third sibling's recipient after CheckCast accepted, preserved the preceding successful child Heal, and allowed the fourth sibling to heal the live primary recipient with threat attributed only to successful effects.");
+            "[PartyBotSimulator] PASS: F56ae invalidated the third sibling's recipient after CheckCast accepted, preserved the preceding successful child Heal, and accounted for the secondary Heal's expansion of the healer's live threat-reference set before checking the fourth sibling.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56ae sibling target-invalidation continuation fixture failed.");

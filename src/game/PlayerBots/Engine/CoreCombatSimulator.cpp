@@ -15467,6 +15467,11 @@ if (f54mPassed)
     bool f57bSessionCleaned = false;
     bool f57bPlayerDetached = false;
     bool f57bCleanup = false;
+    bool f57bPassed = false;
+    auto f57bNear = [](float lhs, float rhs)
+    {
+        return std::fabs(lhs - rhs) <= 0.02f;
+    };
     uint32 f57bCastTimeMs = 0;
     uint32 f57bEffectTargetA = 0;
     uint32 f57bEffectTargetB = 0;
@@ -15554,7 +15559,7 @@ if (f54mPassed)
                         SPELL_SCHOOL_MASK_NORMAL, nullptr);
                     f57bThreatBefore[i] =
                         hostile->GetThreatManager().getThreat(f57bShaman);
-                    if (!Near(f57bThreatBefore[i], 100.0f))
+                    if (!f57bNear(f57bThreatBefore[i], 100.0f))
                         f57bAllHostilesReady = false;
                 }
                 f57bHostilesSeeded = f57bAllHostilesReady &&
@@ -15641,10 +15646,10 @@ if (f54mPassed)
                         f57bOtherRowsPreserved = false;
                         continue;
                     }
-                    if (!Near(
+                    if (!f57bNear(
                             hostile->GetThreatManager().getThreat(f57bShaman),
                             0.0f) ||
-                        !Near(
+                        !f57bNear(
                             hostile->GetThreatManager().getThreat(healer),
                             f57bOtherThreatBefore[i]))
                         f57bOtherRowsPreserved = false;

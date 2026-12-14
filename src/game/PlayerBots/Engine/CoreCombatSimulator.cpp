@@ -9297,6 +9297,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55uPlayersCreated = false;
                 bool f55uGroupCreated = false;
                 bool f55uGroupRegistered = false;
+                bool f55uGroupUnregistered = false;
                 bool f55uMembersAdded = false;
                 bool f55uAIsInstalled = false;
                 bool f55uReservationsSeeded = false;
@@ -9305,6 +9306,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55uHumanPendingTeleport = false;
                 bool f55uHumanRemoved = false;
                 bool f55uTargetRowsReleased = false;
+                bool f55uExternalOwnerTargetRowReleased = false;
                 bool f55uOwnerCallbacksDeferred = false;
                 bool f55uOwnerOrderVerified = false;
                 bool f55uForeignRowPreservedAfterHumanLeave = false;
@@ -9321,6 +9323,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 ActionId f55uHumanHealOwnerOneActionId = 0;
                 ActionId f55uHumanHealOwnerTwoActionId = 0;
                 ActionId f55uOwnerOneOtherTargetActionId = 0;
+                ActionId f55uExternalOwnerHumanTargetActionId = 0;
                 ActionId f55uForeignReservationActionId = 0;
                 Map* f55uMap = nullptr;
                 uint32 f55uGroupId = 0;
@@ -9492,6 +9495,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55uOwnerOneOtherTarget.actionId =
                         f55uOwnerOneOtherTargetActionId;
 
+                    Reservation f55uExternalOwnerHumanTarget = f55uHumanOwnerOne;
+                    f55uExternalOwnerHumanTarget.ownerGuid = f55uForeignOwnerGuid;
+                    f55uExternalOwnerHumanTarget.amount = 23u;
+                    f55uExternalOwnerHumanTargetActionId =
+                        f55uCoordinator->NextActionId();
+                    f55uExternalOwnerHumanTarget.actionId =
+                        f55uExternalOwnerHumanTargetActionId;
+
                     Reservation f55uForeignReservation = f55uHumanOwnerOne;
                     f55uForeignReservation.targetGuid = f55uForeignTargetGuid;
                     f55uForeignReservation.ownerGuid = f55uForeignOwnerGuid;
@@ -9506,12 +9517,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     bool const ownerOneOtherTargetSeeded =
                         f55uCoordinator->TryReserve(
                             f55uOwnerOneOtherTarget, f55uNowMs);
+                    bool const externalOwnerHumanTargetSeeded =
+                        f55uCoordinator->TryReserve(
+                            f55uExternalOwnerHumanTarget, f55uNowMs);
                     bool const foreignReservationSeeded =
                         f55uCoordinator->TryReserve(
                             f55uForeignReservation, f55uNowMs);
                     f55uReservationsSeeded = humanOwnerOneSeeded &&
                         humanOwnerTwoSeeded && ownerOneOtherTargetSeeded &&
-                        foreignReservationSeeded;
+                        externalOwnerHumanTargetSeeded && foreignReservationSeeded;
                 }
 
                 bool const f55uFixtureReady =
@@ -9548,6 +9562,16 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         !f55uHasReservation(
                             f55uHumanHealOwnerTwoActionId,
                             f55uHumanGuid, f55uOwnerTwoGuid);
+                    // The external owner belongs to another Map/shard and
+                    // will not receive OnMapLeave from this DungeonMap unload.
+                    // Its human-target row can disappear only via the target
+                    // Map::Remove cleanup, not either Bot's ReleaseOwner().
+                    f55uExternalOwnerTargetRowReleased =
+                        !f55uHasReservation(
+                            f55uExternalOwnerHumanTargetActionId,
+                            f55uHumanGuid, f55uForeignOwnerGuid);
+                    f55uTargetRowsReleased =
+                        f55uTargetRowsReleased && f55uExternalOwnerTargetRowReleased;
                     bool const ownerOneRowAfterHumanLeave =
                         f55uHasReservation(
                             f55uOwnerOneOtherTargetActionId,
@@ -9616,7 +9640,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 if (f55uGroupRegistered)
                 {
                     sObjectMgr.RemoveGroup(f55uGroup.get());
-                    f55uGroupRegistered = false;
+                    f55uGroupUnregistered = true;
                 }
                 f55uGroupCleaned =
                     f55uGroup && f55uGroup->GetMembersCount() == 0;
@@ -9639,7 +9663,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 }
 
                 f55uCleanup = f55uSessionsCleaned && f55uGroupCleaned &&
-                    f55uMapDeleted && f55uRegistryRetired;
+                    f55uGroupUnregistered && f55uMapDeleted && f55uRegistryRetired;
                 bool const f55uPassed =
                     f55uFixtureReady && f55uUnloadCalled && f55uMapRefsDetached &&
                     f55uHumanPendingTeleport && f55uHumanRemoved &&
@@ -9651,15 +9675,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55uCleanup;
                 sLog.Out(LOG_BASIC,
                     f55uPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                    "[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations: mapCreated=%u playersCreated=%u groupCreated=%u groupRegistered=%u membersAdded=%u aisInstalled=%u reservationsSeeded=%u unloadCalled=%u mapRefsDetached=%u humanPendingTeleport=%u humanRemoved=%u targetRowsReleased=%u ownerCallbacksDeferred=%u ownerOrderVerified=%u foreignRowPreservedAfterHumanLeave=%u ownerTeleportsCompleted=%u ownerRowsReleased=%u foreignRowPreservedAfterOwnersLeave=%u ownerAIsDetached=%u groupSlotsPreserved=%u sessionsCleaned=%u groupCleaned=%u mapDeleted=%u registryRetired=%u cleanup=%u.",
+                    "[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations: mapCreated=%u playersCreated=%u groupCreated=%u groupRegistered=%u groupUnregistered=%u membersAdded=%u aisInstalled=%u reservationsSeeded=%u unloadCalled=%u mapRefsDetached=%u humanPendingTeleport=%u humanRemoved=%u targetRowsReleased=%u externalOwnerTargetRowReleased=%u ownerCallbacksDeferred=%u ownerOrderVerified=%u foreignRowPreservedAfterHumanLeave=%u ownerTeleportsCompleted=%u ownerRowsReleased=%u foreignRowPreservedAfterOwnersLeave=%u ownerAIsDetached=%u groupSlotsPreserved=%u sessionsCleaned=%u groupCleaned=%u mapDeleted=%u registryRetired=%u cleanup=%u.",
                     f55uMapCreated ? 1u : 0u, f55uPlayersCreated ? 1u : 0u,
                     f55uGroupCreated ? 1u : 0u, f55uGroupRegistered ? 1u : 0u,
+                    f55uGroupUnregistered ? 1u : 0u,
                     f55uMembersAdded ? 1u : 0u, f55uAIsInstalled ? 1u : 0u,
                     f55uReservationsSeeded ? 1u : 0u, f55uUnloadCalled ? 1u : 0u,
                     f55uMapRefsDetached ? 1u : 0u,
                     f55uHumanPendingTeleport ? 1u : 0u,
                     f55uHumanRemoved ? 1u : 0u,
                     f55uTargetRowsReleased ? 1u : 0u,
+                    f55uExternalOwnerTargetRowReleased ? 1u : 0u,
                     f55uOwnerCallbacksDeferred ? 1u : 0u,
                     f55uOwnerOrderVerified ? 1u : 0u,
                     f55uForeignRowPreservedAfterHumanLeave ? 1u : 0u,

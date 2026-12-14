@@ -9305,7 +9305,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool f55uHumanPendingTeleport = false;
                 bool f55uHumanRemoved = false;
                 bool f55uTargetRowsReleased = false;
-                bool f55uOwnerRowsStillPending = false;
+                bool f55uOwnerCallbacksDeferred = false;
+                bool f55uOwnerOrderVerified = false;
                 bool f55uForeignRowPreservedAfterHumanLeave = false;
                 bool f55uOwnerTeleportsCompleted = false;
                 bool f55uOwnerRowsReleased = false;
@@ -9529,11 +9530,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55uHuman->GetMapRef().getTarget() == nullptr &&
                         f55uOwnerOne->GetMapRef().getTarget() == nullptr &&
                         f55uOwnerTwo->GetMapRef().getTarget() == nullptr;
-                    // Process the human target before either Bot owner leaves.
-                    // This makes the Map::Remove target-release edge observable
-                    // independently from the later owner-release callbacks. The
-                    // delayed teleport may have been executed synchronously by
-                    // ScheduleFarTeleport or may still be in MapManager's queue.
+                    // In an async map update the Far teleports are queued; in
+                    // a synchronous unload Core executes them inline. Record
+                    // which path ran, then execute the human first when queued.
+                    f55uOwnerCallbacksDeferred =
+                        f55uOwnerOneAI->m_partyCoordinator == f55uCoordinator &&
+                        f55uOwnerTwoAI->m_partyCoordinator == f55uCoordinator;
                     sMapMgr.ExecuteSingleDelayedTeleport(f55uHuman);
                     f55uHumanPendingTeleport =
                         f55uHuman->IsBeingTeleportedFar();
@@ -9546,10 +9548,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         !f55uHasReservation(
                             f55uHumanHealOwnerTwoActionId,
                             f55uHumanGuid, f55uOwnerTwoGuid);
-                    f55uOwnerRowsStillPending =
+                    bool const ownerOneRowAfterHumanLeave =
                         f55uHasReservation(
                             f55uOwnerOneOtherTargetActionId,
                             f55uForeignTargetGuid, f55uOwnerOneGuid);
+                    f55uOwnerOrderVerified = f55uOwnerCallbacksDeferred
+                        ? (ownerOneRowAfterHumanLeave &&
+                           f55uOwnerOneAI->m_partyCoordinator == f55uCoordinator &&
+                           f55uOwnerTwoAI->m_partyCoordinator == f55uCoordinator)
+                        : (!ownerOneRowAfterHumanLeave &&
+                           !f55uOwnerOneAI->m_partyCoordinator &&
+                           !f55uOwnerTwoAI->m_partyCoordinator);
                     f55uForeignRowPreservedAfterHumanLeave =
                         f55uHasReservation(
                             f55uForeignReservationActionId,
@@ -9634,7 +9643,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 bool const f55uPassed =
                     f55uFixtureReady && f55uUnloadCalled && f55uMapRefsDetached &&
                     f55uHumanPendingTeleport && f55uHumanRemoved &&
-                    f55uTargetRowsReleased && f55uOwnerRowsStillPending &&
+                    f55uTargetRowsReleased && f55uOwnerOrderVerified &&
                     f55uForeignRowPreservedAfterHumanLeave &&
                     f55uOwnerTeleportsCompleted && f55uOwnerRowsReleased &&
                     f55uForeignRowPreservedAfterOwnersLeave &&
@@ -9642,7 +9651,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55uCleanup;
                 sLog.Out(LOG_BASIC,
                     f55uPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                    "[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations: mapCreated=%u playersCreated=%u groupCreated=%u groupRegistered=%u membersAdded=%u aisInstalled=%u reservationsSeeded=%u unloadCalled=%u mapRefsDetached=%u humanPendingTeleport=%u humanRemoved=%u targetRowsReleased=%u ownerRowsStillPending=%u foreignRowPreservedAfterHumanLeave=%u ownerTeleportsCompleted=%u ownerRowsReleased=%u foreignRowPreservedAfterOwnersLeave=%u ownerAIsDetached=%u groupSlotsPreserved=%u sessionsCleaned=%u groupCleaned=%u mapDeleted=%u registryRetired=%u cleanup=%u.",
+                    "[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations: mapCreated=%u playersCreated=%u groupCreated=%u groupRegistered=%u membersAdded=%u aisInstalled=%u reservationsSeeded=%u unloadCalled=%u mapRefsDetached=%u humanPendingTeleport=%u humanRemoved=%u targetRowsReleased=%u ownerCallbacksDeferred=%u ownerOrderVerified=%u foreignRowPreservedAfterHumanLeave=%u ownerTeleportsCompleted=%u ownerRowsReleased=%u foreignRowPreservedAfterOwnersLeave=%u ownerAIsDetached=%u groupSlotsPreserved=%u sessionsCleaned=%u groupCleaned=%u mapDeleted=%u registryRetired=%u cleanup=%u.",
                     f55uMapCreated ? 1u : 0u, f55uPlayersCreated ? 1u : 0u,
                     f55uGroupCreated ? 1u : 0u, f55uGroupRegistered ? 1u : 0u,
                     f55uMembersAdded ? 1u : 0u, f55uAIsInstalled ? 1u : 0u,
@@ -9651,7 +9660,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55uHumanPendingTeleport ? 1u : 0u,
                     f55uHumanRemoved ? 1u : 0u,
                     f55uTargetRowsReleased ? 1u : 0u,
-                    f55uOwnerRowsStillPending ? 1u : 0u,
+                    f55uOwnerCallbacksDeferred ? 1u : 0u,
+                    f55uOwnerOrderVerified ? 1u : 0u,
                     f55uForeignRowPreservedAfterHumanLeave ? 1u : 0u,
                     f55uOwnerTeleportsCompleted ? 1u : 0u,
                     f55uOwnerRowsReleased ? 1u : 0u,

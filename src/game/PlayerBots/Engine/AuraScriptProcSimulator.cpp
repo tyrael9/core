@@ -3643,6 +3643,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* f56acSecondaryOnlyHostile = nullptr;
     Creature* f56adSecondaryOnlyHostile = nullptr;
     Creature* f56aeSecondaryOnlyHostile = nullptr;
+    Creature* f56aeSecondaryTarget = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -6245,16 +6246,26 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56adNoPendingRootCast;
         passed = passed && f56adPassed;
 
-        // F56ad's once-secondary-only hostile now has a healer reference from its
-        // successful child, so F56ae needs a fresh identity and clean threat baseline.
+        // Use a fresh recipient so earlier fixtures cannot leave extra refs
+        // or healer-threat rows on this test's denominator.
+        f56aeSecondaryTarget = map.SummonCreature(
+            creatureEntry, 16.0f, 10.0f, 0.0f, 0.0f);
         f56aeSecondaryOnlyHostile = map.SummonCreature(
             creatureEntry, 20.0f, 10.0f, 0.0f, 0.0f);
-        if (!f56aeSecondaryOnlyHostile)
+        if (!f56aeSecondaryTarget || !f56aeSecondaryOnlyHostile)
             break;
+        f56aeSecondaryTarget->SetFactionTemplateId(caster->GetFactionTemplateId());
+        f56aeSecondaryTarget->SetLevel(60);
+        f56aeSecondaryTarget->SetMaxHealth(5000);
+        f56aeSecondaryTarget->SetHealth(1);
+        hostile0->SetInCombatWith(f56aeSecondaryTarget);
+        hostile1->SetInCombatWith(f56aeSecondaryTarget);
+        hostile0->AddThreat(f56aeSecondaryTarget, 100.0f);
+        hostile1->AddThreat(f56aeSecondaryTarget, 100.0f);
         f56aeSecondaryOnlyHostile->SetFactionTemplateId(hostileFaction);
         f56aeSecondaryOnlyHostile->SetLevel(60);
-        f56aeSecondaryOnlyHostile->SetInCombatWith(secondaryTarget);
-        f56aeSecondaryOnlyHostile->AddThreat(secondaryTarget, 100.0f);
+        f56aeSecondaryOnlyHostile->SetInCombatWith(f56aeSecondaryTarget);
+        f56aeSecondaryOnlyHostile->AddThreat(f56aeSecondaryTarget, 100.0f);
 
         // F56ae composes a successful earlier child with a later live-recipient
         // invalidation inside the same natural AuraScript OnProc. The fourth
@@ -6262,21 +6273,21 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56aeProcState = AuraProcFixtureState();
         f56aeProcState.rootSpellId = RootHealSpellId;
         f56aeProcState.target = caster;
-        f56aeProcState.secondaryChildTarget = secondaryTarget;
-        f56aeProcState.tertiaryChildTarget = secondaryTarget;
+        f56aeProcState.secondaryChildTarget = f56aeSecondaryTarget;
+        f56aeProcState.tertiaryChildTarget = f56aeSecondaryTarget;
         f56aeProcState.quaternaryChildTarget = caster;
         f56aeProcState.scriptAttached = caster->HasAura(SimulatorAuraSpellId);
         s_auraProcFixtureState = &f56aeProcState;
 
         f56aeSpellState = SpellScriptFixtureState();
         f56aeSpellState.invalidateTargetCheckNumber = 3;
-        f56aeSpellState.invalidateTargetOnStart = secondaryTarget;
+        f56aeSpellState.invalidateTargetOnStart = f56aeSecondaryTarget;
         s_spellScriptFixtureState = &f56aeSpellState;
 
         caster->RemoveAllCooldowns();
         caster->ResetGCD(rootSpellConst);
         caster->SetHealth(1);
-        secondaryTarget->SetHealth(1);
+        f56aeSecondaryTarget->SetHealth(1);
 
         struct F56aeThreatSnapshot
         {
@@ -6309,7 +6320,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56aePrimaryRefCount =
             static_cast<uint32>(f56aeThreatSnapshots.size());
 
-        for (auto* ref = secondaryTarget->GetHostileRefManager().getFirst();
+        for (auto* ref = f56aeSecondaryTarget->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
         {
             ThreatManager* threatManager = ref->getSource();
@@ -6340,7 +6351,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 hostile == f56aeSecondaryOnlyHostile;
         }
         f56aeSecondaryRefCount =
-            static_cast<uint32>(secondaryTarget->GetHostileRefManager().getSize());
+            static_cast<uint32>(f56aeSecondaryTarget->GetHostileRefManager().getSize());
         for (F56aeThreatSnapshot const& snapshot : f56aeThreatSnapshots)
             if (snapshot.hostile == f56aeSecondaryOnlyHostile)
                 f56aeSecondaryOnlyUnique = snapshot.secondary && !snapshot.primary;
@@ -6348,12 +6359,12 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56aeSecondaryOnlyHostile != nullptr &&
             f56aePrimaryRefCount == caster->GetHostileRefManager().getSize() &&
             f56aePrimaryRefCount >= 2 &&
-            f56aeSecondaryRefCount == secondaryTarget->GetHostileRefManager().getSize() &&
-            f56aeSecondaryRefCount >= 2 &&
+            f56aeSecondaryRefCount == f56aeSecondaryTarget->GetHostileRefManager().getSize() &&
+            f56aeSecondaryRefCount == 3 &&
             f56aeSawPrimaryHostile0 && f56aeSawPrimaryHostile1 &&
             f56aeSawSecondaryHostile0 && f56aeSawSecondaryHostile1 &&
             f56aeSawSecondaryOnlyHostile && f56aeSecondaryOnlyUnique &&
-            f56aeThreatSnapshots.size() >= f56aePrimaryRefCount + 1;
+            f56aeThreatSnapshots.size() == f56aePrimaryRefCount + 1;
 
         f56aeRootCastResult = f56aeReferencesReady
             ? caster->CastSpell(caster, rootSpellConst, false)
@@ -6462,7 +6473,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
 
         f56aeTargetInvalidated =
             f56aeSpellState.invalidatedTargetCount == 1 &&
-            !secondaryTarget->IsAlive() && secondaryTarget->GetHealth() == 0;
+            !f56aeSecondaryTarget->IsAlive() && f56aeSecondaryTarget->GetHealth() == 0;
         f56aeProcCallbacks =
             f56aeProcState.scriptAttached &&
             f56aeProcState.rootCastEndCheckProcCount == 1 &&
@@ -6570,6 +6581,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     ObjectGuid const f56aeSecondaryOnlyHostileGuid =
         f56aeSecondaryOnlyHostile ?
             f56aeSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const f56aeSecondaryTargetGuid =
+        f56aeSecondaryTarget ?
+            f56aeSecondaryTarget->GetObjectGuid() : ObjectGuid();
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
     if (hostile0)
@@ -6592,6 +6606,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(f56adSecondaryOnlyHostile);
     if (f56aeSecondaryOnlyHostile)
         map.AddObjectToRemoveList(f56aeSecondaryOnlyHostile);
+    if (f56aeSecondaryTarget)
+        map.AddObjectToRemoveList(f56aeSecondaryTarget);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
@@ -6611,7 +6627,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         (!f56adSecondaryOnlyHostileGuid ||
             map.GetCreature(f56adSecondaryOnlyHostileGuid) == nullptr) &&
         (!f56aeSecondaryOnlyHostileGuid ||
-            map.GetCreature(f56aeSecondaryOnlyHostileGuid) == nullptr);
+            map.GetCreature(f56aeSecondaryOnlyHostileGuid) == nullptr) &&
+        (!f56aeSecondaryTargetGuid ||
+            map.GetCreature(f56aeSecondaryTargetGuid) == nullptr);
     bool const fixtureCleanupPassed =
         actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
     passed = passed && fixtureCleanupPassed;

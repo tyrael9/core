@@ -5143,8 +5143,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             priestHealerAI->m_initialized = true;
             priestHealerAI->m_updateTimer.Reset(600000);
 
-            std::shared_ptr<PartyCoordinator> f53bCoordinator(
-                new PartyCoordinator());
+            // Use the same Group/Map registry entry that Map::Remove consults
+            // for synchronous target-reservation retirement. A private fixture-only
+            // coordinator would bypass that production lifecycle path.
+            std::shared_ptr<PartyCoordinator> f53bCoordinator =
+                PartyCoordinatorRegistry::GetOrCreate(
+                    group->GetId(), map.GetId(), map.GetInstanceId());
             priestHealerAI->m_partyCoordinator = f53bCoordinator;
             priestHealerAI->m_partyCoordinatorMapId = map.GetId();
             priestHealerAI->m_partyCoordinatorInstanceId = map.GetInstanceId();

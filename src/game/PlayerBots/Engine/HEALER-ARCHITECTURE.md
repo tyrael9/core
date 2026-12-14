@@ -200,7 +200,7 @@ Paladin remains in scope, but its first implementation must be a separately audi
 | H5 | Add the separate Paladin Holy Light / Flash of Light ScriptEffect adapter | Core script/child-cast behavior and complete threat effects are audited and trusted-tested |
 | H6 | Add Druid direct / HoT / hybrid slices, then separately channel/AoE | Timing, form and multi-target acceptance gates pass |
 
-## H3 progress — F55 admission/reservation gates, F56a–F56ac scoped effect/recipient fixtures and F57a–F57b accepted negative gates
+## H3 progress — F55 admission/reservation gates, F56a–F56ac scoped effect/recipient fixtures, F57a–F57b accepted negative gates and F57c all-rank profile audit
 
 F55a extracts Core's exact resolved single Unit-target shape into `DirectHealImpactContract.h` and reuses it from the narrow F54o deferred self-heal gate. Pure tests cover exact GUID, single Unit count, zero GO/Item targets, effect mask, 64-bit zero delay, miss/reflect, and deleted/processed state. F55a does not enable party-target or cast-time healing.
 

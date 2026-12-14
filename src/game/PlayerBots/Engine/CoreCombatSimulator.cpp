@@ -9322,6 +9322,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 ActionId f55uOwnerOneOtherTargetActionId = 0;
                 ActionId f55uForeignReservationActionId = 0;
                 Map* f55uMap = nullptr;
+                uint32 f55uGroupId = 0;
+                uint32 f55uMapId = 0;
+                uint32 f55uInstanceId = 0;
                 std::unique_ptr<Group> f55uGroup(new Group());
                 WorldSession f55uHumanSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
                 WorldSession f55uOwnerOneSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -9352,6 +9355,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 f55uMapCreated = f55uMap &&
                     f55uMap->GetId() == F55U_MAP_ID &&
                     f55uMap->GetInstanceId() != map.GetInstanceId();
+                if (f55uMap)
+                {
+                    f55uMapId = f55uMap->GetId();
+                    f55uInstanceId = f55uMap->GetInstanceId();
+                }
 
                 // Add the human first so this fixture does not rely on the
                 // order in which MapReference nodes are linked by Core.
@@ -9383,6 +9391,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55uOwnerOne->GetObjectGuid(), f55uOwnerOne->GetName());
                     if (f55uGroupCreated)
                     {
+                        f55uGroupId = f55uGroup->GetId();
                         sObjectMgr.AddGroup(f55uGroup.get());
                         f55uGroupRegistered = true;
                         bool const humanAdded = f55uGroup->AddMember(
@@ -9604,24 +9613,19 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 f55uGroup.reset();
 
                 f55uCoordinator.reset();
-                f55uRegistryRetired = f55uMap &&
+                f55uRegistryRetired = f55uGroupId && f55uMapId &&
                     !PartyCoordinatorRegistry::GetExisting(
-                        f55uGroupCreated ? f55uGroup ? f55uGroup->GetId() : 0u : 0u,
-                        f55uMap->GetId(), f55uMap->GetInstanceId());
-                // Group owns its id until reset; re-check through the saved ID.
-                // (The saved key is populated below before fixture cleanup.)
+                        f55uGroupId, f55uMapId, f55uInstanceId);
                 if (f55uMap)
                 {
                     bool const mapEmpty = !f55uMap->HavePlayers();
-                    uint32 const mapId = f55uMap->GetId();
-                    uint32 const instanceId = f55uMap->GetInstanceId();
                     if (mapEmpty)
                     {
                         sMapMgr.DeleteTestMap(f55uMap);
                         f55uMap = nullptr;
                     }
                     f55uMapDeleted = mapEmpty &&
-                        sMapMgr.FindMap(mapId, instanceId) == nullptr;
+                        sMapMgr.FindMap(f55uMapId, f55uInstanceId) == nullptr;
                 }
 
                 f55uCleanup = f55uSessionsCleaned && f55uGroupCleaned &&

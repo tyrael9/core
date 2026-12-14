@@ -3601,6 +3601,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Creature* f56ySecondaryOnlyHostile = nullptr;
     Creature* f56zSecondaryOnlyHostile = nullptr;
     Creature* f56abSecondaryOnlyHostile = nullptr;
+    Creature* f56acSecondaryOnlyHostile = nullptr;
     bool passed = false;
     bool scriptSlotRestored = false;
     bool actorAuraRestored = false;
@@ -5536,13 +5537,21 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         passed = passed && f56abPassed;
 
         // F56ac combines F56ab's accepted-child Heal suppression with F56r's
-        // effect-time recipient-reference contraction. The suppressed middle
-        // sibling removes the exact secondary-only hostile reference, then
-        // the final sibling must still heal the same recipient using the
-        // contracted live reference set.
-        if (passed && f56abPassed && f56abSecondaryOnlyHostile &&
-            secondaryTarget && f56abSecondaryOnlyHostile->IsInWorld())
+        // effect-time recipient-reference contraction. F56ab's hostile cannot
+        // be reused: its successful third-child Heal creates a healer-threat
+        // row, so it is no longer secondary-only by the time this fixture
+        // starts. Seed a fresh hostile with exactly one edge to the secondary
+        // recipient for this contraction test.
+        if (passed && f56abPassed && secondaryTarget && secondaryTarget->IsInWorld())
         {
+            f56acSecondaryOnlyHostile = map.SummonCreature(
+                creatureEntry, 17.0f, 8.0f, 0.0f, 0.0f);
+            if (!f56acSecondaryOnlyHostile)
+                break;
+            f56acSecondaryOnlyHostile->SetFactionTemplateId(hostileFaction);
+            f56acSecondaryOnlyHostile->SetLevel(60);
+            f56acSecondaryOnlyHostile->SetInCombatWith(secondaryTarget);
+            f56acSecondaryOnlyHostile->AddThreat(secondaryTarget, 100.0f);
             f56acProcState = AuraProcFixtureState();
             f56acProcState.rootSpellId = RootHealSpellId;
             f56acProcState.target = caster;
@@ -5554,7 +5563,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56acSpellState = SpellScriptFixtureState();
             f56acSpellState.suppressEffectCheckNumber = 2;
             f56acSpellState.removeHostileReferenceOnSuppressedEffect =
-                f56abSecondaryOnlyHostile;
+                f56acSecondaryOnlyHostile;
             f56acSpellState.removeReferenceRecipientOnSuppressedEffect =
                 secondaryTarget;
             s_spellScriptFixtureState = &f56acSpellState;
@@ -5632,19 +5641,19 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                     f56acSawSecondaryHostile1 || hostile == hostile1;
                 f56acSawRemovedSecondaryOnly =
                     f56acSawRemovedSecondaryOnly ||
-                    hostile == f56abSecondaryOnlyHostile;
+                    hostile == f56acSecondaryOnlyHostile;
             }
             f56acInitialSecondaryRefCount =
                 secondaryTarget->GetHostileRefManager().getSize();
             bool f56acRemovedWasUnique = false;
             for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
             {
-                if (snapshot.hostile == f56abSecondaryOnlyHostile)
+                if (snapshot.hostile == f56acSecondaryOnlyHostile)
                     f56acRemovedWasUnique =
                         snapshot.secondary && !snapshot.primary;
             }
             f56acRemovedRecipientThreatBefore =
-                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(
+                f56acSecondaryOnlyHostile->GetThreatManager().getThreat(
                     secondaryTarget);
             f56acReferencesReady =
                 f56acPrimaryRefCount == caster->GetHostileRefManager().getSize() &&
@@ -5683,10 +5692,6 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56acFinalChildCastResult = f56acProcState.tertiaryChildCastResult;
             f56acFinalSecondaryRefCount =
                 secondaryTarget->GetHostileRefManager().getSize();
-            f56acReferenceRemoved =
-                f56acSpellState.removedHostileReferenceOnSuppressedEffectCount == 1 &&
-                f56acFinalSecondaryRefCount + 1 == f56acInitialSecondaryRefCount &&
-                !f56abSecondaryOnlyHostile->GetHostileRefManager().getFirst();
             // The removed hostile can still retain other references (e.g. to
             // the caster); only the secondary recipient's edge is expected gone.
             bool removedReferenceAbsent = true;
@@ -5695,7 +5700,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             {
                 ThreatManager* const threatManager = ref->getSource();
                 if (threatManager &&
-                    threatManager->getOwner() == f56abSecondaryOnlyHostile)
+                    threatManager->getOwner() == f56acSecondaryOnlyHostile)
                     removedReferenceAbsent = false;
             }
             f56acReferenceRemoved =
@@ -5706,15 +5711,15 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 removedReferenceAbsent &&
                 Near(f56acSpellState.removedRecipientThreatAfterSuppressedEffect, 0.0f);
             f56acRemovedRecipientThreatAfter =
-                f56abSecondaryOnlyHostile->GetThreatManager().getThreat(
+                f56acSecondaryOnlyHostile->GetThreatManager().getThreat(
                     secondaryTarget);
             bool f56acRemovedHostileSnapshotFound = false;
             for (F56acThreatSnapshot const& snapshot : f56acThreatSnapshots)
             {
-                if (snapshot.hostile != f56abSecondaryOnlyHostile)
+                if (snapshot.hostile != f56acSecondaryOnlyHostile)
                     continue;
                 f56acRemovedHostileHealerThreatDelta =
-                    f56abSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
+                    f56acSecondaryOnlyHostile->GetThreatManager().getThreat(caster) -
                     snapshot.healerThreatBefore;
                 f56acRemovedHostileSnapshotFound = true;
                 break;
@@ -5765,7 +5770,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                         f56acFirstChildExpectedPerReference
                     : 0.0f;
                 if (snapshot.secondary &&
-                    snapshot.hostile != f56abSecondaryOnlyHostile)
+                    snapshot.hostile != f56acSecondaryOnlyHostile)
                     expectedThreat += f56acFinalChildExpectedPerReference;
                 float const actualThreat =
                     snapshot.hostile->GetThreatManager().getThreat(caster) -
@@ -5776,7 +5781,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
                 {
                     float const recipientAfter =
                         snapshot.hostile->GetThreatManager().getThreat(secondaryTarget);
-                    if (snapshot.hostile == f56abSecondaryOnlyHostile)
+                    if (snapshot.hostile == f56acSecondaryOnlyHostile)
                     {
                         if (!Near(recipientAfter, 0.0f))
                             f56acRecipientRowsReconciled = false;
@@ -5918,6 +5923,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     ObjectGuid const f56abSecondaryOnlyHostileGuid =
         f56abSecondaryOnlyHostile ?
             f56abSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
+    ObjectGuid const f56acSecondaryOnlyHostileGuid =
+        f56acSecondaryOnlyHostile ?
+            f56acSecondaryOnlyHostile->GetObjectGuid() : ObjectGuid();
     if (auraSource)
         map.AddObjectToRemoveList(auraSource);
     if (hostile0)
@@ -5934,6 +5942,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         map.AddObjectToRemoveList(f56zSecondaryOnlyHostile);
     if (f56abSecondaryOnlyHostile)
         map.AddObjectToRemoveList(f56abSecondaryOnlyHostile);
+    if (f56acSecondaryOnlyHostile)
+        map.AddObjectToRemoveList(f56acSecondaryOnlyHostile);
     map.Update(1);
 
     bool const fixtureActorsRemoved =
@@ -5947,7 +5957,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         (!f56zSecondaryOnlyHostileGuid ||
             map.GetCreature(f56zSecondaryOnlyHostileGuid) == nullptr) &&
         (!f56abSecondaryOnlyHostileGuid ||
-            map.GetCreature(f56abSecondaryOnlyHostileGuid) == nullptr);
+            map.GetCreature(f56abSecondaryOnlyHostileGuid) == nullptr) &&
+        (!f56acSecondaryOnlyHostileGuid ||
+            map.GetCreature(f56acSecondaryOnlyHostileGuid) == nullptr);
     bool const fixtureCleanupPassed =
         actorAuraRestored && scriptSlotRestored && fixtureActorsRemoved;
     passed = passed && fixtureCleanupPassed;
@@ -6256,7 +6268,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         "[PartyBotSimulator] F56ac sibling suppression after recipient-reference contraction: "
         "rootCast=%u firstChildCast=%u suppressedMiddleChildCast=%u finalChildCast=%u "
         "rootHeal=%u firstChildHeal=%u suppressedMiddleChildHeal=%u finalChildHeal=%u "
-        "primaryRefs=%u initialSecondaryRefs=%u finalSecondaryRefs=%u "
+        "primaryRefs=%u initialSecondaryRefs=%u finalSecondaryRefs=%u referencesReady=%u "
         "rootExpected=%.3f firstChildExpected=%.3f finalChildExpected=%.3f "
         "sharedThreat0=%.3f sharedThreat1=%.3f removedHostileHealerThreatDelta=%.3f "
         "removedRecipientThreatBefore=%.3f removedRecipientThreatAfter=%.3f "
@@ -6270,7 +6282,8 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         f56acRootHealGain, f56acFirstChildHealGain,
         f56acSuppressedMiddleChildHealGain, f56acFinalChildHealGain,
         f56acPrimaryRefCount, f56acInitialSecondaryRefCount,
-        f56acFinalSecondaryRefCount, f56acRootExpectedPerReference,
+        f56acFinalSecondaryRefCount, f56acReferencesReady ? 1u : 0u,
+        f56acRootExpectedPerReference,
         f56acFirstChildExpectedPerReference, f56acFinalChildExpectedPerReference,
         f56acSharedHostile0Delta, f56acSharedHostile1Delta,
         f56acRemovedHostileHealerThreatDelta,

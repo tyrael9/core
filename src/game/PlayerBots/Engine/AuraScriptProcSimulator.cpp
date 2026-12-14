@@ -6030,7 +6030,9 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
             f56adSawPrimaryHostile0 && f56adSawPrimaryHostile1 &&
             f56adSawSecondaryHostile0 && f56adSawSecondaryHostile1 &&
             f56adSawSecondaryOnlyHostile && f56adSecondaryOnlyUnique &&
-            f56adSecondaryRefCount >= f56adPrimaryRefCount + 1 &&
+            // Different recipient sets can have equal cardinality. Require
+            // the union to contain the secondary-only hostile instead of
+            // assuming the secondary set itself is strictly larger.
             f56adThreatSnapshots.size() >= f56adPrimaryRefCount + 1;
 
         f56adRootCastResult = f56adReferencesReady

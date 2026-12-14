@@ -3248,6 +3248,68 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56ad ran four natural AuraScript sibling attempts: the second was rejected at CheckCast, the third passed CheckCast but its Heal effect was suppressed at OnEffectExecute, and the fourth still healed; only successful child effects contributed recipient-scoped threat, with exact callback and cleanup parity." "$LOG_FILE" >/dev/null
 
+f56ae_line="$(grep -F '[PartyBotSimulator] F56ae sibling target-invalidation continuation:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCast=255" "firstChildCast=255" "secondChildCast=255" "invalidatedChildCast=255" "finalChildCast=255" "invalidatedChildHeal=0" "secondaryOnlyUnique=1" "invalidatedCount=1" "targetInvalidated=1" "procCallbacks=1" "spellCallbacks=1" "threatParity=1" "pendingRoot=1" "cleanup=1"; do
+    if [[ "$f56ae_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ae sibling target-invalidation assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56ae_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56ae dynamic target-invalidation assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+root_heal = number("rootHeal")
+first_heal = number("firstChildHeal")
+second_heal = number("secondChildHeal")
+invalidated_heal = number("invalidatedChildHeal")
+final_heal = number("finalChildHeal")
+root_share = number("rootExpected")
+first_share = number("firstChildExpected")
+second_share = number("secondChildExpected")
+final_share = number("finalChildExpected")
+primary_refs = number("primaryRefs")
+secondary_refs = number("secondaryRefs")
+shared = [number("sharedThreat0"), number("sharedThreat1")]
+secondary_only = number("secondaryOnlyThreat")
+
+if min(root_heal, first_heal, second_heal, final_heal) <= 0 or invalidated_heal != 0:
+    fail("the invalidated third sibling applied a Heal or blocked a later successful sibling")
+if primary_refs < 2 or secondary_refs < 2:
+    fail("the primary and secondary reference sets were incomplete")
+if fields.get("secondaryOnlyUnique") != "1":
+    fail("the secondary-only hostile identity was not unique to the secondary recipient")
+if min(root_share, first_share, second_share, final_share) <= 0:
+    fail("missing positive Core-derived threat shares for successful Heal effects")
+expected_shared = root_share + first_share + second_share + final_share
+if any(abs(value - expected_shared) > 0.02 for value in shared):
+    fail("shared hostile threat did not equal all successful root and sibling effects")
+if abs(secondary_only - second_share) > 0.02:
+    fail("the secondary-only hostile did not receive only the earlier successful secondary heal")
+print(
+    "[PartyBotSimulator] PASS: F56ae dynamic sibling invalidation "
+    f"root/first/second/invalidated/final={root_heal:.0f}/{first_heal:.0f}/{second_heal:.0f}/{invalidated_heal:.0f}/{final_heal:.0f} "
+    f"sharedThreat={shared[0]:.3f}/{shared[1]:.3f} secondaryOnlyThreat={secondary_only:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56ae invalidated the third sibling's recipient after CheckCast accepted, preserved the preceding successful child Heal, and allowed the fourth sibling to heal the live primary recipient with threat attributed only to successful effects." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

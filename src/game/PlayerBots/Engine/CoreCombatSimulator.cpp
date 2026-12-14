@@ -9711,7 +9711,19 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             // owner cleanup must be scoped to the departing Bot and must not
             // erase a peer healer's additive recipient slot.
             {
-                bool f55vMapReady = !map.IsNonRaidDungeon();
+                static uint32 const F55V_MAP_ID = 1u; // Kalimdor WorldMap.
+                MapEntry const* const f55vMapEntry =
+                    sMapStorage.LookupEntry<MapEntry>(F55V_MAP_ID);
+                bool const f55vMapAvailable = f55vMapEntry &&
+                    !f55vMapEntry->IsDungeon() && map.GetId() != F55V_MAP_ID;
+                Map* f55vMap = f55vMapAvailable
+                    ? sMapMgr.CreateTestMap(F55V_MAP_ID, true, 0.0f, 0.0f)
+                    : nullptr;
+                bool f55vMapReady = f55vMap &&
+                    f55vMap->GetId() == F55V_MAP_ID &&
+                    f55vMap->GetInstanceId() != 0 &&
+                    !f55vMap->IsNonRaidDungeon();
+                bool f55vMapDeleted = false;
                 bool f55vPlayersReady = false;
                 bool f55vGroupReady = false;
                 bool f55vGroupRegistered = false;
@@ -9750,8 +9762,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 PartyBotAI* f55vPeerAI = nullptr;
                 std::shared_ptr<PartyCoordinator> f55vCoordinator;
                 uint32 f55vGroupId = 0;
-                uint32 f55vMapId = map.GetId();
-                uint32 f55vInstanceId = map.GetInstanceId();
+                uint32 f55vMapId = f55vMap ? f55vMap->GetId() : 0u;
+                uint32 f55vInstanceId = f55vMap ? f55vMap->GetInstanceId() : 0u;
                 ObjectGuid f55vLeaverObjectGuid;
                 ObjectGuid f55vPeerObjectGuid;
                 ObjectGuid f55vHumanObjectGuid;
@@ -9769,15 +9781,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
 
                 bool const f55vLeaverCreated = f55vMapReady &&
                     CreateSimulatorPlayer(
-                        map, partyFaction, f55vLeaverSession, f55vLeaver,
+                        *f55vMap, partyFaction, f55vLeaverSession, f55vLeaver,
                         35.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
                 bool const f55vPeerCreated = f55vLeaverCreated &&
                     CreateSimulatorPlayer(
-                        map, partyFaction, f55vPeerSession, f55vPeer,
+                        *f55vMap, partyFaction, f55vPeerSession, f55vPeer,
                         40.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
                 bool const f55vHumanCreated = f55vPeerCreated &&
                     CreateSimulatorPlayer(
-                        map, partyFaction, f55vHumanSession, f55vHuman,
+                        *f55vMap, partyFaction, f55vHumanSession, f55vHuman,
                         45.0f, 35.0f, 4.0f, CLASS_PRIEST, 0u);
                 f55vPlayersReady = f55vLeaverCreated &&
                     f55vPeerCreated && f55vHumanCreated;
@@ -9806,11 +9818,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 if (f55vMembersAdded)
                 {
                     f55vLeaverAI = new PartyBotAI(
-                        f55vLeaver, map.GetId(), map.GetInstanceId(),
+                        f55vLeaver, f55vMap->GetId(), f55vMap->GetInstanceId(),
                         f55vLeaver->GetPositionX(), f55vLeaver->GetPositionY(),
                         f55vLeaver->GetPositionZ(), f55vLeaver->GetOrientation());
                     f55vPeerAI = new PartyBotAI(
-                        f55vPeer, map.GetId(), map.GetInstanceId(),
+                        f55vPeer, f55vMap->GetId(), f55vMap->GetInstanceId(),
                         f55vPeer->GetPositionX(), f55vPeer->GetPositionY(),
                         f55vPeer->GetPositionZ(), f55vPeer->GetOrientation());
                     f55vLeaverAI->SetPlayer(f55vLeaver);
@@ -9954,7 +9966,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55vLeaverSession.LogoutPlayer(false);
                     f55vFirstLogoutCompleted =
                         !f55vLeaverSession.GetPlayer() &&
-                        map.GetUnit(f55vLeaverObjectGuid) == nullptr;
+                        f55vMap->GetUnit(f55vLeaverObjectGuid) == nullptr;
                     f55vLeaverOwnerRowsReleased =
                         !f55vHasReservation(
                             f55vLeaverToHumanActionId,
@@ -9971,7 +9983,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f55vPeerToHumanActionId,
                             f55vHumanGuid, f55vPeerGuid);
                     f55vPeerBotRemained =
-                        map.GetUnit(f55vPeerObjectGuid) == f55vPeer &&
+                        f55vMap->GetUnit(f55vPeerObjectGuid) == f55vPeer &&
                         dynamic_cast<CombatBotBaseAI*>(f55vPeer->AI()) != nullptr;
                     f55vEncounterPreserved =
                         f55vCoordinator->HasActiveEncounter() &&
@@ -9985,11 +9997,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55vPeerAI->m_partyCoordinator == f55vCoordinator;
                 }
 
+                // Always retire a partially created owner before cleaning up
+                // the peer, so a failed setup cannot leak a session or leave a
+                // coordinator shard retained by the departing owner's AI.
+                if (f55vLeaverSession.GetPlayer())
+                    f55vLeaverSession.LogoutPlayer(false);
+
                 if (f55vPeerSession.GetPlayer())
                 {
                     f55vPeerSession.LogoutPlayer(false);
                     f55vLastLogoutCompleted = !f55vPeerSession.GetPlayer() &&
-                        map.GetUnit(f55vPeerObjectGuid) == nullptr;
+                        f55vMap->GetUnit(f55vPeerObjectGuid) == nullptr;
                     if (f55vCoordinator)
                     {
                         f55vLastBotClosedEncounter =
@@ -10004,7 +10022,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 {
                     f55vHumanSession.LogoutPlayer(false);
                     f55vHumanLogoutCompleted = !f55vHumanSession.GetPlayer() &&
-                        map.GetUnit(f55vHumanObjectGuid) == nullptr;
+                        f55vMap->GetUnit(f55vHumanObjectGuid) == nullptr;
                 }
 
                 f55vSessionsCleaned =
@@ -10013,9 +10031,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     !f55vHumanSession.GetPlayer();
                 f55vMapActorsGone =
                     f55vPlayersReady &&
-                    !map.GetUnit(f55vLeaverObjectGuid) &&
-                    !map.GetUnit(f55vPeerObjectGuid) &&
-                    !map.GetUnit(f55vHumanObjectGuid);
+                    !f55vMap->GetUnit(f55vLeaverObjectGuid) &&
+                    !f55vMap->GetUnit(f55vPeerObjectGuid) &&
+                    !f55vMap->GetUnit(f55vHumanObjectGuid);
 
                 if (f55vGroup && f55vGroup->GetMembersCount())
                     f55vGroup->Disband(true, ObjectGuid());
@@ -10029,13 +10047,24 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 f55vGroup.reset();
 
                 f55vCoordinator.reset();
+                if (f55vMap)
+                {
+                    bool const mapEmpty = !f55vMap->HavePlayers();
+                    if (mapEmpty)
+                    {
+                        sMapMgr.DeleteTestMap(f55vMap);
+                        f55vMap = nullptr;
+                    }
+                    f55vMapDeleted = mapEmpty &&
+                        !sMapMgr.FindMap(f55vMapId, f55vInstanceId);
+                }
                 f55vRegistryRetired = f55vGroupId &&
                     !PartyCoordinatorRegistry::GetExisting(
                         f55vGroupId, f55vMapId, f55vInstanceId);
 
                 f55vCleanup = f55vSessionsCleaned && f55vMapActorsGone &&
                     f55vGroupCleaned && f55vGroupUnregistered &&
-                    f55vRegistryRetired;
+                    f55vRegistryRetired && f55vMapDeleted;
                 bool const f55vPassed = f55vFixtureReady &&
                     f55vFirstLogoutCompleted &&
                     f55vLeaverOwnerRowsReleased &&
@@ -10049,11 +10078,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55vLastBotClosedEncounter &&
                     f55vAllReservationsReleased &&
                     f55vHumanLogoutCompleted &&
-                    f55vCleanup;
+                    f55vMapDeleted && f55vCleanup;
 
                 sLog.Out(LOG_BASIC,
                     f55vPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-                    "[PartyBotSimulator] F55v real WorldSession Bot-owner logout lifecycle: mapReady=%u playersReady=%u groupReady=%u groupRegistered=%u membersAdded=%u aisInstalled=%u coordinatorShared=%u encounterStarted=%u reservationsSeeded=%u firstLogoutCompleted=%u leaverOwnerRowsReleased=%u leaverTargetRowsReleased=%u peerReservationPreserved=%u peerBotRemained=%u encounterPreserved=%u groupSlotsPreserved=%u peerCoordinatorPreserved=%u lastLogoutCompleted=%u lastBotClosedEncounter=%u allReservationsReleased=%u humanLogoutCompleted=%u sessionsCleaned=%u mapActorsGone=%u groupCleaned=%u groupUnregistered=%u registryRetired=%u cleanup=%u.",
+                    "[PartyBotSimulator] F55v real WorldSession Bot-owner logout lifecycle: mapReady=%u playersReady=%u groupReady=%u groupRegistered=%u membersAdded=%u aisInstalled=%u coordinatorShared=%u encounterStarted=%u reservationsSeeded=%u firstLogoutCompleted=%u leaverOwnerRowsReleased=%u leaverTargetRowsReleased=%u peerReservationPreserved=%u peerBotRemained=%u encounterPreserved=%u groupSlotsPreserved=%u peerCoordinatorPreserved=%u lastLogoutCompleted=%u lastBotClosedEncounter=%u allReservationsReleased=%u humanLogoutCompleted=%u sessionsCleaned=%u mapActorsGone=%u groupCleaned=%u groupUnregistered=%u registryRetired=%u mapDeleted=%u cleanup=%u.",
                     f55vMapReady ? 1u : 0u, f55vPlayersReady ? 1u : 0u,
                     f55vGroupReady ? 1u : 0u, f55vGroupRegistered ? 1u : 0u,
                     f55vMembersAdded ? 1u : 0u, f55vAIsInstalled ? 1u : 0u,
@@ -10077,6 +10106,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55vGroupCleaned ? 1u : 0u,
                     f55vGroupUnregistered ? 1u : 0u,
                     f55vRegistryRetired ? 1u : 0u,
+                    f55vMapDeleted ? 1u : 0u,
                     f55vCleanup ? 1u : 0u);
                 if (f55vPassed)
                     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

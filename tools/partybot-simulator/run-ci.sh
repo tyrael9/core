@@ -1962,7 +1962,7 @@ for expected in \
     "peerCoordinatorPreserved=1" "lastLogoutCompleted=1" \
     "lastBotClosedEncounter=1" "allReservationsReleased=1" \
     "humanLogoutCompleted=1" "sessionsCleaned=1" "mapActorsGone=1" \
-    "groupCleaned=1" "groupUnregistered=1" "registryRetired=1" "cleanup=1"; do
+    "groupCleaned=1" "groupUnregistered=1" "registryRetired=1" "mapDeleted=1" "cleanup=1"; do
     if [[ "$f55v_state_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55v WorldSession logout assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

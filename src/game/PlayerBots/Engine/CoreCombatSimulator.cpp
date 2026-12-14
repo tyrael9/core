@@ -9711,18 +9711,18 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             // owner cleanup must be scoped to the departing Bot and must not
             // erase a peer healer's additive recipient slot.
             {
-                static uint32 const F55V_MAP_ID = 1u; // Kalimdor WorldMap.
+                static uint32 const F55V_MAP_ID = 409u; // Molten Core RaidMap.
                 MapEntry const* const f55vMapEntry =
                     sMapStorage.LookupEntry<MapEntry>(F55V_MAP_ID);
                 bool const f55vMapAvailable = f55vMapEntry &&
-                    !f55vMapEntry->IsDungeon() && map.GetId() != F55V_MAP_ID;
+                    f55vMapEntry->IsRaid() && map.GetId() != F55V_MAP_ID;
                 Map* f55vMap = f55vMapAvailable
                     ? sMapMgr.CreateTestMap(F55V_MAP_ID, true, 0.0f, 0.0f)
                     : nullptr;
                 bool f55vMapReady = f55vMap &&
                     f55vMap->GetId() == F55V_MAP_ID &&
                     f55vMap->GetInstanceId() != 0 &&
-                    !f55vMap->IsNonRaidDungeon();
+                    f55vMap->IsRaid();
                 bool f55vMapDeleted = false;
                 bool f55vPlayersReady = false;
                 bool f55vGroupReady = false;

@@ -336,7 +336,9 @@ class Spell
         }
         bool HasPartyBotItemUseCorrelation() const
         {
-            return m_partyBotItemUseId != 0 && m_partyBotItemUseChildId != 0;
+            // Preserve the original prepare-hook guard: any item-use root owns
+            // this child Spell, even before a child correlation ID is available.
+            return m_partyBotItemUseId != 0;
         }
         void SetPartyBotTraceCorrelation(uint64 actionId, uint64 encounterId,
                                          uint64 targetGuid, bool engineAction)

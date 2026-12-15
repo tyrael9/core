@@ -87,6 +87,19 @@ int main()
 
     RecordingMapObserver mapObserver;
     RecordingMapObserver mapObserverSecond;
+    PlayerItemUseMutationObservation mutation;
+    mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
+    mutation.phase=PlayerItemUseMutationPhase::BeforeEffects; mutation.slotIndex=0xff; mutation.beforeCount=3; mutation.afterCount=2; mutation.itemExistsAfter=true;
+    // Item-use events are optional and inert when no observer is registered.
+    NotifyPlayerItemUseStarted(nullptr,9001,7001,118,3,0,4,2);
+    NotifyPlayerItemUseChildPreparing(nullptr,9001,9002,2,2374,true);
+    NotifyPlayerItemUseSlotSkipped(nullptr,9001,1);
+    NotifyPlayerItemUseMutation(nullptr,9002,mutation);
+    NotifyPlayerItemUseChildFinished(nullptr,9002,2374,true,false);
+    NotifyPlayerItemUseDispatchFinished(nullptr,9001);
+    assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
+    assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
+    assert(mapObserver.mutations == 0 && mapObserverSecond.mutations == 0);
     assert(RegisterMapRuntimeObserver(&mapObserver));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
@@ -102,9 +115,6 @@ int main()
     NotifyWorldMapUpdateFinished();
     assert(mapObserverSecond.finishes == 1);
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
-    PlayerItemUseMutationObservation mutation;
-    mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
-    mutation.phase=PlayerItemUseMutationPhase::BeforeEffects; mutation.slotIndex=0xff; mutation.beforeCount=3; mutation.afterCount=2; mutation.itemExistsAfter=true;
     NotifyPlayerItemUseStarted(nullptr,9001,7001,118,3,0,4,2);
     NotifyPlayerItemUseChildPreparing(nullptr,9001,9002,2,2374,true);
     NotifyPlayerItemUseSlotSkipped(nullptr,9001,1);

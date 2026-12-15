@@ -32,6 +32,23 @@ for relative_path in "${generic_core_files[@]}"; do
     fi
 done
 
+# Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
+# Bot correlation helpers out of generic Spell and PlayerAI APIs even while
+# their separate deferred-spell/admission work remains under audit.
+item_use_generic_files=(
+    "src/game/Spells/Spell.h"
+    "src/game/Spells/Spell.cpp"
+    "src/game/AI/PlayerAI.h"
+    "src/game/AI/PlayerAI.cpp"
+)
+for relative_path in "${item_use_generic_files[@]}"; do
+    source_file="$ROOT/$relative_path"
+    if grep -nE 'PartyBotItemUse|HasPartyBotItemUseCorrelation|GetPartyBotItemUse|OnItemUse(Preparing|ChildPreparing|SlotSkipped|DispatchComplete|ChildFinished|Mutation)' "$source_file"; then
+        echo "::error::Bot-specific item-use correlation found in generic Core API: $relative_path"
+        exit 1
+    fi
+done
+
 # The observer contracts must stay passive: no action admission, authorization,
 # pre-impact policy or Engine action identity is allowed in these generic APIs.
 observer_headers=(
@@ -44,4 +61,5 @@ if grep -nE 'PartyBot|partybot|PartyCoordinator|ActionId|EncounterId|EngineActio
 fi
 
 echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
+echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

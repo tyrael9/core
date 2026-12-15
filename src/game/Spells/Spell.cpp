@@ -4508,8 +4508,8 @@ bool Spell::CommitPartyBotDeferredEffects()
                 m_partyBotDeferredExpectedMapId,
                 m_partyBotDeferredExpectedInstanceId,
                 static_cast<unsigned long long>(m_partyBotDeferredExpectedMapLifetimeGeneration),
-                static_cast<unsigned long long>(caster && caster->GetMap() ? caster->GetMap()->GetPartyBotPartitionGeneration() : 0),
-                static_cast<unsigned long long>(recipient && recipient->GetMap() ? recipient->GetMap()->GetPartyBotPartitionGeneration() : 0));
+                static_cast<unsigned long long>(m_casterUnit && m_casterUnit->GetMap() ? m_casterUnit->GetMap()->GetPartyBotPartitionGeneration() : 0),
+                static_cast<unsigned long long>(m_targets.getUnitTarget() && m_targets.getUnitTarget()->GetMap() ? m_targets.getUnitTarget()->GetMap()->GetPartyBotPartitionGeneration() : 0));
             return false;
         }
     

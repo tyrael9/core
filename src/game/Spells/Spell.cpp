@@ -34,6 +34,7 @@
 #include "Player.h"
 #include "PlayerAI.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
+#include "PlayerBots/Engine/DirectHealThreatComponents.h"
 #include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "Pet.h"
 #include "DynamicObject.h"
@@ -3443,13 +3444,13 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                     m_partyBotDeferredEffectsRequested = true;
                     // This is intentionally the existing healer-only contract.
                     bool const safeStaticShape =
-                        IsSafePartyBotDeferredSelfHealShape(false);
+                        IsSafePartyBotDeferredDirectHealShape(false);
                     bool const impactContextCaptured =
                         safeStaticShape && CapturePartyBotDeferredImpactContext();
                     if (!safeStaticShape || !impactContextCaptured)
                     {
                         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                            "[PartyBotSpellAdmission] prepare rejected self-heal static/context/threat-recipient gate: spell=%u safeShape=%u impactContextCaptured=%u batchDelayEligible=%u triggered=%u script=%u castTime=%u speed=%.3f.",
+                            "[PartyBotSpellAdmission] prepare rejected direct-heal static/context/threat-recipient gate: spell=%u safeShape=%u impactContextCaptured=%u batchDelayEligible=%u triggered=%u script=%u castTime=%u speed=%.3f.",
                             m_spellInfo ? m_spellInfo->Id : 0u,
                             safeStaticShape ? 1u : 0u,
                             impactContextCaptured ? 1u : 0u,
@@ -3891,7 +3892,7 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     Player* caster = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
     Player* recipient = m_targets.getUnitTarget()
         ? m_targets.getUnitTarget()->ToPlayer() : nullptr;
-    if (!caster || !recipient || recipient != caster ||
+    if (!caster || !recipient ||
         !caster->IsInWorld() || !recipient->IsInWorld() ||
         !caster->IsAlive() || !recipient->IsAlive())
         return false;
@@ -4305,17 +4306,47 @@ bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets)
         static_cast<uint8>(SPELL_MISS_NONE));
 }
 
-bool Spell::IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) const
+bool Spell::IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const
 {
-    if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
-        !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
+    Player* const caster = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
+    Player* const recipient = m_targets.getUnitTarget()
+        ? m_targets.getUnitTarget()->ToPlayer() : nullptr;
+    if (!caster || !recipient || !m_spellInfo ||
+        !caster->IsInWorld() || !recipient->IsInWorld() ||
+        !caster->IsAlive() || !recipient->IsAlive())
+        return false;
+
+    uint32 const targetA = m_spellInfo->EffectImplicitTargetA[0];
+    uint32 const targetB = m_spellInfo->EffectImplicitTargetB[0];
+    bool const targetAIsNone = targetA == 0;
+    bool const targetBIsNone = targetB == 0;
+    bool const targetAIsSupported = PartyBotEngine::IsSupportedDirectHealTargetMode(
+        targetA, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
+        TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
+    bool const targetBIsSupported = PartyBotEngine::IsSupportedDirectHealTargetMode(
+        targetB, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
+        TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
+    if (!PartyBotEngine::IsSupportedSingleTargetDirectHealEffectShape(
+            1, m_spellInfo->Effect[0] == SPELL_EFFECT_HEAL &&
+                   m_spellInfo->Effect[1] == 0 &&
+                   m_spellInfo->Effect[2] == 0,
+            targetAIsNone, targetBIsNone,
+            targetAIsSupported, targetBIsSupported))
+        return false;
+
+    uint32 const targetMode = targetAIsNone ? targetB : targetA;
+    if (!PartyBotEngine::IsSupportedDirectHealTargetRelation(
+            targetMode == TARGET_UNIT_CASTER, recipient == caster) ||
+        !m_spellInfo->IsPositiveSpell(caster, recipient))
+        return false;
+
+    if (!m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
         m_partyBotItemUseId || m_IsTriggeredSpell || m_triggeredByAuraSpell ||
-        m_CastItem || m_spellScript || !m_spellInfo ||
+        m_CastItem || m_spellScript ||
         m_spellInfo->ScriptId != 0 || m_spellInfo->speed != 0.0f ||
         m_channeled || m_autoRepeat ||
         m_spellInfo->powerType != POWER_MANA ||
         !m_spellInfo->IsHealSpell() ||
-        !m_spellInfo->IsPositiveSpell(m_casterUnit, m_casterUnit) ||
         m_spellInfo->IsAreaOfEffectSpell() ||
         m_spellInfo->IsReflectableSpell() ||
         m_spellInfo->CanTriggerWeaponProcs() ||
@@ -4323,8 +4354,6 @@ bool Spell::IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) con
         m_spellInfo->HasAttribute(SPELL_ATTR_EX4_NO_HELPFUL_THREAT) ||
         m_spellInfo->EquippedItemClass != -1 ||
         m_spellInfo->Effect[0] != SPELL_EFFECT_HEAL ||
-        m_spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_CASTER ||
-        m_spellInfo->EffectImplicitTargetB[0] != 0 ||
         m_spellInfo->Effect[1] != 0 || m_spellInfo->Effect[2] != 0 ||
         m_spellInfo->EffectImplicitTargetA[1] != 0 ||
         m_spellInfo->EffectImplicitTargetA[2] != 0 ||
@@ -4341,9 +4370,6 @@ bool Spell::IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) con
     if (!requireResolvedTargets)
         return true;
 
-    if (m_targets.getUnitTarget() != m_casterUnit)
-        return false;
-
     PartyBotEngine::ResolvedDirectHealTarget resolvedTarget;
     if (!m_UniqueTargetInfo.empty())
     {
@@ -4358,7 +4384,7 @@ bool Spell::IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) con
     }
 
     return PartyBotEngine::IsExactSingleResolvedDirectHealTarget(
-        m_casterUnit->GetObjectGuid().GetRawValue(),
+        recipient->GetObjectGuid().GetRawValue(),
         static_cast<uint32>(m_UniqueTargetInfo.size()),
         static_cast<uint32>(m_UniqueGOTargetInfo.size()),
         static_cast<uint32>(m_UniqueItemInfo.size()),
@@ -4366,7 +4392,6 @@ bool Spell::IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) con
         static_cast<uint8>(SPELL_MISS_NONE),
         static_cast<uint8>(SPELL_MISS_NONE));
 }
-
 bool Spell::CommitPartyBotDeferredEffects()
 {
     if (!m_partyBotDeferredEffectsRequested || m_partyBotDeferredEffectsCommitted)
@@ -4414,12 +4439,12 @@ bool Spell::CommitPartyBotDeferredEffects()
         }
     }
     else if (!crowdControlAdmission &&
-             !IsSafePartyBotDeferredSelfHealShape(true))
+             !IsSafePartyBotDeferredDirectHealShape(true))
     {
         TargetInfo const* target = m_UniqueTargetInfo.empty()
             ? nullptr : &m_UniqueTargetInfo.front();
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSpellAdmission] resolved self-heal shape rejected: spell=%u caster=%llu targetUnit=%llu targetCount=%u goCount=%u itemCount=%u targetGuid=%llu delay=%llu effectMask=%u miss=%u reflect=%u deleted=%u processed=%u.",
+            "[PartyBotSpellAdmission] resolved direct-heal shape rejected: spell=%u caster=%llu targetUnit=%llu targetCount=%u goCount=%u itemCount=%u targetGuid=%llu delay=%llu effectMask=%u miss=%u reflect=%u deleted=%u processed=%u.",
             m_spellInfo ? m_spellInfo->Id : 0u,
             static_cast<unsigned long long>(m_casterUnit ? m_casterUnit->GetGUID() : 0),
             static_cast<unsigned long long>(m_targets.getUnitTarget() ? m_targets.getUnitTarget()->GetGUID() : 0),

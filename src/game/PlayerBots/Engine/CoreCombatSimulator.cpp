@@ -1369,9 +1369,9 @@ public:
         return m_authorize;
     }
 
-    void OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
+    void OnSpellCastFinished(Spell const* spell, uint64 actionId,
                              uint64 encounterId, uint32 /*spellId*/,
-                             uint64 /*traceTargetGuid*/, bool success,
+                             uint64 traceTargetGuid, bool success,
                              bool interrupted, bool engineAction) override
     {
         ++terminalCalls;
@@ -1380,6 +1380,11 @@ public:
         terminalSuccess = success;
         terminalInterrupted = interrupted;
         terminalEngineAction = engineAction;
+        terminalTargetGuid = traceTargetGuid;
+        terminalImpactContextCaptured =
+            spell && spell->HasPartyBotDeferredImpactContext();
+        terminalCastTime = spell ? spell->GetCastTime() : 0;
+        terminalRemainingTimer = spell ? spell->GetCastedTime() : 0;
     }
 
     uint32 intentCalls = 0;
@@ -1387,6 +1392,10 @@ public:
     uint32 terminalCalls = 0;
     uint64 terminalActionId = 0;
     uint64 terminalEncounterId = 0;
+    uint64 terminalTargetGuid = 0;
+    uint32 terminalCastTime = 0;
+    uint32 terminalRemainingTimer = 0;
+    bool terminalImpactContextCaptured = false;
     bool terminalSuccess = false;
     bool terminalInterrupted = false;
     bool terminalEngineAction = false;
@@ -18559,6 +18568,298 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: a normal non-Bot Paladin healed a distinct friendly Player; a late recipient hostile was included in the live three-reference heal-assist split, the caster-only decoy reference remained isolated, and only the three recipient hostile owners received the expected Core Paladin 0.25 threat split. This does not enable Bot timed-cast admission.");
 
+    // F56an: exercise distinct Group-member recipient capture through the
+    // real Core admission path. A same-faction outsider is rejected before
+    // capture; a same-Group recipient is captured but remains blocked by the
+    // unchanged positive timed-cast veto.
+    bool f56anRecipientCreated = false;
+    bool f56anOutsiderCreated = false;
+    bool f56anGroupCreated = false;
+    bool f56anGroupRegistered = false;
+    bool f56anMemberAdded = false;
+    bool f56anGroupReady = false;
+    bool f56anHostileCreated = false;
+    bool f56anHostileReferenceReady = false;
+    bool f56anGroupContextCaptured = false;
+    bool f56anOutsiderContextRejected = false;
+    bool f56anGroupAttemptPassed = false;
+    bool f56anOutsiderAttemptPassed = false;
+    bool f56anEventsReaped = false;
+    bool f56anReferenceCleanup = false;
+    bool f56anGroupCleaned = false;
+    bool f56anSessionsCleaned = false;
+    bool f56anPlayersDetached = false;
+    bool f56anActorsCleaned = false;
+    bool f56anCleanup = false;
+    bool f56anPassed = false;
+    uint32 f56anGroupCastResult = SPELL_FAILED_ERROR;
+    uint32 f56anOutsiderCastResult = SPELL_FAILED_ERROR;
+    uint32 f56anGroupHealBefore = 0;
+    uint32 f56anGroupHealAfter = 0;
+    uint32 f56anOutsiderHealBefore = 0;
+    uint32 f56anOutsiderHealAfter = 0;
+    uint32 f56anGroupManaBefore = 0;
+    uint32 f56anGroupManaAfter = 0;
+    uint32 f56anOutsiderManaBefore = 0;
+    uint32 f56anOutsiderManaAfter = 0;
+    uint32 f56anEventsReapedCount = 0;
+    ObjectGuid f56anPaladinGuid =
+        f56akPaladin ? f56akPaladin->GetObjectGuid() : ObjectGuid();
+    ObjectGuid f56anRecipientGuid;
+    ObjectGuid f56anOutsiderGuid;
+    WorldSession f56anRecipientSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    WorldSession f56anOutsiderSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f56anRecipient = nullptr;
+    Player* f56anOutsider = nullptr;
+    std::unique_ptr<Group> f56anGroup(new Group());
+    SimulatorActor f56anHostile;
+    SpellEntry const* const f56anHolyLight =
+        sSpellMgr.GetSpellEntry(635);
+    if (f56akPaladin && f56akSpellbookReady && f56anHolyLight)
+    {
+        f56anRecipientCreated = CreateSimulatorPlayer(
+            map, partyFaction, f56anRecipientSession, f56anRecipient,
+            18.0f, 9.0f, 0.0f, CLASS_PRIEST, 0, RACE_HUMAN);
+        f56anOutsiderCreated = CreateSimulatorPlayer(
+            map, partyFaction, f56anOutsiderSession, f56anOutsider,
+            22.0f, 9.0f, 0.0f, CLASS_PRIEST, 0, RACE_HUMAN);
+        if (f56anRecipientCreated && f56anRecipient)
+            f56anRecipientGuid = f56anRecipient->GetObjectGuid();
+        if (f56anOutsiderCreated && f56anOutsider)
+            f56anOutsiderGuid = f56anOutsider->GetObjectGuid();
+
+        f56anGroupCreated = f56anRecipientCreated && f56anOutsiderCreated &&
+            f56anGroup->Create(
+                f56anPaladinGuid, f56akPaladin->GetName());
+        if (f56anGroupCreated)
+        {
+            sObjectMgr.AddGroup(f56anGroup.get());
+            f56anGroupRegistered = true;
+            f56anMemberAdded = f56anGroup->AddMember(
+                f56anRecipientGuid, f56anRecipient->GetName());
+        }
+        f56anGroupReady = f56anGroupCreated && f56anGroupRegistered &&
+            f56anMemberAdded && f56anGroup->GetMembersCount() == 2 &&
+            f56akPaladin->GetGroup() == f56anGroup.get() &&
+            f56anGroup->IsMember(f56anPaladinGuid) &&
+            f56anRecipient->GetGroup() == f56anGroup.get() &&
+            f56anGroup->IsMember(f56anRecipientGuid) &&
+            f56anOutsider->GetGroup() == nullptr &&
+            !f56anGroup->IsMember(f56anOutsiderGuid) &&
+            f56akPaladin->GetMap() == &map &&
+            f56anRecipient->GetMap() == &map &&
+            f56anOutsider->GetMap() == &map &&
+            f56akPaladin->GetInstanceId() == map.GetInstanceId() &&
+            f56anRecipient->GetInstanceId() == map.GetInstanceId() &&
+            f56anOutsider->GetInstanceId() == map.GetInstanceId();
+
+        f56anHostileCreated = f56anGroupReady && info &&
+            CreateSimulatorActor(
+                map, *info, hostileFaction, 20.0f, 12.0f, f56anHostile);
+        if (f56anHostileCreated && f56anHostile.creature)
+        {
+            f56anRecipient->SetHealth(1);
+            f56anOutsider->SetHealth(1);
+            f56anHostile.creature->AddThreat(
+                f56anRecipient, 20.0f, false,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr);
+            f56anHostileReferenceReady =
+                f56anRecipient->GetHostileRefManager().getSize() == 1 &&
+                f56anHostile.creature->GetThreatManager().getThreat(
+                    f56anRecipient) > 0.0f &&
+                f56anOutsider->GetHostileRefManager().getSize() == 0 &&
+                f56akPaladin->GetHostileRefManager().getSize() == 0;
+        }
+
+        auto runF56anAdmission = [&](Player* target, uint64 actionId,
+                                     uint64 encounterId, bool expectContext,
+                                     uint32& castResultOut, uint32& healthBeforeOut,
+                                     uint32& healthAfterOut, uint32& manaBeforeOut,
+                                     uint32& manaAfterOut, bool& contextOut) -> bool
+        {
+            if (!target || !target->IsInWorld() || !target->IsAlive() ||
+                !f56anHostileReferenceReady)
+                return false;
+
+            f56akPaladin->SetPower(
+                POWER_MANA, f56akPaladin->GetMaxPower(POWER_MANA));
+            f56akPaladin->RemoveSpellCooldown(f56anHolyLight, false);
+            if (f56anHolyLight->Category)
+                f56akPaladin->RemoveSpellCategoryCooldown(
+                    f56anHolyLight->Category, false);
+            f56akPaladin->ResetGCD(f56anHolyLight);
+            target->SetHealth(1);
+            healthBeforeOut = target->GetHealth();
+            manaBeforeOut = f56akPaladin->GetPower(POWER_MANA);
+            float const threatBefore = f56anHostile.creature
+                ? f56anHostile.creature->GetThreatManager().getThreat(target)
+                : 0.0f;
+            uint32 const referencesBefore =
+                target->GetHostileRefManager().getSize();
+            bool const spellReadyBefore = f56akPaladin->IsSpellReady(f56anHolyLight);
+            bool const noGcdBefore = !f56akPaladin->HasGCD(f56anHolyLight);
+            PlayerAI* const previousAI = f56akPaladin->AI();
+            SimulatorDeferredSpellAdmissionAI adapter(
+                f56akPaladin, true, actionId, encounterId);
+            f56akPaladin->SetAI(&adapter);
+
+            SpellCastResult const castResult =
+                f56akPaladin->CastSpell(target, f56anHolyLight, false);
+            castResultOut = static_cast<uint32>(castResult);
+            if (f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                f56akPaladin->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+
+            auto countF56anQueuedEvents = [&]() -> uint32
+            {
+                uint32 count = 0;
+                for (auto const& event : f56akPaladin->m_Events.GetEvents())
+                {
+                    SpellEvent* const spellEvent =
+                        dynamic_cast<SpellEvent*>(event.second);
+                    Spell* const pendingSpell =
+                        spellEvent ? spellEvent->GetSpell() : nullptr;
+                    if (pendingSpell &&
+                        pendingSpell->GetPartyBotTraceActionId() == actionId)
+                        ++count;
+                }
+                return count;
+            };
+            for (uint32 tick = 0;
+                 countF56anQueuedEvents() != 0 && tick < 20;
+                 ++tick)
+            {
+                f56akPaladin->Unit::Update(50, 50);
+                ++f56anEventsReapedCount;
+            }
+            bool const eventsReaped = countF56anQueuedEvents() == 0;
+            f56anEventsReaped = f56anEventsReaped || eventsReaped;
+
+            healthAfterOut = target->GetHealth();
+            manaAfterOut = f56akPaladin->GetPower(POWER_MANA);
+            float const threatAfter = f56anHostile.creature
+                ? f56anHostile.creature->GetThreatManager().getThreat(target)
+                : 0.0f;
+            contextOut = adapter.terminalImpactContextCaptured;
+            bool const terminalExact =
+                adapter.terminalCalls == 1 &&
+                adapter.terminalActionId == actionId &&
+                adapter.terminalEncounterId == encounterId &&
+                adapter.terminalTargetGuid == target->GetObjectGuid().GetRawValue() &&
+                adapter.terminalEngineAction &&
+                !adapter.terminalSuccess && !adapter.terminalInterrupted &&
+                adapter.authorizeCalls == 0 &&
+                (expectContext
+                    ? adapter.terminalCastTime == 2500 &&
+                      adapter.terminalRemainingTimer == 2500
+                    : true);
+            bool const noSideEffects =
+                castResult == SPELL_FAILED_ERROR &&
+                healthAfterOut == healthBeforeOut &&
+                manaAfterOut == manaBeforeOut &&
+                std::fabs(threatAfter - threatBefore) < 0.02f &&
+                target->GetHostileRefManager().getSize() == referencesBefore &&
+                spellReadyBefore && f56akPaladin->IsSpellReady(f56anHolyLight) &&
+                noGcdBefore && !f56akPaladin->HasGCD(f56anHolyLight) &&
+                !f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
+                eventsReaped;
+            bool const contextMatches = contextOut == expectContext;
+            f56akPaladin->SetAI(previousAI);
+            return terminalExact && noSideEffects && contextMatches &&
+                adapter.intentCalls == 1;
+        };
+
+        if (f56anGroupReady && f56anHostileReferenceReady)
+        {
+            f56anGroupAttemptPassed = runF56anAdmission(
+                f56anRecipient, 0xF56A0A01ULL, 0xF56A0B01ULL, true,
+                f56anGroupCastResult, f56anGroupHealBefore, f56anGroupHealAfter,
+                f56anGroupManaBefore, f56anGroupManaAfter,
+                f56anGroupContextCaptured);
+            f56anOutsiderAttemptPassed = runF56anAdmission(
+                f56anOutsider, 0xF56A0A02ULL, 0xF56A0B02ULL, false,
+                f56anOutsiderCastResult, f56anOutsiderHealBefore,
+                f56anOutsiderHealAfter, f56anOutsiderManaBefore,
+                f56anOutsiderManaAfter, f56anOutsiderContextRejected);
+        }
+    }
+
+    if (f56anRecipient)
+        f56anRecipient->GetHostileRefManager().deleteReferences();
+    if (f56anOutsider)
+        f56anOutsider->GetHostileRefManager().deleteReferences();
+    f56anReferenceCleanup =
+        (!f56anRecipient || f56anRecipient->GetHostileRefManager().getSize() == 0) &&
+        (!f56anOutsider || f56anOutsider->GetHostileRefManager().getSize() == 0) &&
+        (!f56anHostile.creature || !f56anRecipient ||
+         std::fabs(f56anHostile.creature->GetThreatManager().getThreat(
+             f56anRecipient)) < 0.02f);
+    DestroySimulatorActor(map, f56anHostile);
+    f56anActorsCleaned = !f56anHostile.creature;
+
+    if (f56anGroup && f56anGroup->GetId())
+    {
+        f56anGroup->Disband(true, f56anPaladinGuid);
+        f56anGroupCleaned = f56anGroup->GetMembersCount() == 0 &&
+            f56akPaladin->GetGroup() == nullptr &&
+            (!f56anRecipient || f56anRecipient->GetGroup() == nullptr);
+    }
+    else
+        f56anGroupCleaned = true;
+    if (f56anGroupRegistered)
+    {
+        sObjectMgr.RemoveGroup(f56anGroup.get());
+        f56anGroupRegistered = false;
+    }
+    f56anGroup.reset();
+
+    if (f56anRecipientSession.GetPlayer())
+        f56anRecipientSession.LogoutPlayer(false);
+    else if (f56anRecipient)
+        delete f56anRecipient;
+    if (f56anOutsiderSession.GetPlayer())
+        f56anOutsiderSession.LogoutPlayer(false);
+    else if (f56anOutsider)
+        delete f56anOutsider;
+    f56anSessionsCleaned =
+        !f56anRecipientSession.GetPlayer() &&
+        !f56anOutsiderSession.GetPlayer();
+    f56anPlayersDetached =
+        (!f56anRecipientGuid || map.GetPlayer(f56anRecipientGuid) == nullptr) &&
+        (!f56anOutsiderGuid || map.GetPlayer(f56anOutsiderGuid) == nullptr);
+    f56anCleanup = f56anReferenceCleanup && f56anGroupCleaned &&
+        f56anSessionsCleaned && f56anPlayersDetached && f56anActorsCleaned;
+    f56anPassed = f56akPaladin && f56anRecipientCreated &&
+        f56anOutsiderCreated && f56anGroupReady && f56anHostileCreated &&
+        f56anHostileReferenceReady && f56anGroupAttemptPassed &&
+        f56anGroupContextCaptured && f56anOutsiderAttemptPassed &&
+        !f56anOutsiderContextRejected && f56anEventsReaped && f56anCleanup;
+    sLog.Out(LOG_BASIC, f56anPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56an Group-member direct-Heal Prepare context: recipientCreated=%u outsiderCreated=%u groupCreated=%u groupRegistered=%u memberAdded=%u groupReady=%u hostileCreated=%u hostileReferenceReady=%u groupAttemptPassed=%u groupContextCaptured=%u outsiderAttemptPassed=%u outsiderContextRejected=%u groupCastResult=%u outsiderCastResult=%u groupHeal=%u/%u outsiderHeal=%u/%u groupMana=%u/%u outsiderMana=%u/%u eventsReaped=%u eventUpdates=%u referenceCleanup=%u groupCleaned=%u sessionsCleaned=%u playersDetached=%u actorsCleaned=%u cleanup=%u.",
+        f56anRecipientCreated ? 1u : 0u,
+        f56anOutsiderCreated ? 1u : 0u,
+        f56anGroupCreated ? 1u : 0u,
+        f56anGroupRegistered ? 1u : 0u,
+        f56anMemberAdded ? 1u : 0u,
+        f56anGroupReady ? 1u : 0u,
+        f56anHostileCreated ? 1u : 0u,
+        f56anHostileReferenceReady ? 1u : 0u,
+        f56anGroupAttemptPassed ? 1u : 0u,
+        f56anGroupContextCaptured ? 1u : 0u,
+        f56anOutsiderAttemptPassed ? 1u : 0u,
+        f56anOutsiderContextRejected ? 1u : 0u,
+        f56anGroupCastResult, f56anOutsiderCastResult,
+        f56anGroupHealBefore, f56anGroupHealAfter,
+        f56anOutsiderHealBefore, f56anOutsiderHealAfter,
+        f56anGroupManaBefore, f56anGroupManaAfter,
+        f56anOutsiderManaBefore, f56anOutsiderManaAfter,
+        f56anEventsReaped ? 1u : 0u, f56anEventsReapedCount,
+        f56anReferenceCleanup ? 1u : 0u, f56anGroupCleaned ? 1u : 0u,
+        f56anSessionsCleaned ? 1u : 0u, f56anPlayersDetached ? 1u : 0u,
+        f56anActorsCleaned ? 1u : 0u, f56anCleanup ? 1u : 0u);
+    if (f56anPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: Core captured a strict direct-Heal context for a distinct live same-Group recipient and rejected a friendly non-member before capture; both Holy Light casts remained fail-closed at the existing non-instant timer gate with no Heal/Mana/threat/GCD/cooldown effects and complete Group/session/actor cleanup.");
+
     if (f56akPaladin)
     {
         if (f56akSession.GetPlayer())
@@ -23854,10 +24155,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f56akPassed || !f56alPassed || !f56amPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f56akPassed || !f56alPassed || !f56amPassed || !f56anPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F56ak all-rank Holy Light Prepare veto, F56al Core Holy Light self-Heal impact/threat parity, F56am distinct-recipient impact/threat isolation, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F56ak all-rank Holy Light Prepare veto, F56al Core Holy Light self-Heal impact/threat parity, F56am distinct-recipient impact/threat isolation, F56an Group-member direct-Heal Prepare context, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

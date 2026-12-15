@@ -362,6 +362,7 @@ class Spell
         uint64 GetPartyBotTraceEncounterId() const { return m_partyBotTraceEncounterId; }
         uint64 GetPartyBotTraceTargetGuid() const { return m_partyBotTraceTargetGuid; }
         bool IsPartyBotTraceEngineAction() const { return m_partyBotTraceEngineAction; }
+        bool HasPartyBotDeferredImpactContext() const { return m_partyBotDeferredImpactContextCaptured; }
 
         // caster types:
         // formal spell caster, in game source of spell affects cast
@@ -564,7 +565,7 @@ class Spell
         void AddItemTarget(Item* target, SpellEffectIndex effIndex);
         void DoAllEffectOnTarget(TargetInfo *target);
         void HandleDelayedSpellLaunch(TargetInfo *target);
-        bool IsSafePartyBotDeferredSelfHealShape(bool requireResolvedTargets) const;
+        bool IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const;
         bool CapturePartyBotDeferredCrowdControlImpactContext();

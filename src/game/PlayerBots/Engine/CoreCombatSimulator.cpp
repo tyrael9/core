@@ -17039,6 +17039,85 @@ if (f54mPassed)
         }
     }
 
+    // F56aj: every Holy Light rank is a positive timed cast. The shared
+    // instant direct-Heal estimator must keep each rank Unknown rather than
+    // manufacturing a Complete/NoThreat result from pre-impact components.
+    // This is a negative estimator proof only; it never dispatches a spell.
+    PartyBotEngine::PartySnapshot f56ajSnapshot;
+    f56ajSnapshot.epoch = 1u;
+    f56ajSnapshot.mapId = f56aiPaladin
+        ? f56aiPaladin->GetMapId() : 0u;
+    f56ajSnapshot.instanceId = f56aiPaladin
+        ? f56aiPaladin->GetInstanceId() : 0u;
+    bool f56ajNoPartialImpact = true;
+    bool f56ajNoReservation = true;
+    bool f56ajAllRanksFailClosed = false;
+    bool f56ajSnapshotWellFormed = f56ajSnapshot.mapId != 0u ||
+        (f56aiPaladin && f56aiPaladin->GetMapId() == 0u);
+    uint32 f56ajRanksChecked = 0;
+    uint32 f56ajRanksRejected = 0;
+    uint32 f56ajBadSpellId = 0;
+    if (f56aiPaladinCreated && f56aiPaladin && f56aiAllRanksReady &&
+        f56ajSnapshotWellFormed)
+    {
+        f56ajAllRanksFailClosed = true;
+        for (uint32 index = 0; index < f56aiHolyLightRanks.size(); ++index)
+        {
+            uint32 const spellId = f56aiHolyLightRanks[index];
+            SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+            PartyBotEngine::ThreatImpactEstimate estimate;
+            if (spell)
+            {
+                estimate = PartyBotEngine::EstimateSupportedInstantDirectHealThreat(
+                    f56aiPaladin, f56aiPaladin, spell, f56ajSnapshot);
+            }
+            bool const noPartialImpact = estimate.impacts.empty();
+            bool const noReservation = estimate.reservationDurationMs == 0;
+            bool const snapshotValid =
+                PartyBotEngine::IsThreatImpactEstimateForSnapshot(
+                    estimate, f56ajSnapshot.epoch);
+            bool const rejectedAsTimedCast =
+                estimate.completeness ==
+                    PartyBotEngine::ThreatImpactCompleteness::Unknown &&
+                estimate.reason ==
+                    "direct_heal_cast_time_or_projectile_allows_future_threat_changes";
+            bool const rankFailClosed = spell && snapshotValid &&
+                noPartialImpact && noReservation && rejectedAsTimedCast;
+            ++f56ajRanksChecked;
+            if (rankFailClosed)
+                ++f56ajRanksRejected;
+            else
+            {
+                f56ajAllRanksFailClosed = false;
+                f56ajBadSpellId = spellId;
+            }
+            f56ajNoPartialImpact = f56ajNoPartialImpact && noPartialImpact;
+            f56ajNoReservation = f56ajNoReservation && noReservation;
+            f56ajSnapshotWellFormed = f56ajSnapshotWellFormed && snapshotValid;
+            sLog.Out(LOG_BASIC, LOG_LVL_BASIC,
+                "[PartyBotSimulator] F56aj Holy Light instant-estimator veto: spellId=%u castTimeMs=%u completeness=%u noPartialImpact=%u noReservation=%u timedCastVeto=%u snapshotValid=%u.",
+                spellId, spell ? spell->GetCastTime(f56aiPaladin) : 0u,
+                static_cast<uint32>(estimate.completeness),
+                noPartialImpact ? 1u : 0u, noReservation ? 1u : 0u,
+                rejectedAsTimedCast ? 1u : 0u, snapshotValid ? 1u : 0u);
+        }
+    }
+    bool const f56ajPassed = f56aiPaladinCreated && f56aiAllRanksReady &&
+        f56ajSnapshotWellFormed && f56ajAllRanksFailClosed &&
+        f56ajRanksChecked == f56aiHolyLightRanks.size() &&
+        f56ajRanksRejected == f56aiHolyLightRanks.size() &&
+        f56ajNoPartialImpact && f56ajNoReservation;
+    sLog.Out(LOG_BASIC, f56ajPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56aj all-rank Holy Light cast-time estimator veto: ranksChecked=%u ranksRejected=%u allRanksFailClosed=%u noPartialImpact=%u noReservation=%u snapshotValid=%u badSpell=%u.",
+        f56ajRanksChecked, f56ajRanksRejected,
+        f56ajAllRanksFailClosed ? 1u : 0u,
+        f56ajNoPartialImpact ? 1u : 0u,
+        f56ajNoReservation ? 1u : 0u,
+        f56ajSnapshotWellFormed ? 1u : 0u, f56ajBadSpellId);
+    if (f56ajPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56aj every one of the nine positive timed Holy Light ranks was rejected by the instant-only direct-Heal estimator as Unknown with the explicit cast-time veto, no partial threat rows and no reservation duration; no spell was cast and no Paladin action was registered.");
+
     if (f56aiPaladin)
     {
         if (f56aiSession.GetPlayer())

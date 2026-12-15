@@ -8,7 +8,8 @@ OUT_RAID_REDUCER="$(mktemp /tmp/partybot-raid-reducer-tests.XXXXXX)"
 OUT_RAID_AUTHORITY="$(mktemp /tmp/partybot-raid-authority-tests.XXXXXX)"
 OUT_RAID_CANDIDATES="$(mktemp /tmp/partybot-raid-candidates-tests.XXXXXX)"
 OUT_DAMAGE_OBSERVER="$(mktemp /tmp/player-damage-observer-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER"' EXIT
+OUT_DAMAGE_ADAPTER="$(mktemp /tmp/partybot-damage-adapter-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -50,3 +51,10 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     "$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp" \
     -o "$OUT_DAMAGE_OBSERVER"
 "$OUT_DAMAGE_OBSERVER"
+
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game" \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotDamageObservationAdapterTests.cpp" \
+    -o "$OUT_DAMAGE_ADAPTER"
+"$OUT_DAMAGE_ADAPTER"

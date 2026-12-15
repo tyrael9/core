@@ -4,7 +4,7 @@
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited branch head for this inventory:** `4cd833bb4ff5196d1173ec4989dc02c4b2e9f1b9`
+**Audited branch head for this inventory:** `c136e1550e0bf09cf0717bc2ee329027552d606a`
 
 ## 1. Decision
 
@@ -40,19 +40,19 @@ The PR's changed-file inventory contains 23 paths under `src/game` outside `src/
 | Path | Preliminary finding | Priority | Required disposition |
 |---|---|---:|---|
 | `src/game/AI/PlayerAI.h` | Adds a large Bot/Engine-oriented callback surface, including `PlayerSpellCastAdmissionPolicy`, deferred-impact authorization and item-use callbacks. | Critical | Replace with a small generic, passive lifecycle-observer seam where truly needed; move all permission and policy decisions into Engine. |
-| `src/game/Group/Group.cpp`, `Group.h` | Adds a PartyBot-named Group object-lifetime generation. | Medium | Remove Bot naming; prove whether a generic Core object-lifetime token is necessary or keep identity generation in the bridge. |
+| `src/game/Group/Group.cpp`, `Group.h` | Adds a generic Group object-lifetime generation (`GetLifetimeGeneration`); no PartyBot naming remains. | Medium | Retain provisionally as a domain-neutral stale-identity fence; verify wrap/exhaustion and lifecycle tests. |
 | `src/game/Handlers/SpellHandler.cpp` | Forwards bag/slot/spell-slot metadata into item-use execution for correlation. | Medium | Keep request metadata capture in the bridge; generic packet handler must not know Bot aggregate semantics. |
-| `src/game/Maps/Map.cpp`, `Map.h` | Map directly publishes Engine roster/Heal observations, calls Engine snapshot helpers, retires Engine partitions and releases reservations; owns Bot-named Map/Player generations. | Critical | Reduce to narrow Map lifecycle/frame notifications; move observation collection and all registry/coordinator work into the bridge/Engine. |
-| `src/game/Maps/MapManager.cpp` | Core World update directly publishes Group roster, expires Engine partitions, reduces Group observations, builds candidates, arbitrates assignments and retires authorities. | Critical | Move the complete workflow to an Engine-owned World-thread bridge. Core retains only bounded before/after update handoff points. |
+| `src/game/Maps/Map.cpp`, `Map.h` | Map now emits generic runtime observer callbacks and owns a generic Map lifetime token; the snapshot collector and reservation/partition policy were moved to `PartyBotMapObserver`. | Critical → implementation moved | Keep only the generic lifecycle/frame notifications. Await ARM64 build and Trusted runtime before marking the touchpoint accepted. |
+| `src/game/Maps/MapManager.cpp` | World update now brackets generic observer callbacks; roster publication, stale partition expiry, Group/Raid reduction, candidate production and global arbitration moved to `PartyBotMapObserver`. | Critical → implementation moved | Keep only generic before/after frame notifications. Await ARM64 build and Trusted runtime; preserve World-thread authority. |
 | `src/game/Movement/MotionMaster.cpp`, `MotionMaster.h` | Adds `MovePointForEngine`, a Bot-action-specific movement API in a generic movement class. | High | Prefer ordinary `MovePoint` plus a generic optional movement-result observer/correlation token. |
 | `src/game/Movement/PointMovementGenerator.cpp`, `PointMovementGenerator.h` | Generic movement generator stores Engine action/encounter IDs and emits Engine-specific typed results. | High | Move correlation/result ownership to a generic movement observer or bridge; no Engine fields in the generic generator. |
 | `src/game/Movement/TargetedMovementGenerator.h` | Adds read-only Follow distance/angle accessors. | Low | Retain only if useful as a generic Core API; otherwise move the read into an adapter using existing public facts. |
-| `src/game/Objects/Player.cpp`, `Player.h` | Adds AI death callbacks, item-use aggregate callbacks and a PartyBot-named Map binding generation. | High | Make event notification generic and passive; move item-use aggregation and binding identity into the bridge. |
-| `src/game/Objects/SpellCaster.cpp`, `SpellCaster.h` | Adds an Engine-facing spell-effect upper-bound helper, Engine-specific interrupt logging, and changes GCD time anchoring to the owning Map clock. | High | Move estimator helper/logging out of generic Core; separately validate and retain the Map-clock correction only as a general Core correctness fix. |
-| `src/game/Objects/Unit.cpp` | Core damage path directly records PartyCoordinator events; it also imports an Engine proc-result contract into generic Aura proc handling. | Critical | Move observations to Map/bridge event collection; remove Engine dependency from the Core proc algorithm while preserving exact vanilla charge/trigger semantics. |
+| `src/game/Objects/Player.cpp`, `Player.h` | Adds AI death callbacks, item-use aggregate callbacks, and a now-generic Map binding generation. Item-use aggregation is still tied directly to `PlayerAI`. | High | Keep lifecycle identity generic; move item-use aggregate callbacks to a passive value observer and keep child/action correlation in the Bot bridge. |
+| `src/game/Objects/SpellCaster.cpp`, `SpellCaster.h` | Adds a generic maximum dice-endpoint calculation, Bot-specific interrupt logging, and changes GCD time anchoring to the owning Map clock. | High | Remove Bot-specific logging; retain the upper-bound helper only if it is documented/tested as a generally useful Core calculation. Independently regression-test the Map-clock GCD correction. |
+| `src/game/Objects/Unit.cpp` | Damage telemetry now publishes generic `PlayerDamageObservation`; Aura proc result contract was moved to the generic `Spells` layer. No direct Engine/PartyCoordinator dependency remains. | Critical → implementation moved | Verify exact event timing/data parity and optional-observer no-op behavior in Trusted Core runtime; retain Core-owned damage/proc semantics. |
 | `src/game/ScriptMgr.cpp`, `ScriptMgr.h` | Adds public script-slot exchange used to replace scripts in isolated simulator fixtures. | High | Keep script substitution in test-only infrastructure; do not expose fixture mutation as production ScriptMgr API. |
 | `src/game/Spells/Spell.cpp`, `Spell.h` | Adds extensive Bot action fields, Engine headers/contracts, admission callbacks and deferred effect transaction that changes the ordering of spell launch, GCD, interrupt Aura removal, power/reagents/ammo and impact. | Critical | Remove Bot-specific state and deferred transaction from generic Spell. Use ordinary Core casts and passive lifecycle observation; safety policy stays in Engine preflight. |
-| `src/game/World.cpp` | World shutdown directly flushes PartyBot encounter traces. | Medium | Route shutdown through the Bot host/lifecycle bridge or a generic shutdown observer, not a Core dependency on trace policy. |
+| `src/game/World.cpp` | World shutdown still calls PartyBot manager trace flush/delete and detaches optional observers after Map updates stop. | Medium | Consolidate Bot-specific trace flush and observer teardown under a `PlayerBotMgr` shutdown entry point; keep World limited to host lifecycle orchestration. |
 | `src/mangosd/Master.cpp` | Adds simulator database validation and a large simulator-only startup/run/shutdown path to the production daemon. | Critical | Move this to a dedicated simulator executable/runner and keep production daemon startup unchanged. |
 | `src/game/CMakeLists.txt` | Links Engine and simulator implementation files into the game/server target. | High | Separate production Engine/bridge sources from simulator-only fixtures and runner; ensure fixture code is absent from the production server target. |
 
@@ -68,10 +68,10 @@ The Engine implementation and tests live under `src/game/PlayerBots/Engine/`. Th
 
 The following are already confirmed by the branch diff:
 
-1. **Spell lifecycle is deeply coupled.** `Spell::prepare()` asks `PlayerAI` for Bot admission policy; `Spell` stores Engine identifiers and target/threat snapshots; Core delays GCD, Aura interruption and resource consumption until a Bot-specific authorization point. This is not passive observation and is outside the target boundary.
-2. **World/Map update contains policy orchestration.** `MapManager::Update()` directly executes Group/Raid reducer/producer/arbitration steps, while `Map::Update()` calls Engine snapshot and reservation systems. These workflows belong behind the bridge.
-3. **Damage handling knows the Engine.** `Unit::DealDamage()` calls PartyCoordinator, constructs Engine damage events and invokes PlayerAI callbacks. Generic damage application must not own encounter observation policy.
-4. **The generic AI interface knows Bot concepts.** `PlayerAI.h` defines Bot-specific cast-admission policy and item-use lifecycle callbacks.
+1. **Spell lifecycle remains deeply coupled.** `Spell::prepare()` asks `PlayerAI` for Bot admission policy; `Spell` stores Engine identifiers and target/threat snapshots; Core delays GCD, Aura interruption and resource consumption until a Bot-specific authorization point. This is not passive observation and is outside the target boundary; a migration design is recorded in §4.1.
+2. **World/Map update coupling has been moved behind a bridge in source.** `Map` and `MapManager` now expose generic update/lifecycle notifications; `PartyBotMapObserver` performs Map-local snapshot collection and World-thread Group/Raid roster/reducer/producer/arbitration. This preserves the full Group/Raid tactical domain, with Maps remaining observation/execution partitions only. Build and Trusted runtime evidence are still required.
+3. **Damage handling no longer knows the Engine in source.** `Unit::DealDamage()` constructs a generic value-only `PlayerDamageObservation` and calls an optional observer; the PartyBot bridge maps it to the Group coordinator. `PlayerAI::OnDamageTaken` remains a separate per-actor callback. Verify damage/mitigation facts and no-observer behavior under Trusted runtime.
+4. **The generic AI interface still knows Bot concepts.** `PlayerAI.h` defines policy-returning cast-admission/pre-impact callbacks and item-use aggregation callbacks. These remain Critical/High coupling targets.
 5. **Test fixtures enter production startup.** `Master::Run()` contains simulator-only server startup behavior, and ScriptMgr exposes fixture script replacement. These must be isolated from production daemon code.
 
 ## 4.1 Spell and PlayerAI lifecycle redesign (mandatory before feature work resumes)
@@ -103,7 +103,7 @@ This is a second gameplay transaction and must be removed, not generalized or mo
 
 - [x] Pin the baseline and record the changed Core/server touchpoints.
 - [x] Add the normative plugin-like / thin-bridge boundary to architecture and design docs.
-- [ ] Review all 24 Core/server paths and record exact keep/move/remove decisions. (The first-pass inventory is complete; detailed disposition remains open.)
+- [ ] Review all 24 Core/server paths and record exact keep/move/remove decisions. (The first-pass inventory is complete; Map/MapManager, Unit and identity changes now have explicit provisional dispositions; remaining high-risk paths are Spell/PlayerAI, Player/ItemUse, Movement, ScriptMgr, Master and CMake.)
 - [ ] Complete the Engine-to-Core dependency audit, including host/bridge ownership.
 
 ### CBA-1 — remove deep gameplay coupling (in progress)
@@ -134,7 +134,7 @@ H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work rem
 
 ## 6. Change log
 
-- **2026-12-15 — first dependency-direction slice:** moved the pure Aura proc-result contract from `PlayerBots/Engine` to the generic `Spells` layer. `Unit.cpp` no longer includes an Engine header for Core proc semantics; the same contract regression now includes the generic Core header. The direct PartyCoordinator damage observation in `Unit.cpp` remains a Critical open item, so this file is not considered cleared.
+- **2026-12-15 — first dependency-direction slice:** moved the pure Aura proc-result contract from `PlayerBots/Engine` to the generic `Spells` layer. `Unit.cpp` no longer includes an Engine header for Core proc semantics; the same contract regression now includes the generic Core header.
 
 - **2026-12-15 — generic Core identity slice:** removed PartyBot naming from `Group`, `Map` and `Player` lifetime/binding identity fields. The Core now exposes generic `Group::GetLifetimeGeneration()`, `Map::GetLifetimeGeneration()` and `Player::GetMapBindingGeneration()`; Engine and bridge consumers were updated. The underlying values remain opaque lifetime/binding fences, not policy.
 - **2026-12-15 — Map/World observation bridge slice:** moved Map-local value collection and World-thread Group/Raid roster publication, reduction, candidate production, arbitration and lifecycle invalidation behind the generic `MapRuntimeObserver` interface. Core `Map` / `MapManager` no longer include Engine headers or execute Engine registries/coordinators. The PartyBot bridge preserves Map-owned reads and World-thread global assignment authority. The standalone observer suite now covers no-subscriber behavior, duplicate registration after slot reuse and observer detach. Trusted Core-runtime acceptance remains pending.

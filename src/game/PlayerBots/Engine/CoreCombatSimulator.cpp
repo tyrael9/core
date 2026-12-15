@@ -16901,6 +16901,171 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F57c audited all six H2-allow-listed Shaman Lesser Healing Wave SpellEntry rows against a real Orc Shaman Player; every rank resolved to the same 1500ms Mana direct single-Heal friendly-unit shape with no extra effects, script, area, equipment or reagent requirements. The test grants no dispatch permission.");
 
+
+    // F56ai: discover every Holy Light rank from Core's loaded spell-chain
+    // graph, then audit the direct-Heal profile against a real Paladin Player.
+    // This is spellbook/profile evidence only; it never calls CastSpell.
+    constexpr uint32 F56aiHolyLightSpellId = 635;
+    uint32 const f56aiFirstSpellId =
+        sSpellMgr.GetFirstSpellInChain(F56aiHolyLightSpellId);
+    std::vector<uint32> f56aiHolyLightRanks;
+    bool f56aiRankChainReady = f56aiFirstSpellId == F56aiHolyLightSpellId;
+    if (f56aiRankChainReady)
+        f56aiHolyLightRanks.push_back(f56aiFirstSpellId);
+
+    SpellChainMapNext const& f56aiNextRanks = sSpellMgr.GetSpellChainNext();
+    for (SpellChainMapNext::const_iterator itr = f56aiNextRanks.begin();
+         itr != f56aiNextRanks.end(); ++itr)
+    {
+        SpellChainNode const* const node =
+            sSpellMgr.GetSpellChainNode(itr->second);
+        if (!node || node->first != f56aiFirstSpellId)
+            continue;
+        if (std::find(f56aiHolyLightRanks.begin(),
+                      f56aiHolyLightRanks.end(), itr->second) ==
+            f56aiHolyLightRanks.end())
+            f56aiHolyLightRanks.push_back(itr->second);
+    }
+    std::sort(f56aiHolyLightRanks.begin(), f56aiHolyLightRanks.end(),
+        [](uint32 lhs, uint32 rhs)
+        {
+            uint8 const lhsRank = sSpellMgr.GetSpellRank(lhs);
+            uint8 const rhsRank = sSpellMgr.GetSpellRank(rhs);
+            return lhsRank == rhsRank ? lhs < rhs : lhsRank < rhsRank;
+        });
+    f56aiRankChainReady = f56aiRankChainReady &&
+        !f56aiHolyLightRanks.empty() &&
+        f56aiHolyLightRanks.front() == F56aiHolyLightSpellId;
+
+    bool f56aiPaladinCreated = false;
+    bool f56aiAllRanksReady = f56aiRankChainReady;
+    bool f56aiSessionCleaned = false;
+    bool f56aiPlayerDetached = false;
+    bool f56aiPassed = false;
+    uint32 f56aiValidatedRanks = 0;
+    uint32 f56aiBadSpellId = 0;
+    uint32 f56aiReferenceCastTimeMs = 0;
+    ObjectGuid f56aiPaladinGuid;
+    WorldSession f56aiSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f56aiPaladin = nullptr;
+    if (f56aiRankChainReady)
+        f56aiPaladinCreated = CreateSimulatorPlayer(
+            map, partyFaction, f56aiSession, f56aiPaladin,
+            22.0f, 9.0f, 0.0f, CLASS_PALADIN, 0u, RACE_HUMAN);
+
+    if (f56aiPaladinCreated && f56aiPaladin)
+    {
+        f56aiPaladinGuid = f56aiPaladin->GetObjectGuid();
+        SpellEntry const* const f56aiFirstSpell =
+            sSpellMgr.GetSpellEntry(f56aiFirstSpellId);
+        f56aiReferenceCastTimeMs = f56aiFirstSpell
+            ? f56aiFirstSpell->GetCastTime(f56aiPaladin) : 0;
+        f56aiAllRanksReady = f56aiFirstSpell &&
+            f56aiReferenceCastTimeMs > 0 &&
+            f56aiFirstSpell->SpellFamilyName == SPELLFAMILY_PALADIN &&
+            f56aiFirstSpell->Effect[0] == SPELL_EFFECT_HEAL &&
+            f56aiFirstSpell->EffectImplicitTargetA[0] == TARGET_UNIT_FRIEND &&
+            f56aiFirstSpell->EffectImplicitTargetB[0] == TARGET_NONE;
+
+        for (uint32 index = 0; index < f56aiHolyLightRanks.size(); ++index)
+        {
+            uint32 const spellId = f56aiHolyLightRanks[index];
+            SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+            SpellChainNode const* const node =
+                sSpellMgr.GetSpellChainNode(spellId);
+            if (spell && !f56aiPaladin->HasSpell(spellId))
+                f56aiPaladin->LearnSpell(spellId, false);
+
+            bool noReagents = spell != nullptr;
+            bool noTotems = spell != nullptr;
+            if (spell)
+            {
+                for (uint8 reagent = 0; reagent < MAX_SPELL_REAGENTS; ++reagent)
+                    if (spell->Reagent[reagent] || spell->ReagentCount[reagent])
+                        noReagents = false;
+                for (uint8 totem = 0; totem < MAX_SPELL_TOTEMS; ++totem)
+                    if (spell->Totem[totem])
+                        noTotems = false;
+            }
+
+            uint32 const castTimeMs = spell
+                ? spell->GetCastTime(f56aiPaladin) : 0;
+            bool const rankReady = f56aiFirstSpell && spell && node &&
+                node->first == f56aiFirstSpellId &&
+                node->rank == index + 1u &&
+                f56aiPaladin->HasSpell(spellId) &&
+                spell->SpellFamilyName == SPELLFAMILY_PALADIN &&
+                castTimeMs == f56aiReferenceCastTimeMs &&
+                castTimeMs > 0 &&
+                spell->powerType == POWER_MANA &&
+                spell->Effect[0] == SPELL_EFFECT_HEAL &&
+                spell->EffectImplicitTargetA[0] == TARGET_UNIT_FRIEND &&
+                spell->EffectImplicitTargetB[0] == TARGET_NONE &&
+                spell->Effect[1] == SPELL_EFFECT_NONE &&
+                spell->Effect[2] == SPELL_EFFECT_NONE &&
+                spell->EffectApplyAuraName[0] == 0 &&
+                spell->EffectApplyAuraName[1] == 0 &&
+                spell->EffectApplyAuraName[2] == 0 &&
+                spell->EffectTriggerSpell[0] == 0 &&
+                spell->EffectTriggerSpell[1] == 0 &&
+                spell->EffectTriggerSpell[2] == 0 &&
+                spell->EffectImplicitTargetA[1] == TARGET_NONE &&
+                spell->EffectImplicitTargetA[2] == TARGET_NONE &&
+                spell->EffectImplicitTargetB[1] == TARGET_NONE &&
+                spell->EffectImplicitTargetB[2] == TARGET_NONE &&
+                spell->ScriptId == 0 &&
+                spell->speed == 0.0f &&
+                !spell->IsAreaOfEffectSpell() &&
+                spell->IsPositiveSpell(f56aiPaladin, f56aiPaladin) &&
+                spell->EquippedItemClass == -1 &&
+                noReagents && noTotems;
+
+            sLog.Out(LOG_BASIC, LOG_LVL_BASIC,
+                "[PartyBotSimulator] F56ai Holy Light rank: rank=%u spellId=%u castTimeMs=%u powerType=%u manaCost=%u effect0=%u targetA=%u targetB=%u spellbook=%u directHealShape=%u.",
+                node ? node->rank : 0u, spellId, castTimeMs,
+                spell ? spell->powerType : 0u,
+                spell ? spell->manaCost : 0u,
+                spell ? spell->Effect[0] : 0u,
+                spell ? spell->EffectImplicitTargetA[0] : 0u,
+                spell ? spell->EffectImplicitTargetB[0] : 0u,
+                f56aiPaladin->HasSpell(spellId) ? 1u : 0u,
+                rankReady ? 1u : 0u);
+
+            if (rankReady)
+                ++f56aiValidatedRanks;
+            else
+                f56aiBadSpellId = spellId;
+            f56aiAllRanksReady = f56aiAllRanksReady && rankReady;
+        }
+    }
+
+    if (f56aiPaladin)
+    {
+        if (f56aiSession.GetPlayer())
+            f56aiSession.LogoutPlayer(false);
+        else
+            delete f56aiPaladin;
+    }
+    f56aiSessionCleaned = f56aiSession.GetPlayer() == nullptr;
+    f56aiPlayerDetached =
+        !f56aiPaladinGuid || map.GetPlayer(f56aiPaladinGuid) == nullptr;
+    f56aiPassed = f56aiPaladinCreated && f56aiRankChainReady &&
+        !f56aiHolyLightRanks.empty() && f56aiAllRanksReady &&
+        f56aiValidatedRanks == f56aiHolyLightRanks.size() &&
+        f56aiSessionCleaned && f56aiPlayerDetached;
+    sLog.Out(LOG_BASIC, f56aiPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56ai Paladin Holy Light all-rank direct-Heal profile: paladinCreated=%u firstSpell=%u chainRanks=%u ranksValidated=%u referenceCastTimeMs=%u chainReady=%u allRanksReady=%u badSpell=%u sessionCleaned=%u playerDetached=%u.",
+        f56aiPaladinCreated ? 1u : 0u, f56aiFirstSpellId,
+        static_cast<uint32>(f56aiHolyLightRanks.size()),
+        f56aiValidatedRanks, f56aiReferenceCastTimeMs,
+        f56aiRankChainReady ? 1u : 0u,
+        f56aiAllRanksReady ? 1u : 0u,
+        f56aiBadSpellId, f56aiSessionCleaned ? 1u : 0u,
+        f56aiPlayerDetached ? 1u : 0u);
+    if (f56aiPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F56ai discovered every Holy Light rank from Core's loaded spell_chain, learned the complete chain on a real Paladin Player, and verified identical single-target direct-Heal shape, nonzero matching cast time, Mana power and no script/area/equipment/reagent/totem requirements; no spell was cast and no healer action was registered.");
+
     // F57d: carry F57b's negative Prepare proof across every H2 Shaman
     // Lesser Healing Wave rank. A regression that accidentally admits one
     // rank is interrupted immediately, before its delayed Heal can land.
@@ -22449,10 +22614,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f56aiPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

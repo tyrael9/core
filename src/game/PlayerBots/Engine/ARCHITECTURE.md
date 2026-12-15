@@ -289,7 +289,7 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (refreshed 2026-12-14 PT; see ROADMAP.md for detailed evidence)
+## 17. Current implementation status (refreshed 2026-12-15 PT; see ROADMAP.md for detailed evidence)
 
 The canonical roadmap is ROADMAP.md. The Engine/Core substrate and Group/Raid coordination foundations are implemented and accepted at their documented scopes; this does not mean a complete/playable autonomous combat AI exists.
 
@@ -300,17 +300,17 @@ Implemented and supported at bounded evidence levels:
 - Bounded Tank/DPS/Smite/CC, direct-Heal and spell/proc diagnostics have named Trusted/pure acceptance slices, but those policies remain test-only unless explicitly documented as registered.
 
 Still gated:
-- Phase 6 H3/H5 healer safety is incomplete. F56ai accepts the nine-rank Holy Light profile audit; F56aj proves all nine ranks fail closed in the instant-only estimator; F56ak proves all nine are rejected by real Core Prepare before authorization, with exact Failed terminals and no side effects. These are negative-only gates, not a successful Heal impact or Paladin adapter. Whole-action effect/proc/threat closure and safe timed-cast/impact revalidation remain open.
+- Phase 6 H3/H5 healer safety is incomplete. F56ai accepts the nine-rank Holy Light profile audit; F56aj proves all nine ranks fail closed in the instant-only estimator; F56ak proves all nine are rejected by real Core Prepare before authorization, with exact Failed terminals and no side effects. F56al and F56am additionally accept named normal-Player Holy Light Core impact/threat diagnostics: self-recipient 49 HP with three live references at 4.083 threat each, then a distinct same-Map friendly recipient 47 HP with three recipient references at 3.917 each and no caster-decoy threat. F56an implements the same-Group/Map/Instance recipient context; its isolated fixture and downstream simulator assertions passed Trusted run [#49504509774](https://github.com/tyrael9/core/actions/runs/49504509774), but the outer workflow stopped on obsolete F54r/F54s harness log tokens. A corrected harness rerun through aggregate Runtime PASS is pending. These are bounded diagnostics only: no positive Bot timed-cast admission, Paladin adapter or healer action is accepted; whole-action effect/proc/threat closure remains open.
 - No Priest/Paladin/Shaman/Druid healing action is production-registered. Keep unknown graphs fail-closed and the `m_timer > 0` veto.
 - Phase 7A Tank and 7B DPS remain partial/test-only; no combat role strategy is production-registered.
 - Phase 8 generic raid-wide encounter strategy and encounter modules have not started.
 
 NewEngine remains an exclusive development authority with no Legacy policy fallback, not a complete/playable combat AI. CI/Trusted simulator evidence is limited to executed paths; in-game quality and deployment remain separate acceptance gates.
 
-## 18. Immediate next implementation sequence (refreshed 2026-12-14 PT)
+## 18. Immediate next implementation sequence (refreshed 2026-12-15 PT)
 
 1. Continue the Phase 6 healer safety roadmap without widening production permissions: H3 supported AuraScript/proc/ScriptEffect and child-effect closure, exact recipient/threat accounting, and named Group/Map/timeout/teardown lifecycle gates remain in progress.
-2. H5 has accepted F56ai profile discovery plus F56aj/F56ak all-rank negative estimator/Prepare gates, but remains open. Next add a Core-only normal-Player Holy Light impact/threat diagnostic, including live hostile-reference changes during the cast; do not enable NewEngine positive cast-time admission. Continue whole-action direct-Heal threat/proc closure and audit Flash of Light 19750→19993 separately.
+2. H5 remains open after F56al/F56am normal-Player Holy Light impact/threat diagnostics. F56an adds same-Group/Map/Instance recipient-context coverage, but its first Trusted simulator pass was blocked only by stale F54r/F54s harness log tokens; rerun after correcting those matchers and require aggregate Runtime PASS. Do not enable NewEngine positive cast-time admission. Continue whole-action direct-Heal threat/proc closure and audit Flash of Light 19750→19993 separately.
 3. Keep bounded Phase 7A Tank and 7B DPS work test-only while broadening only against the named Core-backed gates in ROADMAP.md. The Group/Raid-wide authority remains global across all subgroups and Maps.
 4. Phase 8 generic raid-wide encounter strategy and encounter modules remain downstream and not started.
 

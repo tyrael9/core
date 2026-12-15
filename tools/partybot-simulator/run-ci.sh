@@ -1443,7 +1443,7 @@ if [[ -z "$f54r_expected_guid" ]]; then
     echo "[PartyBotSimulator] F54r expected recipient GUID was not reported." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54r_resolved_reject="$(grep -F '[PartyBotSpellAdmission] resolved self-heal shape rejected: spell=19236' "$LOG_FILE" | grep -F "targetUnit=$f54r_expected_guid" | grep -F "targetGuid=$f54r_expected_guid" | grep -F 'targetCount=1' | tail -n 1 || true)"
+f54r_resolved_reject="$(grep -F '[PartyBotSpellAdmission] resolved direct-heal shape rejected: spell=19236' "$LOG_FILE" | grep -F "targetUnit=$f54r_expected_guid" | grep -F "targetGuid=$f54r_expected_guid" | grep -F 'targetCount=1' | tail -n 1 || true)"
 if [[ -z "$f54r_resolved_reject" ]]; then
     echo "[PartyBotSimulator] F54r Core did not log the expected single resolved Group recipient before rejecting admission." | tee -a "$LOG_FILE"
     exit 1
@@ -1465,7 +1465,7 @@ if [[ -z "$f54s_expected_guid" ]]; then
     echo "[PartyBotSimulator] F54s expected departed recipient GUID was not reported." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54s_resolved_reject="$(grep -F '[PartyBotSpellAdmission] resolved self-heal shape rejected: spell=19236' "$LOG_FILE" | grep -F "targetUnit=$f54s_expected_guid" | grep -F 'targetCount=0' | grep -F 'targetGuid=0' | tail -n 1 || true)"
+f54s_resolved_reject="$(grep -F '[PartyBotSpellAdmission] resolved direct-heal shape rejected: spell=19236' "$LOG_FILE" | grep -F "targetUnit=$f54s_expected_guid" | grep -F 'targetCount=0' | grep -F 'targetGuid=0' | tail -n 1 || true)"
 if [[ -z "$f54s_resolved_reject" ]]; then
     echo "[PartyBotSimulator] F54s Core log did not prove the departed Group recipient resolved to targetCount=0 / targetGuid=0." | tee -a "$LOG_FILE"
     exit 1

@@ -300,7 +300,7 @@ Implemented and supported at bounded evidence levels:
 - Bounded Tank/DPS/Smite/CC, direct-Heal and spell/proc diagnostics have named Trusted/pure acceptance slices, but those policies remain test-only unless explicitly documented as registered.
 
 Still gated:
-- Phase 6 H3/H5 healer safety is incomplete. F56ai accepts only the all-rank Holy Light profile audit (nine ranks; 2500ms single-target friendly direct-Heal shape), not a cast or Paladin adapter. Whole-action effect/proc/threat closure and safe timed-cast/impact revalidation remain open.
+- Phase 6 H3/H5 healer safety is incomplete. F56ai accepts the nine-rank Holy Light profile audit; F56aj proves all nine ranks fail closed in the instant-only estimator; F56ak proves all nine are rejected by real Core Prepare before authorization, with exact Failed terminals and no side effects. These are negative-only gates, not a successful Heal impact or Paladin adapter. Whole-action effect/proc/threat closure and safe timed-cast/impact revalidation remain open.
 - No Priest/Paladin/Shaman/Druid healing action is production-registered. Keep unknown graphs fail-closed and the `m_timer > 0` veto.
 - Phase 7A Tank and 7B DPS remain partial/test-only; no combat role strategy is production-registered.
 - Phase 8 generic raid-wide encounter strategy and encounter modules have not started.
@@ -310,7 +310,7 @@ NewEngine remains an exclusive development authority with no Legacy policy fallb
 ## 18. Immediate next implementation sequence (refreshed 2026-12-14 PT)
 
 1. Continue the Phase 6 healer safety roadmap without widening production permissions: H3 supported AuraScript/proc/ScriptEffect and child-effect closure, exact recipient/threat accounting, and named Group/Map/timeout/teardown lifecycle gates remain in progress.
-2. H5 now has an accepted all-rank Holy Light profile audit (F56ai) but remains open. Continue the shared direct-Heal admission/threat/proc contract; audit Flash of Light 19750→19993 child closure separately. Do not admit positive cast-time spells until the Core impact-time target and complete threat-recipient set can be safely revalidated.
+2. H5 has accepted F56ai profile discovery plus F56aj/F56ak all-rank negative estimator/Prepare gates, but remains open. Next add a Core-only normal-Player Holy Light impact/threat diagnostic, including live hostile-reference changes during the cast; do not enable NewEngine positive cast-time admission. Continue whole-action direct-Heal threat/proc closure and audit Flash of Light 19750→19993 separately.
 3. Keep bounded Phase 7A Tank and 7B DPS work test-only while broadening only against the named Core-backed gates in ROADMAP.md. The Group/Raid-wide authority remains global across all subgroups and Maps.
 4. Phase 8 generic raid-wide encounter strategy and encounter modules remain downstream and not started.
 

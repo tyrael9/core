@@ -74,6 +74,29 @@ The following are already confirmed by the branch diff:
 4. **The generic AI interface knows Bot concepts.** `PlayerAI.h` defines Bot-specific cast-admission policy and item-use lifecycle callbacks.
 5. **Test fixtures enter production startup.** `Master::Run()` contains simulator-only server startup behavior, and ScriptMgr exposes fixture script replacement. These must be isolated from production daemon code.
 
+## 4.1 Spell and PlayerAI lifecycle redesign (mandatory before feature work resumes)
+
+The current `Spell` implementation is not merely an extra safety check. It creates a Bot-specific alternate cast transaction inside the authoritative Core path:
+
+- `Spell::prepare()` asks the Bot AI for an admission policy and captures Engine action/encounter/target identity.
+- `Spell` stores Bot-specific deferred Heal, direct-damage and Crowd-Control context, including Group/Map identity and hostile Threat snapshots.
+- The deferred path changes Core ordering: Aura interrupt removal, `OnSpellLaunch()`, GCD, power, reagents and ammunition can be postponed until a Bot authorization callback at impact.
+- `Spell::cast()` re-enters Bot policy after target resolution and before effects, then commits or suppresses the Core effects.
+- `SpellCaster` and `Spell::cancel()` also inspect Bot action fields for diagnostics/correlation.
+
+This is a second gameplay transaction and must be removed, not generalized or moved wholesale into another Core class.
+
+**Target replacement:**
+
+1. Engine action adapters perform their complete Possible/Useful checks and resolve GUIDs on the owning Map thread immediately before calling ordinary `Player::CastSpell` / item / attack / movement APIs.
+2. Core applies the same prepare, launch, GCD/cooldown, power/reagent/ammo, Aura interruption, target resolution, proc, threat and impact sequence to Bot-originated commands as to ordinary Player commands.
+3. If a long-running Bot cast becomes tactically stale (membership/Map/assignment/target/encounter changes), the Bot policy observes the changed value state and may cancel its own cast through the ordinary Core `InterruptSpell` API. Mana/cooldown/cast-start behavior remains ordinary Core behavior; no rollback or deferred commit is introduced.
+4. If asynchronous action-result correlation is required, add a generic, passive Spell lifecycle observer and a generic Core cast-instance identity. An observer may report prepare/start/finish/interruption facts, but must never authorize, deny, defer or reorder gameplay. Keep the Engine action-to-cast mapping in the Bot bridge, scoped to the owning Map thread; do not put ActionId, EncounterId, Bot target snapshots or Engine pointers in `Spell`.
+5. Replace the current F53/F54/H3/H5/F66m deferred-admission tests with ordinary-Core parity tests and passive observer correlation tests. Do not simply delete their coverage: prove prepare failure, successful instant/cast-time casts, delayed impact, interruption, target loss, Group/Map transfer, effects, power/reagents/ammo, GCD/cooldown, Aura/proc/threat and terminal cleanup under the standard Core path.
+6. `PlayerAI` must not expose policy-returning spell admission, pre-impact authorization or Engine-specific action callbacks to generic `Spell`, `Player`, or movement classes. Bot-specific correlation/policy belongs in `PlayerBots`; passive observations use generic observer values.
+
+**Non-negotiable parity assertion:** for an identical spell, caster state, target and server state, a Bot-issued ordinary Core cast must enter the same Core code path and have the same gameplay side effects and ordering as an ordinary Player cast. Tests may compare the two paths; they may not make Core behavior conditional on Bot origin.
+
 ## 5. Refactoring sequence
 
 ### CBA-0 — inventory and architecture gate (in progress)

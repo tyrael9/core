@@ -18284,7 +18284,7 @@ if (f54mPassed)
                         f56amRecipient, 20.0f, false,
                         SPELL_SCHOOL_MASK_NORMAL, nullptr);
                     f56amThirdReferenceAdded =
-                        lateHostile->GetThreatManager().getThreat(f56akPaladin) >
+                        lateHostile->GetThreatManager().getThreat(f56amRecipient) >
                             0.0f &&
                         f56amRecipient->GetHostileRefManager().getSize() == 3;
                 }
@@ -18380,7 +18380,7 @@ if (f54mPassed)
                 !f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL);
             f56amActualHeal =
                 f56amImpactCompleted && f56amHealGain > 0 &&
-                f56amHealthAfter <= f56akPaladin->GetMaxHealth();
+                f56amHealthAfter <= f56amRecipient->GetMaxHealth();
             f56amManaSpent = f56amManaAfter < f56amManaBefore;
             f56amSpellEventReaped =
                 f56amQueuedSpell && countF56amQueuedEvents() == 0;

@@ -17433,6 +17433,300 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: every Shaman Lesser Healing Wave rank was rejected by the real Core Prepare path before authorization, with no Heal/Mana/threat/cooldown/GCD side effects, no surviving SpellEvent, exact terminal correlation and complete threat/session cleanup. Unexpectedly admitted casts were interrupted before the simulator advanced the event queue.");
 
+    // F56ak: carry F57b's negative Prepare proof across every audited Paladin
+    // Holy Light rank. A regression that accidentally admits one
+    // rank is interrupted immediately, before its delayed Heal can land.
+    bool f56akPaladinCreated = false;
+    bool f56akSpellbookReady = true;
+    bool f56akSessionCleaned = false;
+    bool f56akPlayerDetached = false;
+    bool f56akCleanup = false;
+    bool f56akPassed = false;
+    uint32 f56akRanksAttempted = 0;
+    uint32 f56akRanksValidated = 0;
+    uint32 f56akPrepareRejected = 0;
+    uint32 f56akIntentSeen = 0;
+    uint32 f56akAuthorizationSkipped = 0;
+    uint32 f56akTerminalFailedOnce = 0;
+    uint32 f56akCurrentSpellCleared = 0;
+    uint32 f56akEventsReaped = 0;
+    uint32 f56akNoSideEffects = 0;
+    uint32 f56akReferencesRetained = 0;
+    uint32 f56akReferenceCleanup = 0;
+    uint32 f56akAdapterRestored = 0;
+    uint32 f56akBadSpellId = 0;
+    ObjectGuid f56akPaladinGuid;
+    WorldSession f56akSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f56akPaladin = nullptr;
+    if (f56aiPassed)
+        f56akPaladinCreated = CreateSimulatorPlayer(
+            map, partyFaction, f56akSession, f56akPaladin,
+            20.0f, 9.0f, 0.0f, CLASS_PALADIN, 0, RACE_HUMAN);
+    if (f56akPaladinCreated && f56akPaladin)
+    {
+        f56akPaladinGuid = f56akPaladin->GetObjectGuid();
+        for (uint32 index = 0;
+             index < f56aiHolyLightRanks.size();
+             ++index)
+        {
+            uint32 const spellId = f56aiHolyLightRanks[index];
+            SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+            if (spell && !f56akPaladin->HasSpell(spellId))
+                f56akPaladin->LearnSpell(spellId, false);
+            if (!spell || !f56akPaladin->HasSpell(spellId))
+                f56akSpellbookReady = false;
+        }
+
+        if (f56akSpellbookReady)
+        {
+            for (uint32 index = 0;
+                 index < f56aiHolyLightRanks.size();
+                 ++index)
+            {
+                uint32 const spellId = f56aiHolyLightRanks[index];
+                SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+                bool const profileReady = spell &&
+                    f56akPaladin->HasSpell(spellId) &&
+                    spell->SpellFamilyName == SPELLFAMILY_PALADIN &&
+                    spell->GetCastTime(f56akPaladin) == 2500 &&
+                    spell->powerType == POWER_MANA &&
+                    spell->Effect[0] == SPELL_EFFECT_HEAL &&
+                    spell->EffectImplicitTargetA[0] == TARGET_UNIT_FRIEND &&
+                    spell->EffectImplicitTargetB[0] == TARGET_NONE &&
+                    spell->Effect[1] == SPELL_EFFECT_NONE &&
+                    spell->Effect[2] == SPELL_EFFECT_NONE &&
+                    spell->EffectApplyAuraName[0] == 0 &&
+                    spell->EffectApplyAuraName[1] == 0 &&
+                    spell->EffectApplyAuraName[2] == 0 &&
+                    spell->EffectTriggerSpell[0] == 0 &&
+                    spell->EffectTriggerSpell[1] == 0 &&
+                    spell->EffectTriggerSpell[2] == 0 &&
+                    spell->EffectImplicitTargetA[1] == TARGET_NONE &&
+                    spell->EffectImplicitTargetA[2] == TARGET_NONE &&
+                    spell->EffectImplicitTargetB[1] == TARGET_NONE &&
+                    spell->EffectImplicitTargetB[2] == TARGET_NONE &&
+                    spell->ScriptId == 0 && spell->speed == 0.0f &&
+                    !spell->IsAreaOfEffectSpell() &&
+                    spell->IsPositiveSpell(f56akPaladin, f56akPaladin) &&
+                    spell->EquippedItemClass == -1;
+                if (!profileReady)
+                {
+                    f56akSpellbookReady = false;
+                    f56akBadSpellId = spellId;
+                    break;
+                }
+
+                ++f56akRanksAttempted;
+                uint32 const originalHealth = f56akPaladin->GetHealth();
+                uint32 const originalMana =
+                    f56akPaladin->GetPower(POWER_MANA);
+                f56akPaladin->SetHealth(std::max<uint32>(
+                    1u, f56akPaladin->GetMaxHealth() / 2u));
+                f56akPaladin->SetPower(
+                    POWER_MANA, f56akPaladin->GetMaxPower(POWER_MANA));
+                f56akPaladin->RemoveSpellCooldown(spell, false);
+                if (spell->Category)
+                    f56akPaladin->RemoveSpellCategoryCooldown(
+                        spell->Category, false);
+                f56akPaladin->ResetGCD(spell);
+
+                uint32 const healthBefore = f56akPaladin->GetHealth();
+                uint32 const manaBefore =
+                    f56akPaladin->GetPower(POWER_MANA);
+                bool const spellReadyBefore = f56akPaladin->IsSpellReady(spell);
+                bool const noGcdBefore = !f56akPaladin->HasGCD(spell);
+                float otherThreatBefore[3] = {};
+                float tankThreatBefore[3] = {};
+                bool hostilesReady = true;
+                for (uint32 hostileIndex = 0; hostileIndex < 3; ++hostileIndex)
+                {
+                    Creature* const hostile = f54nHostiles[hostileIndex].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                    {
+                        hostilesReady = false;
+                        continue;
+                    }
+                    otherThreatBefore[hostileIndex] =
+                        hostile->GetThreatManager().getThreat(healer);
+                    hostile->AddThreat(
+                        f56akPaladin, 100.0f, false,
+                        SPELL_SCHOOL_MASK_NORMAL, nullptr);
+                    tankThreatBefore[hostileIndex] =
+                        hostile->GetThreatManager().getThreat(f56akPaladin);
+                    if (std::fabs(tankThreatBefore[hostileIndex] - 100.0f) > 0.02f)
+                        hostilesReady = false;
+                }
+                bool const referencesSeeded = hostilesReady &&
+                    f56akPaladin->GetHostileRefManager().getSize() == 3;
+
+                uint64 const actionId = 0xF57D0001ULL + index;
+                uint64 const encounterId = 0xF57D1001ULL + index;
+                PlayerAI* const previousAI = f56akPaladin->AI();
+                SimulatorDeferredSpellAdmissionAI adapter(
+                    f56akPaladin, true, actionId, encounterId);
+                f56akPaladin->SetAI(&adapter);
+                SpellCastResult const castResult =
+                    referencesSeeded
+                        ? f56akPaladin->CastSpell(f56akPaladin, spell, false)
+                        : SPELL_FAILED_ERROR;
+                bool const rejectedAtPrepare = castResult == SPELL_FAILED_ERROR;
+                if (rejectedAtPrepare)
+                    ++f56akPrepareRejected;
+                if (adapter.intentCalls == 1)
+                    ++f56akIntentSeen;
+                if (adapter.authorizeCalls == 0)
+                    ++f56akAuthorizationSkipped;
+
+                // If a future Core change admits any of these spells, cancel
+                // that cast before advancing its SpellEvent queue. The fixture
+                // must never accidentally apply a real Heal as part of a
+                // negative admission regression.
+                if (f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+                    f56akPaladin->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                auto countF56akQueuedEvents = [&]() -> uint32
+                {
+                    uint32 count = 0;
+                    for (auto const& event : f56akPaladin->m_Events.GetEvents())
+                    {
+                        SpellEvent* const spellEvent =
+                            dynamic_cast<SpellEvent*>(event.second);
+                        Spell* const pendingSpell =
+                            spellEvent ? spellEvent->GetSpell() : nullptr;
+                        if (pendingSpell &&
+                            pendingSpell->GetPartyBotTraceActionId() == actionId)
+                            ++count;
+                    }
+                    return count;
+                };
+                for (uint32 tick = 0;
+                     countF56akQueuedEvents() != 0 && tick < 20;
+                     ++tick)
+                    f56akPaladin->Unit::Update(50, 50);
+                bool const eventsReaped = countF56akQueuedEvents() == 0;
+                if (eventsReaped)
+                    ++f56akEventsReaped;
+
+                bool const terminalFailedOnce =
+                    adapter.terminalCalls == 1 &&
+                    adapter.terminalActionId == actionId &&
+                    adapter.terminalEncounterId == encounterId &&
+                    adapter.terminalEngineAction &&
+                    !adapter.terminalSuccess &&
+                    !adapter.terminalInterrupted;
+                if (terminalFailedOnce)
+                    ++f56akTerminalFailedOnce;
+                bool const currentSpellCleared =
+                    f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+                if (currentSpellCleared)
+                    ++f56akCurrentSpellCleared;
+
+                uint32 const healthAfter = f56akPaladin->GetHealth();
+                uint32 const manaAfter =
+                    f56akPaladin->GetPower(POWER_MANA);
+                bool const spellReadyAfter = f56akPaladin->IsSpellReady(spell);
+                bool const noGcdAfter = !f56akPaladin->HasGCD(spell);
+                float threatDelta = 0.0f;
+                for (uint32 hostileIndex = 0; hostileIndex < 3; ++hostileIndex)
+                {
+                    Creature* const hostile = f54nHostiles[hostileIndex].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                    {
+                        hostilesReady = false;
+                        continue;
+                    }
+                    threatDelta += std::fabs(
+                        hostile->GetThreatManager().getThreat(f56akPaladin) -
+                        tankThreatBefore[hostileIndex]);
+                }
+                bool const referencesRetained =
+                    f56akPaladin->GetHostileRefManager().getSize() == 3;
+                if (referencesRetained)
+                    ++f56akReferencesRetained;
+                bool const noSideEffects =
+                    healthAfter == healthBefore && manaAfter == manaBefore &&
+                    threatDelta < 0.01f && spellReadyBefore && spellReadyAfter &&
+                    noGcdBefore && noGcdAfter;
+                if (noSideEffects)
+                    ++f56akNoSideEffects;
+
+                f56akPaladin->GetHostileRefManager().deleteReferences();
+                bool referenceRowsClean =
+                    f56akPaladin->GetHostileRefManager().getSize() == 0;
+                for (uint32 hostileIndex = 0; hostileIndex < 3; ++hostileIndex)
+                {
+                    Creature* const hostile = f54nHostiles[hostileIndex].creature;
+                    if (!hostile || !hostile->IsInWorld())
+                    {
+                        referenceRowsClean = false;
+                        hostilesReady = false;
+                        continue;
+                    }
+                    if (std::fabs(hostile->GetThreatManager().getThreat(f56akPaladin)) > 0.02f ||
+                        std::fabs(hostile->GetThreatManager().getThreat(healer) -
+                                  otherThreatBefore[hostileIndex]) > 0.02f)
+                        referenceRowsClean = false;
+                }
+                if (referenceRowsClean)
+                    ++f56akReferenceCleanup;
+
+                f56akPaladin->SetAI(previousAI);
+                bool const adapterRestored = f56akPaladin->AI() == previousAI;
+                if (adapterRestored)
+                    ++f56akAdapterRestored;
+                f56akPaladin->SetHealth(originalHealth);
+                f56akPaladin->SetPower(POWER_MANA, originalMana);
+                f56akPaladin->RemoveSpellCooldown(spell, false);
+                if (spell->Category)
+                    f56akPaladin->RemoveSpellCategoryCooldown(spell->Category, false);
+                f56akPaladin->ResetGCD(spell);
+
+                bool const rankPassed = referencesSeeded && rejectedAtPrepare &&
+                    adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
+                    terminalFailedOnce && currentSpellCleared && eventsReaped &&
+                    referencesRetained && noSideEffects && referenceRowsClean &&
+                    adapterRestored;
+                if (rankPassed)
+                    ++f56akRanksValidated;
+                else
+                    f56akBadSpellId = spellId;
+            }
+        }
+
+        f56akPaladin->GetHostileRefManager().deleteReferences();
+    }
+
+    if (f56akPaladin)
+    {
+        if (f56akSession.GetPlayer())
+            f56akSession.LogoutPlayer(false);
+        else
+            delete f56akPaladin;
+    }
+    f56akSessionCleaned = f56akSession.GetPlayer() == nullptr;
+    f56akPlayerDetached =
+        !f56akPaladinGuid || map.GetPlayer(f56akPaladinGuid) == nullptr;
+    f56akCleanup = f56akSessionCleaned && f56akPlayerDetached &&
+        f56akReferenceCleanup == 9;
+    f56akPassed = f56akPaladinCreated && f56akSpellbookReady &&
+        f56akRanksAttempted == 9 && f56akRanksValidated == 9 &&
+        f56akPrepareRejected == 9 && f56akIntentSeen == 9 &&
+        f56akAuthorizationSkipped == 9 && f56akTerminalFailedOnce == 9 &&
+        f56akCurrentSpellCleared == 9 && f56akEventsReaped == 9 &&
+        f56akNoSideEffects == 9 && f56akReferencesRetained == 9 &&
+        f56akAdapterRestored == 9 && f56akCleanup;
+    sLog.Out(LOG_BASIC, f56akPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F56ak all-rank Paladin Holy Light Prepare veto: paladinCreated=%u spellbook=%u ranksAttempted=%u ranksValidated=%u prepareRejected=%u intentSeen=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventsReaped=%u noSideEffects=%u referencesRetained=%u adapterRestored=%u referenceCleanup=%u badSpell=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
+        f56akPaladinCreated ? 1u : 0u, f56akSpellbookReady ? 1u : 0u,
+        f56akRanksAttempted, f56akRanksValidated, f56akPrepareRejected,
+        f56akIntentSeen, f56akAuthorizationSkipped, f56akTerminalFailedOnce,
+        f56akCurrentSpellCleared, f56akEventsReaped, f56akNoSideEffects,
+        f56akReferencesRetained, f56akAdapterRestored, f56akReferenceCleanup,
+        f56akBadSpellId, f56akSessionCleaned ? 1u : 0u,
+        f56akPlayerDetached ? 1u : 0u, f56akCleanup ? 1u : 0u);
+    if (f56akPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: every Paladin Holy Light rank was rejected by the real Core Prepare path before authorization, with no Heal/Mana/threat/cooldown/GCD side effects, no surviving SpellEvent, exact terminal correlation and complete threat/session cleanup. Unexpectedly admitted casts were interrupted before the simulator advanced the event queue.");
+
     // F54v: observe a real non-triggered instant direct heal while its
     // Core Spell is still PREPARING with a zero timer and queued SpellEvent.
     // The value-only timeline must retain it at arrivalMs=0 before Core applies
@@ -22696,10 +22990,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f56akPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F56ak all-rank Holy Light Prepare veto, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

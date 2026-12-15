@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+# Ratchet only the Core seams already migrated behind generic observers.
+# Intentionally excluded until their own refactors are complete:
+# Spell, Player, PlayerAI, Movement, Group, World, ScriptMgr and Master.
+generic_core_files=(
+    "src/game/Maps/Map.cpp"
+    "src/game/Maps/Map.h"
+    "src/game/Maps/MapManager.cpp"
+    "src/game/Maps/MapRuntimeObserver.h"
+    "src/game/Maps/MapRuntimeObserver.cpp"
+    "src/game/Objects/Unit.cpp"
+    "src/game/AI/PlayerDamageObserver.h"
+    "src/game/AI/PlayerDamageObserver.cpp"
+    "src/game/Objects/SpellCaster.cpp"
+)
+
+for relative_path in "${generic_core_files[@]}"; do
+    source_file="$ROOT/$relative_path"
+    if [[ ! -f "$source_file" ]]; then
+        echo "::error::Missing audited Core boundary file: $relative_path"
+        exit 1
+    fi
+
+    if grep -nE '(^|[^[:alnum:]_])PartyBot([[:alnum:]_]|$)|partybot|PartyCoordinator|m_partyBot|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"][^">]*(PlayerBots|Engine)/' "$source_file"; then
+        echo "::error::PartyBot/Engine coupling found in migrated generic Core file: $relative_path"
+        exit 1
+    fi
+done
+
+# The observer contracts must stay passive: no action admission, authorization,
+# pre-impact policy or Engine action identity is allowed in these generic APIs.
+observer_headers=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/AI/PlayerDamageObserver.h"
+)
+if grep -nE 'PartyBot|partybot|PartyCoordinator|ActionId|EncounterId|EngineAction|Admission|Authorize|PreImpact' "${observer_headers[@]}"; then
+    echo "::error::A generic Core observer contract contains Bot/Engine policy or identity."
+    exit 1
+fi
+
+echo "[CoreBoundary] PASS: migrated generic Map/Unit/SpellCaster observer seams contain no PartyBot policy dependency."
+echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

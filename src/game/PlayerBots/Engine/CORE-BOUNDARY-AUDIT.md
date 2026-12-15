@@ -1,10 +1,10 @@
 # Core Boundary Audit and Decoupling Plan
 
-**Status:** Architecture Gate active; first-pass inventory complete, source-by-source disposition and refactoring in progress.  
+**Status:** Architecture Gate active; first-pass inventory complete; source migration in progress; ARM64/Trusted acceptance remains pending.  
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited branch head for this inventory:** `c136e1550e0bf09cf0717bc2ee329027552d606a`
+**Audited source head for this inventory:** `7464846b26e222713b7bda9fa39daa1c1cd06c7f`
 
 ## 1. Decision
 
@@ -111,11 +111,19 @@ This is a second gameplay transaction and must be removed, not generalized or mo
 Recommended order:
 
 1. `Spell.cpp/.h` and `PlayerAI.h`: remove the Bot-specific deferred spell transaction and replace only the necessary result telemetry with a generic passive lifecycle seam. Bot casts must use ordinary Core semantics.
-2. `Unit.cpp`: remove direct PartyCoordinator/Engine observation calls and restore Core-owned proc accounting without Engine dependencies.
-3. `Map.cpp` / `MapManager.cpp`: move frame capture, Group/Raid reducer/producer/arbitration and partition retirement behind a dedicated bridge; Core keeps only generic, value-only hooks.
-4. `Player.cpp/.h`, `Group.cpp/.h`, `World.cpp`: move Bot-specific generations and callbacks into the bridge or make any retained lifetime/event API fully generic.
-5. Movement files and `SpellCaster.cpp/.h`: remove Engine-specific commands, state and logging from generic classes; keep only reusable primitives after review.
-6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate all simulator-only facilities into a dedicated non-production target/runner.
+2. **Verify the source-migrated observation seams:** `Unit.cpp` now publishes generic value-only damage observations; `Map.cpp` / `MapManager.cpp` now expose generic lifecycle/frame notifications, while `PartyBotMapObserver` owns Map capture and World-thread Group/Raid coordination. Preserve exact event timing, data parity, owner-thread guarantees and no-observer behavior; do not mark these slices accepted until Trusted runtime passes.
+3. `Player.cpp/.h` and `PlayerAI.h`: remove Bot-specific item-use aggregation and policy-returning callbacks from the generic AI interface. Keep identity and lifecycle notifications only as generic passive seams; move item-use child/action aggregation into the PlayerBots adapter.
+4. Movement files: replace `MovePointForEngine`, Engine action/encounter fields in `PointMovementGenerator`, and the `PlayerAI::OnPointMovementResult` channel with a generic request token/result observer. Keep ActionId/EncounterId correlation entirely in the Bot bridge; preserve legacy MovementInform semantics.
+5. `SpellCaster.cpp/.h`, `Group.cpp/.h`, `World.cpp`: remove Bot-specific logging and remaining Bot ownership from shared Core code; keep only proven generic lifetime/clock primitives and lifecycle handoffs.
+6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate simulator-only script replacement, startup and fixture sources into a dedicated non-production target/runner.
+
+### Current source and CI checkpoint — 2026-12-15 PT
+
+- The first Map/World and damage-observer bridge slices are present in source. The generic Core files no longer perform Group/Raid reducer/producer/arbitration or call PartyCoordinator directly from `Unit::DealDamage()`; the bridge owns those consumers. These remain **source-migrated / runtime-pending**, not accepted.
+- The code change at [c136e155](https://github.com/tyrael9/core/commit/c136e1550e0bf09cf0717bc2ee329027552d606a) accidentally removed the `PartyBotEngine::` qualification from two Heal observation helpers. Trusted and PR-safe Linux ARM64 builds both failed at `PartyBotMapObserver.cpp` lines 179/197 with those two names unresolved. Pure Engine tests and Configure passed; the simulator was not reached.
+- [7464846](https://github.com/tyrael9/core/commit/7464846b26e222713b7bda9fa39daa1c1cd06c7f) restores the namespace qualification only; no Heal policy or Core gameplay behavior changes. Its Trusted push run [#49631411435](https://github.com/tyrael9/core/actions/runs/49631411435) and PR-safe run [#49631424466](https://github.com/tyrael9/core/actions/runs/49631424466) are the authoritative validation for this repair. At this document checkpoint, both ARM64 jobs have passed pure tests, report collection and Configure; the server build is still running. No compile or Trusted-runtime acceptance is claimed until those jobs and the Core-backed simulator/aggregate Runtime wrapper finish.
+- Documentation-only runs on [63611d8](https://github.com/tyrael9/core/commit/63611d8fe3b62d98f1406d807b7e6e8a9e8df6fa) correctly skipped the heavy ARM64 job and are not code-build evidence.
+- Feature tracks remain paused. The next critical implementation target is the Spell/PlayerAI alternate cast transaction; do not resume H3/H5, Tank, DPS, CC registration or Phase 8 work during this audit.
 
 ### CBA-2 — acceptance and regression (not started)
 
@@ -140,4 +148,4 @@ H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work rem
 - **2026-12-15 — Map/World observation bridge slice:** moved Map-local value collection and World-thread Group/Raid roster publication, reduction, candidate production, arbitration and lifecycle invalidation behind the generic `MapRuntimeObserver` interface. Core `Map` / `MapManager` no longer include Engine headers or execute Engine registries/coordinators. The PartyBot bridge preserves Map-owned reads and World-thread global assignment authority. The standalone observer suite now covers no-subscriber behavior, duplicate registration after slot reuse and observer detach. Trusted Core-runtime acceptance remains pending.
 - **2026-12-15 — damage observer bridge slice:** `Unit::DealDamage()` emits generic value-only `PlayerDamageObservation` through the optional Core observer hub. The PartyBot bridge copies scalar facts into `PartyCoordinator` on the same Map thread. `Unit.cpp` no longer imports `PartyCoordinator`; its per-actor `PlayerAI::OnDamageTaken` remains a generic callback. Registration is tied to Bot-manager load and is removed after Map workers stop. A standalone no-subscriber/multi-subscriber/value-preservation regression is included. This slice remains provisional pending Trusted runtime.
 
-- **2026-12-15:** Architecture Gate accepted. Initial inventory found 23 changed `src/game` paths outside `PlayerBots/` plus `src/mangosd/Master.cpp`; the high-risk areas are Spell, Unit, Map/MapManager, PlayerAI, and simulator startup. No gameplay track is resumed by this document update.
+- **2026-12-15:** Architecture Gate accepted. Initial inventory found 23 changed `src/game` paths outside `PlayerBots/` plus `src/mangosd/Master.cpp`; the high-risk areas are Spell, PlayerAI, item-use callbacks, movement and simulator startup. Map/World and Unit observer migrations are present in source but still await Trusted runtime acceptance. No gameplay track is resumed by this document update.

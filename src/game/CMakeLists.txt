@@ -59,6 +59,7 @@ set (game_SRCS
     AI/PetAI.cpp
     AI/PetEventAI.cpp
     AI/PlayerAI.cpp
+    AI/PlayerDamageObserver.cpp
     AI/ScriptedAI.cpp
     AI/ScriptedEscortAI.cpp
     AI/ScriptedFollowerAI.cpp
@@ -190,6 +191,7 @@ set (game_SRCS
     PacketBroadcast/MovementBroadcaster.cpp
     PacketBroadcast/PlayerBroadcaster.cpp
     PlayerBots/PartyBotAI.cpp
+    PlayerBots/PartyBotDamageObserver.cpp
     PlayerBots/Engine/DecisionTrace.cpp
     PlayerBots/Engine/PartyCoordinator.cpp
     PlayerBots/Engine/PartyBotEngine.cpp

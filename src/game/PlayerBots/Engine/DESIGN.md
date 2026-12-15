@@ -6,6 +6,15 @@ Build a dependable Group/Raid-wide PartyBotEngine for the deployed Vanilla 1.12.
 
 This is an independent decision engine implemented against the pinned vMaNGOS C++14 Core. It is not a rewrite of the Player/session/group runtime, and it is not a per-role migration that lets old and new policies compete.
 
+
+## 1A. Core boundary and integration model
+
+The Engine is an in-process, plugin-like policy module, not a second implementation of Core gameplay. It reads value-only observations and sends commands through a narrow adapter on the owning Map thread. The same Core cast/attack/movement/item APIs and the same game rules must apply to Bots and ordinary Players.
+
+Core-side changes are limited to small, optional, domain-neutral observation or command seams where an existing API is insufficient. Generic Core gameplay code must not include PartyBotEngine headers, store PartyBot-specific fields, invoke Group/Raid policy, or branch on Bot/Engine origin to alter cast, resource, GCD, cooldown, Aura, proc, threat or movement semantics. Core-backed simulator orchestration belongs in a separate test target, not production server startup.
+
+This boundary is normative. The branch is currently in an **Architecture Gate / Core Boundary Audit** workstream: feature-track implementation (H3/H5, Tank, DPS and encounter behavior) is paused until the audit inventory is reviewed, deep coupling is removed or replaced with approved generic seams, and the required regression gates pass. See `CORE-BOUNDARY-AUDIT.md` and `ROADMAP.md`.
+
 ## 2. Compatibility and operational baseline
 
 - Core baseline: `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`

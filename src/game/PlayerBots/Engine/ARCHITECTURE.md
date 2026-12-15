@@ -6,6 +6,25 @@ Build a complete, independent, raid-wide cooperative AI for the deployed Vanilla
 
 The goal is not to incrementally patch or rename existing class rotations. PartyBotEngine is the sole decision authority for every Bot decision it owns and composes generic, class, role, Group/Raid and encounter strategies into one decision loop.
 
+
+## 1A. Normative Core boundary — plugin-like Engine, thin adapter
+
+PartyBotEngine is an in-process, plugin-like policy module. “Plugin-like” describes the dependency and responsibility boundary; it does not claim that the current vMaNGOS server provides a dynamically loadable plugin ABI. The Engine consumes value-only observations and issues commands through a narrow Core adapter on the owning Map thread. The Core remains authoritative for game rules and executes those commands with its ordinary Player/Unit/Spell/Movement semantics.
+
+The following are architectural constraints, not optional cleanup preferences:
+
+1. **Policy stays in PartyBotEngine.** Class, role, healing, tanking, DPS, threat, target ownership, Group/Raid assignment, encounter and action-selection decisions belong under `PlayerBots/Engine`. Generic Core classes must not call Engine policy, coordinators, registries, assignment authorities or simulator code.
+2. **Core executes ordinary commands.** Bot actions should call existing Core APIs (for example `Player::CastSpell`, `Player::Attack`, `MotionMaster` and item-use APIs) through audited adapters. Core applies its normal validation, cast time, GCD, cooldown, power, Aura, proc, threat, movement and item semantics. A Bot-originated action must not cause a special reordering, deferral or bypass of those semantics.
+3. **No Bot-specific branches in generic gameplay paths.** Do not add `m_partyBot*` state, `PartyBotEngine` includes/namespaces, Bot-specific enums, or checks such as “if Engine action” to generic `Spell`, `Unit`, `Player`, `Group`, `Map`, `SpellCaster`, `MotionMaster`, `World` or other shared Core code.
+4. **Only narrow, domain-neutral Core seams may remain.** Where existing APIs cannot expose a required lifecycle fact, add the smallest reusable observer/command seam. It must be optional, default to no-op, carry generic Core values/identity rather than PartyBot types, and must not make tactical decisions or alter ordinary gameplay behavior. Prefer one documented bridge boundary over scattered hooks.
+5. **Observation is value-only.** Copy GUIDs, generations, timestamps and scalar facts on the owning thread. Do not retain Core object pointers or dereference foreign-Map objects across worker threads. Cross-Map Group/Raid authority remains in the Engine's World-thread coordinator.
+6. **Test infrastructure is not production gameplay.** Core-backed simulator setup, script swapping, fixture-only spell diagnostics and test database orchestration must live in a dedicated test target/runner, not in the production `mangosd` startup path or generic runtime classes.
+7. **Every Core touchpoint is auditable.** Any retained Core-side change needs an entry in `CORE-BOUNDARY-AUDIT.md` documenting why existing APIs are insufficient, why the seam is generic, its thread/lifetime contract, ordinary-Player behavior, and the tests that protect it.
+
+A required design test is: *Could an unrelated Core subsystem or a different in-process AI consumer use this seam without knowing PartyBot exists?* If not, the seam is too Bot-specific and must be moved behind the adapter or generalized.
+
+Until the Core boundary audit is closed, new Healer/Tank/DPS/encounter behavior and new Bot-specific Core hooks are paused. Existing named milestones and their historical test evidence remain recorded, but they do not grandfather deep Core coupling into the target architecture.
+
 Research and API boundaries:
 - RESEARCH-CMANGOS.md
 - RESEARCH-AZEROTHCORE.md

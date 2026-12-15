@@ -1,3 +1,22 @@
+# Core-boundary audit acceptance gates (2026-12-15 PT)
+
+Feature-track tests are paused. During the Architecture Gate, tests must establish that the Engine uses ordinary Core commands and that Core integration is generic and passive.
+
+Required acceptance before feature work resumes:
+
+1. **Dependency boundary:** a source-level check rejects `PlayerBots/Engine` includes/namespaces, Bot-specific enums and `m_partyBot*` fields from generic Core gameplay files. Any allow-list entry must point to a documented generic bridge seam.
+2. **Spell parity:** normal Player casts and Bot-issued ordinary casts use the same `Spell::prepare`, launch, GCD/cooldown, power/reagent/ammo, Aura interruption, proc and effect ordering. No Bot-specific deferred transaction remains in `Spell`.
+3. **Observer behavior:** optional lifecycle observers are no-op when absent, passive (cannot authorize/deny or reorder gameplay), map-thread/world-thread confined as documented, and return only stable value identities/results.
+4. **Damage/proc parity:** `Unit` owns vanilla damage and Aura proc semantics only. Encounter observations are delivered through the bridge without changing charge consumption, proc eligibility or damage application.
+5. **Map/Group boundary:** Core update code calls only narrow bridge lifecycle entry points. Roster snapshots and Group/Raid producer/reducer/arbitration are implemented outside generic Core classes; no Core object pointer crosses Map threads.
+6. **Movement/item parity:** Bot commands use ordinary Core movement/item APIs. Terminal/correlation observation must not change generator semantics, item fan-out, charge consumption or item destruction.
+7. **Test isolation:** simulator fixtures and ScriptMgr replacement are not reachable from the production `mangosd` startup path or linked into the production server target unless strictly required by the runtime Engine (and separately justified).
+8. **Build/runtime:** pure Engine tests, normal Linux ARM64 / Vanilla 5875 server build, simulator/test-target build, Trusted Core-backed scenarios, cleanup and aggregate Runtime PASS all succeed.
+
+During this gate, existing regressions may be retained or adapted as safety nets. Do not delete tests until equivalent or stronger tests prove the new architecture. Do not mark H3/H5 or any combat role complete as a side effect of passing the boundary audit.
+
+---
+
 ## Phase 7C owner lifecycle and 7C.6 Heal responsibility — refreshed 2026-12-14 PT
 
 This document uses master roadmap numbering. The Group/Raid track-local Phase 1–5 labels map to 7C.1–7C.5; existing simulator marker strings remain unchanged for traceability. The older Foundation Phases 0–5 and simulator Stages A–G remain a separate, useful Engine/Core substrate. One complete Core Group/Raid remains the only tactical domain; Map partitions and subgroups are never independent planners.

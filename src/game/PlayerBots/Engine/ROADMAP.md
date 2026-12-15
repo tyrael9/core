@@ -1,3 +1,15 @@
+# Architecture Gate — Core boundary audit (2026-12-15 PT)
+
+**Current workstream:** Core-boundary audit and decoupling.  
+**Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until this gate is closed.  
+**Reason:** the implementation has accumulated Bot/Engine-specific policy and state in generic Core execution paths, most notably Spell, Unit and Map/MapManager. This violates the newly adopted plugin-like Engine / thin Core bridge boundary.
+
+This gate does not erase or downgrade historical accepted milestones. Their documented test scopes remain valid evidence for the behavior they exercised, but their current Core integration is provisional and must pass the boundary audit before feature work resumes.
+
+**Resume criteria:** CBA-0 inventory/review, CBA-1 deep-coupling removal, and CBA-2 regression/build acceptance in [CORE-BOUNDARY-AUDIT.md](CORE-BOUNDARY-AUDIT.md) must all be complete. Regression CI may run during the pause; new gameplay capability work may not.
+
+---
+
 **Architecture scope decision — 2026-12-08:** PartyBotEngine is one Group/Raid-wide cooperative AI. The complete Core Group, including human Players and Bots across every subgroup, is one tactical domain and one assignment namespace. Every Bot executes locally, but no Bot or subgroup plans independently. Five-Player fixtures remain regression samples, not the product boundary. Map/instance shards are observation/execution boundaries only. See ENCOUNTER-ARCHITECTURE.md and the normative GROUP-RAID-CONTRACT.md.
 
 ## Master roadmap hierarchy and numbering (canonical)

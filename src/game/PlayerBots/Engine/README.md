@@ -4,6 +4,15 @@ Independent Group/Raid-coordinated AI for the pinned Vanilla 1.12.1 / build 5875
 
 ## Current status (refreshed 2026-12-15 PT)
 
+## Architecture Gate — Core boundary audit (2026-12-15 PT)
+
+**Feature-track status: paused.** The immediate work is to make PartyBotEngine a plugin-like in-process policy module behind a thin, generic Core bridge. The Engine should read value-only observations and issue ordinary Core commands; generic Core gameplay paths must not contain Bot-specific policy, deferred spell semantics, Engine registries or simulator orchestration.
+
+The first-pass inventory identified 23 changed `src/game` paths outside `PlayerBots/`, plus `src/mangosd/Master.cpp`. The critical review targets are `Spell.cpp/.h`, `Unit.cpp`, `Map.cpp` / `MapManager.cpp`, `PlayerAI.h` and simulator startup. H3/H5, Tank, DPS and encounter feature work resumes only after the Core-boundary audit and its regression gates are complete. Previously accepted milestones remain historical, bounded evidence; they do not waive this gate.
+
+See [CORE-BOUNDARY-AUDIT.md](CORE-BOUNDARY-AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md).
+
+
 **Overall position:** Phase 6 healer and Phase 7 combat coordination remain in progress; bounded Tank/DPS/Smite/CC evidence is still test-only and no combat role is production-registered. One complete Group/Raid remains the sole tactical domain; no subgroup or Map shard plans independently. This is not yet a complete/playable autonomous combat AI. Phase 8 encounter strategies have not started.
 
 **Master Phase 7C — Group/Raid-wide coordination:** one complete Core Group/Raid (human Players and Bots across all subgroups) is one tactical domain and assignment namespace. Maps/subgroups are observation and execution boundaries only. Historical Group/Raid track-local Phase 1–5 labels map to 7C.1–7C.5; the earlier Foundation Phases 0–5 remain the separate Engine/Core substrate and are not renumbered.

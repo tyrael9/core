@@ -8347,9 +8347,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 if (f55qFixtureReady)
                 {
                     f55qMapPartitionGeneration =
-                        map.GetPartyBotPartitionGeneration();
+                        map.GetLifetimeGeneration();
                     f55qBindingGenerationBefore =
-                        tank->GetPartyBotBindingGeneration();
+                        tank->GetMapBindingGeneration();
                     f55qMapIdentityValid =
                         f55qMapPartitionGeneration != 0 &&
                         f55qBindingGenerationBefore != 0;
@@ -8362,7 +8362,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     GroupRosterObservation f55qRosterObservation;
                     f55qRosterObservation.group.coreGroupId = group->GetId();
                     f55qRosterObservation.group.generation =
-                        group->GetPartyBotLifetimeGeneration();
+                        group->GetLifetimeGeneration();
                     f55qRosterObservation.sampledAtMs = WorldTimer::getMSTime();
                     f55qRosterObservation.completeness =
                         ObservationCompleteness::Complete;
@@ -8390,7 +8390,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         // the end of Map::Update on this Map's owning thread.
                         map.Update(0u);
                         GroupIdentity const f55qGroupIdentity = {
-                            group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                            group->GetId(), group->GetLifetimeGeneration() };
                         std::vector<MapMemberPartitionCursor> partitionsBefore;
                         if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
                                 f55qGroupIdentity, partitionsBefore) == 1u)
@@ -8398,7 +8398,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             MapMemberPartitionCursor const& cursor = partitionsBefore.front();
                             MapPartitionIdentity const expectedPartition = {
                                 map.GetId(), map.GetInstanceId(),
-                                map.GetPartyBotPartitionGeneration() };
+                                map.GetLifetimeGeneration() };
                             f55qPartitionCapturedBefore =
                                 cursor.initialized && cursor.hasCompleteObservation &&
                                 cursor.completeness == ObservationCompleteness::Complete &&
@@ -8429,7 +8429,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 Unit* const liveVictim = observedPlayer->GetVictim();
                                 valuesMatch = valuesMatch &&
                                     member->bindingGeneration.value ==
-                                        observedPlayer->GetPartyBotBindingGeneration() &&
+                                        observedPlayer->GetMapBindingGeneration() &&
                                     member->validFields == KnownMemberObservationFieldMask() &&
                                     member->health == observedPlayer->GetHealth() &&
                                     member->maxHealth == observedPlayer->GetMaxHealth() &&
@@ -8523,10 +8523,10 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 !tank->IsInWorld() && tank->FindMap() == nullptr &&
                                 map.GetUnit(f55qLeavingGuid) == nullptr;
                             f55qBindingInvalidated =
-                                tank->GetPartyBotBindingGeneration() == 0;
+                                tank->GetMapBindingGeneration() == 0;
                             std::vector<MapMemberPartitionCursor> partitionsAfterDetach;
                             GroupIdentity const f55qDetachedGroupIdentity = {
-                                group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                                group->GetId(), group->GetLifetimeGeneration() };
                             if (f55qPartitionCapturedBefore &&
                                 MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
                                     f55qDetachedGroupIdentity, partitionsAfterDetach) == 1u)
@@ -8613,18 +8613,18 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     // assigns the Player a fresh binding generation.
                     map.Update(0u);
                     f55qBindingGenerationAfter =
-                        tank->GetPartyBotBindingGeneration();
+                        tank->GetMapBindingGeneration();
                     f55qBindingReissued =
                         f55qBindingGenerationAfter != 0 &&
                         f55qBindingGenerationAfter !=
                             f55qBindingGenerationBefore;
                     f55qPartitionIdentityStable =
                         f55qMapPartitionGeneration != 0 &&
-                        map.GetPartyBotPartitionGeneration() ==
+                        map.GetLifetimeGeneration() ==
                             f55qMapPartitionGeneration;
 
                     GroupIdentity const f55qRestoredGroupIdentity = {
-                        group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                        group->GetId(), group->GetLifetimeGeneration() };
                     std::vector<MapMemberPartitionCursor> partitionsAfterRebind;
                     if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
                             f55qRestoredGroupIdentity, partitionsAfterRebind) == 1u)
@@ -8641,7 +8641,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             rebound.partition.mapId == map.GetId() &&
                             rebound.partition.instanceId == map.GetInstanceId() &&
                             rebound.partition.lifetimeGeneration ==
-                                map.GetPartyBotPartitionGeneration() &&
+                                map.GetLifetimeGeneration() &&
                             rebound.members.size() == players.size() &&
                             rebound.epoch.value > f55qPartitionEpochAfterDetach &&
                             reboundMember != rebound.members.end() &&
@@ -8840,7 +8840,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 uint32 const f55sMembersBefore = group
                     ? group->GetMembersCount() : 0u;
                 uint64 const f55sSourceBindingBefore = tank
-                    ? tank->GetPartyBotBindingGeneration() : 0u;
+                    ? tank->GetMapBindingGeneration() : 0u;
                 uint64 f55sDestinationBinding = 0;
                 uint64 f55sSourceBindingAfterReturn = 0;
 
@@ -8923,7 +8923,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             !tank->IsInWorld() && tank->FindMap() == nullptr &&
                             map.GetUnit(f55sTankGuid) == nullptr;
                         f55sBindingInvalidated =
-                            tank->GetPartyBotBindingGeneration() == 0;
+                            tank->GetMapBindingGeneration() == 0;
 
                         f55sDestinationAddSucceeded =
                             f55sSourceRemoveSucceeded &&
@@ -8932,7 +8932,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             tank->GetMapId() == f55sDestinationMap->GetId() &&
                             tank->GetInstanceId() == f55sDestinationMap->GetInstanceId();
                         f55sDestinationBinding =
-                            tank->GetPartyBotBindingGeneration();
+                            tank->GetMapBindingGeneration();
                         f55sDestinationBindingIssued =
                             f55sDestinationAddSucceeded &&
                             f55sDestinationBinding != 0 &&
@@ -9010,7 +9010,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 {
                     map.Update(0u);
                     f55sSourceBindingAfterReturn =
-                        tank->GetPartyBotBindingGeneration();
+                        tank->GetMapBindingGeneration();
                     f55sSourceBindingReissued =
                         f55sSourceBindingAfterReturn != 0 &&
                         f55sSourceBindingAfterReturn != f55sSourceBindingBefore &&
@@ -9146,7 +9146,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 uint32 const f55tMemberCount = group
                     ? group->GetMembersCount() : 0u;
                 uint64 const f55tBindingBefore = tank
-                    ? tank->GetPartyBotBindingGeneration() : 0u;
+                    ? tank->GetMapBindingGeneration() : 0u;
 
                 f55tFixtureReady =
                     tank && priest && group && f53bCoordinator && f55tHealSpell &&
@@ -9217,7 +9217,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             !tank->IsInWorld() && tank->FindMap() == nullptr &&
                             map.GetUnit(f55tTargetGuid) == nullptr;
                         f55tBindingInvalidated =
-                            tank->GetPartyBotBindingGeneration() == 0;
+                            tank->GetMapBindingGeneration() == 0;
 
                         auto const afterRemove = f53bCoordinator->GetReservations();
                         auto hasF55tRow = [&](ActionId actionId, Guid targetGuid,
@@ -9250,7 +9250,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 tank->GetMapId() == map.GetId() &&
                                 tank->GetInstanceId() == map.GetInstanceId();
                             uint64 const bindingAfter =
-                                tank->GetPartyBotBindingGeneration();
+                                tank->GetMapBindingGeneration();
                             f55tBindingAdvanced = f55tMapAdd &&
                                 bindingAfter != 0 &&
                                 bindingAfter != f55tBindingBefore;
@@ -9324,7 +9324,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     ? f53bCoordinator->GetReservations()
                     : std::vector<Reservation>();
                 f55tCleanup = tank && tank->IsInWorld() && tank->GetMap() == &map &&
-                    tank->GetPartyBotBindingGeneration() != 0 &&
+                    tank->GetMapBindingGeneration() != 0 &&
                     tank->GetGroup() == group.get() &&
                     group->IsMember(tank->GetObjectGuid()) &&
                     std::none_of(
@@ -9634,7 +9634,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     f55uHumanPendingTeleport =
                         f55uHuman->IsBeingTeleportedFar();
                     f55uHumanRemoved = !f55uHuman->IsInWorld() &&
-                        f55uHuman->GetPartyBotBindingGeneration() == 0;
+                        f55uHuman->GetMapBindingGeneration() == 0;
                     f55uTargetRowsReleased =
                         !f55uHasReservation(
                             f55uHumanHealOwnerOneActionId,
@@ -21901,13 +21901,13 @@ if (f54mPassed)
         // Publish the complete Group roster at the World->Map boundary and
         // capture the real source Map partition before transfer.
         f67aSourcePartition = {
-            map.GetId(), map.GetInstanceId(), map.GetPartyBotPartitionGeneration() };
+            map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
         f67aOriginalDestinationPartition = {
             f54uDestinationMap->GetId(), f54uDestinationMap->GetInstanceId(),
-            f54uDestinationMap->GetPartyBotPartitionGeneration() };
+            f54uDestinationMap->GetLifetimeGeneration() };
         GroupRosterObservation f67aRoster;
         f67aRoster.group.coreGroupId = group->GetId();
-        f67aRoster.group.generation = group->GetPartyBotLifetimeGeneration();
+        f67aRoster.group.generation = group->GetLifetimeGeneration();
         f67aRoster.sampledAtMs = WorldTimer::getMSTime();
         f67aRoster.completeness = ObservationCompleteness::Complete;
         f67aRoster.rosterType = group->isRaidGroup()
@@ -21944,7 +21944,7 @@ if (f54mPassed)
             }
         }
         GroupIdentity const f67aGroupIdentity = {
-            group->GetId(), group->GetPartyBotLifetimeGeneration() };
+            group->GetId(), group->GetLifetimeGeneration() };
         if (f67aRosterPublished)
         {
             map.Update(0u);
@@ -22029,7 +22029,7 @@ if (f54mPassed)
                             {
                                 return member.memberGuid == f54uGuid.GetRawValue() &&
                                     member.bindingGeneration.value ==
-                                        f54uMember->GetPartyBotBindingGeneration();
+                                        f54uMember->GetMapBindingGeneration();
                             });
                     }
                 }
@@ -22421,7 +22421,7 @@ if (f54mPassed)
             f67aRecreatedMap->GetId() == f67aOriginalDestinationPartition.mapId &&
             f67aRecreatedMap->GetInstanceId() !=
                 f67aOriginalDestinationPartition.instanceId &&
-            f67aRecreatedMap->GetPartyBotPartitionGeneration() >
+            f67aRecreatedMap->GetLifetimeGeneration() >
                 f67aOriginalDestinationPartition.lifetimeGeneration;
 
         bool f67aRecreatedMemberAdded = false;
@@ -22437,7 +22437,7 @@ if (f54mPassed)
                 f67aRecreatedMap->Update(0u);
                 f67aRecreatedDestinationPartition = {
                     f67aRecreatedMap->GetId(), f67aRecreatedMap->GetInstanceId(),
-                    f67aRecreatedMap->GetPartyBotPartitionGeneration() };
+                    f67aRecreatedMap->GetLifetimeGeneration() };
                 std::vector<MapMemberPartitionCursor> recreated;
                 if (MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
                         f67aGroupIdentity, recreated) == 2u)
@@ -22457,7 +22457,7 @@ if (f54mPassed)
                             {
                                 return member.memberGuid == f54uGuid.GetRawValue() &&
                                     member.bindingGeneration.value ==
-                                        f54uMember->GetPartyBotBindingGeneration();
+                                        f54uMember->GetMapBindingGeneration();
                             });
                 }
             }
@@ -44597,8 +44597,8 @@ bool RunGroupLifetimeGenerationSmokeTest()
     // Their lifetime tokens must still be unique and nonzero.
     Group first;
     Group second;
-    uint64 const firstGeneration = first.GetPartyBotLifetimeGeneration();
-    uint64 const secondGeneration = second.GetPartyBotLifetimeGeneration();
+    uint64 const firstGeneration = first.GetLifetimeGeneration();
+    uint64 const secondGeneration = second.GetLifetimeGeneration();
     if (!firstGeneration || !secondGeneration ||
         firstGeneration == secondGeneration)
     {
@@ -45209,7 +45209,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
     GroupIdentity const identity = {
         group ? group->GetId() : 0u,
-        group ? group->GetPartyBotLifetimeGeneration() : 0u
+        group ? group->GetLifetimeGeneration() : 0u
     };
     phase4Identity = identity;
     phase4Authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
@@ -45334,7 +45334,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     cursor.partition.mapId == maps[i]->GetId() &&
                     cursor.partition.instanceId == maps[i]->GetInstanceId() &&
                     cursor.partition.lifetimeGeneration ==
-                        maps[i]->GetPartyBotPartitionGeneration())
+                        maps[i]->GetLifetimeGeneration())
                 {
                     mapIndex = i;
                     break;
@@ -45374,7 +45374,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     !players[playerIndex] ||
                     !players[playerIndex]->IsInWorld() ||
                     players[playerIndex]->GetMap() != maps[mapIndex] ||
-                    players[playerIndex]->GetPartyBotBindingGeneration() !=
+                    players[playerIndex]->GetMapBindingGeneration() !=
                         member.bindingGeneration.value ||
                     maps[mapIndex]->GetUnit(playerGuids[playerIndex]) !=
                         players[playerIndex])
@@ -45445,7 +45445,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     partition.partition.mapId == maps[i]->GetId() &&
                     partition.partition.instanceId == maps[i]->GetInstanceId() &&
                     partition.partition.lifetimeGeneration ==
-                        maps[i]->GetPartyBotPartitionGeneration())
+                        maps[i]->GetLifetimeGeneration())
                 {
                     mapIndex = i;
                     break;
@@ -45504,10 +45504,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                 member.partition.mapId != maps[owner]->GetId() ||
                 member.partition.instanceId != maps[owner]->GetInstanceId() ||
                 member.partition.lifetimeGeneration !=
-                    maps[owner]->GetPartyBotPartitionGeneration() ||
+                    maps[owner]->GetLifetimeGeneration() ||
                 member.mapObservation.memberGuid != member.rosterMember.guid ||
                 member.mapObservation.bindingGeneration.value !=
-                    players[playerIndex]->GetPartyBotBindingGeneration())
+                    players[playerIndex]->GetMapBindingGeneration())
                 return false;
         }
         uint32 const observedPlayerCount = static_cast<uint32>(
@@ -46625,7 +46625,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         // but must not remain default-initialized while the scale path looks
         // up the owner's reduced Group/Raid observation.
         phase5OwnerGuid = owner->GetObjectGuid().GetRawValue();
-        phase5OwnerBinding.value = owner->GetPartyBotBindingGeneration();
+        phase5OwnerBinding.value = owner->GetMapBindingGeneration();
 
 
         // Exercise the real owner-addressed delivery path against Core Groups
@@ -47123,7 +47123,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
             // A different live Bot on this same Map must not receive the row.
             MemberBindingGeneration otherBinding;
-            otherBinding.value = players[12]->GetPartyBotBindingGeneration();
+            otherBinding.value = players[12]->GetMapBindingGeneration();
             std::vector<AuthorizedAssignment> wrongOwnerRows;
             phase5WrongOwnerRejected = phase5Prepared &&
                 otherBinding.IsValid() &&
@@ -48872,7 +48872,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         (current.lifecycle.ownerGuid ==
                             playerGuids[4].GetRawValue() &&
                          current.ownerBinding.value ==
-                            players[4]->GetPartyBotBindingGeneration());
+                            players[4]->GetMapBindingGeneration());
                 }
             }
             phase4TransferAssignmentsRefreshed =
@@ -48888,9 +48888,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         // Two simultaneous cross-Map binding changes must not alter the
         // Group membership generation or duplicate either roster member.
         std::uint64_t const firstBinding =
-            players[4]->GetPartyBotBindingGeneration();
+            players[4]->GetMapBindingGeneration();
         std::uint64_t const secondBinding =
-            players[1]->GetPartyBotBindingGeneration();
+            players[1]->GetMapBindingGeneration();
         transferFirstRemoved =
             maps[0]->GetUnit(playerGuids[4]) == players[4];
         if (transferFirstRemoved)
@@ -48916,8 +48916,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             ownerMap[4] = 1u;
             ownerMap[1] = 2u;
             transferRebind =
-                players[4]->GetPartyBotBindingGeneration() > firstBinding &&
-                players[1]->GetPartyBotBindingGeneration() > secondBinding &&
+                players[4]->GetMapBindingGeneration() > firstBinding &&
+                players[1]->GetMapBindingGeneration() > secondBinding &&
                 players[4]->GetMap() == maps[1] &&
                 players[1]->GetMap() == maps[2];
             for (Map* map : maps)
@@ -50670,7 +50670,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         Guid const phase6jRecipientGuid =
                                                             recipient->GetObjectGuid().GetRawValue();
                                                         phase6jOldBinding =
-                                                            secondHealActor->GetPartyBotBindingGeneration();
+                                                            secondHealActor->GetMapBindingGeneration();
 
                                                         AuthorizedAssignment phase6jPreRebindAssignment;
                                                         bool const phase6jPreconditions =
@@ -50855,7 +50855,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                             phase6jMapDetached =
                                                                                 !secondHealActor->IsInWorld() &&
                                                                                 secondHealActor->FindMap() == nullptr &&
-                                                                                secondHealActor->GetPartyBotBindingGeneration() == 0u &&
+                                                                                secondHealActor->GetMapBindingGeneration() == 0u &&
                                                                                 phase6jMap->GetUnit(
                                                                                     secondHealActor->GetObjectGuid()) == nullptr;
                                                                             if (phase6jMapDetached)
@@ -50867,7 +50867,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                                     secondHealActor->GetObjectGuid().GetRawValue() ==
                                                                                         phase6jBotGuid;
                                                                             phase6jNewBinding =
-                                                                                secondHealActor->GetPartyBotBindingGeneration();
+                                                                                secondHealActor->GetMapBindingGeneration();
                                                                             phase6jBindingAdvanced =
                                                                                 phase6jMapReadded &&
                                                                                 phase6jNewBinding > phase6jOldBinding;

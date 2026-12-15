@@ -64,6 +64,17 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player)
 {
     NotifyObservers([&map,&player](MapRuntimeObserver& o){ o.OnPlayerRemovingFromMap(map,player); });
 }
+void NotifyPlayerSpellPreparing(Player& player, Spell& spell)
+{
+    NotifyObservers([&player,&spell](MapRuntimeObserver& o){ o.OnPlayerSpellPreparing(player,spell); });
+}
+void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
+                               bool success, bool interrupted)
+{
+    NotifyObservers([&player,&spell,success,interrupted](MapRuntimeObserver& o){
+        o.OnPlayerSpellFinished(player,spell,success,interrupted);
+    });
+}
 std::uint64_t NextCoreRuntimeIdentityGeneration()
 {
     std::uint64_t generation=s_nextCoreRuntimeIdentityGeneration.load(std::memory_order_relaxed);

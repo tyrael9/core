@@ -8,6 +8,7 @@
 #include "World.h"
 #include "PlayerBotMgr.h"
 #include "CombatBotBaseAI.h"
+#include "PartyBotAI.h"
 #include "Spell.h"
 #include "Engine/GroupRosterRegistry.h"
 #include "Engine/MapMemberPartitionRegistry.h"
@@ -27,6 +28,41 @@ namespace
 class PartyBotMapObserver final : public MapRuntimeObserver
 {
 public:
+    void OnPlayerSpellPreparing(Player& player, Spell& spell) override
+    {
+        if (spell.HasPartyBotItemUseCorrelation() || !spell.m_spellInfo)
+            return;
+        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
+        if (!partyBotAI)
+            return;
+
+        std::uint64_t encounterId = 0;
+        std::uint64_t traceTargetGuid = 0;
+        bool engineAction = false;
+        std::uint64_t const actionId = partyBotAI->OnSpellCastPreparing(
+            &spell, spell.m_spellInfo->Id,
+            spell.m_targets.getUnitTargetGuid().GetRawValue(),
+            encounterId, traceTargetGuid, engineAction);
+        if (actionId || encounterId || traceTargetGuid || engineAction)
+            spell.SetPartyBotTraceCorrelation(
+                actionId, encounterId, traceTargetGuid, engineAction);
+    }
+
+    void OnPlayerSpellFinished(Player& player, Spell const& spell,
+                               bool success, bool interrupted) override
+    {
+        if (!spell.GetPartyBotTraceActionId())
+            return;
+        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
+        if (partyBotAI)
+            partyBotAI->OnSpellCastFinished(
+                &spell, spell.GetPartyBotTraceActionId(),
+                spell.GetPartyBotTraceEncounterId(),
+                spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
+                spell.GetPartyBotTraceTargetGuid(), success, interrupted,
+                spell.IsPartyBotTraceEngineAction());
+    }
+
     void OnWorldMapUpdateStarting() override
     {
         // Group::MemberSlot is the authoritative offline-preserving roster. Copy

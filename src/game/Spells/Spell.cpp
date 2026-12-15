@@ -42,6 +42,7 @@
 #include "HostileRefManager.h"
 #include "MapManager.h"
 #include "Map.h"
+#include "MapRuntimeObserver.h"
 #include "ScriptMgr.h"
 #include "ObjectAccessor.h"
 #include "SharedDefines.h"
@@ -3404,22 +3405,12 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
 {
     m_spellState = SPELL_STATE_PREPARING;
 
-    // The owning PlayerAI may associate this Core Spell object with a
-    // previously traced DoCastSpell attempt. The action ID then survives
-    // synchronous instant casts and asynchronous cast/channel completion.
+    // Action correlation is a passive runtime observation. The Bot bridge owns
+    // the policy/identity mapping; generic Core Spell does not call PlayerAI.
     if (!m_partyBotTraceActionId && !m_partyBotItemUseId &&
         m_casterUnit && m_casterUnit->IsPlayer())
-    {
         if (Player* player = m_casterUnit->ToPlayer())
-        {
-            if (PlayerAI* ai = player->AI())
-                m_partyBotTraceActionId = ai->OnSpellCastPreparing(
-                    this, m_spellInfo->Id,
-                    m_targets.getUnitTargetGuid().GetRawValue(),
-                    m_partyBotTraceEncounterId, m_partyBotTraceTargetGuid,
-                    m_partyBotTraceEngineAction);
-        }
-    }
+            NotifyPlayerSpellPreparing(*player, *this);
 
     m_delayed = m_spellInfo->speed > 0.0f || CanDelaySpellDueToBatching();
 
@@ -5404,16 +5395,9 @@ void Spell::finish(bool ok)
     }
 
     if (m_partyBotTraceActionId && m_casterUnit && m_casterUnit->IsPlayer())
-    {
         if (Player* player = m_casterUnit->ToPlayer())
-        {
-            if (PlayerAI* ai = player->AI())
-                ai->OnSpellCastFinished(
-                    this, m_partyBotTraceActionId, m_partyBotTraceEncounterId,
-                    m_spellInfo->Id, m_partyBotTraceTargetGuid,
-                    ok, m_partyBotTraceInterrupted, m_partyBotTraceEngineAction);
-        }
-    }
+            NotifyPlayerSpellFinished(
+                *player, *this, ok, m_partyBotTraceInterrupted);
 
     // Clear the creature's casting target so it faces victim
     if (m_setCreatureTarget)

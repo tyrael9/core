@@ -129,7 +129,7 @@ class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
 public:
     void OnPlayerSpellPreparing(Player& player, Spell& spell) override
     {
-        if (!spell.m_spellInfo || spell.HasPartyBotItemUseCorrelation())
+        if (!spell.m_spellInfo || spell.IsCastByItem())
             return;
         SimulatorSpellLifecycleProbe* const probe =
             dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());

@@ -22696,10 +22696,10 @@ if (f54mPassed)
              finalGroupCleanupPassed ? 1u : 0u);
     if (!finalGroupCleanupPassed)
         return false;
-    if (!f54oPassed || !f56aiPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
+    if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

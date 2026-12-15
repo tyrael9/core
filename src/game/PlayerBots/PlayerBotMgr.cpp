@@ -2,6 +2,7 @@
 #include "Policies/SingletonImp.h"
 #include "PlayerBotMgr.h"
 #include "PartyBotDamageObserver.h"
+#include "PartyBotMapObserver.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
@@ -67,6 +68,7 @@ void PlayerBotMgr::LoadConfig()
 void PlayerBotMgr::Load()
 {
     RegisterPartyBotDamageObserver();
+    RegisterPartyBotMapObserver();
     // 1- Clean
     DeleteAll();
     m_bots.clear();

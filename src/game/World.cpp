@@ -54,6 +54,7 @@
 #include "Policies/SingletonImp.h"
 #include "BattleGroundMgr.h"
 #include "PlayerBots/PartyBotDamageObserver.h"
+#include "PlayerBots/PartyBotMapObserver.h"
 #include "VMapFactory.h"
 #include "GameEventMgr.h"
 #include "PoolManager.h"
@@ -206,6 +207,7 @@ void World::Shutdown()
     sPlayerBotMgr.DeleteAll();
     // Map updates have stopped; detach passive observation before Player teardown.
     UnregisterPartyBotDamageObserver();
+    UnregisterPartyBotMapObserver();
     KickAll();                                     // save and kick all players
     UpdateSessions(1);                             // real players unload required UpdateSessions call
 

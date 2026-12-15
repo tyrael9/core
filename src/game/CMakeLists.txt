@@ -137,6 +137,7 @@ set (game_SRCS
     Maps/GridStates.cpp
     Maps/InstanceData.cpp
     Maps/Map.cpp
+    Maps/MapRuntimeObserver.cpp
     Maps/MapManager.cpp
     Maps/MapPersistentStateMgr.cpp
     Maps/MapReference.cpp
@@ -192,6 +193,7 @@ set (game_SRCS
     PacketBroadcast/PlayerBroadcaster.cpp
     PlayerBots/PartyBotAI.cpp
     PlayerBots/PartyBotDamageObserver.cpp
+    PlayerBots/PartyBotMapObserver.cpp
     PlayerBots/Engine/DecisionTrace.cpp
     PlayerBots/Engine/PartyCoordinator.cpp
     PlayerBots/Engine/PartyBotEngine.cpp

@@ -46,6 +46,7 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread -I "$ROOT/src/game/PlayerBots/En
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     "$ROOT/src/game/AI/PlayerDamageObserver.cpp" \
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp" \
     "$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp" \
     -o "$OUT_DAMAGE_OBSERVER"
 "$OUT_DAMAGE_OBSERVER"

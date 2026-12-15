@@ -18,13 +18,14 @@ bool RegisterPlayerDamageObserver(PlayerDamageObserver* observer)
     if (!observer)
         return false;
     for (auto& slot : s_observers)
-    {
-        PlayerDamageObserver* current = slot.load(std::memory_order_acquire);
-        if (current == observer)
+        if (slot.load(std::memory_order_acquire) == observer)
             return true;
-        if (!current && slot.compare_exchange_strong(
-                current, observer, std::memory_order_release,
-                std::memory_order_relaxed))
+
+    for (auto& slot : s_observers)
+    {
+        PlayerDamageObserver* expected = nullptr;
+        if (slot.compare_exchange_strong(expected, observer,
+                std::memory_order_release, std::memory_order_relaxed))
             return true;
     }
     return false;

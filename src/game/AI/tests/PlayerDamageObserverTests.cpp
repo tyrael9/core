@@ -1,8 +1,18 @@
 #include "AI/PlayerDamageObserver.h"
+#include "Maps/MapRuntimeObserver.h"
 #include <cassert>
 #include <cstdint>
 namespace
 {
+class RecordingMapObserver final : public MapRuntimeObserver
+{
+public:
+    void OnWorldMapUpdateStarting() override { ++starts; }
+    void OnWorldMapUpdateFinished() override { ++finishes; }
+    unsigned starts = 0;
+    unsigned finishes = 0;
+};
+
 class RecordingObserver final : public PlayerDamageObserver
 {
 public:
@@ -48,11 +58,31 @@ int main()
     assert(first.last.spellAbsorbedAmount == 3 && first.last.spellResistedAmount == 2 &&
            first.last.spellMitigationDetailsKnown);
     assert(UnregisterPlayerDamageObserver(&first));
+    // Re-registering an already-live observer after an earlier empty slot
+    // must not install a duplicate subscription.
+    assert(RegisterPlayerDamageObserver(&second));
     NotifyPlayerDamageObservers(event);
     assert(first.calls == 1 && second.calls == 2);
     assert(UnregisterPlayerDamageObserver(&second));
     assert(!UnregisterPlayerDamageObserver(&second));
     NotifyPlayerDamageObservers(event);
     assert(second.calls == 2);
+
+    RecordingMapObserver mapObserver;
+    RecordingMapObserver mapObserverSecond;
+    assert(RegisterMapRuntimeObserver(&mapObserver));
+    assert(RegisterMapRuntimeObserver(&mapObserverSecond));
+    assert(RegisterMapRuntimeObserver(&mapObserverSecond));
+    NotifyWorldMapUpdateStarting();
+    NotifyWorldMapUpdateFinished();
+    assert(mapObserver.starts == 1 && mapObserver.finishes == 1);
+    assert(mapObserverSecond.starts == 1 && mapObserverSecond.finishes == 1);
+    assert(UnregisterMapRuntimeObserver(&mapObserver));
+    assert(RegisterMapRuntimeObserver(&mapObserverSecond));
+    NotifyWorldMapUpdateStarting();
+    assert(mapObserver.starts == 1 && mapObserverSecond.starts == 2);
+    assert(UnregisterMapRuntimeObserver(&mapObserverSecond));
+    NotifyWorldMapUpdateFinished();
+    assert(mapObserverSecond.finishes == 1);
     return 0;
 }

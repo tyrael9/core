@@ -64,11 +64,11 @@ public:
                        char const* reason, uint32 detail = 0) const final;
     uint64 OnSpellCastPreparing(Spell const* spell, uint32 spellId,
                                 uint64 coreTargetGuid, uint64& encounterId,
-                                uint64& traceTargetGuid, bool& engineAction) final;
+                                uint64& traceTargetGuid, bool& engineAction);
     void OnSpellCastFinished(Spell const* spell, uint64 actionId,
                              uint64 encounterId, uint32 spellId,
                              uint64 targetGuid, bool success,
-                             bool interrupted, bool engineAction) final;
+                             bool interrupted, bool engineAction);
     PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
         Spell const* spell) final;
     bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;

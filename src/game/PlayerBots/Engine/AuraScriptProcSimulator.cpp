@@ -641,7 +641,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     uint32 const holyLightScriptRows = holyLightScripts == sSpellScripts.end()
         ? 0u : static_cast<uint32>(holyLightScripts->second.size());
 
-    sLog.Out(LOG_BASIC, LOG_LVL_INFO,
+    sLog.Out(LOG_BASIC, LOG_LVL_BASIC,
         "[PartyBotSimulator] F56ah loaded Holy Light ScriptEffect inventory: spellId=%u family=%u icon=%u "
         "effect0=%u/%u/%u/%u/%u effect1=%u/%u/%u/%u/%u effect2=%u/%u/%u/%u/%u "
         "scriptRows=%u.",
@@ -672,7 +672,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
                 childSpellFlags = row.castSpell.flags;
             }
 
-            sLog.Out(LOG_BASIC, LOG_LVL_INFO,
+            sLog.Out(LOG_BASIC, LOG_LVL_BASIC,
                 "[PartyBotSimulator] F56ah Holy Light spell_scripts row: index=%u key=%u id=%u delay=%u "
                 "command=%u targetType=%u targetParam1=%u targetParam2=%u condition=%u "
                 "castSpellId=%u castSpellFlags=%u.",

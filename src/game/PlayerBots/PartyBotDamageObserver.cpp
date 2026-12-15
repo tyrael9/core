@@ -31,16 +31,28 @@ public:
         observed.spellId = event.spellId;
         observed.damageType = event.damageType;
         observed.occurredAtMs = event.occurredAtMs;
-        observed.physicalMitigationAmount = event.physicalMitigationAmount;
-        observed.absorbedAmount = event.absorbedAmount;
-        observed.resistedAmount = event.resistedAmount;
+        // The Core event uses -1 for an unknown resist value. The Engine value
+        // contract uses zeroed mitigation fields plus an explicit known flag.
+        // Normalize only at this adapter boundary; never rewrite Core facts.
         observed.mitigationDetailsKnown = event.mitigationDetailsKnown;
-        observed.spellAbsorbedAmount = event.spellAbsorbedAmount;
-        observed.spellResistedAmount = event.spellResistedAmount;
+        observed.physicalMitigationAmount = event.mitigationDetailsKnown
+            ? event.physicalMitigationAmount : 0u;
+        observed.absorbedAmount = event.mitigationDetailsKnown
+            ? event.absorbedAmount : 0u;
+        observed.resistedAmount = event.mitigationDetailsKnown
+            ? event.resistedAmount : 0;
+
         observed.spellMitigationDetailsKnown = event.spellMitigationDetailsKnown;
-        observed.periodicAbsorbedAmount = event.periodicAbsorbedAmount;
-        observed.periodicResistedAmount = event.periodicResistedAmount;
+        observed.spellAbsorbedAmount = event.spellMitigationDetailsKnown
+            ? event.spellAbsorbedAmount : 0u;
+        observed.spellResistedAmount = event.spellMitigationDetailsKnown
+            ? event.spellResistedAmount : 0;
+
         observed.periodicMitigationDetailsKnown = event.periodicMitigationDetailsKnown;
+        observed.periodicAbsorbedAmount = event.periodicMitigationDetailsKnown
+            ? event.periodicAbsorbedAmount : 0u;
+        observed.periodicResistedAmount = event.periodicMitigationDetailsKnown
+            ? event.periodicResistedAmount : 0;
         coordinator->RecordObservedDamage(observed, event.occurredAtMs);
     }
 };

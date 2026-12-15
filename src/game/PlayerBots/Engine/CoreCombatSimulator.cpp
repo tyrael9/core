@@ -17727,6 +17727,10 @@ if (f54mPassed)
     uint32 f56alHealGain = 0;
     uint32 f56alEventUpdates = 0;
     uint32 f56alReferenceCount = 0;
+    uint32 f56alQueuedSpellState = SPELL_STATE_NULL;
+    uint32 f56alQueuedCastTime = 0;
+    uint32 f56alQueuedTimer = 0;
+    bool f56alQueuedTargetMatches = false;
     float f56alSpellThreatMultiplier = 0.0f;
     float f56alExpectedPerReference = 0.0f;
     float f56alActualThreat[3] = {};
@@ -17836,15 +17840,26 @@ if (f54mPassed)
             f56alCastAccepted = castResult == SPELL_CAST_OK;
             f56alQueuedSpell =
                 f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            if (f56alQueuedSpell)
+            {
+                f56alQueuedSpellState = f56alQueuedSpell->getState();
+                f56alQueuedCastTime = f56alQueuedSpell->GetCastTime();
+                // In this Core, Spell::GetCastedTime() returns the remaining
+                // m_timer (not elapsed cast time); a fresh 2.5s Prepare has
+                // 2500ms remaining before the first Unit::Update.
+                f56alQueuedTimer = f56alQueuedSpell->GetCastedTime();
+                f56alQueuedTargetMatches =
+                    f56alQueuedSpell->m_targets.getUnitTargetGuid() ==
+                    f56akPaladin->GetObjectGuid();
+            }
             f56alQueuedPreparing =
                 f56alCastAccepted && f56alQueuedSpell &&
                 f56alQueuedSpell->m_spellInfo &&
                 f56alQueuedSpell->m_spellInfo->Id == f56alHolyLight->Id &&
-                f56alQueuedSpell->getState() == SPELL_STATE_PREPARING &&
-                f56alQueuedSpell->GetCastTime() == 2500 &&
-                f56alQueuedSpell->GetCastedTime() == 0 &&
-                f56alQueuedSpell->m_targets.getUnitTargetGuid() ==
-                    f56akPaladin->GetObjectGuid();
+                f56alQueuedSpellState == SPELL_STATE_PREPARING &&
+                f56alQueuedCastTime == 2500 &&
+                f56alQueuedTimer == 2500 &&
+                f56alQueuedTargetMatches;
             f56alNoHealBeforeImpact =
                 f56alQueuedPreparing &&
                 f56akPaladin->GetHealth() == f56alHealthBefore;
@@ -18039,12 +18054,14 @@ if (f54mPassed)
         f56alActorsCleaned && f56alCleanup &&
         f56akPaladin->AI() == f56alOriginalAI;
     sLog.Out(LOG_BASIC, f56alPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F56al normal Player Holy Light impact/threat: noAdmissionAdapter=%u profileReady=%u hostilesCreated=%u initialRefs=%u castAccepted=%u queuedPreparing=%u noHealBeforeImpact=%u lateReferenceAdded=%u liveRefsExact=%u referenceCount=%u impactCompleted=%u actualHeal=%u healGain=%u mana=%u/%u manaSpent=%u spellEventReaped=%u noSpellThreatBonus=%u classModifier=0.25 spellThreatMultiplier=%.3f expectedPerReference=%.3f actualThreat=%.3f/%.3f/%.3f threatDeltasMatch=%u ownersAllowAssistThreat=%u hostileRefsCleaned=%u actorsCleaned=%u eventUpdates=%u cleanup=%u.",
+        "[PartyBotSimulator] F56al normal Player Holy Light impact/threat: noAdmissionAdapter=%u profileReady=%u hostilesCreated=%u initialRefs=%u castAccepted=%u queuedState=%u queuedCastTime=%u queuedTimer=%u queuedTarget=%u queuedPreparing=%u noHealBeforeImpact=%u lateReferenceAdded=%u liveRefsExact=%u referenceCount=%u impactCompleted=%u actualHeal=%u healGain=%u mana=%u/%u manaSpent=%u spellEventReaped=%u noSpellThreatBonus=%u classModifier=0.25 spellThreatMultiplier=%.3f expectedPerReference=%.3f actualThreat=%.3f/%.3f/%.3f threatDeltasMatch=%u ownersAllowAssistThreat=%u hostileRefsCleaned=%u actorsCleaned=%u eventUpdates=%u cleanup=%u.",
         f56alNoAdmissionAdapter ? 1u : 0u,
         f56alProfileReady ? 1u : 0u,
         f56alHostilesCreated ? 1u : 0u,
         f56alInitialReferencesReady ? 1u : 0u,
         f56alCastAccepted ? 1u : 0u,
+        f56alQueuedSpellState, f56alQueuedCastTime, f56alQueuedTimer,
+        f56alQueuedTargetMatches ? 1u : 0u,
         f56alQueuedPreparing ? 1u : 0u,
         f56alNoHealBeforeImpact ? 1u : 0u,
         f56alThirdReferenceAdded ? 1u : 0u,

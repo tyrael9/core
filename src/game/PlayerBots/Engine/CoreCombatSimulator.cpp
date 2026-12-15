@@ -9,6 +9,7 @@
 #include "DBCStores.h"
 #include "Log.h"
 #include "Map.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "MapManager.h"
 #include "SpellEntry.h"
 #include "ThreatManager.h"
@@ -110,6 +111,76 @@ namespace PartyBotEngine
 {
 namespace
 {
+class SimulatorSpellLifecycleProbe
+{
+public:
+    virtual ~SimulatorSpellLifecycleProbe() = default;
+    virtual uint64 OnSpellCastPreparing(
+        Spell const* spell, uint32 spellId, uint64 coreTargetGuid,
+        uint64& encounterId, uint64& traceTargetGuid, bool& engineAction) = 0;
+    virtual void OnSpellCastFinished(
+        Spell const* spell, uint64 actionId, uint64 encounterId,
+        uint32 spellId, uint64 traceTargetGuid, bool success,
+        bool interrupted, bool engineAction) = 0;
+};
+
+class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
+{
+public:
+    void OnPlayerSpellPreparing(Player& player, Spell& spell) override
+    {
+        if (!spell.m_spellInfo || spell.HasPartyBotItemUseCorrelation())
+            return;
+        SimulatorSpellLifecycleProbe* const probe =
+            dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
+        if (!probe)
+            return;
+
+        uint64 encounterId = 0;
+        uint64 traceTargetGuid = 0;
+        bool engineAction = false;
+        uint64 const actionId = probe->OnSpellCastPreparing(
+            &spell, spell.m_spellInfo->Id,
+            spell.m_targets.getUnitTargetGuid().GetRawValue(),
+            encounterId, traceTargetGuid, engineAction);
+        if (actionId || encounterId || traceTargetGuid || engineAction)
+            spell.SetPartyBotTraceCorrelation(
+                actionId, encounterId, traceTargetGuid, engineAction);
+    }
+
+    void OnPlayerSpellFinished(Player& player, Spell const& spell,
+                               bool success, bool interrupted) override
+    {
+        uint64 const actionId = spell.GetPartyBotTraceActionId();
+        if (!actionId)
+            return;
+        SimulatorSpellLifecycleProbe* const probe =
+            dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
+        if (probe)
+            probe->OnSpellCastFinished(
+                &spell, actionId, spell.GetPartyBotTraceEncounterId(),
+                spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
+                spell.GetPartyBotTraceTargetGuid(), success, interrupted,
+                spell.IsPartyBotTraceEngineAction());
+    }
+};
+
+class ScopedSimulatorSpellLifecycleObserver
+{
+public:
+    ScopedSimulatorSpellLifecycleObserver()
+        : m_registered(RegisterMapRuntimeObserver(&m_observer)) {}
+    ~ScopedSimulatorSpellLifecycleObserver()
+    {
+        if (m_registered)
+            UnregisterMapRuntimeObserver(&m_observer);
+    }
+    bool IsRegistered() const { return m_registered; }
+
+private:
+    SimulatorSpellLifecycleObserver m_observer;
+    bool m_registered;
+};
 class F66mPolymorphTrigger final : public Trigger
 {
 public:
@@ -1336,7 +1407,7 @@ bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Pl
         (!requiredSpellId || player->HasSpell(requiredSpellId));
 }
 
-class SimulatorDeferredSpellAdmissionAI final : public PlayerAI
+class SimulatorDeferredSpellAdmissionAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
 {
 public:
     explicit SimulatorDeferredSpellAdmissionAI(
@@ -1406,7 +1477,7 @@ private:
     uint64 m_encounterId;
 };
 
-class SimulatorDeferredDirectDamageAdmissionAI final : public PlayerAI
+class SimulatorDeferredDirectDamageAdmissionAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
 {
 public:
     explicit SimulatorDeferredDirectDamageAdmissionAI(
@@ -2193,7 +2264,7 @@ private:
 
 
 
-class SimulatorSpellLifecycleProbeAI final : public PlayerAI
+class SimulatorSpellLifecycleProbeAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
 {
 public:
     explicit SimulatorSpellLifecycleProbeAI(Player* player) : PlayerAI(player) {}
@@ -2253,7 +2324,7 @@ private:
 
 
 
-class SimulatorOwnCastObserverAI final : public PlayerAI
+class SimulatorOwnCastObserverAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
 {
 public:
     explicit SimulatorOwnCastObserverAI(Player* player) : PlayerAI(player) {}
@@ -51573,6 +51644,14 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] Map %u is not a valid dungeon/raid MapEntry; refusing to create a test map.",
                  mapId);
+        return false;
+    }
+
+    ScopedSimulatorSpellLifecycleObserver spellLifecycleObserver;
+    if (!spellLifecycleObserver.IsRegistered())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Unable to register simulator spell lifecycle observer.");
         return false;
     }
 

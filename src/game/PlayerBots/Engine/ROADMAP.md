@@ -6,12 +6,12 @@
 
 The plugin-like target remains: Engine reads value snapshots, makes all tactical decisions and issues ordinary Core commands through a thin adapter. Core owns validation, cast/movement/item semantics and authoritative effects. Generic Core observer seams may report facts/results only; they may not authorize or defer Bot gameplay.
 
-**Current code checkpoint — 2026-12-15 12:24 PT, audited code HEAD [428a2b1](https://github.com/tyrael9/core/commit/428a2b11e56df22c6d45d15d5c021fd6987dd28d):**
+**Current code checkpoint — 2026-12-15 12:59 PT, code HEAD [95d0126](https://github.com/tyrael9/core/commit/95d012600d9a21c2534243021541b7696213c49a):**
 - Map/World Group-Raid orchestration and Unit damage observation are source-migrated behind generic observer seams, but remain Trusted-runtime pending.
 - Spell prepare/finish notification routing now passes through `MapRuntimeObserver` / `PartyBotMapObserver`; simulator probes use a simulator observer. This is only notification routing: `Spell` still owns Bot-specific trace/deferred fields, Engine impact snapshots and Heal/DPS/CC pre-impact authorization; `PlayerAI` still exposes these policy callbacks. The alternate transaction remains the first critical decoupling target.
-- Added a scoped boundary ratchet at `tools/partybot-core-boundary/check-source.sh` and wired it into `PartyBot Core build`. It checks only the already-migrated generic Map/Unit/observer/SpellCaster files; not the remaining coupled Core paths.
-- Trusted push run [#49639074525](https://github.com/tyrael9/core/actions/runs/49639074525): pure tests and ARM64 server/realm build passed; Core-backed simulator failed `CoreMapLifecycle` (`combat=0`, `playerHealLos=0`), so aggregate Runtime failed. Cause remains under investigation; no Trusted acceptance.
-- Matching PR-safe run [#49639089765](https://github.com/tyrael9/core/actions/runs/49639089765) passed public build/pure checks but skipped secret-backed simulator by policy. It does not negate the Trusted runtime failure.
+- Added a scoped boundary ratchet at `tools/partybot-core-boundary/check-source.sh` and wired it into `PartyBot Core build`. It checks only the already-migrated generic Map/Unit/observer/SpellCaster files. PR-safe run [#49645129106](https://github.com/tyrael9/core/actions/runs/49645129106) passed ARM64 build, pure tests and the boundary-check step.
+- Diagnosed the earlier Trusted failure: the Core damage event uses `-1` for unknown physical resist, while the Engine event contract uses zeroed unknown physical fields plus a false known flag. Commit [95d0126](https://github.com/tyrael9/core/commit/95d012600d9a21c2534243021541b7696213c49a) normalizes this at the PartyBot adapter boundary, including spell and periodic mitigation groups; Core event semantics are unchanged.
+- Trusted push [#49646012049](https://github.com/tyrael9/core/actions/runs/49646012049) and PR-safe run [#49646019484](https://github.com/tyrael9/core/actions/runs/49646019484) are currently validating this fix. Do not mark Runtime accepted until the Trusted simulator finishes.
 
 **Resume criteria:** CBA-0 inventory/review, CBA-1 deep-coupling removal, and CBA-2 regression/build acceptance in [CORE-BOUNDARY-AUDIT.md](CORE-BOUNDARY-AUDIT.md) must all be complete. Regression CI may run during the pause; gameplay capability work may not.
 

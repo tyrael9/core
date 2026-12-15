@@ -18841,7 +18841,6 @@ if (f54mPassed)
     if (f56anGroupRegisteredAtCapture && f56anGroup)
     {
         sObjectMgr.RemoveGroup(f56anGroup.get());
-        f56anGroupRegisteredAtCapture = false;
         f56anGroupUnregistered = true;
     }
     else

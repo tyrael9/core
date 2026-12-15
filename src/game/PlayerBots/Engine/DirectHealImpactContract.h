@@ -69,6 +69,12 @@ struct ResolvedDirectHealImpactContext
     std::uint32_t casterInstanceId = 0;
     std::uint32_t recipientInstanceId = 0;
 
+    // Map and instance IDs may be reused after destruction. The lifetime
+    // generation distinguishes a replacement Map with the same numeric IDs.
+    std::uint64_t expectedMapLifetimeGeneration = 0;
+    std::uint64_t casterMapLifetimeGeneration = 0;
+    std::uint64_t recipientMapLifetimeGeneration = 0;
+
     bool casterAndRecipientShareGroup = false;
     bool casterIsGroupMember = false;
     bool recipientIsGroupMember = false;
@@ -96,6 +102,11 @@ inline bool IsCurrentLiveGroupDirectHealImpactContext(
         context.casterAndRecipientShareGroup &&
         context.casterIsGroupMember &&
         context.recipientIsGroupMember &&
+        context.expectedMapLifetimeGeneration &&
+        context.casterMapLifetimeGeneration ==
+            context.expectedMapLifetimeGeneration &&
+        context.recipientMapLifetimeGeneration ==
+            context.expectedMapLifetimeGeneration &&
         context.casterMapId == context.expectedMapId &&
         context.recipientMapId == context.expectedMapId &&
         context.casterInstanceId == context.expectedInstanceId &&

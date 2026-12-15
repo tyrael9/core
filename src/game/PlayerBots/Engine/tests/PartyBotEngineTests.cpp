@@ -5631,6 +5631,9 @@ void TestResolvedDirectHealImpactContextRequiresSameLiveGroupShard()
     context.expectedInstanceId = 7;
     context.casterInstanceId = 7;
     context.recipientInstanceId = 7;
+    context.expectedMapLifetimeGeneration = 90;
+    context.casterMapLifetimeGeneration = 90;
+    context.recipientMapLifetimeGeneration = 90;
     context.casterAndRecipientShareGroup = true;
     context.casterIsGroupMember = true;
     context.recipientIsGroupMember = true;
@@ -5672,6 +5675,13 @@ void TestResolvedDirectHealImpactContextRequiresSameLiveGroupShard()
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.casterAndRecipientShareMap = false; });
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.casterInstanceId = 8; });
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.recipientInstanceId = 8; });
+
+    // A replacement Map can reuse the same (mapId, instanceId) pair. It must
+    // still fail the old cast's impact context on its new lifetime generation.
+    rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.expectedMapLifetimeGeneration = 0; });
+    rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.casterMapLifetimeGeneration = 91; });
+    rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.recipientMapLifetimeGeneration = 91; });
+
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.casterInWorld = false; });
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.recipientInWorld = false; });
     rejectedAfterMutation([](ResolvedDirectHealImpactContext& c) { c.casterAlive = false; });

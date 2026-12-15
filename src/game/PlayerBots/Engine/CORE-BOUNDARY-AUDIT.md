@@ -80,10 +80,10 @@ The following are already confirmed by the branch diff:
 
 - [x] Pin the baseline and record the changed Core/server touchpoints.
 - [x] Add the normative plugin-like / thin-bridge boundary to architecture and design docs.
-- [ ] Review all 24 Core/server paths and record exact keep/move/remove decisions.
+- [ ] Review all 24 Core/server paths and record exact keep/move/remove decisions. (The first-pass inventory is complete; detailed disposition remains open.)
 - [ ] Complete the Engine-to-Core dependency audit, including host/bridge ownership.
 
-### CBA-1 — remove deep gameplay coupling (not started)
+### CBA-1 — remove deep gameplay coupling (in progress)
 
 Recommended order:
 
@@ -110,5 +110,7 @@ Recommended order:
 H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work remain paused until CBA-0 through CBA-2 are closed and this document records the passing evidence. Existing regression and CI runs may continue only to prevent regressions during decoupling. Do not weaken the current fail-closed spell admission tests merely to make a refactor pass; replace them with ordinary-Core-semantics and lifecycle-observation tests that prove the new boundary.
 
 ## 6. Change log
+
+- **2026-12-15 — first dependency-direction slice:** moved the pure Aura proc-result contract from `PlayerBots/Engine` to the generic `Spells` layer. `Unit.cpp` no longer includes an Engine header for Core proc semantics; the same contract regression now includes the generic Core header. The direct PartyCoordinator damage observation in `Unit.cpp` remains a Critical open item, so this file is not considered cleared.
 
 - **2026-12-15:** Architecture Gate accepted. Initial inventory found 23 changed `src/game` paths outside `PlayerBots/` plus `src/mangosd/Master.cpp`; the high-risk areas are Spell, Unit, Map/MapManager, PlayerAI, and simulator startup. No gameplay track is resumed by this document update.

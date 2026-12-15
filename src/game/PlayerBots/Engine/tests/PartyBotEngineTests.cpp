@@ -35,7 +35,7 @@
 #include "DirectHealThreatComponents.h"
 #include "DirectHealImpactContract.h"
 #include "DirectDamageImpactContract.h"
-#include "AuraProcResultContract.h"
+#include "Spells/AuraProcResultContract.h"
 #include "FollowPartyLeaderTrigger.h"
 #include "BotBehaviorState.h"
 #include "AutoResurrectSelfTrigger.h"

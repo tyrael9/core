@@ -9,6 +9,7 @@ OUT_RAID_AUTHORITY="$(mktemp /tmp/partybot-raid-authority-tests.XXXXXX)"
 OUT_RAID_CANDIDATES="$(mktemp /tmp/partybot-raid-candidates-tests.XXXXXX)"
 trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
+    -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
     "$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.cpp" \
     "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" \

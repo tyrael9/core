@@ -51,7 +51,7 @@
 #include "Transport.h"
 #include "CreatureGroups.h"
 #include "ScriptMgr.h"
-#include "PlayerBots/Engine/AuraProcResultContract.h"
+#include "Spells/AuraProcResultContract.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "ZoneScript.h"
 #include "MoveSplineInit.h"

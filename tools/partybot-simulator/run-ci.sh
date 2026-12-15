@@ -3390,6 +3390,66 @@ print(
 PY
 grep -F "[PartyBotSimulator] PASS: F56af added the third live hostile reference inside the accepted child OnEffectExecute callback immediately before Core Heal dispatch; actual heal-assist threat was split over the updated two-reference set." "$LOG_FILE" >/dev/null
 
+
+f56ag_line="$(grep -F '[PartyBotSimulator] F56ag effect-time multi-reference expansion:' "$LOG_FILE" | tail -n 1)"
+for expected in "rootCastResult=255" "factory=1" "init=1" "check=1" "acceptedCheck=1" "rejectedCheck=0" "start=1" "onCast=1" "effect=1" "effect0=1" "addedOnEffect=1" "addedSecondOnEffect=1" "hit=1" "afterHit=1" "finish=1" "initialRecipientRefs=1" "finalRecipientRefs=3" "priorExpansionRetired=1" "initialSetExact=1" "finalSetExact=1" "callbacksOrdered=1" "threatParity=1" "noCrossRecipientThreat=1" "pendingRoot=1" "refsCleaned=1" "scriptSlotRestored=1" "cleanup=1"; do
+    if [[ "$f56ag_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ag multi-reference expansion assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+python3 - "$f56ag_line" <<'PY'
+import math
+import re
+import sys
+
+fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)=([^\s]+)", sys.argv[1]))
+
+def fail(message):
+    print(f"[PartyBotSimulator] F56ag dynamic multi-reference expansion assertion failed: {message}.", file=sys.stderr)
+    raise SystemExit(1)
+
+def number(name):
+    try:
+        value = float(fields[name])
+    except (KeyError, TypeError, ValueError):
+        fail(f"missing or malformed {name}")
+    if not math.isfinite(value):
+        fail(f"non-finite {name}")
+    return value
+
+gain = number("decoyHealGain")
+initial_refs = number("initialRecipientRefs")
+final_refs = number("finalRecipientRefs")
+expected = number("expectedPerReference")
+healer = [number("healerThreatDelta0"), number("healerThreatDelta1"), number("healerThreatDelta2")]
+recipient_before = [number("recipientThreatBefore0"), number("recipientThreatBefore1"), number("recipientThreatBefore2")]
+recipient_delta = [number("recipientThreatDelta0"), number("recipientThreatDelta1"), number("recipientThreatDelta2")]
+added = [number("addedRecipientThreat1"), number("addedRecipientThreat2")]
+removed_after = [number("removedRecipientThreatAfter1"), number("removedRecipientThreatAfter2")]
+control = [number("controlRecipientThreatDelta0"), number("controlRecipientThreatDelta1"), number("controlRecipientThreatDelta2")]
+if gain <= 0 or initial_refs != 1 or final_refs != 3:
+    fail("the ScriptEffect child did not expand one exact hostile reference to three")
+if expected <= 0 or any(abs(value - expected) > 0.02 for value in healer):
+    fail("Core heal-assist threat was not divided equally over the three live references")
+if recipient_before[0] <= 0 or abs(recipient_before[1]) > 0.02 or abs(recipient_before[2]) > 0.02:
+    fail("the pre-callback recipient ThreatManager rows were not the exact one-reference baseline")
+if abs(recipient_delta[0]) > 0.02 or any(abs(value - 100.0) > 0.02 for value in recipient_delta[1:]):
+    fail("the two newly added reference rows did not have the exact expected recipient threat")
+if any(abs(value - 100.0) > 0.02 for value in added):
+    fail("the two OnEffectExecute reference additions did not create their exact threat rows")
+if any(abs(value) > 0.02 for value in removed_after):
+    fail("fixture cleanup left a recipient row on either newly added hostile")
+if any(abs(value) > 0.02 for value in control):
+    fail("the independent control recipient received threat")
+print(
+    "[PartyBotSimulator] PASS: F56ag dynamic multi-reference expansion "
+    f"heal={gain:.0f} refs={initial_refs:.0f}->{final_refs:.0f} "
+    f"perReference={expected:.3f} threeHostiles={healer[0]:.3f}/{healer[1]:.3f}/{healer[2]:.3f}."
+)
+PY
+grep -F "[PartyBotSimulator] PASS: F56ag added two distinct hostile references inside one accepted ScriptEffect child OnEffectExecute callback; Core split the real Heal-assist threat over all three live references, and both new recipient rows were retired before the next fixture." "$LOG_FILE" >/dev/null
+
 f58e_line="$(grep -F '[PartyBotSimulator] F58e natural melee:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f58e_line" ]]; then
     echo "[PartyBotSimulator] F58e natural melee outcome summary was not found." | tee -a "$LOG_FILE"

@@ -1,10 +1,10 @@
 # Core Boundary Audit and Decoupling Plan
 
-**Status:** Architecture Gate active; first-pass inventory complete; source migration in progress; ARM64/Trusted acceptance remains pending.  
+**Status:** Architecture Gate active; first-pass inventory complete; source migration in progress; scoped boundary guard added; full ARM64/Trusted acceptance remains blocked.  
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited source head for this inventory:** `06135bc5a6dd54c5e9b177a04aecfc7b040f818b`
+**Audited code head for this checkpoint:** `428a2b11e56df22c6d45d15d5c021fd6987dd28d`
 
 ## 1. Decision
 
@@ -117,13 +117,14 @@ Recommended order:
 5. `SpellCaster.cpp/.h`, `Group.cpp/.h`, `World.cpp`: remove Bot-specific logging and remaining Bot ownership from shared Core code; keep only proven generic lifetime/clock primitives and lifecycle handoffs.
 6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate simulator-only script replacement, startup and fixture sources into a dedicated non-production target/runner.
 
-### Current source and CI checkpoint — 2026-12-15 PT
+### Current source and CI checkpoint — 2026-12-15 12:24 PT
 
-- The first Map/World and damage-observer bridge slices are present in source. The generic Core files no longer perform Group/Raid reducer/producer/arbitration or call PartyCoordinator directly from `Unit::DealDamage()`; the bridge owns those consumers. These remain **source-migrated / runtime-pending**, not accepted.
-- The code change at [c136e155](https://github.com/tyrael9/core/commit/c136e1550e0bf09cf0717bc2ee329027552d606a) removed namespace qualification from two Heal observation calls. [7464846](https://github.com/tyrael9/core/commit/7464846b26e222713b7bda9fa39daa1c1cd06c7f) restored qualification but the ARM64 compiler then showed the declaration header was missing. The exact follow-up [7d50bd8](https://github.com/tyrael9/core/commit/7d50bd84a272a9f5353ef249810c109ff3f7ffbd) adds `Engine/PartySnapshotBuilder.h`, which declares both helpers in `PartyBotEngine`; it changes no helper logic or Heal policy. The associated run [#49633911943](https://github.com/tyrael9/core/actions/runs/49633911943) was cancelled by a superseding no-content commit before reaching compile, so it is not build evidence. A new code head is being validated after this commit.
-- [06135bc](https://github.com/tyrael9/core/commit/06135bc5a6dd54c5e9b177a04aecfc7b040f818b) removes the Bot Action/Encounter-specific interrupt log from generic `SpellCaster.cpp`. It does not alter interruption behavior; the Bot action lifecycle remains owned by PartyBot code. The generic spell/GCD clock behavior still needs its independent regression coverage.
-- Documentation-only runs on [63611d8](https://github.com/tyrael9/core/commit/63611d8fe3b62d98f1406d807b7e6e8a9e8df6fa) correctly skipped the heavy ARM64 job and are not code-build evidence.
-- Feature tracks remain paused. The next critical implementation target is the Spell/PlayerAI alternate cast transaction; do not resume H3/H5, Tank, DPS, CC registration or Phase 8 work during this audit.
+- The current code head audited here is [428a2b1](https://github.com/tyrael9/core/commit/428a2b11e56df22c6d45d15d5c021fd6987dd28d). It replaces the remaining Map::GetPartyBotPartitionGeneration() use in the simulator with generic Map::GetLifetimeGeneration(). [c22ff86](https://github.com/tyrael9/core/commit/c22ff86082d8ee751397ce8dd7d02406e621443d) similarly updates simulator lifecycle accessors to generic Map/Player/Group identity APIs.
+- Spell lifecycle notification routing has been moved in source: [609a47e](https://github.com/tyrael9/core/commit/609a47efdf4f1faa82a2243ce949fd15ca4861b4) calls the PartyBot host from PartyBotMapObserver via MapRuntimeObserver; [71355d5](https://github.com/tyrael9/core/commit/71355d5130341993f6919ad4d65fe8cc24d9d155) moves simulator probes to its observer adapter. This is not completion of the Spell decoupling. Spell.h/.cpp still contain Bot trace/item-use/deferred-effect fields, Engine-specific impact-context data and the Heal/DPS/CC alternate transaction; Spell::prepare()/cast() still call policy-returning PlayerAI admission/pre-impact hooks. These remain Critical and CBA-1.1 is **not complete**.
+- A scoped source guard was added at `tools/partybot-core-boundary/check-source.sh` in [dd7c3e4](https://github.com/tyrael9/core/commit/dd7c3e454ba9fa481fa5356e2c31bc79a3a7c537), with CI wiring in [419ac27](https://github.com/tyrael9/core/commit/419ac277556b1244d9a6e3bc265035fc3a95039d). It checks only already-migrated generic Map/MapManager, MapRuntimeObserver, Unit/PlayerDamageObserver and SpellCaster files. It deliberately excludes Spell, Player/PlayerAI, Movement, Group, World, ScriptMgr and Master; this is a ratchet for clean seams, not a full Core boundary pass. The new CI job has not yet produced a run at this checkpoint.
+- Trusted push CI [#49639074525](https://github.com/tyrael9/core/actions/runs/49639074525) on [428a2b1](https://github.com/tyrael9/core/commit/428a2b11e56df22c6d45d15d5c021fd6987dd28d): pure Engine tests, report collector, Configure and Linux ARM64/Vanilla 5875 server+realm build all passed; the Core-backed simulator failed at CoreMapLifecycle with combat=0 and the stage matrix reporting playerHealLos=0. Later simulator stages were skipped, aggregate Runtime did not pass, and this head is **not Trusted-runtime accepted**. The failing assertion's underlying cause is not yet established; do not treat this as a known consequence of the observer refactor.
+- Matching PR-safe CI [#49639089765](https://github.com/tyrael9/core/actions/runs/49639089765) passed the public ARM64 build and pure validation, but its private-fixture secret check and Core-backed simulator were skipped by policy. It is useful public validation, not a replacement for the failed Trusted run.
+- The generic Map/World and Unit damage observer source migrations remain **source-migrated / runtime-pending**, not accepted. The next critical code change remains removal of the Spell/PlayerAI alternate cast transaction, with ordinary-Core parity and passive lifecycle tests replacing—not deleting—the existing safety coverage. Keep H3/H5, Tank, DPS, CC registration and Phase 8 feature work paused.
 
 ### CBA-2 — acceptance and regression (not started)
 
@@ -133,7 +134,8 @@ Recommended order:
 - [ ] Prove movement and item-use adapters observe authoritative Core results without changing ordinary behavior.
 - [ ] Prove Group/Raid observations remain value-only, World-thread published, Map-thread collected, and Group/Raid-wide (not per-subgroup planners).
 - [ ] Prove all optional bridge hooks are inert when no observer is attached and invoke only on their documented owner thread.
-- [ ] Add a source-level boundary check: no Engine includes/namespaces or `m_partyBot*` members in generic Core gameplay paths.
+- [x] Add a scoped source-level ratchet for already-migrated generic Map/Unit/SpellCaster observer seams (`tools/partybot-core-boundary/check-source.sh`). This does not include the still-coupled Spell/Player/PlayerAI/Movement paths.
+- [ ] Extend the source-level boundary check to all remaining generic Core gameplay paths as each migration is completed; final acceptance still requires no Engine includes/namespaces or `m_partyBot*` members there.
 - [ ] Run pure Engine tests, full ARM64/Vanilla 5875 build, Trusted Core-backed simulator and aggregate Runtime PASS.
 
 ### CBA-3 — resume feature tracks (blocked)
@@ -141,6 +143,8 @@ Recommended order:
 H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work remain paused until CBA-0 through CBA-2 are closed and this document records the passing evidence. Existing regression and CI runs may continue only to prevent regressions during decoupling. Do not weaken the current fail-closed spell admission tests merely to make a refactor pass; replace them with ordinary-Core-semantics and lifecycle-observation tests that prove the new boundary.
 
 ## 6. Change log
+
+- **2026-12-15 — scoped Core-boundary ratchet:** added `tools/partybot-core-boundary/check-source.sh` and wired it into `PartyBot Core build`. The check protects only already-migrated generic Map/Unit/observer/SpellCaster seams; it intentionally does not claim the outstanding Spell/Player/Movement coupling is clean. Current Trusted run [#49639074525](https://github.com/tyrael9/core/actions/runs/49639074525) passed build/pure checks but failed CoreMapLifecycle (`playerHealLos=0`); matching PR run [#49639089765](https://github.com/tyrael9/core/actions/runs/49639089765) skipped the private simulator.
 
 - **2026-12-15 — first dependency-direction slice:** moved the pure Aura proc-result contract from `PlayerBots/Engine` to the generic `Spells` layer. `Unit.cpp` no longer includes an Engine header for Core proc semantics; the same contract regression now includes the generic Core header.
 

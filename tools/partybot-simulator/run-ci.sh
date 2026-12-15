@@ -1476,6 +1476,19 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54s removed the queued non-leader reci
 fi
 
 
+
+f56ao_line="$(grep -F '[PartyBotSimulator] F56ao same-Group member Holy Light impact/threat:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
+for expected in "groupMembers=2" "sameGroupAtImpact=1" "noAdmissionAdapter=1" "hostilesCreated=1" "recipientReferences=3" "referencesExact=1" "casterDecoyReferenceExact=1" "castAccepted=1" "queuedCastTime=2500" "queuedTimer=2500" "queuedTarget=1" "queuedPreparing=1" "noHealBeforeImpact=1" "impactCompleted=1" "actualHeal=1" "manaSpent=1" "spellEventReaped=1" "noSpellThreatBonus=1" "threatDeltasMatch=1" "recipientThreatStable=1" "decoyThreatIsolated=1" "hostileRefsCleaned=1" "actorsCleaned=1" "cleanup=1"; do
+    if [[ "$f56ao_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ao Group-member impact assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: an ordinary Paladin Player completed a real Holy Light cast on a live same-Group member;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F56ao Group-member impact PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f54t_line="$(grep -F '[PartyBotSimulator] F54t detached Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
 for expected in "castAccepted=1" "queuedBeforeRemoval=1" "selectorChanged=1" "inputTargetChanged=1" "mapRemoved=1" "groupPreserved=1" "queuedGuidRetained=1" "coreCanceled=1" "authorizeSkipped=1" "terminalOnce=1" "terminalInterrupted=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "mapRestored=1" "worldRestored=1" "locationRestored=1" "groupRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "leaderRestored=1" "assistantRestored=1" "adapterRestored=1"; do
     if [[ "$f54t_line" != *"$expected"* ]]; then

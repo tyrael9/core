@@ -3873,7 +3873,7 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     Map* casterMap = caster->GetMap();
     Map* recipientMap = recipient->GetMap();
     std::uint64_t const mapLifetimeGeneration = casterMap
-        ? casterMap->GetPartyBotPartitionGeneration() : 0;
+        ? casterMap->GetLifetimeGeneration() : 0;
     if (!casterGroup || casterGroup != recipientGroup ||
         !casterMap || casterMap != recipientMap || !mapLifetimeGeneration ||
         !casterGroup->GetId() ||
@@ -3982,9 +3982,9 @@ bool Spell::IsPartyBotDeferredImpactContextCurrent() const
     context.expectedMapLifetimeGeneration =
         m_partyBotDeferredExpectedMapLifetimeGeneration;
     context.casterMapLifetimeGeneration = casterMap
-        ? casterMap->GetPartyBotPartitionGeneration() : 0;
+        ? casterMap->GetLifetimeGeneration() : 0;
     context.recipientMapLifetimeGeneration = recipientMap
-        ? recipientMap->GetPartyBotPartitionGeneration() : 0;
+        ? recipientMap->GetLifetimeGeneration() : 0;
     context.casterAndRecipientShareGroup =
         casterGroup && casterGroup == recipientGroup;
     context.casterIsGroupMember = casterGroup &&
@@ -4477,8 +4477,8 @@ bool Spell::CommitPartyBotDeferredEffects()
                 m_partyBotDeferredExpectedMapId,
                 m_partyBotDeferredExpectedInstanceId,
                 static_cast<unsigned long long>(m_partyBotDeferredExpectedMapLifetimeGeneration),
-                static_cast<unsigned long long>(m_casterUnit && m_casterUnit->GetMap() ? m_casterUnit->GetMap()->GetPartyBotPartitionGeneration() : 0),
-                static_cast<unsigned long long>(m_targets.getUnitTarget() && m_targets.getUnitTarget()->GetMap() ? m_targets.getUnitTarget()->GetMap()->GetPartyBotPartitionGeneration() : 0));
+                static_cast<unsigned long long>(m_casterUnit && m_casterUnit->GetMap() ? m_casterUnit->GetMap()->GetLifetimeGeneration() : 0),
+                static_cast<unsigned long long>(m_targets.getUnitTarget() && m_targets.getUnitTarget()->GetMap() ? m_targets.getUnitTarget()->GetMap()->GetLifetimeGeneration() : 0));
             return false;
         }
     

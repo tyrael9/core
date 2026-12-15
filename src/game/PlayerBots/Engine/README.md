@@ -229,7 +229,7 @@ F56ak creates a real human Paladin Player/session, learns the same nine ranks an
 
 **Combined acceptance boundary:** F56aj/F56ak accept only the negative safety boundary for the nine loaded Holy Light ranks. They do not prove a successful Heal impact, Paladin threat/proc closure, positive timed-cast admission, a Paladin execution adapter or production healer permission. Keep unknown graphs fail-closed, preserve the `m_timer > 0` veto, and leave all healer actions unregistered.
 
-**Next gate — F56an:** extend the deferred direct-Heal Core contract beyond self-targeting. Add a strict single-unit friendly/party/raid target shape; capture a distinct recipient only when caster and recipient are live members of the same exact Group and Map/Instance; snapshot the recipient's hostile-reference GUIDs and raw threat values; and reject membership, binding, Map/Instance or threat-topology drift before impact authorization. Keep cast-time admission closed (`m_timer > 0`) and healer actions unregistered until the complete positive impact path is independently proven.
+
 
 
 ## F56al — successful Holy Light Core impact and live-reference heal-assist split (aggregate Trusted-runtime accepted)
@@ -240,7 +240,7 @@ Trusted push [#5390](https://github.com/tyrael9/core/actions/runs/49487580988) o
 
 **Acceptance boundary:** F56al proves the named normal-Player self-Heal impact and dynamic hostile-reference split only. It does not prove a distinct recipient's reference set, Group membership/Map transfer checks, action-level terminal correlation, full active-proc/child-effect closure, positive NewEngine timed-cast admission, a Paladin Bot adapter or production healer permission. F56aj/F56ak's all-nine-rank timed-cast estimator/Core-Prepare vetoes remain in force. Unknown graphs remain fail-closed, the `m_timer > 0` admission veto remains, and no healer action is production-registered.
 
-**Next gate — F56an:** extend the deferred direct-Heal Core contract beyond self-targeting. Add a strict single-unit friendly/party/raid target shape; capture a distinct recipient only when caster and recipient are live members of the same exact Group and Map/Instance; snapshot the recipient's hostile-reference GUIDs and raw threat values; and reject membership, binding, Map/Instance or threat-topology drift before impact authorization. Keep cast-time admission closed (`m_timer > 0`) and healer actions unregistered until the complete positive impact path is independently proven.
+
 
 
 ## F56am — distinct-recipient Holy Light impact and caster-decoy threat isolation (aggregate Trusted-runtime accepted)
@@ -251,4 +251,10 @@ Trusted push [#49492916801](https://github.com/tyrael9/core/actions/runs/4949291
 
 **Acceptance boundary:** F56am proves actual Core Heal impact and threat fan-out for a distinct same-Map friendly Player, including recipient-owned live-reference expansion and exclusion of an independent caster-only hostile reference. This fixture does not create a real Group or assert Group membership, does not exercise the deferred admission hooks, does not authorize positive Bot timed-cast admission, and does not close full AuraScript/SpellScript/child-effect threat closure. The current deferred direct-Heal admission shape remains self-target-only; `m_timer > 0` remains vetoed and no healer action is production-registered.
 
-**Next gate — F56an:** extend the deferred direct-Heal Core contract beyond self-targeting. Add a strict single-unit friendly/party/raid target shape; capture a distinct recipient only when caster and recipient are live members of the same exact Group and Map/Instance; snapshot the recipient's hostile-reference GUIDs and raw threat values; and reject membership, binding, Map/Instance or threat-topology drift before impact authorization. Keep cast-time admission closed (`m_timer > 0`) and healer actions unregistered until the complete positive impact path is independently proven.
+## F56an — implementation committed; Trusted acceptance pending
+
+Code HEAD [3f6c94b](https://github.com/tyrael9/core/commit/3f6c94bb10860d2ff5c8c24ff533390d9219dc3b) renames the self-Heal gate to a shared direct-Heal shape and accepts exactly one explicit friendly/party/raid/selected-unit selector or self-only CASTER selector. Context capture now permits a distinct recipient only when caster and recipient share the same live Group, Map and Instance, and captures the recipient's hostile-reference GUIDs plus raw threat values. The new Core-backed fixture creates a real Group and verifies that a same-Group recipient reaches context capture while a same-faction non-member is rejected before capture. It preserves the existing `m_timer > 0` veto, no Heal/Mana/threat/cooldown/GCD side effects, event cleanup and Group/session/actor cleanup.
+
+Trusted push [#49498479492](https://github.com/tyrael9/core/actions/runs/49498479492) and PR-safe [#49498487472](https://github.com/tyrael9/core/actions/runs/49498487472) had passed pure tests, report collection and Configure and were still in the ARM64 server/realm build when this note was recorded. This is implementation, not acceptance: keep positive Bot timed-cast admission closed and healer actions unregistered.
+
+**Acceptance requirement:** require a successful complete ARM64/Vanilla 5875 build and PR-safe public validation, plus Trusted Core-backed simulator evidence for the member/outsider cases and aggregate Runtime PASS, before marking F56an accepted.

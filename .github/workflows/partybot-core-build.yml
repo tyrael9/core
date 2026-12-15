@@ -152,6 +152,9 @@ jobs:
       - name: Run pure PartyBotEngine tests
         run: bash src/game/PlayerBots/Engine/tests/run_tests.sh
 
+      - name: Check migrated generic Core boundary
+        run: bash tools/partybot-core-boundary/check-source.sh
+
       - name: Test read-only encounter report collector
         run: python3 -m unittest discover -s tools/tests -p 'test_*.py' -v
 

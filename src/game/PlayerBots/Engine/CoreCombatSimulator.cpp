@@ -17043,7 +17043,7 @@ if (f54mPassed)
     // instant direct-Heal estimator must keep each rank Unknown rather than
     // manufacturing a Complete/NoThreat result from pre-impact components.
     // This is a negative estimator proof only; it never dispatches a spell.
-    PartyBotEngine::PartySnapshot f56ajSnapshot;
+    PartySnapshot f56ajSnapshot;
     f56ajSnapshot.epoch = 1u;
     f56ajSnapshot.mapId = f56aiPaladin
         ? f56aiPaladin->GetMapId() : 0u;
@@ -17068,20 +17068,20 @@ if (f54mPassed)
         {
             uint32 const spellId = f56aiHolyLightRanks[index];
             SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
-            PartyBotEngine::ThreatImpactEstimate estimate;
+            ThreatImpactEstimate estimate;
             if (spell)
             {
-                estimate = PartyBotEngine::EstimateSupportedInstantDirectHealThreat(
+                estimate = EstimateSupportedInstantDirectHealThreat(
                     f56aiPaladin, f56aiPaladin, spell, f56ajSnapshot);
             }
             bool const noPartialImpact = estimate.impacts.empty();
             bool const noReservation = estimate.reservationDurationMs == 0;
             bool const snapshotValid =
-                PartyBotEngine::IsThreatImpactEstimateForSnapshot(
+                IsThreatImpactEstimateForSnapshot(
                     estimate, f56ajSnapshot.epoch);
             bool const rejectedAsTimedCast =
                 estimate.completeness ==
-                    PartyBotEngine::ThreatImpactCompleteness::Unknown &&
+                    ThreatImpactCompleteness::Unknown &&
                 estimate.reason ==
                     "direct_heal_cast_time_or_projectile_allows_future_threat_changes";
             bool const rankFailClosed = spell && snapshotValid &&

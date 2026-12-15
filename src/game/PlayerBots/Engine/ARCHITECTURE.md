@@ -314,4 +314,4 @@ NewEngine remains an exclusive development authority with no Legacy policy fallb
 3. Keep bounded Phase 7A Tank and 7B DPS work test-only while broadening only against the named Core-backed gates in ROADMAP.md. The Group/Raid-wide authority remains global across all subgroups and Maps.
 4. Phase 8 generic raid-wide encounter strategy and encounter modules remain downstream and not started.
 
-No merge, image publication, production deployment or live-realm change is implied by these milestones.No merge, image publication, production deployment or live-realm change is implied by these milestones.
+No merge, image publication, production deployment or live-realm change is implied by these milestones.

@@ -17052,8 +17052,11 @@ if (f54mPassed)
     bool f56ajNoPartialImpact = true;
     bool f56ajNoReservation = true;
     bool f56ajAllRanksFailClosed = false;
-    bool f56ajSnapshotWellFormed = f56ajSnapshot.mapId != 0u ||
-        (f56aiPaladin && f56aiPaladin->GetMapId() == 0u);
+    bool f56ajSnapshotWellFormed = f56aiPaladin &&
+        f56aiPaladin->GetMap() == &map &&
+        f56ajSnapshot.mapId == map.GetId() &&
+        f56ajSnapshot.instanceId == map.GetInstanceId() &&
+        f56ajSnapshot.epoch == 1u;
     uint32 f56ajRanksChecked = 0;
     uint32 f56ajRanksRejected = 0;
     uint32 f56ajBadSpellId = 0;

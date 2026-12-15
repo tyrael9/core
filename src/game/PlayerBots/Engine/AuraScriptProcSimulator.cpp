@@ -624,10 +624,11 @@ bool Near(float actual, float expected)
 
 bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 {
-    // F56ah is deliberately inventory-only: Holy Light uses the real world
-    // database spell_scripts table at EffectScriptEffect's generic fallback.
-    // Print the loaded Vanilla spell row and every script command without
-    // fabricating a child spell or mutating ScriptMgr/runtime state.
+    // F56ah is deliberately inventory-only. In the loaded Vanilla 5875 data,
+    // Holy Light is a normal Heal effect, not a ScriptEffect carrier; the
+    // spell_scripts lookup below is diagnostic only and is not dispatched by
+    // this effect. Record the loaded row without fabricating a child spell or
+    // mutating ScriptMgr/runtime state.
     constexpr uint32 HolyLightSpellId = 635;
     SpellEntry const* holyLightSpell = sSpellMgr.GetSpellEntry(HolyLightSpellId);
     if (!holyLightSpell)
@@ -641,10 +642,28 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     uint32 const holyLightScriptRows = holyLightScripts == sSpellScripts.end()
         ? 0u : static_cast<uint32>(holyLightScripts->second.size());
 
+    bool const holyLightDirectHealShape =
+        holyLightSpell->SpellFamilyName == SPELLFAMILY_PALADIN &&
+        holyLightSpell->Effect[0] == SPELL_EFFECT_HEAL &&
+        holyLightSpell->Effect[1] == SPELL_EFFECT_NONE &&
+        holyLightSpell->Effect[2] == SPELL_EFFECT_NONE &&
+        holyLightSpell->EffectApplyAuraName[0] == 0 &&
+        holyLightSpell->EffectApplyAuraName[1] == 0 &&
+        holyLightSpell->EffectApplyAuraName[2] == 0 &&
+        holyLightSpell->EffectTriggerSpell[0] == 0 &&
+        holyLightSpell->EffectTriggerSpell[1] == 0 &&
+        holyLightSpell->EffectTriggerSpell[2] == 0 &&
+        holyLightSpell->EffectImplicitTargetA[0] == TARGET_UNIT_FRIEND &&
+        holyLightSpell->EffectImplicitTargetB[0] == TARGET_NONE &&
+        holyLightSpell->EffectImplicitTargetA[1] == TARGET_NONE &&
+        holyLightSpell->EffectImplicitTargetB[1] == TARGET_NONE &&
+        holyLightSpell->EffectImplicitTargetA[2] == TARGET_NONE &&
+        holyLightSpell->EffectImplicitTargetB[2] == TARGET_NONE;
+
     sLog.Out(LOG_BASIC, LOG_LVL_BASIC,
-        "[PartyBotSimulator] F56ah loaded Holy Light ScriptEffect inventory: spellId=%u family=%u icon=%u "
+        "[PartyBotSimulator] F56ah loaded Holy Light direct-Heal inventory: spellId=%u family=%u icon=%u "
         "effect0=%u/%u/%u/%u/%u effect1=%u/%u/%u/%u/%u effect2=%u/%u/%u/%u/%u "
-        "scriptRows=%u.",
+        "scriptRowsDiagnosticOnly=%u directHealShape=%u.",
         HolyLightSpellId, holyLightSpell->SpellFamilyName, holyLightSpell->SpellIconID,
         holyLightSpell->Effect[0], holyLightSpell->EffectApplyAuraName[0],
         holyLightSpell->EffectTriggerSpell[0], holyLightSpell->EffectImplicitTargetA[0],
@@ -655,7 +674,14 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
         holyLightSpell->Effect[2], holyLightSpell->EffectApplyAuraName[2],
         holyLightSpell->EffectTriggerSpell[2], holyLightSpell->EffectImplicitTargetA[2],
         holyLightSpell->EffectImplicitTargetB[2],
-        holyLightScriptRows);
+        holyLightScriptRows, holyLightDirectHealShape ? 1u : 0u);
+
+    if (!holyLightDirectHealShape)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56ah Holy Light no longer matches the audited single-target direct-Heal shape.");
+        return false;
+    }
 
     if (holyLightScripts != sSpellScripts.end())
     {

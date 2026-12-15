@@ -1,7 +1,7 @@
 # Architecture Gate — Core boundary audit (2026-12-15 PT)
 
-**Current workstream:** Core-boundary audit and decoupling.  
-**Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.  
+**Current workstream:** Core-boundary audit and decoupling.
+**Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.
 **Reason:** Bot/Engine policy and state remain embedded in generic Core paths, most critically the Spell alternate cast transaction and PlayerAI admission callbacks.
 
 The plugin-like target remains: Engine reads value snapshots, makes all tactical decisions and issues ordinary Core commands through a thin adapter. Core owns validation, cast/movement/item semantics and authoritative effects. Generic Core observer seams may report facts/results only; they may not authorize or defer Bot gameplay.

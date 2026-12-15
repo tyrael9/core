@@ -105,6 +105,7 @@ void NotifyPlayerItemUseMutation(Player* p, std::uint64_t identity,
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseMutation(p,identity,event); });
 }
 std::uint64_t NextCoreRuntimeIdentityGeneration()
+{
     std::uint64_t generation=s_nextCoreRuntimeIdentityGeneration.load(std::memory_order_relaxed);
     while(generation!=std::numeric_limits<std::uint64_t>::max())
         if(s_nextCoreRuntimeIdentityGeneration.compare_exchange_weak(

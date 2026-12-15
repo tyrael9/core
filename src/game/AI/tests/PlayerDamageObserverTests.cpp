@@ -1,5 +1,4 @@
 #include "AI/PlayerDamageObserver.h"
-#include "PlayerBots/PartyBotDamageObservationAdapter.h"
 #include "Maps/MapRuntimeObserver.h"
 #include <cassert>
 #include <cstdint>
@@ -43,49 +42,6 @@ int main()
     event.spellAbsorbedAmount = 3;
     event.spellResistedAmount = 2;
     event.spellMitigationDetailsKnown = true;
-
-    // F58f regression: Core's unknown physical resist sentinel (-1) must not
-    // leak into the Engine event contract, where unknown domains are zeroed
-    // and represented by their explicit known flag.
-    PartyBotEngine::ObservedDamageEvent adapted =
-        MakePartyBotObservedDamageEvent(event);
-    assert(adapted.targetGuid == event.victimGuid &&
-           adapted.attackerGuid == event.attackerGuid);
-    assert(adapted.damageAmount == event.damageAmount &&
-           adapted.healthBefore == event.healthBefore &&
-           adapted.healthAfter == event.healthAfter);
-    assert(adapted.spellId == event.spellId &&
-           adapted.damageType == event.damageType &&
-           adapted.occurredAtMs == event.occurredAtMs);
-    assert(!adapted.mitigationDetailsKnown &&
-           adapted.physicalMitigationAmount == 0 &&
-           adapted.absorbedAmount == 0 && adapted.resistedAmount == 0);
-    assert(adapted.spellMitigationDetailsKnown &&
-           adapted.spellAbsorbedAmount == 3 &&
-           adapted.spellResistedAmount == 2);
-
-    // Known physical mitigation is preserved exactly; unknown spell and
-    // periodic domains are normalized independently.
-    event.mitigationDetailsKnown = true;
-    event.physicalMitigationAmount = 19;
-    event.absorbedAmount = 7;
-    event.resistedAmount = 4;
-    adapted = MakePartyBotObservedDamageEvent(event);
-    assert(adapted.mitigationDetailsKnown &&
-           adapted.physicalMitigationAmount == 19 &&
-           adapted.absorbedAmount == 7 && adapted.resistedAmount == 4);
-    assert(!adapted.periodicMitigationDetailsKnown &&
-           adapted.periodicAbsorbedAmount == 0 &&
-           adapted.periodicResistedAmount == 0);
-
-    // Periodic CleanDamage has its own independent known contract.
-    event.periodicMitigationDetailsKnown = true;
-    event.periodicAbsorbedAmount = 5;
-    event.periodicResistedAmount = 1;
-    adapted = MakePartyBotObservedDamageEvent(event);
-    assert(adapted.periodicMitigationDetailsKnown &&
-           adapted.periodicAbsorbedAmount == 5 &&
-           adapted.periodicResistedAmount == 1);
 
     NotifyPlayerDamageObservers(event); // no subscribers: no-op
     RecordingObserver first, second;

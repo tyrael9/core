@@ -66,21 +66,6 @@ class PlayerAI
                                            PlayerPointMovementResult /*result*/,
                                            float /*finalDistance*/) {}
 
-        // Optional observer hooks for player-owned spell requests and their final Core outcome.
-        // Returning zero from the prepare hook opts out of lifecycle correlation.
-        virtual uint64 OnSpellCastPreparing(Spell const* /*spell*/, uint32 /*spellId*/,
-                                            uint64 /*coreTargetGuid*/, uint64& encounterId,
-                                            uint64& traceTargetGuid, bool& engineAction)
-        {
-            encounterId = 0;
-            traceTargetGuid = 0;
-            engineAction = false;
-            return 0;
-        }
-        virtual void OnSpellCastFinished(Spell const* /*spell*/, uint64 /*actionId*/,
-                                         uint64 /*encounterId*/, uint32 /*spellId*/,
-                                         uint64 /*traceTargetGuid*/, bool /*success*/,
-                                         bool /*interrupted*/, bool /*engineAction*/) {}
         // Opt-in only for an Engine root spell whose adapter has explicitly
         // requested Core to defer irreversible effects until its resolved target
         // set is available. Ordinary Player casts remain unmanaged.

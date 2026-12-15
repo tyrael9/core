@@ -624,6 +624,63 @@ bool Near(float actual, float expected)
 
 bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
 {
+    // F56ah is deliberately inventory-only: Holy Light uses the real world
+    // database spell_scripts table at EffectScriptEffect's generic fallback.
+    // Print the loaded Vanilla spell row and every script command without
+    // fabricating a child spell or mutating ScriptMgr/runtime state.
+    constexpr uint32 HolyLightSpellId = 635;
+    SpellEntry const* holyLightSpell = sSpellMgr.GetSpellEntry(HolyLightSpellId);
+    if (!holyLightSpell)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] F56ah could not resolve the loaded Holy Light SpellEntry 635.");
+        return false;
+    }
+
+    ScriptMapMap::const_iterator holyLightScripts = sSpellScripts.find(HolyLightSpellId);
+    uint32 const holyLightScriptRows = holyLightScripts == sSpellScripts.end()
+        ? 0u : static_cast<uint32>(holyLightScripts->second.size());
+
+    sLog.Out(LOG_BASIC, LOG_LVL_INFO,
+        "[PartyBotSimulator] F56ah loaded Holy Light ScriptEffect inventory: spellId=%u family=%u icon=%u "
+        "effect0=%u/%u/%u/%u/%u effect1=%u/%u/%u/%u/%u effect2=%u/%u/%u/%u/%u "
+        "scriptRows=%u.",
+        HolyLightSpellId, holyLightSpell->SpellFamilyName, holyLightSpell->SpellIconID,
+        holyLightSpell->Effect[0], holyLightSpell->EffectApplyAuraName[0],
+        holyLightSpell->EffectTriggerSpell[0], holyLightSpell->EffectImplicitTargetA[0],
+        holyLightSpell->EffectImplicitTargetB[0],
+        holyLightSpell->Effect[1], holyLightSpell->EffectApplyAuraName[1],
+        holyLightSpell->EffectTriggerSpell[1], holyLightSpell->EffectImplicitTargetA[1],
+        holyLightSpell->EffectImplicitTargetB[1],
+        holyLightSpell->Effect[2], holyLightSpell->EffectApplyAuraName[2],
+        holyLightSpell->EffectTriggerSpell[2], holyLightSpell->EffectImplicitTargetA[2],
+        holyLightSpell->EffectImplicitTargetB[2],
+        holyLightScriptRows);
+
+    if (holyLightScripts != sSpellScripts.end())
+    {
+        uint32 rowIndex = 0;
+        for (ScriptMap::const_iterator rowItr = holyLightScripts->second.begin();
+            rowItr != holyLightScripts->second.end(); ++rowItr, ++rowIndex)
+        {
+            ScriptInfo const& row = rowItr->second;
+            uint32 childSpellId = 0;
+            uint32 childSpellFlags = 0;
+            if (row.command == SCRIPT_COMMAND_CAST_SPELL)
+            {
+                childSpellId = row.castSpell.spellId;
+                childSpellFlags = row.castSpell.flags;
+            }
+
+            sLog.Out(LOG_BASIC, LOG_LVL_INFO,
+                "[PartyBotSimulator] F56ah Holy Light spell_scripts row: index=%u key=%u id=%u delay=%u "
+                "command=%u targetType=%u targetParam1=%u targetParam2=%u condition=%u "
+                "castSpellId=%u castSpellFlags=%u.",
+                rowIndex, rowItr->first, row.id, row.delay, row.command, row.target_type,
+                row.target_param1, row.target_param2, row.condition, childSpellId, childSpellFlags);
+        }
+    }
+
     uint32 const creatureEntry = FindSimulatorCreatureEntry();
     SpellEntry const* auraSpellConst = sSpellMgr.GetSpellEntry(SimulatorAuraSpellId);
     SpellEntry const* rootSpell = sSpellMgr.GetSpellEntry(RootHealSpellId);

@@ -319,6 +319,9 @@ class Spell
         uint32 m_partyBotDeferredExpectedGroupId = 0;
         uint32 m_partyBotDeferredExpectedMapId = 0;
         uint32 m_partyBotDeferredExpectedInstanceId = 0;
+        // Exact lifetime of the concrete Map that owns this deferred impact.
+        // Numeric map/instance IDs may be reused after Map destruction.
+        uint64 m_partyBotDeferredExpectedMapLifetimeGeneration = 0;
         std::vector<uint64> m_partyBotDeferredExpectedHostileGuids;
         std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
         bool m_partyBotDeferredEffectsCommitted = false;

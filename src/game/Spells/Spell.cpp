@@ -41,6 +41,7 @@
 #include "Group.h"
 #include "HostileRefManager.h"
 #include "MapManager.h"
+#include "Map.h"
 #include "ScriptMgr.h"
 #include "ObjectAccessor.h"
 #include "SharedDefines.h"
@@ -3886,6 +3887,7 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     m_partyBotDeferredExpectedGroupId = 0;
     m_partyBotDeferredExpectedMapId = 0;
     m_partyBotDeferredExpectedInstanceId = 0;
+    m_partyBotDeferredExpectedMapLifetimeGeneration = 0;
     m_partyBotDeferredExpectedHostileGuids.clear();
     m_partyBotDeferredExpectedThreatSnapshots.clear();
 
@@ -3901,8 +3903,10 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     Group* recipientGroup = recipient->GetGroup();
     Map* casterMap = caster->GetMap();
     Map* recipientMap = recipient->GetMap();
+    std::uint64_t const mapLifetimeGeneration = casterMap
+        ? casterMap->GetPartyBotPartitionGeneration() : 0;
     if (!casterGroup || casterGroup != recipientGroup ||
-        !casterMap || casterMap != recipientMap ||
+        !casterMap || casterMap != recipientMap || !mapLifetimeGeneration ||
         !casterGroup->GetId() ||
         !casterGroup->IsMember(caster->GetObjectGuid()) ||
         !casterGroup->IsMember(recipient->GetObjectGuid()) ||
@@ -3920,6 +3924,7 @@ bool Spell::CapturePartyBotDeferredImpactContext()
     m_partyBotDeferredExpectedGroupId = casterGroup->GetId();
     m_partyBotDeferredExpectedMapId = caster->GetMapId();
     m_partyBotDeferredExpectedInstanceId = caster->GetInstanceId();
+    m_partyBotDeferredExpectedMapLifetimeGeneration = mapLifetimeGeneration;
     m_partyBotDeferredImpactContextCaptured = true;
     return true;
 }
@@ -4005,6 +4010,12 @@ bool Spell::IsPartyBotDeferredImpactContextCurrent() const
     context.expectedInstanceId = m_partyBotDeferredExpectedInstanceId;
     context.casterInstanceId = caster->GetInstanceId();
     context.recipientInstanceId = recipient->GetInstanceId();
+    context.expectedMapLifetimeGeneration =
+        m_partyBotDeferredExpectedMapLifetimeGeneration;
+    context.casterMapLifetimeGeneration = casterMap
+        ? casterMap->GetPartyBotPartitionGeneration() : 0;
+    context.recipientMapLifetimeGeneration = recipientMap
+        ? recipientMap->GetPartyBotPartitionGeneration() : 0;
     context.casterAndRecipientShareGroup =
         casterGroup && casterGroup == recipientGroup;
     context.casterIsGroupMember = casterGroup &&
@@ -4489,13 +4500,16 @@ bool Spell::CommitPartyBotDeferredEffects()
         if (!IsPartyBotDeferredImpactContextCurrent())
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                "[PartyBotSpellAdmission] impact Group/map/instance context rejected: spell=%u expectedCaster=%llu expectedRecipient=%llu expectedGroup=%u expectedMap=%u expectedInstance=%u.",
+                "[PartyBotSpellAdmission] impact Group/map/instance context rejected: spell=%u expectedCaster=%llu expectedRecipient=%llu expectedGroup=%u expectedMap=%u expectedInstance=%u expectedMapLifetime=%llu casterMapLifetime=%llu recipientMapLifetime=%llu.",
                 m_spellInfo ? m_spellInfo->Id : 0u,
                 static_cast<unsigned long long>(m_partyBotDeferredExpectedCasterGuid),
                 static_cast<unsigned long long>(m_partyBotDeferredExpectedRecipientGuid),
                 m_partyBotDeferredExpectedGroupId,
                 m_partyBotDeferredExpectedMapId,
-                m_partyBotDeferredExpectedInstanceId);
+                m_partyBotDeferredExpectedInstanceId,
+                static_cast<unsigned long long>(m_partyBotDeferredExpectedMapLifetimeGeneration),
+                static_cast<unsigned long long>(caster && caster->GetMap() ? caster->GetMap()->GetPartyBotPartitionGeneration() : 0),
+                static_cast<unsigned long long>(recipient && recipient->GetMap() ? recipient->GetMap()->GetPartyBotPartitionGeneration() : 0));
             return false;
         }
     

@@ -140,7 +140,7 @@ void Map::LoadMapAndVMap(int gx, int gy)
 Map::Map(uint32 id, time_t expiry, uint32 InstanceId)
     : m_mapEntry(sMapStorage.LookupEntry<MapEntry>(id)),
       m_id(id), m_instanceId(InstanceId),
-      m_partyBotPartitionGeneration(NextCoreRuntimeIdentityGeneration()), m_unloadTimer(0),
+      m_runtimeLifetimeGeneration(NextCoreRuntimeIdentityGeneration()), m_unloadTimer(0),
       m_visibilityDistance(DEFAULT_VISIBILITY_DISTANCE), m_persistentState(nullptr),
       m_activeNonPlayersIter(m_activeNonPlayers.end()), m_transportsUpdateIter(m_transports.end()),
       m_createTime(time(nullptr)), m_gridExpiry(expiry), m_terrainData(sTerrainMgr.LoadTerrain(id)),
@@ -436,7 +436,7 @@ bool Map::Add(Player* player)
 {
     // A Player's Map-local binding changes on login/reconnect and on every
     // Map transfer, even when the character GUID remains unchanged.
-    player->SetPartyBotBindingGeneration(NextCoreRuntimeIdentityGeneration());
+    player->SetMapBindingGeneration(NextCoreRuntimeIdentityGeneration());
     player->GetMapRef().link(this, player);
     player->SetMap(this);
 
@@ -1239,7 +1239,7 @@ void ScriptedEvent::SendEventToAllTargets(uint32 uiData)
 void Map::Remove(Player* player, bool remove)
 {
     NotifyPlayerRemovingFromMap(*this, *player);
-    player->SetPartyBotBindingGeneration(0);
+    player->SetMapBindingGeneration(0);
 
     // Map removal/transfer is executed by this Map's owner thread.
     if (player->AI())

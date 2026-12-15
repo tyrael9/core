@@ -409,7 +409,7 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
         {
             currentGroupIdentity.coreGroupId = currentGroup->GetId();
             currentGroupIdentity.generation =
-                currentGroup->GetPartyBotLifetimeGeneration();
+                currentGroup->GetLifetimeGeneration();
             hasCurrentGroupRoster =
                 GroupRosterRegistry::Instance().CopyCurrentComplete(
                     currentGroupIdentity, currentGroupRoster);
@@ -460,7 +460,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
 
     snapshot.groupId = group->GetId();
     snapshot.groupIdentity.coreGroupId = group->GetId();
-    snapshot.groupIdentity.generation = group->GetPartyBotLifetimeGeneration();
+    snapshot.groupIdentity.generation = group->GetLifetimeGeneration();
     if (!snapshot.groupIdentity.IsValid())
         return false;
     snapshot.hasCompleteGroupRoster =

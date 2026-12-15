@@ -38,12 +38,12 @@ public:
         {
             Group* const group = groupItr->second;
             if (!group || group->isBGGroup() || !group->GetId() ||
-                !group->GetPartyBotLifetimeGeneration())
+                !group->GetLifetimeGeneration())
                 continue;
     
             PartyBotEngine::GroupRaid::GroupRosterObservation observation;
             observation.group.coreGroupId = group->GetId();
-            observation.group.generation = group->GetPartyBotLifetimeGeneration();
+            observation.group.generation = group->GetLifetimeGeneration();
             observation.sampledAtMs = rosterSampledAtMs;
             observation.completeness =
                 PartyBotEngine::GroupRaid::ObservationCompleteness::Complete;
@@ -93,7 +93,7 @@ public:
         using namespace PartyBotEngine::GroupRaid;
     
         MapPartitionIdentity const partition = {
-            map.GetId(), map.GetInstanceId(), map.GetPartyBotPartitionGeneration() };
+            map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
         std::uint32_t const sampledAtMs = WorldTimer::getMSTime();
         std::map<std::uint32_t, MapMemberPartitionObservation> observationsByGroup;
     
@@ -106,11 +106,11 @@ public:
     
             Group* const group = player->GetGroup();
             if (!group || group->isBGGroup() || !group->GetId() ||
-                !group->GetPartyBotLifetimeGeneration())
+                !group->GetLifetimeGeneration())
                 continue;
     
             GroupIdentity const identity = {
-                group->GetId(), group->GetPartyBotLifetimeGeneration() };
+                group->GetId(), group->GetLifetimeGeneration() };
             GroupRosterCursor roster;
             if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(identity, roster))
                 continue;
@@ -143,7 +143,7 @@ public:
                 continue;
             }
     
-            std::uint64_t const bindingGeneration = player->GetPartyBotBindingGeneration();
+            std::uint64_t const bindingGeneration = player->GetMapBindingGeneration();
             if (!bindingGeneration)
             {
                 local.completeness = ObservationCompleteness::Partial;
@@ -287,12 +287,12 @@ public:
     }
     void OnPlayerRemovingFromMap(Map const& map, Player const& player) override
     {
-        std::uint64_t const oldBindingGeneration = player.GetPartyBotBindingGeneration();
+        std::uint64_t const oldBindingGeneration = player.GetMapBindingGeneration();
         if (oldBindingGeneration)
         {
             std::uint64_t const tombstoneBindingGeneration = NextCoreRuntimeIdentityGeneration();
             PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
-                map.GetId(), map.GetInstanceId(), map.GetPartyBotPartitionGeneration() };
+                map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
             PartyBotEngine::MapMemberPartitionRegistry::Instance().InvalidateMember(
                 partition, player.GetObjectGuid().GetRawValue(), oldBindingGeneration,
                 tombstoneBindingGeneration, WorldTimer::getMSTime());
@@ -310,7 +310,7 @@ public:
     void OnMapDestroying(Map const& map) override
     {
         PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
-            map.GetId(), map.GetInstanceId(), map.GetPartyBotPartitionGeneration() };
+            map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
         PartyBotEngine::MapMemberPartitionRegistry::Instance().RetirePartition(partition);
     }
     void OnWorldMapUpdateFinished() override

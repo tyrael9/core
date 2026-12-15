@@ -45,14 +45,14 @@
 
 namespace
 {
-std::atomic<uint64> s_nextPartyBotGroupLifetimeGeneration(0);
+std::atomic<uint64> s_nextGroupLifetimeGeneration(0);
 
-uint64 NextPartyBotGroupLifetimeGeneration()
+uint64 NextGroupLifetimeGeneration()
 {
-    uint64 current = s_nextPartyBotGroupLifetimeGeneration.load(std::memory_order_relaxed);
+    uint64 current = s_nextGroupLifetimeGeneration.load(std::memory_order_relaxed);
     while (current != std::numeric_limits<uint64>::max())
     {
-        if (s_nextPartyBotGroupLifetimeGeneration.compare_exchange_weak(
+        if (s_nextGroupLifetimeGeneration.compare_exchange_weak(
                 current, current + 1, std::memory_order_relaxed))
             return current + 1;
     }
@@ -104,7 +104,7 @@ void Roll::targetObjectBuildLink()
 Group::Group() : m_Id(0), m_leaderLastOnline(0), m_groupType(GROUPTYPE_NORMAL),
                  m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
                  m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0),
-                 m_partyBotLifetimeGeneration(NextPartyBotGroupLifetimeGeneration())
+                 m_lifetimeGeneration(NextGroupLifetimeGeneration())
 {
 }
 

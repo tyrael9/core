@@ -211,7 +211,7 @@ namespace
 
         GroupIdentity identity;
         identity.coreGroupId = coreGroup->GetId();
-        identity.generation = coreGroup->GetPartyBotLifetimeGeneration();
+        identity.generation = coreGroup->GetLifetimeGeneration();
         if (!identity.IsValid() || snapshot.groupIdentity != identity ||
             snapshot.groupRoster.group != identity ||
             snapshot.groupRaidObservation.group != identity ||
@@ -238,7 +238,7 @@ namespace
         progress.receiptStage = 6;
 
         MemberBindingGeneration currentBinding;
-        currentBinding.value = actor->GetPartyBotBindingGeneration();
+        currentBinding.value = actor->GetMapBindingGeneration();
         if (!currentBinding.IsValid())
         { progress.receiptStage = 6; return progress; }
         progress.receiptStage = 7;
@@ -1323,7 +1323,7 @@ void PartyBotAI::OnSpellCastFinished(Spell const* spell, uint64 actionId,
         m_pendingGroupRaidActionSpellBound &&
         targetGuid == m_pendingGroupRaidActionTargetGuid &&
         spellId == m_pendingGroupRaidActionSpellId && me &&
-        me->GetPartyBotBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
+        me->GetMapBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
     {
         using namespace PartyBotEngine::GroupRaid;
         GroupIdentity identity;
@@ -1694,7 +1694,7 @@ bool PartyBotAI::StartDirectHeal(
 
     GroupIdentity identity;
     identity.coreGroupId = coreGroup->GetId();
-    identity.generation = coreGroup->GetPartyBotLifetimeGeneration();
+    identity.generation = coreGroup->GetLifetimeGeneration();
     if (!identity.IsValid() || context.snapshot.groupIdentity != identity ||
         context.snapshot.groupRoster.group != identity ||
         context.snapshot.groupRaidObservation.group != identity ||
@@ -1715,7 +1715,7 @@ bool PartyBotAI::StartDirectHeal(
         return false;
 
     MemberBindingGeneration ownerBinding;
-    ownerBinding.value = me->GetPartyBotBindingGeneration();
+    ownerBinding.value = me->GetMapBindingGeneration();
     Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
     if (!ownerBinding.IsValid() || context.bot.guid != ownerGuid ||
         context.bot.classId != CLASS_PRIEST ||
@@ -2059,10 +2059,10 @@ bool PartyBotAI::StartDirectDamage(
         }
 
         boundGroup.coreGroupId = coreGroup->GetId();
-        boundGroup.generation = coreGroup->GetPartyBotLifetimeGeneration();
+        boundGroup.generation = coreGroup->GetLifetimeGeneration();
         GroupRosterCursor currentRoster;
         GroupRaidObservation currentObservation;
-        boundOwnerBinding.value = me->GetPartyBotBindingGeneration();
+        boundOwnerBinding.value = me->GetMapBindingGeneration();
         if (!boundGroup.IsValid() || context.snapshot.groupIdentity != boundGroup ||
             !boundOwnerBinding.IsValid() ||
             !GroupRosterRegistry::Instance().CopyCurrentComplete(boundGroup, currentRoster) ||

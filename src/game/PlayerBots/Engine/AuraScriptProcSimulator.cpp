@@ -2559,6 +2559,215 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
             f56afNoCrossRecipientThreat &&
             f56afNoPendingRootCast;
 
+        // F56ag proves that one real child OnEffectExecute callback can add two
+        // distinct live hostile references before Core dispatches the Heal. The
+        // single pre-existing reference plus both additions must all receive the
+        // dynamically divided assist threat. Retire the new rows before F56s so
+        // this fixture cannot leak topology into the following exact-set test.
+        decoyTarget->GetHostileRefManager().deleteReference(hostile2);
+        f56agPriorExpansionRetired =
+            decoyTarget->GetHostileRefManager().getSize() == 1 &&
+            Near(hostile2->GetThreatManager().getThreat(decoyTarget), 0.0f);
+        effectTimeMultiReferenceExpansionState =
+            FlashOfLightChildScriptState();
+        effectTimeMultiReferenceExpansionState.addHostileReferenceOnEffect = hostile1;
+        effectTimeMultiReferenceExpansionState.addReferenceRecipientOnEffect = decoyTarget;
+        effectTimeMultiReferenceExpansionState.addSecondHostileReferenceOnEffect = hostile2;
+        effectTimeMultiReferenceExpansionState.addSecondReferenceRecipientOnEffect = decoyTarget;
+        s_flashOfLightChildScriptState = &effectTimeMultiReferenceExpansionState;
+        target->SetHealth(1);
+        decoyTarget->SetHealth(1);
+        f56agTargetHealthBefore = target->GetHealth();
+        f56agDecoyHealthBefore = decoyTarget->GetHealth();
+        f56agInitialRecipientRefCount = decoyTarget->GetHostileRefManager().getSize();
+        bool f56agSawInitialHostile0 = false;
+        bool f56agSawInitialHostile1 = false;
+        bool f56agSawInitialHostile2 = false;
+        for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            ++f56agInitialObservedReferenceCount;
+            f56agSawInitialHostile0 = f56agSawInitialHostile0 || hostile == hostile0;
+            f56agSawInitialHostile1 = f56agSawInitialHostile1 || hostile == hostile1;
+            f56agSawInitialHostile2 = f56agSawInitialHostile2 || hostile == hostile2;
+        }
+        f56agRecipientThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(decoyTarget);
+        f56agRecipientThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(decoyTarget);
+        f56agRecipientThreatBefore2 =
+            hostile2->GetThreatManager().getThreat(decoyTarget);
+        f56agInitialRecipientSetExact =
+            f56agPriorExpansionRetired &&
+            f56agInitialObservedReferenceCount == f56agInitialRecipientRefCount &&
+            f56agInitialRecipientRefCount == 1 &&
+            f56agSawInitialHostile0 && !f56agSawInitialHostile1 &&
+            !f56agSawInitialHostile2 &&
+            f56agRecipientThreatBefore0 > 0.0f &&
+            Near(f56agRecipientThreatBefore1, 0.0f) &&
+            Near(f56agRecipientThreatBefore2, 0.0f);
+
+        float const f56agHealerThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(caster);
+        float const f56agHealerThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(caster);
+        float const f56agHealerThreatBefore2 =
+            hostile2->GetThreatManager().getThreat(caster);
+        float const f56agControlRecipientThreatBefore0 =
+            hostile0->GetThreatManager().getThreat(target);
+        float const f56agControlRecipientThreatBefore1 =
+            hostile1->GetThreatManager().getThreat(target);
+        float const f56agControlRecipientThreatBefore2 =
+            hostile2->GetThreatManager().getThreat(target);
+
+        f56agRootCastResult = caster->CastSpell(
+            decoyTarget, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
+        map->Update(1);
+
+        f56agTargetHealthAfter = target->GetHealth();
+        f56agDecoyHealthAfter = decoyTarget->GetHealth();
+        f56agDecoyHealGain =
+            f56agDecoyHealthAfter > f56agDecoyHealthBefore
+                ? f56agDecoyHealthAfter - f56agDecoyHealthBefore : 0;
+        f56agFinalRecipientRefCount = decoyTarget->GetHostileRefManager().getSize();
+        bool f56agSawFinalHostile0 = false;
+        bool f56agSawFinalHostile1 = false;
+        bool f56agSawFinalHostile2 = false;
+        for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            ++f56agFinalObservedReferenceCount;
+            f56agSawFinalHostile0 = f56agSawFinalHostile0 || hostile == hostile0;
+            f56agSawFinalHostile1 = f56agSawFinalHostile1 || hostile == hostile1;
+            f56agSawFinalHostile2 = f56agSawFinalHostile2 || hostile == hostile2;
+        }
+        f56agFinalRecipientSetExact =
+            f56agFinalObservedReferenceCount == f56agFinalRecipientRefCount &&
+            f56agFinalRecipientRefCount == 3 &&
+            f56agSawFinalHostile0 && f56agSawFinalHostile1 && f56agSawFinalHostile2;
+
+        f56agHealerThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore0;
+        f56agHealerThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore1;
+        f56agHealerThreatDelta2 =
+            hostile2->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore2;
+        f56agRecipientThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(decoyTarget) -
+            f56agRecipientThreatBefore0;
+        f56agRecipientThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(decoyTarget) -
+            f56agRecipientThreatBefore1;
+        f56agRecipientThreatDelta2 =
+            hostile2->GetThreatManager().getThreat(decoyTarget) -
+            f56agRecipientThreatBefore2;
+        f56agAddedRecipientThreat1 =
+            effectTimeMultiReferenceExpansionState.recipientThreatAfterReferenceAddOnEffect;
+        f56agAddedRecipientThreat2 =
+            effectTimeMultiReferenceExpansionState.recipientThreatAfterSecondReferenceAddOnEffect;
+        f56agControlRecipientThreatDelta0 =
+            hostile0->GetThreatManager().getThreat(target) -
+            f56agControlRecipientThreatBefore0;
+        f56agControlRecipientThreatDelta1 =
+            hostile1->GetThreatManager().getThreat(target) -
+            f56agControlRecipientThreatBefore1;
+        f56agControlRecipientThreatDelta2 =
+            hostile2->GetThreatManager().getThreat(target) -
+            f56agControlRecipientThreatBefore2;
+
+        float const f56agClassThreatModifier =
+            caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
+        f56agExpectedPerReference =
+            noFlatThreat && f56agFinalRecipientRefCount == 3
+                ? f56agClassThreatModifier * static_cast<float>(f56agDecoyHealGain) *
+                    sSpellMgr.GetSpellThreatMultiplier(childSpellConst) / 3.0f
+                : 0.0f;
+        f56agCallbacksOrdered =
+            effectTimeMultiReferenceExpansionState.factoryCount == 1 &&
+            effectTimeMultiReferenceExpansionState.initCount == 1 &&
+            effectTimeMultiReferenceExpansionState.checkCount == 1 &&
+            effectTimeMultiReferenceExpansionState.acceptedCheckCount == 1 &&
+            effectTimeMultiReferenceExpansionState.rejectedCheckCount == 0 &&
+            effectTimeMultiReferenceExpansionState.successfulStartCount == 1 &&
+            effectTimeMultiReferenceExpansionState.onCastCount == 1 &&
+            effectTimeMultiReferenceExpansionState.effectCount == 1 &&
+            effectTimeMultiReferenceExpansionState.effectIndexZeroCount == 1 &&
+            effectTimeMultiReferenceExpansionState.suppressedEffectCount == 0 &&
+            effectTimeMultiReferenceExpansionState.addedHostileReferenceOnEffectCount == 1 &&
+            effectTimeMultiReferenceExpansionState.addedSecondHostileReferenceOnEffectCount == 1 &&
+            effectTimeMultiReferenceExpansionState.hitCount == 1 &&
+            effectTimeMultiReferenceExpansionState.afterHitCount == 1 &&
+            effectTimeMultiReferenceExpansionState.successfulFinishCount == 1;
+        f56agThreatParity =
+            noFlatThreat && f56agInitialRecipientSetExact &&
+            f56agFinalRecipientSetExact && f56agExpectedPerReference > 0.0f &&
+            Near(f56agHealerThreatDelta0, f56agExpectedPerReference) &&
+            Near(f56agHealerThreatDelta1, f56agExpectedPerReference) &&
+            Near(f56agHealerThreatDelta2, f56agExpectedPerReference) &&
+            Near(f56agRecipientThreatDelta0, 0.0f) &&
+            Near(f56agRecipientThreatDelta1, 100.0f) &&
+            Near(f56agRecipientThreatDelta2, 100.0f) &&
+            Near(f56agAddedRecipientThreat1, 100.0f) &&
+            Near(f56agAddedRecipientThreat2, 100.0f);
+        f56agNoCrossRecipientThreat =
+            f56agTargetHealthAfter == f56agTargetHealthBefore &&
+            Near(f56agControlRecipientThreatDelta0, 0.0f) &&
+            Near(f56agControlRecipientThreatDelta1, 0.0f) &&
+            Near(f56agControlRecipientThreatDelta2, 0.0f);
+        f56agNoPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
+
+        // Remove only the two references introduced by this fixture. F56s below
+        // expects the decoy recipient to retain hostile0 and gain hostile2 itself.
+        decoyTarget->GetHostileRefManager().deleteReference(hostile1);
+        decoyTarget->GetHostileRefManager().deleteReference(hostile2);
+        f56agRemovedRecipientThreatAfter1 =
+            hostile1->GetThreatManager().getThreat(decoyTarget);
+        f56agRemovedRecipientThreatAfter2 =
+            hostile2->GetThreatManager().getThreat(decoyTarget);
+        bool f56agSawCleanupHostile0 = false;
+        bool f56agSawCleanupHostile1 = false;
+        bool f56agSawCleanupHostile2 = false;
+        uint32 f56agCleanupObservedReferences = 0;
+        for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ThreatManager* threatManager = ref->getSource();
+            Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
+            if (!hostile || !hostile->IsInWorld())
+                break;
+            ++f56agCleanupObservedReferences;
+            f56agSawCleanupHostile0 = f56agSawCleanupHostile0 || hostile == hostile0;
+            f56agSawCleanupHostile1 = f56agSawCleanupHostile1 || hostile == hostile1;
+            f56agSawCleanupHostile2 = f56agSawCleanupHostile2 || hostile == hostile2;
+        }
+        f56agReferencesCleaned =
+            f56agCleanupObservedReferences == 1 &&
+            decoyTarget->GetHostileRefManager().getSize() == 1 &&
+            f56agSawCleanupHostile0 && !f56agSawCleanupHostile1 &&
+            !f56agSawCleanupHostile2 &&
+            Near(f56agRemovedRecipientThreatAfter1, 0.0f) &&
+            Near(f56agRemovedRecipientThreatAfter2, 0.0f) &&
+            Near(hostile0->GetThreatManager().getThreat(decoyTarget),
+                f56agRecipientThreatBefore0);
+        f56agPassed =
+            f56agRootCastResult == SPELL_CAST_OK &&
+            f56agDecoyHealGain > 0 &&
+            f56agCallbacksOrdered &&
+            f56agThreatParity &&
+            f56agNoCrossRecipientThreat &&
+            f56agNoPendingRootCast &&
+            f56agReferencesCleaned;
+
+
+
         // F56s executes two independent ScriptEffect roots against two
         // exact recipients whose hostile-reference sets overlap at hostile0:
         // target={hostile0,hostile1}, decoy={hostile0,hostile2}. The shared
@@ -3724,213 +3933,6 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] F56af effect-time hostile-reference expansion fixture failed.");
 
-
-    // F56ag proves that one real child OnEffectExecute callback can add two
-    // distinct live hostile references before Core dispatches the Heal. The
-    // single pre-existing reference plus both additions must all receive the
-    // dynamically divided assist threat. Retire the new rows before F56s so
-    // this fixture cannot leak topology into the following exact-set test.
-    decoyTarget->GetHostileRefManager().deleteReference(hostile2);
-    f56agPriorExpansionRetired =
-        decoyTarget->GetHostileRefManager().getSize() == 1 &&
-        Near(hostile2->GetThreatManager().getThreat(decoyTarget), 0.0f);
-    effectTimeMultiReferenceExpansionState =
-        FlashOfLightChildScriptState();
-    effectTimeMultiReferenceExpansionState.addHostileReferenceOnEffect = hostile1;
-    effectTimeMultiReferenceExpansionState.addReferenceRecipientOnEffect = decoyTarget;
-    effectTimeMultiReferenceExpansionState.addSecondHostileReferenceOnEffect = hostile2;
-    effectTimeMultiReferenceExpansionState.addSecondReferenceRecipientOnEffect = decoyTarget;
-    s_flashOfLightChildScriptState = &effectTimeMultiReferenceExpansionState;
-    target->SetHealth(1);
-    decoyTarget->SetHealth(1);
-    f56agTargetHealthBefore = target->GetHealth();
-    f56agDecoyHealthBefore = decoyTarget->GetHealth();
-    f56agInitialRecipientRefCount = decoyTarget->GetHostileRefManager().getSize();
-    bool f56agSawInitialHostile0 = false;
-    bool f56agSawInitialHostile1 = false;
-    bool f56agSawInitialHostile2 = false;
-    for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
-         ref; ref = ref->next())
-    {
-        ThreatManager* threatManager = ref->getSource();
-        Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
-        if (!hostile || !hostile->IsInWorld())
-            break;
-        ++f56agInitialObservedReferenceCount;
-        f56agSawInitialHostile0 = f56agSawInitialHostile0 || hostile == hostile0;
-        f56agSawInitialHostile1 = f56agSawInitialHostile1 || hostile == hostile1;
-        f56agSawInitialHostile2 = f56agSawInitialHostile2 || hostile == hostile2;
-    }
-    f56agRecipientThreatBefore0 =
-        hostile0->GetThreatManager().getThreat(decoyTarget);
-    f56agRecipientThreatBefore1 =
-        hostile1->GetThreatManager().getThreat(decoyTarget);
-    f56agRecipientThreatBefore2 =
-        hostile2->GetThreatManager().getThreat(decoyTarget);
-    f56agInitialRecipientSetExact =
-        f56agPriorExpansionRetired &&
-        f56agInitialObservedReferenceCount == f56agInitialRecipientRefCount &&
-        f56agInitialRecipientRefCount == 1 &&
-        f56agSawInitialHostile0 && !f56agSawInitialHostile1 &&
-        !f56agSawInitialHostile2 &&
-        f56agRecipientThreatBefore0 > 0.0f &&
-        Near(f56agRecipientThreatBefore1, 0.0f) &&
-        Near(f56agRecipientThreatBefore2, 0.0f);
-
-    float const f56agHealerThreatBefore0 =
-        hostile0->GetThreatManager().getThreat(caster);
-    float const f56agHealerThreatBefore1 =
-        hostile1->GetThreatManager().getThreat(caster);
-    float const f56agHealerThreatBefore2 =
-        hostile2->GetThreatManager().getThreat(caster);
-    float const f56agControlRecipientThreatBefore0 =
-        hostile0->GetThreatManager().getThreat(target);
-    float const f56agControlRecipientThreatBefore1 =
-        hostile1->GetThreatManager().getThreat(target);
-    float const f56agControlRecipientThreatBefore2 =
-        hostile2->GetThreatManager().getThreat(target);
-
-    f56agRootCastResult = caster->CastSpell(
-        decoyTarget, flashSpellConst, true, nullptr, nullptr, caster->GetObjectGuid());
-    map->Update(1);
-
-    f56agTargetHealthAfter = target->GetHealth();
-    f56agDecoyHealthAfter = decoyTarget->GetHealth();
-    f56agDecoyHealGain =
-        f56agDecoyHealthAfter > f56agDecoyHealthBefore
-            ? f56agDecoyHealthAfter - f56agDecoyHealthBefore : 0;
-    f56agFinalRecipientRefCount = decoyTarget->GetHostileRefManager().getSize();
-    bool f56agSawFinalHostile0 = false;
-    bool f56agSawFinalHostile1 = false;
-    bool f56agSawFinalHostile2 = false;
-    for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
-         ref; ref = ref->next())
-    {
-        ThreatManager* threatManager = ref->getSource();
-        Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
-        if (!hostile || !hostile->IsInWorld())
-            break;
-        ++f56agFinalObservedReferenceCount;
-        f56agSawFinalHostile0 = f56agSawFinalHostile0 || hostile == hostile0;
-        f56agSawFinalHostile1 = f56agSawFinalHostile1 || hostile == hostile1;
-        f56agSawFinalHostile2 = f56agSawFinalHostile2 || hostile == hostile2;
-    }
-    f56agFinalRecipientSetExact =
-        f56agFinalObservedReferenceCount == f56agFinalRecipientRefCount &&
-        f56agFinalRecipientRefCount == 3 &&
-        f56agSawFinalHostile0 && f56agSawFinalHostile1 && f56agSawFinalHostile2;
-
-    f56agHealerThreatDelta0 =
-        hostile0->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore0;
-    f56agHealerThreatDelta1 =
-        hostile1->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore1;
-    f56agHealerThreatDelta2 =
-        hostile2->GetThreatManager().getThreat(caster) - f56agHealerThreatBefore2;
-    f56agRecipientThreatDelta0 =
-        hostile0->GetThreatManager().getThreat(decoyTarget) -
-        f56agRecipientThreatBefore0;
-    f56agRecipientThreatDelta1 =
-        hostile1->GetThreatManager().getThreat(decoyTarget) -
-        f56agRecipientThreatBefore1;
-    f56agRecipientThreatDelta2 =
-        hostile2->GetThreatManager().getThreat(decoyTarget) -
-        f56agRecipientThreatBefore2;
-    f56agAddedRecipientThreat1 =
-        effectTimeMultiReferenceExpansionState.recipientThreatAfterReferenceAddOnEffect;
-    f56agAddedRecipientThreat2 =
-        effectTimeMultiReferenceExpansionState.recipientThreatAfterSecondReferenceAddOnEffect;
-    f56agControlRecipientThreatDelta0 =
-        hostile0->GetThreatManager().getThreat(target) -
-        f56agControlRecipientThreatBefore0;
-    f56agControlRecipientThreatDelta1 =
-        hostile1->GetThreatManager().getThreat(target) -
-        f56agControlRecipientThreatBefore1;
-    f56agControlRecipientThreatDelta2 =
-        hostile2->GetThreatManager().getThreat(target) -
-        f56agControlRecipientThreatBefore2;
-
-    float const f56agClassThreatModifier =
-        caster->GetClass() == CLASS_PALADIN ? 0.25f : 0.5f;
-    f56agExpectedPerReference =
-        noFlatThreat && f56agFinalRecipientRefCount == 3
-            ? f56agClassThreatModifier * static_cast<float>(f56agDecoyHealGain) *
-                sSpellMgr.GetSpellThreatMultiplier(childSpellConst) / 3.0f
-            : 0.0f;
-    f56agCallbacksOrdered =
-        effectTimeMultiReferenceExpansionState.factoryCount == 1 &&
-        effectTimeMultiReferenceExpansionState.initCount == 1 &&
-        effectTimeMultiReferenceExpansionState.checkCount == 1 &&
-        effectTimeMultiReferenceExpansionState.acceptedCheckCount == 1 &&
-        effectTimeMultiReferenceExpansionState.rejectedCheckCount == 0 &&
-        effectTimeMultiReferenceExpansionState.successfulStartCount == 1 &&
-        effectTimeMultiReferenceExpansionState.onCastCount == 1 &&
-        effectTimeMultiReferenceExpansionState.effectCount == 1 &&
-        effectTimeMultiReferenceExpansionState.effectIndexZeroCount == 1 &&
-        effectTimeMultiReferenceExpansionState.suppressedEffectCount == 0 &&
-        effectTimeMultiReferenceExpansionState.addedHostileReferenceOnEffectCount == 1 &&
-        effectTimeMultiReferenceExpansionState.addedSecondHostileReferenceOnEffectCount == 1 &&
-        effectTimeMultiReferenceExpansionState.hitCount == 1 &&
-        effectTimeMultiReferenceExpansionState.afterHitCount == 1 &&
-        effectTimeMultiReferenceExpansionState.successfulFinishCount == 1;
-    f56agThreatParity =
-        noFlatThreat && f56agInitialRecipientSetExact &&
-        f56agFinalRecipientSetExact && f56agExpectedPerReference > 0.0f &&
-        Near(f56agHealerThreatDelta0, f56agExpectedPerReference) &&
-        Near(f56agHealerThreatDelta1, f56agExpectedPerReference) &&
-        Near(f56agHealerThreatDelta2, f56agExpectedPerReference) &&
-        Near(f56agRecipientThreatDelta0, 0.0f) &&
-        Near(f56agRecipientThreatDelta1, 100.0f) &&
-        Near(f56agRecipientThreatDelta2, 100.0f) &&
-        Near(f56agAddedRecipientThreat1, 100.0f) &&
-        Near(f56agAddedRecipientThreat2, 100.0f);
-    f56agNoCrossRecipientThreat =
-        f56agTargetHealthAfter == f56agTargetHealthBefore &&
-        Near(f56agControlRecipientThreatDelta0, 0.0f) &&
-        Near(f56agControlRecipientThreatDelta1, 0.0f) &&
-        Near(f56agControlRecipientThreatDelta2, 0.0f);
-    f56agNoPendingRootCast = !caster->IsNonMeleeSpellCasted(false);
-
-    // Remove only the two references introduced by this fixture. F56s below
-    // expects the decoy recipient to retain hostile0 and gain hostile2 itself.
-    decoyTarget->GetHostileRefManager().deleteReference(hostile1);
-    decoyTarget->GetHostileRefManager().deleteReference(hostile2);
-    f56agRemovedRecipientThreatAfter1 =
-        hostile1->GetThreatManager().getThreat(decoyTarget);
-    f56agRemovedRecipientThreatAfter2 =
-        hostile2->GetThreatManager().getThreat(decoyTarget);
-    bool f56agSawCleanupHostile0 = false;
-    bool f56agSawCleanupHostile1 = false;
-    bool f56agSawCleanupHostile2 = false;
-    uint32 f56agCleanupObservedReferences = 0;
-    for (auto* ref = decoyTarget->GetHostileRefManager().getFirst();
-         ref; ref = ref->next())
-    {
-        ThreatManager* threatManager = ref->getSource();
-        Unit* hostile = threatManager ? threatManager->getOwner() : nullptr;
-        if (!hostile || !hostile->IsInWorld())
-            break;
-        ++f56agCleanupObservedReferences;
-        f56agSawCleanupHostile0 = f56agSawCleanupHostile0 || hostile == hostile0;
-        f56agSawCleanupHostile1 = f56agSawCleanupHostile1 || hostile == hostile1;
-        f56agSawCleanupHostile2 = f56agSawCleanupHostile2 || hostile == hostile2;
-    }
-    f56agReferencesCleaned =
-        f56agCleanupObservedReferences == 1 &&
-        decoyTarget->GetHostileRefManager().getSize() == 1 &&
-        f56agSawCleanupHostile0 && !f56agSawCleanupHostile1 &&
-        !f56agSawCleanupHostile2 &&
-        Near(f56agRemovedRecipientThreatAfter1, 0.0f) &&
-        Near(f56agRemovedRecipientThreatAfter2, 0.0f) &&
-        Near(hostile0->GetThreatManager().getThreat(decoyTarget),
-            f56agRecipientThreatBefore0);
-    f56agPassed =
-        f56agRootCastResult == SPELL_CAST_OK &&
-        f56agDecoyHealGain > 0 &&
-        f56agCallbacksOrdered &&
-        f56agThreatParity &&
-        f56agNoCrossRecipientThreat &&
-        f56agNoPendingRootCast &&
-        f56agReferencesCleaned;
 
     sLog.Out(LOG_BASIC, f56agPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F56ag effect-time multi-reference expansion: "

@@ -15,6 +15,7 @@
 #include "Engine/GroupRaidAssignmentAuthority.h"
 #include "Engine/GroupRaidCandidateProducer.h"
 #include "Engine/CoreHealObservation.h"
+#include "Engine/PartySnapshotBuilder.h"
 #include "Engine/PartyCoordinator.h"
 #include <algorithm>
 #include <cmath>

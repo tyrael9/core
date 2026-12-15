@@ -68,6 +68,7 @@ Spell::Spell(Unit* caster, SpellEntry const* info, bool triggered, ObjectGuid or
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
+    m_runtimeIdentityGeneration = NextCoreRuntimeIdentityGeneration();
 
     // Get data for type of attack
     m_attackType = m_spellInfo->GetWeaponAttackType();
@@ -111,6 +112,7 @@ Spell::Spell(GameObject* caster, SpellEntry const* info, bool triggered, ObjectG
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
+    m_runtimeIdentityGeneration = NextCoreRuntimeIdentityGeneration();
 
     // Get data for type of attack
     m_attackType = m_spellInfo->GetWeaponAttackType();
@@ -3407,7 +3409,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
 
     // Action correlation is a passive runtime observation. The Bot bridge owns
     // the policy/identity mapping; generic Core Spell does not call PlayerAI.
-    if (!m_partyBotTraceActionId && !m_partyBotItemUseId &&
+    if (!m_partyBotTraceActionId && !m_CastItem &&
         m_casterUnit && m_casterUnit->IsPlayer())
         if (Player* player = m_casterUnit->ToPlayer())
             NotifyPlayerSpellPreparing(*player, *this);
@@ -3423,7 +3425,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
     }
 
     if (m_partyBotTraceEngineAction && m_partyBotTraceActionId &&
-        !m_partyBotItemUseId && m_casterUnit && m_casterUnit->IsPlayer())
+        !m_CastItem && m_casterUnit && m_casterUnit->IsPlayer())
     {
         if (Player* player = m_casterUnit->ToPlayer())
         {
@@ -3706,7 +3708,7 @@ void Spell::cancel()
     if (m_spellState == SPELL_STATE_FINISHED)
         return;
 
-    m_partyBotTraceInterrupted = true;
+    m_wasInterrupted = true;
 
 
     // channeled spells don't display interrupted message even if they are interrupted, possible other cases with no "Interrupted" message
@@ -4152,7 +4154,7 @@ bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets)
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
         !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
         !m_partyBotDeferredCrowdControlEffectsRequested ||
-        m_partyBotItemUseId || m_IsTriggeredSpell || m_triggeredByAuraSpell ||
+        m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript || !m_spellInfo ||
         m_spellInfo->Id != 118u || m_spellInfo->ScriptId != 0 ||
         m_spellInfo->speed != 0.0f || m_channeled || m_autoRepeat ||
@@ -4222,7 +4224,7 @@ bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets)
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
         !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
         !m_partyBotDeferredDirectDamageEffectsRequested ||
-        m_partyBotItemUseId || m_IsTriggeredSpell || m_triggeredByAuraSpell ||
+        m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript || !m_spellInfo ||
         m_spellInfo->ScriptId != 0 || m_spellInfo->speed != 0.0f ||
         m_channeled || m_autoRepeat ||
@@ -4321,7 +4323,7 @@ bool Spell::IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) c
         return false;
 
     if (!m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
-        m_partyBotItemUseId || m_IsTriggeredSpell || m_triggeredByAuraSpell ||
+        m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript ||
         m_spellInfo->ScriptId != 0 || m_spellInfo->speed != 0.0f ||
         m_channeled || m_autoRepeat ||
@@ -5380,24 +5382,18 @@ void Spell::finish(bool ok)
             traceAI ? 1u : 0u,
             static_cast<void*>(traceAI),
             ok ? 1u : 0u,
-            m_partyBotTraceInterrupted ? 1u : 0u,
+            m_wasInterrupted ? 1u : 0u,
             m_partyBotTraceEngineAction ? 1u : 0u);
     }
 
-    if (m_partyBotItemUseId && m_partyBotItemUseChildId &&
-        m_casterUnit && m_casterUnit->IsPlayer())
-    {
-        if (Player* player = m_casterUnit->ToPlayer())
-            if (PlayerAI* ai = player->AI())
-                ai->OnItemUseChildFinished(
-                    m_partyBotItemUseId, m_partyBotItemUseChildId,
-                    m_spellInfo->Id, ok, m_partyBotTraceInterrupted);
-    }
+    if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
+        NotifyPlayerItemUseChildFinished(player, m_runtimeIdentityGeneration,
+            m_spellInfo ? m_spellInfo->Id : 0u, ok, m_wasInterrupted);
 
     if (m_partyBotTraceActionId && m_casterUnit && m_casterUnit->IsPlayer())
         if (Player* player = m_casterUnit->ToPlayer())
             NotifyPlayerSpellFinished(
-                *player, *this, ok, m_partyBotTraceInterrupted);
+                *player, *this, ok, m_wasInterrupted);
 
     // Clear the creature's casting target so it faces victim
     if (m_setCreatureTarget)
@@ -6078,18 +6074,20 @@ void Spell::TakeCastItem()
     }
 
     Player* player = (Player*)m_caster;
-    PlayerAI* itemUseAI = m_partyBotItemUseId ? player->AI() : nullptr;
-    std::uint8_t const mutationPhase = m_delayed ? 0 : 2; // BeforeEffects / AfterEffects
-    auto recordMutation = [&](std::uint8_t kind, std::uint8_t slotIndex,
+    PlayerItemUseMutationPhase const mutationPhase = m_delayed
+        ? PlayerItemUseMutationPhase::BeforeEffects : PlayerItemUseMutationPhase::AfterEffects;
+    auto recordMutation = [&](PlayerItemUseMutationKind kind, std::uint8_t slotIndex,
         std::uint32_t beforeCount, std::uint32_t afterCount,
         std::int32_t beforeCharges, std::int32_t afterCharges,
         bool itemExistsAfter, std::uint64_t itemGuid, std::uint32_t itemEntry)
     {
-        if (itemUseAI)
-            itemUseAI->OnItemUseMutation(
-                m_partyBotItemUseId, m_partyBotItemUseChildId, itemGuid, itemEntry,
-                kind, mutationPhase, slotIndex, beforeCount, afterCount,
-                beforeCharges, afterCharges, itemExistsAfter);
+        PlayerItemUseMutationObservation event;
+        event.itemGuid=itemGuid; event.itemEntry=itemEntry; event.kind=kind;
+        event.phase=mutationPhase; event.slotIndex=slotIndex;
+        event.beforeCount=beforeCount; event.afterCount=afterCount;
+        event.beforeCharges=beforeCharges; event.afterCharges=afterCharges;
+        event.itemExistsAfter=itemExistsAfter;
+        NotifyPlayerItemUseMutation(player,m_runtimeIdentityGeneration,event);
     };
 
     bool expendable = false;
@@ -6115,7 +6113,7 @@ void Spell::TakeCastItem()
                         m_CastItem->SetSpellCharges(i, charges);
                         m_CastItem->SetState(ITEM_CHANGED, player);
                         if (beforeCharges != charges)
-                            recordMutation(0, static_cast<std::uint8_t>(i),
+                            recordMutation(PlayerItemUseMutationKind::SpellCharge, static_cast<std::uint8_t>(i),
                                 m_CastItem->GetCount(), m_CastItem->GetCount(),
                                 beforeCharges, charges, true,
                                 m_CastItem->GetObjectGuid().GetRawValue(), proto->ItemId);
@@ -6143,7 +6141,9 @@ void Spell::TakeCastItem()
         // single item is reported from saved scalar identity only.
         bool const itemExistsAfter = countBefore > 1;
         std::uint32_t const countAfter = itemExistsAfter ? castItem->GetCount() : 0;
-        recordMutation(itemExistsAfter ? 1 : 2, 0xff,
+        recordMutation(itemExistsAfter
+                ? PlayerItemUseMutationKind::StackCountChanged
+                : PlayerItemUseMutationKind::ItemDestroyed, 0xff,
             countBefore, countAfter, 0, 0, itemExistsAfter, itemGuid, itemEntry);
     }
 }
@@ -6225,13 +6225,14 @@ void Spell::TakeReagents()
         uint32 const countBefore = p_caster->GetItemCount(itemid);
         p_caster->DestroyItemCount(itemid, itemcount, true);
         uint32 const countAfter = p_caster->GetItemCount(itemid);
-        if (m_partyBotItemUseId && countAfter < countBefore)
+        if (countAfter < countBefore)
         {
-            if (PlayerAI* itemUseAI = p_caster->AI())
-                itemUseAI->OnItemUseMutation(
-                    m_partyBotItemUseId, m_partyBotItemUseChildId, 0, itemid,
-                    3, 0, 0xff, countBefore, countAfter, 0, 0,
-                    countAfter != 0);
+            PlayerItemUseMutationObservation event;
+            event.itemEntry=itemid; event.kind=PlayerItemUseMutationKind::ReagentConsumed;
+            event.phase=PlayerItemUseMutationPhase::BeforeEffects; event.slotIndex=0xff;
+            event.beforeCount=countBefore; event.afterCount=countAfter;
+            event.itemExistsAfter=countAfter!=0;
+            NotifyPlayerItemUseMutation(p_caster,m_runtimeIdentityGeneration,event);
         }
     }
 }

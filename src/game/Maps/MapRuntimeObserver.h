@@ -4,6 +4,18 @@
 class Map;
 class Player;
 class Spell;
+enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
+enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
+struct PlayerItemUseMutationObservation
+{
+    std::uint64_t itemGuid = 0; std::uint32_t itemEntry = 0;
+    PlayerItemUseMutationKind kind = PlayerItemUseMutationKind::SpellCharge;
+    PlayerItemUseMutationPhase phase = PlayerItemUseMutationPhase::BeforeEffects;
+    std::uint8_t slotIndex = 0xff;
+    std::uint32_t beforeCount = 0, afterCount = 0;
+    std::int32_t beforeCharges = 0, afterCharges = 0;
+    bool itemExistsAfter = false;
+};
 // Generic runtime notifications only. World callbacks run on the World
 // thread; Map callbacks run on the owning Map thread. References are borrowed
 // during the callback and may not be retained or used across threads.
@@ -21,6 +33,13 @@ public:
     // caster's owning thread and observers must not retain either reference.
     virtual void OnPlayerSpellPreparing(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(Player&, Spell const&, bool, bool) {}
+    // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
+    virtual void OnPlayerItemUseStarted(Player*, std::uint64_t, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
+    virtual void OnPlayerItemUseChildPreparing(Player*, std::uint64_t, std::uint64_t, std::uint8_t, std::uint32_t, bool) {}
+    virtual void OnPlayerItemUseSlotSkipped(Player*, std::uint64_t, std::uint8_t) {}
+    virtual void OnPlayerItemUseDispatchFinished(Player*, std::uint64_t) {}
+    virtual void OnPlayerItemUseChildFinished(Player*, std::uint64_t, std::uint32_t, bool, bool) {}
+    virtual void OnPlayerItemUseMutation(Player*, std::uint64_t, PlayerItemUseMutationObservation const&) {}
 };
 bool RegisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
@@ -32,5 +51,11 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
 void NotifyPlayerSpellPreparing(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted);
+void NotifyPlayerItemUseStarted(Player*, std::uint64_t, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
+void NotifyPlayerItemUseChildPreparing(Player*, std::uint64_t, std::uint64_t, std::uint8_t, std::uint32_t, bool);
+void NotifyPlayerItemUseSlotSkipped(Player*, std::uint64_t, std::uint8_t);
+void NotifyPlayerItemUseDispatchFinished(Player*, std::uint64_t);
+void NotifyPlayerItemUseChildFinished(Player*, std::uint64_t, std::uint32_t, bool, bool);
+void NotifyPlayerItemUseMutation(Player*, std::uint64_t, PlayerItemUseMutationObservation const&);
 std::uint64_t NextCoreRuntimeIdentityGeneration();
 #endif

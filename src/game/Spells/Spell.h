@@ -292,11 +292,12 @@ class Spell
         int32 m_currentBasePoints[MAX_EFFECT_INDEX];        // cache SpellEntry::CalculateSimpleValue and use for set custom base points
         Item* m_CastItem = nullptr;
         SpellCastTargets m_targets;
+        uint64 m_runtimeIdentityGeneration = 0; // opaque Core identity for passive observers
+        bool m_wasInterrupted = false; // generic Core outcome fact
         // Optional PartyBot trace correlation copied from the owning PlayerAI.
         uint64 m_partyBotTraceActionId = 0;
         uint64 m_partyBotTraceEncounterId = 0;
         uint64 m_partyBotTraceTargetGuid = 0;
-        bool m_partyBotTraceInterrupted = false;
         bool m_partyBotTraceEngineAction = false;
         bool m_partyBotDeferredEffectsRequested = false;
         bool m_partyBotDeferredDirectDamageEffectsRequested = false;
@@ -326,20 +327,6 @@ class Spell
         std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
         bool m_partyBotDeferredEffectsCommitted = false;
         uint32 m_partyBotDeferredInterruptFlags = 0;
-        uint64 m_partyBotItemUseId = 0;
-        uint64 m_partyBotItemUseChildId = 0;
-
-        void SetPartyBotItemUseCorrelation(uint64 itemUseId, uint64 childId)
-        {
-            m_partyBotItemUseId = itemUseId;
-            m_partyBotItemUseChildId = childId;
-        }
-        bool HasPartyBotItemUseCorrelation() const
-        {
-            // Preserve the original prepare-hook guard: any item-use root owns
-            // this child Spell, even before a child correlation ID is available.
-            return m_partyBotItemUseId != 0;
-        }
         void SetPartyBotTraceCorrelation(uint64 actionId, uint64 encounterId,
                                          uint64 targetGuid, bool engineAction)
         {
@@ -352,6 +339,7 @@ class Spell
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }
+        uint64 GetRuntimeIdentityGeneration() const { return m_runtimeIdentityGeneration; }
         bool IsChanneled() const { return m_channeled; }
         bool IsAutoRepeat() const { return m_autoRepeat; }
         void SetAutoRepeat(bool rep) { m_autoRepeat = rep; }

@@ -62,6 +62,7 @@
 #include "Chat.h"
 #include "Database/DatabaseImpl.h"
 #include "Spell.h"
+#include "MapRuntimeObserver.h"
 #include "SpellModifier.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -7369,62 +7370,35 @@ uint64 Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets,
                                   uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)
 {
     ItemPrototype const* proto = item->GetProto();
-    PlayerAI* itemUseAI = AI();
-    uint64 itemUseId = 0;
-    if (itemUseAI)
-        itemUseId = itemUseAI->OnItemUsePreparing(
-            item->GetObjectGuid().GetRawValue(), proto->ItemId, item->GetCount(),
-            bagIndex, itemSlot, requestedSpellSlot);
-
+    std::uint64_t const dispatchId = NextCoreRuntimeIdentityGeneration();
+    NotifyPlayerItemUseStarted(this, dispatchId, item->GetObjectGuid().GetRawValue(),
+        proto->ItemId, item->GetCount(), bagIndex, itemSlot, requestedSpellSlot);
     // Preserve Vanilla's all-ON_USE-slots fan-out and first-child trigger semantics.
     int count = 0;
     for (uint8 slotIndex = 0; slotIndex < MAX_ITEM_PROTO_SPELLS; ++slotIndex)
     {
         auto const& spellData = proto->Spells[slotIndex];
-        if (!spellData.SpellId)
-        {
-            if (itemUseId && itemUseAI)
-                itemUseAI->OnItemUseSlotSkipped(itemUseId, slotIndex);
-            continue;
-        }
-
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-        {
-            if (itemUseId && itemUseAI)
-                itemUseAI->OnItemUseSlotSkipped(itemUseId, slotIndex);
-            continue;
-        }
-
+        if (!spellData.SpellId) { NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex); continue; }
+        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE) { NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex); continue; }
         SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellData.SpellId);
         if (!spellInfo)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Player::CastItemUseSpell: Item (Entry: %u) in have wrong spell id %u, ignoring", proto->ItemId, spellData.SpellId);
-            if (itemUseId && itemUseAI)
-                itemUseAI->OnItemUseSlotSkipped(itemUseId, slotIndex);
+            NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex);
             continue;
         }
-
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ITEM_USE_CANCELS, 0, false, spellInfo->HasAttribute(SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED));
-
         bool const triggered = count > 0;
-        uint64 childId = 0;
-        if (itemUseId && itemUseAI)
-            childId = itemUseAI->OnItemUseChildPreparing(
-                itemUseId, slotIndex, spellInfo->Id, triggered);
-
         Spell* spell = new Spell(this, spellInfo, triggered);
         spell->SetClientStarted(!IsBot());
         spell->SetCastItem(item);
-        if (itemUseId && childId)
-            spell->SetPartyBotItemUseCorrelation(itemUseId, childId);
+        NotifyPlayerItemUseChildPreparing(this, dispatchId,
+            spell->GetRuntimeIdentityGeneration(), slotIndex, spellInfo->Id, triggered);
         spell->prepare(targets);
-
         ++count;
     }
-
-    if (itemUseId && itemUseAI)
-        itemUseAI->OnItemUseDispatchComplete(itemUseId);
-    return itemUseId;
+    NotifyPlayerItemUseDispatchFinished(this, dispatchId);
+    return dispatchId;
 }
 
 ItemSetEffect* Player::GetItemSetEffect(uint32 setId)

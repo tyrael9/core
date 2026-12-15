@@ -73,17 +73,17 @@ public:
         Spell const* spell) final;
     bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;
     uint64 OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
-        uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot) final;
+        uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
     uint64 OnItemUseChildPreparing(uint64 itemUseId, uint8 slotIndex,
-        uint32 spellId, bool triggered) final;
-    void OnItemUseSlotSkipped(uint64 itemUseId, uint8 slotIndex) final;
-    void OnItemUseDispatchComplete(uint64 itemUseId) final;
+        uint32 spellId, bool triggered);
+    void OnItemUseSlotSkipped(uint64 itemUseId, uint8 slotIndex);
+    void OnItemUseDispatchComplete(uint64 itemUseId);
     void OnItemUseChildFinished(uint64 itemUseId, uint64 childId,
-        uint32 spellId, bool success, bool interrupted) final;
+        uint32 spellId, bool success, bool interrupted);
     void OnItemUseMutation(uint64 itemUseId, uint64 childId, uint64 itemGuid,
         uint32 itemEntry, uint8 kind, uint8 phase, uint8 slotIndex,
         uint32 beforeCount, uint32 afterCount, int32 beforeCharges,
-        int32 afterCharges, bool itemExistsAfter) final;
+        int32 afterCharges, bool itemExistsAfter);
     void OnPointMovementResult(uint64 actionId, uint64 encounterId,
                                uint32 pointId, PlayerPointMovementResult result,
                                float finalDistance) final;

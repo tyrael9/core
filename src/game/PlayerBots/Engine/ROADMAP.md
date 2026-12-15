@@ -15,6 +15,8 @@ The plugin-like target remains: Engine reads value snapshots, makes all tactical
 
 **Resume criteria:** CBA-0 inventory/review, CBA-1 deep-coupling removal, and CBA-2 regression/build acceptance in [CORE-BOUNDARY-AUDIT.md](CORE-BOUNDARY-AUDIT.md) must all be complete. Regression CI may run during the pause; gameplay capability work may not.
 
+**Item-use decoupling slice:** Core exposes passive scalar-only item-use lifecycle/mutation observations. The PartyBot bridge owns dispatch/child correlation tables and feeds its Engine item-use tracker from those events. The migration removes item-use aggregation callbacks from generic PlayerAI and Bot item-use IDs from Spell; it does not change Vanilla ON_USE slot fan-out or Core item/Spell execution. The separate deferred Heal/DPS/CC transaction remains Critical and is still the next boundary gate.
+
 **Next decoupling order:** (1) replace the Bot-specific Spell alternate transaction and PlayerAI policy callbacks with ordinary Core cast semantics plus a passive, generic cast-instance/result observer; preserve CheckCast/target resolution, launch, GCD/cooldown, resource consumption, procs/threat and effect ordering for every ordinary spell; (2) migrate Player item-use aggregation off `PlayerAI` and `Spell`; (3) replace Engine movement result channels with a generic movement observer; (4) remove remaining Core-owned Bot hooks and isolate simulator/ScriptMgr/Master/CMake facilities. Preserve the full Group/Raid-wide model; Maps remain observation/execution partitions only.
 
 ---

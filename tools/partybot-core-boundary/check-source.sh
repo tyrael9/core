@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # Ratchet only the Core seams already migrated behind generic observers.
 # Intentionally excluded until their own refactors are complete:
-# Spell, Player, PlayerAI, Movement, Group, World, ScriptMgr and Master.
+# Spell, PlayerAI, Movement, Group, World, ScriptMgr and Master.
 generic_core_files=(
     "src/game/Maps/Map.cpp"
     "src/game/Maps/Map.h"
@@ -13,6 +13,7 @@ generic_core_files=(
     "src/game/Maps/MapRuntimeObserver.h"
     "src/game/Maps/MapRuntimeObserver.cpp"
     "src/game/Objects/Unit.cpp"
+    "src/game/Objects/Player.cpp"
     "src/game/AI/PlayerDamageObserver.h"
     "src/game/AI/PlayerDamageObserver.cpp"
     "src/game/Objects/SpellCaster.cpp"
@@ -42,5 +43,5 @@ if grep -nE 'PartyBot|partybot|PartyCoordinator|ActionId|EncounterId|EngineActio
     exit 1
 fi
 
-echo "[CoreBoundary] PASS: migrated generic Map/Unit/SpellCaster observer seams contain no PartyBot policy dependency."
+echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

@@ -18951,6 +18951,7 @@ if (f54mPassed)
             referencesReady =
                 f56anRecipient->GetHostileRefManager().getSize() == 3 &&
                 expectedGuids.size() == 3 && actualGuids == expectedGuids;
+            liveReferenceSetExact = referencesReady;
             HostileReference* const decoyReference =
                 f56anPaladin->GetHostileRefManager().getFirst();
             Unit* const decoySource = decoyReference

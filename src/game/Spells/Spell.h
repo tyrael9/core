@@ -334,6 +334,18 @@ class Spell
             m_partyBotItemUseId = itemUseId;
             m_partyBotItemUseChildId = childId;
         }
+        bool HasPartyBotItemUseCorrelation() const
+        {
+            return m_partyBotItemUseId != 0 && m_partyBotItemUseChildId != 0;
+        }
+        void SetPartyBotTraceCorrelation(uint64 actionId, uint64 encounterId,
+                                         uint64 targetGuid, bool engineAction)
+        {
+            m_partyBotTraceActionId = actionId;
+            m_partyBotTraceEncounterId = encounterId;
+            m_partyBotTraceTargetGuid = targetGuid;
+            m_partyBotTraceEngineAction = engineAction;
+        }
 
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }

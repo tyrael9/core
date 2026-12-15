@@ -2,6 +2,7 @@
 #include "PartyBotDamageObserver.h"
 #include "AI/PlayerDamageObserver.h"
 #include "Engine/PartyCoordinator.h"
+#include "PartyBotDamageObservationAdapter.h"
 
 namespace
 {
@@ -22,37 +23,8 @@ public:
             coordinator->GetEncounterInstanceId() != event.instanceId)
             return;
 
-        PartyBotEngine::ObservedDamageEvent observed;
-        observed.targetGuid = event.victimGuid;
-        observed.attackerGuid = event.attackerGuid;
-        observed.damageAmount = event.damageAmount;
-        observed.healthBefore = event.healthBefore;
-        observed.healthAfter = event.healthAfter;
-        observed.spellId = event.spellId;
-        observed.damageType = event.damageType;
-        observed.occurredAtMs = event.occurredAtMs;
-        // The Core event uses -1 for an unknown resist value. The Engine value
-        // contract uses zeroed mitigation fields plus an explicit known flag.
-        // Normalize only at this adapter boundary; never rewrite Core facts.
-        observed.mitigationDetailsKnown = event.mitigationDetailsKnown;
-        observed.physicalMitigationAmount = event.mitigationDetailsKnown
-            ? event.physicalMitigationAmount : 0u;
-        observed.absorbedAmount = event.mitigationDetailsKnown
-            ? event.absorbedAmount : 0u;
-        observed.resistedAmount = event.mitigationDetailsKnown
-            ? event.resistedAmount : 0;
-
-        observed.spellMitigationDetailsKnown = event.spellMitigationDetailsKnown;
-        observed.spellAbsorbedAmount = event.spellMitigationDetailsKnown
-            ? event.spellAbsorbedAmount : 0u;
-        observed.spellResistedAmount = event.spellMitigationDetailsKnown
-            ? event.spellResistedAmount : 0;
-
-        observed.periodicMitigationDetailsKnown = event.periodicMitigationDetailsKnown;
-        observed.periodicAbsorbedAmount = event.periodicMitigationDetailsKnown
-            ? event.periodicAbsorbedAmount : 0u;
-        observed.periodicResistedAmount = event.periodicMitigationDetailsKnown
-            ? event.periodicResistedAmount : 0;
+        PartyBotEngine::ObservedDamageEvent observed =
+            MakePartyBotObservedDamageEvent(event);
         coordinator->RecordObservedDamage(observed, event.occurredAtMs);
     }
 };

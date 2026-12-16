@@ -815,13 +815,12 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         if (currentMovement &&
             currentMovement->GetMovementGeneratorType() == POINT_MOTION_TYPE)
         {
-            // PointMovementGenerator<Player> may be legacy or Engine-owned.
-            // Copy only scalar correlation; zero action/encounter IDs leave
-            // ordinary Core point movement deliberately ineligible.
+            // PointMovementGenerator<Player> may be observed or ordinary.
+            // Copy only the opaque Core request token; ownership is resolved
+            // separately by the Bot bridge and never inferred from Core state.
             PointMovementGenerator<Player> const* point =
                 static_cast<PointMovementGenerator<Player> const*>(currentMovement);
-            memberData.pointMovementActionId = point->GetEngineActionId();
-            memberData.pointMovementEncounterId = point->GetEngineEncounterId();
+            memberData.pointMovementRequestIdentity = point->GetRuntimeRequestIdentity();
             memberData.pointMovementPointId = point->GetPointId();
         }
         memberData.x = member->GetPositionX();

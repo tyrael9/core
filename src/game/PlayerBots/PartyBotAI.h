@@ -29,6 +29,7 @@
 #include "Engine/ThreatReservationTerminalListener.h"
 #include "Engine/HealReservationTerminalListener.h"
 #include "Engine/ControlReservationTerminalListener.h"
+#include <map>
 
 class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionObserver,
                    public PartyBotEngine::CoreActionRuntime
@@ -318,15 +319,20 @@ public:
     bool m_pendingCrowdControlSpellBound = false;
     // Engine Action/Encounter identities stay in this Bot-owned bridge record;
     // generic Core movement stores only the independent request identity.
-    std::uint64_t m_pendingPointMovementRequestIdentity = 0;
-    PartyBotEngine::ActionId m_pendingPointMovementActionId = 0;
-    std::uint64_t m_pendingPointMovementEncounterId = 0;
-    std::uint32_t m_pendingPointMovementPointId = 0;
-    float m_pendingPointMovementArrivalTolerance = 1.5f;
-    std::uint32_t m_pendingPointMovementMapId = 0;
-    std::uint32_t m_pendingPointMovementInstanceId = 0;
-    std::uint64_t m_pendingPointMovementMapLifetimeGeneration = 0;
-    std::uint64_t m_pendingPointMovementOwnerBindingGeneration = 0;
+    struct PendingPointMovementRequest
+    {
+        PartyBotEngine::ActionId actionId = 0;
+        std::uint64_t encounterId = 0;
+        std::uint32_t pointId = 0;
+        float arrivalTolerance = 1.5f;
+        std::uint32_t mapId = 0;
+        std::uint32_t instanceId = 0;
+        std::uint64_t mapLifetimeGeneration = 0;
+        std::uint64_t ownerBindingGeneration = 0;
+    };
+    // MotionMaster stacks point generators; retain one bridge record per opaque
+    // Core request identity so an older move can resume after a newer one ends.
+    std::map<std::uint64_t, PendingPointMovementRequest> m_pendingPointMovementRequests;
 
     void ClearPendingDirectDamageAction();
     void ClearPendingPointMovementRequest();

@@ -3170,7 +3170,10 @@ bool PartyBotAI::BindPointMovementRequest(
         m_activeEngineActionId != actionId ||
         m_activeEngineActionEncounterId != encounterId ||
         m_activeEngineActionTargetGuid || m_activeEngineActionSpellId ||
-        m_activeEngineActionSpellBound || m_pendingPointMovementRequestIdentity ||
+        m_activeEngineActionSpellBound ||
+        m_pendingPointMovementRequests.size() >= 16 ||
+        m_pendingPointMovementRequests.find(requestIdentity) !=
+            m_pendingPointMovementRequests.end() ||
         !context.coordinator.HasActiveEncounter() ||
         context.coordinator.GetEncounterId() != encounterId ||
         context.snapshot.mapId != map->GetId() ||
@@ -3180,73 +3183,89 @@ bool PartyBotAI::BindPointMovementRequest(
         !me->IsInWorld() || !me->IsAlive())
         return false;
 
-    m_pendingPointMovementRequestIdentity = requestIdentity;
-    m_pendingPointMovementActionId = actionId;
-    m_pendingPointMovementEncounterId = encounterId;
-    m_pendingPointMovementPointId = pointId;
-    m_pendingPointMovementArrivalTolerance = arrivalTolerance;
-    m_pendingPointMovementMapId = map->GetId();
-    m_pendingPointMovementInstanceId = map->GetInstanceId();
-    m_pendingPointMovementMapLifetimeGeneration = map->GetLifetimeGeneration();
-    m_pendingPointMovementOwnerBindingGeneration = me->GetMapBindingGeneration();
+    PendingPointMovementRequest request;
+    request.actionId = actionId;
+    request.encounterId = encounterId;
+    request.pointId = pointId;
+    request.arrivalTolerance = arrivalTolerance;
+    request.mapId = map->GetId();
+    request.instanceId = map->GetInstanceId();
+    request.mapLifetimeGeneration = map->GetLifetimeGeneration();
+    request.ownerBindingGeneration = me->GetMapBindingGeneration();
+    m_pendingPointMovementRequests.emplace(requestIdentity, request);
     return true;
 }
 
 void PartyBotAI::ClearPendingPointMovementRequest()
 {
-    m_pendingPointMovementRequestIdentity = 0;
-    m_pendingPointMovementActionId = 0;
-    m_pendingPointMovementEncounterId = 0;
-    m_pendingPointMovementPointId = 0;
-    m_pendingPointMovementArrivalTolerance = 1.5f;
-    m_pendingPointMovementMapId = 0;
-    m_pendingPointMovementInstanceId = 0;
-    m_pendingPointMovementMapLifetimeGeneration = 0;
-    m_pendingPointMovementOwnerBindingGeneration = 0;
+    m_pendingPointMovementRequests.clear();
 }
 
 void PartyBotAI::CancelPointMovementRequest(
     PartyBotEngine::DecisionContext const&, std::uint64_t requestIdentity)
 {
-    if (requestIdentity && requestIdentity == m_pendingPointMovementRequestIdentity)
-        ClearPendingPointMovementRequest();
+    if (requestIdentity)
+        m_pendingPointMovementRequests.erase(requestIdentity);
+}
+
+bool PartyBotAI::OwnsPointMovementRequest(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+    std::uint32_t pointId) const
+{
+    if (!me || !requestIdentity || !pointId || !actorGuid ||
+        actorGuid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.guid != actorGuid || !me->IsInWorld() || !me->IsAlive())
+        return false;
+    auto const it = m_pendingPointMovementRequests.find(requestIdentity);
+    if (it == m_pendingPointMovementRequests.end() || it->second.pointId != pointId)
+        return false;
+    Map* const map = me->GetMap();
+    PendingPointMovementRequest const& request = it->second;
+    return map && me->GetMapBindingGeneration() == request.ownerBindingGeneration &&
+        map->GetId() == request.mapId &&
+        map->GetInstanceId() == request.instanceId &&
+        map->GetLifetimeGeneration() == request.mapLifetimeGeneration &&
+        context.snapshot.mapId == request.mapId &&
+        context.snapshot.instanceId == request.instanceId &&
+        context.bot.mapId == request.mapId &&
+        context.bot.instanceId == request.instanceId &&
+        context.coordinator.HasActiveEncounter() &&
+        context.coordinator.GetEncounterId() == request.encounterId;
 }
 
 void PartyBotAI::OnPointMovementFinished(
     std::uint64_t requestIdentity, std::uint32_t pointId,
     bool naturalCompletion, float finalDistance)
 {
-    if (!requestIdentity || requestIdentity != m_pendingPointMovementRequestIdentity ||
-        pointId != m_pendingPointMovementPointId)
+    if (!requestIdentity)
+        return;
+    auto const it = m_pendingPointMovementRequests.find(requestIdentity);
+    if (it == m_pendingPointMovementRequests.end() ||
+        it->second.pointId != pointId)
         return;
 
-    std::uint64_t const actionId = m_pendingPointMovementActionId;
-    std::uint64_t const encounterId = m_pendingPointMovementEncounterId;
-    float const arrivalTolerance = m_pendingPointMovementArrivalTolerance;
-    std::uint32_t const mapId = m_pendingPointMovementMapId;
-    std::uint32_t const instanceId = m_pendingPointMovementInstanceId;
-    std::uint64_t const mapLifetimeGeneration =
-        m_pendingPointMovementMapLifetimeGeneration;
-    std::uint64_t const ownerBindingGeneration =
-        m_pendingPointMovementOwnerBindingGeneration;
-    ClearPendingPointMovementRequest();
+    PendingPointMovementRequest const request = it->second;
+    m_pendingPointMovementRequests.erase(it);
 
     // The Core request may finish during detach/rebind or after the Map lifetime
     // was retired. Never turn that stale callback into an Engine terminal.
     Map* const map = me ? me->GetMap() : nullptr;
-    if (!me || !map || me->GetMapBindingGeneration() != ownerBindingGeneration ||
-        map->GetId() != mapId || map->GetInstanceId() != instanceId ||
-        map->GetLifetimeGeneration() != mapLifetimeGeneration)
+    if (!me || !map ||
+        me->GetMapBindingGeneration() != request.ownerBindingGeneration ||
+        map->GetId() != request.mapId ||
+        map->GetInstanceId() != request.instanceId ||
+        map->GetLifetimeGeneration() != request.mapLifetimeGeneration)
         return;
 
     PartyBotEngine::PointMovementTerminalEvent event;
-    event.actionId = actionId;
-    event.encounterId = encounterId;
+    event.actionId = request.actionId;
+    event.encounterId = request.encounterId;
     event.moverGuid = me->GetObjectGuid().GetRawValue();
     event.pointId = pointId;
     event.status = !naturalCompletion
         ? PartyBotEngine::PointMovementTerminalStatus::Interrupted
-        : (std::isfinite(finalDistance) && finalDistance <= arrivalTolerance
+        : (std::isfinite(finalDistance) && finalDistance <= request.arrivalTolerance
             ? PartyBotEngine::PointMovementTerminalStatus::Reached
             : PartyBotEngine::PointMovementTerminalStatus::Failed);
     event.occurredAtMs = WorldTimer::getMSTime();

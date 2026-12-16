@@ -50,6 +50,7 @@ class PointMovementGenerator
         MovementGeneratorType GetMovementGeneratorType() const override { return POINT_MOTION_TYPE; }
 
         bool GetDestination(float& x, float& y, float& z) const { x=m_x; y=m_y; z=m_z; return true; }
+        uint64 GetRuntimeRequestIdentity() const { return m_runtimeRequestIdentity; }
         uint32 GetPointId() const { return m_id; }
     protected:
         uint32 m_id;

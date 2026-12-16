@@ -54,6 +54,9 @@ public:
         std::uint64_t, std::uint32_t, float) { return false; }
     virtual void CancelPointMovementRequest(
         DecisionContext const&, std::uint64_t) {}
+    virtual bool OwnsPointMovementRequest(
+        DecisionContext const&, Guid, std::uint64_t, std::uint32_t) const
+    { return false; }
 
     // A direct MainTank-assist intent is bound to that member's observed
     // victim. Hosts must re-resolve Group membership and live victim before

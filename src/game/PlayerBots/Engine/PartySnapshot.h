@@ -128,8 +128,8 @@ struct PartyMemberSnapshot {
     Guid selectionGuid = 0;
     Guid followTargetGuid = 0;
     std::uint8_t followFormationSlot = 0xff;
-    ActionId pointMovementActionId = 0;
-    std::uint64_t pointMovementEncounterId = 0;
+    // Opaque Core movement request token; Engine Action/Encounter identity stays in its Bot bridge.
+    std::uint64_t pointMovementRequestIdentity = 0;
     std::uint32_t pointMovementPointId = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f, orientation = 0.0f;
     std::uint32_t currentSpellId = 0, currentSpellState = 0;

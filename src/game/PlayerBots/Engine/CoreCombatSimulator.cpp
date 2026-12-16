@@ -2627,6 +2627,32 @@ public:
         return result;
     }
 
+    bool CopySpellActionCorrelation(
+        CoreRuntime::SpellRuntimeId spellRuntimeId,
+        Guid actorGuid,
+        SpellActionCorrelation& correlation) const override
+    {
+        if (!spellRuntimeId || !actorGuid)
+            return false;
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorGuid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        Map* const currentMap = actor ? actor->GetMap() : nullptr;
+        if (!actor || !actor->IsInWorld() || !currentMap ||
+            currentMap != &m_map ||
+            currentMap->GetId() != m_map.GetId() ||
+            currentMap->GetInstanceId() != m_map.GetInstanceId())
+            return false;
+
+        // The simulator host follows the same owning-Map contract as
+        // PartyBotAI: correlation is copied by opaque Core SpellRuntimeId and
+        // must match the actor's current Map lifetime, never a stale snapshot.
+        return CopyPartyBotSpellActionCorrelation(
+            spellRuntimeId, actorGuid, currentMap->GetId(),
+            currentMap->GetInstanceId(), currentMap->GetLifetimeGeneration(),
+            correlation);
+    }
+
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         DecisionContext const& context, Guid mainTankGuid,
         Guid targetGuid) const override

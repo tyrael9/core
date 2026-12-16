@@ -3622,9 +3622,9 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         // set timer base at cast time
         ReSetTimer();
 
-        // Existing heal and direct-damage admission stays instant-only. The
-        // isolated F66m CC contract explicitly supports the Mage Polymorph
-        // cast time while still deferring GCD/cooldown/power until impact.
+        // The remaining compatibility paths (Heal and direct damage) are
+        // deliberately instant-only. Crowd Control uses Bot preflight and the
+        // ordinary Core cast pipeline, including native cast/GCD/resource timing.
         if (HasDeferredSpellAdmission() && m_timer > 0)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

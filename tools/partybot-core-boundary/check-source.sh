@@ -186,6 +186,25 @@ if grep -nE "$cc_deferred_symbols" \
     exit 1
 fi
 echo "[CoreBoundary] PASS: Crowd Control uses ordinary Core casts with owning-Map preflight."
+
+# The owning-Map CC preflight must retain the exact static Polymorph profile;
+# the old generic Spell shape gate was moved here rather than weakened.
+cc_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+for cc_profile_fact in \
+    'spell->Effect[1] != SPELL_EFFECT_APPLY_AURA' \
+    'spell->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM' \
+    'spell->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC' \
+    'spell->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY' \
+    'spell->EffectRadiusIndex[2] != 0' \
+    'spell->EffectChainTarget[2] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$cc_profile_fact" "$cc_preflight"; then
+        echo "::error::PartyBotAI CC preflight lost a required static Polymorph profile constraint: $cc_profile_fact"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: owning-Map CC preflight enforces the exact reagent-free Polymorph profile."
 if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
     echo "::error::CoreCombatSimulator must validate deferred Spell behavior through runtime outcomes, not private Spell storage."
     exit 1

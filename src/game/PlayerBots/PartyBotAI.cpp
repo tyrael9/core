@@ -2306,14 +2306,42 @@ bool PartyBotAI::CanCastCrowdControl(
         IsLiveCrowdControlProtected(hostile) ||
         !spell || spell->Id != 118u || !me->HasSpell(spellId) ||
         !SpellMgr::IsSpellValid(spell, me, false) ||
+        spell->ScriptId != 0 || spell->speed != 0.0f ||
+        spell->IsAreaOfEffectSpell() || spell->CanTriggerWeaponProcs() ||
+        spell->HasDirectThreatIncreaseEffect() ||
+        spell->EquippedItemClass != -1 ||
         spell->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
         spell->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
+        spell->Effect[1] != SPELL_EFFECT_APPLY_AURA ||
+        spell->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM ||
+        spell->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC ||
+        spell->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
+        spell->EffectImplicitTargetA[1] != TARGET_UNIT_ENEMY ||
+        spell->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY ||
+        spell->EffectImplicitTargetB[0] != 0 ||
+        spell->EffectImplicitTargetB[1] != 0 ||
+        spell->EffectImplicitTargetB[2] != 0 ||
+        spell->EffectRadiusIndex[0] != 0 ||
+        spell->EffectRadiusIndex[1] != 0 ||
+        spell->EffectRadiusIndex[2] != 0 ||
+        spell->EffectChainTarget[0] > 1 ||
+        spell->EffectChainTarget[1] > 1 ||
+        spell->EffectChainTarget[2] > 1 ||
+        spell->EffectTriggerSpell[0] != 0 ||
+        spell->EffectTriggerSpell[1] != 0 ||
+        spell->EffectTriggerSpell[2] != 0 ||
         (spell->Mechanic && hostile->IsImmuneToMechanic(
             static_cast<Mechanics>(spell->Mechanic))) ||
         !spell->IsTargetInRange(me, hostile) ||
         !me->IsSpellReady(spell) || me->HasGCD(spell) ||
         !CanTryToCastSpell(hostile, spell))
         return false;
+
+    // Keep the exact vanilla Polymorph profile fail-closed before the normal
+    // Core cast starts; all three effects must remain single-target and reagent-free.
+    for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+        if (spell->Reagent[index] || spell->ReagentCount[index])
+            return false;
 
     return true;
 }

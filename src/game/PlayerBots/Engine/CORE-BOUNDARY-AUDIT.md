@@ -1,6 +1,6 @@
 # Core Boundary Audit and Decoupling Plan
 
-**Status:** Architecture Gate active; first-pass inventory complete; item-use source migration and regression fixture corrections are in progress; scoped boundary guard added; ARM64/Trusted acceptance remains pending.  
+**Status:** Architecture Gate active; first-pass inventory complete; item-use source migration and regression fixture corrections are in progress; scoped boundary guard added; ARM64/Trusted acceptance remains pending.
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  

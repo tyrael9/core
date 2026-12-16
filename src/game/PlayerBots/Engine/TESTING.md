@@ -2,11 +2,13 @@
 
 Feature-track tests are paused. During the Architecture Gate, tests must establish that the Engine uses ordinary Core commands and that Core integration is generic and passive.
 
+**Current incremental migration:** the Spell terminal observer is now a value-only `SpellRuntimeId` event with no Bot-trace dispatch gate; a no-subscriber/value-preservation regression and source ratchet are in the branch. ARM64/Trusted validation is pending. The borrowed Spell preparing callback and deferred transaction remain Critical, so this does not satisfy the overall Spell gate.
+
 Required acceptance before feature work resumes:
 
 1. **Dependency boundary:** a source-level check rejects `PlayerBots/Engine` includes/namespaces, Bot-specific enums and `m_partyBot*` fields from generic Core gameplay files. Any allow-list entry must point to a documented generic bridge seam.
 2. **Spell parity:** normal Player casts and Bot-issued ordinary casts use the same `Spell::prepare`, launch, GCD/cooldown, power/reagent/ammo, Aura interruption, proc and effect ordering. No Bot-specific deferred transaction remains in `Spell`.
-3. **Observer behavior:** optional lifecycle observers are no-op when absent, passive (cannot authorize/deny or reorder gameplay), map-thread/world-thread confined as documented, and return only stable value identities/results.
+3. **Observer behavior:** optional lifecycle observers are no-op when absent, passive (cannot authorize/deny or reorder gameplay), map-thread/world-thread confined as documented, and return only stable value identities/results. Spell terminal notifications must carry only `SpellRuntimeId`, GUIDs, spell/result scalars and target-result values; terminal dispatch must not depend on Bot trace fields. The preparing callback remains a separate borrowed-reference migration gate.
 4. **Damage/proc parity:** `Unit` owns vanilla damage and Aura proc semantics only. Encounter observations are delivered through the bridge without changing charge consumption, proc eligibility or damage application.
 5. **Map/Group boundary:** Core update code calls only narrow bridge lifecycle entry points. Roster snapshots and Group/Raid producer/reducer/arbitration are implemented outside generic Core classes; no Core object pointer crosses Map threads.
 6. **Movement/item parity:** Bot commands use ordinary Core movement/item APIs. Terminal/correlation observation must not change generator semantics, item fan-out, charge consumption or item destruction.

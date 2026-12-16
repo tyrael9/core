@@ -4,9 +4,10 @@
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited source-code head:** `360880cc5b9fb107971934e69679461ca533572f`
-**Latest successful PR build head:** `360880cc5b9fb107971934e69679461ca533572f`
-**Latest accepted Trusted runtime baseline:** `3aae5bbcd24f886869872cde8ad15782e26acc46` (run #5545); newer Trusted run #49724755946 is pending.
+**Current branch head:** `4bb3df227987704c8dd4363bc9bb1039993a63d9`
+**Spell terminal source commit:** `679433f55799fe5c4bd3a0d5f69fc5f674c5ccf7`
+**Latest successful full PR build head:** `360880cc5b9fb107971934e69679461ca533572f`
+**Latest accepted Trusted runtime baseline:** `3aae5bbcd24f886869872cde8ad15782e26acc46` (run #5545); newer Spell terminal validation run #49729406256 is pending.
 
 ## 1. Decision
 
@@ -89,20 +90,21 @@ The current `Spell` implementation is not merely an extra safety check. It creat
 
 This is a second gameplay transaction and must be removed, not generalized or moved wholesale into another Core class.
 
-**The existing Spell observer is only a partial seam, not the final passive boundary:**
+**The existing Spell observer is now a partially migrated seam, not the final passive boundary:**
 
-- `MapRuntimeObserver::OnPlayerSpellPreparing(Player&, Spell&)` and `OnPlayerSpellFinished(Player&, Spell const&, ...)` expose borrowed live objects. They currently execute synchronously on the caster's owning Map thread and the observer contract forbids retaining those references, so this is not a cross-thread pointer escape; it is still not a value-only observation contract.
-- `PartyBotMapObserver` calls `PartyBotAI::OnSpellCastPreparing` and writes ActionId, EncounterId, target GUID and the Engine-action bit back into `Spell::m_partyBotTrace*`. `PartySnapshotBuilder` later reads those Bot-owned fields from the Core Spell object.
-- `Spell::finish()` decides whether to publish the finish callback by checking the Bot trace ActionId; the bridge then reads the live Spell/TargetInfo to construct the Engine terminal event. Thus lifecycle telemetry is passive in intent, but its identity and dispatch are still coupled to Bot fields stored by Core.
+- `MapRuntimeObserver::OnPlayerSpellPreparing(Player&, Spell&)` remains a synchronous borrowed-reference callback on the caster's owning Map thread. It is not a cross-thread pointer escape, but it is not a value-only observer contract and remains a required migration.
+- `PartyBotMapObserver` still calls `PartyBotAI::OnSpellCastPreparing` and writes ActionId, EncounterId, target GUID and the Engine-action bit into temporary `Spell::m_partyBotTrace*` fields to support the existing deferred-cast transaction. Snapshot consumers use the bridge-owned correlation registry instead of reading those fields.
+- `Spell::finish()` now publishes `PlayerSpellTerminalObservation` as value data and is not gated by a Bot trace field. The bridge resolves the `SpellRuntimeId` correlation and then finds the current actor by GUID; no Player/Spell reference crosses this terminal observer seam.
 
 The replacement must reuse the already-existing typed `CoreRuntime::SpellRuntimeId`, publish only immutable scalar/value observations, and keep the Core-Spell-to-Engine-Action association in the PartyBot bridge on the owning Map thread. Core must not store ActionId/EncounterId/Engine target metadata and must not gate a generic finish notification on Bot state.
 
 **Bridge progress — 2026-12-15 PT:**
 
 - `PartyBotMapObserver` owns the scalar `SpellRuntimeId` correlation registry. Snapshot construction reads it instead of `Spell` Bot trace getters; the simulator lifecycle probe also registers/retires correlations through the same registry. Correlation entries contain GUIDs, scalar action metadata and origin Map identity only; the registry does not retain a `Player*` or `Spell*`.
-- The 7C.6j regression exposed an important lifecycle edge: `Map::Remove(false)` can detach/re-add a Player while its Core Root SpellEvent remains live. Commit [360880c](https://github.com/tyrael9/core/commit/360880cc5b9fb107971934e69679461ca533572f) now preserves only the exact correlation whose `SpellRuntimeId` remains in a current-spell slot, marks it detached across source-Map retirement, and forwards the eventual scalar terminal after rebind. The existing PartyBotAI/Group authority predecessor-binding fence remains responsible for rejecting it.
-- The fix's PR build [#49724763289](https://github.com/tyrael9/core/actions/runs/49724763289) passed. Trusted push [#49724755946](https://github.com/tyrael9/core/actions/runs/49724755946) is still running; no simulator acceptance is claimed yet.
-- This is an intermediate bridge migration, not the final generic observer contract: `MapRuntimeObserver` still exposes borrowed `Player&` / `Spell&` callbacks, `Spell::SetPartyBotTraceCorrelation` still temporarily feeds the deferred transaction, and Core finish dispatch still depends on Bot trace state.
+- The 7C.6j regression exposed an important lifecycle edge: `Map::Remove(false)` can detach/re-add a Player while its Core Root SpellEvent remains live. Commit [360880c](https://github.com/tyrael9/core/commit/360880cc5b9fb107971934e69679461ca533572f) now preserves only the exact correlation whose `SpellRuntimeId` remains in a current-spell slot, marks it detached across source-Map retirement, and forwards the eventual terminal after rebind. The existing PartyBotAI/Group authority predecessor-binding fence remains responsible for rejecting it.
+- Commit [679433f](https://github.com/tyrael9/core/commit/679433f55799fe5c4bd3a0d5f69fc5f674c5ccf7) replaces the Spell terminal callback with `PlayerSpellTerminalObservation`: Core publishes the typed `SpellRuntimeId`, actor GUID, spell ID, success/interruption and copied target/miss values. It reports non-item Player spell terminals without checking Bot trace state; the bridge looks up its own correlation and resolves the actor from the GUID. A no-subscriber/value-preservation observer regression and a source-level ratchet were added.
+- Trusted push [#49729406256](https://github.com/tyrael9/core/actions/runs/49729406256) and PR run [#49729414710](https://github.com/tyrael9/core/actions/runs/49729414710) are pending; this source slice is not yet build/runtime accepted.
+- This remains an intermediate migration: `MapRuntimeObserver::OnPlayerSpellPreparing(Player&, Spell&)` is still borrowed; `PartyBotMapObserver` still writes temporary `Spell::SetPartyBotTraceCorrelation` state for the deferred transaction; Core `Spell` still retains Bot trace/deferred-impact fields; and `Spell::prepare()/cast()` still invoke PlayerAI admission/pre-impact policy. These remain Critical.
 
 **Target replacement:**
 
@@ -128,7 +130,7 @@ The replacement must reuse the already-existing typed `CoreRuntime::SpellRuntime
 
 Recommended order:
 
-1. `Spell.cpp/.h`, `PlayerAI.h` and the Map observer bridge: replace borrowed-reference Spell callbacks and Bot trace fields in Spell with value-only events keyed by the existing typed Core Spell identity and bridge-owned correlation; then remove the Bot-specific deferred spell transaction and PlayerAI admission policy. Bot casts must use ordinary Core semantics.
+1. **Terminal half source-integrated:** [679433f](https://github.com/tyrael9/core/commit/679433f55799fe5c4bd3a0d5f69fc5f674c5ccf7) moves finish reporting to value-only `SpellRuntimeId` observations and removes Bot-trace gating; ARM64/Trusted validation is pending. **Remaining:** replace the borrowed `OnPlayerSpellPreparing(Player&, Spell&)` callback, remove Bot trace/deferred fields from `Spell`, and remove `PlayerAI` admission/pre-impact policy as one coherent migration to ordinary Core cast semantics.
 2. **Map/World and damage observation migration — accepted at the measured Trusted scope:** `Unit.cpp` publishes generic value-only damage observations; `Map.cpp` / `MapManager.cpp` expose generic lifecycle/frame notifications, while `PartyBotMapObserver` owns Map capture and World-thread Group/Raid coordination. Trusted #5545 reported CoreMapLifecycle=1, live grouped human damage capture and the complete aggregate Runtime PASS. This accepts the tested observer and lifecycle seams only; the whole Core audit remains open.
 3. **Item-use observer migration — accepted at the measured Trusted scope:** Bot-specific item-use correlation lives in the PartyBot bridge; generic `MapRuntimeObserver` publishes scalar dispatch/child/mutation facts. Trusted #5545 passed single-/multi-slot aggregation, child correlation, charge mutations, stack-count consumable and item-as-reagent mutation paths. The remaining Core Spell / PlayerAI admission transaction is a separate Critical issue, not part of this acceptance.
 4. **Movement observer migration — accepted at the measured Trusted scope:** `MovePointWithObservation` uses a Core-generated opaque request identity; the generic generator publishes terminal facts; the Bot bridge owns ActionId/EncounterId, map/binding fences and arrival tolerance. Trusted #5545 passed the Group snapshot ownership/legacy/idle/restoration checks, stacked movement stop/restart ordering, movement-driven cast interruption and cleanup. Ordinary `MovePoint` / `MovementInform` semantics remain unchanged.
@@ -144,7 +146,7 @@ Recommended order:
 - The Spell boundary is still Critical: Core retains Bot trace/deferred state and `Spell::prepare()/cast()` still call PlayerAI admission/pre-impact policy. `MapRuntimeObserver` callbacks still borrow Player/Spell references. Do not resume H3/H5, Tank, DPS, CC registration or Phase 8 feature work.
 
 
-### CBA-2 — acceptance and regression (not started)
+### CBA-2 — acceptance and regression (partially implemented; runtime acceptance pending)
 
 - [ ] Build the normal server and the separate simulator/test target.
 - [ ] Prove ordinary Player casts preserve vanilla prepare/launch/GCD/power/reagent/ammo/Aura/proc/impact ordering.
@@ -153,6 +155,7 @@ Recommended order:
 - [ ] Prove Group/Raid observations remain value-only, World-thread published, Map-thread collected, and Group/Raid-wide (not per-subgroup planners).
 - [ ] Prove all optional bridge hooks are inert when no observer is attached and invoke only on their documented owner thread.
 - [x] Add a scoped source-level ratchet for migrated generic Map/Unit/SpellCaster seams and the item-use-specific symbol subset in Spell/PlayerAI (`tools/partybot-core-boundary/check-source.sh`). The broader Spell deferred-cast, PlayerAI admission, Player and Movement paths remain gated.
+- [x] Add a source-level ratchet and Core observer regression for the value-only Spell terminal event; keep the preparing callback and deferred transaction explicitly outside the accepted scope.
 - [ ] Extend the source-level boundary check to all remaining generic Core gameplay paths as each migration is completed; final acceptance still requires no Engine includes/namespaces or `m_partyBot*` members there.
 - [ ] Run pure Engine tests, full ARM64/Vanilla 5875 build, Trusted Core-backed simulator and aggregate Runtime PASS.
 
@@ -179,3 +182,5 @@ H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work rem
 - **2026-12-15 — strongly typed item-use identity domains:** Core dispatch ID, Core Spell runtime ID, Engine item-use root ID and Engine child ID now use distinct StrongIdentity<Tag> types. The passive bridge is the sole mapping point. Compile-time type-trait assertions reject implicit conversions between numeric and cross-domain identities; new ARM64/Trusted validation is pending.
 - **2026-12-15 — strong-identity build follow-up and checkpoint sync:** the first full-build attempt on [ac704414](https://github.com/tyrael9/core/commit/ac70441477dcf9f2f0166c1ce842c45fa8659e9a) exposed a missed explicit Core Spell identity conversion in the GameObject caster constructor. [3c723f0](https://github.com/tyrael9/core/commit/3c723f04bcf596f772c7fa198dcd3c0d96d56af2) fixes that compile error; post-fix Trusted push [#49714663780](https://github.com/tyrael9/core/actions/runs/49714663780) and PR [#49714675507](https://github.com/tyrael9/core/actions/runs/49714675507) remain pending. The roadmap and audit now distinguish the latest implementation head from the last Trusted-accepted head.
 - **2026-12-15 — Spell lifecycle seam audit refinement:** confirmed that the existing MapRuntimeObserver Spell callbacks are synchronous but borrow Player/Spell references, while PartyBotMapObserver writes Engine ActionId/EncounterId/target fields back into Spell and PartySnapshotBuilder reads them there. The current finish path is also gated by a Bot trace field. The target is now explicit: reuse CoreRuntime::SpellRuntimeId, publish immutable value observations, and keep identity correlation solely in the owning-Map PartyBot bridge; no second cast identity and no Bot state in Core Spell.
+
+- **2026-12-15 — value-only Spell terminal observation (source-integrated, validation pending):** [679433f](https://github.com/tyrael9/core/commit/679433f55799fe5c4bd3a0d5f69fc5f674c5ccf7) replaces the borrowed `Player&` / `Spell const&` finish callback with `PlayerSpellTerminalObservation` keyed by Core `SpellRuntimeId`; Core emits it for non-item Player spells without Bot-trace gating, and the PartyBot bridge performs its own GUID lookup/correlation. Added no-subscriber and copied-value regression coverage plus a terminal-boundary source ratchet. Follow-up [4bb3df2](https://github.com/tyrael9/core/commit/4bb3df227987704c8dd4363bc9bb1039993a63d9) corrects the ratchet's ERE escaping. Full ARM64/Vanilla 5875 and Trusted Core-backed acceptance remain pending. The preparing callback and deferred cast policy remain Critical.

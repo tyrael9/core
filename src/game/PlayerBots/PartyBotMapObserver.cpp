@@ -610,6 +610,35 @@ public:
         assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
     }
 public:
+    bool RecordSpellCorrelation(
+        CoreRuntime::SpellRuntimeId spellRuntimeId,
+        PartyBotEngine::SpellActionCorrelation const& correlation)
+    {
+        if (!spellRuntimeId || !correlation.actorGuid ||
+            !correlation.mapLifetimeGeneration)
+            return false;
+        std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+        m_spellCorrelations[spellRuntimeId] = correlation;
+        return true;
+    }
+
+    void RetireSpellCorrelation(
+        CoreRuntime::SpellRuntimeId spellRuntimeId,
+        std::uint64_t actorGuid, std::uint32_t mapId,
+        std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration)
+    {
+        if (!spellRuntimeId || !actorGuid)
+            return;
+        std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+        auto const it = m_spellCorrelations.find(spellRuntimeId);
+        if (it != m_spellCorrelations.end() &&
+            it->second.actorGuid == actorGuid &&
+            it->second.mapId == mapId &&
+            it->second.instanceId == instanceId &&
+            it->second.mapLifetimeGeneration == mapLifetimeGeneration)
+            m_spellCorrelations.erase(it);
+    }
+
     bool CopySpellCorrelation(
         CoreRuntime::SpellRuntimeId spellRuntimeId,
         std::uint64_t actorGuid, std::uint32_t mapId,
@@ -651,6 +680,14 @@ PartyBotMapObserver s_partyBotMapObserver;
 }
 namespace PartyBotEngine
 {
+bool RecordPartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation const& correlation)
+{
+    return s_partyBotMapObserver.RecordSpellCorrelation(
+        spellRuntimeId, correlation);
+}
+
 bool CopyPartyBotSpellActionCorrelation(
     CoreRuntime::SpellRuntimeId spellRuntimeId,
     std::uint64_t actorGuid, std::uint32_t mapId,
@@ -660,6 +697,16 @@ bool CopyPartyBotSpellActionCorrelation(
     return s_partyBotMapObserver.CopySpellCorrelation(
         spellRuntimeId, actorGuid, mapId, instanceId,
         mapLifetimeGeneration, correlation);
+}
+
+void RetirePartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    std::uint64_t actorGuid, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration)
+{
+    s_partyBotMapObserver.RetireSpellCorrelation(
+        spellRuntimeId, actorGuid, mapId, instanceId,
+        mapLifetimeGeneration);
 }
 }
 bool RegisterPartyBotMapObserver()

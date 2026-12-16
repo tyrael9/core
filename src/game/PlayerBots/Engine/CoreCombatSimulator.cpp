@@ -25439,7 +25439,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 postCancelInterrupted =
                     postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr &&
                     capture->events.size() == 1 &&
-                    capture->events[0].itemUseId != 0 &&
+                    static_cast<bool>(capture->events[0].itemUseId) &&
                     capture->events[0].status == ItemUseAggregateStatus::AllInterrupted &&
                     capture->events[0].childCount == 1 &&
                     capture->events[0].interruptedChildCount == 1 &&
@@ -25632,7 +25632,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
 
             bool const terminalValid = listenerAdded && stackDispatchId &&
                 capture->events.size() == 1 &&
-                capture->events[0].itemUseId != 0 &&
+                static_cast<bool>(capture->events[0].itemUseId) &&
                 capture->events[0].status == ItemUseAggregateStatus::AllSucceeded &&
                 capture->events[0].childCount == 1 &&
                 capture->events[0].completedChildCount == 1 &&
@@ -25764,7 +25764,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
 
             bool const terminalValid = listenerAdded && reagentDispatchId &&
                 capture->events.size() == 1 &&
-                capture->events[0].itemUseId != 0 &&
+                static_cast<bool>(capture->events[0].itemUseId) &&
                 capture->events[0].status == ItemUseAggregateStatus::AllSucceeded &&
                 capture->events[0].childCount == 1 &&
                 capture->events[0].completedChildCount == 1 &&
@@ -26290,7 +26290,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
 
     bool const firstTerminalValid = listenerAdded && firstDispatchId &&
         capture->events.size() == 1 &&
-        capture->events[0].itemUseId != 0 &&
+        static_cast<bool>(capture->events[0].itemUseId) &&
         capture->events[0].actorGuid == player->GetObjectGuid().GetRawValue() &&
         capture->events[0].itemGuid == itemGuid.GetRawValue() &&
         capture->events[0].itemEntry == ItemId &&

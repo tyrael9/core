@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
 #include "GroupRosterRegistry.h"
 #include "MapMemberPartitionRegistry.h"
@@ -57,8 +58,19 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 using namespace PartyBotEngine;
+
+static_assert(!std::is_convertible<std::uint64_t, ItemUseId>::value,
+              "Raw integers must not implicitly become Engine item-use root IDs.");
+static_assert(!std::is_convertible<ItemUseId, ItemUseChildId>::value &&
+              !std::is_convertible<ItemUseChildId, ItemUseId>::value,
+              "Engine root and child identities must remain distinct types.");
+static_assert(!std::is_convertible<CoreRuntime::ItemUseDispatchId, ItemUseId>::value &&
+              !std::is_convertible<CoreRuntime::SpellRuntimeId, ItemUseChildId>::value,
+              "Core dispatch/spell identities must not convert to Engine IDs.");
+
 namespace {
 class TestAction : public Action {
 public:

@@ -4,7 +4,8 @@
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited code head for this checkpoint:** `f753f74fd36263cf4cbd394e1bc910d5b466f13c`
+**Audited source-code head:** `0fa1606aae8cbfc70d73bfb5c699ca461bbca219`  
+**Latest validation/test/documentation head:** `d8fb0a111e64308fa8a58bb8e7ac95ba59bd8fcd`
 
 ## 1. Decision
 
@@ -118,7 +119,7 @@ Recommended order:
 5. `SpellCaster.cpp/.h`, `Group.cpp/.h`, `World.cpp`: remove Bot-specific logging and remaining Bot ownership from shared Core code; keep only proven generic lifetime/clock primitives and lifecycle handoffs.
 6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate simulator-only script replacement, startup and fixture sources into a dedicated non-production target/runner.
 
-### Current source and CI checkpoint — 2026-12-15 (after f753f74)
+### Current source and CI checkpoint — 2026-12-15 (source HEAD 0fa1606; validation/docs HEAD d8fb0a1)
 
 - Current code head is [f753f74](https://github.com/tyrael9/core/commit/f753f74fd36263cf4cbd394e1bc910d5b466f13c). The item-use source migration remains under Trusted validation; this commit corrects simulator assertions that had confused the Core dispatch identity returned by Player::CastItemUseSpell() with the Engine-local root ItemUseId.
 - The completed Trusted run [#5515](https://github.com/tyrael9/core/actions/runs/49660167298) passed Linux ARM64 / Vanilla 5875 build, pure Engine tests, the source guard, report collector, Configure and simulator harness, but the Core-backed simulator failed item-use regression assertions. The observed ON_USE root/child/mutation events were present; failing assertions compared the Core dispatch token with the Engine root ID, and the F42 two-slot fixture also compared the second slot's child against the first child's identity. This was a fixture/identity-contract error, not evidence of production observer delivery loss.
@@ -128,6 +129,8 @@ Recommended order:
 - The Core/Engine identity domains are: (1) Core dispatch identity returned by CastItemUseSpell(), (2) Engine root ItemUseId, and (3) Core Spell runtime identity used to correlate a child. The bridge owns the mapping. The current implementation still uses primitive integer aliases for Engine root/child IDs; a follow-up should make these strong types so an accidental cross-domain comparison is rejected at compile time.
 - Movement has now been source-migrated behind a generic seam: MotionMaster generates a Core-owned request identity; PointMovementGenerator stores only that identity and emits a passive terminal value; the PartyBot bridge retains Engine ActionId/EncounterId, map binding/lifetime and arrival tolerance. The new observer regression is pure; Trusted runtime and transfer/teardown acceptance remain pending.
 - Spell/PlayerAI remain Critical: Spell.h/.cpp still contain Bot trace/action state, deferred-impact Heal/DPS/CC context and alternate effect-commit behavior; Spell::prepare()/cast() still invoke policy-returning PlayerAI admission/pre-impact callbacks. Keep H3/H5, Tank, DPS, CC registration and Phase 8 feature work paused.
+- Movement source migration is recorded in [9c11ff2](https://github.com/tyrael9/core/commit/9c11ff2f737ccbed73a29bd7f990aad31bbdab94) (generic Core request identity and passive terminal observer), [0fa1606](https://github.com/tyrael9/core/commit/0fa1606aae8cbfc70d73bfb5c699ca461bbca219) (Bot-owned ActionId/EncounterId mapping, map/binding fences and detach/shutdown cleanup), and [d8fb0a1](https://github.com/tyrael9/core/commit/d8fb0a111e64308fa8a58bb8e7ac95ba59bd8fcd) (observer regression, source ratchet and docs). Ordinary MovePoint/MovementInform semantics remain unchanged by design; this is a source migration, not Trusted acceptance.
+- Latest Trusted push [run](https://github.com/tyrael9/core/actions/runs/49697061006) on d8fb0a1 has passed pure Engine tests, the expanded source guard, report collector and Configure; Linux ARM64 / Vanilla 5875 server+realm build is in progress and the Core-backed simulator has not started. Matching PR-safe [run](https://github.com/tyrael9/core/actions/runs/49697068764) has passed the same checks and is also building. Generic CI Build [run](https://github.com/tyrael9/core/actions/runs/49697061241) is skipped by branch path rules. Do not mark movement, item-use or Map lifecycle Trusted acceptance until the secret-backed simulator and aggregate Runtime gates pass.
 - The source ratchet remains intentionally partial: it protects migrated Map/Unit/observer/SpellCaster/Movement seams and the item-use-specific symbol subset in Spell/PlayerAI. It does not claim the remaining Spell, PlayerAI, ScriptMgr or Master paths are decoupled.
 
 ### CBA-2 — acceptance and regression (not started)

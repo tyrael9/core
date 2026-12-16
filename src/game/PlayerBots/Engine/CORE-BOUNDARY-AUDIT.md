@@ -148,6 +148,18 @@ Recommended order:
 - PR [#49744227493](https://github.com/tyrael9/core/actions/runs/49744227493) and Trusted push [#49744218177](https://github.com/tyrael9/core/actions/runs/49744218177) are validating `7f82141`; do not mark the prepare slice accepted until Trusted CoreMapLifecycle, fixture-backed simulator, cleanup and aggregate Runtime gates all pass.
 - Generic CI Build is skipped by the branch path filter; it is not evidence of a successful build. The dedicated PartyBot Core workflow is authoritative.
 - Do not resume H3/H5, Tank, DPS, CC registration or Phase 8 feature work.
+## Remaining Spell deferred-policy dependency inventory
+
+The prepare observer migration does not yet remove the alternate cast transaction. The remaining ownership is localized as follows:
+
+- **Core Spell storage (`Spell.h`):** four Bot trace values (ActionId, EncounterId, target GUID, Engine-action flag), plus deferred request/context flags, caster/target/Group/Map/instance fences, captured hostile-reference and threat snapshots, effect-commit state and deferred interrupt flags. The public setter/getters and deferred-shape/context/commit helpers are still present.
+- **Core Spell control flow (`Spell.cpp`):** `prepare()` asks `PlayerAI::OnSpellCastAdmissionIntent` and establishes Heal, direct-damage or CC deferred contexts; `prepare()` also changes the timer/interrupt handling for the transaction. `update()` and `cancel()` have deferred-specific target-loss/interrupt branches. `cast()` runs custom resolved-target gates, calls the three PlayerAI pre-impact authorization hooks, then commits or rejects deferred effects instead of following ordinary Core ordering. The helper block captures and revalidates recipient/context/threat snapshots, and custom logs still expose trace/deferred state.
+- **Generic PlayerAI API (`PlayerAI.h`):** `PlayerSpellCastAdmissionPolicy` and four policy-returning/authorization virtuals (`OnSpellCastAdmissionIntent`, Heal pre-impact, Direct Damage pre-impact and CC pre-impact) are still visible to generic Core Spell.
+- **Bot implementation (`PartyBotAI.h/.cpp`):** the pending CC and direct-damage paths implement the admission/authorization contract and revalidate action/encounter/target/Spell, Group membership, Map/instance, live target state, snapshot and reservation ownership. These checks are safety coverage, but their execution authority currently enters through Core Spell and must move to ordinary Bot action validation/cancellation.
+- **Simulator (`CoreCombatSimulator.cpp`):** `SimulatorSpellLifecycleObserver` still writes trace correlation for legacy deferred fixtures. The `SimulatorDeferredSpellAdmissionAI` and direct-damage variant plus F53/F54/H3/H5/F66m fixtures inspect Spell trace/deferred state; later Group/Raid fixtures also have direct trace getter assertions. These are dependencies to migrate, not test coverage to delete.
+
+**Required atomic replacement:** retain pre-dispatch Bot-side Possible/Useful checks; use ordinary `CastSpell` and Core's normal prepare/launch/power/GCD/cooldown/effect ordering; track the action in the bridge registry; and cancel stale non-instant casts through ordinary `InterruptSpell` based on refreshed value observations. Replace deferred-only tests with ordinary Player-versus-Bot parity and lifecycle tests covering prepare failure, instant and timed casts, delayed target invalidation, Group/Map transfer, power/reagents/ammo, GCD/cooldowns, Aura interruption, proc/threat/effects and terminal cleanup. Only after equivalent coverage passes should the legacy observer, PlayerAI policy API, Spell trace fields and deferred helper/control-flow block be removed.
+
 
 ### CBA-2 — acceptance and regression (partially implemented; runtime acceptance pending)
 

@@ -37314,6 +37314,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         bool f66mLateAuraInjected = false;
         bool f66mLateDenied = false;
         bool f66mLateNoSideEffects = false;
+        bool f66mNormalCastGcdCommitted = false;
         bool f66mLateReservationReleased = false;
         bool f66mCleanup = false;
         bool f66mPreResetCastIdle = false;
@@ -37620,6 +37621,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                     actionRuntime->m_pendingCrowdControlActionId ==
                         f66mLateActionId &&
                     actionRuntime->m_pendingCrowdControlSpellBound;
+                f66mNormalCastGcdCommitted = f66mLateSpellBound &&
+                    bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr &&
+                    bot->HasGCD(f66mPolymorphSpell);
                 SpellEntry const* const lateProtectSpell =
                     sSpellMgr.GetSpellEntry(12824u);
                 if (f66mLateSpellBound && lateProtectSpell &&
@@ -37700,9 +37704,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
             f66mLateSelected && f66mLateDispatched && f66mLateSpellBound &&
             f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
+            f66mNormalCastGcdCommitted &&
             f66mLateReservationReleased && f66mCleanup;
         sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u alwaysHitApplied=%u spellRowRestored=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u alwaysHitApplied=%u spellRowRestored=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u normalCastGcdCommitted=%u lateReservationReleased=%u cleanup=%u.",
             f66mMageRoleInstalled ? 1u : 0u,
             f66mRoleRestored ? 1u : 0u,
             f66mSnapshotValid ? 1u : 0u,
@@ -37728,6 +37733,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mLateAuraInjected ? 1u : 0u,
             f66mLateDenied ? 1u : 0u,
             f66mLateNoSideEffects ? 1u : 0u,
+            f66mNormalCastGcdCommitted ? 1u : 0u,
             f66mLateReservationReleased ? 1u : 0u,
             f66mCleanup ? 1u : 0u);
     }

@@ -526,9 +526,6 @@ class Spell
         bool HasDeferredSpellAdmission() const;
         bool IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
-        bool IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const;
-        bool CapturePartyBotDeferredCrowdControlImpactContext();
-        bool IsPartyBotDeferredCrowdControlImpactContextCurrent() const;
         bool CapturePartyBotDeferredImpactContext();
         bool IsPartyBotDeferredImpactContextCurrent() const;
         bool CapturePartyBotDeferredDirectDamageImpactContext();

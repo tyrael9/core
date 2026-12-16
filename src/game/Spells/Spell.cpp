@@ -36,7 +36,6 @@
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
 #include "PlayerBots/Engine/DirectDamageImpactContract.h"
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
-#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "Pet.h"
 #include "DynamicObject.h"
 #include "Group.h"
@@ -69,13 +68,6 @@ struct SpellDeferredCastState
     bool effectsRequested = false;
     bool directDamageEffectsRequested = false;
     bool directDamageContextCaptured = false;
-    bool crowdControlEffectsRequested = false;
-    bool crowdControlContextCaptured = false;
-    uint64 crowdControlExpectedCasterGuid = 0;
-    uint64 crowdControlExpectedTargetGuid = 0;
-    uint32 crowdControlExpectedGroupId = 0;
-    uint32 crowdControlExpectedMapId = 0;
-    uint32 crowdControlExpectedInstanceId = 0;
     uint64 damageExpectedCasterGuid = 0;
     uint64 damageExpectedTargetGuid = 0;
     uint32 damageExpectedGroupId = 0;
@@ -3535,32 +3527,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                         return SPELL_FAILED_ERROR;
                     }
                 }
-                else if (admission == PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact)
-                {
-                    m_deferredCastState.reset(new SpellDeferredCastState());
-                    m_deferredCastState->effectsRequested = true;
-                    m_deferredCastState->crowdControlEffectsRequested = true;
-                    bool const safeStaticShape =
-                        IsSafePartyBotDeferredCrowdControlShape(false);
-                    bool const impactContextCaptured =
-                        safeStaticShape && CapturePartyBotDeferredCrowdControlImpactContext();
-                    if (!safeStaticShape || !impactContextCaptured)
-                    {
-                        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                            "[PartyBotSpellAdmission] prepare rejected crowd-control static/context gate: spell=%u safeShape=%u impactContextCaptured=%u triggered=%u script=%u speed=%.3f target=%llu.",
-                            m_spellInfo ? m_spellInfo->Id : 0u,
-                            safeStaticShape ? 1u : 0u,
-                            impactContextCaptured ? 1u : 0u,
-                            m_IsTriggeredSpell ? 1u : 0u,
-                            m_spellInfo ? m_spellInfo->ScriptId : 0u,
-                            m_spellInfo ? m_spellInfo->speed : 0.0f,
-                            static_cast<unsigned long long>(
-                                m_targets.getUnitTarget() ? m_targets.getUnitTarget()->GetGUID() : 0));
-                        SendCastResult(SPELL_FAILED_ERROR);
-                        finish(false);
-                        return SPELL_FAILED_ERROR;
-                    }
-                }
+
             }
         }
     }
@@ -3658,8 +3625,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         // Existing heal and direct-damage admission stays instant-only. The
         // isolated F66m CC contract explicitly supports the Mage Polymorph
         // cast time while still deferring GCD/cooldown/power until impact.
-        if (HasDeferredSpellAdmission() &&
-            !m_deferredCastState->crowdControlEffectsRequested && m_timer > 0)
+        if (HasDeferredSpellAdmission() && m_timer > 0)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                 "[PartyBotSpellAdmission] prepare rejected non-instant timer: spell=%u timer=%u castTime=%u.",
@@ -4130,147 +4096,6 @@ bool Spell::IsPartyBotDeferredDirectDamageImpactContextCurrent() const
     return PartyBotEngine::IsCurrentLiveGroupDirectDamageImpactContext(context);
 }
 
-bool Spell::CapturePartyBotDeferredCrowdControlImpactContext()
-{
-    m_deferredCastState->crowdControlContextCaptured = false;
-    m_deferredCastState->crowdControlExpectedCasterGuid = 0;
-    m_deferredCastState->crowdControlExpectedTargetGuid = 0;
-    m_deferredCastState->crowdControlExpectedGroupId = 0;
-    m_deferredCastState->crowdControlExpectedMapId = 0;
-    m_deferredCastState->crowdControlExpectedInstanceId = 0;
-
-    Player* caster = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
-    Unit* target = m_targets.getUnitTarget();
-    Creature* hostile = target ? target->ToCreature() : nullptr;
-    Group* group = caster ? caster->GetGroup() : nullptr;
-    Map* casterMap = caster ? caster->GetMap() : nullptr;
-    Map* targetMap = target ? target->GetMap() : nullptr;
-    if (!caster || !hostile || target != hostile ||
-        !caster->IsInWorld() || !hostile->IsInWorld() ||
-        !caster->IsAlive() || !hostile->IsAlive() ||
-        !group || group->isBGGroup() || !group->GetId() ||
-        !group->IsMember(caster->GetObjectGuid()) ||
-        !casterMap || casterMap != targetMap ||
-        caster->GetMapId() != hostile->GetMapId() ||
-        caster->GetInstanceId() != hostile->GetInstanceId() ||
-        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
-        !caster->IsHostileTo(hostile) || !caster->CanAttack(hostile))
-        return false;
-
-    m_deferredCastState->crowdControlExpectedCasterGuid =
-        caster->GetObjectGuid().GetRawValue();
-    m_deferredCastState->crowdControlExpectedTargetGuid =
-        hostile->GetObjectGuid().GetRawValue();
-    m_deferredCastState->crowdControlExpectedGroupId = group->GetId();
-    m_deferredCastState->crowdControlExpectedMapId = caster->GetMapId();
-    m_deferredCastState->crowdControlExpectedInstanceId = caster->GetInstanceId();
-    m_deferredCastState->crowdControlContextCaptured = true;
-    return true;
-}
-
-bool Spell::IsPartyBotDeferredCrowdControlImpactContextCurrent() const
-{
-    if (!m_deferredCastState->crowdControlContextCaptured)
-        return false;
-
-    Player* caster = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
-    Unit* target = m_targets.getUnitTarget();
-    Creature* hostile = target ? target->ToCreature() : nullptr;
-    Group* group = caster ? caster->GetGroup() : nullptr;
-    Map* casterMap = caster ? caster->GetMap() : nullptr;
-    Map* targetMap = hostile ? hostile->GetMap() : nullptr;
-
-    return caster && hostile &&
-        caster->GetObjectGuid().GetRawValue() ==
-            m_deferredCastState->crowdControlExpectedCasterGuid &&
-        hostile->GetObjectGuid().GetRawValue() ==
-            m_deferredCastState->crowdControlExpectedTargetGuid &&
-        group && !group->isBGGroup() &&
-        group->GetId() == m_deferredCastState->crowdControlExpectedGroupId &&
-        group->IsMember(caster->GetObjectGuid()) &&
-        casterMap && casterMap == targetMap &&
-        caster->GetMapId() == m_deferredCastState->crowdControlExpectedMapId &&
-        hostile->GetMapId() == m_deferredCastState->crowdControlExpectedMapId &&
-        caster->GetInstanceId() == m_deferredCastState->crowdControlExpectedInstanceId &&
-        hostile->GetInstanceId() == m_deferredCastState->crowdControlExpectedInstanceId &&
-        caster->IsInWorld() && hostile->IsInWorld() &&
-        caster->IsAlive() && hostile->IsAlive() &&
-        hostile->GetCreatureType() == CREATURE_TYPE_HUMANOID &&
-        caster->IsHostileTo(hostile) && caster->CanAttack(hostile);
-}
-
-bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const
-{
-    // Vanilla 1.12 Spell 118 is a three-effect profile, not a single-Aura
-    // spell: Mod Confuse + Transform + Dispel Mechanic. Admit only that exact
-    // profile, with all three effects constrained to the same hostile unit.
-    if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
-        !m_deferredCastState->crowdControlEffectsRequested ||
-        m_IsTriggeredSpell || m_triggeredByAuraSpell ||
-        m_CastItem || m_spellScript || !m_spellInfo ||
-        m_spellInfo->Id != 118u || m_spellInfo->ScriptId != 0 ||
-        m_spellInfo->speed != 0.0f || m_channeled || m_autoRepeat ||
-        m_spellInfo->IsAreaOfEffectSpell() ||
-        m_spellInfo->CanTriggerWeaponProcs() ||
-        m_spellInfo->HasDirectThreatIncreaseEffect() ||
-        m_spellInfo->EquippedItemClass != -1 ||
-        m_spellInfo->Effect[0] != SPELL_EFFECT_APPLY_AURA ||
-        m_spellInfo->EffectApplyAuraName[0] != SPELL_AURA_MOD_CONFUSE ||
-        m_spellInfo->Effect[1] != SPELL_EFFECT_APPLY_AURA ||
-        m_spellInfo->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM ||
-        m_spellInfo->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC ||
-        m_spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
-        m_spellInfo->EffectImplicitTargetA[1] != TARGET_UNIT_ENEMY ||
-        m_spellInfo->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY ||
-        m_spellInfo->EffectImplicitTargetB[0] != 0 ||
-        m_spellInfo->EffectImplicitTargetB[1] != 0 ||
-        m_spellInfo->EffectImplicitTargetB[2] != 0 ||
-        m_spellInfo->EffectRadiusIndex[0] != 0 ||
-        m_spellInfo->EffectRadiusIndex[1] != 0 ||
-        m_spellInfo->EffectRadiusIndex[2] != 0 ||
-        m_spellInfo->EffectChainTarget[0] > 1 ||
-        m_spellInfo->EffectChainTarget[1] > 1 ||
-        m_spellInfo->EffectChainTarget[2] > 1 ||
-        m_spellInfo->EffectTriggerSpell[0] != 0 ||
-        m_spellInfo->EffectTriggerSpell[1] != 0 ||
-        m_spellInfo->EffectTriggerSpell[2] != 0 ||
-        m_targets.getGOTargetGuid() || m_targets.getItemTargetGuid() ||
-        m_targets.getCorpseTargetGuid())
-        return false;
-
-    for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
-        if (m_spellInfo->Reagent[index] || m_spellInfo->ReagentCount[index])
-            return false;
-
-    Unit* target = m_targets.getUnitTarget();
-    Creature* hostile = target ? target->ToCreature() : nullptr;
-    if (!hostile || target != hostile ||
-        hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
-        !m_casterUnit->IsHostileTo(hostile) ||
-        !m_casterUnit->CanAttack(hostile))
-        return false;
-
-    if (!requireResolvedTargets)
-        return true;
-
-    // The three allowed effects must resolve as one complete row on the
-    // original target. A second target, delayed hit, reflection, miss,
-    // deleted row or already-processed row is rejected.
-    if (m_UniqueTargetInfo.size() != 1u ||
-        !m_UniqueGOTargetInfo.empty() ||
-        !m_UniqueItemInfo.empty())
-        return false;
-
-    TargetInfo const& targetInfo = m_UniqueTargetInfo.front();
-    return targetInfo.targetGUID.GetRawValue() ==
-            m_deferredCastState->crowdControlExpectedTargetGuid &&
-        targetInfo.timeDelay == 0u &&
-        targetInfo.effectMask == 0x07u &&
-        targetInfo.missCondition == SPELL_MISS_NONE &&
-        targetInfo.reflectResult == SPELL_MISS_NONE &&
-        !targetInfo.deleted && !targetInfo.processed;
-}
-
 bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const
 {
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
@@ -4431,10 +4256,6 @@ bool Spell::CommitPartyBotDeferredEffects()
 
     bool const directDamageAdmission =
         m_deferredCastState->directDamageEffectsRequested;
-    bool const crowdControlAdmission =
-        m_deferredCastState->crowdControlEffectsRequested;
-    if (directDamageAdmission && crowdControlAdmission)
-        return false;
     if (directDamageAdmission)
     {
         if (!IsSafePartyBotDeferredDirectDamageShape(true))
@@ -4470,8 +4291,7 @@ bool Spell::CommitPartyBotDeferredEffects()
             return false;
         }
     }
-    else if (!crowdControlAdmission &&
-             !IsSafePartyBotDeferredDirectHealShape(true))
+    else if (!IsSafePartyBotDeferredDirectHealShape(true))
     {
         TargetInfo const* target = m_UniqueTargetInfo.empty()
             ? nullptr : &m_UniqueTargetInfo.front();
@@ -4493,30 +4313,7 @@ bool Spell::CommitPartyBotDeferredEffects()
         return false;
     }
 
-    if (crowdControlAdmission)
-    {
-        if (!IsSafePartyBotDeferredCrowdControlShape(true) ||
-            !IsPartyBotDeferredCrowdControlImpactContextCurrent())
-        {
-            TargetInfo const* target = m_UniqueTargetInfo.empty()
-                ? nullptr : &m_UniqueTargetInfo.front();
-            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                "[PartyBotSpellAdmission] resolved crowd-control shape/context rejected: spell=%u targetCount=%u goCount=%u itemCount=%u targetGuid=%llu delay=%llu effectMask=%u miss=%u reflect=%u deleted=%u processed=%u.",
-                m_spellInfo ? m_spellInfo->Id : 0u,
-                static_cast<uint32>(m_UniqueTargetInfo.size()),
-                static_cast<uint32>(m_UniqueGOTargetInfo.size()),
-                static_cast<uint32>(m_UniqueItemInfo.size()),
-                static_cast<unsigned long long>(target ? target->targetGUID.GetRawValue() : 0),
-                static_cast<unsigned long long>(target ? target->timeDelay : 0),
-                target ? target->effectMask : 0u,
-                target ? target->missCondition : 0u,
-                target ? target->reflectResult : 0u,
-                target && target->deleted ? 1u : 0u,
-                target && target->processed ? 1u : 0u);
-            return false;
-        }
-    }
-    else if (!directDamageAdmission)
+    if (!directDamageAdmission)
     {
         if (!IsPartyBotDeferredImpactContextCurrent())
         {
@@ -4552,22 +4349,6 @@ bool Spell::CommitPartyBotDeferredEffects()
             player ? player->GetMapId() : 0u,
             player ? player->GetInstanceId() : 0u);
         if (!ai || !ai->OnDirectDamageSpellCastPreImpactAuthorize(this))
-            return false;
-    }
-    else if (crowdControlAdmission)
-    {
-        Creature* hostile = m_targets.getUnitTarget()
-            ? m_targets.getUnitTarget()->ToCreature() : nullptr;
-        Group* group = player ? player->GetGroup() : nullptr;
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSpellAdmission] crowd-control Group/map/instance context accepted: spell=%u caster=%llu hostile=%llu group=%u map=%u instance=%u singleTarget=1 humanoid=1.",
-            m_spellInfo ? m_spellInfo->Id : 0u,
-            static_cast<unsigned long long>(player ? player->GetGUID() : 0),
-            static_cast<unsigned long long>(hostile ? hostile->GetGUID() : 0),
-            group ? group->GetId() : 0u,
-            player ? player->GetMapId() : 0u,
-            player ? player->GetInstanceId() : 0u);
-        if (!ai || !ai->OnCrowdControlSpellCastPreImpactAuthorize(this))
             return false;
     }
     else

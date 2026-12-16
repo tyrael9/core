@@ -138,7 +138,7 @@ echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge
 # The legacy deferred-cast transaction is a known Critical exception, not a
 # reusable Core extension point. Lock its policy/state references to the three
 # audited generic files so new Core call sites or policy modes fail review/CI.
-legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|OnCrowdControlSpellCastPreImpactAuthorize|m_partyBotDeferred|m_deferredCastState'
+legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|m_partyBotDeferred|m_deferredCastState'
 legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
 expected_legacy_spell_policy_refs=$'src/game/AI/PlayerAI.h\nsrc/game/Spells/Spell.cpp\nsrc/game/Spells/Spell.h'
 if [[ "$legacy_spell_policy_refs" != "$expected_legacy_spell_policy_refs" ]]; then
@@ -150,7 +150,7 @@ fi
 # Spell's temporary Engine contract imports are also an explicit migration
 # allow-list. PlayerAI must remain free of Engine headers.
 spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
-expected_spell_cpp_engine_includes=$'CrowdControlPolicy.h\nDirectDamageImpactContract.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
+expected_spell_cpp_engine_includes=$'DirectDamageImpactContract.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
 spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
 expected_spell_h_engine_includes=''
 if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
@@ -162,15 +162,30 @@ if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
 fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
 spell_deferred_state_allocations="$(grep -c 'm_deferredCastState.reset(new SpellDeferredCastState())' "$ROOT/src/game/Spells/Spell.cpp" || true)"
-if [[ "$spell_deferred_state_allocations" != "3" ]]; then
-    echo "::error::Deferred Spell state must be allocated only in the three explicit Bot admission branches."
+if [[ "$spell_deferred_state_allocations" != "2" ]]; then
+    echo "::error::Deferred Spell state must be allocated only in the two remaining Heal and direct-damage admission branches."
     exit 1
 fi
 if ! grep -qF 'return m_deferredCastState && m_deferredCastState->effectsRequested;' "$ROOT/src/game/Spells/Spell.cpp"; then
     echo "::error::Deferred Spell admission predicate must be null-safe and must read the stored request flag directly."
     exit 1
 fi
-echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Bot admission."
+echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Heal/direct-damage admission."
+
+# Crowd Control no longer has a generic Spell deferred-admission or pre-impact
+# authorization path. Its exact live target and reservation checks run in the
+# owning Bot's CanCast/Start preflight before ordinary Core DoCastSpell.
+cc_deferred_symbols='DeferCrowdControlEffectsUntilImpact|OnCrowdControlSpellCastPreImpactAuthorize|crowdControlEffectsRequested|CapturePartyBotDeferredCrowdControl|IsPartyBotDeferredCrowdControl|IsSafePartyBotDeferredCrowdControl'
+if grep -nE "$cc_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
+    echo "::error::Crowd Control must stay outside the generic Core deferred Spell transaction."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Crowd Control uses ordinary Core casts with owning-Map preflight."
 if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
     echo "::error::CoreCombatSimulator must validate deferred Spell behavior through runtime outcomes, not private Spell storage."
     exit 1

@@ -159,7 +159,6 @@ public:
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
         PartyBotEngine::ActionId actionId) final;
-    bool OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell) final;
     bool CanCastWarriorTaunt(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;

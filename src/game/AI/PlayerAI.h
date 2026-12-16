@@ -38,8 +38,6 @@ enum class PlayerSpellCastAdmissionPolicy : uint8
     // Separate hostile direct-damage contract. Its own Core shape/context gate
     // and typed authorization callback remain fail-closed by default.
     DeferDirectDamageEffectsUntilImpact,
-    // Isolated, fail-closed CC admission; only the explicit Polymorph contract opts in.
-    DeferCrowdControlEffectsUntilImpact
 };
 
 class PlayerAI
@@ -72,12 +70,6 @@ class PlayerAI
         // Direct hostile damage has a distinct contract from the self-heal path.
         // No AI may opt in merely by overriding the healer authorization hook.
         virtual bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* /*spell*/)
-        {
-            return false;
-        }
-        // CC is a separate, fail-closed impact contract. The host revalidates
-        // the exact target, immunity/CC state and action-scoped reservation.
-        virtual bool OnCrowdControlSpellCastPreImpactAuthorize(Spell const* /*spell*/)
         {
             return false;
         }

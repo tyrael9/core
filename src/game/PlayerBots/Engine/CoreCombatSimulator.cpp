@@ -128,6 +128,10 @@ public:
 
 std::mutex s_simulatorSpellCorrelationsMutex;
 std::map<CoreRuntime::SpellRuntimeId, SpellActionCorrelation> s_simulatorSpellCorrelations;
+// Terminal delivery consumes the active action correlation, but Core may keep
+// the finished SpellEvent/current-spell pointer until the next Unit::Update.
+// Retain a simulator-only tombstone for those queue-retirement assertions.
+std::map<CoreRuntime::SpellRuntimeId, SpellActionCorrelation> s_simulatorFinishedSpellEventCorrelations;
 
 void RecordSimulatorSpellActionCorrelation(
     CoreRuntime::SpellRuntimeId spellRuntimeId,
@@ -139,6 +143,16 @@ void RecordSimulatorSpellActionCorrelation(
     s_simulatorSpellCorrelations[spellRuntimeId] = correlation;
 }
 
+void RecordSimulatorFinishedSpellEventCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation const& correlation)
+{
+    if (!spellRuntimeId)
+        return;
+    std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
+    s_simulatorFinishedSpellEventCorrelations[spellRuntimeId] = correlation;
+}
+
 bool CopySimulatorSpellActionCorrelation(
     CoreRuntime::SpellRuntimeId spellRuntimeId,
     SpellActionCorrelation& correlation)
@@ -147,9 +161,15 @@ bool CopySimulatorSpellActionCorrelation(
         return false;
     std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
     auto const it = s_simulatorSpellCorrelations.find(spellRuntimeId);
-    if (it == s_simulatorSpellCorrelations.end())
+    if (it != s_simulatorSpellCorrelations.end())
+    {
+        correlation = it->second;
+        return true;
+    }
+    auto const finishedIt = s_simulatorFinishedSpellEventCorrelations.find(spellRuntimeId);
+    if (finishedIt == s_simulatorFinishedSpellEventCorrelations.end())
         return false;
-    correlation = it->second;
+    correlation = finishedIt->second;
     return true;
 }
 
@@ -172,6 +192,7 @@ void ClearSimulatorSpellActionCorrelations()
 {
     std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
     s_simulatorSpellCorrelations.clear();
+    s_simulatorFinishedSpellEventCorrelations.clear();
 }
 
 bool CopySimulatorSpellActionCorrelation(
@@ -283,6 +304,11 @@ public:
         if (correlation.actorGuid != observation.actorGuid ||
             correlation.spellId != observation.spellId)
             return;
+
+        // Keep the completed runtime identity visible to the fixture until Core
+        // retires its finished SpellEvent on the owning Unit's next spell update.
+        RecordSimulatorFinishedSpellEventCorrelation(
+            observation.spellRuntimeId, correlation);
 
         Player* const player = sObjectAccessor.FindPlayer(
             ObjectGuid(observation.actorGuid));

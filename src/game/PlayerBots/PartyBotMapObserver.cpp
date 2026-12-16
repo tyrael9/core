@@ -431,6 +431,19 @@ public:
                 coordinator->ReleaseReservationsForTarget(player.GetObjectGuid().GetRawValue());
         }
     }
+    void OnPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
+                                 std::uint32_t pointId, bool naturalCompletion,
+                                 float finalDistance) override
+    {
+        Player* const player = mover ? mover->ToPlayer() : nullptr;
+        if (!player)
+            return;
+        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
+        if (partyBotAI)
+            partyBotAI->OnPointMovementFinished(
+                requestIdentity, pointId, naturalCompletion, finalDistance);
+    }
+
     void OnMapDestroying(Map const& map) override
     {
         {

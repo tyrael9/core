@@ -31,7 +31,7 @@ public:
     ThreatImpactEstimate EstimateThreatImpact(
         DecisionContext const& context, ActionCandidate const&) const override
     {
-        // The synchronous MovePointForEngine request does not itself apply
+        // The synchronous Core point-movement request does not itself apply
         // damage, healing or threat. This does not predict environmental aggro
         // caused later by the actor entering a hostile's detection radius; that
         // route risk remains Core-owned and must be handled by future path policy.
@@ -123,10 +123,23 @@ protected:
         std::uint32_t const pointId = PointIdForAction(candidate.actionId);
         std::uint64_t const encounterId = context.coordinator.GetEncounterId();
 
-        bool const accepted = motion->MovePointForEngine(
+        std::uint64_t const requestIdentity =
+            MotionMaster::GenerateMovementRequestIdentity();
+        bool const bound = requestIdentity && context.coreActionRuntime &&
+            context.coreActionRuntime->BindPointMovementRequest(
+                context, context.bot.guid, candidate.actionId, encounterId,
+                requestIdentity, pointId, m_arrivalTolerance);
+        if (!bound)
+        {
+            result.result = ActionResult::Failed;
+            result.reason = "move_point_bridge_correlation_unavailable";
+            return result;
+        }
+
+        bool const accepted = motion->MovePointWithObservation(
             pointId, candidate.destinationX, candidate.destinationY,
-            candidate.destinationZ, MOVE_NONE, candidate.actionId, encounterId,
-            m_arrivalTolerance, m_speed, m_finalOrientation);
+            candidate.destinationZ, MOVE_NONE, requestIdentity,
+            m_speed, m_finalOrientation);
 
         bool const statePreserved =
             actor->GetSelectionGuid() == selectionBefore &&
@@ -139,6 +152,9 @@ protected:
         bool const pointMoveActive =
             motion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE;
         bool const started = accepted && pointMoveActive && statePreserved;
+        if (!started && context.coreActionRuntime)
+            context.coreActionRuntime->CancelPointMovementRequest(
+                context, requestIdentity);
         result.result = started ? ActionResult::Success : ActionResult::Failed;
         result.reason = started
             ? "move_point_core_request_accepted"

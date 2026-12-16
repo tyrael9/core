@@ -84,9 +84,16 @@ public:
         uint32 itemEntry, uint8 kind, uint8 phase, uint8 slotIndex,
         uint32 beforeCount, uint32 afterCount, int32 beforeCharges,
         int32 afterCharges, bool itemExistsAfter);
-    void OnPointMovementResult(uint64 actionId, uint64 encounterId,
-                               uint32 pointId, PlayerPointMovementResult result,
-                               float finalDistance) final;
+    bool BindPointMovementRequest(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
+        std::uint64_t encounterId, std::uint64_t requestIdentity,
+        std::uint32_t pointId, float arrivalTolerance) final;
+    void CancelPointMovementRequest(
+        PartyBotEngine::DecisionContext const& context,
+        std::uint64_t requestIdentity) final;
+    void OnPointMovementFinished(std::uint64_t requestIdentity,
+        std::uint32_t pointId, bool naturalCompletion, float finalDistance);
     void OnAliveStateChanged(bool wasAlive, bool isAlive) final;
     void OnDamageTaken(uint64 attackerGuid, uint32 damage,
                        uint32 healthBefore, uint32 healthAfter,
@@ -309,8 +316,20 @@ public:
     std::uint32_t m_pendingCrowdControlMapId = 0;
     std::uint32_t m_pendingCrowdControlInstanceId = 0;
     bool m_pendingCrowdControlSpellBound = false;
+    // Engine Action/Encounter identities stay in this Bot-owned bridge record;
+    // generic Core movement stores only the independent request identity.
+    std::uint64_t m_pendingPointMovementRequestIdentity = 0;
+    PartyBotEngine::ActionId m_pendingPointMovementActionId = 0;
+    std::uint64_t m_pendingPointMovementEncounterId = 0;
+    std::uint32_t m_pendingPointMovementPointId = 0;
+    float m_pendingPointMovementArrivalTolerance = 1.5f;
+    std::uint32_t m_pendingPointMovementMapId = 0;
+    std::uint32_t m_pendingPointMovementInstanceId = 0;
+    std::uint64_t m_pendingPointMovementMapLifetimeGeneration = 0;
+    std::uint64_t m_pendingPointMovementOwnerBindingGeneration = 0;
 
     void ClearPendingDirectDamageAction();
+    void ClearPendingPointMovementRequest();
     void ClearPendingGroupRaidAction();
     void ClearPendingCrowdControlAction();
     void UpdatePartyBotEngineShadow();

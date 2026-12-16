@@ -47,6 +47,14 @@ public:
     virtual CoreActionResolution ResolveUnitContext(
         DecisionContext const& context, Guid targetGuid) const = 0;
 
+    // Bridge-owned correlation for a generic Core movement request. The Core
+    // receives only its opaque request identity, never Engine Action/Encounter IDs.
+    virtual bool BindPointMovementRequest(
+        DecisionContext const&, Guid, ActionId, std::uint64_t,
+        std::uint64_t, std::uint32_t, float) { return false; }
+    virtual void CancelPointMovementRequest(
+        DecisionContext const&, std::uint64_t) {}
+
     // A direct MainTank-assist intent is bound to that member's observed
     // victim. Hosts must re-resolve Group membership and live victim before
     // Select/Attack; the default fails closed.

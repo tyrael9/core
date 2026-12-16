@@ -30,13 +30,6 @@ class Player;
 class Spell;
 class SpellEntry;
 
-enum class PlayerPointMovementResult : uint8
-{
-    Reached,
-    Interrupted,
-    Failed
-};
-
 enum class PlayerSpellCastAdmissionPolicy : uint8
 {
     Unmanaged,
@@ -60,11 +53,6 @@ class PlayerAI
         // Called at World update tick
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
-        // Engine-only result channel; legacy MovementInform remains unchanged.
-        virtual void OnPointMovementResult(uint64 /*actionId*/, uint64 /*encounterId*/,
-                                           uint32 /*pointId*/,
-                                           PlayerPointMovementResult /*result*/,
-                                           float /*finalDistance*/) {}
 
         // Opt-in only for an Engine root spell whose adapter has explicitly
         // requested Core to defer irreversible effects until its resolved target

@@ -182,9 +182,15 @@ echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell sta
 # PlayerAI supplies the legacy admission policy, while the Engine observes only
 # value events and owns its own action-correlation registry.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_deferred_state_refs=echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
-
-
+expected_deferred_state_refs='src/game/Spells/Spell.cpp
+src/game/Spells/Spell.h'
+if [[ "$deferred_state_refs" != "$expected_deferred_state_refs" ]]; then
+    echo "::error::SpellDeferredCastState must remain an implementation-private Spell.cpp detail with only an opaque Spell.h handle."
+    diff -u <(printf '%s' "$expected_deferred_state_refs") <(printf '%s' "$deferred_state_refs") || true
+    exit 1
+fi
+echo "[CoreBoundary] PASS: deferred Spell storage is referenced only by Spell.cpp and its opaque Spell.h handle."
+echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
 
 
 # Engine actions consume spell correlation through the host contract, not the concrete

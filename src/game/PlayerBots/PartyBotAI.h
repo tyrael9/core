@@ -93,6 +93,10 @@ public:
     void CancelPointMovementRequest(
         PartyBotEngine::DecisionContext const& context,
         std::uint64_t requestIdentity) final;
+    bool OwnsPointMovementRequest(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+        std::uint32_t pointId) const final;
     void OnPointMovementFinished(std::uint64_t requestIdentity,
         std::uint32_t pointId, bool naturalCompletion, float finalDistance);
     void OnAliveStateChanged(bool wasAlive, bool isAlive) final;

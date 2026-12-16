@@ -36,19 +36,14 @@ public:
                     std::string& reason) const override
     {
         if (!context.bot.online || !context.bot.alive || candidate.targetGuid ||
-            !context.bot.pointMovementActionId ||
-            !context.bot.pointMovementEncounterId ||
-            !context.bot.pointMovementPointId)
+            !context.bot.pointMovementRequestIdentity ||
+            !context.bot.pointMovementPointId ||
+            !context.coreActionRuntime ||
+            !context.coreActionRuntime->OwnsPointMovementRequest(
+                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId))
         {
-            reason = "stop_point_movement_missing_engine_snapshot";
-            return false;
-        }
-
-        if (!context.coordinator.HasActiveEncounter() ||
-            context.coordinator.GetEncounterId() !=
-                context.bot.pointMovementEncounterId)
-        {
-            reason = "stop_point_movement_snapshot_encounter_inactive";
+            reason = "stop_point_movement_request_not_owned";
             return false;
         }
         return true;
@@ -58,11 +53,13 @@ public:
                   ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        if (candidate.targetGuid || !context.bot.pointMovementActionId ||
-            !context.bot.pointMovementEncounterId ||
-            !context.bot.pointMovementPointId)
+        if (candidate.targetGuid || !context.bot.pointMovementRequestIdentity ||
+            !context.bot.pointMovementPointId || !context.coreActionRuntime ||
+            !context.coreActionRuntime->OwnsPointMovementRequest(
+                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId))
         {
-            reason = "stop_point_movement_no_engine_owned_move";
+            reason = "stop_point_movement_no_owned_request";
             return false;
         }
         return true;
@@ -89,8 +86,8 @@ protected:
         MotionMaster* motion = actor->GetMotionMaster();
         PointMovementGenerator<Player> const* point =
             static_cast<PointMovementGenerator<Player> const*>(motion->GetCurrent());
-        ActionId const expectedActionId = point->GetEngineActionId();
-        std::uint64_t const expectedEncounterId = point->GetEngineEncounterId();
+        std::uint64_t const expectedRequestIdentity =
+            point->GetRuntimeRequestIdentity();
         std::uint32_t const expectedPointId = point->GetPointId();
 
         ObjectGuid const selectionBefore = actor->GetSelectionGuid();
@@ -117,8 +114,7 @@ protected:
                 continue;
             PointMovementGenerator<Player> const* activePoint =
                 static_cast<PointMovementGenerator<Player> const*>(*it);
-            if (activePoint->GetEngineActionId() == expectedActionId &&
-                activePoint->GetEngineEncounterId() == expectedEncounterId &&
+            if (activePoint->GetRuntimeRequestIdentity() == expectedRequestIdentity &&
                 activePoint->GetPointId() == expectedPointId)
             {
                 expectedGeneratorStillActive = true;
@@ -168,19 +164,18 @@ private:
             actor->GetMapId() != context.snapshot.mapId ||
             actor->GetInstanceId() != context.snapshot.instanceId ||
             !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.pointMovementActionId ||
-            !context.bot.pointMovementEncounterId ||
-            !context.bot.pointMovementPointId)
+            !context.bot.pointMovementRequestIdentity ||
+            !context.bot.pointMovementPointId || !context.coreActionRuntime ||
+            !context.coreActionRuntime->OwnsPointMovementRequest(
+                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId))
         {
             result.result = ActionResult::Impossible;
             result.reason = "stop_point_movement_actor_or_snapshot_invalid";
             return result;
         }
 
-        std::uint64_t const encounterId = context.coordinator.GetEncounterId();
-        if (!context.coordinator.HasActiveEncounter() || !encounterId ||
-            encounterId != context.bot.pointMovementEncounterId ||
-            context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
+        if (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
             context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
         {
             result.result = ActionResult::Impossible;
@@ -199,9 +194,9 @@ private:
 
         PointMovementGenerator<Player> const* point =
             static_cast<PointMovementGenerator<Player> const*>(current);
-        if (!point->GetEngineActionId() || !point->GetEngineEncounterId() ||
-            point->GetEngineActionId() != context.bot.pointMovementActionId ||
-            point->GetEngineEncounterId() != context.bot.pointMovementEncounterId ||
+        if (!point->GetRuntimeRequestIdentity() ||
+            point->GetRuntimeRequestIdentity() !=
+                context.bot.pointMovementRequestIdentity ||
             point->GetPointId() != context.bot.pointMovementPointId)
         {
             result.result = ActionResult::Impossible;

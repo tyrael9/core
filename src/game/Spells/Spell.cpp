@@ -94,11 +94,15 @@ struct SpellDeferredCastState
     uint32 interruptFlags = 0;
 };
 
+bool Spell::HasDeferredSpellAdmission() const
+{
+    return m_deferredCastState && HasDeferredSpellAdmission();
+}
+
 Spell::Spell(Unit* caster, SpellEntry const* info, bool triggered, ObjectGuid originalCasterGUID, SpellEntry const* triggeredBy, Unit* victim, SpellEntry const* triggeredByParent):
     m_spellInfo(info), m_triggeredBySpellInfo(triggeredBy), m_triggeredByParentSpellInfo(triggeredByParent), m_caster(caster), m_casterUnit(caster), m_IsTriggeredSpell(triggered)
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
-    m_deferredCastState.reset(new SpellDeferredCastState());
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
     m_runtimeIdentityGeneration = CoreRuntime::SpellRuntimeId(NextCoreRuntimeIdentityGeneration());
 
@@ -143,7 +147,6 @@ Spell::Spell(GameObject* caster, SpellEntry const* info, bool triggered, ObjectG
     m_spellInfo(info), m_triggeredBySpellInfo(triggeredBy), m_triggeredByParentSpellInfo(triggeredByParent), m_caster(caster), m_casterGo(caster), m_IsTriggeredSpell(triggered)
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
-    m_deferredCastState.reset(new SpellDeferredCastState());
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
     m_runtimeIdentityGeneration = CoreRuntime::SpellRuntimeId(NextCoreRuntimeIdentityGeneration());
 
@@ -3482,6 +3485,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                     ai->OnSpellCastAdmissionIntent(this);
                 if (admission == PlayerSpellCastAdmissionPolicy::DeferEffectsUntilImpact)
                 {
+                    m_deferredCastState.reset(new SpellDeferredCastState());
                     m_deferredCastState->effectsRequested = true;
                     // This is intentionally the existing healer-only contract.
                     bool const safeStaticShape =
@@ -3506,6 +3510,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                 }
                 else if (admission == PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact)
                 {
+                    m_deferredCastState.reset(new SpellDeferredCastState());
                     m_deferredCastState->effectsRequested = true;
                     m_deferredCastState->directDamageEffectsRequested = true;
                     bool const safeStaticShape =
@@ -3532,6 +3537,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                 }
                 else if (admission == PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact)
                 {
+                    m_deferredCastState.reset(new SpellDeferredCastState());
                     m_deferredCastState->effectsRequested = true;
                     m_deferredCastState->crowdControlEffectsRequested = true;
                     bool const safeStaticShape =
@@ -3570,7 +3576,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         {
             if (!m_originalCasterGUID.IsGameObject())
             {
-                if (m_deferredCastState->effectsRequested)
+                if (HasDeferredSpellAdmission())
                     sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                         "[PartyBotSpellAdmission] prepare rejected spell-in-progress: spell=%u triggered=%u currentNonMelee=%u state=%u target=%llu.",
                         m_spellInfo ? m_spellInfo->Id : 0u,
@@ -3585,7 +3591,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         }
         if (sObjectMgr.IsSpellDisabled(m_spellInfo->Id))
         {
-            if (m_deferredCastState->effectsRequested)
+            if (HasDeferredSpellAdmission())
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSpellAdmission] prepare rejected disabled spell: spell=%u state=%u.",
                     m_spellInfo ? m_spellInfo->Id : 0u, static_cast<uint32>(m_spellState));
@@ -3607,7 +3613,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
             Unit* pTarget = m_targets.getUnitTarget();
             if (result != SPELL_CAST_OK || (IsAutoRepeat() && m_caster == pTarget))
             {
-                if (m_deferredCastState->effectsRequested)
+                if (HasDeferredSpellAdmission())
                     sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                         "[PartyBotSpellAdmission] prepare CheckCast(true) rejected: spell=%u result=%u target=%llu state=%u.",
                         m_spellInfo ? m_spellInfo->Id : 0u, static_cast<uint32>(result),
@@ -3652,7 +3658,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         // Existing heal and direct-damage admission stays instant-only. The
         // isolated F66m CC contract explicitly supports the Mage Polymorph
         // cast time while still deferring GCD/cooldown/power until impact.
-        if (m_deferredCastState->effectsRequested &&
+        if (HasDeferredSpellAdmission() &&
             !m_deferredCastState->crowdControlEffectsRequested && m_timer > 0)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -3676,7 +3682,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
             if (m_targets.getGOTarget())
                 interruptFlags |= AURA_INTERRUPT_LOOTING_CANCELS;
 
-            if (m_deferredCastState->effectsRequested)
+            if (HasDeferredSpellAdmission())
                 m_deferredCastState->interruptFlags = interruptFlags;
             else
                 m_casterUnit->RemoveAurasWithInterruptFlags(
@@ -3685,7 +3691,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                     m_spellInfo->HasAttribute(SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE));
         }
 
-        if (!m_deferredCastState->effectsRequested)
+        if (!HasDeferredSpellAdmission())
             OnSpellLaunch();
 
         bool channeled = m_channeled;
@@ -3721,7 +3727,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
             SendSpellStart();
             // add gcd server side (client side is handled by client itself).
             // Deferred Engine effects wait for the pre-impact authorization hook.
-            if (!m_deferredCastState->effectsRequested &&
+            if (!HasDeferredSpellAdmission() &&
                 (!m_caster->IsPlayer() || !static_cast<Player*>(m_caster)->HasCheatOption(PLAYER_CHEAT_NO_COOLDOWN)))
                 m_caster->AddGCD(m_spellInfo);
         }
@@ -3765,7 +3771,7 @@ void Spell::cancel()
     switch (m_spellState)
     {
         case SPELL_STATE_PREPARING:
-            if (!m_deferredCastState->effectsRequested)
+            if (!HasDeferredSpellAdmission())
                 m_caster->ResetGCD(m_spellInfo);
             if (m_caster->IsPlayer())
                 m_caster->ToPlayer()->RestoreSpellMods(this);
@@ -4420,7 +4426,7 @@ bool Spell::IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) c
 }
 bool Spell::CommitPartyBotDeferredEffects()
 {
-    if (!m_deferredCastState->effectsRequested || m_deferredCastState->effectsCommitted)
+    if (!HasDeferredSpellAdmission() || m_deferredCastState->effectsCommitted)
         return false;
 
     bool const directDamageAdmission =
@@ -4660,7 +4666,7 @@ void Spell::cast(bool skipCheck)
     // cancel at lost main target unit
     if (!m_targets.getUnitTarget() && m_targets.getUnitTargetGuid() && m_targets.getUnitTargetGuid() != m_caster->GetObjectGuid())
     {
-        if (m_deferredCastState->effectsRequested)
+        if (HasDeferredSpellAdmission())
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                 "[PartyBotSpellAdmission] cast lost explicit target before target map: spell=%u targetGuid=%llu state=%u.",
                 m_spellInfo ? m_spellInfo->Id : 0u,
@@ -4692,7 +4698,7 @@ void Spell::cast(bool skipCheck)
         castResult = CheckPower();
         if (castResult != SPELL_CAST_OK)
         {
-            if (m_deferredCastState->effectsRequested)
+            if (HasDeferredSpellAdmission())
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSpellAdmission] cast CheckPower rejected: spell=%u result=%u skipCheck=%u state=%u.",
                     m_spellInfo ? m_spellInfo->Id : 0u, static_cast<uint32>(castResult),
@@ -4712,7 +4718,7 @@ void Spell::cast(bool skipCheck)
         castResult = CheckCast(false);
         if (castResult != SPELL_CAST_OK)
         {
-            if (m_deferredCastState->effectsRequested)
+            if (HasDeferredSpellAdmission())
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSpellAdmission] cast CheckCast(false) rejected: spell=%u result=%u target=%llu skipCheck=%u state=%u.",
                     m_spellInfo ? m_spellInfo->Id : 0u, static_cast<uint32>(castResult),
@@ -4740,7 +4746,7 @@ void Spell::cast(bool skipCheck)
 
     if (m_spellState == SPELL_STATE_FINISHED)                // stop cast if spell marked as finish somewhere in FillTargetMap
     {
-        if (m_deferredCastState->effectsRequested)
+        if (HasDeferredSpellAdmission())
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                 "[PartyBotSpellAdmission] spell finished during FillTargetMap before authorization: spell=%u targets=%u.",
                 m_spellInfo ? m_spellInfo->Id : 0u,
@@ -4755,7 +4761,7 @@ void Spell::cast(bool skipCheck)
     // Deferred Engine roots authorize only after Core has built the actual
     // target list, but before the spell commits GCD/cooldown, power, procs,
     // threat or target effects.
-    if (m_deferredCastState->effectsRequested && !CommitPartyBotDeferredEffects())
+    if (HasDeferredSpellAdmission() && !CommitPartyBotDeferredEffects())
     {
         RejectPartyBotDeferredEffects();
         m_caster->DecreaseCastCounter();
@@ -4764,11 +4770,11 @@ void Spell::cast(bool skipCheck)
     }
 
     // CAST SPELL
-    if (!m_deferredCastState->effectsRequested)
+    if (!HasDeferredSpellAdmission())
         SendSpellCooldown();
 
     // Remove any remaining invis auras on cast completion, should only be gnomish cloaking device
-    if (!m_deferredCastState->effectsRequested && !m_IsTriggeredSpell && m_casterUnit)
+    if (!HasDeferredSpellAdmission() && !m_IsTriggeredSpell && m_casterUnit)
     {
         uint32 interruptFlags = AURA_INTERRUPT_ACTION_CANCELS_LATE;
 
@@ -4786,7 +4792,7 @@ void Spell::cast(bool skipCheck)
         m_casterUnit->RemoveAurasWithInterruptFlags(interruptFlags, m_spellInfo->Id, false, !ShouldRemoveStealthAuras(), m_spellInfo->HasAttribute(SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE));
     }
 
-    if (!m_deferredCastState->effectsRequested)
+    if (!HasDeferredSpellAdmission())
     {
         TakePower();
         TakeReagents();                                     // we must remove reagents before HandleEffects to allow place crafted item in same slot
@@ -5080,7 +5086,7 @@ void Spell::update(uint32 difftime)
 
     if (m_targets.getUnitTargetGuid() && !m_targets.getUnitTarget())
     {
-        if (m_deferredCastState->effectsRequested)
+        if (HasDeferredSpellAdmission())
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                 "[PartyBotSpellAdmission] update canceled deferred cast because explicit target is unavailable from caster map: spell=%u targetGuid=%llu state=%u targetUnit=0.",
                 m_spellInfo ? m_spellInfo->Id : 0u,
@@ -5412,7 +5418,7 @@ void Spell::finish(bool ok)
 
     m_spellState = SPELL_STATE_FINISHED;
 
-    if (m_deferredCastState->effectsRequested)
+    if (HasDeferredSpellAdmission())
     {
         Player* const tracePlayer = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
         PlayerAI* const traceAI = tracePlayer ? tracePlayer->AI() : nullptr;

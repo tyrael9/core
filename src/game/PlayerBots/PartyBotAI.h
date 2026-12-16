@@ -110,6 +110,10 @@ public:
     PartyBotEngine::CoreActionResolution ResolveUnitContext(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid) const final;
+    bool CopySpellActionCorrelation(
+        CoreRuntime::SpellRuntimeId spellRuntimeId,
+        PartyBotEngine::Guid actorGuid,
+        PartyBotEngine::SpellActionCorrelation& correlation) const final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid mainTankGuid,

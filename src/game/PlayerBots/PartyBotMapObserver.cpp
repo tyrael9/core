@@ -167,6 +167,7 @@ public:
     }
     void OnPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slotIndex) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
         { std::lock_guard<std::mutex> lock(m_itemUseMutex); auto it=m_itemUseDispatches.find(dispatchId);
@@ -176,6 +177,7 @@ public:
     }
     void OnPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
         { std::lock_guard<std::mutex> lock(m_itemUseMutex); auto it=m_itemUseDispatches.find(dispatchId);
@@ -198,6 +200,7 @@ public:
     void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity,
         PlayerItemUseMutationObservation const& event) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !identity) return;
         ItemUseChildCorrelation child;
         { std::lock_guard<std::mutex> lock(m_itemUseMutex); auto it=m_itemUseChildren.find(identity);

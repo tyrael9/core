@@ -7379,12 +7379,12 @@ CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTar
     {
         auto const& spellData = proto->Spells[slotIndex];
         if (!spellData.SpellId) { NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex); continue; }
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE) { NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex); continue; }
+        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE) { NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex); continue; }
         SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellData.SpellId);
         if (!spellInfo)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Player::CastItemUseSpell: Item (Entry: %u) in have wrong spell id %u, ignoring", proto->ItemId, spellData.SpellId);
-            NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex);
+            NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex);
             continue;
         }
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ITEM_USE_CANCELS, 0, false, spellInfo->HasAttribute(SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED));

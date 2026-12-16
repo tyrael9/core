@@ -26,6 +26,7 @@
 #include "TemporarySummon.h"
 #include "Map.h"
 #include "World.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
 #include "Anticheat.h"
@@ -36,7 +37,7 @@
 template<class T>
 void PointMovementGenerator<T>::Initialize(T& unit)
 {
-    m_engineNaturalCompletion = false;
+    m_naturalCompletion = false;
     if (!unit.IsStopped())
         unit.StopMoving();
 
@@ -63,24 +64,16 @@ void PointMovementGenerator<T>::Initialize(T& unit)
 template<class T>
 void PointMovementGenerator<T>::Finalize(T& unit)
 {
-    // The regular MovementInform callback is a generator-finalized notification,
-    // not proof of arrival: MotionMaster also calls Finalize during cancellation
-    // and cleanup. Only this opt-in Engine path publishes a typed terminal result.
-    if (m_engineActionId && m_engineEncounterId)
+    // Finalize also runs for interruption and cleanup, so report natural
+    // spline completion separately from the measured final position.
+    if (m_runtimeRequestIdentity)
     {
         float const dx = unit.GetPositionX() - m_x;
         float const dy = unit.GetPositionY() - m_y;
         float const dz = unit.GetPositionZ() - m_z;
         float const finalDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        PlayerPointMovementResult result = PlayerPointMovementResult::Interrupted;
-        if (m_engineNaturalCompletion)
-            result = std::isfinite(finalDistance) && finalDistance <= m_engineArrivalTolerance
-                ? PlayerPointMovementResult::Reached : PlayerPointMovementResult::Failed;
-
-        Player* player = unit.ToPlayer();
-        if (player && player->AI())
-            player->AI()->OnPointMovementResult(m_engineActionId, m_engineEncounterId,
-                                                m_id, result, finalDistance);
+        NotifyPointMovementFinished(&unit, m_runtimeRequestIdentity, m_id,
+                                    m_naturalCompletion, finalDistance);
     }
 
     unit.ClearUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);
@@ -123,8 +116,8 @@ bool PointMovementGenerator<T>::Update(T& unit, uint32 const& /*diff*/)
     }
 
     bool const splineActive = !unit.movespline->Finalized();
-    if (m_engineActionId && !splineActive)
-        m_engineNaturalCompletion = true;
+    if (m_runtimeRequestIdentity && !splineActive)
+        m_naturalCompletion = true;
     return splineActive;
 }
 

@@ -64,6 +64,15 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player)
 {
     NotifyObservers([&map,&player](MapRuntimeObserver& o){ o.OnPlayerRemovingFromMap(map,player); });
 }
+void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
+                                 std::uint32_t pointId, bool naturalCompletion,
+                                 float finalDistance)
+{
+    NotifyObservers([=](MapRuntimeObserver& o) {
+        o.OnPointMovementFinished(mover, requestIdentity, pointId,
+                                  naturalCompletion, finalDistance);
+    });
+}
 void NotifyPlayerSpellPreparing(Player& player, Spell& spell)
 {
     NotifyObservers([&player,&spell](MapRuntimeObserver& o){ o.OnPlayerSpellPreparing(player,spell); });

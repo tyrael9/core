@@ -37,6 +37,7 @@
 
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "Maps/MapRuntimeObserver.h"
 
 #include <cmath>
 
@@ -475,21 +476,27 @@ void MotionMaster::MovePoint(uint32 id, float x, float y, float z, uint32 option
         Mutate(new PointMovementGenerator<Creature>(id, x, y, z, options, speed, finalOrientation));
 }
 
-bool MotionMaster::MovePointForEngine(uint32 id, float x, float y, float z,
-                                      uint32 options, uint64 actionId,
-                                      uint64 encounterId, float arrivalTolerance,
-                                      float speed, float finalOrientation)
+uint64 MotionMaster::GenerateMovementRequestIdentity()
 {
-    if (!m_owner || !m_owner->IsPlayer() || !actionId || !encounterId ||
+    return NextCoreRuntimeIdentityGeneration();
+}
+
+bool MotionMaster::MovePointWithObservation(uint32 id, float x, float y, float z,
+                                            uint32 options, uint64 requestIdentity,
+                                            float speed, float finalOrientation)
+{
+    if (!m_owner || !requestIdentity ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
-        !std::isfinite(arrivalTolerance) || arrivalTolerance <= 0.0f ||
         !std::isfinite(speed) || speed < 0.0f ||
         !std::isfinite(finalOrientation))
         return false;
 
-    Mutate(new PointMovementGenerator<Player>(id, x, y, z, options, speed,
-                                               finalOrientation, actionId,
-                                               encounterId, arrivalTolerance));
+    if (m_owner->IsPlayer())
+        Mutate(new PointMovementGenerator<Player>(id, x, y, z, options, speed,
+                                                   finalOrientation, requestIdentity));
+    else
+        Mutate(new PointMovementGenerator<Creature>(id, x, y, z, options, speed,
+                                                     finalOrientation, requestIdentity));
     return true;
 }
 

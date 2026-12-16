@@ -4,6 +4,7 @@
 class Map;
 class Player;
 class Spell;
+class Unit;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
 struct PlayerItemUseMutationObservation
@@ -29,6 +30,10 @@ public:
     virtual void OnMapUpdateFinished(Map&) {}
     virtual void OnMapDestroying(Map const&) {}
     virtual void OnPlayerRemovingFromMap(Map const&, Player const&) {}
+    // Opaque Core-owned request identity; completion is passive and reported
+    // on the movement owner's thread. False means finalization was interrupted.
+    virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
+                                         bool, float) {}
     // Borrowed Player/Spell references; notifications run synchronously on the
     // caster's owning thread and observers must not retain either reference.
     virtual void OnPlayerSpellPreparing(Player&, Spell&) {}
@@ -48,6 +53,9 @@ void NotifyWorldMapUpdateFinished();
 void NotifyMapUpdateFinished(Map& map);
 void NotifyMapDestroying(Map const& map);
 void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
+void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
+                                 std::uint32_t pointId, bool naturalCompletion,
+                                 float finalDistance);
 void NotifyPlayerSpellPreparing(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted);

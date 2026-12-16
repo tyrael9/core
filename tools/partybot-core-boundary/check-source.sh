@@ -73,11 +73,11 @@ spell_terminal_files=(
     "$ROOT/src/game/Maps/MapRuntimeObserver.h"
     "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
 )
-if grep -nE 'OnPlayerSpellFinished[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]|NotifyPlayerSpellFinished[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${spell_terminal_files[@]}"; then
+if grep -nE 'OnPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]|NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${spell_terminal_files[@]}"; then
     echo "::error::Spell terminal observer must carry value-only facts, not borrowed Core objects."
     exit 1
 fi
-if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\\([[:space:]]*\\*' "$ROOT/src/game/Spells/Spell.cpp"; then
+if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*\*' "$ROOT/src/game/Spells/Spell.cpp"; then
     echo "::error::Spell finish must not pass live Core object references to observers."
     exit 1
 fi

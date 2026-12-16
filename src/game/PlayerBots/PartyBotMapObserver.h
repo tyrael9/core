@@ -1,24 +1,11 @@
 #ifndef MANGOS_PARTYBOT_MAP_OBSERVER_H
 #define MANGOS_PARTYBOT_MAP_OBSERVER_H
 
-#include "Runtime/CoreRuntimeIdentity.h"
+#include "Engine/SpellActionCorrelation.h"
 #include <cstdint>
 
 namespace PartyBotEngine
 {
-struct SpellActionCorrelation
-{
-    std::uint64_t actorGuid = 0;
-    std::uint64_t actionId = 0;
-    std::uint64_t encounterId = 0;
-    std::uint64_t targetGuid = 0;
-    std::uint32_t spellId = 0;
-    std::uint32_t mapId = 0;
-    std::uint32_t instanceId = 0;
-    std::uint64_t mapLifetimeGeneration = 0;
-    bool engineAction = false;
-};
-
 // Map-thread lookup of Bot-owned action metadata. Core Spell carries only its
 // opaque runtime identity; this registry owns the Engine correlation.
 bool RecordPartyBotSpellActionCorrelation(

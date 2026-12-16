@@ -19,18 +19,18 @@ public:
         lastMovementNaturalCompletion = naturalCompletion;
         lastMovementFinalDistance = finalDistance;
     }
-    void OnPlayerItemUseStarted(Player* p, std::uint64_t dispatchId, std::uint64_t itemGuid,
+    void OnPlayerItemUseStarted(Player* p, CoreRuntime::ItemUseDispatchId dispatchId, std::uint64_t itemGuid,
         std::uint32_t entry, std::uint32_t count, std::uint8_t bag, std::uint8_t slot, std::uint8_t requested) override
     { ++itemUseStarts; assert(!p); lastDispatchId=dispatchId; lastItemGuid=itemGuid; lastEntry=entry; lastCount=count; lastBag=bag; lastItemSlot=slot; lastRequested=requested; }
-    void OnPlayerItemUseChildPreparing(Player* p, std::uint64_t dispatchId, std::uint64_t identity, std::uint8_t slot, std::uint32_t spellId, bool triggered) override
+    void OnPlayerItemUseChildPreparing(Player* p, CoreRuntime::ItemUseDispatchId dispatchId, CoreRuntime::SpellRuntimeId identity, std::uint8_t slot, std::uint32_t spellId, bool triggered) override
     { ++childPreparing; assert(!p); lastDispatchId=dispatchId; lastSpellIdentity=identity; lastSlot=slot; lastSpellId=spellId; lastTriggered=triggered; }
-    void OnPlayerItemUseSlotSkipped(Player* p, std::uint64_t dispatchId, std::uint8_t slot) override
+    void OnPlayerItemUseSlotSkipped(Player* p, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slot) override
     { ++slotSkipped; assert(!p); lastDispatchId=dispatchId; lastSlot=slot; }
-    void OnPlayerItemUseDispatchFinished(Player* p, std::uint64_t dispatchId) override
+    void OnPlayerItemUseDispatchFinished(Player* p, CoreRuntime::ItemUseDispatchId dispatchId) override
     { ++dispatchFinished; assert(!p); lastDispatchId=dispatchId; }
-    void OnPlayerItemUseChildFinished(Player* p, std::uint64_t identity, std::uint32_t spellId, bool success, bool interrupted) override
+    void OnPlayerItemUseChildFinished(Player* p, CoreRuntime::SpellRuntimeId identity, std::uint32_t spellId, bool success, bool interrupted) override
     { ++childFinished; assert(!p); lastSpellIdentity=identity; lastSpellId=spellId; lastSuccess=success; lastInterrupted=interrupted; }
-    void OnPlayerItemUseMutation(Player* p, std::uint64_t identity, PlayerItemUseMutationObservation const& event) override
+    void OnPlayerItemUseMutation(Player* p, CoreRuntime::SpellRuntimeId identity, PlayerItemUseMutationObservation const& event) override
     { ++mutations; assert(!p); lastSpellIdentity=identity; lastMutation=event; }
     unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
     unsigned movementFinished=0;
@@ -39,7 +39,7 @@ public:
     std::uint32_t lastMovementPointId=0;
     bool lastMovementNaturalCompletion=false;
     float lastMovementFinalDistance=0.0f;
-    std::uint64_t lastDispatchId=0,lastSpellIdentity=0,lastItemGuid=0;
+    CoreRuntime::ItemUseDispatchId lastDispatchId{}; CoreRuntime::SpellRuntimeId lastSpellIdentity{}; std::uint64_t lastItemGuid=0;
     std::uint32_t lastEntry=0,lastCount=0,lastSpellId=0;
     std::uint8_t lastBag=0,lastItemSlot=0,lastRequested=0,lastSlot=0xff;
     bool lastTriggered=false,lastSuccess=false,lastInterrupted=false;
@@ -107,12 +107,12 @@ int main()
     mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
     mutation.phase=PlayerItemUseMutationPhase::BeforeEffects; mutation.slotIndex=0xff; mutation.beforeCount=3; mutation.afterCount=2; mutation.itemExistsAfter=true;
     // Item-use events are optional and inert when no observer is registered.
-    NotifyPlayerItemUseStarted(nullptr,9001,7001,118,3,0,4,2);
-    NotifyPlayerItemUseChildPreparing(nullptr,9001,9002,2,2374,true);
-    NotifyPlayerItemUseSlotSkipped(nullptr,9001,1);
-    NotifyPlayerItemUseMutation(nullptr,9002,mutation);
-    NotifyPlayerItemUseChildFinished(nullptr,9002,2374,true,false);
-    NotifyPlayerItemUseDispatchFinished(nullptr,9001);
+    NotifyPlayerItemUseStarted(nullptr,CoreRuntime::ItemUseDispatchId(9001),7001,118,3,0,4,2);
+    NotifyPlayerItemUseChildPreparing(nullptr,CoreRuntime::ItemUseDispatchId(9001),CoreRuntime::SpellRuntimeId(9002),2,2374,true);
+    NotifyPlayerItemUseSlotSkipped(nullptr,CoreRuntime::ItemUseDispatchId(9001),1);
+    NotifyPlayerItemUseMutation(nullptr,CoreRuntime::SpellRuntimeId(9002),mutation);
+    NotifyPlayerItemUseChildFinished(nullptr,CoreRuntime::SpellRuntimeId(9002),2374,true,false);
+    NotifyPlayerItemUseDispatchFinished(nullptr,CoreRuntime::ItemUseDispatchId(9001));
     NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
     assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
@@ -133,20 +133,20 @@ int main()
     NotifyWorldMapUpdateFinished();
     assert(mapObserverSecond.finishes == 1);
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
-    NotifyPlayerItemUseStarted(nullptr,9001,7001,118,3,0,4,2);
-    NotifyPlayerItemUseChildPreparing(nullptr,9001,9002,2,2374,true);
-    NotifyPlayerItemUseSlotSkipped(nullptr,9001,1);
-    NotifyPlayerItemUseMutation(nullptr,9002,mutation);
-    NotifyPlayerItemUseChildFinished(nullptr,9002,2374,true,false);
-    NotifyPlayerItemUseDispatchFinished(nullptr,9001);
-    assert(mapObserverSecond.itemUseStarts==1 && mapObserverSecond.lastDispatchId==9001);
+    NotifyPlayerItemUseStarted(nullptr,CoreRuntime::ItemUseDispatchId(9001),7001,118,3,0,4,2);
+    NotifyPlayerItemUseChildPreparing(nullptr,CoreRuntime::ItemUseDispatchId(9001),CoreRuntime::SpellRuntimeId(9002),2,2374,true);
+    NotifyPlayerItemUseSlotSkipped(nullptr,CoreRuntime::ItemUseDispatchId(9001),1);
+    NotifyPlayerItemUseMutation(nullptr,CoreRuntime::SpellRuntimeId(9002),mutation);
+    NotifyPlayerItemUseChildFinished(nullptr,CoreRuntime::SpellRuntimeId(9002),2374,true,false);
+    NotifyPlayerItemUseDispatchFinished(nullptr,CoreRuntime::ItemUseDispatchId(9001));
+    assert(mapObserverSecond.itemUseStarts==1 && mapObserverSecond.lastDispatchId==CoreRuntime::ItemUseDispatchId(9001));
     assert(mapObserverSecond.lastItemGuid==7001 && mapObserverSecond.lastEntry==118 && mapObserverSecond.lastCount==3);
     assert(mapObserverSecond.lastBag==0 && mapObserverSecond.lastItemSlot==4 && mapObserverSecond.lastRequested==2);
-    assert(mapObserverSecond.childPreparing==1 && mapObserverSecond.lastSpellIdentity==9002 && mapObserverSecond.lastSpellId==2374 && mapObserverSecond.lastTriggered);
+    assert(mapObserverSecond.childPreparing==1 && mapObserverSecond.lastSpellIdentity==CoreRuntime::SpellRuntimeId(9002) && mapObserverSecond.lastSpellId==2374 && mapObserverSecond.lastTriggered);
     assert(mapObserverSecond.slotSkipped==1 && mapObserverSecond.lastSlot==1);
     assert(mapObserverSecond.mutations==1 && mapObserverSecond.lastMutation.kind==PlayerItemUseMutationKind::ReagentConsumed && mapObserverSecond.lastMutation.beforeCount==3 && mapObserverSecond.lastMutation.afterCount==2);
     assert(mapObserverSecond.childFinished==1 && mapObserverSecond.lastSpellId==2374 && mapObserverSecond.lastSuccess && !mapObserverSecond.lastInterrupted);
-    assert(mapObserverSecond.dispatchFinished==1 && mapObserverSecond.lastDispatchId==9001);
+    assert(mapObserverSecond.dispatchFinished==1 && mapObserverSecond.lastDispatchId==CoreRuntime::ItemUseDispatchId(9001));
     NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
     NotifyPointMovementFinished(nullptr,8002,19,false,4.5f);
     assert(mapObserverSecond.movementFinished==2);

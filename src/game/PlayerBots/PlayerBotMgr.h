@@ -90,6 +90,9 @@ class PlayerBotMgr
         void AddBattleBot(BattleGroundQueueTypeId queueType, Team botTeam, uint32 botLevel, bool temporary);
         void DeleteBattleBots();
 
+        // Retire PartyBot-owned observers and actors after world updates stop.
+        // World calls this once before kicking ordinary Player sessions.
+        void Shutdown();
         void DeleteAll();
         // Flush map-owned PartyBot encounter boundaries after world updates stop.
         void FlushEncounterTracesForShutdown();

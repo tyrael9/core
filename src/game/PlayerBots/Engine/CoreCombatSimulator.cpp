@@ -743,18 +743,59 @@ private:
     std::string m_name = "simulator_stop_auto_attack";
 };
 
+bool StartSimulatorTrackedPointMovement(
+    DecisionContext& context, Player* mover, ActionId actionId,
+    std::uint32_t pointId, float x, float y, float z,
+    float arrivalTolerance, std::uint64_t& requestIdentity)
+{
+    requestIdentity = 0;
+    if (!mover || !actionId || !pointId || !context.engineActionObserver ||
+        !context.coreActionRuntime ||
+        context.bot.guid != mover->GetObjectGuid().GetRawValue())
+        return false;
+
+    EngineActionTraceEvent attempt;
+    attempt.stage = EngineActionTraceStage::Attempt;
+    attempt.actionId = actionId;
+    attempt.actionName = "simulator_point_movement";
+    attempt.channel = ActionChannel::Movement;
+    attempt.reason = "simulator_point_movement_attempt";
+    context.engineActionObserver->OnEngineActionEvent(context, attempt);
+
+    requestIdentity = MotionMaster::GenerateMovementRequestIdentity();
+    bool const bound = requestIdentity &&
+        context.coreActionRuntime->BindPointMovementRequest(
+            context, context.bot.guid, actionId,
+            context.coordinator.GetEncounterId(), requestIdentity,
+            pointId, arrivalTolerance);
+    bool const started = bound && mover->GetMotionMaster() &&
+        mover->GetMotionMaster()->MovePointWithObservation(
+            pointId, x, y, z, MOVE_NONE, requestIdentity);
+    if (!started && requestIdentity)
+        context.coreActionRuntime->CancelPointMovementRequest(context, requestIdentity);
+
+    EngineActionTraceEvent result = attempt;
+    result.stage = EngineActionTraceStage::Result;
+    result.attempted = true;
+    result.result = started ? ActionResult::Success : ActionResult::Failed;
+    result.reason = started
+        ? "simulator_point_movement_started"
+        : "simulator_point_movement_start_rejected";
+    context.engineActionObserver->OnEngineActionEvent(context, result);
+    return started;
+}
+
 class SimulatorStopPointMovementTrigger final : public Trigger
 {
 public:
     std::string const& GetName() const override { return m_name; }
     bool IsActive(DecisionContext const& context) const override
     {
-        return context.bot.alive &&
-            context.bot.pointMovementActionId != 0 &&
-            context.bot.pointMovementEncounterId != 0 &&
-            context.bot.pointMovementPointId != 0 &&
-            context.bot.pointMovementEncounterId ==
-                context.coordinator.GetEncounterId();
+        return context.bot.alive && context.bot.pointMovementRequestIdentity != 0 &&
+            context.bot.pointMovementPointId != 0 && context.coreActionRuntime &&
+            context.coreActionRuntime->OwnsPointMovementRequest(
+                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId);
     }
 
     void CollectCandidates(DecisionContext const&,
@@ -1771,10 +1812,18 @@ public:
             return result;
         }
 
-        m_started = mover->GetMotionMaster()->MovePointForEngine(
+        std::uint64_t const requestIdentity =
+            MotionMaster::GenerateMovementRequestIdentity();
+        bool const bound = requestIdentity && context.coreActionRuntime &&
+            context.coreActionRuntime->BindPointMovementRequest(
+                context, context.bot.guid, candidate.actionId, encounterId,
+                requestIdentity, m_pointId, m_arrivalTolerance);
+        m_started = bound && mover->GetMotionMaster()->MovePointWithObservation(
             m_pointId, candidate.destinationX, candidate.destinationY,
-            candidate.destinationZ, MOVE_NONE, candidate.actionId, encounterId,
-            m_arrivalTolerance);
+            candidate.destinationZ, MOVE_NONE, requestIdentity);
+        if (!m_started && requestIdentity && context.coreActionRuntime)
+            context.coreActionRuntime->CancelPointMovementRequest(
+                context, requestIdentity);
         result.result = m_started ? ActionResult::Success : ActionResult::Failed;
         result.reason = m_started ? "simulator_player_point_move_started"
                                   : "simulator_player_point_move_start_rejected";
@@ -13093,18 +13142,16 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         break;
     }
 
-    ActionId const groupPointSnapshotActionId =
-        static_cast<ActionId>(0xF4310001ull);
-    uint64 const groupPointSnapshotEncounterId = 0xF4310002ull;
+    uint64 const groupPointSnapshotRequestIdentity =
+        MotionMaster::GenerateMovementRequestIdentity();
     uint32 const groupPointSnapshotPointId = 0xF431u;
     uint32 const legacyPointSnapshotPointId = 0xF432u;
     bool const groupPointMoveStarted = enginePointPlayer && enginePointMotion &&
-        enginePointBefore &&
-        enginePointMotion->MovePointForEngine(
+        enginePointBefore && groupPointSnapshotRequestIdentity &&
+        enginePointMotion->MovePointWithObservation(
             groupPointSnapshotPointId, enginePointPlayer->GetPositionX() + 6.0f,
             enginePointPlayer->GetPositionY(), enginePointPlayer->GetPositionZ(),
-            MOVE_NONE, groupPointSnapshotActionId,
-            groupPointSnapshotEncounterId, 1.5f) &&
+            MOVE_NONE, groupPointSnapshotRequestIdentity) &&
         enginePointMotion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE &&
         enginePointMotion->GetCurrent() != enginePointBefore;
     if (legacyPointPlayer && legacyPointMotion)
@@ -13135,18 +13182,15 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     PartyMemberSnapshot const* idlePointMember = pointMovementSnapshot
         ? pointMovementSnapshot->FindMember(
             idlePointPlayer->GetObjectGuid().GetRawValue()) : nullptr;
-    bool const enginePointCorrelationCopied = enginePointMember &&
-        enginePointMember->pointMovementActionId == groupPointSnapshotActionId &&
-        enginePointMember->pointMovementEncounterId ==
-            groupPointSnapshotEncounterId &&
+    bool const enginePointRequestCopied = enginePointMember &&
+        enginePointMember->pointMovementRequestIdentity ==
+            groupPointSnapshotRequestIdentity &&
         enginePointMember->pointMovementPointId == groupPointSnapshotPointId;
-    bool const legacyPointHasNoEngineOwnership = legacyPointMember &&
-        legacyPointMember->pointMovementActionId == 0 &&
-        legacyPointMember->pointMovementEncounterId == 0 &&
+    bool const legacyPointHasNoOwnedRequest = legacyPointMember &&
+        legacyPointMember->pointMovementRequestIdentity == 0 &&
         legacyPointMember->pointMovementPointId == legacyPointSnapshotPointId;
-    bool const idlePointCorrelationEmpty = idlePointMember &&
-        idlePointMember->pointMovementActionId == 0 &&
-        idlePointMember->pointMovementEncounterId == 0 &&
+    bool const idlePointRequestEmpty = idlePointMember &&
+        idlePointMember->pointMovementRequestIdentity == 0 &&
         idlePointMember->pointMovementPointId == 0;
     bool const pointMovementSnapshotGroupValid = pointMovementSnapshot &&
         pointMovementSnapshot->groupId == group->GetId() &&
@@ -13175,17 +13219,17 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     bool const pointMovementSnapshotBuilderPassed =
         pointMovementSnapshotGroupValid && groupPointMoveStarted &&
         legacyPointMoveStarted && idleMemberNotMoving &&
-        enginePointCorrelationCopied && legacyPointHasNoEngineOwnership &&
-        idlePointCorrelationEmpty && pointMovementSnapshotCleanup;
+        enginePointRequestCopied && legacyPointHasNoOwnedRequest &&
+        idlePointRequestEmpty && pointMovementSnapshotCleanup;
     sLog.Out(LOG_BASIC,
         pointMovementSnapshotBuilderPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group PartySnapshotBuilder point movement: group=%u engineStarted=%u engineCopied=%u legacyStarted=%u legacyUnowned=%u idleEmpty=%u engineRestored=%u legacyRestored=%u idleUnchanged=%u engineAfterType=%u legacyAfterType=%u.",
+        "[PartyBotSimulator] Group PartySnapshotBuilder point movement: group=%u requestStarted=%u requestCopied=%u legacyStarted=%u legacyUnowned=%u idleEmpty=%u engineRestored=%u legacyRestored=%u idleUnchanged=%u engineAfterType=%u legacyAfterType=%u.",
         pointMovementSnapshotGroupValid ? 1u : 0u,
         groupPointMoveStarted ? 1u : 0u,
-        enginePointCorrelationCopied ? 1u : 0u,
+        enginePointRequestCopied ? 1u : 0u,
         legacyPointMoveStarted ? 1u : 0u,
-        legacyPointHasNoEngineOwnership ? 1u : 0u,
-        idlePointCorrelationEmpty ? 1u : 0u,
+        legacyPointHasNoOwnedRequest ? 1u : 0u,
+        idlePointRequestEmpty ? 1u : 0u,
         enginePointGeneratorRestored ? 1u : 0u,
         legacyPointGeneratorRestored ? 1u : 0u,
         idlePointGeneratorUnchanged ? 1u : 0u,
@@ -13193,7 +13237,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         static_cast<uint32>(legacyAfterType));
     if (pointMovementSnapshotBuilderPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder copied Engine point action/encounter/point correlation from the current Core generator, retained legacy point IDs without Engine ownership, and left idle member movement IDs empty.");
+            "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder copied the opaque Core movement request identity and point ID, retained legacy point IDs without an owned request, and left idle member request identity empty.");
     else
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotSimulator] Group PartySnapshotBuilder point-movement integration failed after Group threat/death checks.");
@@ -40225,11 +40269,12 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
 
     ActionId const forcedCleanupActionId = coordinator->NextActionId();
     float const forcedDestinationX = healer->GetPositionX() + 12.0f;
+    std::uint64_t forcedCleanupRequestIdentity = 0;
     bool const forcedMoveStarted = forcedCleanupActionId &&
-        healer->GetMotionMaster()->MovePointForEngine(
-            enginePointId + 1, forcedDestinationX, healer->GetPositionY(),
-            healer->GetPositionZ(), MOVE_NONE, forcedCleanupActionId,
-            coordinator->GetEncounterId(), movementArrivalTolerance);
+        StartSimulatorTrackedPointMovement(
+            movementContext, healer, forcedCleanupActionId, enginePointId + 1,
+            forcedDestinationX, healer->GetPositionY(), healer->GetPositionZ(),
+            movementArrivalTolerance, forcedCleanupRequestIdentity);
     if (forcedMoveStarted)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
     bool const forcedCleanupInterrupted = movementTerminalListener->events.size() == 2 &&
@@ -40467,8 +40512,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     stopPointBaseBot.inCombat = healer->IsInCombat();
     stopPointBaseBot.victimGuid = healer->GetVictim()
         ? healer->GetVictim()->GetObjectGuid().GetRawValue() : 0;
-    stopPointBaseBot.pointMovementActionId = 0;
-    stopPointBaseBot.pointMovementEncounterId = 0;
+    stopPointBaseBot.pointMovementRequestIdentity = 0;
     stopPointBaseBot.pointMovementPointId = 0;
 
     auto capturePointMovementSnapshot = [](
@@ -40482,11 +40526,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
             return false;
         PointMovementGenerator<Player> const* point =
             static_cast<PointMovementGenerator<Player> const*>(movement);
-        member.pointMovementActionId = point->GetEngineActionId();
-        member.pointMovementEncounterId = point->GetEngineEncounterId();
+        member.pointMovementRequestIdentity = point->GetRuntimeRequestIdentity();
         member.pointMovementPointId = point->GetPointId();
-        return member.pointMovementActionId != 0 &&
-            member.pointMovementEncounterId != 0 &&
+        return member.pointMovementRequestIdentity != 0 &&
             member.pointMovementPointId != 0;
     };
 
@@ -40505,15 +40547,26 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     float const stopPointDestinationZ = healer->GetPositionZ();
     uint64 const stopPointEncounterId = coordinator->GetEncounterId();
     movementTerminalListener->events.clear();
+    DecisionContext stopPointBridgeContext(
+        stopPointBaseSnapshot, stopPointBaseSnapshot.members[0], *coordinator,
+        WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
+        &engineActionAI, nullptr, &engineActionAI);
+    auto startStopFixtureMove = [&](ActionId actionId, std::uint32_t pointId,
+        float destinationX, std::uint64_t& requestIdentity) -> bool
+    {
+        return StartSimulatorTrackedPointMovement(
+            stopPointBridgeContext, healer, actionId, pointId,
+            destinationX, stopPointDestinationY, stopPointDestinationZ,
+            movementArrivalTolerance, requestIdentity);
+    };
 
     ActionId const moveToStopActionA = coordinator->NextActionId();
     uint32 const moveToStopPointA =
         MovePointAction::PointIdForAction(moveToStopActionA);
+    std::uint64_t moveToStopRequestA = 0;
     bool const moveToStopAStarted = moveToStopActionA && stopPointEncounterId &&
-        healer->GetMotionMaster()->MovePointForEngine(
-            moveToStopPointA, healer->GetPositionX() + 12.0f,
-            stopPointDestinationY, stopPointDestinationZ, MOVE_NONE,
-            moveToStopActionA, stopPointEncounterId, movementArrivalTolerance);
+        startStopFixtureMove(moveToStopActionA, moveToStopPointA,
+            healer->GetPositionX() + 12.0f, moveToStopRequestA);
     MovementGenerator const* const moveAGenerator =
         healer->GetMotionMaster()->GetCurrent();
     PointMovementGenerator<Player> const* const moveAPoint =
@@ -40521,8 +40574,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         moveAGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE
             ? static_cast<PointMovementGenerator<Player> const*>(moveAGenerator) : nullptr;
     bool const moveAIdentityCaptured = moveToStopAStarted && moveAPoint &&
-        moveAPoint->GetEngineActionId() == moveToStopActionA &&
-        moveAPoint->GetEngineEncounterId() == stopPointEncounterId &&
+        moveAPoint->GetRuntimeRequestIdentity() == moveToStopRequestA &&
         moveAPoint->GetPointId() == moveToStopPointA;
     bool const moveToStopASnapshotCaptured = moveAIdentityCaptured &&
         capturePointMovementSnapshot(stopPointBaseBot, healer);
@@ -40545,11 +40597,10 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     ActionId const replacementMoveActionB = coordinator->NextActionId();
     uint32 const replacementMovePointB =
         MovePointAction::PointIdForAction(replacementMoveActionB);
+    std::uint64_t replacementRequestB = 0;
     bool const replacementBStarted = replacementMoveActionB &&
-        healer->GetMotionMaster()->MovePointForEngine(
-            replacementMovePointB, healer->GetPositionX() + 8.0f,
-            stopPointDestinationY, stopPointDestinationZ, MOVE_NONE,
-            replacementMoveActionB, stopPointEncounterId, movementArrivalTolerance);
+        startStopFixtureMove(replacementMoveActionB, replacementMovePointB,
+            healer->GetPositionX() + 8.0f, replacementRequestB);
     MovementGenerator const* const replacementBGenerator =
         healer->GetMotionMaster()->GetCurrent();
 
@@ -40578,8 +40629,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const replacementBPreserved = replacementBStarted &&
         healer->GetMotionMaster()->GetCurrent() == replacementBGenerator &&
         replacementBPoint &&
-        replacementBPoint->GetEngineActionId() == replacementMoveActionB &&
-        replacementBPoint->GetEngineEncounterId() == stopPointEncounterId &&
+        replacementBPoint->GetRuntimeRequestIdentity() == replacementRequestB &&
         replacementBPoint->GetPointId() == replacementMovePointB;
 
     // Expire B first. Its own correlated Interrupted event must arrive, and
@@ -40602,8 +40652,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const moveAResumed = moveAGeneratorStillStacked &&
         healer->GetMotionMaster()->GetCurrent() == moveAGenerator &&
         resumedAPoint &&
-        resumedAPoint->GetEngineActionId() == moveToStopActionA &&
-        resumedAPoint->GetEngineEncounterId() == stopPointEncounterId &&
+        resumedAPoint->GetRuntimeRequestIdentity() == moveToStopRequestA &&
         resumedAPoint->GetPointId() == moveToStopPointA;
 
     // Expire the resurfaced A as fixture cleanup and require its own terminal.
@@ -40626,8 +40675,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetMotionMaster()->GetCurrent();
     PartySnapshot legacyPointSnapshot = stopPointBaseSnapshot;
     legacyPointSnapshot.epoch += 2;
-    legacyPointSnapshot.members[0].pointMovementActionId = 0;
-    legacyPointSnapshot.members[0].pointMovementEncounterId = 0;
+    legacyPointSnapshot.members[0].pointMovementRequestIdentity = 0;
     legacyPointSnapshot.members[0].pointMovementPointId = 0;
     DecisionContext legacyPointContext(
         legacyPointSnapshot, legacyPointSnapshot.members[0], *coordinator,
@@ -40646,11 +40694,10 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     movementTerminalListener->events.clear();
     ActionId const stopPointActionC = coordinator->NextActionId();
     uint32 const stopPointIdC = MovePointAction::PointIdForAction(stopPointActionC);
+    std::uint64_t stopPointRequestC = 0;
     bool const stopPointCStarted = stopPointActionC &&
-        healer->GetMotionMaster()->MovePointForEngine(
-            stopPointIdC, healer->GetPositionX() + 10.0f,
-            stopPointDestinationY, stopPointDestinationZ, MOVE_NONE,
-            stopPointActionC, stopPointEncounterId, movementArrivalTolerance);
+        startStopFixtureMove(stopPointActionC, stopPointIdC,
+            healer->GetPositionX() + 10.0f, stopPointRequestC);
     PartySnapshot stopPointSnapshotC = stopPointBaseSnapshot;
     stopPointSnapshotC.epoch += 3;
     bool const stopPointCSnapshotCaptured = stopPointCStarted &&

@@ -1,11 +1,12 @@
 # Core Boundary Audit and Decoupling Plan
 
-**Status:** Architecture Gate active; Map/World, Unit damage, item-use and generic point-movement observer migrations passed their measured Trusted runtime boundaries in #5545. Strong identity types for Core dispatch, Core Spell runtime, Engine item-use root and child IDs are implemented, and the missed GameObject Spell constructor assignment was corrected in 3c723f0. Trusted validation of this migration is pending. Spell/PlayerAI deferred policy remains Critical.
+**Status:** Architecture Gate active. Map/World, Unit damage, item-use and generic point-movement observer migrations passed their measured Trusted runtime boundaries in #5545. Strong Core/Engine runtime identity types are implemented and PR build-verified; the bridge-owned Spell correlation migration is now source-integrated, but its live-cast rebind fix awaits Trusted runtime confirmation. Borrowed-reference Spell callbacks, Core-stored Bot trace/deferred state and PlayerAI policy hooks remain Critical.
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited source-code head:** `3c723f04bcf596f772c7fa198dcd3c0d96d56af2`
-**Latest Trusted validation head:** `3aae5bbcd24f886869872cde8ad15782e26acc46`
+**Audited source-code head:** `360880cc5b9fb107971934e69679461ca533572f`
+**Latest successful PR build head:** `360880cc5b9fb107971934e69679461ca533572f`
+**Latest accepted Trusted runtime baseline:** `3aae5bbcd24f886869872cde8ad15782e26acc46` (run #5545); newer Trusted run #49724755946 is pending.
 
 ## 1. Decision
 
@@ -96,6 +97,13 @@ This is a second gameplay transaction and must be removed, not generalized or mo
 
 The replacement must reuse the already-existing typed `CoreRuntime::SpellRuntimeId`, publish only immutable scalar/value observations, and keep the Core-Spell-to-Engine-Action association in the PartyBot bridge on the owning Map thread. Core must not store ActionId/EncounterId/Engine target metadata and must not gate a generic finish notification on Bot state.
 
+**Bridge progress — 2026-12-15 PT:**
+
+- `PartyBotMapObserver` owns the scalar `SpellRuntimeId` correlation registry. Snapshot construction reads it instead of `Spell` Bot trace getters; the simulator lifecycle probe also registers/retires correlations through the same registry. Correlation entries contain GUIDs, scalar action metadata and origin Map identity only; the registry does not retain a `Player*` or `Spell*`.
+- The 7C.6j regression exposed an important lifecycle edge: `Map::Remove(false)` can detach/re-add a Player while its Core Root SpellEvent remains live. Commit [360880c](https://github.com/tyrael9/core/commit/360880cc5b9fb107971934e69679461ca533572f) now preserves only the exact correlation whose `SpellRuntimeId` remains in a current-spell slot, marks it detached across source-Map retirement, and forwards the eventual scalar terminal after rebind. The existing PartyBotAI/Group authority predecessor-binding fence remains responsible for rejecting it.
+- The fix's PR build [#49724763289](https://github.com/tyrael9/core/actions/runs/49724763289) passed. Trusted push [#49724755946](https://github.com/tyrael9/core/actions/runs/49724755946) is still running; no simulator acceptance is claimed yet.
+- This is an intermediate bridge migration, not the final generic observer contract: `MapRuntimeObserver` still exposes borrowed `Player&` / `Spell&` callbacks, `Spell::SetPartyBotTraceCorrelation` still temporarily feeds the deferred transaction, and Core finish dispatch still depends on Bot trace state.
+
 **Target replacement:**
 
 1. Engine action adapters perform their complete Possible/Useful checks and resolve GUIDs on the owning Map thread immediately before calling ordinary `Player::CastSpell` / item / attack / movement APIs.
@@ -127,14 +135,13 @@ Recommended order:
 5. `SpellCaster.cpp/.h`, `Group.cpp/.h`, `World.cpp`: remove Bot-specific logging and remaining Bot ownership from shared Core code; keep only proven generic lifetime/clock primitives and lifecycle handoffs.
 6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate simulator-only script replacement, startup and fixture sources into a dedicated non-production target/runner.
 
-# Current source and CI checkpoint — 2026-12-15 (implementation HEAD 3c723f0; latest Trusted validation HEAD 3aae5bb)
+# Current source and CI checkpoint — 2026-12-15 PT (implementation HEAD 360880c; Trusted fix validation pending)
 
-- Trusted push [#5545](https://github.com/tyrael9/core/actions/runs/49708427162) on [3aae5bb](https://github.com/tyrael9/core/commit/3aae5bbcd24f886869872cde8ad15782e26acc46) passed path classification, pure Engine tests, the scoped Core-boundary ratchet, report collector, CMake configure, Linux ARM64 / Vanilla 5875 server+realm build, simulator harness, trusted fixture-secret preflight, Core-backed simulator (passed=1 exitCode=0), GDB inferior and timeout wrapper (both exit 0), Test-map matrix, CoreMapLifecycle=1, and final aggregate Runtime PASS. It accepts the measured Map/World, damage-observer, item-use and generic point-movement source migrations only; it does not close the remaining Spell/PlayerAI/Core audit.
-- The strong-identity migration introduces distinct Core item-use dispatch, Core Spell runtime, Engine item-use root and Engine child identities. Bridge association maps use the corresponding strong key types; constructors are explicit and compile-time is_convertible assertions protect the domains. The first full-build attempt on [ac704414](https://github.com/tyrael9/core/commit/ac70441477dcf9f2f0166c1ce842c45fa8659e9a) exposed one missed GameObject* Spell constructor assignment (uint64_t to SpellRuntimeId) at Spell.cpp:115. [3c723f0](https://github.com/tyrael9/core/commit/3c723f04bcf596f772c7fa198dcd3c0d96d56af2) applies the explicit Core Spell identity wrapper without weakening the type boundary.
-- Dedicated Trusted push [#49714663780](https://github.com/tyrael9/core/actions/runs/49714663780) and PR [#49714675507](https://github.com/tyrael9/core/actions/runs/49714675507) are the post-fix validation runs. They were in progress at this checkpoint; do not mark the strong-identity slice accepted until the dedicated Linux ARM64 / Vanilla 5875 build, Core-backed simulator, GDB/timeout cleanup and aggregate Runtime PASS complete.
-- Generic CI Build is skipped by the branch path filter; it is not evidence of a successful build. The dedicated PartyBot Core workflow is authoritative for this branch.
-- The remaining Critical coupling is unchanged: Spell still stores Bot trace/action and deferred-impact state, and Spell::prepare()/cast() still call policy-returning PlayerAI admission/pre-impact hooks. H3/H5, Tank, DPS, CC registration and Phase 8 feature work remain paused pending the boundary gate.
-
+- The previously accepted Trusted baseline [#5545](https://github.com/tyrael9/core/actions/runs/49708427162) on [3aae5bb](https://github.com/tyrael9/core/commit/3aae5bbcd24f886869872cde8ad15782e26acc46) passed the full Linux ARM64 / Vanilla 5875 build, Core-backed simulator, GDB/timeout cleanup, Test-map matrix, CoreMapLifecycle=1 and aggregate Runtime PASS for the measured Map/World, damage observation, item-use and generic point-movement migrations. It does not accept later Spell lifecycle changes or close the Core audit.
+- On [875cdb4](https://github.com/tyrael9/core/commit/875cdb4a05bb5b22fbb66649724c2098520d9b66), Trusted push [#49718784509](https://github.com/tyrael9/core/actions/runs/49718784509) passed pure Engine tests, boundary check, Configure, Linux ARM64 / Vanilla 5875 server+realm build, simulator harness syntax and fixture-secret preflight, but Core-backed simulator failed only the Group/Raid 7C.6j live-Spell-after-rebind assertion (`lateFailedTerminal=0`, `pendingCleared=0`). The other reported Group/Raid fields passed; CoreMapLifecycle=0 caused downstream simulator stages to be skipped.
+- [360880c](https://github.com/tyrael9/core/commit/360880cc5b9fb107971934e69679461ca533572f) corrects bridge correlation lifecycle by preserving only still-live spell identities through non-destructive Player detach/rebind and delivering their scalar terminal to the same actor, where old OwnerBindingGeneration is still rejected. PR validation [#49724763289](https://github.com/tyrael9/core/actions/runs/49724763289) passed its Linux ARM64 / Vanilla 5875 build, pure tests and boundary check. Trusted push [#49724755946](https://github.com/tyrael9/core/actions/runs/49724755946) is running; the fix is not Trusted-runtime accepted until 7C.6j, CoreMapLifecycle and aggregate Runtime pass.
+- Generic CI Build is skipped by the branch path filter; it is not evidence of a successful build. The dedicated PartyBot Core workflow is authoritative.
+- The Spell boundary is still Critical: Core retains Bot trace/deferred state and `Spell::prepare()/cast()` still call PlayerAI admission/pre-impact policy. `MapRuntimeObserver` callbacks still borrow Player/Spell references. Do not resume H3/H5, Tank, DPS, CC registration or Phase 8 feature work.
 
 
 ### CBA-2 — acceptance and regression (not started)

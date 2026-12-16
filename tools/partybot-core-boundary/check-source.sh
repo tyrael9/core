@@ -89,7 +89,7 @@ prepare_observer_files=(
     "$ROOT/src/game/Maps/MapRuntimeObserver.h"
     "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
 )
-if grep -nE 'OnPlayerSpellPreparing[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${prepare_observer_files[@]}"; then
+if grep -nE 'OnPlayerSpellPreparing[[:space:]]*[(][[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${prepare_observer_files[@]}"; then
     echo "::error::Production Spell prepare observer must carry value-only facts."
     exit 1
 fi

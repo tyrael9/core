@@ -3414,15 +3414,14 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         {
             if (Map* const map = player->GetMap())
             {
-                PlayerSpellPreparingObservation const observation{
-                    GetRuntimeIdentityGeneration(),
-                    player->GetObjectGuid().GetRawValue(),
-                    map->GetId(),
-                    map->GetInstanceId(),
-                    map->GetLifetimeGeneration(),
-                    m_spellInfo ? m_spellInfo->Id : 0u,
-                    m_targets.getUnitTargetGuid().GetRawValue()
-                };
+                PlayerSpellPreparingObservation observation;
+                observation.spellRuntimeId = GetRuntimeIdentityGeneration();
+                observation.actorGuid = player->GetObjectGuid().GetRawValue();
+                observation.mapId = map->GetId();
+                observation.instanceId = map->GetInstanceId();
+                observation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+                observation.spellId = m_spellInfo ? m_spellInfo->Id : 0u;
+                observation.targetGuid = m_targets.getUnitTargetGuid().GetRawValue();
                 NotifyPlayerSpellPreparing(observation);
             }
 

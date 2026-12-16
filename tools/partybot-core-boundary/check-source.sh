@@ -67,6 +67,21 @@ if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovement
     exit 1
 fi
 
+# Spell terminal reporting is value-only: the callback and notifier may not
+# borrow Player/Spell objects or expose Engine action identity.
+spell_terminal_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPlayerSpellFinished[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]|NotifyPlayerSpellFinished[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${spell_terminal_files[@]}"; then
+    echo "::error::Spell terminal observer must carry value-only facts, not borrowed Core objects."
+    exit 1
+fi
+if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\\([[:space:]]*\\*' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Spell finish must not pass live Core object references to observers."
+    exit 1
+fi
+
 # The observer contracts must stay passive: no action admission, authorization,
 # pre-impact policy or Engine action identity is allowed in these generic APIs.
 observer_headers=(
@@ -81,4 +96,5 @@ fi
 echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
 echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
 echo "[CoreBoundary] PASS: movement correlation uses generic Core identities and passive terminal observations."
+echo "[CoreBoundary] PASS: Spell terminal observations contain values only and are not Bot-trace gated."
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

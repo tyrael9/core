@@ -77,11 +77,10 @@ void NotifyPlayerSpellPreparing(Player& player, Spell& spell)
 {
     NotifyObservers([&player,&spell](MapRuntimeObserver& o){ o.OnPlayerSpellPreparing(player,spell); });
 }
-void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
-                               bool success, bool interrupted)
+void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation)
 {
-    NotifyObservers([&player,&spell,success,interrupted](MapRuntimeObserver& o){
-        o.OnPlayerSpellFinished(player,spell,success,interrupted);
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnPlayerSpellFinished(observation);
     });
 }
 void NotifyPlayerItemUseStarted(Player* p, CoreRuntime::ItemUseDispatchId d, std::uint64_t itemGuid,

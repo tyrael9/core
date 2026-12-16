@@ -19,6 +19,11 @@ public:
         lastMovementNaturalCompletion = naturalCompletion;
         lastMovementFinalDistance = finalDistance;
     }
+    void OnPlayerSpellFinished(PlayerSpellTerminalObservation const& event) override
+    {
+        ++spellFinished;
+        lastSpellTerminal = event;
+    }
     void OnPlayerItemUseStarted(Player* p, CoreRuntime::ItemUseDispatchId dispatchId, std::uint64_t itemGuid,
         std::uint32_t entry, std::uint32_t count, std::uint8_t bag, std::uint8_t slot, std::uint8_t requested) override
     { ++itemUseStarts; assert(!p); lastDispatchId=dispatchId; lastItemGuid=itemGuid; lastEntry=entry; lastCount=count; lastBag=bag; lastItemSlot=slot; lastRequested=requested; }
@@ -34,6 +39,8 @@ public:
     { ++mutations; assert(!p); lastSpellIdentity=identity; lastMutation=event; }
     unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
     unsigned movementFinished=0;
+    unsigned spellFinished=0;
+    PlayerSpellTerminalObservation lastSpellTerminal;
     Unit* lastMover=nullptr;
     std::uint64_t lastMovementIdentity=0;
     std::uint32_t lastMovementPointId=0;
@@ -103,6 +110,16 @@ int main()
 
     RecordingMapObserver mapObserver;
     RecordingMapObserver mapObserverSecond;
+    PlayerSpellTerminalObservation spellTerminal;
+    spellTerminal.spellRuntimeId = CoreRuntime::SpellRuntimeId(9003);
+    spellTerminal.actorGuid = 9004;
+    spellTerminal.spellId = 585;
+    spellTerminal.success = true;
+    spellTerminal.interrupted = false;
+    PlayerSpellTargetResultObservation spellTarget;
+    spellTarget.targetGuid = 9005;
+    spellTarget.missCondition = 0;
+    spellTerminal.targetResults.push_back(spellTarget);
     PlayerItemUseMutationObservation mutation;
     mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
     mutation.phase=PlayerItemUseMutationPhase::BeforeEffects; mutation.slotIndex=0xff; mutation.beforeCount=3; mutation.afterCount=2; mutation.itemExistsAfter=true;
@@ -114,6 +131,8 @@ int main()
     NotifyPlayerItemUseChildFinished(nullptr,CoreRuntime::SpellRuntimeId(9002),2374,true,false);
     NotifyPlayerItemUseDispatchFinished(nullptr,CoreRuntime::ItemUseDispatchId(9001));
     NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
+    NotifyPlayerSpellFinished(spellTerminal);
+    assert(mapObserver.spellFinished == 0 && mapObserverSecond.spellFinished == 0);
     assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
     assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
@@ -147,6 +166,17 @@ int main()
     assert(mapObserverSecond.mutations==1 && mapObserverSecond.lastMutation.kind==PlayerItemUseMutationKind::ReagentConsumed && mapObserverSecond.lastMutation.beforeCount==3 && mapObserverSecond.lastMutation.afterCount==2);
     assert(mapObserverSecond.childFinished==1 && mapObserverSecond.lastSpellId==2374 && mapObserverSecond.lastSuccess && !mapObserverSecond.lastInterrupted);
     assert(mapObserverSecond.dispatchFinished==1 && mapObserverSecond.lastDispatchId==CoreRuntime::ItemUseDispatchId(9001));
+    NotifyPlayerSpellFinished(spellTerminal);
+    assert(mapObserverSecond.spellFinished == 1);
+    assert(mapObserverSecond.lastSpellTerminal.spellRuntimeId ==
+           CoreRuntime::SpellRuntimeId(9003));
+    assert(mapObserverSecond.lastSpellTerminal.actorGuid == 9004);
+    assert(mapObserverSecond.lastSpellTerminal.spellId == 585);
+    assert(mapObserverSecond.lastSpellTerminal.success &&
+           !mapObserverSecond.lastSpellTerminal.interrupted);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.size() == 1);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.front().targetGuid == 9005);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.front().missCondition == 0);
     NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
     NotifyPointMovementFinished(nullptr,8002,19,false,4.5f);
     assert(mapObserverSecond.movementFinished==2);

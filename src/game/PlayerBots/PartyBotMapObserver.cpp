@@ -5,6 +5,7 @@
 #include "Objects/Player.h"
 #include "Group/Group.h"
 #include "ObjectMgr.h"
+#include "ObjectAccessor.h"
 #include "World.h"
 #include "PlayerBotMgr.h"
 #include "CombatBotBaseAI.h"
@@ -70,55 +71,55 @@ public:
         }
     }
 
-    void OnPlayerSpellFinished(Player& player, Spell const& spell,
-                               bool success, bool interrupted) override
+    void OnPlayerSpellFinished(
+        PlayerSpellTerminalObservation const& observation) override
     {
-        if (!spell.m_spellInfo)
+        if (!observation.spellRuntimeId || !observation.actorGuid ||
+            !observation.spellId)
             return;
 
         PartyBotEngine::SpellActionCorrelation correlation;
         {
             std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
-            CoreRuntime::SpellRuntimeId const spellRuntimeId =
-                spell.GetRuntimeIdentityGeneration();
-            auto const it = m_spellCorrelations.find(spellRuntimeId);
+            auto const it = m_spellCorrelations.find(observation.spellRuntimeId);
             if (it == m_spellCorrelations.end())
                 return;
             correlation = it->second;
             m_spellCorrelations.erase(it);
-            m_detachedSpellCorrelations.erase(spellRuntimeId);
+            m_detachedSpellCorrelations.erase(observation.spellRuntimeId);
         }
 
         // The correlation's Map identity describes where the action started.
         // A live Root SpellEvent may outlast a non-destructive detach/rebind
-        // (and even the origin Map). Deliver its terminal to the same Player AI;
-        // that AI/Group authority rejects the predecessor OwnerBindingGeneration.
-        if (correlation.actorGuid != player.GetObjectGuid().GetRawValue() ||
-            correlation.spellId != spell.m_spellInfo->Id)
+        // (and even the origin Map). Resolve the same actor by GUID on the
+        // current world state; its AI/Group authority rejects stale bindings.
+        if (correlation.actorGuid != observation.actorGuid ||
+            correlation.spellId != observation.spellId)
             return;
 
         bool hasTargetMissCondition = false;
         std::uint8_t targetMissCondition = 0;
-        if (correlation.targetGuid)
+        for (PlayerSpellTargetResultObservation const& targetResult :
+             observation.targetResults)
         {
-            for (Spell::TargetInfo const& targetInfo : spell.m_UniqueTargetInfo)
-            {
-                if (targetInfo.targetGUID.GetRawValue() != correlation.targetGuid)
-                    continue;
-                hasTargetMissCondition = true;
-                targetMissCondition =
-                    static_cast<std::uint8_t>(targetInfo.missCondition);
-                break;
-            }
+            if (targetResult.targetGuid != correlation.targetGuid)
+                continue;
+            hasTargetMissCondition = true;
+            targetMissCondition = targetResult.missCondition;
+            break;
         }
 
-        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.actorGuid));
+        PartyBotAI* const partyBotAI = player
+            ? dynamic_cast<PartyBotAI*>(player->AI()) : nullptr;
         if (partyBotAI)
             partyBotAI->OnSpellCastFinished(
                 correlation.actionId, correlation.encounterId,
                 correlation.spellId, correlation.targetGuid,
-                success, interrupted, correlation.engineAction,
-                hasTargetMissCondition, targetMissCondition);
+                observation.success, observation.interrupted,
+                correlation.engineAction, hasTargetMissCondition,
+                targetMissCondition);
     }
 
     void OnPlayerItemUseStarted(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,

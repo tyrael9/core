@@ -5390,10 +5390,31 @@ void Spell::finish(bool ok)
         NotifyPlayerItemUseChildFinished(player, m_runtimeIdentityGeneration,
             m_spellInfo ? m_spellInfo->Id : 0u, ok, m_wasInterrupted);
 
-    if (m_partyBotTraceActionId && m_casterUnit && m_casterUnit->IsPlayer())
-        if (Player* player = m_casterUnit->ToPlayer())
-            NotifyPlayerSpellFinished(
-                *player, *this, ok, m_wasInterrupted);
+    if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
+    {
+        // Item-use child casts have their own generic child-terminal event.
+        // Ordinary Player spells always publish passive value observations;
+        // Bot correlation is resolved by the bridge using SpellRuntimeId.
+        if (!m_CastItem)
+        {
+            PlayerSpellTerminalObservation observation;
+            observation.spellRuntimeId = m_runtimeIdentityGeneration;
+            observation.actorGuid = player->GetObjectGuid().GetRawValue();
+            observation.spellId = m_spellInfo ? m_spellInfo->Id : 0u;
+            observation.success = ok;
+            observation.interrupted = m_wasInterrupted;
+            observation.targetResults.reserve(m_UniqueTargetInfo.size());
+            for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+            {
+                PlayerSpellTargetResultObservation targetResult;
+                targetResult.targetGuid = targetInfo.targetGUID.GetRawValue();
+                targetResult.missCondition = static_cast<std::uint8_t>(
+                    targetInfo.missCondition);
+                observation.targetResults.push_back(targetResult);
+            }
+            NotifyPlayerSpellFinished(observation);
+        }
+    }
 
     // Clear the creature's casting target so it faces victim
     if (m_setCreatureTarget)

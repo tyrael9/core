@@ -1,6 +1,7 @@
 #ifndef MANGOS_MAP_RUNTIME_OBSERVER_H
 #define MANGOS_MAP_RUNTIME_OBSERVER_H
 #include <cstdint>
+#include <vector>
 #include "Runtime/CoreRuntimeIdentity.h"
 class Map;
 class Player;
@@ -8,6 +9,22 @@ class Spell;
 class Unit;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
+struct PlayerSpellTargetResultObservation
+{
+    std::uint64_t targetGuid = 0;
+    std::uint8_t missCondition = 0;
+};
+
+struct PlayerSpellTerminalObservation
+{
+    CoreRuntime::SpellRuntimeId spellRuntimeId{};
+    std::uint64_t actorGuid = 0;
+    std::uint32_t spellId = 0;
+    bool success = false;
+    bool interrupted = false;
+    std::vector<PlayerSpellTargetResultObservation> targetResults;
+};
+
 struct PlayerItemUseMutationObservation
 {
     std::uint64_t itemGuid = 0; std::uint32_t itemEntry = 0;
@@ -35,10 +52,11 @@ public:
     // on the movement owner's thread. False means finalization was interrupted.
     virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
                                          bool, float) {}
-    // Borrowed Player/Spell references; notifications run synchronously on the
-    // caster's owning thread and observers must not retain either reference.
+    // Preparing remains a temporary borrowed-reference compatibility seam
+    // while the deferred transaction is removed. Terminal reporting is
+    // value-only and never exposes live Core objects to observers.
     virtual void OnPlayerSpellPreparing(Player&, Spell&) {}
-    virtual void OnPlayerSpellFinished(Player&, Spell const&, bool, bool) {}
+    virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
     // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
     virtual void OnPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
     virtual void OnPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool) {}
@@ -58,8 +76,7 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance);
 void NotifyPlayerSpellPreparing(Player& player, Spell& spell);
-void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
-                               bool success, bool interrupted);
+void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
 void NotifyPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
 void NotifyPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);
 void NotifyPlayerItemUseSlotSkipped(Player*, CoreRuntime::ItemUseDispatchId, std::uint8_t);

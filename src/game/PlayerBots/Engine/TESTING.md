@@ -2,7 +2,7 @@
 
 Feature-track tests are paused. During the Architecture Gate, tests must establish that the Engine uses ordinary Core commands and that Core integration is generic and passive.
 
-**Current incremental migration:** the Spell terminal observer is now a value-only `SpellRuntimeId` event with no Bot-trace dispatch gate; a no-subscriber/value-preservation regression and source ratchet are in the branch. ARM64/Trusted validation is pending. The borrowed Spell preparing callback and deferred transaction remain Critical, so this does not satisfy the overall Spell gate.
+**Current incremental migration:** the Spell terminal observer is a value-only `SpellRuntimeId` event with no Bot-trace dispatch gate; the simulator uses the same value contract and a test-scoped correlation map. No-subscriber/value-preservation tests and the source ratchet pass. PR [#49730281440](https://github.com/tyrael9/core/actions/runs/49730281440) passed Linux ARM64/Vanilla 5875 build and simulator harness syntax. Push Trusted run [#49730275327](https://github.com/tyrael9/core/actions/runs/49730275327) was still in progress at this checkpoint. The borrowed Spell preparing callback, deferred transaction, Core trace fields and PlayerAI policy callbacks remain Critical, so this does not satisfy the overall Spell gate.
 
 Required acceptance before feature work resumes:
 

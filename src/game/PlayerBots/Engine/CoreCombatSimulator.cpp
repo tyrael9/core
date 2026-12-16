@@ -88,6 +88,7 @@
 #include "Player.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
+#include "PlayerBots/PartyBotMapObserver.h"
 #include "PlayerBots/PlayerBotMgr.h"
 #include "Spell.h"
 #include "SpellCastTargetsInfo.h"
@@ -144,24 +145,48 @@ public:
             spell.m_targets.getUnitTargetGuid().GetRawValue(),
             encounterId, traceTargetGuid, engineAction);
         if (actionId || encounterId || traceTargetGuid || engineAction)
+        {
             spell.SetPartyBotTraceCorrelation(
                 actionId, encounterId, traceTargetGuid, engineAction);
+            if (Map* const map = player.GetMap())
+            {
+                SpellActionCorrelation correlation;
+                correlation.actorGuid = player.GetObjectGuid().GetRawValue();
+                correlation.actionId = actionId;
+                correlation.encounterId = encounterId;
+                correlation.targetGuid = traceTargetGuid;
+                correlation.spellId = spell.m_spellInfo->Id;
+                correlation.mapId = map->GetId();
+                correlation.instanceId = map->GetInstanceId();
+                correlation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+                correlation.engineAction = engineAction;
+                RecordPartyBotSpellActionCorrelation(
+                    spell.GetRuntimeIdentityGeneration(), correlation);
+            }
+        }
     }
 
     void OnPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted) override
     {
         uint64 const actionId = spell.GetPartyBotTraceActionId();
-        if (!actionId)
-            return;
-        SimulatorSpellLifecycleProbe* const probe =
-            dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
-        if (probe)
-            probe->OnSpellCastFinished(
-                &spell, actionId, spell.GetPartyBotTraceEncounterId(),
-                spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
-                spell.GetPartyBotTraceTargetGuid(), success, interrupted,
-                spell.IsPartyBotTraceEngineAction());
+        if (actionId)
+        {
+            SimulatorSpellLifecycleProbe* const probe =
+                dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
+            if (probe)
+                probe->OnSpellCastFinished(
+                    &spell, actionId, spell.GetPartyBotTraceEncounterId(),
+                    spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
+                    spell.GetPartyBotTraceTargetGuid(), success, interrupted,
+                    spell.IsPartyBotTraceEngineAction());
+        }
+
+        if (Map* const map = player.GetMap())
+            RetirePartyBotSpellActionCorrelation(
+                spell.GetRuntimeIdentityGeneration(),
+                player.GetObjectGuid().GetRawValue(),
+                map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration());
     }
 };
 

@@ -173,4 +173,32 @@ fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
 echo "[CoreBoundary] PASS: transitional Spell Engine imports match the explicit allow-list."
 
+# Keep the borrowed prepare callback and Spell trace projection strictly
+# confined to the documented simulator-compatibility files. The production
+# observer remains value-only; no new Core or bridge call site may use this seam.
+legacy_prepare_refs="$(grep -RIlE 'OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+expected_legacy_prepare_refs="$(printf '%s\n' \
+    'src/game/Maps/MapRuntimeObserver.cpp' \
+    'src/game/Maps/MapRuntimeObserver.h' \
+    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp' \
+    'src/game/Spells/Spell.cpp')"
+if [[ "$legacy_prepare_refs" != "$expected_legacy_prepare_refs" ]]; then
+    echo "::error::Borrowed simulator prepare callback escaped its explicit compatibility allow-list."
+    diff -u <(printf '%s\n' "$expected_legacy_prepare_refs") <(printf '%s\n' "$legacy_prepare_refs") || true
+    exit 1
+fi
+echo "[CoreBoundary] PASS: borrowed Spell prepare callback remains confined to the simulator compatibility seam."
+
+spell_trace_writer_refs="$(grep -RIlE 'SetPartyBotTraceCorrelation[[:space:]]*[(]' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+expected_spell_trace_writer_refs="$(printf '%s\n' \
+    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp' \
+    'src/game/Spells/Spell.h')"
+if [[ "$spell_trace_writer_refs" != "$expected_spell_trace_writer_refs" ]]; then
+    echo "::error::Core Spell trace setter gained a writer outside the simulator compatibility fixture."
+    diff -u <(printf '%s\n' "$expected_spell_trace_writer_refs") <(printf '%s\n' "$spell_trace_writer_refs") || true
+    exit 1
+fi
+echo "[CoreBoundary] PASS: temporary Core Spell trace projection is written only by the simulator compatibility fixture."
+
+
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

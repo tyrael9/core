@@ -118,7 +118,13 @@ int main()
     spellTerminal.interrupted = false;
     PlayerSpellTargetResultObservation spellTarget;
     spellTarget.targetGuid = 9005;
+    spellTarget.processed = true;
+    spellTarget.deleted = false;
     spellTarget.missCondition = 0;
+    spellTarget.reflectResult = 0;
+    spellTarget.critical = true;
+    spellTerminal.castTimeMs = 2500;
+    spellTerminal.remainingCastTimeMs = 1750;
     spellTerminal.targetResults.push_back(spellTarget);
     PlayerItemUseMutationObservation mutation;
     mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
@@ -172,11 +178,17 @@ int main()
            CoreRuntime::SpellRuntimeId(9003));
     assert(mapObserverSecond.lastSpellTerminal.actorGuid == 9004);
     assert(mapObserverSecond.lastSpellTerminal.spellId == 585);
+    assert(mapObserverSecond.lastSpellTerminal.castTimeMs == 2500);
+    assert(mapObserverSecond.lastSpellTerminal.remainingCastTimeMs == 1750);
     assert(mapObserverSecond.lastSpellTerminal.success &&
            !mapObserverSecond.lastSpellTerminal.interrupted);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.size() == 1);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().targetGuid == 9005);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.front().processed);
+    assert(!mapObserverSecond.lastSpellTerminal.targetResults.front().deleted);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().missCondition == 0);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.front().reflectResult == 0);
+    assert(mapObserverSecond.lastSpellTerminal.targetResults.front().critical);
     NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
     NotifyPointMovementFinished(nullptr,8002,19,false,4.5f);
     assert(mapObserverSecond.movementFinished==2);

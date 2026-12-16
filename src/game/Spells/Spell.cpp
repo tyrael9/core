@@ -5401,6 +5401,8 @@ void Spell::finish(bool ok)
             observation.spellRuntimeId = m_runtimeIdentityGeneration;
             observation.actorGuid = player->GetObjectGuid().GetRawValue();
             observation.spellId = m_spellInfo ? m_spellInfo->Id : 0u;
+            observation.castTimeMs = GetCastTime();
+            observation.remainingCastTimeMs = GetCastedTime();
             observation.success = ok;
             observation.interrupted = m_wasInterrupted;
             observation.targetResults.reserve(m_UniqueTargetInfo.size());
@@ -5408,8 +5410,13 @@ void Spell::finish(bool ok)
             {
                 PlayerSpellTargetResultObservation targetResult;
                 targetResult.targetGuid = targetInfo.targetGUID.GetRawValue();
+                targetResult.processed = targetInfo.processed;
+                targetResult.deleted = targetInfo.deleted;
                 targetResult.missCondition = static_cast<std::uint8_t>(
                     targetInfo.missCondition);
+                targetResult.reflectResult = static_cast<std::uint8_t>(
+                    targetInfo.reflectResult);
+                targetResult.critical = targetInfo.isCrit;
                 observation.targetResults.push_back(targetResult);
             }
             NotifyPlayerSpellFinished(observation);

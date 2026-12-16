@@ -102,6 +102,8 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <map>
+#include <mutex>
 #include <cmath>
 #include <iterator>
 #include <set>
@@ -120,9 +122,8 @@ public:
         Spell const* spell, uint32 spellId, uint64 coreTargetGuid,
         uint64& encounterId, uint64& traceTargetGuid, bool& engineAction) = 0;
     virtual void OnSpellCastFinished(
-        Spell const* spell, uint64 actionId, uint64 encounterId,
-        uint32 spellId, uint64 traceTargetGuid, bool success,
-        bool interrupted, bool engineAction) = 0;
+        PlayerSpellTerminalObservation const& observation,
+        SpellActionCorrelation const& correlation) = 0;
 };
 
 class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
@@ -160,34 +161,54 @@ public:
                 correlation.instanceId = map->GetInstanceId();
                 correlation.mapLifetimeGeneration = map->GetLifetimeGeneration();
                 correlation.engineAction = engineAction;
-                RecordPartyBotSpellActionCorrelation(
-                    spell.GetRuntimeIdentityGeneration(), correlation);
+                if (RecordPartyBotSpellActionCorrelation(
+                        spell.GetRuntimeIdentityGeneration(), correlation))
+                {
+                    std::lock_guard<std::mutex> lock(m_correlationsMutex);
+                    m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] =
+                        correlation;
+                }
             }
         }
     }
 
-    void OnPlayerSpellFinished(Player& player, Spell const& spell,
-                               bool success, bool interrupted) override
+    void OnPlayerSpellFinished(
+        PlayerSpellTerminalObservation const& observation) override
     {
-        uint64 const actionId = spell.GetPartyBotTraceActionId();
-        if (actionId)
+        if (!observation.spellRuntimeId || !observation.actorGuid ||
+            !observation.spellId)
+            return;
+
+        SpellActionCorrelation correlation;
         {
-            SimulatorSpellLifecycleProbe* const probe =
-                dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
-            if (probe)
-                probe->OnSpellCastFinished(
-                    &spell, actionId, spell.GetPartyBotTraceEncounterId(),
-                    spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
-                    spell.GetPartyBotTraceTargetGuid(), success, interrupted,
-                    spell.IsPartyBotTraceEngineAction());
+            std::lock_guard<std::mutex> lock(m_correlationsMutex);
+            auto const it = m_spellCorrelations.find(observation.spellRuntimeId);
+            if (it == m_spellCorrelations.end())
+                return;
+            correlation = it->second;
+            m_spellCorrelations.erase(it);
         }
 
-        if (Map* const map = player.GetMap())
-            RetirePartyBotSpellActionCorrelation(
-                spell.GetRuntimeIdentityGeneration(),
-                player.GetObjectGuid().GetRawValue(),
-                map->GetId(), map->GetInstanceId(), map->GetLifetimeGeneration());
+        if (correlation.actorGuid != observation.actorGuid ||
+            correlation.spellId != observation.spellId)
+            return;
+
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.actorGuid));
+        SimulatorSpellLifecycleProbe* const probe = player
+            ? dynamic_cast<SimulatorSpellLifecycleProbe*>(player->AI()) : nullptr;
+        if (probe)
+            probe->OnSpellCastFinished(observation, correlation);
+
+        RetirePartyBotSpellActionCorrelation(
+            observation.spellRuntimeId, correlation.actorGuid,
+            correlation.mapId, correlation.instanceId,
+            correlation.mapLifetimeGeneration);
     }
+
+private:
+    std::mutex m_correlationsMutex;
+    std::map<CoreRuntime::SpellRuntimeId, SpellActionCorrelation> m_spellCorrelations;
 };
 
 class ScopedSimulatorSpellLifecycleObserver
@@ -1506,22 +1527,21 @@ public:
         return m_authorize;
     }
 
-    void OnSpellCastFinished(Spell const* spell, uint64 actionId,
-                             uint64 encounterId, uint32 /*spellId*/,
-                             uint64 traceTargetGuid, bool success,
-                             bool interrupted, bool engineAction) override
+    void OnSpellCastFinished(
+        PlayerSpellTerminalObservation const& observation,
+        SpellActionCorrelation const& correlation) override
     {
         ++terminalCalls;
-        terminalActionId = actionId;
-        terminalEncounterId = encounterId;
-        terminalSuccess = success;
-        terminalInterrupted = interrupted;
-        terminalEngineAction = engineAction;
-        terminalTargetGuid = traceTargetGuid;
-        terminalImpactContextCaptured =
-            spell && spell->HasPartyBotDeferredImpactContext();
-        terminalCastTime = spell ? spell->GetCastTime() : 0;
-        terminalRemainingTimer = spell ? spell->GetCastedTime() : 0;
+        terminalActionId = correlation.actionId;
+        terminalEncounterId = correlation.encounterId;
+        terminalSuccess = observation.success;
+        terminalInterrupted = observation.interrupted;
+        terminalEngineAction = correlation.engineAction;
+        terminalTargetGuid = correlation.targetGuid;
+        terminalCastTime = observation.castTimeMs;
+        terminalRemainingTimer = observation.remainingCastTimeMs;
+        terminalCastTimingCaptured =
+            observation.castTimeMs != 0 && observation.remainingCastTimeMs != 0;
     }
 
     uint32 intentCalls = 0;
@@ -1532,7 +1552,7 @@ public:
     uint64 terminalTargetGuid = 0;
     uint32 terminalCastTime = 0;
     uint32 terminalRemainingTimer = 0;
-    bool terminalImpactContextCaptured = false;
+    bool terminalCastTimingCaptured = false;
     bool terminalSuccess = false;
     bool terminalInterrupted = false;
     bool terminalEngineAction = false;
@@ -1585,33 +1605,30 @@ public:
         return m_authorize;
     }
 
-    void OnSpellCastFinished(Spell const* spell, uint64 actionId,
-                             uint64 encounterId, uint32 spellId,
-                             uint64 targetGuid, bool success,
-                             bool interrupted, bool engineAction) override
+    void OnSpellCastFinished(
+        PlayerSpellTerminalObservation const& observation,
+        SpellActionCorrelation const& correlation) override
     {
         ++terminalCalls;
-        terminalActionId = actionId;
-        terminalEncounterId = encounterId;
-        terminalSpellId = spellId;
-        terminalTargetGuid = targetGuid;
-        terminalSuccess = success;
-        terminalInterrupted = interrupted;
-        terminalEngineAction = engineAction;
+        terminalActionId = correlation.actionId;
+        terminalEncounterId = correlation.encounterId;
+        terminalSpellId = observation.spellId;
+        terminalTargetGuid = correlation.targetGuid;
+        terminalSuccess = observation.success;
+        terminalInterrupted = observation.interrupted;
+        terminalEngineAction = correlation.engineAction;
 
-        if (!spell)
-            return;
-        for (Spell::TargetInfo const& targetInfo : spell->m_UniqueTargetInfo)
+        for (PlayerSpellTargetResultObservation const& targetResult :
+             observation.targetResults)
         {
-            if (!m_targetGuid ||
-                targetInfo.targetGUID.GetRawValue() != m_targetGuid)
+            if (!m_targetGuid || targetResult.targetGuid != m_targetGuid)
                 continue;
             terminalTargetInfoObserved = true;
-            terminalTargetInfoProcessed = targetInfo.processed;
-            terminalTargetInfoDeleted = targetInfo.deleted;
-            terminalMissCondition = targetInfo.missCondition;
-            terminalReflectResult = targetInfo.reflectResult;
-            terminalCritical = targetInfo.isCrit;
+            terminalTargetInfoProcessed = targetResult.processed;
+            terminalTargetInfoDeleted = targetResult.deleted;
+            terminalMissCondition = targetResult.missCondition;
+            terminalReflectResult = targetResult.reflectResult;
+            terminalCritical = targetResult.critical;
             break;
         }
     }
@@ -2364,18 +2381,17 @@ public:
         return expectedActionId;
     }
 
-    void OnSpellCastFinished(Spell const* /*spell*/, uint64 actionId,
-                             uint64 encounterId, uint32 spellId,
-                             uint64 targetGuid, bool success,
-                             bool interrupted, bool /*engineAction*/) override
+    void OnSpellCastFinished(
+        PlayerSpellTerminalObservation const& observation,
+        SpellActionCorrelation const& correlation) override
     {
         ++finishCalls;
-        finishedActionId = actionId;
-        finishedEncounterId = encounterId;
-        finishedSpellId = spellId;
-        finishedTargetGuid = targetGuid;
-        finishedSuccessfully = success;
-        finishedInterrupted = interrupted;
+        finishedActionId = correlation.actionId;
+        finishedEncounterId = correlation.encounterId;
+        finishedSpellId = observation.spellId;
+        finishedTargetGuid = correlation.targetGuid;
+        finishedSuccessfully = observation.success;
+        finishedInterrupted = observation.interrupted;
     }
 
     static uint32 const expectedActionId = 0x51a7u;
@@ -2417,17 +2433,16 @@ public:
     }
 
     void OnSpellCastFinished(
-        Spell const* /*spell*/, uint64 actionId, uint64 encounterId,
-        uint32 spellId, uint64 targetGuid, bool success,
-        bool interrupted, bool /*engineAction*/) override
+        PlayerSpellTerminalObservation const& observation,
+        SpellActionCorrelation const& correlation) override
     {
         ++finishCount;
-        lastFinishedActionId = actionId;
-        lastFinishedEncounterId = encounterId;
-        lastFinishedSpellId = spellId;
-        lastFinishedTargetGuid = targetGuid;
-        lastFinishedSuccess = success;
-        lastFinishedInterrupted = interrupted;
+        lastFinishedActionId = correlation.actionId;
+        lastFinishedEncounterId = correlation.encounterId;
+        lastFinishedSpellId = observation.spellId;
+        lastFinishedTargetGuid = correlation.targetGuid;
+        lastFinishedSuccess = observation.success;
+        lastFinishedInterrupted = observation.interrupted;
     }
 
     uint64 nextActionId = 0xabc100ull;
@@ -18841,10 +18856,10 @@ if (f54mPassed)
         }
 
         auto runF56anAdmission = [&](Player* target, uint64 actionId,
-                                     uint64 encounterId, bool expectContext,
+                                     uint64 encounterId, bool expectCastTiming,
                                      uint32& castResultOut, uint32& healthBeforeOut,
                                      uint32& healthAfterOut, uint32& manaBeforeOut,
-                                     uint32& manaAfterOut, bool& contextOut) -> bool
+                                     uint32& manaAfterOut, bool& castTimingOut) -> bool
         {
             if (!target || !target->IsInWorld() || !target->IsAlive() ||
                 !f56anPaladin || !f56anPaladin->IsInWorld() ||
@@ -18909,7 +18924,7 @@ if (f54mPassed)
             float const threatAfter = f56anHostile.creature
                 ? f56anHostile.creature->GetThreatManager().getThreat(target)
                 : 0.0f;
-            contextOut = adapter.terminalImpactContextCaptured;
+            castTimingOut = adapter.terminalCastTimingCaptured;
             bool const terminalExact =
                 adapter.terminalCalls == 1 &&
                 adapter.terminalActionId == actionId &&
@@ -18918,7 +18933,7 @@ if (f54mPassed)
                 adapter.terminalEngineAction &&
                 !adapter.terminalSuccess && !adapter.terminalInterrupted &&
                 adapter.authorizeCalls == 0 &&
-                (expectContext
+                (expectCastTiming
                     ? adapter.terminalCastTime == 2500 &&
                       adapter.terminalRemainingTimer == 2500
                     : true);
@@ -18932,9 +18947,9 @@ if (f54mPassed)
                 noGcdBefore && !f56anPaladin->HasGCD(f56anHolyLight) &&
                 !f56anPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) &&
                 eventsReaped;
-            bool const contextMatches = contextOut == expectContext;
+            bool const castTimingMatches = castTimingOut == expectCastTiming;
             f56anPaladin->SetAI(previousAI);
-            return terminalExact && noSideEffects && contextMatches &&
+            return terminalExact && noSideEffects && castTimingMatches &&
                 adapter.intentCalls == 1;
         };
 

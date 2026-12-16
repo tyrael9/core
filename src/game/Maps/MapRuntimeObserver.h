@@ -12,7 +12,11 @@ enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterE
 struct PlayerSpellTargetResultObservation
 {
     std::uint64_t targetGuid = 0;
+    bool processed = false;
+    bool deleted = false;
     std::uint8_t missCondition = 0;
+    std::uint8_t reflectResult = 0;
+    bool critical = false;
 };
 
 struct PlayerSpellTerminalObservation
@@ -20,6 +24,8 @@ struct PlayerSpellTerminalObservation
     CoreRuntime::SpellRuntimeId spellRuntimeId{};
     std::uint64_t actorGuid = 0;
     std::uint32_t spellId = 0;
+    std::uint32_t castTimeMs = 0;
+    std::uint32_t remainingCastTimeMs = 0;
     bool success = false;
     bool interrupted = false;
     std::vector<PlayerSpellTargetResultObservation> targetResults;

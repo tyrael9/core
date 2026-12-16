@@ -161,6 +161,12 @@ if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
+spell_deferred_state_allocations="$(grep -c 'm_deferredCastState.reset(new SpellDeferredCastState())' "$ROOT/src/game/Spells/Spell.cpp" || true)"
+if [[ "$spell_deferred_state_allocations" != "3" ]]; then
+    echo "::error::Deferred Spell state must be allocated only in the three explicit Bot admission branches."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Bot admission."
 echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
 
 

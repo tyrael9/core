@@ -29,6 +29,13 @@
 #include <vector>
 namespace
 {
+Player* FindItemUseObserverActor(std::uint64_t actorGuid)
+{
+    return actorGuid
+        ? sObjectAccessor.FindPlayer(ObjectGuid(actorGuid))
+        : nullptr;
+}
+
 class PartyBotMapObserver final : public MapRuntimeObserver
 {
 public:
@@ -124,10 +131,11 @@ public:
                 targetMissCondition);
     }
 
-    void OnPlayerItemUseStarted(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,
+    void OnPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId,
         std::uint64_t itemGuid, std::uint32_t itemEntry, std::uint32_t itemCount,
         std::uint8_t bagIndex, std::uint8_t itemSlot, std::uint8_t requestedSlot) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !dispatchId) return;
         PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()); Map* map=player->GetMap();
         if (!bot || !map) return;
@@ -139,9 +147,10 @@ public:
         value.mapLifetimeGeneration=map->GetLifetimeGeneration();
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseDispatches[dispatchId]=value;
     }
-    void OnPlayerItemUseChildPreparing(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,
+    void OnPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId,
         CoreRuntime::SpellRuntimeId spellIdentity, std::uint8_t slotIndex, std::uint32_t spellId, bool triggered) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !dispatchId || !spellIdentity) return;
         ItemUseDispatchCorrelation dispatch;
         { std::lock_guard<std::mutex> lock(m_itemUseMutex); auto it=m_itemUseDispatches.find(dispatchId);
@@ -156,7 +165,7 @@ public:
         child.mapLifetimeGeneration=dispatch.mapLifetimeGeneration;
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseChildren[spellIdentity]=child;
     }
-    void OnPlayerItemUseSlotSkipped(Player* player, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slotIndex) override
+    void OnPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slotIndex) override
     {
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
@@ -165,7 +174,7 @@ public:
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseSlotSkipped(dispatch.itemUseId,slotIndex);
     }
-    void OnPlayerItemUseDispatchFinished(Player* player, CoreRuntime::ItemUseDispatchId dispatchId) override
+    void OnPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId) override
     {
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
@@ -174,9 +183,10 @@ public:
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseDispatchComplete(dispatch.itemUseId);
     }
-    void OnPlayerItemUseChildFinished(Player* player, CoreRuntime::SpellRuntimeId identity,
+    void OnPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity,
         std::uint32_t spellId, bool success, bool interrupted) override
     {
+        Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !identity) return;
         ItemUseChildCorrelation child;
         { std::lock_guard<std::mutex> lock(m_itemUseMutex); auto it=m_itemUseChildren.find(identity);
@@ -185,7 +195,7 @@ public:
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()))
             bot->OnItemUseChildFinished(child.itemUseId,child.childId,spellId?spellId:child.spellId,success,interrupted);
     }
-    void OnPlayerItemUseMutation(Player* player, CoreRuntime::SpellRuntimeId identity,
+    void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity,
         PlayerItemUseMutationObservation const& event) override
     {
         if (!player || !identity) return;

@@ -7371,14 +7371,14 @@ CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTar
 {
     ItemPrototype const* proto = item->GetProto();
     CoreRuntime::ItemUseDispatchId const dispatchId(NextCoreRuntimeIdentityGeneration());
-    NotifyPlayerItemUseStarted(this, dispatchId, item->GetObjectGuid().GetRawValue(),
+    NotifyPlayerItemUseStarted(GetObjectGuid().GetRawValue(), dispatchId, item->GetObjectGuid().GetRawValue(),
         proto->ItemId, item->GetCount(), bagIndex, itemSlot, requestedSpellSlot);
     // Preserve Vanilla's all-ON_USE-slots fan-out and first-child trigger semantics.
     int count = 0;
     for (uint8 slotIndex = 0; slotIndex < MAX_ITEM_PROTO_SPELLS; ++slotIndex)
     {
         auto const& spellData = proto->Spells[slotIndex];
-        if (!spellData.SpellId) { NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex); continue; }
+        if (!spellData.SpellId) { NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex); continue; }
         if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE) { NotifyPlayerItemUseSlotSkipped(this, dispatchId, slotIndex); continue; }
         SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellData.SpellId);
         if (!spellInfo)
@@ -7392,12 +7392,12 @@ CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTar
         Spell* spell = new Spell(this, spellInfo, triggered);
         spell->SetClientStarted(!IsBot());
         spell->SetCastItem(item);
-        NotifyPlayerItemUseChildPreparing(this, dispatchId,
+        NotifyPlayerItemUseChildPreparing(GetObjectGuid().GetRawValue(), dispatchId,
             spell->GetRuntimeIdentityGeneration(), slotIndex, spellInfo->Id, triggered);
         spell->prepare(targets);
         ++count;
     }
-    NotifyPlayerItemUseDispatchFinished(this, dispatchId);
+    NotifyPlayerItemUseDispatchFinished(GetObjectGuid().GetRawValue(), dispatchId);
     return dispatchId;
 }
 

@@ -76,13 +76,13 @@ public:
     virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&) {}
     virtual void OnPlayerSpellPreparingLegacySimulator(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
-    // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
-    virtual void OnPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
-    virtual void OnPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool) {}
-    virtual void OnPlayerItemUseSlotSkipped(Player*, CoreRuntime::ItemUseDispatchId, std::uint8_t) {}
-    virtual void OnPlayerItemUseDispatchFinished(Player*, CoreRuntime::ItemUseDispatchId) {}
-    virtual void OnPlayerItemUseChildFinished(Player*, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool) {}
-    virtual void OnPlayerItemUseMutation(Player*, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&) {}
+    // Passive item-use facts carry the actor's stable GUID and Core-owned identities;
+    virtual void OnPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
+    virtual void OnPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool) {}
+    virtual void OnPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint8_t) {}
+    virtual void OnPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId) {}
+    virtual void OnPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool) {}
+    virtual void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&) {}
 };
 bool RegisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
@@ -97,11 +97,11 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
 void NotifyPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
-void NotifyPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
-void NotifyPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);
-void NotifyPlayerItemUseSlotSkipped(Player*, CoreRuntime::ItemUseDispatchId, std::uint8_t);
-void NotifyPlayerItemUseDispatchFinished(Player*, CoreRuntime::ItemUseDispatchId);
-void NotifyPlayerItemUseChildFinished(Player*, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool);
-void NotifyPlayerItemUseMutation(Player*, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&);
+void NotifyPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
+void NotifyPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);
+void NotifyPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint8_t);
+void NotifyPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId);
+void NotifyPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool);
+void NotifyPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&);
 std::uint64_t NextCoreRuntimeIdentityGeneration();
 #endif

@@ -67,6 +67,18 @@ if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovement
     exit 1
 fi
 
+# Item-use observation carries actor GUIDs and strong Core identities; the
+# bridge resolves the actor on the owning Map thread and revalidates its binding.
+item_use_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE '(OnPlayerItemUse|NotifyPlayerItemUse)[A-Za-z]*[[:space:]]*\([[:space:]]*Player[[:space:]]*\*' "${item_use_observer_files[@]}"; then
+    echo "::error::Item-use observer APIs must carry actor GUIDs, not borrowed Player pointers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: item-use observer contracts carry actor GUIDs and Core identities."
+
 # Spell terminal reporting is value-only: the callback and notifier may not
 # borrow Player/Spell objects or expose Engine action identity.
 spell_terminal_files=(

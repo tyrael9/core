@@ -5405,7 +5405,7 @@ void Spell::finish(bool ok)
     }
 
     if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
-        NotifyPlayerItemUseChildFinished(player, m_runtimeIdentityGeneration,
+        NotifyPlayerItemUseChildFinished(player->GetObjectGuid().GetRawValue(), m_runtimeIdentityGeneration,
             m_spellInfo ? m_spellInfo->Id : 0u, ok, m_wasInterrupted);
 
     if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
@@ -6133,7 +6133,7 @@ void Spell::TakeCastItem()
         event.beforeCount=beforeCount; event.afterCount=afterCount;
         event.beforeCharges=beforeCharges; event.afterCharges=afterCharges;
         event.itemExistsAfter=itemExistsAfter;
-        NotifyPlayerItemUseMutation(player,m_runtimeIdentityGeneration,event);
+        NotifyPlayerItemUseMutation(player->GetObjectGuid().GetRawValue(),m_runtimeIdentityGeneration,event);
     };
 
     bool expendable = false;
@@ -6278,7 +6278,7 @@ void Spell::TakeReagents()
             event.phase=PlayerItemUseMutationPhase::BeforeEffects; event.slotIndex=0xff;
             event.beforeCount=countBefore; event.afterCount=countAfter;
             event.itemExistsAfter=countAfter!=0;
-            NotifyPlayerItemUseMutation(p_caster,m_runtimeIdentityGeneration,event);
+            NotifyPlayerItemUseMutation(p_caster->GetObjectGuid().GetRawValue(),m_runtimeIdentityGeneration,event);
         }
     }
 }

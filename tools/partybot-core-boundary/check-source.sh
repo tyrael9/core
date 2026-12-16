@@ -171,6 +171,11 @@ if ! grep -qF 'return m_deferredCastState && m_deferredCastState->effectsRequest
     exit 1
 fi
 echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Bot admission."
+if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::CoreCombatSimulator must validate deferred Spell behavior through runtime outcomes, not private Spell storage."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell state."
 echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
 
 

@@ -138,13 +138,15 @@ public:
         Player* const player = FindItemUseObserverActor(actorGuid);
         if (!player || !dispatchId) return;
         PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()); Map* map=player->GetMap();
-        if (!bot || !map) return;
+        std::uint64_t const mapBindingGeneration = player->GetMapBindingGeneration();
+        if (!bot || !map || !mapBindingGeneration) return;
         PartyBotEngine::ItemUseId itemUseId=bot->OnItemUsePreparing(itemGuid,itemEntry,itemCount,bagIndex,itemSlot,requestedSlot);
         if (!itemUseId) return;
         ItemUseDispatchCorrelation value;
         value.actorGuid=player->GetObjectGuid().GetRawValue(); value.itemUseId=itemUseId;
         value.mapId=map->GetId(); value.instanceId=map->GetInstanceId();
         value.mapLifetimeGeneration=map->GetLifetimeGeneration();
+        value.mapBindingGeneration=mapBindingGeneration;
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseDispatches[dispatchId]=value;
     }
     void OnPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId,
@@ -163,6 +165,7 @@ public:
         child.actorGuid=dispatch.actorGuid; child.itemUseId=dispatch.itemUseId; child.childId=childId;
         child.spellId=spellId; child.mapId=dispatch.mapId; child.instanceId=dispatch.instanceId;
         child.mapLifetimeGeneration=dispatch.mapLifetimeGeneration;
+        child.mapBindingGeneration=dispatch.mapBindingGeneration;
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseChildren[spellIdentity]=child;
     }
     void OnPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slotIndex) override
@@ -736,14 +739,16 @@ public:
     }
 
 private:
-    struct ItemUseDispatchCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; std::uint32_t mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
-    struct ItemUseChildCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; PartyBotEngine::ItemUseChildId childId{}; std::uint32_t spellId=0,mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
+    struct ItemUseDispatchCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; std::uint32_t mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0,mapBindingGeneration=0; };
+    struct ItemUseChildCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; PartyBotEngine::ItemUseChildId childId{}; std::uint32_t spellId=0,mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0,mapBindingGeneration=0; };
     template<class Correlation>
     static bool IsCurrentItemUseBinding(Player* player, Correlation const& value)
     {
         if (!player || player->GetObjectGuid().GetRawValue()!=value.actorGuid) return false;
         Map* map=player->GetMap();
-        return map && map->GetId()==value.mapId && map->GetInstanceId()==value.instanceId && map->GetLifetimeGeneration()==value.mapLifetimeGeneration;
+        return map && player->GetMapBindingGeneration()==value.mapBindingGeneration &&
+            map->GetId()==value.mapId && map->GetInstanceId()==value.instanceId &&
+            map->GetLifetimeGeneration()==value.mapLifetimeGeneration;
     }
     mutable std::mutex m_spellCorrelationMutex;
     std::map<CoreRuntime::SpellRuntimeId,PartyBotEngine::SpellActionCorrelation> m_spellCorrelations;

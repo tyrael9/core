@@ -166,6 +166,10 @@ if [[ "$spell_deferred_state_allocations" != "3" ]]; then
     echo "::error::Deferred Spell state must be allocated only in the three explicit Bot admission branches."
     exit 1
 fi
+if ! grep -qF 'return m_deferredCastState && m_deferredCastState->effectsRequested;' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Deferred Spell admission predicate must be null-safe and must read the stored request flag directly."
+    exit 1
+fi
 echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Bot admission."
 echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
 

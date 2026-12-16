@@ -1348,7 +1348,9 @@ class Player final: public Unit
         void SendChannelUpdate(uint32 time) const;
         void UpdateChannelStartPosition();
         void CastItemCombatSpell(Unit* Target, WeaponAttackType attType);
-        // Returns an opaque Core dispatch identity for passive runtime observers.
+        // Returns an opaque Core dispatch identity for passive runtime observers. This is
+        // deliberately distinct from PartyBotEngine::ItemUseId, allocated by the
+        // adapter's aggregate tracker after it observes the dispatch.
         uint64 CastItemUseSpell(Item* item, SpellCastTargets const& targets,
                               uint8 bagIndex = 0xff, uint8 itemSlot = 0xff,
                               uint8 requestedSpellSlot = 0xff);

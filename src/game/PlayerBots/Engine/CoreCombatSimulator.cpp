@@ -24878,7 +24878,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
 
     SpellCastTargets validTargets;
     validTargets.PrepareForSpellSystem(successPlayer);
-    uint64 const successItemUseId = potion
+    uint64 const successDispatchId = potion
         ? successPlayer->CastItemUseSpell(potion, validTargets) : 0;
 
     for (uint32 tick = 0; tick < 8 &&
@@ -24900,9 +24900,9 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     while (successAI.m_partyBotEngine.PopItemUseMutationEvent(successMutation))
         ++successMutationCount;
     bool const successfulAggregate = successListenerAdded &&
-        successItemUseId != 0 &&
+        successDispatchId != 0 &&
         successItemUseCapture->events.size() == 1 &&
-        successItemUseCapture->events[0].itemUseId == successItemUseId &&
+        successItemUseCapture->events[0].itemUseId != 0 &&
         successItemUseCapture->events[0].status ==
             ItemUseAggregateStatus::AllSucceeded &&
         successItemUseCapture->events[0].childCount == 1 &&
@@ -24913,7 +24913,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             ItemUseChildStatus::Succeeded &&
         successItemUseCapture->events[0].observedMutationCount == successMutationCount &&
         successMutationCount == 1 &&
-        successMutation.itemUseId == successItemUseId &&
+        successMutation.itemUseId == successItemUseCapture->events[0].itemUseId &&
         successMutation.childId ==
             successItemUseCapture->events[0].children[0].childId &&
         successMutation.itemGuid == potionGuid.GetRawValue() &&
@@ -24928,12 +24928,12 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             ? nullptr : &successItemUseCapture->events.front();
     sLog.Out(LOG_BASIC, successfulUse && successfulAggregate
         ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F42 positive item-use diagnostics: aiAttached=%u listener=%u itemGuid=%llu itemEntry=%u itemUseId=%llu pending=%u eventCount=%u eventId=%llu eventStatus=%u children=%u completed=%u succeeded=%u failed=%u mutations=%u dropped=%u drainedMutations=%u potionPresent=%u potionCharges=%d health=%u>%u currentGeneric=%u.",
+        "[PartyBotSimulator] F42 positive item-use diagnostics: aiAttached=%u listener=%u itemGuid=%llu itemEntry=%u dispatchId=%llu pending=%u eventCount=%u rootId=%llu eventStatus=%u children=%u completed=%u succeeded=%u failed=%u mutations=%u dropped=%u drainedMutations=%u potionPresent=%u potionCharges=%d health=%u>%u currentGeneric=%u.",
         successPlayer->AI() == &successAI ? 1u : 0u,
         successListenerAdded ? 1u : 0u,
         static_cast<unsigned long long>(potionGuid.GetRawValue()),
         potionPrototype->ItemId,
-        static_cast<unsigned long long>(successItemUseId),
+        static_cast<unsigned long long>(successDispatchId),
         static_cast<uint32>(successAI.m_partyBotEngine.GetPendingItemUseCount()),
         static_cast<uint32>(successItemUseCapture->events.size()),
         static_cast<unsigned long long>(successEvent ? successEvent->itemUseId : 0u),
@@ -24990,7 +24990,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
 
     SpellCastTargets rejectedTargets;
     rejectedTargets.PrepareForSpellSystem(rejectedPlayer);
-    uint64 const rejectedItemUseId = noChargePotion
+    uint64 const rejectedDispatchId = noChargePotion
         ? rejectedPlayer->CastItemUseSpell(noChargePotion, rejectedTargets) : 0;
 
     for (uint32 tick = 0; tick < 4 &&
@@ -25008,9 +25008,9 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         rejectedPlayer->GetHealth() == rejectedHealthBefore &&
         rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
     bool const rejectedAggregate = rejectedListenerAdded &&
-        rejectedItemUseId != 0 &&
+        rejectedDispatchId != 0 &&
         rejectedItemUseCapture->events.size() == 1 &&
-        rejectedItemUseCapture->events[0].itemUseId == rejectedItemUseId &&
+        rejectedItemUseCapture->events[0].itemUseId != 0 &&
         rejectedItemUseCapture->events[0].status ==
             ItemUseAggregateStatus::AllFailed &&
         rejectedItemUseCapture->events[0].childCount == 1 &&
@@ -25038,7 +25038,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     uint32 const savedPotionStackable = mutablePotionPrototype->Stackable;
 
     bool multiSlotFixturePassed = false;
-    std::uint64_t multiRootId = 0;
+    std::uint64_t multiDispatchId = 0;
     std::uint8_t multiChildCount = 0;
     std::uint8_t multiMutationCount = 0;
     bool multiFirstTriggered = true;
@@ -25086,7 +25086,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             multiPlayer->SetHealth(multiHealthBefore);
             SpellCastTargets multiTargets;
             multiTargets.PrepareForSpellSystem(multiPlayer);
-            multiRootId = multiPotion
+            multiDispatchId = multiPotion
                 ? multiPlayer->CastItemUseSpell(multiPotion, multiTargets) : 0;
 
             for (uint32 tick = 0; tick < 8 &&
@@ -25111,8 +25111,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 ItemUseTerminalEvent const& event = multiCapture->events[0];
                 multiFirstTriggered = event.children[0].triggered;
                 multiSecondTriggered = event.children[1].triggered;
-                multiSlotFixturePassed = listenerAdded && multiRootId &&
-                    event.itemUseId == multiRootId &&
+                multiSlotFixturePassed = listenerAdded && multiDispatchId &&
+                    event.itemUseId != 0 &&
                     event.status == ItemUseAggregateStatus::AllSucceeded &&
                     event.completedChildCount == 2 &&
                     event.children[0].slotIndex == spellSlot &&
@@ -25134,14 +25134,19 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 while (multiAI.m_partyBotEngine.PopItemUseMutationEvent(mutation))
                 {
                     ++mutationCount;
-                    if (mutation.kind != ItemUseMutationKind::ChargeChanged ||
-                        mutation.childId != event.children[0].childId ||
+                    bool const matchesFirstChild = mutation.slotIndex == spellSlot &&
+                        mutation.childId == event.children[0].childId;
+                    bool const matchesSecondChild = mutation.slotIndex == multiSpellSlot &&
+                        mutation.childId == event.children[1].childId;
+                    if (mutation.itemUseId != event.itemUseId ||
+                        mutation.kind != ItemUseMutationKind::ChargeChanged ||
+                        (!matchesFirstChild && !matchesSecondChild) ||
                         mutation.itemGuid != multiPotionGuid.GetRawValue() ||
                         mutation.beforeCharges != 2 || mutation.afterCharges != 1)
                         multiSlotFixturePassed = false;
-                    if (mutation.slotIndex == spellSlot)
+                    if (matchesFirstChild)
                         sawFirstCharge = true;
-                    if (mutation.slotIndex == multiSpellSlot)
+                    if (matchesSecondChild)
                         sawSecondCharge = true;
                 }
                 multiMutationCount = mutationCount;
@@ -25253,11 +25258,11 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             targets.PrepareForSpellSystem(preCancelPlayer);
             if (delayedTarget.creature)
                 targets.setUnitTarget(delayedTarget.creature);
-            uint64 const itemUseId = item
+            uint64 const dispatchId = item
                 ? preCancelPlayer->CastItemUseSpell(item, targets) : 0;
             Spell* const preparingSpell =
                 preCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-            preCancelPrepared = delayedPreListenerAdded && itemUseId &&
+            preCancelPrepared = delayedPreListenerAdded && dispatchId &&
                 itemGuid && item->GetCount() == 1 &&
                 preCancelChargesBefore == -5 &&
                 preCancelPlayer->CanUseItem(item) == EQUIP_ERR_OK &&
@@ -25276,7 +25281,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 preCancelInterrupted =
                     preCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr &&
                     capture->events.size() == 1 &&
-                    capture->events[0].itemUseId == itemUseId &&
+                    capture->events[0].itemUseId != 0 &&
                     capture->events[0].status == ItemUseAggregateStatus::AllInterrupted &&
                     capture->events[0].childCount == 1 &&
                     capture->events[0].interruptedChildCount == 1 &&
@@ -25330,11 +25335,11 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             targets.PrepareForSpellSystem(postCancelPlayer);
             if (delayedTarget.creature)
                 targets.setUnitTarget(delayedTarget.creature);
-            uint64 const itemUseId = item
+            uint64 const dispatchId = item
                 ? postCancelPlayer->CastItemUseSpell(item, targets) : 0;
             Spell* const initialSpell =
                 postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-            bool const initialPreparing = delayedPostListenerAdded && itemUseId &&
+            bool const initialPreparing = delayedPostListenerAdded && dispatchId &&
                 itemGuid && item->GetCount() == 1 &&
                 postCancelChargesBefore == -5 &&
                 postCancelPlayer->CanUseItem(item) == EQUIP_ERR_OK &&
@@ -25356,7 +25361,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 {
                     ++postCancelMutationCount;
                     haveLaunchMutation = haveLaunchMutation ||
-                        (mutation.itemUseId == itemUseId && mutation.childId != 0);
+                        (mutation.itemUseId != 0 && mutation.childId != 0);
                 }
                 Spell* const current =
                     postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
@@ -25385,7 +25390,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 postCancelInterrupted =
                     postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr &&
                     capture->events.size() == 1 &&
-                    capture->events[0].itemUseId == itemUseId &&
+                    capture->events[0].itemUseId != 0 &&
                     capture->events[0].status == ItemUseAggregateStatus::AllInterrupted &&
                     capture->events[0].childCount == 1 &&
                     capture->events[0].interruptedChildCount == 1 &&
@@ -25403,7 +25408,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                     mutation.phase == ItemUseMutationPhase::BeforeEffects;
                 postCancelMutationIdentityValid =
                     capture->events.size() == 1 &&
-                    mutation.itemUseId == itemUseId &&
+                    mutation.itemUseId == capture->events[0].itemUseId &&
                     mutation.childId == capture->events[0].children[0].childId;
                 postCancelTerminalCount = capture->events.empty()
                     ? 0 : capture->events[0].completedChildCount;
@@ -25463,7 +25468,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         successPlayerCleaned && rejectedPlayerCleaned &&
         delayedCancellationFixturePassed;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] F42 Core item-use aggregate: prototype=%u spellSlot=%u spellId=%u healed=%u>%u consumed=%u successRoot=%u successChildren=%u successMutations=%u rejectedRoot=%u rejectedChildren=%u rejectedMutations=%u multiSlot=%u multiRoot=%u multiChildren=%u firstTriggered=%u secondTriggered=%u multiMutations=%u multiChargesConsumed=%u cleanup=%u/%u/%u.",
+             "[PartyBotSimulator] F42 Core item-use aggregate: prototype=%u spellSlot=%u spellId=%u healed=%u>%u consumed=%u successRoot=%u successChildren=%u successMutations=%u rejectedRoot=%u rejectedChildren=%u rejectedMutations=%u multiSlot=%u multiDispatch=%u multiChildren=%u firstTriggered=%u secondTriggered=%u multiMutations=%u multiChargesConsumed=%u cleanup=%u/%u/%u.",
              prototypeValid ? 1u : 0u, spellSlot,
              potionPrototype->Spells[spellSlot].SpellId,
              potionHealthBefore, potionHealthAfter, potionConsumed ? 1u : 0u,
@@ -25473,7 +25478,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
              rejectedAggregate ? 1u : 0u,
              rejectedAggregate ? rejectedItemUseCapture->events[0].childCount : 0u,
              rejectedAggregate ? rejectedItemUseCapture->events[0].observedMutationCount : 0u,
-             multiSlotFixturePassed ? 1u : 0u, multiRootId ? 1u : 0u,
+             multiSlotFixturePassed ? 1u : 0u, multiDispatchId ? 1u : 0u,
              multiChildCount, multiFirstTriggered ? 1u : 0u,
              multiSecondTriggered ? 1u : 0u, multiMutationCount,
              multiChargesConsumed ? 1u : 0u,
@@ -26213,7 +26218,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     SpellCastTargets targets;
     targets.PrepareForSpellSystem(player);
 
-    ItemUseId const firstUseId = itemUsable
+    ItemUseId const firstDispatchId = itemUsable
         ? player->CastItemUseSpell(item, targets) : 0;
 
     for (uint32 tick = 0; tick < 8 &&
@@ -26234,9 +26239,9 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     while (itemAI.m_partyBotEngine.PopItemUseMutationEvent(firstMutation))
         firstMutations.push_back(firstMutation);
 
-    bool const firstTerminalValid = listenerAdded && firstUseId &&
+    bool const firstTerminalValid = listenerAdded && firstDispatchId &&
         capture->events.size() == 1 &&
-        capture->events[0].itemUseId == firstUseId &&
+        capture->events[0].itemUseId != 0 &&
         capture->events[0].actorGuid == player->GetObjectGuid().GetRawValue() &&
         capture->events[0].itemGuid == itemGuid.GetRawValue() &&
         capture->events[0].itemEntry == ItemId &&
@@ -26251,7 +26256,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
         capture->events[0].children[0].status == ItemUseChildStatus::Succeeded;
     bool const firstMutationValid = capture->events.size() == 1 &&
         firstMutations.size() == 1 &&
-        firstMutations[0].itemUseId == firstUseId &&
+        firstMutations[0].itemUseId == capture->events[0].itemUseId &&
         firstMutations[0].childId == capture->events[0].children[0].childId &&
         firstMutations[0].itemGuid == itemGuid.GetRawValue() &&
         firstMutations[0].itemEntry == ItemId &&
@@ -26266,10 +26271,10 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     // cooldown remains owned by Core's cooldown map and must still reject it.
     player->ResetGCD(spell);
     bool const cooldownBlocked = !player->IsSpellReady(spell, prototype);
-    uint64 repeatUseId = 0;
+    uint64 repeatDispatchId = 0;
     if (cooldownBlocked && remainingItem == item &&
         item->GetCount() == 1)
-        repeatUseId = player->CastItemUseSpell(item, targets);
+        repeatDispatchId = player->CastItemUseSpell(item, targets);
 
     for (uint32 tick = 0; tick < 4 &&
          (itemAI.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -26279,9 +26284,10 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
         map.Update(250);
     }
 
-    bool const repeatTerminalValid = repeatUseId &&
+    bool const repeatTerminalValid = repeatDispatchId &&
         capture->events.size() == 2 &&
-        capture->events[1].itemUseId == repeatUseId &&
+        capture->events[1].itemUseId != 0 &&
+        capture->events[1].itemUseId != capture->events[0].itemUseId &&
         capture->events[1].actorGuid == player->GetObjectGuid().GetRawValue() &&
         capture->events[1].itemGuid == itemGuid.GetRawValue() &&
         capture->events[1].itemEntry == ItemId &&
@@ -26325,7 +26331,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
         initialCount, countAfterFirst, static_cast<uint32>(firstMutations.size()),
         firstMutations.empty() ? 0u : static_cast<uint32>(firstMutations[0].kind),
         firstMutations.empty() ? 0u : static_cast<uint32>(firstMutations[0].phase),
-        firstTerminalValid ? 1u : 0u, firstUseId ? 1u : 0u,
+        firstTerminalValid ? 1u : 0u, firstDispatchId ? 1u : 0u,
         cooldownBlocked ? 1u : 0u, repeatTerminalValid ? 1u : 0u,
         unexpectedRepeatMutation ? 1u : 0u, countAfterRepeat,
         pendingCleared ? 1u : 0u);

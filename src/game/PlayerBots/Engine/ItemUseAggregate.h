@@ -9,6 +9,8 @@
 
 namespace PartyBotEngine
 {
+// Engine-local logical root identity. It is not the Core dispatch identity
+// returned by Player::CastItemUseSpell or the Core Spell runtime identity.
 using ItemUseId = std::uint64_t;
 using ItemUseChildId = std::uint64_t;
 

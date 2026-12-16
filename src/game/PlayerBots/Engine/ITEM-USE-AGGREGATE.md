@@ -21,6 +21,8 @@ F42 status is now **accepted**. The follow-up Phase 1 code commit 6500035 change
 
 All retained state must be bounded and value-only. No `Player*`, `Spell*`, `Item*`, `Unit*` or `Map*` may be stored in the aggregate.
 
+**Identity domains are intentionally separate:** `Player::CastItemUseSpell` returns a Core dispatch identity used only by the passive observer bridge to match `Started` / child / `DispatchFinished` callbacks. `ItemUseAggregateTracker` allocates its own Engine-local `ItemUseId` when the bridge handles `Started`. Each Core `Spell` also has a separate opaque runtime identity used to key child finish/mutation callbacks. Never compare the Core dispatch identity or Spell runtime identity to an Engine `ItemUseId`/`ItemUseChildId`; the bridge is the only place that correlates them.
+
 Root request record:
 
 - Unique nonzero `itemUseId` for the logical invocation.
@@ -92,12 +94,12 @@ The simulator and internal callers may invoke `Player::CastItemUseSpell` directl
 ## F42 implementation status
 
 Implemented in the current branch:
-- Fixed-capacity, value-only root/child/mutation tracker with bounded recent IDs/tombstones and deadline handling.
+- Fixed-capacity, value-only root/child/mutation tracker with bounded recent IDs/tombstones and deadline handling. Engine root/child IDs are allocated inside the adapter; Core dispatch and Spell runtime identities are separate observer-correlation keys.
 - Per-child registration before Core `Spell::prepare`, per-child `finish/cancel` correlation, and a dispatch-close barrier so synchronous child terminals cannot prematurely finalize a fan-out.
 - Skipped-slot accounting, delayed-child waiting, aggregate AllSucceeded / PartialSuccess / AllFailed / AllInterrupted outcomes, and Expired settlement.
 - Independent mutation events for the Core item-charge/reagent mutation hooks; no inference between mutation and Spell terminal.
 - PartyBotEngine ItemUseTerminal listeners, recent-terminal history and typed continuation prerequisite support. A continuation remains subject to normal pending-queue dispatch/revalidation.
-- Inventory mutation invalidation of cached decisions, and a returned root `itemUseId` from `Player::CastItemUseSpell` so a caller can register dependent work after synchronous or delayed use.
+- Inventory mutation invalidation of cached decisions. `Player::CastItemUseSpell` returns only the opaque Core dispatch identity; the Engine's `ItemUseId` is created by `PartyBotAI::OnItemUsePreparing` after the passive `Started` event, so callers register dependent work against Engine events rather than reusing the Core token.
 
 Pure tests in `tests/PartyBotEngineTests.cpp` cover fan-out closure, synchronous children, delayed children, partial/all-failure/interruption outcomes, independent mutation facts, capacity, TTL/uint32 wrap, late-child expiry, listener publication and continuation correlation/history.
 

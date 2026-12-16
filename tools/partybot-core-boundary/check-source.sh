@@ -138,7 +138,7 @@ echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge
 # The legacy deferred-cast transaction is a known Critical exception, not a
 # reusable Core extension point. Lock its policy/state references to the three
 # audited generic files so new Core call sites or policy modes fail review/CI.
-legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|OnCrowdControlSpellCastPreImpactAuthorize|m_partyBotDeferred'
+legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|OnCrowdControlSpellCastPreImpactAuthorize|m_partyBotDeferred|m_deferredCastState'
 legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
 expected_legacy_spell_policy_refs=$'src/game/AI/PlayerAI.h\nsrc/game/Spells/Spell.cpp\nsrc/game/Spells/Spell.h'
 if [[ "$legacy_spell_policy_refs" != "$expected_legacy_spell_policy_refs" ]]; then
@@ -150,17 +150,18 @@ fi
 # Spell's temporary Engine contract imports are also an explicit migration
 # allow-list. PlayerAI must remain free of Engine headers.
 spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
-expected_spell_cpp_engine_includes=$'CrowdControlPolicy.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
+expected_spell_cpp_engine_includes=$'CrowdControlPolicy.h\nDirectDamageImpactContract.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
 spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
-expected_spell_h_engine_includes=$'DirectDamageImpactContract.h\nDirectHealImpactContract.h'
+expected_spell_h_engine_includes=''
 if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
       "$spell_h_engine_includes" != "$expected_spell_h_engine_includes" ]] ||
+   grep -nE 'PartyBotEngine::|PlayerBots/Engine' "$ROOT/src/game/Spells/Spell.h" ||
    grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h"; then
     echo "::error::Unexpected Engine header dependency in the transitional Spell/PlayerAI boundary."
     exit 1
 fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
-echo "[CoreBoundary] PASS: transitional Spell Engine imports match the explicit allow-list."
+echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
 
 
 

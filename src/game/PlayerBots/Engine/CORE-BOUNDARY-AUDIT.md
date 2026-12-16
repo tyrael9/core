@@ -5,7 +5,7 @@
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
 **Current implementation checkpoint:** `a2f2a169c9f1438556f7a08426e63e9012667caa`
-**Current branch HEAD (source ratchet/docs):** `96788cdf157cc0e4bb3d5ab1ea12c4c4bff20c00`
+**Current source ratchet checkpoint:** `96788cdf157cc0e4bb3d5ab1ea12c4c4bff20c00`
 **Value-only terminal source commit:** `679433f55799fe5c4bd3a0d5f69fc5f674c5ccf7`
 **Latest accepted Trusted build/runtime:** [#49873311152](https://github.com/tyrael9/core/actions/runs/49873311152) on `60f4b8d` passed pure tests, boundary ratchet, report collector, Configure, Linux ARM64/Vanilla 5875 server build, simulator harness and fixture preflight, all Test-map matrix entries, `CoreMapLifecycle=1`, simulator `passed=1 exitCode=0`, GDB/timeout wrapper exits `0` and aggregate Runtime PASS. Artifact [#17035442137](https://github.com/tyrael9/core/actions/runs/49873311152/artifacts/17035442137). Matching PR-safe [#49873319182](https://github.com/tyrael9/core/actions/runs/49873319182) passed pure tests, boundary ratchet, report collector, Configure, full ARM64/5875 build and harness syntax; private simulator was skipped by PR policy.
 **Latest previously accepted Trusted runtime baseline:** `3aae5bbcd24f886869872cde8ad15782e26acc46` (run #5545); latest Spell-terminal Trusted acceptance is #49730275327 on `7b5bc80`.

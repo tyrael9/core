@@ -150,32 +150,23 @@ echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge
 # reusable Core extension point. Lock its policy/state references to the three
 # audited generic files so new Core call sites or policy modes fail review/CI.
 legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|OnCrowdControlSpellCastPreImpactAuthorize|m_partyBotDeferred'
-legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" \\
-    "$ROOT/src/game/AI" "$ROOT/src/game/Spells" \\
-    --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_legacy_spell_policy_refs=
-src/game/AI/PlayerAI.h\\nsrc/game/Spells/Spell.cpp\\nsrc/game/Spells/Spell.h'
+legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+expected_legacy_spell_policy_refs=$'src/game/AI/PlayerAI.h\nsrc/game/Spells/Spell.cpp\nsrc/game/Spells/Spell.h'
 if [[ "$legacy_spell_policy_refs" != "$expected_legacy_spell_policy_refs" ]]; then
     echo "::error::Deferred spell policy/state escaped its audited PlayerAI/Spell boundary."
-    diff -u <(printf '%s\\n' "$expected_legacy_spell_policy_refs") \\
-            <(printf '%s\\n' "$legacy_spell_policy_refs") || true
+    diff -u <(printf '%s\n' "$expected_legacy_spell_policy_refs") <(printf '%s\n' "$legacy_spell_policy_refs") || true
     exit 1
 fi
 
 # Spell's temporary Engine contract imports are also an explicit migration
 # allow-list. PlayerAI must remain free of Engine headers.
-spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^\"]+"' \\
-    "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^\"]+)"$#\\1#' | sort || true)"
-expected_spell_cpp_engine_includes=
-CrowdControlPolicy.h\\nDirectHealImpactContract.h\\nDirectHealThreatComponents.h'
-spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^\"]+"' \\
-    "$ROOT/src/game/Spells/Spell.h" | sed -E 's#^"PlayerBots/Engine/([^\"]+)"$#\\1#' | sort || true)"
-expected_spell_h_engine_includes=
-DirectDamageImpactContract.h\\nDirectHealImpactContract.h'
+spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
+expected_spell_cpp_engine_includes=$'CrowdControlPolicy.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
+spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
+expected_spell_h_engine_includes=$'DirectDamageImpactContract.h\nDirectHealImpactContract.h'
 if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
       "$spell_h_engine_includes" != "$expected_spell_h_engine_includes" ]] ||
-   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' \\
-       "$ROOT/src/game/AI/PlayerAI.h"; then
+   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h"; then
     echo "::error::Unexpected Engine header dependency in the transitional Spell/PlayerAI boundary."
     exit 1
 fi

@@ -4,9 +4,7 @@
 #include "CoreAction.h"
 
 #include "Player.h"
-#include "Map.h"
 #include "Spell.h"
-#include "PlayerBots/PartyBotMapObserver.h"
 
 namespace PartyBotEngine
 {
@@ -107,13 +105,10 @@ protected:
         // as the original. A different spell/action in the same slot is not it.
         Spell* remaining = actor->GetCurrentSpell(spellType);
         SpellActionCorrelation remainingCorrelation;
-        Map* const remainingMap = actor->GetMap();
-        bool const originalStillCurrent = remaining && remainingMap &&
-            CopyPartyBotSpellActionCorrelation(
+        bool const originalStillCurrent = remaining && context.coreActionRuntime &&
+            context.coreActionRuntime->CopySpellActionCorrelation(
                 remaining->GetRuntimeIdentityGeneration(),
-                actor->GetObjectGuid().GetRawValue(),
-                remainingMap->GetId(), remainingMap->GetInstanceId(),
-                remainingMap->GetLifetimeGeneration(), remainingCorrelation) &&
+                actor->GetObjectGuid().GetRawValue(), remainingCorrelation) &&
             remainingCorrelation.engineAction &&
             remainingCorrelation.actionId == expectedActionId;
 
@@ -193,11 +188,10 @@ private:
 
         SpellActionCorrelation correlation;
         if (!IsCancellableState(spell->getState()) ||
-            !CopyPartyBotSpellActionCorrelation(
+            !context.coreActionRuntime ||
+            !context.coreActionRuntime->CopySpellActionCorrelation(
                 spell->GetRuntimeIdentityGeneration(),
-                resolved.actor->GetObjectGuid().GetRawValue(),
-                resolved.map->GetId(), resolved.map->GetInstanceId(),
-                resolved.map->GetLifetimeGeneration(), correlation) ||
+                resolved.actor->GetObjectGuid().GetRawValue(), correlation) ||
             !correlation.engineAction ||
             correlation.actionId != context.bot.currentSpellActionId ||
             correlation.encounterId != context.bot.currentSpellEncounterId ||

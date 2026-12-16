@@ -119,50 +119,129 @@ class SimulatorSpellLifecycleProbe
 public:
     virtual ~SimulatorSpellLifecycleProbe() = default;
     virtual uint64 OnSpellCastPreparing(
-        Spell const* spell, uint32 spellId, uint64 coreTargetGuid,
+        PlayerSpellPreparingObservation const& observation,
         uint64& encounterId, uint64& traceTargetGuid, bool& engineAction) = 0;
     virtual void OnSpellCastFinished(
         PlayerSpellTerminalObservation const& observation,
         SpellActionCorrelation const& correlation) = 0;
 };
 
+std::mutex s_simulatorSpellCorrelationsMutex;
+std::map<CoreRuntime::SpellRuntimeId, SpellActionCorrelation> s_simulatorSpellCorrelations;
+
+void RecordSimulatorSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation const& correlation)
+{
+    if (!spellRuntimeId)
+        return;
+    std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
+    s_simulatorSpellCorrelations[spellRuntimeId] = correlation;
+}
+
+bool CopySimulatorSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation& correlation)
+{
+    if (!spellRuntimeId)
+        return false;
+    std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
+    auto const it = s_simulatorSpellCorrelations.find(spellRuntimeId);
+    if (it == s_simulatorSpellCorrelations.end())
+        return false;
+    correlation = it->second;
+    return true;
+}
+
+bool TakeSimulatorSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation& correlation)
+{
+    if (!spellRuntimeId)
+        return false;
+    std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
+    auto const it = s_simulatorSpellCorrelations.find(spellRuntimeId);
+    if (it == s_simulatorSpellCorrelations.end())
+        return false;
+    correlation = it->second;
+    s_simulatorSpellCorrelations.erase(it);
+    return true;
+}
+
+void ClearSimulatorSpellActionCorrelations()
+{
+    std::lock_guard<std::mutex> lock(s_simulatorSpellCorrelationsMutex);
+    s_simulatorSpellCorrelations.clear();
+}
+
+bool CopySimulatorSpellActionCorrelation(
+    Spell const* spell, SpellActionCorrelation& correlation)
+{
+    return spell && CopySimulatorSpellActionCorrelation(
+        spell->GetRuntimeIdentityGeneration(), correlation);
+}
+
+std::uint64_t GetSimulatorSpellTraceActionId(Spell const* spell)
+{
+    SpellActionCorrelation correlation;
+    return CopySimulatorSpellActionCorrelation(spell, correlation)
+        ? correlation.actionId : 0;
+}
+
+std::uint64_t GetSimulatorSpellTraceEncounterId(Spell const* spell)
+{
+    SpellActionCorrelation correlation;
+    return CopySimulatorSpellActionCorrelation(spell, correlation)
+        ? correlation.encounterId : 0;
+}
+
+std::uint64_t GetSimulatorSpellTraceTargetGuid(Spell const* spell)
+{
+    SpellActionCorrelation correlation;
+    return CopySimulatorSpellActionCorrelation(spell, correlation)
+        ? correlation.targetGuid : 0;
+}
+
+bool IsSimulatorSpellEngineAction(Spell const* spell)
+{
+    SpellActionCorrelation correlation;
+    return CopySimulatorSpellActionCorrelation(spell, correlation) &&
+        correlation.engineAction;
+}
+
 class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
 {
 public:
-    void OnPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell) override
+    void OnPlayerSpellPreparing(
+        PlayerSpellPreparingObservation const& observation) override
     {
-        if (!spell.m_spellInfo || spell.IsCastByItem())
+        if (!observation.spellRuntimeId || !observation.actorGuid ||
+            !observation.spellId || !observation.mapLifetimeGeneration)
             return;
 
-        // PartyBotMapObserver has already consumed the production value-only
-        // prepare event and recorded its bridge-owned correlation. Mirror that
-        // value into Spell only inside this simulator observer so the legacy
-        // Core-backed integration fixtures can keep asserting their old trace
-        // shape while the fixture suite is migrated to the value registry.
-        if (dynamic_cast<PartyBotAI*>(player.AI()))
-        {
-            Map* const map = player.GetMap();
-            if (!map)
-                return;
-            SpellActionCorrelation correlation;
-            if (!CopyPartyBotSpellActionCorrelation(
-                    spell.GetRuntimeIdentityGeneration(),
-                    player.GetObjectGuid().GetRawValue(),
-                    map->GetId(), map->GetInstanceId(),
-                    map->GetLifetimeGeneration(), correlation))
-                return;
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.actorGuid));
+        Map* const map = player ? player->GetMap() : nullptr;
+        if (!map || map->GetId() != observation.mapId ||
+            map->GetInstanceId() != observation.instanceId ||
+            map->GetLifetimeGeneration() != observation.mapLifetimeGeneration)
+            return;
 
-            spell.SetPartyBotTraceCorrelation(
-                correlation.actionId, correlation.encounterId,
-                correlation.targetGuid, correlation.engineAction);
-            std::lock_guard<std::mutex> lock(m_correlationsMutex);
-            m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] =
-                correlation;
+        SpellActionCorrelation correlation;
+        if (dynamic_cast<PartyBotAI*>(player->AI()))
+        {
+            if (!CopyPartyBotSpellActionCorrelation(
+                    observation.spellRuntimeId, observation.actorGuid,
+                    observation.mapId, observation.instanceId,
+                    observation.mapLifetimeGeneration, correlation))
+                return;
+            RecordSimulatorSpellActionCorrelation(
+                observation.spellRuntimeId, correlation);
             return;
         }
 
         SimulatorSpellLifecycleProbe* const probe =
-            dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
+            dynamic_cast<SimulatorSpellLifecycleProbe*>(player->AI());
         if (!probe)
             return;
 
@@ -170,34 +249,23 @@ public:
         uint64 traceTargetGuid = 0;
         bool engineAction = false;
         uint64 const actionId = probe->OnSpellCastPreparing(
-            &spell, spell.m_spellInfo->Id,
-            spell.m_targets.getUnitTargetGuid().GetRawValue(),
-            encounterId, traceTargetGuid, engineAction);
-        if (actionId || encounterId || traceTargetGuid || engineAction)
-        {
-            spell.SetPartyBotTraceCorrelation(
-                actionId, encounterId, traceTargetGuid, engineAction);
-            if (Map* const map = player.GetMap())
-            {
-                SpellActionCorrelation correlation;
-                correlation.actorGuid = player.GetObjectGuid().GetRawValue();
-                correlation.actionId = actionId;
-                correlation.encounterId = encounterId;
-                correlation.targetGuid = traceTargetGuid;
-                correlation.spellId = spell.m_spellInfo->Id;
-                correlation.mapId = map->GetId();
-                correlation.instanceId = map->GetInstanceId();
-                correlation.mapLifetimeGeneration = map->GetLifetimeGeneration();
-                correlation.engineAction = engineAction;
-                if (RecordPartyBotSpellActionCorrelation(
-                        spell.GetRuntimeIdentityGeneration(), correlation))
-                {
-                    std::lock_guard<std::mutex> lock(m_correlationsMutex);
-                    m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] =
-                        correlation;
-                }
-            }
-        }
+            observation, encounterId, traceTargetGuid, engineAction);
+        if (!actionId && !encounterId && !traceTargetGuid && !engineAction)
+            return;
+
+        correlation.actorGuid = observation.actorGuid;
+        correlation.actionId = actionId;
+        correlation.encounterId = encounterId;
+        correlation.targetGuid = traceTargetGuid;
+        correlation.spellId = observation.spellId;
+        correlation.mapId = observation.mapId;
+        correlation.instanceId = observation.instanceId;
+        correlation.mapLifetimeGeneration = observation.mapLifetimeGeneration;
+        correlation.engineAction = engineAction;
+        if (RecordPartyBotSpellActionCorrelation(
+                observation.spellRuntimeId, correlation))
+            RecordSimulatorSpellActionCorrelation(
+                observation.spellRuntimeId, correlation);
     }
 
     void OnPlayerSpellFinished(
@@ -208,14 +276,9 @@ public:
             return;
 
         SpellActionCorrelation correlation;
-        {
-            std::lock_guard<std::mutex> lock(m_correlationsMutex);
-            auto const it = m_spellCorrelations.find(observation.spellRuntimeId);
-            if (it == m_spellCorrelations.end())
-                return;
-            correlation = it->second;
-            m_spellCorrelations.erase(it);
-        }
+        if (!TakeSimulatorSpellActionCorrelation(
+                observation.spellRuntimeId, correlation))
+            return;
 
         if (correlation.actorGuid != observation.actorGuid ||
             correlation.spellId != observation.spellId)
@@ -233,12 +296,7 @@ public:
             correlation.mapId, correlation.instanceId,
             correlation.mapLifetimeGeneration);
     }
-
-private:
-    std::mutex m_correlationsMutex;
-    std::map<CoreRuntime::SpellRuntimeId, SpellActionCorrelation> m_spellCorrelations;
 };
-
 class ScopedSimulatorSpellLifecycleObserver
 {
 public:
@@ -248,6 +306,7 @@ public:
     {
         if (m_registered)
             UnregisterMapRuntimeObserver(&m_observer);
+        ClearSimulatorSpellActionCorrelations();
     }
     bool IsRegistered() const { return m_registered; }
 
@@ -1532,10 +1591,12 @@ public:
         : PlayerAI(player), m_authorize(authorize),
           m_actionId(actionId), m_encounterId(encounterId) {}
 
-    uint64 OnSpellCastPreparing(Spell const* /*spell*/, uint32 /*spellId*/,
-                                uint64 coreTargetGuid, uint64& encounterId,
-                                uint64& traceTargetGuid, bool& engineAction) override
+    uint64 OnSpellCastPreparing(
+        PlayerSpellPreparingObservation const& observation,
+        uint64& encounterId, uint64& traceTargetGuid,
+        bool& engineAction) override
     {
+        uint64 const coreTargetGuid = observation.targetGuid;
         encounterId = m_encounterId;
         traceTargetGuid = coreTargetGuid;
         engineAction = true;
@@ -1600,10 +1661,12 @@ public:
         : PlayerAI(player), m_authorize(authorize),
           m_actionId(actionId), m_encounterId(encounterId) {}
 
-    uint64 OnSpellCastPreparing(Spell const* /*spell*/, uint32 /*spellId*/,
-                                uint64 coreTargetGuid, uint64& encounterId,
-                                uint64& traceTargetGuid, bool& engineAction) override
+    uint64 OnSpellCastPreparing(
+        PlayerSpellPreparingObservation const& observation,
+        uint64& encounterId, uint64& traceTargetGuid,
+        bool& engineAction) override
     {
+        uint64 const coreTargetGuid = observation.targetGuid;
         ++prepareCalls;
         m_targetGuid = coreTargetGuid;
         encounterId = m_encounterId;
@@ -2388,10 +2451,13 @@ class SimulatorSpellLifecycleProbeAI final : public PlayerAI, public SimulatorSp
 public:
     explicit SimulatorSpellLifecycleProbeAI(Player* player) : PlayerAI(player) {}
 
-    uint64 OnSpellCastPreparing(Spell const* /*spell*/, uint32 spellId,
-                                uint64 coreTargetGuid, uint64& encounterId,
-                                uint64& traceTargetGuid, bool& engineAction) override
+    uint64 OnSpellCastPreparing(
+        PlayerSpellPreparingObservation const& observation,
+        uint64& encounterId, uint64& traceTargetGuid,
+        bool& engineAction) override
     {
+        uint32 const spellId = observation.spellId;
+        uint64 const coreTargetGuid = observation.targetGuid;
         encounterId = 0;
         traceTargetGuid = 0;
         engineAction = false;
@@ -2448,10 +2514,11 @@ public:
     explicit SimulatorOwnCastObserverAI(Player* player) : PlayerAI(player) {}
 
     uint64 OnSpellCastPreparing(
-        Spell const* /*spell*/, uint32 /*spellId*/, uint64 coreTargetGuid,
+        PlayerSpellPreparingObservation const& observation,
         uint64& encounterId, uint64& traceTargetGuid,
         bool& engineAction) override
     {
+        uint64 const coreTargetGuid = observation.targetGuid;
         encounterId = 0x50424f54ull;
         traceTargetGuid = coreTargetGuid;
         engineAction = true;
@@ -2844,7 +2911,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             spellObserver.finishCount == 1;
         Spell* currentAfterStale = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
         replacementPreserved = currentAfterStale &&
-            currentAfterStale->GetPartyBotTraceActionId() == replacementActionId;
+            GetSimulatorSpellTraceActionId(currentAfterStale) == replacementActionId;
     }
 
     bool currentSelected = false;
@@ -7346,9 +7413,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 failedSpell->GetCastTime() > 0 &&
                                 failedSpell->GetCastedTime() ==
                                     static_cast<uint32>(failedSpell->GetCastTime()) &&
-                                failedSpell->GetPartyBotTraceActionId() ==
+                                GetSimulatorSpellTraceActionId(failedSpell) ==
                                     f55gFailedActionId &&
-                                failedSpell->IsPartyBotTraceEngineAction() &&
+                                IsSimulatorSpellEngineAction(failedSpell) &&
                                 f55gHasReservation(f55gFailedActionId,
                                     f55gPriestGuid, f55gPriestGuid, f55gSpell->Id) &&
                                 f55gCountSpellEvents(failedSpell) == 1u;
@@ -7465,9 +7532,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 interruptedSpell->GetCastTime() > 0 &&
                                 interruptedSpell->GetCastedTime() ==
                                     static_cast<uint32>(interruptedSpell->GetCastTime()) &&
-                                interruptedSpell->GetPartyBotTraceActionId() ==
+                                GetSimulatorSpellTraceActionId(interruptedSpell) ==
                                     f55gInterruptedActionId &&
-                                interruptedSpell->IsPartyBotTraceEngineAction() &&
+                                IsSimulatorSpellEngineAction(interruptedSpell) &&
                                 f55gHasReservation(f55gInterruptedActionId,
                                     f55gPriestGuid, f55gPriestGuid, f55gSpell->Id) &&
                                 f55gCountSpellEvents(interruptedSpell) == 1u;
@@ -7671,9 +7738,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                     f55nSpell->GetCastTime() > 0 &&
                                     f55nSpell->GetCastedTime() ==
                                         static_cast<uint32>(f55nSpell->GetCastTime()) &&
-                                    f55nSpell->GetPartyBotTraceActionId() ==
+                                    GetSimulatorSpellTraceActionId(f55nSpell) ==
                                         f55nActionId &&
-                                    f55nSpell->IsPartyBotTraceEngineAction() &&
+                                    IsSimulatorSpellEngineAction(f55nSpell) &&
                                     f55gHasReservation(f55nActionId,
                                         f55gPriestGuid, f55gPriestGuid,
                                         f55gSpell->Id) &&
@@ -7918,11 +7985,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 f55oTraceBound = f55oCastAccepted &&
                                     f55oSpell->getState() == SPELL_STATE_PREPARING &&
                                     f55oSpell->GetCastTime() > 0 &&
-                                    f55oSpell->GetPartyBotTraceActionId() ==
+                                    GetSimulatorSpellTraceActionId(f55oSpell) ==
                                         f55oActionId &&
-                                    f55oSpell->GetPartyBotTraceEncounterId() ==
+                                    GetSimulatorSpellTraceEncounterId(f55oSpell) ==
                                         f55oOldEncounterId &&
-                                    f55oSpell->IsPartyBotTraceEngineAction() &&
+                                    IsSimulatorSpellEngineAction(f55oSpell) &&
                                     f55gHasReservation(f55oActionId,
                                         f55gPriestGuid, f55gPriestGuid,
                                         f55gSpell->Id) &&
@@ -16627,7 +16694,7 @@ if (f54mPassed)
                     Spell* pendingSpell = spellEvent
                         ? spellEvent->GetSpell() : nullptr;
                     if (pendingSpell &&
-                        pendingSpell->GetPartyBotTraceActionId() == f57aActionId)
+                        GetSimulatorSpellTraceActionId(pendingSpell) == f57aActionId)
                         ++count;
                 }
                 return count;
@@ -16874,7 +16941,7 @@ if (f54mPassed)
                         Spell* const pendingSpell =
                             spellEvent ? spellEvent->GetSpell() : nullptr;
                         if (pendingSpell &&
-                            pendingSpell->GetPartyBotTraceActionId() == f57bActionId)
+                            GetSimulatorSpellTraceActionId(pendingSpell) == f57bActionId)
                             ++count;
                     }
                     return count;
@@ -17491,7 +17558,7 @@ if (f54mPassed)
                         Spell* const pendingSpell =
                             spellEvent ? spellEvent->GetSpell() : nullptr;
                         if (pendingSpell &&
-                            pendingSpell->GetPartyBotTraceActionId() == actionId)
+                            GetSimulatorSpellTraceActionId(pendingSpell) == actionId)
                             ++count;
                     }
                     return count;
@@ -17785,7 +17852,7 @@ if (f54mPassed)
                         Spell* const pendingSpell =
                             spellEvent ? spellEvent->GetSpell() : nullptr;
                         if (pendingSpell &&
-                            pendingSpell->GetPartyBotTraceActionId() == actionId)
+                            GetSimulatorSpellTraceActionId(pendingSpell) == actionId)
                             ++count;
                     }
                     return count;
@@ -18932,7 +18999,7 @@ if (f54mPassed)
                     Spell* const pendingSpell =
                         spellEvent ? spellEvent->GetSpell() : nullptr;
                     if (pendingSpell &&
-                        pendingSpell->GetPartyBotTraceActionId() == actionId)
+                        GetSimulatorSpellTraceActionId(pendingSpell) == actionId)
                         ++count;
                 }
                 return count;
@@ -19875,7 +19942,7 @@ if (f54mPassed)
                 Spell* pendingSpell =
                     spellEvent ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f55bActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f55bActionId)
                     ++count;
             }
             return count;
@@ -20199,7 +20266,7 @@ if (f54mPassed)
             {
                 SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
                 Spell* pending = spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pending && pending->GetPartyBotTraceActionId() == f55cActionId)
+                if (pending && GetSimulatorSpellTraceActionId(pending) == f55cActionId)
                     ++count;
             }
             return count;
@@ -20490,7 +20557,7 @@ if (f54mPassed)
             {
                 SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
                 Spell* pending = spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pending && pending->GetPartyBotTraceActionId() == f55dActionId)
+                if (pending && GetSimulatorSpellTraceActionId(pending) == f55dActionId)
                     ++count;
             }
             return count;
@@ -20825,7 +20892,7 @@ if (f54mPassed)
                 Spell* pendingSpell = spellEvent
                     ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f54qActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f54qActionId)
                     ++count;
             }
             return count;
@@ -21036,7 +21103,7 @@ if (f54mPassed)
                 Spell* pendingSpell =
                     spellEvent ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f54rActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f54rActionId)
                     ++count;
             }
             return count;
@@ -21345,7 +21412,7 @@ if (f54mPassed)
                 Spell* pendingSpell =
                     spellEvent ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f54sActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f54sActionId)
                     ++count;
             }
             return count;
@@ -21695,7 +21762,7 @@ if (f54mPassed)
                 SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
                 Spell* pendingSpell = spellEvent ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f54tActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f54tActionId)
                     ++count;
             }
             return count;
@@ -22281,7 +22348,7 @@ if (f54mPassed)
                 SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
                 Spell* pendingSpell = spellEvent ? spellEvent->GetSpell() : nullptr;
                 if (pendingSpell &&
-                    pendingSpell->GetPartyBotTraceActionId() == f54uActionId)
+                    GetSimulatorSpellTraceActionId(pendingSpell) == f54uActionId)
                     ++count;
             }
             return count;
@@ -46326,10 +46393,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
                                         ownerAI->m_pendingGroupRaidActionSpellBound &&
                                         currentHealSpell &&
-                                        currentHealSpell->GetPartyBotTraceActionId() == actionId &&
-                                        currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                        GetSimulatorSpellTraceActionId(currentHealSpell) == actionId &&
+                                        GetSimulatorSpellTraceTargetGuid(currentHealSpell) ==
                                             recipientGuid20 &&
-                                        currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                        IsSimulatorSpellEngineAction(currentHealSpell) &&
                                         currentHealSpell->m_spellInfo &&
                                         currentHealSpell->m_spellInfo->Id == healSpell20->Id;
                                     bool const completedSpellBound =
@@ -46403,10 +46470,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         ownerAI->m_pendingGroupRaidCoreActionId == actionId &&
                                         ownerAI->m_pendingGroupRaidActionSpellBound &&
                                         currentHealSpell &&
-                                        currentHealSpell->GetPartyBotTraceActionId() == actionId &&
-                                        currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                        GetSimulatorSpellTraceActionId(currentHealSpell) == actionId &&
+                                        GetSimulatorSpellTraceTargetGuid(currentHealSpell) ==
                                             recipientGuid20 &&
-                                        currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                        IsSimulatorSpellEngineAction(currentHealSpell) &&
                                         currentHealSpell->m_spellInfo &&
                                         currentHealSpell->m_spellInfo->Id == healSpell20->Id;
                                 }
@@ -46461,7 +46528,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     SpellEvent* spellEvent =
                                         dynamic_cast<SpellEvent*>(event.second);
                                     if (!spellEvent || !spellEvent->GetSpell() ||
-                                        spellEvent->GetSpell()->GetPartyBotTraceActionId() !=
+                                        GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) !=
                                             actionId)
                                         continue;
                                     ++healActionSpellEventCount;
@@ -46478,7 +46545,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             dynamic_cast<SpellEvent*>(event.second);
                                         if (!spellEvent || !spellEvent->GetSpell())
                                             continue;
-                                        if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                        if (GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
                                             actionId)
                                             return true;
                                     }
@@ -48293,7 +48360,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                 dynamic_cast<SpellEvent*>(event.second);
                                             if (!spellEvent || !spellEvent->GetSpell())
                                                 continue;
-                                            if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                            if (GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
                                                 phase5CoreActionFailedId)
                                             {
                                                 ++failedActionSpellEventCount;
@@ -48315,7 +48382,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                     dynamic_cast<SpellEvent*>(event.second);
                                                 if (!spellEvent || !spellEvent->GetSpell())
                                                     continue;
-                                                if (spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                if (GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
                                                     phase5CoreActionFailedId)
                                                     return true;
                                             }
@@ -49815,11 +49882,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         phase6eActionId &&
                                     phase6dHealerAI->m_pendingGroupRaidActionSpellBound &&
                                     currentHealSpell &&
-                                    currentHealSpell->GetPartyBotTraceActionId() ==
+                                    GetSimulatorSpellTraceActionId(currentHealSpell) ==
                                         phase6eActionId &&
-                                    currentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                    GetSimulatorSpellTraceTargetGuid(currentHealSpell) ==
                                         recipient->GetObjectGuid().GetRawValue() &&
-                                    currentHealSpell->IsPartyBotTraceEngineAction() &&
+                                    IsSimulatorSpellEngineAction(currentHealSpell) &&
                                     currentHealSpell->m_spellInfo &&
                                     currentHealSpell->m_spellInfo->Id == healSpell->Id;
 
@@ -49880,7 +49947,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     SpellEvent* spellEvent =
                                         dynamic_cast<SpellEvent*>(event.second);
                                     if (!spellEvent || !spellEvent->GetSpell() ||
-                                        spellEvent->GetSpell()->GetPartyBotTraceActionId() !=
+                                        GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) !=
                                             phase6eActionId)
                                         continue;
                                     ++phase6eMatchingEventCount;
@@ -49909,7 +49976,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             : -1,
                                         static_cast<unsigned long long>(
                                             phase6ePostHealSpell
-                                                ? phase6ePostHealSpell->GetPartyBotTraceActionId()
+                                                ? GetSimulatorSpellTraceActionId(phase6ePostHealSpell)
                                                 : 0u),
                                         phase6eMatchingEventCount,
                                         phase6eFinishedEventCount,
@@ -50228,11 +50295,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         phase6gActionId &&
                                                     phase6fSecondHealerAI->m_pendingGroupRaidActionSpellBound &&
                                                     secondCurrentHealSpell &&
-                                                    secondCurrentHealSpell->GetPartyBotTraceActionId() ==
+                                                    GetSimulatorSpellTraceActionId(secondCurrentHealSpell) ==
                                                         phase6gActionId &&
-                                                    secondCurrentHealSpell->GetPartyBotTraceTargetGuid() ==
+                                                    GetSimulatorSpellTraceTargetGuid(secondCurrentHealSpell) ==
                                                         recipient->GetObjectGuid().GetRawValue() &&
-                                                    secondCurrentHealSpell->IsPartyBotTraceEngineAction() &&
+                                                    IsSimulatorSpellEngineAction(secondCurrentHealSpell) &&
                                                     secondCurrentHealSpell->m_spellInfo &&
                                                     secondCurrentHealSpell->m_spellInfo->Id ==
                                                         healSpell->Id;
@@ -50570,11 +50637,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         phase6fSecondHealerAI->m_pendingGroupRaidCoreActionId ==
                                                             actionIdOut &&
                                                         phase6fSecondHealerAI->m_pendingGroupRaidActionSpellBound &&
-                                                        attemptSpell->GetPartyBotTraceActionId() ==
+                                                        GetSimulatorSpellTraceActionId(attemptSpell) ==
                                                             actionIdOut &&
-                                                        attemptSpell->GetPartyBotTraceTargetGuid() ==
+                                                        GetSimulatorSpellTraceTargetGuid(attemptSpell) ==
                                                             recipient->GetObjectGuid().GetRawValue() &&
-                                                        attemptSpell->IsPartyBotTraceEngineAction() &&
+                                                        IsSimulatorSpellEngineAction(attemptSpell) &&
                                                         attemptSpell->m_spellInfo &&
                                                         attemptSpell->m_spellInfo->Id == healSpell->Id &&
                                                         healSpell->GetCastTime(secondHealActor) > 0u;
@@ -50727,7 +50794,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                         SpellEvent* spellEvent =
                                                             dynamic_cast<SpellEvent*>(event.second);
                                                         if (spellEvent && spellEvent->GetSpell() &&
-                                                            spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                            GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
                                                                 actionIdOut)
                                                             ++matchingEvents;
                                                     }
@@ -50992,11 +51059,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                                 phase6fSecondHealerAssignmentId.value &&
                                                                             phase6fSecondHealerAI->m_pendingGroupRaidOwnerBindingGeneration ==
                                                                                 phase6jOldBinding &&
-                                                                            oldRootSpell->GetPartyBotTraceActionId() ==
+                                                                            GetSimulatorSpellTraceActionId(oldRootSpell) ==
                                                                                 phase6jOldActionId &&
-                                                                            oldRootSpell->GetPartyBotTraceTargetGuid() ==
+                                                                            GetSimulatorSpellTraceTargetGuid(oldRootSpell) ==
                                                                                 phase6jRecipientGuid &&
-                                                                            oldRootSpell->IsPartyBotTraceEngineAction() &&
+                                                                            IsSimulatorSpellEngineAction(oldRootSpell) &&
                                                                             oldRootSpell->m_spellInfo &&
                                                                             oldRootSpell->m_spellInfo->Id == healSpell->Id &&
                                                                             healSpell->GetCastTime(secondHealActor) > 0u;
@@ -51223,7 +51290,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                                             SpellEvent* spellEvent =
                                                                                                 dynamic_cast<SpellEvent*>(event.second);
                                                                                             if (spellEvent && spellEvent->GetSpell() &&
-                                                                                                spellEvent->GetSpell()->GetPartyBotTraceActionId() ==
+                                                                                                GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
                                                                                                     phase6jOldActionId)
                                                                                                 ++matchingOldSpellEvents;
                                                                                         }

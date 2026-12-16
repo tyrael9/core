@@ -3425,11 +3425,6 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                 NotifyPlayerSpellPreparing(observation);
             }
 
-            // Simulator compatibility only: retain the old borrowed hook for
-            // deferred-policy fixtures and legacy Spell trace assertions. The
-            // production PartyBot bridge subscribes only to the value event.
-            if (!m_partyBotTraceActionId)
-                NotifyPlayerSpellPreparingLegacySimulator(*player, *this);
         }
 
     m_delayed = m_spellInfo->speed > 0.0f || CanDelaySpellDueToBatching();
@@ -3442,8 +3437,9 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         m_triggeredByAuraBasePoints = triggeredByAura->GetBasePoints();
     }
 
-    if (m_partyBotTraceEngineAction && m_partyBotTraceActionId &&
-        !m_CastItem && m_casterUnit && m_casterUnit->IsPlayer())
+    // The passive prepare event publishes SpellRuntimeId to the owning-Map
+    // bridge. PlayerAI resolves its own pending action from bridge-owned state.
+    if (!m_CastItem && m_casterUnit && m_casterUnit->IsPlayer())
     {
         if (Player* player = m_casterUnit->ToPlayer())
         {
@@ -4170,7 +4166,6 @@ bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets)
     // spell: Mod Confuse + Transform + Dispel Mechanic. Admit only that exact
     // profile, with all three effects constrained to the same hostile unit.
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
-        !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
         !m_partyBotDeferredCrowdControlEffectsRequested ||
         m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript || !m_spellInfo ||
@@ -4240,7 +4235,6 @@ bool Spell::IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets)
 bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const
 {
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
-        !m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
         !m_partyBotDeferredDirectDamageEffectsRequested ||
         m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript || !m_spellInfo ||
@@ -4340,8 +4334,7 @@ bool Spell::IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) c
         !m_spellInfo->IsPositiveSpell(caster, recipient))
         return false;
 
-    if (!m_partyBotTraceEngineAction || !m_partyBotTraceActionId ||
-        m_IsTriggeredSpell || m_triggeredByAuraSpell ||
+    if (m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript ||
         m_spellInfo->ScriptId != 0 || m_spellInfo->speed != 0.0f ||
         m_channeled || m_autoRepeat ||
@@ -5391,17 +5384,14 @@ void Spell::finish(bool ok)
         Player* const tracePlayer = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
         PlayerAI* const traceAI = tracePlayer ? tracePlayer->AI() : nullptr;
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSpellAdmission] deferred finish observer state: spell=%u actionId=%llu encounterId=%llu casterUnit=%u casterPlayer=%u casterAI=%u casterAIPtr=%p success=%u traceInterrupted=%u engineAction=%u.",
+            "[PartyBotSpellAdmission] deferred finish observer state: spell=%u casterUnit=%u casterPlayer=%u casterAI=%u casterAIPtr=%p success=%u interrupted=%u.",
             m_spellInfo ? m_spellInfo->Id : 0u,
-            static_cast<unsigned long long>(m_partyBotTraceActionId),
-            static_cast<unsigned long long>(m_partyBotTraceEncounterId),
             m_casterUnit ? 1u : 0u,
             tracePlayer ? 1u : 0u,
             traceAI ? 1u : 0u,
             static_cast<void*>(traceAI),
             ok ? 1u : 0u,
-            m_wasInterrupted ? 1u : 0u,
-            m_partyBotTraceEngineAction ? 1u : 0u);
+            m_wasInterrupted ? 1u : 0u);
     }
 
     if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)

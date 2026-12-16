@@ -79,12 +79,6 @@ void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observati
         o.OnPlayerSpellPreparing(observation);
     });
 }
-void NotifyPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell)
-{
-    NotifyObservers([&player,&spell](MapRuntimeObserver& o) {
-        o.OnPlayerSpellPreparingLegacySimulator(player, spell);
-    });
-}
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation)
 {
     NotifyObservers([&observation](MapRuntimeObserver& o) {

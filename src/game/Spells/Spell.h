@@ -295,11 +295,6 @@ class Spell
         SpellCastTargets m_targets;
         CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
         bool m_wasInterrupted = false; // generic Core outcome fact
-        // Optional PartyBot trace correlation copied from the owning PlayerAI.
-        uint64 m_partyBotTraceActionId = 0;
-        uint64 m_partyBotTraceEncounterId = 0;
-        uint64 m_partyBotTraceTargetGuid = 0;
-        bool m_partyBotTraceEngineAction = false;
         bool m_partyBotDeferredEffectsRequested = false;
         bool m_partyBotDeferredDirectDamageEffectsRequested = false;
         bool m_partyBotDeferredDirectDamageContextCaptured = false;
@@ -328,15 +323,6 @@ class Spell
         std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
         bool m_partyBotDeferredEffectsCommitted = false;
         uint32 m_partyBotDeferredInterruptFlags = 0;
-        void SetPartyBotTraceCorrelation(uint64 actionId, uint64 encounterId,
-                                         uint64 targetGuid, bool engineAction)
-        {
-            m_partyBotTraceActionId = actionId;
-            m_partyBotTraceEncounterId = encounterId;
-            m_partyBotTraceTargetGuid = targetGuid;
-            m_partyBotTraceEngineAction = engineAction;
-        }
-
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }
@@ -360,15 +346,6 @@ class Spell
         bool IsTriggeredSpellWithRedundentData() const;     // use for ignore some spell data for triggered spells like cast time, some triggered spells have redundent copy data from main spell for client use purpose
 
         CurrentSpellTypes GetCurrentContainer() const;
-
-        // Stable value-only identity for the PartyBotEngine action that owns
-        // this root Spell. These identifiers are copied into PartySnapshot;
-        // no Spell pointer crosses the map-thread execution boundary.
-        uint64 GetPartyBotTraceActionId() const { return m_partyBotTraceActionId; }
-        uint64 GetPartyBotTraceEncounterId() const { return m_partyBotTraceEncounterId; }
-        uint64 GetPartyBotTraceTargetGuid() const { return m_partyBotTraceTargetGuid; }
-        bool IsPartyBotTraceEngineAction() const { return m_partyBotTraceEngineAction; }
-        bool HasPartyBotDeferredImpactContext() const { return m_partyBotDeferredImpactContextCaptured; }
 
         // caster types:
         // formal spell caster, in game source of spell affects cast

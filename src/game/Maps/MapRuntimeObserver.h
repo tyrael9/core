@@ -5,7 +5,6 @@
 #include "Runtime/CoreRuntimeIdentity.h"
 class Map;
 class Player;
-class Spell;
 class Unit;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
@@ -69,12 +68,8 @@ public:
     // on the movement owner's thread. False means finalization was interrupted.
     virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
                                          bool, float) {}
-    // Production prepare reporting is passive and value-only. The explicitly
-    // named borrowed callback survives only as a simulator compatibility seam
-    // for legacy deferred fixtures and old trace assertions; production Bot
-    // bridges must never subscribe to it.
+    // Spell preparation is reported as copied values only.
     virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&) {}
-    virtual void OnPlayerSpellPreparingLegacySimulator(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
     // Passive item-use facts carry the actor's stable GUID and Core-owned identities;
     virtual void OnPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
@@ -95,7 +90,6 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance);
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
-void NotifyPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
 void NotifyPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
 void NotifyPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);

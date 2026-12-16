@@ -15,6 +15,7 @@
 */
 
 #include "PartyBotAI.h"
+#include "PartyBotMapObserver.h"
 #include "Config/Config.h"
 #include "Player.h"
 #include "Map.h"
@@ -2387,13 +2388,20 @@ bool PartyBotAI::StartCrowdControl(
 bool PartyBotAI::OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell)
 {
     using namespace PartyBotEngine;
-    if (!spell || !me || !m_pendingCrowdControlActionId ||
+    PartyBotEngine::SpellActionCorrelation correlation;
+    Map* const spellMap = me ? me->GetMap() : nullptr;
+    if (!spell || !me || !spellMap || !m_pendingCrowdControlActionId ||
         !m_pendingCrowdControlSpellBound ||
-        !spell->IsPartyBotTraceEngineAction() ||
-        spell->GetPartyBotTraceActionId() != m_pendingCrowdControlActionId ||
-        spell->GetPartyBotTraceEncounterId() != m_pendingCrowdControlEncounterId ||
-        spell->GetPartyBotTraceTargetGuid() != m_pendingCrowdControlTargetGuid ||
         spell->m_casterUnit != me || !spell->m_spellInfo ||
+        !PartyBotEngine::CopyPartyBotSpellActionCorrelation(
+            spell->GetRuntimeIdentityGeneration(),
+            me->GetObjectGuid().GetRawValue(), spellMap->GetId(),
+            spellMap->GetInstanceId(), spellMap->GetLifetimeGeneration(),
+            correlation) ||
+        !correlation.engineAction ||
+        correlation.actionId != m_pendingCrowdControlActionId ||
+        correlation.encounterId != m_pendingCrowdControlEncounterId ||
+        correlation.targetGuid != m_pendingCrowdControlTargetGuid ||
         spell->m_spellInfo->Id != m_pendingCrowdControlSpellId ||
         m_pendingCrowdControlSpellId != 118u ||
         !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
@@ -2472,35 +2480,49 @@ bool PartyBotAI::OnCrowdControlSpellCastPreImpactAuthorize(Spell const* spell)
 PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
     Spell const* spell)
 {
-    if (spell && m_pendingCrowdControlActionId &&
-        spell->IsPartyBotTraceEngineAction() &&
-        spell->GetPartyBotTraceActionId() == m_pendingCrowdControlActionId)
-        return PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact;
-
-    if (!spell || !m_pendingDirectDamageActionId ||
-        !spell->IsPartyBotTraceEngineAction() ||
-        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId)
+    Map* const map = me ? me->GetMap() : nullptr;
+    if (!spell || !me || !map || spell->m_casterUnit != me)
         return PlayerSpellCastAdmissionPolicy::Unmanaged;
 
-    // Once the exact pending Engine action ID matches, keep this root cast
-    // on the deferred/fail-closed path even if spell/target/encounter metadata
-    // differs. The typed pre-impact hook rejects the mismatch; never let it
-    // fall back to unmanaged Core damage effects.
-    return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
+    PartyBotEngine::SpellActionCorrelation correlation;
+    if (!PartyBotEngine::CopyPartyBotSpellActionCorrelation(
+            spell->GetRuntimeIdentityGeneration(),
+            me->GetObjectGuid().GetRawValue(), map->GetId(),
+            map->GetInstanceId(), map->GetLifetimeGeneration(), correlation) ||
+        !correlation.engineAction)
+        return PlayerSpellCastAdmissionPolicy::Unmanaged;
+
+    // ActionId is resolved by the bridge using Core's opaque SpellRuntimeId.
+    // A pending action match selects the fail-closed transaction; mismatched
+    // spell/target/encounter metadata is rejected by its pre-impact gate.
+    if (m_pendingCrowdControlActionId &&
+        correlation.actionId == m_pendingCrowdControlActionId)
+        return PlayerSpellCastAdmissionPolicy::DeferCrowdControlEffectsUntilImpact;
+
+    if (m_pendingDirectDamageActionId &&
+        correlation.actionId == m_pendingDirectDamageActionId)
+        return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
+
+    return PlayerSpellCastAdmissionPolicy::Unmanaged;
 }
 
 bool PartyBotAI::OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell)
 {
     using namespace PartyBotEngine;
-    if (!spell || !me || !m_pendingDirectDamageActionId ||
+    PartyBotEngine::SpellActionCorrelation correlation;
+    Map* const spellMap = me ? me->GetMap() : nullptr;
+    if (!spell || !me || !spellMap || !m_pendingDirectDamageActionId ||
         !m_pendingDirectDamageSpellBound ||
-        !spell->IsPartyBotTraceEngineAction() ||
-        spell->GetPartyBotTraceActionId() != m_pendingDirectDamageActionId ||
-        spell->GetPartyBotTraceEncounterId() !=
-            m_pendingDirectDamageEncounterId ||
-        spell->GetPartyBotTraceTargetGuid() !=
-            m_pendingDirectDamageTargetGuid ||
         spell->m_casterUnit != me || !spell->m_spellInfo ||
+        !PartyBotEngine::CopyPartyBotSpellActionCorrelation(
+            spell->GetRuntimeIdentityGeneration(),
+            me->GetObjectGuid().GetRawValue(), spellMap->GetId(),
+            spellMap->GetInstanceId(), spellMap->GetLifetimeGeneration(),
+            correlation) ||
+        !correlation.engineAction ||
+        correlation.actionId != m_pendingDirectDamageActionId ||
+        correlation.encounterId != m_pendingDirectDamageEncounterId ||
+        correlation.targetGuid != m_pendingDirectDamageTargetGuid ||
         spell->m_spellInfo->Id != m_pendingDirectDamageSpellId ||
         m_pendingDirectDamageSpellId != 585u ||
         !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||

@@ -102,26 +102,15 @@ if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*\*' "$ROOT/src/g
     exit 1
 fi
 
-# Production Spell preparation is a copied value event. The borrowed callback
-# is explicitly named as a simulator-only deferred-transaction compatibility
-# seam; the PartyBot bridge must never subscribe to it or write into Spell.
-prepare_observer_files=(
-    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
-    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
-)
-if grep -nE 'OnPlayerSpellPreparing[[:space:]]*[(][[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${prepare_observer_files[@]}"; then
-    echo "::error::Production Spell prepare observer must carry value-only facts."
+# Action correlation must live in the bridge/simulator registry, never on Core Spell.
+spell_trace_coupling_refs="$(grep -RIlE 'm_partyBotTrace|GetPartyBotTrace|IsPartyBotTrace|SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator|NotifyPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$spell_trace_coupling_refs" ]]; then
+    echo "::error::Bot trace identity or borrowed prepare callback escaped Core Spell."
+    printf '%s\\n' "$spell_trace_coupling_refs"
     exit 1
 fi
-if grep -nE 'OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
-    echo "::error::Production PartyBot bridge subscribed to legacy borrowed prepare callback."
-    exit 1
-fi
-if grep -nE 'SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
-    echo "::error::Production PartyBot bridge must not write correlation back into Core Spell."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: production Spell prepare observation is value-only and bridge-owned."
+echo "[CoreBoundary] PASS: Core Spell has no Bot trace identity and no borrowed prepare callback."
+
 
 # The observer contracts must stay passive: no action admission, authorization,
 # pre-impact policy or Engine action identity is allowed in these generic APIs.
@@ -173,31 +162,7 @@ fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
 echo "[CoreBoundary] PASS: transitional Spell Engine imports match the explicit allow-list."
 
-# Keep the borrowed prepare callback and Spell trace projection strictly
-# confined to the documented simulator-compatibility files. The production
-# observer remains value-only; no new Core or bridge call site may use this seam.
-legacy_prepare_refs="$(grep -RIlE 'OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_legacy_prepare_refs="$(printf '%s\n' \
-    'src/game/Maps/MapRuntimeObserver.cpp' \
-    'src/game/Maps/MapRuntimeObserver.h' \
-    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp')"
-if [[ "$legacy_prepare_refs" != "$expected_legacy_prepare_refs" ]]; then
-    echo "::error::Borrowed simulator prepare callback escaped its explicit compatibility allow-list."
-    diff -u <(printf '%s\n' "$expected_legacy_prepare_refs") <(printf '%s\n' "$legacy_prepare_refs") || true
-    exit 1
-fi
-echo "[CoreBoundary] PASS: borrowed Spell prepare callback remains confined to the simulator compatibility seam."
 
-spell_trace_writer_refs="$(grep -RIlE 'SetPartyBotTraceCorrelation[[:space:]]*[(]' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_spell_trace_writer_refs="$(printf '%s\n' \
-    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp' \
-    'src/game/Spells/Spell.h')"
-if [[ "$spell_trace_writer_refs" != "$expected_spell_trace_writer_refs" ]]; then
-    echo "::error::Core Spell trace setter gained a writer outside the simulator compatibility fixture."
-    diff -u <(printf '%s\n' "$expected_spell_trace_writer_refs") <(printf '%s\n' "$spell_trace_writer_refs") || true
-    exit 1
-fi
-echo "[CoreBoundary] PASS: temporary Core Spell trace projection is written only by the simulator compatibility fixture."
 
 
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

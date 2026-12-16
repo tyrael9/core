@@ -9,6 +9,16 @@ class RecordingMapObserver final : public MapRuntimeObserver
 public:
     void OnWorldMapUpdateStarting() override { ++starts; }
     void OnWorldMapUpdateFinished() override { ++finishes; }
+    void OnPointMovementFinished(Unit* mover, std::uint64_t identity,
+        std::uint32_t pointId, bool naturalCompletion, float finalDistance) override
+    {
+        ++movementFinished;
+        lastMover = mover;
+        lastMovementIdentity = identity;
+        lastMovementPointId = pointId;
+        lastMovementNaturalCompletion = naturalCompletion;
+        lastMovementFinalDistance = finalDistance;
+    }
     void OnPlayerItemUseStarted(Player* p, std::uint64_t dispatchId, std::uint64_t itemGuid,
         std::uint32_t entry, std::uint32_t count, std::uint8_t bag, std::uint8_t slot, std::uint8_t requested) override
     { ++itemUseStarts; assert(!p); lastDispatchId=dispatchId; lastItemGuid=itemGuid; lastEntry=entry; lastCount=count; lastBag=bag; lastItemSlot=slot; lastRequested=requested; }
@@ -23,6 +33,12 @@ public:
     void OnPlayerItemUseMutation(Player* p, std::uint64_t identity, PlayerItemUseMutationObservation const& event) override
     { ++mutations; assert(!p); lastSpellIdentity=identity; lastMutation=event; }
     unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
+    unsigned movementFinished=0;
+    Unit* lastMover=nullptr;
+    std::uint64_t lastMovementIdentity=0;
+    std::uint32_t lastMovementPointId=0;
+    bool lastMovementNaturalCompletion=false;
+    float lastMovementFinalDistance=0.0f;
     std::uint64_t lastDispatchId=0,lastSpellIdentity=0,lastItemGuid=0;
     std::uint32_t lastEntry=0,lastCount=0,lastSpellId=0;
     std::uint8_t lastBag=0,lastItemSlot=0,lastRequested=0,lastSlot=0xff;
@@ -97,6 +113,8 @@ int main()
     NotifyPlayerItemUseMutation(nullptr,9002,mutation);
     NotifyPlayerItemUseChildFinished(nullptr,9002,2374,true,false);
     NotifyPlayerItemUseDispatchFinished(nullptr,9001);
+    NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
+    assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
     assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
     assert(mapObserver.mutations == 0 && mapObserverSecond.mutations == 0);
@@ -129,6 +147,13 @@ int main()
     assert(mapObserverSecond.mutations==1 && mapObserverSecond.lastMutation.kind==PlayerItemUseMutationKind::ReagentConsumed && mapObserverSecond.lastMutation.beforeCount==3 && mapObserverSecond.lastMutation.afterCount==2);
     assert(mapObserverSecond.childFinished==1 && mapObserverSecond.lastSpellId==2374 && mapObserverSecond.lastSuccess && !mapObserverSecond.lastInterrupted);
     assert(mapObserverSecond.dispatchFinished==1 && mapObserverSecond.lastDispatchId==9001);
+    NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
+    NotifyPointMovementFinished(nullptr,8002,19,false,4.5f);
+    assert(mapObserverSecond.movementFinished==2);
+    assert(mapObserverSecond.lastMover==nullptr && mapObserverSecond.lastMovementIdentity==8002);
+    assert(mapObserverSecond.lastMovementPointId==19);
+    assert(!mapObserverSecond.lastMovementNaturalCompletion &&
+           mapObserverSecond.lastMovementFinalDistance==4.5f);
     assert(UnregisterMapRuntimeObserver(&mapObserverSecond));
     return 0;
 }

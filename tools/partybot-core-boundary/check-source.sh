@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # Ratchet only the Core seams already migrated behind generic observers.
 # Intentionally excluded until their own refactors are complete:
-# Spell, PlayerAI, Movement, Group, World, ScriptMgr and Master.
+# Spell, PlayerAI, Group, World, ScriptMgr and Master.
 generic_core_files=(
     "src/game/Maps/Map.cpp"
     "src/game/Maps/Map.h"
@@ -17,6 +17,10 @@ generic_core_files=(
     "src/game/AI/PlayerDamageObserver.h"
     "src/game/AI/PlayerDamageObserver.cpp"
     "src/game/Objects/SpellCaster.cpp"
+    "src/game/Movement/MotionMaster.h"
+    "src/game/Movement/MotionMaster.cpp"
+    "src/game/Movement/PointMovementGenerator.h"
+    "src/game/Movement/PointMovementGenerator.cpp"
 )
 
 for relative_path in "${generic_core_files[@]}"; do
@@ -49,6 +53,20 @@ for relative_path in "${item_use_generic_files[@]}"; do
     fi
 done
 
+# Movement correlation is a generic Core request identity and terminal value;
+# Engine Action/Encounter identity must stay in the PlayerBots bridge.
+movement_generic_files=(
+    "$ROOT/src/game/Movement/MotionMaster.h"
+    "$ROOT/src/game/Movement/MotionMaster.cpp"
+    "$ROOT/src/game/Movement/PointMovementGenerator.h"
+    "$ROOT/src/game/Movement/PointMovementGenerator.cpp"
+    "$ROOT/src/game/AI/PlayerAI.h"
+)
+if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovementResult|PlayerPointMovementResult|m_engineActionId|m_engineEncounterId|engineArrivalTolerance' "${movement_generic_files[@]}"; then
+    echo "::error::Engine-specific movement correlation found in generic Core movement/AI APIs."
+    exit 1
+fi
+
 # The observer contracts must stay passive: no action admission, authorization,
 # pre-impact policy or Engine action identity is allowed in these generic APIs.
 observer_headers=(
@@ -62,4 +80,5 @@ fi
 
 echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
 echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
+echo "[CoreBoundary] PASS: movement correlation uses generic Core identities and passive terminal observations."
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

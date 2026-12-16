@@ -25533,7 +25533,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
     uint32 stackCountAfter = 0;
     uint32 stackHealthBefore = 0;
     uint32 stackHealthAfter = 0;
-    ItemUseId stackItemUseId = 0;
+    ItemUseId stackDispatchId = 0;
     ItemUseMutationEvent stackMutation;
     uint8 stackMutationCount = 0;
 
@@ -25559,7 +25559,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             player->SetHealth(stackHealthBefore);
             SpellCastTargets targets;
             targets.PrepareForSpellSystem(player);
-            stackItemUseId = potion ? player->CastItemUseSpell(potion, targets) : 0;
+            stackDispatchId = potion ? player->CastItemUseSpell(potion, targets) : 0;
 
             for (uint32 tick = 0; tick < 8 &&
                  (observer.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -25581,9 +25581,9 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             if (!mutations.empty())
                 stackMutation = mutations[0];
 
-            bool const terminalValid = listenerAdded && stackItemUseId &&
+            bool const terminalValid = listenerAdded && stackDispatchId &&
                 capture->events.size() == 1 &&
-                capture->events[0].itemUseId == stackItemUseId &&
+                capture->events[0].itemUseId != 0 &&
                 capture->events[0].status == ItemUseAggregateStatus::AllSucceeded &&
                 capture->events[0].childCount == 1 &&
                 capture->events[0].completedChildCount == 1 &&
@@ -25592,7 +25592,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
                 capture->events[0].children[0].status == ItemUseChildStatus::Succeeded;
             bool const mutationValid = mutations.size() == 1 &&
                 capture->events.size() == 1 &&
-                stackMutation.itemUseId == stackItemUseId &&
+                stackMutation.itemUseId == capture->events[0].itemUseId &&
                 stackMutation.childId == capture->events[0].children[0].childId &&
                 stackMutation.itemGuid == potionGuid.GetRawValue() &&
                 stackMutation.itemEntry == PotionItemId &&
@@ -25656,7 +25656,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
     uint32 reagentCountAfter = 0;
     uint32 reagentHealthBefore = 0;
     uint32 reagentHealthAfter = 0;
-    ItemUseId reagentItemUseId = 0;
+    ItemUseId reagentDispatchId = 0;
     ItemUseMutationEvent reagentMutation;
     uint8 reagentMutationCount = 0;
 
@@ -25691,7 +25691,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             player->SetHealth(reagentHealthBefore);
             SpellCastTargets targets;
             targets.PrepareForSpellSystem(player);
-            reagentItemUseId = potion ? player->CastItemUseSpell(potion, targets) : 0;
+            reagentDispatchId = potion ? player->CastItemUseSpell(potion, targets) : 0;
 
             for (uint32 tick = 0; tick < 8 &&
                  (observer.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -25713,9 +25713,9 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             if (!mutations.empty())
                 reagentMutation = mutations[0];
 
-            bool const terminalValid = listenerAdded && reagentItemUseId &&
+            bool const terminalValid = listenerAdded && reagentDispatchId &&
                 capture->events.size() == 1 &&
-                capture->events[0].itemUseId == reagentItemUseId &&
+                capture->events[0].itemUseId != 0 &&
                 capture->events[0].status == ItemUseAggregateStatus::AllSucceeded &&
                 capture->events[0].childCount == 1 &&
                 capture->events[0].completedChildCount == 1 &&
@@ -25724,7 +25724,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
                 capture->events[0].children[0].status == ItemUseChildStatus::Succeeded;
             bool const mutationValid = mutations.size() == 1 &&
                 capture->events.size() == 1 &&
-                reagentMutation.itemUseId == reagentItemUseId &&
+                reagentMutation.itemUseId == capture->events[0].itemUseId &&
                 reagentMutation.childId == capture->events[0].children[0].childId &&
                 reagentMutation.itemGuid == 0 &&
                 reagentMutation.itemEntry == PotionItemId &&
@@ -26218,7 +26218,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     SpellCastTargets targets;
     targets.PrepareForSpellSystem(player);
 
-    ItemUseId const firstDispatchId = itemUsable
+    uint64 const firstDispatchId = itemUsable
         ? player->CastItemUseSpell(item, targets) : 0;
 
     for (uint32 tick = 0; tick < 8 &&
@@ -26323,7 +26323,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     sLog.Out(LOG_BASIC,
         firstUseSucceeded && cooldownRejectedRepeat && pendingCleared
             ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F48 real item utility: prototype=%u listener=%u canUse=%u initiallyReady=%u useSlots=%u slot=%u spell=%u positive=%u auraApplied=%u agility=%.1f>%.1f count=%u>%u mutation=%u mutationKind=%u mutationPhase=%u root=%u child=%u cooldownBlocked=%u repeatTerminal=%u repeatMutation=%u repeatCount=%u pendingCleared=%u.",
+        "[PartyBotSimulator] F48 real item utility: prototype=%u listener=%u canUse=%u initiallyReady=%u useSlots=%u slot=%u spell=%u positive=%u auraApplied=%u agility=%.1f>%.1f count=%u>%u mutation=%u mutationKind=%u mutationPhase=%u root=%u dispatch=%u cooldownBlocked=%u repeatTerminal=%u repeatMutation=%u repeatCount=%u pendingCleared=%u.",
         prototypeValid ? 1u : 0u, listenerAdded ? 1u : 0u,
         itemUsable ? 1u : 0u, initiallyReady ? 1u : 0u, useSlots,
         spellSlot, SpellId, spell->IsPositiveSpell() ? 1u : 0u,

@@ -3169,8 +3169,9 @@ bool PartyBotAI::BindPointMovementRequest(
         arrivalTolerance <= 0.0f ||
         m_activeEngineActionId != actionId ||
         m_activeEngineActionEncounterId != encounterId ||
-        m_activeEngineActionTargetGuid || m_activeEngineActionSpellId ||
-        m_activeEngineActionSpellBound ||
+        (m_activeEngineActionTargetGuid &&
+         m_activeEngineActionTargetGuid != actorGuid) ||
+        m_activeEngineActionSpellId || m_activeEngineActionSpellBound ||
         m_pendingPointMovementRequests.size() >= 16 ||
         m_pendingPointMovementRequests.find(requestIdentity) !=
             m_pendingPointMovementRequests.end() ||

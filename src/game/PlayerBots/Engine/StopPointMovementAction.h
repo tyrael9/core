@@ -13,9 +13,9 @@
 
 namespace PartyBotEngine
 {
-// Cancel only the exact Engine-owned point move copied into the value snapshot.
-// Ordinary/legacy PointMovementGenerator instances have no Engine correlation
-// and are never eligible for this action.
+// Cancel only the exact Bot-owned point-movement request copied into the value
+// snapshot. Ordinary/legacy PointMovementGenerator instances have no bridge
+// identity and are never eligible for this action.
 class StopPointMovementAction final : public CoreAction
 {
 public:

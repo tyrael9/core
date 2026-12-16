@@ -14,8 +14,8 @@
 
 namespace PartyBotEngine
 {
-// Start a bounded, actor-only point move through Core's Engine-correlated
-// MotionMaster entry point. A successful Execute means the request was
+// Start a bounded, actor-only point move through Core's generic request-token
+// observer seam. Action/Encounter correlation remains in the Bot bridge. A successful Execute means the request was
 // accepted; only the later typed PointMovementTerminalEvent can prove arrival.
 class MovePointAction final : public CoreAction
 {

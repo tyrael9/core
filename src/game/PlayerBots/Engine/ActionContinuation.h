@@ -52,7 +52,7 @@ struct ActionDependencyPrerequisite
     bool requiredAttempted = true;
     std::uint32_t pointId = 0;
     PointMovementTerminalStatus requiredMovementStatus = PointMovementTerminalStatus::Reached;
-    ItemUseId itemUseId = 0;
+    ItemUseId itemUseId{};
     ItemUseAggregateStatus requiredItemUseStatus = ItemUseAggregateStatus::AllSucceeded;
 };
 

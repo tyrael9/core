@@ -573,7 +573,7 @@ void TestItemUseAggregateWaitsForFanoutClosure()
     ItemUseAggregateTracker tracker;
     ItemUseId root = {};
     assert(tracker.Begin(ItemUseRequest(), root) == ItemUseTrackerResult::Accepted);
-    assert(root != 0);
+    assert(static_cast<bool>(root));
 
     ItemUseChildId first = {}, second = {};
     assert(tracker.RegisterChild(root, 0, 439, false, first) ==
@@ -963,7 +963,7 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     ItemUseId root = {};
     assert(engine.BeginItemUse(ItemUseRequest(), root) ==
            ItemUseTrackerResult::Accepted);
-    assert(root != 0);
+    assert(static_cast<bool>(root));
     assert(engine.GetPendingItemUseCount() == 1);
 
     ItemUseChildId child = {};
@@ -1976,7 +1976,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
         ItemUseTerminalEvent terminal;
         terminal.actionId = 8804;
         terminal.encounterId = f.coordinator.GetEncounterId();
-        terminal.itemUseId = 9001;
+        terminal.itemUseId = ItemUseId(9001);
         terminal.actorGuid = f.bot.guid;
         terminal.status = ItemUseAggregateStatus::AllSucceeded;
         terminal.occurredAtMs = 1100;
@@ -2024,7 +2024,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
         prerequisite.source = ActionDependencyEventSource::ItemUseTerminal;
         prerequisite.actionId = 8805;
         prerequisite.encounterId = f.coordinator.GetEncounterId();
-        prerequisite.itemUseId = 9002;
+        prerequisite.itemUseId = ItemUseId(9002);
         prerequisite.requiredItemUseStatus = ItemUseAggregateStatus::AllSucceeded;
         request.prerequisites.push_back(prerequisite);
         ActionCandidate continuation = Candidate(
@@ -2039,7 +2039,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
         ItemUseTerminalEvent unrelated;
         unrelated.actionId = prerequisite.actionId;
         unrelated.encounterId = prerequisite.encounterId;
-        unrelated.itemUseId = 9003;
+        unrelated.itemUseId = ItemUseId(9003);
         unrelated.status = ItemUseAggregateStatus::AllSucceeded;
         unrelated.occurredAtMs = 1100;
         engine.NotifyItemUseTerminal(unrelated);
@@ -2075,7 +2075,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
         prerequisite.source = ActionDependencyEventSource::ItemUseTerminal;
         prerequisite.actionId = 8806;
         prerequisite.encounterId = f.coordinator.GetEncounterId();
-        prerequisite.itemUseId = 9004;
+        prerequisite.itemUseId = ItemUseId(9004);
         prerequisite.requiredItemUseStatus = ItemUseAggregateStatus::AllSucceeded;
         request.prerequisites.push_back(prerequisite);
         ActionCandidate continuation = Candidate(

@@ -156,7 +156,7 @@ public:
     ItemUseTrackerResult Begin(
         ItemUseRequestDescriptor const& request, ItemUseId& itemUseId)
     {
-        itemUseId = 0;
+        itemUseId = ItemUseId{};
         if (!request.actorGuid || !request.itemGuid || !request.itemEntry ||
             !request.lifetimeMs || request.lifetimeMs > MaxLifetimeMs ||
             (request.requestedSpellSlot != UnknownSlot &&
@@ -182,7 +182,7 @@ public:
         ItemUseId itemUseId, std::uint8_t slotIndex, std::uint32_t spellId,
         bool triggered, ItemUseChildId& childId)
     {
-        childId = 0;
+        childId = ItemUseChildId{};
         Root* root = FindRoot(itemUseId);
         if (!root)
             return WasRecentlySettled(itemUseId)
@@ -553,8 +553,8 @@ private:
     std::vector<ItemUseMutationEvent> m_mutations;
     std::array<ItemUseId, RecentSettledCapacity> m_recentlySettled{};
     std::size_t m_nextSettledSlot = 0;
-    ItemUseId m_nextRootId = 1;
-    ItemUseChildId m_nextChildId = 1;
+    std::uint64_t m_nextRootId = 1;
+    std::uint64_t m_nextChildId = 1;
     std::uint32_t m_droppedMutationEvents = 0;
 };
 } // namespace PartyBotEngine

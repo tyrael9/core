@@ -22,6 +22,7 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -72,25 +73,28 @@ public:
     void OnPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted) override
     {
-        Map* const map = player.GetMap();
-        if (!map || !spell.m_spellInfo)
+        if (!spell.m_spellInfo)
             return;
 
         PartyBotEngine::SpellActionCorrelation correlation;
         {
             std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
-            auto const it = m_spellCorrelations.find(
-                spell.GetRuntimeIdentityGeneration());
+            CoreRuntime::SpellRuntimeId const spellRuntimeId =
+                spell.GetRuntimeIdentityGeneration();
+            auto const it = m_spellCorrelations.find(spellRuntimeId);
             if (it == m_spellCorrelations.end())
                 return;
             correlation = it->second;
             m_spellCorrelations.erase(it);
+            m_detachedSpellCorrelations.erase(spellRuntimeId);
         }
 
+        // The correlation's Map identity describes where the action started.
+        // A live Root SpellEvent may outlast a non-destructive detach/rebind
+        // (and even the origin Map). Deliver its terminal to the same Player AI;
+        // that AI/Group authority rejects the predecessor OwnerBindingGeneration.
         if (correlation.actorGuid != player.GetObjectGuid().GetRawValue() ||
-            correlation.mapId != map->GetId() ||
-            correlation.instanceId != map->GetInstanceId() ||
-            correlation.mapLifetimeGeneration != map->GetLifetimeGeneration())
+            correlation.spellId != spell.m_spellInfo->Id)
             return;
 
         bool hasTargetMissCondition = false;
@@ -457,13 +461,46 @@ public:
         {
             std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
             for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
-                if (it->second.actorGuid == actorGuid &&
+            {
+                bool const belongsToLeavingBinding =
+                    it->second.actorGuid == actorGuid &&
                     it->second.mapId == map.GetId() &&
                     it->second.instanceId == map.GetInstanceId() &&
-                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration())
-                    it = m_spellCorrelations.erase(it);
-                else
+                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration();
+                if (!belongsToLeavingBinding)
+                {
                     ++it;
+                    continue;
+                }
+
+                // Preserve only a correlation whose exact Spell is still live
+                // in a Core current-spell slot. Map::Remove(false) intentionally
+                // leaves that SpellEvent intact; its later terminal must reach
+                // PartyBotAI so the old owner binding can be rejected and cleared.
+                bool liveRootSpell = false;
+                for (uint32 slot = 0; slot < CURRENT_MAX_SPELL; ++slot)
+                {
+                    Spell* const currentSpell =
+                        player.GetCurrentSpell(static_cast<CurrentSpellTypes>(slot));
+                    if (currentSpell &&
+                        currentSpell->GetRuntimeIdentityGeneration() == it->first)
+                    {
+                        liveRootSpell = true;
+                        break;
+                    }
+                }
+
+                if (liveRootSpell)
+                {
+                    m_detachedSpellCorrelations.insert(it->first);
+                    ++it;
+                }
+                else
+                {
+                    m_detachedSpellCorrelations.erase(it->first);
+                    it = m_spellCorrelations.erase(it);
+                }
+            }
         }
         {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
@@ -514,10 +551,16 @@ public:
             for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
                 if (it->second.mapId == map.GetId() &&
                     it->second.instanceId == map.GetInstanceId() &&
-                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration())
+                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration() &&
+                    m_detachedSpellCorrelations.find(it->first) ==
+                        m_detachedSpellCorrelations.end())
+                {
                     it = m_spellCorrelations.erase(it);
+                }
                 else
+                {
                     ++it;
+                }
         }
         {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
@@ -618,6 +661,7 @@ public:
             !correlation.mapLifetimeGeneration)
             return false;
         std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+        m_detachedSpellCorrelations.erase(spellRuntimeId);
         m_spellCorrelations[spellRuntimeId] = correlation;
         return true;
     }
@@ -636,7 +680,10 @@ public:
             it->second.mapId == mapId &&
             it->second.instanceId == instanceId &&
             it->second.mapLifetimeGeneration == mapLifetimeGeneration)
+        {
             m_spellCorrelations.erase(it);
+            m_detachedSpellCorrelations.erase(spellRuntimeId);
+        }
     }
 
     bool CopySpellCorrelation(
@@ -672,6 +719,7 @@ private:
     }
     mutable std::mutex m_spellCorrelationMutex;
     std::map<CoreRuntime::SpellRuntimeId,PartyBotEngine::SpellActionCorrelation> m_spellCorrelations;
+    std::set<CoreRuntime::SpellRuntimeId> m_detachedSpellCorrelations;
     std::mutex m_itemUseMutex;
     std::map<CoreRuntime::ItemUseDispatchId,ItemUseDispatchCorrelation> m_itemUseDispatches;
     std::map<CoreRuntime::SpellRuntimeId,ItemUseChildCorrelation> m_itemUseChildren;

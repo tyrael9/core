@@ -177,11 +177,10 @@ echo "[CoreBoundary] PASS: transitional Spell Engine imports match the explicit 
 # confined to the documented simulator-compatibility files. The production
 # observer remains value-only; no new Core or bridge call site may use this seam.
 legacy_prepare_refs="$(grep -RIlE 'OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_legacy_prepare_refs="$(printf '%s\n' \
-    'src/game/Maps/MapRuntimeObserver.cpp' \
-    'src/game/Maps/MapRuntimeObserver.h' \
-    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp' \
-    'src/game/Spells/Spell.cpp')"
+expected_legacy_prepare_refs="$(printf '%s\\n' \\
+    'src/game/Maps/MapRuntimeObserver.cpp' \\
+    'src/game/Maps/MapRuntimeObserver.h' \\
+    'src/game/PlayerBots/Engine/CoreCombatSimulator.cpp')"
 if [[ "$legacy_prepare_refs" != "$expected_legacy_prepare_refs" ]]; then
     echo "::error::Borrowed simulator prepare callback escaped its explicit compatibility allow-list."
     diff -u <(printf '%s\n' "$expected_legacy_prepare_refs") <(printf '%s\n' "$legacy_prepare_refs") || true

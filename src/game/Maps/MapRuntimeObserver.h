@@ -95,7 +95,7 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance);
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
-void NotifyPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell);
+void NotifyPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
 void NotifyPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
 void NotifyPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);

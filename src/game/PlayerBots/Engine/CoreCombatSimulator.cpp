@@ -25178,19 +25178,24 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 while (multiAI.m_partyBotEngine.PopItemUseMutationEvent(mutation))
                 {
                     ++mutationCount;
-                    bool const matchesFirstChild = mutation.slotIndex == spellSlot &&
+                    // Core's first, non-triggered child owns TakeCastItem().
+                    // That one call processes the whole prototype charge array,
+                    // so both slot mutations share its child identity while the
+                    // per-slot index distinguishes the two consumed charges.
+                    bool const matchesOwningChild =
                         mutation.childId == event.children[0].childId;
-                    bool const matchesSecondChild = mutation.slotIndex == multiSpellSlot &&
-                        mutation.childId == event.children[1].childId;
+                    bool const matchesFirstSlot = mutation.slotIndex == spellSlot;
+                    bool const matchesSecondSlot = mutation.slotIndex == multiSpellSlot;
                     if (mutation.itemUseId != event.itemUseId ||
                         mutation.kind != ItemUseMutationKind::ChargeChanged ||
-                        (!matchesFirstChild && !matchesSecondChild) ||
+                        !matchesOwningChild ||
+                        (!matchesFirstSlot && !matchesSecondSlot) ||
                         mutation.itemGuid != multiPotionGuid.GetRawValue() ||
                         mutation.beforeCharges != 2 || mutation.afterCharges != 1)
                         multiSlotFixturePassed = false;
-                    if (matchesFirstChild)
+                    if (matchesFirstSlot)
                         sawFirstCharge = true;
-                    if (matchesSecondChild)
+                    if (matchesSecondSlot)
                         sawSecondCharge = true;
                 }
                 multiMutationCount = mutationCount;

@@ -4,7 +4,7 @@
 **Date:** 2026-12-15 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`  
-**Audited source-code head:** `3c723f04bcf596f772c7fa198dcd3c0d96d56af2`  
+**Audited source-code head:** `3c723f04bcf596f772c7fa198dcd3c0d96d56af2`
 **Latest Trusted validation head:** `3aae5bbcd24f886869872cde8ad15782e26acc46`
 
 ## 1. Decision
@@ -162,3 +162,4 @@ H3/H5 Healer, Phase 7A Tank, Phase 7B DPS and Phase 8 encounter feature work rem
 - **2026-12-15 — generic movement runner and checkpoint sync:** updated the simulator wrapper to assert the generic Core request-token marker plus the Group snapshot ownership/restoration fields. The previous Trusted push reached simulator `passed=1` and clean GDB/timeout exits but failed only because the wrapper expected the removed Engine-specific marker; new Trusted aggregate evidence is still required.
 
 - **2026-12-15 — strongly typed item-use identity domains:** Core dispatch ID, Core Spell runtime ID, Engine item-use root ID and Engine child ID now use distinct StrongIdentity<Tag> types. The passive bridge is the sole mapping point. Compile-time type-trait assertions reject implicit conversions between numeric and cross-domain identities; new ARM64/Trusted validation is pending.
+- **2026-12-15 — strong-identity build follow-up and checkpoint sync:** the first full-build attempt on [ac704414](https://github.com/tyrael9/core/commit/ac70441477dcf9f2f0166c1ce842c45fa8659e9a) exposed a missed explicit Core Spell identity conversion in the GameObject caster constructor. [3c723f0](https://github.com/tyrael9/core/commit/3c723f04bcf596f772c7fa198dcd3c0d96d56af2) fixes that compile error; post-fix Trusted push [#49714663780](https://github.com/tyrael9/core/actions/runs/49714663780) and PR [#49714675507](https://github.com/tyrael9/core/actions/runs/49714675507) remain pending. The roadmap and audit now distinguish the latest implementation head from the last Trusted-accepted head.

@@ -959,6 +959,14 @@ if ! grep -Fq "[PartyBotSimulator] PASS: real Core Groups with mixed human/Bot W
     echo "[PartyBotSimulator] The Group/Raid Phase 2c 20/40-member multi-Map Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+f66m_cc_line="$(grep -F '[PartyBotSimulator] F66m Core CC action:' "$LOG_FILE" | tail -n 1)"
+for expected in "selected=1" "dispatched=1" "spellBound=1" "alwaysHitApplied=1" "spellRowRestored=1" "auraApplied=1" "terminalReleased=1" "lateDenied=1" "cleanup=1"; do
+    if [[ "$f66m_cc_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F66m deterministic Core CC lifecycle missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+
 for expected in "playerHeal=1" "smiteDamage=1" "dpsGroupSnapshot=1" "tankTauntCore=1" "tankThreatAcquisition=1" "tankAggroRecovery=1" "tankSustainedThreat=1" "tankSustainedPressure=1" "tankMultiTargetRetarget=1" "tankMultiTargetChurn=1" "tankMultiTargetRemoval=1" "tankMultiTargetStaleDispatch=1" "groupRaidScale=1" "groupRaidCoordination=1" "groupRaidHeal=1"; do
     if [[ "$test_map_stage_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] Test-map stage matrix missing $expected." | tee -a "$LOG_FILE"

@@ -37154,6 +37154,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         // coordinator and exact Core terminal listener.
         SpellEntry const* const f66mPolymorphSpell =
             sSpellMgr.GetSpellEntry(118u);
+        SpellEntry* const mutableF66mPolymorphSpell =
+            const_cast<SpellEntry*>(f66mPolymorphSpell);
+        uint32 const savedF66mPolymorphAttributesEx3 =
+            mutableF66mPolymorphSpell
+                ? mutableF66mPolymorphSpell->AttributesEx3 : 0u;
+        bool f66mAlwaysHitApplied = false;
+        bool f66mSpellRowRestored = false;
         bool f66mActionRegistered = false;
         bool f66mTriggerRegistered = false;
         bool f66mSnapshotValid = false;
@@ -37341,6 +37348,18 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             CandidateStatus::Selected;
                     if (f66mSelected)
                     {
+                        // This fixture validates the Bot/Core CC action lifecycle,
+                        // not combat hit RNG. Make Polymorph deterministic for this
+                        // simulator dispatch and restore the shared DBC row before
+                        // the late-aura denial case and all subsequent fixtures.
+                        if (mutableF66mPolymorphSpell)
+                        {
+                            mutableF66mPolymorphSpell->AttributesEx3 |=
+                                SPELL_ATTR_EX3_ALWAYS_HIT;
+                            f66mAlwaysHitApplied =
+                                (mutableF66mPolymorphSpell->AttributesEx3 &
+                                 SPELL_ATTR_EX3_ALWAYS_HIT) != 0;
+                        }
                         f66mEngine.ExecuteSelected(f66mContext, f66mReport);
                         CandidateEvaluation const& evaluation =
                             f66mReport.candidates[f66mIndex];
@@ -37405,6 +37424,14 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             ReservationType::CrowdControl,
                             engineCrowdControlTargetGuid, 0u,
                             WorldTimer::getMSTime());
+                }
+                if (mutableF66mPolymorphSpell)
+                {
+                    mutableF66mPolymorphSpell->AttributesEx3 =
+                        savedF66mPolymorphAttributesEx3;
+                    f66mSpellRowRestored =
+                        mutableF66mPolymorphSpell->AttributesEx3 ==
+                            savedF66mPolymorphAttributesEx3;
                 }
 
                 // Remove the successful control Aura, reset normal cooldown/GCD
@@ -37531,12 +37558,13 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mInitialCastIdle && f66mInitialSpellReady && f66mInitialGcdClear &&
             f66mActionRegistered && f66mTriggerRegistered &&
             f66mSelected && f66mDispatched && f66mSpellBound &&
+            f66mAlwaysHitApplied && f66mSpellRowRestored &&
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
             f66mLateSelected && f66mLateDispatched && f66mLateSpellBound &&
             f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
             f66mLateReservationReleased && f66mCleanup;
         sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
+            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u alwaysHitApplied=%u spellRowRestored=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
             f66mMageRoleInstalled ? 1u : 0u,
             f66mRoleRestored ? 1u : 0u,
             f66mSnapshotValid ? 1u : 0u,
@@ -37551,6 +37579,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mSelected ? 1u : 0u,
             f66mDispatched ? 1u : 0u,
             f66mSpellBound ? 1u : 0u,
+            f66mAlwaysHitApplied ? 1u : 0u,
+            f66mSpellRowRestored ? 1u : 0u,
             f66mContenderRejected ? 1u : 0u,
             f66mAuraApplied ? 1u : 0u,
             f66mTerminalReleased ? 1u : 0u,

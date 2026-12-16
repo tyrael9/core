@@ -161,6 +161,17 @@ void PlayerBotMgr::FlushEncounterTracesForShutdown()
     }
 }
 
+void PlayerBotMgr::Shutdown()
+{
+    // Preserve the established teardown order: finish encounter traces while
+    // Bot AIs are alive, retire Bot actors, then detach passive Map observers
+    // before World::KickAll begins ordinary Player teardown.
+    FlushEncounterTracesForShutdown();
+    DeleteAll();
+    UnregisterPartyBotDamageObserver();
+    UnregisterPartyBotMapObserver();
+}
+
 void PlayerBotMgr::DeleteAll()
 {
     m_stats.onlineCount = 0;

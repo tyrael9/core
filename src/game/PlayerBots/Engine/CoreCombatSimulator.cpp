@@ -129,10 +129,38 @@ public:
 class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
 {
 public:
-    void OnPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell) override
+    void OnPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell) override
     {
         if (!spell.m_spellInfo || spell.IsCastByItem())
             return;
+
+        // PartyBotMapObserver has already consumed the production value-only
+        // prepare event and recorded its bridge-owned correlation. Mirror that
+        // value into Spell only inside this simulator observer so the legacy
+        // Core-backed integration fixtures can keep asserting their old trace
+        // shape while the fixture suite is migrated to the value registry.
+        if (dynamic_cast<PartyBotAI*>(player.AI()))
+        {
+            Map* const map = player.GetMap();
+            if (!map)
+                return;
+            SpellActionCorrelation correlation;
+            if (!CopyPartyBotSpellActionCorrelation(
+                    spell.GetRuntimeIdentityGeneration(),
+                    player.GetObjectGuid().GetRawValue(),
+                    map->GetId(), map->GetInstanceId(),
+                    map->GetLifetimeGeneration(), correlation))
+                return;
+
+            spell.SetPartyBotTraceCorrelation(
+                correlation.actionId, correlation.encounterId,
+                correlation.targetGuid, correlation.engineAction);
+            std::lock_guard<std::mutex> lock(m_correlationsMutex);
+            m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] =
+                correlation;
+            return;
+        }
+
         SimulatorSpellLifecycleProbe* const probe =
             dynamic_cast<SimulatorSpellLifecycleProbe*>(player.AI());
         if (!probe)

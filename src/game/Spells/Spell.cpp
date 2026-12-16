@@ -3425,11 +3425,11 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
                 NotifyPlayerSpellPreparing(observation);
             }
 
-            // Compatibility only: the simulator still exercises the old
-            // deferred-admission transaction through this explicitly named
-            // borrowed hook. The production PartyBot bridge does not subscribe.
+            // Simulator compatibility only: retain the old borrowed hook for
+            // deferred-policy fixtures and legacy Spell trace assertions. The
+            // production PartyBot bridge subscribes only to the value event.
             if (!m_partyBotTraceActionId)
-                NotifyPlayerSpellPreparingLegacyDeferred(*player, *this);
+                NotifyPlayerSpellPreparingLegacySimulator(*player, *this);
         }
 
     m_delayed = m_spellInfo->speed > 0.0f || CanDelaySpellDueToBatching();

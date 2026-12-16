@@ -93,11 +93,11 @@ if grep -nE 'OnPlayerSpellPreparing[[:space:]]*[(][[:space:]]*(Player|Spell)[[:s
     echo "::error::Production Spell prepare observer must carry value-only facts."
     exit 1
 fi
-if grep -nE 'OnPlayerSpellPreparingLegacyDeferred' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+if grep -nE 'OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
     echo "::error::Production PartyBot bridge subscribed to legacy borrowed prepare callback."
     exit 1
 fi
-if grep -nE 'SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacyDeferred' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+if grep -nE 'SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
     echo "::error::Production PartyBot bridge must not write correlation back into Core Spell."
     exit 1
 fi

@@ -70,10 +70,11 @@ public:
     virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
                                          bool, float) {}
     // Production prepare reporting is passive and value-only. The explicitly
-    // named borrowed callback survives only for legacy deferred simulator
-    // fixtures and must not be used by the production Bot bridge.
+    // named borrowed callback survives only as a simulator compatibility seam
+    // for legacy deferred fixtures and old trace assertions; production Bot
+    // bridges must never subscribe to it.
     virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&) {}
-    virtual void OnPlayerSpellPreparingLegacyDeferred(Player&, Spell&) {}
+    virtual void OnPlayerSpellPreparingLegacySimulator(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
     // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
     virtual void OnPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}

@@ -79,7 +79,7 @@ void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observati
         o.OnPlayerSpellPreparing(observation);
     });
 }
-void NotifyPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell)
+void NotifyPlayerSpellPreparingLegacySimulator(Player& player, Spell& spell)
 {
     NotifyObservers([&player,&spell](MapRuntimeObserver& o) {
         o.OnPlayerSpellPreparingLegacyDeferred(player, spell);

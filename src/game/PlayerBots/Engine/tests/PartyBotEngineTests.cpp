@@ -559,11 +559,11 @@ ItemUseRequestDescriptor ItemUseRequest(
 void TestItemUseAggregateWaitsForFanoutClosure()
 {
     ItemUseAggregateTracker tracker;
-    ItemUseId root = 0;
+    ItemUseId root = {};
     assert(tracker.Begin(ItemUseRequest(), root) == ItemUseTrackerResult::Accepted);
     assert(root != 0);
 
-    ItemUseChildId first = 0, second = 0;
+    ItemUseChildId first = {}, second = {};
     assert(tracker.RegisterChild(root, 0, 439, false, first) ==
            ItemUseTrackerResult::Accepted);
     assert(tracker.RegisterChild(root, 2, 440, true, second) ==
@@ -612,9 +612,9 @@ void TestItemUseAggregateWaitsForFanoutClosure()
 void TestItemUseAggregateDelayedChildAndPartialOutcomes()
 {
     ItemUseAggregateTracker tracker;
-    ItemUseId root = 0;
+    ItemUseId root = {};
     assert(tracker.Begin(ItemUseRequest(), root) == ItemUseTrackerResult::Accepted);
-    ItemUseChildId first = 0, delayed = 0, failed = 0;
+    ItemUseChildId first = {}, delayed = {}, failed = {};
     assert(tracker.RegisterChild(root, 0, 439, false, first) ==
            ItemUseTrackerResult::Accepted);
     assert(tracker.RegisterChild(root, 1, 440, true, delayed) ==
@@ -650,9 +650,9 @@ void TestItemUseAggregateAllFailureAndInterruptStatuses()
 {
     ItemUseAggregateTracker tracker;
     ItemUseTerminalEvent terminal;
-    ItemUseId failedRoot = 0;
+    ItemUseId failedRoot = {};
     assert(tracker.Begin(ItemUseRequest(), failedRoot) == ItemUseTrackerResult::Accepted);
-    ItemUseChildId failedA = 0, failedB = 0;
+    ItemUseChildId failedA = {}, failedB = {};
     assert(tracker.RegisterChild(failedRoot, 0, 439, false, failedA) ==
            ItemUseTrackerResult::Accepted);
     assert(tracker.RegisterChild(failedRoot, 1, 440, true, failedB) ==
@@ -669,10 +669,10 @@ void TestItemUseAggregateAllFailureAndInterruptStatuses()
     assert(terminal.failedChildCount == 1);
     assert(terminal.interruptedChildCount == 1);
 
-    ItemUseId interruptedRoot = 0;
+    ItemUseId interruptedRoot = {};
     assert(tracker.Begin(ItemUseRequest(2000), interruptedRoot) ==
            ItemUseTrackerResult::Accepted);
-    ItemUseChildId interruptedA = 0, interruptedB = 0;
+    ItemUseChildId interruptedA = {}, interruptedB = {};
     assert(tracker.RegisterChild(interruptedRoot, 0, 439, false, interruptedA) ==
            ItemUseTrackerResult::Accepted);
     assert(tracker.RegisterChild(interruptedRoot, 1, 440, true, interruptedB) ==
@@ -691,9 +691,9 @@ void TestItemUseAggregateAllFailureAndInterruptStatuses()
 void TestItemUseAggregateRecordsMutationSeparately()
 {
     ItemUseAggregateTracker tracker;
-    ItemUseId root = 0;
+    ItemUseId root = {};
     assert(tracker.Begin(ItemUseRequest(), root) == ItemUseTrackerResult::Accepted);
-    ItemUseChildId child = 0;
+    ItemUseChildId child = {};
     assert(tracker.RegisterChild(root, 0, 439, false, child) ==
            ItemUseTrackerResult::Accepted);
 
@@ -773,7 +773,7 @@ void TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity()
 {
     ItemUseAggregateTracker tracker;
     ItemUseTerminalEvent terminal;
-    ItemUseId empty = 0;
+    ItemUseId empty = {};
     assert(tracker.Begin(ItemUseRequest(), empty) == ItemUseTrackerResult::Accepted);
     assert(tracker.MarkSlotSkipped(empty, 0) == ItemUseTrackerResult::Accepted);
     assert(tracker.MarkSlotSkipped(empty, 0) == ItemUseTrackerResult::SlotAlreadyReported);
@@ -787,7 +787,7 @@ void TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity()
         assert(tracker.Begin(ItemUseRequest(
             static_cast<std::uint32_t>(2000 + i)), active[i]) ==
             ItemUseTrackerResult::Accepted);
-    ItemUseId overflow = 0;
+    ItemUseId overflow = {};
     assert(tracker.Begin(ItemUseRequest(3000), overflow) == ItemUseTrackerResult::Full);
     for (std::size_t i = 0; i < ItemUseAggregateTracker::Capacity; ++i)
         assert(tracker.CloseDispatch(active[i], 4000, terminal) ==
@@ -797,11 +797,11 @@ void TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity()
 void TestItemUseAggregateLateChildCannotBeatDeadline()
 {
     ItemUseAggregateTracker tracker;
-    ItemUseId root = 0;
+    ItemUseId root = {};
     std::uint32_t const start = 0xfffffff0u;
     assert(tracker.Begin(ItemUseRequest(start, 40), root) ==
            ItemUseTrackerResult::Accepted);
-    ItemUseChildId child = 0;
+    ItemUseChildId child = {};
     assert(tracker.RegisterChild(root, 0, 439, false, child) ==
            ItemUseTrackerResult::Accepted);
 
@@ -825,7 +825,7 @@ void TestItemUseAggregateLateChildCannotBeatDeadline()
         ItemUseChildStatus::Succeeded, 0x00000019u, terminal) ==
         ItemUseTrackerResult::AlreadySettled);
 
-    ItemUseId closeRoot = 0;
+    ItemUseId closeRoot = {};
     assert(tracker.Begin(ItemUseRequest(3000, 100), closeRoot) ==
            ItemUseTrackerResult::Accepted);
     assert(tracker.RegisterChild(closeRoot, 0, 439, false, child) ==
@@ -840,11 +840,11 @@ void TestItemUseAggregateLateChildCannotBeatDeadline()
 void TestItemUseAggregateExpiryAndClockWrap()
 {
     ItemUseAggregateTracker tracker;
-    ItemUseId root = 0;
+    ItemUseId root = {};
     std::uint32_t const start = 0xfffffff0u;
     assert(tracker.Begin(ItemUseRequest(start, 40), root) ==
            ItemUseTrackerResult::Accepted);
-    ItemUseChildId child = 0;
+    ItemUseChildId child = {};
     assert(tracker.RegisterChild(root, 0, 439, false, child) ==
            ItemUseTrackerResult::Accepted);
     assert(!ItemUseAggregateTracker::IsExpired(0x00000010u, 0x00000018u));
@@ -948,13 +948,13 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     auto listener = std::make_shared<CaptureItemUseTerminalListener>();
     assert(engine.AddItemUseTerminalListener(listener));
 
-    ItemUseId root = 0;
+    ItemUseId root = {};
     assert(engine.BeginItemUse(ItemUseRequest(), root) ==
            ItemUseTrackerResult::Accepted);
     assert(root != 0);
     assert(engine.GetPendingItemUseCount() == 1);
 
-    ItemUseChildId child = 0;
+    ItemUseChildId child = {};
     assert(engine.RegisterItemUseChild(root, 0, 439, false, child) ==
            ItemUseTrackerResult::Accepted);
 

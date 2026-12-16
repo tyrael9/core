@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_ITEM_USE_AGGREGATE_H
 
 #include "DecisionTypes.h"
+#include "Runtime/StrongIdentity.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -11,8 +12,10 @@ namespace PartyBotEngine
 {
 // Engine-local logical root identity. It is not the Core dispatch identity
 // returned by Player::CastItemUseSpell or the Core Spell runtime identity.
-using ItemUseId = std::uint64_t;
-using ItemUseChildId = std::uint64_t;
+struct ItemUseRootIdentityTag {};
+struct ItemUseChildIdentityTag {};
+using ItemUseId = RuntimeIdentity::StrongIdentity<ItemUseRootIdentityTag>;
+using ItemUseChildId = RuntimeIdentity::StrongIdentity<ItemUseChildIdentityTag>;
 
 enum : std::size_t { ItemUseMaxSpellSlots = 5 };
 
@@ -83,7 +86,7 @@ struct ItemUseRequestDescriptor
 
 struct ItemUseChildRecord
 {
-    ItemUseChildId childId = 0;
+    ItemUseChildId childId{};
     std::uint8_t slotIndex = 0xff;
     std::uint32_t spellId = 0;
     bool triggered = false;
@@ -93,7 +96,7 @@ struct ItemUseChildRecord
 
 struct ItemUseTerminalEvent
 {
-    ItemUseId itemUseId = 0;
+    ItemUseId itemUseId{};
     ActionId actionId = 0;
     std::uint64_t encounterId = 0;
     Guid actorGuid = 0;
@@ -116,8 +119,8 @@ struct ItemUseTerminalEvent
 // carry no Core object pointers and may be drained separately from root results.
 struct ItemUseMutationEvent
 {
-    ItemUseId itemUseId = 0;
-    ItemUseChildId childId = 0;
+    ItemUseId itemUseId = ItemUseId{};
+    ItemUseChildId childId = ItemUseChildId{};
     Guid itemGuid = 0;
     std::uint32_t itemEntry = 0;
     ItemUseMutationKind kind = ItemUseMutationKind::CountChanged;
@@ -355,7 +358,7 @@ public:
     {
         m_roots.clear();
         m_mutations.clear();
-        m_recentlySettled.fill(0);
+        m_recentlySettled.fill(ItemUseId{});
         m_nextSettledSlot = 0;
         m_droppedMutationEvents = 0;
     }
@@ -372,7 +375,7 @@ public:
 private:
     struct Root
     {
-        ItemUseId id = 0;
+        ItemUseId id{};
         ItemUseRequestDescriptor request;
         std::uint32_t expiresAtMs = 0;
         std::uint8_t childCount = 0;
@@ -432,20 +435,20 @@ private:
     {
         for (std::size_t attempt = 0;
              attempt < Capacity + RecentSettledCapacity + 2; ++attempt) {
-            ItemUseId id = m_nextRootId++;
+            ItemUseId const id(m_nextRootId++);
             if (!m_nextRootId)
                 m_nextRootId = 1;
             if (id && !FindRoot(id) && !WasRecentlySettled(id))
                 return id;
         }
-        return 0;
+        return ItemUseId{};
     }
 
     ItemUseChildId AllocateChildId()
     {
         for (std::size_t attempt = 0;
              attempt < Capacity * MaxSpellSlots + 2; ++attempt) {
-            ItemUseChildId id = m_nextChildId++;
+            ItemUseChildId const id(m_nextChildId++);
             if (!m_nextChildId)
                 m_nextChildId = 1;
             if (!id)
@@ -460,7 +463,7 @@ private:
             if (!used)
                 return id;
         }
-        return 0;
+        return ItemUseChildId{};
     }
 
     static void BuildTerminal(
@@ -548,7 +551,7 @@ private:
 
     std::vector<Root> m_roots;
     std::vector<ItemUseMutationEvent> m_mutations;
-    std::array<ItemUseId, RecentSettledCapacity> m_recentlySettled{{0}};
+    std::array<ItemUseId, RecentSettledCapacity> m_recentlySettled{};
     std::size_t m_nextSettledSlot = 0;
     ItemUseId m_nextRootId = 1;
     ItemUseChildId m_nextChildId = 1;

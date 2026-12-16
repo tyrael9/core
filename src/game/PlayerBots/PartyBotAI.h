@@ -73,15 +73,15 @@ public:
     PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
         Spell const* spell) final;
     bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;
-    uint64 OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
+    PartyBotEngine::ItemUseId OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
-    uint64 OnItemUseChildPreparing(uint64 itemUseId, uint8 slotIndex,
+    PartyBotEngine::ItemUseChildId OnItemUseChildPreparing(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex,
         uint32 spellId, bool triggered);
-    void OnItemUseSlotSkipped(uint64 itemUseId, uint8 slotIndex);
-    void OnItemUseDispatchComplete(uint64 itemUseId);
-    void OnItemUseChildFinished(uint64 itemUseId, uint64 childId,
+    void OnItemUseSlotSkipped(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex);
+    void OnItemUseDispatchComplete(PartyBotEngine::ItemUseId itemUseId);
+    void OnItemUseChildFinished(PartyBotEngine::ItemUseId itemUseId, PartyBotEngine::ItemUseChildId childId,
         uint32 spellId, bool success, bool interrupted);
-    void OnItemUseMutation(uint64 itemUseId, uint64 childId, uint64 itemGuid,
+    void OnItemUseMutation(PartyBotEngine::ItemUseId itemUseId, PartyBotEngine::ItemUseChildId childId, uint64 itemGuid,
         uint32 itemEntry, uint8 kind, uint8 phase, uint8 slotIndex,
         uint32 beforeCount, uint32 afterCount, int32 beforeCharges,
         int32 afterCharges, bool itemExistsAfter);

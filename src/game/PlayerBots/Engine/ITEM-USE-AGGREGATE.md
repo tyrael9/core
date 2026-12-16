@@ -21,7 +21,7 @@ F42 status is now **accepted**. The follow-up Phase 1 code commit 6500035 change
 
 All retained state must be bounded and value-only. No `Player*`, `Spell*`, `Item*`, `Unit*` or `Map*` may be stored in the aggregate.
 
-**Identity domains are intentionally separate:** `Player::CastItemUseSpell` returns a Core dispatch identity used only by the passive observer bridge to match `Started` / child / `DispatchFinished` callbacks. `ItemUseAggregateTracker` allocates its own Engine-local `ItemUseId` when the bridge handles `Started`. Each Core `Spell` also has a separate opaque runtime identity used to key child finish/mutation callbacks. Never compare the Core dispatch identity or Spell runtime identity to an Engine `ItemUseId`/`ItemUseChildId`; the bridge is the only place that correlates them.
+**Identity domains are intentionally separate and now use distinct compile-time types:** `Player::CastItemUseSpell` returns `CoreRuntime::ItemUseDispatchId`, used only by the passive observer bridge to match `Started` / child / `DispatchFinished` callbacks. Each `Spell` carries a distinct `CoreRuntime::SpellRuntimeId`, used to key child finish/mutation callbacks. `ItemUseAggregateTracker` allocates its own Engine-local `PartyBotEngine::ItemUseId` and `PartyBotEngine::ItemUseChildId`. All four are `StrongIdentity<Tag>` specializations with explicit construction and no integer conversion; they cannot be assigned, compared or passed across domains by accident. The bridge is the only place that correlates Core IDs to Engine IDs.
 
 Root request record:
 

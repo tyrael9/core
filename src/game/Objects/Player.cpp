@@ -7366,11 +7366,11 @@ void Player::CastItemCombatSpell(Unit* Target, WeaponAttackType attType)
     }
 }
 
-uint64 Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets,
+CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets,
                                   uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)
 {
     ItemPrototype const* proto = item->GetProto();
-    std::uint64_t const dispatchId = NextCoreRuntimeIdentityGeneration();
+    CoreRuntime::ItemUseDispatchId const dispatchId(NextCoreRuntimeIdentityGeneration());
     NotifyPlayerItemUseStarted(this, dispatchId, item->GetObjectGuid().GetRawValue(),
         proto->ItemId, item->GetCount(), bagIndex, itemSlot, requestedSpellSlot);
     // Preserve Vanilla's all-ON_USE-slots fan-out and first-child trigger semantics.

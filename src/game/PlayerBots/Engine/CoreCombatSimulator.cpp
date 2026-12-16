@@ -24922,8 +24922,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
 
     SpellCastTargets validTargets;
     validTargets.PrepareForSpellSystem(successPlayer);
-    uint64 const successDispatchId = potion
-        ? successPlayer->CastItemUseSpell(potion, validTargets) : 0;
+    CoreRuntime::ItemUseDispatchId const successDispatchId = potion
+        ? successPlayer->CastItemUseSpell(potion, validTargets) : CoreRuntime::ItemUseDispatchId{};
 
     for (uint32 tick = 0; tick < 8 &&
          successPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
@@ -24944,9 +24944,9 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     while (successAI.m_partyBotEngine.PopItemUseMutationEvent(successMutation))
         ++successMutationCount;
     bool const successfulAggregate = successListenerAdded &&
-        successDispatchId != 0 &&
+        static_cast<bool>(successDispatchId) &&
         successItemUseCapture->events.size() == 1 &&
-        successItemUseCapture->events[0].itemUseId != 0 &&
+        static_cast<bool>(successItemUseCapture->events[0].itemUseId) &&
         successItemUseCapture->events[0].status ==
             ItemUseAggregateStatus::AllSucceeded &&
         successItemUseCapture->events[0].childCount == 1 &&
@@ -24977,10 +24977,10 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         successListenerAdded ? 1u : 0u,
         static_cast<unsigned long long>(potionGuid.GetRawValue()),
         potionPrototype->ItemId,
-        static_cast<unsigned long long>(successDispatchId),
+        static_cast<unsigned long long>(successDispatchId.Value()),
         static_cast<uint32>(successAI.m_partyBotEngine.GetPendingItemUseCount()),
         static_cast<uint32>(successItemUseCapture->events.size()),
-        static_cast<unsigned long long>(successEvent ? successEvent->itemUseId : 0u),
+        static_cast<unsigned long long>(successEvent ? successEvent->itemUseId.Value() : 0u),
         successEvent ? static_cast<uint32>(successEvent->status) : 255u,
         successEvent ? successEvent->childCount : 0u,
         successEvent ? successEvent->completedChildCount : 0u,
@@ -25034,8 +25034,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
 
     SpellCastTargets rejectedTargets;
     rejectedTargets.PrepareForSpellSystem(rejectedPlayer);
-    uint64 const rejectedDispatchId = noChargePotion
-        ? rejectedPlayer->CastItemUseSpell(noChargePotion, rejectedTargets) : 0;
+    CoreRuntime::ItemUseDispatchId const rejectedDispatchId = noChargePotion
+        ? rejectedPlayer->CastItemUseSpell(noChargePotion, rejectedTargets) : CoreRuntime::ItemUseDispatchId{};
 
     for (uint32 tick = 0; tick < 4 &&
          rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL); ++tick)
@@ -25052,9 +25052,9 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         rejectedPlayer->GetHealth() == rejectedHealthBefore &&
         rejectedPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
     bool const rejectedAggregate = rejectedListenerAdded &&
-        rejectedDispatchId != 0 &&
+        static_cast<bool>(rejectedDispatchId) &&
         rejectedItemUseCapture->events.size() == 1 &&
-        rejectedItemUseCapture->events[0].itemUseId != 0 &&
+        static_cast<bool>(rejectedItemUseCapture->events[0].itemUseId) &&
         rejectedItemUseCapture->events[0].status ==
             ItemUseAggregateStatus::AllFailed &&
         rejectedItemUseCapture->events[0].childCount == 1 &&
@@ -25082,7 +25082,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     uint32 const savedPotionStackable = mutablePotionPrototype->Stackable;
 
     bool multiSlotFixturePassed = false;
-    std::uint64_t multiDispatchId = 0;
+    CoreRuntime::ItemUseDispatchId multiDispatchId{};
     std::uint8_t multiChildCount = 0;
     std::uint8_t multiMutationCount = 0;
     bool multiFirstTriggered = true;
@@ -25131,7 +25131,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             SpellCastTargets multiTargets;
             multiTargets.PrepareForSpellSystem(multiPlayer);
             multiDispatchId = multiPotion
-                ? multiPlayer->CastItemUseSpell(multiPotion, multiTargets) : 0;
+                ? multiPlayer->CastItemUseSpell(multiPotion, multiTargets) : CoreRuntime::ItemUseDispatchId{};
 
             for (uint32 tick = 0; tick < 8 &&
                  (multiAI.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -25156,7 +25156,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 multiFirstTriggered = event.children[0].triggered;
                 multiSecondTriggered = event.children[1].triggered;
                 multiSlotFixturePassed = listenerAdded && multiDispatchId &&
-                    event.itemUseId != 0 &&
+                    static_cast<bool>(event.itemUseId) &&
                     event.status == ItemUseAggregateStatus::AllSucceeded &&
                     event.completedChildCount == 2 &&
                     event.children[0].slotIndex == spellSlot &&
@@ -25307,8 +25307,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             targets.PrepareForSpellSystem(preCancelPlayer);
             if (delayedTarget.creature)
                 targets.setUnitTarget(delayedTarget.creature);
-            uint64 const dispatchId = item
-                ? preCancelPlayer->CastItemUseSpell(item, targets) : 0;
+            CoreRuntime::ItemUseDispatchId const dispatchId = item
+                ? preCancelPlayer->CastItemUseSpell(item, targets) : CoreRuntime::ItemUseDispatchId{};
             Spell* const preparingSpell =
                 preCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
             preCancelPrepared = delayedPreListenerAdded && dispatchId &&
@@ -25330,7 +25330,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 preCancelInterrupted =
                     preCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr &&
                     capture->events.size() == 1 &&
-                    capture->events[0].itemUseId != 0 &&
+                    static_cast<bool>(capture->events[0].itemUseId) &&
                     capture->events[0].status == ItemUseAggregateStatus::AllInterrupted &&
                     capture->events[0].childCount == 1 &&
                     capture->events[0].interruptedChildCount == 1 &&
@@ -25384,8 +25384,8 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             targets.PrepareForSpellSystem(postCancelPlayer);
             if (delayedTarget.creature)
                 targets.setUnitTarget(delayedTarget.creature);
-            uint64 const dispatchId = item
-                ? postCancelPlayer->CastItemUseSpell(item, targets) : 0;
+            CoreRuntime::ItemUseDispatchId const dispatchId = item
+                ? postCancelPlayer->CastItemUseSpell(item, targets) : CoreRuntime::ItemUseDispatchId{};
             Spell* const initialSpell =
                 postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
             bool const initialPreparing = delayedPostListenerAdded && dispatchId &&
@@ -25410,7 +25410,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                 {
                     ++postCancelMutationCount;
                     haveLaunchMutation = haveLaunchMutation ||
-                        (mutation.itemUseId != 0 && mutation.childId != 0);
+                        (static_cast<bool>(mutation.itemUseId) && static_cast<bool>(mutation.childId));
                 }
                 Spell* const current =
                     postCancelPlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
@@ -25582,7 +25582,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
     uint32 stackCountAfter = 0;
     uint32 stackHealthBefore = 0;
     uint32 stackHealthAfter = 0;
-    ItemUseId stackDispatchId = 0;
+    CoreRuntime::ItemUseDispatchId stackDispatchId{};
     ItemUseMutationEvent stackMutation;
     uint8 stackMutationCount = 0;
 
@@ -25608,7 +25608,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             player->SetHealth(stackHealthBefore);
             SpellCastTargets targets;
             targets.PrepareForSpellSystem(player);
-            stackDispatchId = potion ? player->CastItemUseSpell(potion, targets) : 0;
+            stackDispatchId = potion ? player->CastItemUseSpell(potion, targets) : CoreRuntime::ItemUseDispatchId{};
 
             for (uint32 tick = 0; tick < 8 &&
                  (observer.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -25705,7 +25705,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
     uint32 reagentCountAfter = 0;
     uint32 reagentHealthBefore = 0;
     uint32 reagentHealthAfter = 0;
-    ItemUseId reagentDispatchId = 0;
+    CoreRuntime::ItemUseDispatchId reagentDispatchId{};
     ItemUseMutationEvent reagentMutation;
     uint8 reagentMutationCount = 0;
 
@@ -25740,7 +25740,7 @@ bool RunEngineCoreCountBasedItemMutationSmokeTest(Map& map)
             player->SetHealth(reagentHealthBefore);
             SpellCastTargets targets;
             targets.PrepareForSpellSystem(player);
-            reagentDispatchId = potion ? player->CastItemUseSpell(potion, targets) : 0;
+            reagentDispatchId = potion ? player->CastItemUseSpell(potion, targets) : CoreRuntime::ItemUseDispatchId{};
 
             for (uint32 tick = 0; tick < 8 &&
                  (observer.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -26267,8 +26267,8 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     SpellCastTargets targets;
     targets.PrepareForSpellSystem(player);
 
-    uint64 const firstDispatchId = itemUsable
-        ? player->CastItemUseSpell(item, targets) : 0;
+    CoreRuntime::ItemUseDispatchId const firstDispatchId = itemUsable
+        ? player->CastItemUseSpell(item, targets) : CoreRuntime::ItemUseDispatchId{};
 
     for (uint32 tick = 0; tick < 8 &&
          (itemAI.m_partyBotEngine.GetPendingItemUseCount() != 0 ||
@@ -26320,7 +26320,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
     // cooldown remains owned by Core's cooldown map and must still reject it.
     player->ResetGCD(spell);
     bool const cooldownBlocked = !player->IsSpellReady(spell, prototype);
-    uint64 repeatDispatchId = 0;
+    CoreRuntime::ItemUseDispatchId repeatDispatchId{};
     if (cooldownBlocked && remainingItem == item &&
         item->GetCount() == 1)
         repeatDispatchId = player->CastItemUseSpell(item, targets);
@@ -26335,7 +26335,7 @@ bool RunEngineCoreItemUtilityUseSmokeTest(Map& map)
 
     bool const repeatTerminalValid = repeatDispatchId &&
         capture->events.size() == 2 &&
-        capture->events[1].itemUseId != 0 &&
+        static_cast<bool>(capture->events[1].itemUseId) &&
         capture->events[1].itemUseId != capture->events[0].itemUseId &&
         capture->events[1].actorGuid == player->GetObjectGuid().GetRawValue() &&
         capture->events[1].itemGuid == itemGuid.GetRawValue() &&
@@ -26573,7 +26573,7 @@ protected:
         }
         SpellCastTargets targets;
         targets.PrepareForSpellSystem(resolved.actor);
-        uint64 const itemUseId = resolved.actor->CastItemUseSpell(
+        CoreRuntime::ItemUseDispatchId const itemUseId = resolved.actor->CastItemUseSpell(
             item, targets, item->GetBagSlot(), item->GetSlot(), candidate.itemSpellSlot);
         result.result = itemUseId ? ActionResult::Success : ActionResult::Failed;
         result.reason = itemUseId ? "item_utility_core_item_use_started"

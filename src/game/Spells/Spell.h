@@ -23,6 +23,7 @@
 #define __SPELL_H
 
 #include "Common.h"
+#include "Runtime/CoreRuntimeIdentity.h"
 #include "SharedDefines.h"
 #include "DBCEnums.h"
 #include "ObjectGuid.h"
@@ -292,7 +293,7 @@ class Spell
         int32 m_currentBasePoints[MAX_EFFECT_INDEX];        // cache SpellEntry::CalculateSimpleValue and use for set custom base points
         Item* m_CastItem = nullptr;
         SpellCastTargets m_targets;
-        uint64 m_runtimeIdentityGeneration = 0; // opaque Core identity for passive observers
+        CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
         bool m_wasInterrupted = false; // generic Core outcome fact
         // Optional PartyBot trace correlation copied from the owning PlayerAI.
         uint64 m_partyBotTraceActionId = 0;
@@ -339,7 +340,7 @@ class Spell
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }
-        uint64 GetRuntimeIdentityGeneration() const { return m_runtimeIdentityGeneration; }
+        CoreRuntime::SpellRuntimeId GetRuntimeIdentityGeneration() const { return m_runtimeIdentityGeneration; }
         bool IsChanneled() const { return m_channeled; }
         bool IsAutoRepeat() const { return m_autoRepeat; }
         void SetAutoRepeat(bool rep) { m_autoRepeat = rep; }

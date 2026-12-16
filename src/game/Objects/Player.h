@@ -23,6 +23,7 @@
 #define _PLAYER_H
 
 #include "Common.h"
+#include "Runtime/CoreRuntimeIdentity.h"
 #include "Unit.h"
 #include "Database/DatabaseEnv.h"
 #include "GroupReference.h"
@@ -1351,7 +1352,7 @@ class Player final: public Unit
         // Returns an opaque Core dispatch identity for passive runtime observers. This is
         // deliberately distinct from PartyBotEngine::ItemUseId, allocated by the
         // adapter's aggregate tracker after it observes the dispatch.
-        uint64 CastItemUseSpell(Item* item, SpellCastTargets const& targets,
+        CoreRuntime::ItemUseDispatchId CastItemUseSpell(Item* item, SpellCastTargets const& targets,
                               uint8 bagIndex = 0xff, uint8 itemSlot = 0xff,
                               uint8 requestedSpellSlot = 0xff);
 

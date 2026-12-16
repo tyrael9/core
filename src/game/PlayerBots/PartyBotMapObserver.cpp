@@ -65,14 +65,14 @@ public:
                 spell.IsPartyBotTraceEngineAction());
     }
 
-    void OnPlayerItemUseStarted(Player* player, std::uint64_t dispatchId,
+    void OnPlayerItemUseStarted(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,
         std::uint64_t itemGuid, std::uint32_t itemEntry, std::uint32_t itemCount,
         std::uint8_t bagIndex, std::uint8_t itemSlot, std::uint8_t requestedSlot) override
     {
         if (!player || !dispatchId) return;
         PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()); Map* map=player->GetMap();
         if (!bot || !map) return;
-        std::uint64_t itemUseId=bot->OnItemUsePreparing(itemGuid,itemEntry,itemCount,bagIndex,itemSlot,requestedSlot);
+        PartyBotEngine::ItemUseId itemUseId=bot->OnItemUsePreparing(itemGuid,itemEntry,itemCount,bagIndex,itemSlot,requestedSlot);
         if (!itemUseId) return;
         ItemUseDispatchCorrelation value;
         value.actorGuid=player->GetObjectGuid().GetRawValue(); value.itemUseId=itemUseId;
@@ -80,8 +80,8 @@ public:
         value.mapLifetimeGeneration=map->GetLifetimeGeneration();
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseDispatches[dispatchId]=value;
     }
-    void OnPlayerItemUseChildPreparing(Player* player, std::uint64_t dispatchId,
-        std::uint64_t spellIdentity, std::uint8_t slotIndex, std::uint32_t spellId, bool triggered) override
+    void OnPlayerItemUseChildPreparing(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,
+        CoreRuntime::SpellRuntimeId spellIdentity, std::uint8_t slotIndex, std::uint32_t spellId, bool triggered) override
     {
         if (!player || !dispatchId || !spellIdentity) return;
         ItemUseDispatchCorrelation dispatch;
@@ -89,7 +89,7 @@ public:
           if(it==m_itemUseDispatches.end()) return; dispatch=it->second; }
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
         PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()); if(!bot) return;
-        std::uint64_t childId=bot->OnItemUseChildPreparing(dispatch.itemUseId,slotIndex,spellId,triggered);
+        PartyBotEngine::ItemUseChildId childId=bot->OnItemUseChildPreparing(dispatch.itemUseId,slotIndex,spellId,triggered);
         if (!childId) return;
         ItemUseChildCorrelation child;
         child.actorGuid=dispatch.actorGuid; child.itemUseId=dispatch.itemUseId; child.childId=childId;
@@ -97,7 +97,7 @@ public:
         child.mapLifetimeGeneration=dispatch.mapLifetimeGeneration;
         std::lock_guard<std::mutex> lock(m_itemUseMutex); m_itemUseChildren[spellIdentity]=child;
     }
-    void OnPlayerItemUseSlotSkipped(Player* player, std::uint64_t dispatchId, std::uint8_t slotIndex) override
+    void OnPlayerItemUseSlotSkipped(Player* player, CoreRuntime::ItemUseDispatchId dispatchId, std::uint8_t slotIndex) override
     {
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
@@ -106,7 +106,7 @@ public:
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseSlotSkipped(dispatch.itemUseId,slotIndex);
     }
-    void OnPlayerItemUseDispatchFinished(Player* player, std::uint64_t dispatchId) override
+    void OnPlayerItemUseDispatchFinished(Player* player, CoreRuntime::ItemUseDispatchId dispatchId) override
     {
         if (!player || !dispatchId) return;
         ItemUseDispatchCorrelation dispatch;
@@ -115,7 +115,7 @@ public:
         if (!IsCurrentItemUseBinding(player,dispatch)) return;
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI())) bot->OnItemUseDispatchComplete(dispatch.itemUseId);
     }
-    void OnPlayerItemUseChildFinished(Player* player, std::uint64_t identity,
+    void OnPlayerItemUseChildFinished(Player* player, CoreRuntime::SpellRuntimeId identity,
         std::uint32_t spellId, bool success, bool interrupted) override
     {
         if (!player || !identity) return;
@@ -126,7 +126,7 @@ public:
         if (PartyBotAI* bot=dynamic_cast<PartyBotAI*>(player->AI()))
             bot->OnItemUseChildFinished(child.itemUseId,child.childId,spellId?spellId:child.spellId,success,interrupted);
     }
-    void OnPlayerItemUseMutation(Player* player, std::uint64_t identity,
+    void OnPlayerItemUseMutation(Player* player, CoreRuntime::SpellRuntimeId identity,
         PlayerItemUseMutationObservation const& event) override
     {
         if (!player || !identity) return;
@@ -537,8 +537,8 @@ public:
         assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
     }
 private:
-    struct ItemUseDispatchCorrelation { std::uint64_t actorGuid=0,itemUseId=0; std::uint32_t mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
-    struct ItemUseChildCorrelation { std::uint64_t actorGuid=0,itemUseId=0,childId=0; std::uint32_t spellId=0,mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
+    struct ItemUseDispatchCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; std::uint32_t mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
+    struct ItemUseChildCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; PartyBotEngine::ItemUseChildId childId{}; std::uint32_t spellId=0,mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
     template<class Correlation>
     static bool IsCurrentItemUseBinding(Player* player, Correlation const& value)
     {
@@ -547,8 +547,8 @@ private:
         return map && map->GetId()==value.mapId && map->GetInstanceId()==value.instanceId && map->GetLifetimeGeneration()==value.mapLifetimeGeneration;
     }
     std::mutex m_itemUseMutex;
-    std::unordered_map<std::uint64_t,ItemUseDispatchCorrelation> m_itemUseDispatches;
-    std::unordered_map<std::uint64_t,ItemUseChildCorrelation> m_itemUseChildren;
+    std::map<CoreRuntime::ItemUseDispatchId,ItemUseDispatchCorrelation> m_itemUseDispatches;
+    std::map<CoreRuntime::SpellRuntimeId,ItemUseChildCorrelation> m_itemUseChildren;
 };
 PartyBotMapObserver s_partyBotMapObserver;
 }

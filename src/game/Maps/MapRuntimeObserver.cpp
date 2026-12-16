@@ -84,31 +84,31 @@ void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
         o.OnPlayerSpellFinished(player,spell,success,interrupted);
     });
 }
-void NotifyPlayerItemUseStarted(Player* p, std::uint64_t d, std::uint64_t itemGuid,
+void NotifyPlayerItemUseStarted(Player* p, CoreRuntime::ItemUseDispatchId d, std::uint64_t itemGuid,
     std::uint32_t itemEntry, std::uint32_t count, std::uint8_t bag,
     std::uint8_t slot, std::uint8_t requestedSlot)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseStarted(p,d,itemGuid,itemEntry,count,bag,slot,requestedSlot); });
 }
-void NotifyPlayerItemUseChildPreparing(Player* p, std::uint64_t d, std::uint64_t identity,
+void NotifyPlayerItemUseChildPreparing(Player* p, CoreRuntime::ItemUseDispatchId d, CoreRuntime::SpellRuntimeId identity,
     std::uint8_t slot, std::uint32_t spellId, bool triggered)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseChildPreparing(p,d,identity,slot,spellId,triggered); });
 }
-void NotifyPlayerItemUseSlotSkipped(Player* p, std::uint64_t d, std::uint8_t slot)
+void NotifyPlayerItemUseSlotSkipped(Player* p, CoreRuntime::ItemUseDispatchId d, std::uint8_t slot)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseSlotSkipped(p,d,slot); });
 }
-void NotifyPlayerItemUseDispatchFinished(Player* p, std::uint64_t d)
+void NotifyPlayerItemUseDispatchFinished(Player* p, CoreRuntime::ItemUseDispatchId d)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseDispatchFinished(p,d); });
 }
-void NotifyPlayerItemUseChildFinished(Player* p, std::uint64_t identity,
+void NotifyPlayerItemUseChildFinished(Player* p, CoreRuntime::SpellRuntimeId identity,
     std::uint32_t spellId, bool success, bool interrupted)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseChildFinished(p,identity,spellId,success,interrupted); });
 }
-void NotifyPlayerItemUseMutation(Player* p, std::uint64_t identity,
+void NotifyPlayerItemUseMutation(Player* p, CoreRuntime::SpellRuntimeId identity,
     PlayerItemUseMutationObservation const& event)
 {
     NotifyObservers([=](MapRuntimeObserver& o) { o.OnPlayerItemUseMutation(p,identity,event); });

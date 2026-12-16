@@ -3070,12 +3070,12 @@ char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
     return nullptr;
 }
 
-uint64 PartyBotAI::OnItemUsePreparing(
+PartyBotEngine::ItemUseId PartyBotAI::OnItemUsePreparing(
     uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
     uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)
 {
     if (!me || !itemGuid || !itemEntry)
-        return 0;
+        return {};
 
     PartyBotEngine::ItemUseRequestDescriptor request;
     request.actionId = m_activeEngineActionId;
@@ -3090,37 +3090,37 @@ uint64 PartyBotAI::OnItemUsePreparing(
     request.startedAtMs = WorldTimer::getMSTime();
     request.lifetimeMs = 15000;
 
-    PartyBotEngine::ItemUseId itemUseId = 0;
+    PartyBotEngine::ItemUseId itemUseId{};
     if (m_partyBotEngine.BeginItemUse(request, itemUseId) !=
         PartyBotEngine::ItemUseTrackerResult::Accepted)
-        return 0;
+        return {};
     m_partyBotEngine.InvalidateDecisionState();
     return itemUseId;
 }
 
-uint64 PartyBotAI::OnItemUseChildPreparing(
-    uint64 itemUseId, uint8 slotIndex, uint32 spellId, bool triggered)
+PartyBotEngine::ItemUseChildId PartyBotAI::OnItemUseChildPreparing(
+    PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex, uint32 spellId, bool triggered)
 {
-    PartyBotEngine::ItemUseChildId childId = 0;
+    PartyBotEngine::ItemUseChildId childId{};
     if (m_partyBotEngine.RegisterItemUseChild(
             itemUseId, slotIndex, spellId, triggered, childId) !=
         PartyBotEngine::ItemUseTrackerResult::Accepted)
-        return 0;
+        return {};
     return childId;
 }
 
-void PartyBotAI::OnItemUseSlotSkipped(uint64 itemUseId, uint8 slotIndex)
+void PartyBotAI::OnItemUseSlotSkipped(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex)
 {
     m_partyBotEngine.MarkItemUseSlotSkipped(itemUseId, slotIndex);
 }
 
-void PartyBotAI::OnItemUseDispatchComplete(uint64 itemUseId)
+void PartyBotAI::OnItemUseDispatchComplete(PartyBotEngine::ItemUseId itemUseId)
 {
     m_partyBotEngine.CloseItemUseDispatch(itemUseId, WorldTimer::getMSTime());
 }
 
 void PartyBotAI::OnItemUseChildFinished(
-    uint64 itemUseId, uint64 childId, uint32 /*spellId*/,
+    PartyBotEngine::ItemUseId itemUseId, PartyBotEngine::ItemUseChildId childId, uint32 /*spellId*/,
     bool success, bool interrupted)
 {
     PartyBotEngine::ItemUseChildStatus status =
@@ -3133,7 +3133,7 @@ void PartyBotAI::OnItemUseChildFinished(
 }
 
 void PartyBotAI::OnItemUseMutation(
-    uint64 itemUseId, uint64 childId, uint64 itemGuid, uint32 itemEntry,
+    PartyBotEngine::ItemUseId itemUseId, PartyBotEngine::ItemUseChildId childId, uint64 itemGuid, uint32 itemEntry,
     uint8 kind, uint8 phase, uint8 slotIndex, uint32 beforeCount,
     uint32 afterCount, int32 beforeCharges, int32 afterCharges,
     bool itemExistsAfter)

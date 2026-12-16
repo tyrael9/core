@@ -1,6 +1,7 @@
 #ifndef MANGOS_MAP_RUNTIME_OBSERVER_H
 #define MANGOS_MAP_RUNTIME_OBSERVER_H
 #include <cstdint>
+#include "Runtime/CoreRuntimeIdentity.h"
 class Map;
 class Player;
 class Spell;
@@ -39,12 +40,12 @@ public:
     virtual void OnPlayerSpellPreparing(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(Player&, Spell const&, bool, bool) {}
     // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
-    virtual void OnPlayerItemUseStarted(Player*, std::uint64_t, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
-    virtual void OnPlayerItemUseChildPreparing(Player*, std::uint64_t, std::uint64_t, std::uint8_t, std::uint32_t, bool) {}
-    virtual void OnPlayerItemUseSlotSkipped(Player*, std::uint64_t, std::uint8_t) {}
-    virtual void OnPlayerItemUseDispatchFinished(Player*, std::uint64_t) {}
-    virtual void OnPlayerItemUseChildFinished(Player*, std::uint64_t, std::uint32_t, bool, bool) {}
-    virtual void OnPlayerItemUseMutation(Player*, std::uint64_t, PlayerItemUseMutationObservation const&) {}
+    virtual void OnPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
+    virtual void OnPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool) {}
+    virtual void OnPlayerItemUseSlotSkipped(Player*, CoreRuntime::ItemUseDispatchId, std::uint8_t) {}
+    virtual void OnPlayerItemUseDispatchFinished(Player*, CoreRuntime::ItemUseDispatchId) {}
+    virtual void OnPlayerItemUseChildFinished(Player*, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool) {}
+    virtual void OnPlayerItemUseMutation(Player*, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&) {}
 };
 bool RegisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
@@ -59,11 +60,11 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
 void NotifyPlayerSpellPreparing(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted);
-void NotifyPlayerItemUseStarted(Player*, std::uint64_t, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
-void NotifyPlayerItemUseChildPreparing(Player*, std::uint64_t, std::uint64_t, std::uint8_t, std::uint32_t, bool);
-void NotifyPlayerItemUseSlotSkipped(Player*, std::uint64_t, std::uint8_t);
-void NotifyPlayerItemUseDispatchFinished(Player*, std::uint64_t);
-void NotifyPlayerItemUseChildFinished(Player*, std::uint64_t, std::uint32_t, bool, bool);
-void NotifyPlayerItemUseMutation(Player*, std::uint64_t, PlayerItemUseMutationObservation const&);
+void NotifyPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
+void NotifyPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);
+void NotifyPlayerItemUseSlotSkipped(Player*, CoreRuntime::ItemUseDispatchId, std::uint8_t);
+void NotifyPlayerItemUseDispatchFinished(Player*, CoreRuntime::ItemUseDispatchId);
+void NotifyPlayerItemUseChildFinished(Player*, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool);
+void NotifyPlayerItemUseMutation(Player*, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&);
 std::uint64_t NextCoreRuntimeIdentityGeneration();
 #endif

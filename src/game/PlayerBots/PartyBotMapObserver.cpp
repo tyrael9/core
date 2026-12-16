@@ -35,7 +35,8 @@ public:
         if (!spell.m_spellInfo)
             return;
         PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
-        if (!partyBotAI)
+        Map* const map = player.GetMap();
+        if (!partyBotAI || !map)
             return;
 
         std::uint64_t encounterId = 0;
@@ -45,25 +46,60 @@ public:
             spell.m_spellInfo->Id, spell.m_targets.getUnitTargetGuid().GetRawValue(),
             encounterId, traceTargetGuid, engineAction);
         if (actionId || encounterId || traceTargetGuid || engineAction)
+        {
+            PartyBotEngine::SpellActionCorrelation correlation;
+            correlation.actorGuid = player.GetObjectGuid().GetRawValue();
+            correlation.actionId = actionId;
+            correlation.encounterId = encounterId;
+            correlation.targetGuid = traceTargetGuid;
+            correlation.spellId = spell.m_spellInfo->Id;
+            correlation.mapId = map->GetId();
+            correlation.instanceId = map->GetInstanceId();
+            correlation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+            correlation.engineAction = engineAction;
+            {
+                std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+                m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] = correlation;
+            }
+
+            // Temporary compatibility for the still-present deferred Core
+            // cast transaction. Snapshot consumers now use the bridge record.
             spell.SetPartyBotTraceCorrelation(
                 actionId, encounterId, traceTargetGuid, engineAction);
+        }
     }
 
     void OnPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted) override
     {
-        std::uint64_t const actionId = spell.GetPartyBotTraceActionId();
-        if (!actionId)
+        Map* const map = player.GetMap();
+        if (!map || !spell.m_spellInfo)
+            return;
+
+        PartyBotEngine::SpellActionCorrelation correlation;
+        {
+            std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+            auto const it = m_spellCorrelations.find(
+                spell.GetRuntimeIdentityGeneration());
+            if (it == m_spellCorrelations.end())
+                return;
+            correlation = it->second;
+            m_spellCorrelations.erase(it);
+        }
+
+        if (correlation.actorGuid != player.GetObjectGuid().GetRawValue() ||
+            correlation.mapId != map->GetId() ||
+            correlation.instanceId != map->GetInstanceId() ||
+            correlation.mapLifetimeGeneration != map->GetLifetimeGeneration())
             return;
 
         bool hasTargetMissCondition = false;
         std::uint8_t targetMissCondition = 0;
-        std::uint64_t const targetGuid = spell.GetPartyBotTraceTargetGuid();
-        if (targetGuid)
+        if (correlation.targetGuid)
         {
             for (Spell::TargetInfo const& targetInfo : spell.m_UniqueTargetInfo)
             {
-                if (targetInfo.targetGUID.GetRawValue() != targetGuid)
+                if (targetInfo.targetGUID.GetRawValue() != correlation.targetGuid)
                     continue;
                 hasTargetMissCondition = true;
                 targetMissCondition =
@@ -75,10 +111,9 @@ public:
         PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
         if (partyBotAI)
             partyBotAI->OnSpellCastFinished(
-                actionId, spell.GetPartyBotTraceEncounterId(),
-                spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
-                targetGuid, success, interrupted,
-                spell.IsPartyBotTraceEngineAction(),
+                correlation.actionId, correlation.encounterId,
+                correlation.spellId, correlation.targetGuid,
+                success, interrupted, correlation.engineAction,
                 hasTargetMissCondition, targetMissCondition);
     }
 
@@ -420,6 +455,17 @@ public:
     {
         std::uint64_t actorGuid=player.GetObjectGuid().GetRawValue();
         {
+            std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+            for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
+                if (it->second.actorGuid == actorGuid &&
+                    it->second.mapId == map.GetId() &&
+                    it->second.instanceId == map.GetInstanceId() &&
+                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration())
+                    it = m_spellCorrelations.erase(it);
+                else
+                    ++it;
+        }
+        {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
             for(auto it=m_itemUseDispatches.begin();it!=m_itemUseDispatches.end();)
                 if(it->second.actorGuid==actorGuid && it->second.mapId==map.GetId() && it->second.instanceId==map.GetInstanceId() && it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()) it=m_itemUseDispatches.erase(it);
@@ -463,6 +509,16 @@ public:
 
     void OnMapDestroying(Map const& map) override
     {
+        {
+            std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+            for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
+                if (it->second.mapId == map.GetId() &&
+                    it->second.instanceId == map.GetInstanceId() &&
+                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration())
+                    it = m_spellCorrelations.erase(it);
+                else
+                    ++it;
+        }
         {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
             for(auto it=m_itemUseDispatches.begin();it!=m_itemUseDispatches.end();)
@@ -553,6 +609,28 @@ public:
         }
         assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
     }
+public:
+    bool CopySpellCorrelation(
+        CoreRuntime::SpellRuntimeId spellRuntimeId,
+        std::uint64_t actorGuid, std::uint32_t mapId,
+        std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration,
+        PartyBotEngine::SpellActionCorrelation& correlation) const
+    {
+        if (!spellRuntimeId || !actorGuid)
+            return false;
+        std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
+        auto const it = m_spellCorrelations.find(spellRuntimeId);
+        if (it == m_spellCorrelations.end())
+            return false;
+        PartyBotEngine::SpellActionCorrelation const& value = it->second;
+        if (value.actorGuid != actorGuid || value.mapId != mapId ||
+            value.instanceId != instanceId ||
+            value.mapLifetimeGeneration != mapLifetimeGeneration)
+            return false;
+        correlation = value;
+        return true;
+    }
+
 private:
     struct ItemUseDispatchCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; std::uint32_t mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
     struct ItemUseChildCorrelation { std::uint64_t actorGuid=0; PartyBotEngine::ItemUseId itemUseId{}; PartyBotEngine::ItemUseChildId childId{}; std::uint32_t spellId=0,mapId=0,instanceId=0; std::uint64_t mapLifetimeGeneration=0; };
@@ -563,11 +641,26 @@ private:
         Map* map=player->GetMap();
         return map && map->GetId()==value.mapId && map->GetInstanceId()==value.instanceId && map->GetLifetimeGeneration()==value.mapLifetimeGeneration;
     }
+    mutable std::mutex m_spellCorrelationMutex;
+    std::map<CoreRuntime::SpellRuntimeId,PartyBotEngine::SpellActionCorrelation> m_spellCorrelations;
     std::mutex m_itemUseMutex;
     std::map<CoreRuntime::ItemUseDispatchId,ItemUseDispatchCorrelation> m_itemUseDispatches;
     std::map<CoreRuntime::SpellRuntimeId,ItemUseChildCorrelation> m_itemUseChildren;
 };
 PartyBotMapObserver s_partyBotMapObserver;
+}
+namespace PartyBotEngine
+{
+bool CopyPartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    std::uint64_t actorGuid, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration,
+    SpellActionCorrelation& correlation)
+{
+    return s_partyBotMapObserver.CopySpellCorrelation(
+        spellRuntimeId, actorGuid, mapId, instanceId,
+        mapLifetimeGeneration, correlation);
+}
 }
 bool RegisterPartyBotMapObserver()
 {

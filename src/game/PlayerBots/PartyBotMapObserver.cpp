@@ -430,11 +430,23 @@ public:
                         member.inFlightHealAmount = healAmount;
                         member.inFlightHealRemainingCastMs =
                             currentSpell->GetCastedTime();
-                        member.inFlightHealActionId =
-                            currentSpell->GetPartyBotTraceActionId();
-                        member.inFlightHealEngineAction =
-                            currentSpell->IsPartyBotTraceEngineAction() &&
-                            member.inFlightHealActionId != 0;
+                        // Spell owns only gameplay state. Bot action identity
+                        // is joined from the bridge registry by typed SpellRuntimeId
+                        // and the exact owning Map/actor binding.
+                        PartyBotEngine::SpellActionCorrelation correlation;
+                        if (PartyBotEngine::CopyPartyBotSpellActionCorrelation(
+                                currentSpell->GetRuntimeIdentityGeneration(),
+                                player->GetObjectGuid().GetRawValue(),
+                                map.GetId(), map.GetInstanceId(),
+                                map.GetLifetimeGeneration(), correlation) &&
+                            correlation.spellId == member.inFlightHealSpellId &&
+                            correlation.targetGuid == member.inFlightHealTargetGuid)
+                        {
+                            member.inFlightHealActionId = correlation.actionId;
+                            member.inFlightHealEngineAction =
+                                correlation.engineAction &&
+                                correlation.actionId != 0;
+                        }
                     }
                 }
             }

@@ -96,5 +96,13 @@ fi
 echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
 echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
 echo "[CoreBoundary] PASS: movement correlation uses generic Core identities and passive terminal observations."
+# The owning-Map snapshot bridge must read Bot spell action identity only
+# from its SpellRuntimeId-keyed correlation registry, never from Core Spell fields.
+if grep -nE 'GetPartyBotTrace(ActionId|EncounterId|TargetGuid)|IsPartyBotTraceEngineAction' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::PartyBotMapObserver must source Spell action metadata from its bridge-owned correlation registry."
+    exit 1
+fi
+
 echo "[CoreBoundary] PASS: Spell terminal observations contain values only and are not Bot-trace gated."
+echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge-owned SpellRuntimeId correlation."
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

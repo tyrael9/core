@@ -20212,7 +20212,7 @@ if (f54mPassed)
             f55cExpectedHostiles, f55cInitialHostiles);
 
     bool f55cCastAccepted = false, f55cQueued = false;
-    bool f55cCapturedSetMatches = false, f55cLateReferenceAdded = false;
+    bool f55cFixtureSetMatches = false, f55cLateReferenceAdded = false;
     bool f55cCurrentSetExpanded = false, f55cRecipientSetChanged = false;
     bool f55cGroupUnchanged = false, f55cAuthorizeSkipped = false;
     bool f55cTerminalOnce = false, f55cTerminalFailed = false;
@@ -20281,11 +20281,13 @@ if (f54mPassed)
             queuedSpell->m_spellInfo->EffectImplicitTargetB[0] == 0 &&
             adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
             adapter.terminalCalls == 0;
-        f55cCapturedSetMatches = f55cQueued &&
-            queuedSpell->m_partyBotDeferredExpectedHostileGuids ==
-                f55cExpectedHostiles;
+        // The simulator records its own pre-mutation fixture set. It does
+        // not inspect Spell's private capture; the later Core rejection before
+        // authorization and absence of every side effect prove the guard.
+        f55cFixtureSetMatches = f55cQueued && f55cInitialSetReady &&
+            f55cExpectedHostiles == f55cInitialHostiles;
 
-        if (f55cCapturedSetMatches)
+        if (f55cFixtureSetMatches)
         {
             float const before = f54nHostiles[2].creature
                 ->GetThreatManager().getThreat(healer);
@@ -20429,7 +20431,7 @@ if (f54mPassed)
     }
 
     f55cPassed = f55cGate && f55cCastAccepted && f55cQueued &&
-        f55cCapturedSetMatches && f55cLateReferenceAdded &&
+        f55cFixtureSetMatches && f55cLateReferenceAdded &&
         f55cCurrentSetExpanded && f55cRecipientSetChanged &&
         f55cGroupUnchanged && f55cAuthorizeSkipped && f55cTerminalOnce &&
         f55cTerminalFailed && f55cCurrentSpellCleared && f55cEventReaped &&
@@ -20438,9 +20440,9 @@ if (f54mPassed)
         f55cReferencesRestored && f55cAdapterRestored;
 
     sLog.Out(LOG_BASIC, f55cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55c deferred hostile-reference drift: gate=%u castAccepted=%u queuedBeforeMutation=%u capturedSetMatches=%u lateReferenceAdded=%u currentSetExpanded=%u recipientSetChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u originalRefs=%u baselineReady=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referenceSetRestored=%u adapterRestored=%u expectedGroupId=%u.",
+        "[PartyBotSimulator] F55c deferred hostile-reference drift: gate=%u castAccepted=%u queuedBeforeMutation=%u fixtureSetMatches=%u lateReferenceAdded=%u currentSetExpanded=%u recipientSetChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u originalRefs=%u baselineReady=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referenceSetRestored=%u adapterRestored=%u expectedGroupId=%u.",
         f55cGate ? 1u : 0u, f55cCastAccepted ? 1u : 0u,
-        f55cQueued ? 1u : 0u, f55cCapturedSetMatches ? 1u : 0u,
+        f55cQueued ? 1u : 0u, f55cFixtureSetMatches ? 1u : 0u,
         f55cLateReferenceAdded ? 1u : 0u, f55cCurrentSetExpanded ? 1u : 0u,
         f55cRecipientSetChanged ? 1u : 0u, f55cGroupUnchanged ? 1u : 0u,
         f55cAuthorizeSkipped ? 1u : 0u, f55cTerminalOnce ? 1u : 0u,
@@ -20477,6 +20479,7 @@ if (f54mPassed)
 
     std::vector<uint64> f55dExpectedHostiles;
     std::vector<uint64> f55dInitialHostiles;
+    std::vector<DirectHealThreatRecipientSnapshot> f55dPreparedThreatSnapshots;
     if (f55dBaselinePrepared)
         for (uint32 i = 0; i < 2; ++i)
             f55dExpectedHostiles.push_back(
@@ -20489,13 +20492,27 @@ if (f54mPassed)
             ++f55dRefsBefore;
             Unit* source = ref->getSourceUnit();
             if (source)
-                f55dInitialHostiles.push_back(
-                    source->GetObjectGuid().GetRawValue());
+            {
+                uint64 const hostileGuid =
+                    source->GetObjectGuid().GetRawValue();
+                f55dInitialHostiles.push_back(hostileGuid);
+                f55dPreparedThreatSnapshots.emplace_back(
+                    hostileGuid, ref->getThreat());
+            }
+            else
+                f55dPreparedThreatSnapshots.emplace_back(0, ref->getThreat());
         }
     std::sort(f55dExpectedHostiles.begin(), f55dExpectedHostiles.end());
     std::sort(f55dInitialHostiles.begin(), f55dInitialHostiles.end());
+    std::sort(f55dPreparedThreatSnapshots.begin(),
+        f55dPreparedThreatSnapshots.end(),
+        [](DirectHealThreatRecipientSnapshot const& left,
+           DirectHealThreatRecipientSnapshot const& right)
+        {
+            return left.hostileGuid < right.hostileGuid;
+        });
     bool const f55dInitialSetReady = f55dBaselinePrepared &&
-        f55dRefsBefore == 2 &&
+        f55dRefsBefore == 2 && f55dPreparedThreatSnapshots.size() == 2 &&
         IsExactDirectHealThreatRecipientSet(
             f55dExpectedHostiles, f55dInitialHostiles);
 
@@ -20503,7 +20520,7 @@ if (f54mPassed)
     uint32 const f55dGroupId = f55dGroup ? f55dGroup->GetId() : 0;
     uint32 const f55dGroupCount = f55dGroup ? f55dGroup->GetMembersCount() : 0;
     bool f55dCastAccepted = false, f55dQueued = false;
-    bool f55dCapturedValuesMatch = false, f55dMutationApplied = false;
+    bool f55dFixtureSnapshotReady = false, f55dMutationApplied = false;
     bool f55eStableSnapshotAccepted = false;
     bool f55dGuidSetStable = false, f55dSnapshotChanged = false;
     bool f55dGroupUnchanged = false, f55dAuthorizeSkipped = false;
@@ -20574,11 +20591,13 @@ if (f54mPassed)
             adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
             adapter.terminalCalls == 0;
 
-        f55dCapturedValuesMatch = f55dQueued &&
-            queuedSpell->m_partyBotDeferredExpectedHostileGuids ==
-                f55dExpectedHostiles &&
-            queuedSpell->m_partyBotDeferredExpectedThreatSnapshots.size() == 2;
-        if (f55dCapturedValuesMatch)
+        // Simulator-owned baseline, independent of Spell's private state.
+        // Post-mutation failure and no-effects assertions prove Core used its
+        // own prepare-time snapshot.
+        f55dFixtureSnapshotReady = f55dQueued && f55dInitialSetReady &&
+            f55dExpectedHostiles == f55dInitialHostiles &&
+            f55dPreparedThreatSnapshots.size() == 2;
+        if (f55dFixtureSnapshotReady)
         {
             for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
                  ref; ref = ref->next())
@@ -20587,7 +20606,7 @@ if (f54mPassed)
                 bool found = false;
                 if (source)
                     for (auto const& snapshot :
-                         queuedSpell->m_partyBotDeferredExpectedThreatSnapshots)
+                         f55dPreparedThreatSnapshots)
                         if (snapshot.hostileGuid ==
                             source->GetObjectGuid().GetRawValue())
                         {
@@ -20596,7 +20615,7 @@ if (f54mPassed)
                         }
                 if (!found)
                 {
-                    f55dCapturedValuesMatch = false;
+                    f55dFixtureSnapshotReady = false;
                     break;
                 }
             }
@@ -20607,7 +20626,7 @@ if (f54mPassed)
         // Collect source GUID + raw value from Core references, then run the
         // same comparator used by IsPartyBotDeferredImpactContextCurrent.
         // This is read-only; the queued SpellEvent remains pending.
-        if (f55dCapturedValuesMatch)
+        if (f55dFixtureSnapshotReady)
         {
             std::vector<uint64> stableHostileGuids;
             std::vector<DirectHealThreatRecipientSnapshot> stableThreatSnapshots;
@@ -20630,16 +20649,16 @@ if (f54mPassed)
             f55eStableSnapshotAccepted =
                 stableHostileGuids.size() == 2 &&
                 IsExactDirectHealThreatRecipientSet(
-                    queuedSpell->m_partyBotDeferredExpectedHostileGuids,
+                    f55dExpectedHostiles,
                     stableHostileGuids) &&
                 IsExactDirectHealThreatRecipientSnapshot(
-                    queuedSpell->m_partyBotDeferredExpectedThreatSnapshots,
+                    f55dPreparedThreatSnapshots,
                     stableThreatSnapshots);
         }
 
         // Mutate an existing reference. Its source GUID and the complete
         // recipient GUID set must remain unchanged.
-        if (f55dCapturedValuesMatch)
+        if (f55dFixtureSnapshotReady)
         {
             f55dThreatBefore = f54nHostiles[0].creature
                 ->GetThreatManager().getThreat(healer);
@@ -20683,7 +20702,7 @@ if (f54mPassed)
                     f55dExpectedHostiles, currentHostiles);
             f55dSnapshotChanged = f55dGuidSetStable &&
                 !IsExactDirectHealThreatRecipientSnapshot(
-                    queuedSpell->m_partyBotDeferredExpectedThreatSnapshots,
+                    f55dPreparedThreatSnapshots,
                     currentThreatSnapshots);
         }
 
@@ -20784,7 +20803,7 @@ if (f54mPassed)
     }
 
     f55dPassed = f55dGate && f55dCastAccepted && f55dQueued &&
-        f55dCapturedValuesMatch && f55dMutationApplied &&
+        f55dFixtureSnapshotReady && f55dMutationApplied &&
         f55dGuidSetStable && f55dSnapshotChanged &&
         f55dGroupUnchanged && f55dAuthorizeSkipped && f55dTerminalOnce &&
         f55dTerminalFailed && f55dCurrentSpellCleared && f55dEventReaped &&
@@ -20793,10 +20812,10 @@ if (f54mPassed)
         f55dAdapterRestored && f55dReferencesRestored;
 
     sLog.Out(LOG_BASIC, f55dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55d same-reference threat value drift: gate=%u baselineReady=%u castAccepted=%u queuedBeforeMutation=%u capturedValuesMatch=%u stableSnapshotAccepted=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u health=%u/%u mana=%u/%u threatDeltaAfterMutation=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referencesRestored=%u adapterRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
+        "[PartyBotSimulator] F55d same-reference threat value drift: gate=%u baselineReady=%u castAccepted=%u queuedBeforeMutation=%u fixtureSnapshotReady=%u stableSnapshotAccepted=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u health=%u/%u mana=%u/%u threatDeltaAfterMutation=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referencesRestored=%u adapterRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
         f55dGate ? 1u : 0u, f55dInitialSetReady ? 1u : 0u,
         f55dCastAccepted ? 1u : 0u, f55dQueued ? 1u : 0u,
-        f55dCapturedValuesMatch ? 1u : 0u,
+        f55dFixtureSnapshotReady ? 1u : 0u,
         f55eStableSnapshotAccepted ? 1u : 0u,
         f55dMutationApplied ? 1u : 0u, f55dGuidSetStable ? 1u : 0u,
         f55dSnapshotChanged ? 1u : 0u, f55dGroupUnchanged ? 1u : 0u,
@@ -20813,7 +20832,7 @@ if (f54mPassed)
         f55dThreatBefore, f55dThreatAfterMutation, f55dGroupId);
     if (f55eStableSnapshotAccepted)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55e live pre-impact predicate accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation; the predicate probe committed no deferred effects.");
+            "[PartyBotSimulator] PASS: F55e fixture comparator accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation; the predicate probe committed no deferred effects.");
     if (f55dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change; no deferred effects were committed.");

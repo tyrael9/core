@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_CORE_ACTION_RUNTIME_H
 
 #include "DecisionTypes.h"
+#include "SpellActionCorrelation.h"
 
 class Map;
 class Player;
@@ -46,6 +47,13 @@ public:
     virtual ~CoreActionRuntime() {}
     virtual CoreActionResolution ResolveUnitContext(
         DecisionContext const& context, Guid targetGuid) const = 0;
+
+    // Resolve the Engine association for a Core-owned SpellRuntimeId without
+    // exposing the PartyBot observer registry to Engine actions. Implementations
+    // must validate the actor against their current owning-Map binding.
+    virtual bool CopySpellActionCorrelation(
+        CoreRuntime::SpellRuntimeId, Guid, SpellActionCorrelation&) const
+    { return false; }
 
     // Bridge-owned correlation for a generic Core movement request. The Core
     // receives only its opaque request identity, never Engine Action/Encounter IDs.

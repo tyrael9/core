@@ -63,13 +63,13 @@ public:
     bool CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpellEntry) const final;
     void TraceDecision(char const* event, Unit const* pTarget, SpellEntry const* pSpellEntry,
                        char const* reason, uint32 detail = 0) const final;
-    uint64 OnSpellCastPreparing(Spell const* spell, uint32 spellId,
-                                uint64 coreTargetGuid, uint64& encounterId,
-                                uint64& traceTargetGuid, bool& engineAction);
-    void OnSpellCastFinished(Spell const* spell, uint64 actionId,
-                             uint64 encounterId, uint32 spellId,
-                             uint64 targetGuid, bool success,
-                             bool interrupted, bool engineAction);
+    uint64 OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
+                                uint64& encounterId, uint64& traceTargetGuid,
+                                bool& engineAction);
+    void OnSpellCastFinished(uint64 actionId, uint64 encounterId,
+                             uint32 spellId, uint64 targetGuid,
+                             bool success, bool interrupted, bool engineAction,
+                             bool hasTargetMissCondition, uint8 targetMissCondition);
     PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
         Spell const* spell) final;
     bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;

@@ -5,6 +5,7 @@
 
 #include "Player.h"
 #include "Spell.h"
+#include "PlayerBots/PartyBotMapObserver.h"
 
 namespace PartyBotEngine
 {
@@ -104,9 +105,16 @@ protected:
         // A re-entrant replacement is safe: only the captured action ID counts
         // as the original. A different spell/action in the same slot is not it.
         Spell* remaining = actor->GetCurrentSpell(spellType);
-        bool const originalStillCurrent = remaining &&
-            remaining->IsPartyBotTraceEngineAction() &&
-            remaining->GetPartyBotTraceActionId() == expectedActionId;
+        SpellActionCorrelation remainingCorrelation;
+        Map* const remainingMap = actor->GetMap();
+        bool const originalStillCurrent = remaining && remainingMap &&
+            CopyPartyBotSpellActionCorrelation(
+                remaining->GetRuntimeIdentityGeneration(),
+                actor->GetObjectGuid().GetRawValue(),
+                remainingMap->GetId(), remainingMap->GetInstanceId(),
+                remainingMap->GetLifetimeGeneration(), remainingCorrelation) &&
+            remainingCorrelation.engineAction &&
+            remainingCorrelation.actionId == expectedActionId;
 
         result.result = originalStillCurrent
             ? ActionResult::Failed : ActionResult::Success;
@@ -182,13 +190,18 @@ private:
                 "cancel_own_cast_live_spell_state_changed");
         }
 
+        SpellActionCorrelation correlation;
         if (!IsCancellableState(spell->getState()) ||
-            !spell->IsPartyBotTraceEngineAction() ||
-            spell->GetPartyBotTraceActionId() != context.bot.currentSpellActionId ||
-            spell->GetPartyBotTraceEncounterId() !=
-                context.bot.currentSpellEncounterId ||
-            spell->GetPartyBotTraceTargetGuid() !=
-                context.bot.currentSpellTraceTargetGuid ||
+            !CopyPartyBotSpellActionCorrelation(
+                spell->GetRuntimeIdentityGeneration(),
+                resolved.actor->GetObjectGuid().GetRawValue(),
+                resolved.map->GetId(), resolved.map->GetInstanceId(),
+                resolved.map->GetLifetimeGeneration(), correlation) ||
+            !correlation.engineAction ||
+            correlation.actionId != context.bot.currentSpellActionId ||
+            correlation.encounterId != context.bot.currentSpellEncounterId ||
+            correlation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
+            correlation.spellId != spell->m_spellInfo->Id ||
             spell->m_targets.getUnitTargetGuid().GetRawValue() !=
                 context.bot.currentSpellTargetGuid)
         {

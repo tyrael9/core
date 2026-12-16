@@ -106,7 +106,7 @@ fi
 spell_trace_coupling_refs="$(grep -RIlE 'm_partyBotTrace|GetPartyBotTrace|IsPartyBotTrace|SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator|NotifyPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
 if [[ -n "$spell_trace_coupling_refs" ]]; then
     echo "::error::Bot trace identity or borrowed prepare callback escaped Core Spell."
-    printf '%s\\n' "$spell_trace_coupling_refs"
+    printf '%s\n' "$spell_trace_coupling_refs"
     exit 1
 fi
 echo "[CoreBoundary] PASS: Core Spell has no Bot trace identity and no borrowed prepare callback."

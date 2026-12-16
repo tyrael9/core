@@ -138,7 +138,7 @@ Recommended order:
 5. `World.cpp` shutdown ownership slice is implemented in [60f4b8d](https://github.com/tyrael9/core/commit/60f4b8d31f66517c609c10e4c6ba8818a9763f66): World delegates Bot trace/actor/observer retirement through one `PlayerBotMgr::Shutdown()` handoff; the original teardown order is preserved and Trusted/PR-safe validation passed. Continue auditing the remaining host Load/Update/config surface. `Group.cpp/.h` lifetime generation stays generic and provisional; the inspected `SpellCaster.cpp/.h` currently has no PartyBot/Engine symbol dependency.
 6. `ScriptMgr`, `Master.cpp`, `CMakeLists.txt`: isolate simulator-only script replacement, startup and fixture sources into a dedicated non-production target/runner.
 
-# Current source and CI checkpoint — 2026-12-16 PT (latest Trusted-accepted source HEAD f001df7)
+# Current source and CI checkpoint — 2026-12-16 PT (latest Trusted-accepted source HEAD 60f4b8d)
 
 - Trusted [#5545](https://github.com/tyrael9/core/actions/runs/49708427162) on [3aae5bb](https://github.com/tyrael9/core/commit/3aae5bbcd24f886869872cde8ad15782e26acc46) accepted the measured Map/World, damage observation, original ItemUse aggregation and generic point-movement migrations.
 - Spell terminal observation and simulator value-only terminal bridge passed Trusted [#49730275327](https://github.com/tyrael9/core/actions/runs/49730275327); bridge-owned in-flight Heal correlation passed Trusted [#49736391335](https://github.com/tyrael9/core/actions/runs/49736391335). The production value-only Spell prepare event plus simulator compatibility projection passed its measured existing regression scope in Trusted [#49747200353](https://github.com/tyrael9/core/actions/runs/49747200353).

@@ -42,8 +42,7 @@ public:
         std::uint64_t traceTargetGuid = 0;
         bool engineAction = false;
         std::uint64_t const actionId = partyBotAI->OnSpellCastPreparing(
-            &spell, spell.m_spellInfo->Id,
-            spell.m_targets.getUnitTargetGuid().GetRawValue(),
+            spell.m_spellInfo->Id, spell.m_targets.getUnitTargetGuid().GetRawValue(),
             encounterId, traceTargetGuid, engineAction);
         if (actionId || encounterId || traceTargetGuid || engineAction)
             spell.SetPartyBotTraceCorrelation(
@@ -53,16 +52,34 @@ public:
     void OnPlayerSpellFinished(Player& player, Spell const& spell,
                                bool success, bool interrupted) override
     {
-        if (!spell.GetPartyBotTraceActionId())
+        std::uint64_t const actionId = spell.GetPartyBotTraceActionId();
+        if (!actionId)
             return;
+
+        bool hasTargetMissCondition = false;
+        std::uint8_t targetMissCondition = 0;
+        std::uint64_t const targetGuid = spell.GetPartyBotTraceTargetGuid();
+        if (targetGuid)
+        {
+            for (Spell::TargetInfo const& targetInfo : spell.m_UniqueTargetInfo)
+            {
+                if (targetInfo.targetGUID.GetRawValue() != targetGuid)
+                    continue;
+                hasTargetMissCondition = true;
+                targetMissCondition =
+                    static_cast<std::uint8_t>(targetInfo.missCondition);
+                break;
+            }
+        }
+
         PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
         if (partyBotAI)
             partyBotAI->OnSpellCastFinished(
-                &spell, spell.GetPartyBotTraceActionId(),
-                spell.GetPartyBotTraceEncounterId(),
+                actionId, spell.GetPartyBotTraceEncounterId(),
                 spell.m_spellInfo ? spell.m_spellInfo->Id : 0u,
-                spell.GetPartyBotTraceTargetGuid(), success, interrupted,
-                spell.IsPartyBotTraceEngineAction());
+                targetGuid, success, interrupted,
+                spell.IsPartyBotTraceEngineAction(),
+                hasTargetMissCondition, targetMissCondition);
     }
 
     void OnPlayerItemUseStarted(Player* player, CoreRuntime::ItemUseDispatchId dispatchId,

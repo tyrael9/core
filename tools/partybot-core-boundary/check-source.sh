@@ -209,4 +209,16 @@ if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/Core
 fi
 echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
 
+# The simulator host is also a CoreActionRuntime implementation. Keep it on
+# the same typed, current-Map correlation contract instead of silently falling
+# back to CoreActionRuntime's fail-closed default.
+simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime"; then
+    echo "::error::SimulatorCoreActionRuntime must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."
+
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

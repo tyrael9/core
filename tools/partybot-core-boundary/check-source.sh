@@ -210,32 +210,3 @@ fi
 echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
 
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
-src/game/Spells/Spell.cpp\\nsrc/game/Spells/Spell.h'
-if [[ "$deferred_state_refs" != "$expected_deferred_state_refs" ]]; then
-    echo "::error::SpellDeferredCastState must remain an implementation-private Spell.cpp detail with only an opaque Spell.h handle."
-    diff -u <(printf '%s\\n' "$expected_deferred_state_refs") <(printf '%s\\n' "$deferred_state_refs") || true
-    exit 1
-fi
-echo "[CoreBoundary] PASS: deferred Spell storage is referenced only by Spell.cpp and its opaque Spell.h handle."
-echo "[CoreBoundary] PASS: Spell public header is free of Engine contracts; implementation imports match the explicit allow-list."
-
-
-
-
-# Engine actions consume spell correlation through the host contract, not the concrete
-# PartyBot Map observer implementation. The host performs actor/current-Map/lifetime
-# validation before consulting its private SpellRuntimeId registry.
-cancel_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
-if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]Map\.h[">]' "$cancel_action"; then
-    echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
-    exit 1
-fi
-if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ||
-   ! grep -q 'CopyPartyBotSpellActionCorrelation' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
-   ! grep -q 'GetLifetimeGeneration' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
-    echo "::error::Spell correlation host adapter is missing its typed value contract or current Map/lifetime validation."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
-
-echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

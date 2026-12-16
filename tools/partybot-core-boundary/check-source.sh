@@ -82,6 +82,27 @@ if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*\*' "$ROOT/src/g
     exit 1
 fi
 
+# Production Spell preparation is a copied value event. The borrowed callback
+# is explicitly named as a simulator-only deferred-transaction compatibility
+# seam; the PartyBot bridge must never subscribe to it or write into Spell.
+prepare_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPlayerSpellPreparing[[:space:]]*\\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${prepare_observer_files[@]}"; then
+    echo "::error::Production Spell prepare observer must carry value-only facts."
+    exit 1
+fi
+if grep -nE 'OnPlayerSpellPreparingLegacyDeferred' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::Production PartyBot bridge subscribed to legacy borrowed prepare callback."
+    exit 1
+fi
+if grep -nE 'SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacyDeferred' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::Production PartyBot bridge must not write correlation back into Core Spell."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production Spell prepare observation is value-only and bridge-owned."
+
 # The observer contracts must stay passive: no action admission, authorization,
 # pre-impact policy or Engine action identity is allowed in these generic APIs.
 observer_headers=(

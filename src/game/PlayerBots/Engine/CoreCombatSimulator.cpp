@@ -129,7 +129,7 @@ public:
 class SimulatorSpellLifecycleObserver final : public MapRuntimeObserver
 {
 public:
-    void OnPlayerSpellPreparing(Player& player, Spell& spell) override
+    void OnPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell) override
     {
         if (!spell.m_spellInfo || spell.IsCastByItem())
             return;

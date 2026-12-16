@@ -19,6 +19,17 @@ struct PlayerSpellTargetResultObservation
     bool critical = false;
 };
 
+struct PlayerSpellPreparingObservation
+{
+    CoreRuntime::SpellRuntimeId spellRuntimeId{};
+    std::uint64_t actorGuid = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+    std::uint32_t spellId = 0;
+    std::uint64_t targetGuid = 0;
+};
+
 struct PlayerSpellTerminalObservation
 {
     CoreRuntime::SpellRuntimeId spellRuntimeId{};
@@ -58,10 +69,11 @@ public:
     // on the movement owner's thread. False means finalization was interrupted.
     virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
                                          bool, float) {}
-    // Preparing remains a temporary borrowed-reference compatibility seam
-    // while the deferred transaction is removed. Terminal reporting is
-    // value-only and never exposes live Core objects to observers.
-    virtual void OnPlayerSpellPreparing(Player&, Spell&) {}
+    // Production prepare reporting is passive and value-only. The explicitly
+    // named borrowed callback survives only for legacy deferred simulator
+    // fixtures and must not be used by the production Bot bridge.
+    virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&) {}
+    virtual void OnPlayerSpellPreparingLegacyDeferred(Player&, Spell&) {}
     virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
     // Passive item-use facts; Player* is borrowed during the owning-Map callback only.
     virtual void OnPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}
@@ -81,7 +93,8 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
 void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance);
-void NotifyPlayerSpellPreparing(Player& player, Spell& spell);
+void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
+void NotifyPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
 void NotifyPlayerItemUseStarted(Player*, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);
 void NotifyPlayerItemUseChildPreparing(Player*, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool);

@@ -73,9 +73,17 @@ void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                   naturalCompletion, finalDistance);
     });
 }
-void NotifyPlayerSpellPreparing(Player& player, Spell& spell)
+void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation)
 {
-    NotifyObservers([&player,&spell](MapRuntimeObserver& o){ o.OnPlayerSpellPreparing(player,spell); });
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnPlayerSpellPreparing(observation);
+    });
+}
+void NotifyPlayerSpellPreparingLegacyDeferred(Player& player, Spell& spell)
+{
+    NotifyObservers([&player,&spell](MapRuntimeObserver& o) {
+        o.OnPlayerSpellPreparingLegacyDeferred(player, spell);
+    });
 }
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation)
 {

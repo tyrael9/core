@@ -3407,12 +3407,31 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
 {
     m_spellState = SPELL_STATE_PREPARING;
 
-    // Action correlation is a passive runtime observation. The Bot bridge owns
-    // the policy/identity mapping; generic Core Spell does not call PlayerAI.
-    if (!m_partyBotTraceActionId && !m_CastItem &&
-        m_casterUnit && m_casterUnit->IsPlayer())
+    // Publish only copied facts. Production observers never receive this
+    // Spell or Player object and cannot mutate Core cast policy or state.
+    if (!m_CastItem && m_casterUnit && m_casterUnit->IsPlayer())
         if (Player* player = m_casterUnit->ToPlayer())
-            NotifyPlayerSpellPreparing(*player, *this);
+        {
+            if (Map* const map = player->GetMap())
+            {
+                PlayerSpellPreparingObservation const observation{
+                    GetRuntimeIdentityGeneration(),
+                    player->GetObjectGuid().GetRawValue(),
+                    map->GetId(),
+                    map->GetInstanceId(),
+                    map->GetLifetimeGeneration(),
+                    m_spellInfo ? m_spellInfo->Id : 0u,
+                    m_targets.getUnitTargetGuid().GetRawValue()
+                };
+                NotifyPlayerSpellPreparing(observation);
+            }
+
+            // Compatibility only: the simulator still exercises the old
+            // deferred-admission transaction through this explicitly named
+            // borrowed hook. The production PartyBot bridge does not subscribe.
+            if (!m_partyBotTraceActionId)
+                NotifyPlayerSpellPreparingLegacyDeferred(*player, *this);
+        }
 
     m_delayed = m_spellInfo->speed > 0.0f || CanDelaySpellDueToBatching();
 

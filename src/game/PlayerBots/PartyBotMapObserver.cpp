@@ -32,42 +32,44 @@ namespace
 class PartyBotMapObserver final : public MapRuntimeObserver
 {
 public:
-    void OnPlayerSpellPreparing(Player& player, Spell& spell) override
+    void OnPlayerSpellPreparing(
+        PlayerSpellPreparingObservation const& observation) override
     {
-        if (!spell.m_spellInfo)
+        if (!observation.spellRuntimeId || !observation.actorGuid ||
+            !observation.spellId || !observation.mapLifetimeGeneration)
             return;
-        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player.AI());
-        Map* const map = player.GetMap();
-        if (!partyBotAI || !map)
+
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.actorGuid));
+        Map* const map = player ? player->GetMap() : nullptr;
+        if (!map || map->GetId() != observation.mapId ||
+            map->GetInstanceId() != observation.instanceId ||
+            map->GetLifetimeGeneration() != observation.mapLifetimeGeneration)
+            return;
+
+        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
+        if (!partyBotAI)
             return;
 
         std::uint64_t encounterId = 0;
         std::uint64_t traceTargetGuid = 0;
         bool engineAction = false;
         std::uint64_t const actionId = partyBotAI->OnSpellCastPreparing(
-            spell.m_spellInfo->Id, spell.m_targets.getUnitTargetGuid().GetRawValue(),
+            observation.spellId, observation.targetGuid,
             encounterId, traceTargetGuid, engineAction);
         if (actionId || encounterId || traceTargetGuid || engineAction)
         {
             PartyBotEngine::SpellActionCorrelation correlation;
-            correlation.actorGuid = player.GetObjectGuid().GetRawValue();
+            correlation.actorGuid = observation.actorGuid;
             correlation.actionId = actionId;
             correlation.encounterId = encounterId;
             correlation.targetGuid = traceTargetGuid;
-            correlation.spellId = spell.m_spellInfo->Id;
-            correlation.mapId = map->GetId();
-            correlation.instanceId = map->GetInstanceId();
-            correlation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+            correlation.spellId = observation.spellId;
+            correlation.mapId = observation.mapId;
+            correlation.instanceId = observation.instanceId;
+            correlation.mapLifetimeGeneration = observation.mapLifetimeGeneration;
             correlation.engineAction = engineAction;
-            {
-                std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
-                m_spellCorrelations[spell.GetRuntimeIdentityGeneration()] = correlation;
-            }
-
-            // Temporary compatibility for the still-present deferred Core
-            // cast transaction. Snapshot consumers now use the bridge record.
-            spell.SetPartyBotTraceCorrelation(
-                actionId, encounterId, traceTargetGuid, engineAction);
+            RecordSpellCorrelation(observation.spellRuntimeId, correlation);
         }
     }
 

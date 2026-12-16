@@ -32,12 +32,11 @@
 #include "Player.h"
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
-#include "PlayerBots/Engine/DirectHealImpactContract.h"
-#include "PlayerBots/Engine/DirectDamageImpactContract.h"
 #include <vector>
 #include <memory>
 
 struct SpellScript;
+struct SpellDeferredCastState;
 class WorldSession;
 class WorldPacket;
 class DynamicObj;
@@ -295,34 +294,7 @@ class Spell
         SpellCastTargets m_targets;
         CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
         bool m_wasInterrupted = false; // generic Core outcome fact
-        bool m_partyBotDeferredEffectsRequested = false;
-        bool m_partyBotDeferredDirectDamageEffectsRequested = false;
-        bool m_partyBotDeferredDirectDamageContextCaptured = false;
-        bool m_partyBotDeferredCrowdControlEffectsRequested = false;
-        bool m_partyBotDeferredCrowdControlContextCaptured = false;
-        uint64 m_partyBotDeferredCrowdControlExpectedCasterGuid = 0;
-        uint64 m_partyBotDeferredCrowdControlExpectedTargetGuid = 0;
-        uint32 m_partyBotDeferredCrowdControlExpectedGroupId = 0;
-        uint32 m_partyBotDeferredCrowdControlExpectedMapId = 0;
-        uint32 m_partyBotDeferredCrowdControlExpectedInstanceId = 0;
-        uint64 m_partyBotDeferredDamageExpectedCasterGuid = 0;
-        uint64 m_partyBotDeferredDamageExpectedTargetGuid = 0;
-        uint32 m_partyBotDeferredDamageExpectedGroupId = 0;
-        uint32 m_partyBotDeferredDamageExpectedMapId = 0;
-        uint32 m_partyBotDeferredDamageExpectedInstanceId = 0;
-        bool m_partyBotDeferredImpactContextCaptured = false;
-        uint64 m_partyBotDeferredExpectedCasterGuid = 0;
-        uint64 m_partyBotDeferredExpectedRecipientGuid = 0;
-        uint32 m_partyBotDeferredExpectedGroupId = 0;
-        uint32 m_partyBotDeferredExpectedMapId = 0;
-        uint32 m_partyBotDeferredExpectedInstanceId = 0;
-        // Exact lifetime of the concrete Map that owns this deferred impact.
-        // Numeric map/instance IDs may be reused after Map destruction.
-        uint64 m_partyBotDeferredExpectedMapLifetimeGeneration = 0;
-        std::vector<uint64> m_partyBotDeferredExpectedHostileGuids;
-        std::vector<PartyBotEngine::DirectHealThreatRecipientSnapshot> m_partyBotDeferredExpectedThreatSnapshots;
-        bool m_partyBotDeferredEffectsCommitted = false;
-        uint32 m_partyBotDeferredInterruptFlags = 0;
+        std::unique_ptr<SpellDeferredCastState> m_deferredCastState;
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }

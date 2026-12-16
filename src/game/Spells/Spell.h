@@ -294,7 +294,10 @@ class Spell
         SpellCastTargets m_targets;
         CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
         bool m_wasInterrupted = false; // generic Core outcome fact
+    private:
         std::unique_ptr<SpellDeferredCastState> m_deferredCastState;
+
+    public:
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }

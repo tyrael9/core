@@ -1696,10 +1696,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: the real five-Player Group PartySnapsho
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder copied Engine point action/encounter/point correlation from the current Core generator, retained legacy point IDs without Engine ownership, and left idle member movement IDs empty." "$LOG_FILE"; then
-    echo "[PartyBotSimulator] The Group PartySnapshotBuilder point-movement integration PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: real five-Player Group PartySnapshotBuilder copied the opaque Core movement request identity and point ID, retained legacy point IDs without an owned request, and left idle member request identity empty." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The generic Core point-movement request-token PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
+
+movement_snapshot_line="$(grep -F '[PartyBotSimulator] Group PartySnapshotBuilder point movement:' "$LOG_FILE" | tail -n 1)"
+for expected in "group=1" "requestStarted=1" "requestCopied=1" "legacyStarted=1" "legacyUnowned=1" "idleEmpty=1" "engineRestored=1" "legacyRestored=1" "idleUnchanged=1"; do
+    if [[ "$movement_snapshot_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] Generic point-movement snapshot assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
 
 if ! grep -Fq "[PartyBotSimulator] PASS: StopPointMovementAction rejected a stale A snapshot while stacked Engine move B remained current, observed B then A Interrupted terminals in Core expiry order, ignored a legacy point generator, and cancelled exact Engine move C with its matching Interrupted terminal." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The StopPointMovementAction Core PASS marker was not found." | tee -a "$LOG_FILE"

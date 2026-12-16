@@ -96,7 +96,7 @@ struct SpellDeferredCastState
 
 bool Spell::HasDeferredSpellAdmission() const
 {
-    return m_deferredCastState && HasDeferredSpellAdmission();
+    return m_deferredCastState && m_deferredCastState->effectsRequested;
 }
 
 Spell::Spell(Unit* caster, SpellEntry const* info, bool triggered, ObjectGuid originalCasterGUID, SpellEntry const* triggeredBy, Unit* victim, SpellEntry const* triggeredByParent):

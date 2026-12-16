@@ -112,7 +112,7 @@ Spell::Spell(GameObject* caster, SpellEntry const* info, bool triggered, ObjectG
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
-    m_runtimeIdentityGeneration = NextCoreRuntimeIdentityGeneration();
+    m_runtimeIdentityGeneration = CoreRuntime::SpellRuntimeId(NextCoreRuntimeIdentityGeneration());
 
     // Get data for type of attack
     m_attackType = m_spellInfo->GetWeaponAttackType();

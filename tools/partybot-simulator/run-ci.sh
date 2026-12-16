@@ -1322,7 +1322,7 @@ echo "[PartyBotSimulator] PASS: F54p verified rejected admission preserves coold
 # F55c requires a real queued self-heal to reject when its live hostile set
 # grows from two to three before impact, without any Group/Map drift.
 f55c_line="$(grep -F '[PartyBotSimulator] F55c deferred hostile-reference drift:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "capturedSetMatches=1" "lateReferenceAdded=1" "currentSetExpanded=1" "recipientSetChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=3" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referenceSetRestored=1" "adapterRestored=1"; do
+for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "fixtureSetMatches=1" "lateReferenceAdded=1" "currentSetExpanded=1" "recipientSetChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=3" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referenceSetRestored=1" "adapterRestored=1"; do
     if [[ "$f55c_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55c hostile-reference assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -1342,7 +1342,7 @@ echo "[PartyBotSimulator] PASS: F55c rejected a deferred heal when its hostile-r
 # F55d keeps the hostile GUID set stable while mutating one existing reference's
 # raw Core threat value. The new value gate must reject before authorization.
 f55d_line="$(grep -F '[PartyBotSimulator] F55d same-reference threat value drift:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "capturedValuesMatch=1" "stableSnapshotAccepted=1" "threatMutationApplied=1" "sameGuidSet=1" "snapshotChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=2" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referencesRestored=1" "adapterRestored=1"; do
+for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "fixtureSnapshotReady=1" "stableSnapshotAccepted=1" "threatMutationApplied=1" "sameGuidSet=1" "snapshotChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=2" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referencesRestored=1" "adapterRestored=1"; do
     if [[ "$f55d_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55d same-reference threat-value assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -1360,7 +1360,7 @@ if ! [[ "$f55d_expected_threat" =~ ^-?[0-9]+([.][0-9]+)?$ && "$f55d_current_thre
     echo "[PartyBotSimulator] F55d Core expected/current raw threat values did not prove a positive same-reference mutation." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F55e live pre-impact predicate accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation;" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F55e fixture comparator accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F55e stable-snapshot positive predicate marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

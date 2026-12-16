@@ -2939,6 +2939,28 @@ bool PartyBotAI::StartWarriorShieldWall(
     return true;
 }
 
+bool PartyBotAI::CopySpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    PartyBotEngine::Guid actorGuid,
+    PartyBotEngine::SpellActionCorrelation& correlation) const
+{
+    if (!me || !actorGuid ||
+        actorGuid != me->GetObjectGuid().GetRawValue() ||
+        !me->IsInWorld())
+        return false;
+
+    // Resolve lifetime/map identity only from the current actor binding. The
+    // Engine action never reaches into the concrete observer registry.
+    Map* const currentMap = me->GetMap();
+    if (!currentMap)
+        return false;
+
+    return PartyBotEngine::CopyPartyBotSpellActionCorrelation(
+        spellRuntimeId, actorGuid, currentMap->GetId(),
+        currentMap->GetInstanceId(), currentMap->GetLifetimeGeneration(),
+        correlation);
+}
+
 PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
     PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::Guid targetGuid) const

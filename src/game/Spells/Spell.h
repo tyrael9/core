@@ -520,6 +520,7 @@ class Spell
         void AddItemTarget(Item* target, SpellEffectIndex effIndex);
         void DoAllEffectOnTarget(TargetInfo *target);
         void HandleDelayedSpellLaunch(TargetInfo *target);
+        bool HasDeferredSpellAdmission() const;
         bool IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
         bool IsSafePartyBotDeferredCrowdControlShape(bool requireResolvedTargets) const;

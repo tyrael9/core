@@ -1,4 +1,5 @@
 #include "PartySnapshotBuilder.h"
+#include "PlayerBots/PartyBotMapObserver.h"
 #include "HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
@@ -848,15 +849,19 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
             memberData.currentSpellType = currentSpellType;
             memberData.currentSpellTargetGuid =
                 currentSpell->m_targets.getUnitTargetGuid().GetRawValue();
-            memberData.currentSpellActionId =
-                currentSpell->GetPartyBotTraceActionId();
-            memberData.currentSpellEncounterId =
-                currentSpell->GetPartyBotTraceEncounterId();
-            memberData.currentSpellTraceTargetGuid =
-                currentSpell->GetPartyBotTraceTargetGuid();
-            memberData.currentSpellEngineAction =
-                currentSpell->IsPartyBotTraceEngineAction() &&
-                memberData.currentSpellActionId != 0;
+            SpellActionCorrelation spellCorrelation;
+            if (CopyPartyBotSpellActionCorrelation(
+                    currentSpell->GetRuntimeIdentityGeneration(),
+                    member->GetObjectGuid().GetRawValue(),
+                    snapshot.mapId, snapshot.instanceId,
+                    map->GetLifetimeGeneration(), spellCorrelation))
+            {
+                memberData.currentSpellActionId = spellCorrelation.actionId;
+                memberData.currentSpellEncounterId = spellCorrelation.encounterId;
+                memberData.currentSpellTraceTargetGuid = spellCorrelation.targetGuid;
+                memberData.currentSpellEngineAction =
+                    spellCorrelation.engineAction && spellCorrelation.actionId != 0;
+            }
 
             // F54b reservations already account for Engine-owned casts. Only
             // estimate a non-Engine direct heal with an exact same-Group Player

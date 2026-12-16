@@ -53,8 +53,6 @@
 #include "CreatureAIRegistry.h"
 #include "Policies/SingletonImp.h"
 #include "BattleGroundMgr.h"
-#include "PlayerBots/PartyBotDamageObserver.h"
-#include "PlayerBots/PartyBotMapObserver.h"
 #include "VMapFactory.h"
 #include "GameEventMgr.h"
 #include "PoolManager.h"
@@ -201,13 +199,9 @@ World::~World()
 
 void World::Shutdown()
 {
-    // WorldRunnable has stopped map updates. Flush encounter terminal records
-    // while online bot Players and their AI adapters are still alive.
-    sPlayerBotMgr.FlushEncounterTracesForShutdown();
-    sPlayerBotMgr.DeleteAll();
-    // Map updates have stopped; detach passive observation before Player teardown.
-    UnregisterPartyBotDamageObserver();
-    UnregisterPartyBotMapObserver();
+    // WorldRunnable has stopped map updates. Let the Bot host retire its
+    // traces, actors and passive observers before ordinary Player teardown.
+    sPlayerBotMgr.Shutdown();
     KickAll();                                     // save and kick all players
     UpdateSessions(1);                             // real players unload required UpdateSessions call
 

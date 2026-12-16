@@ -4,6 +4,7 @@
 #include "CoreAction.h"
 
 #include "Player.h"
+#include "Map.h"
 #include "Spell.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 

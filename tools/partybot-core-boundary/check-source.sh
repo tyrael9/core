@@ -370,4 +370,30 @@ if [[ -z "$f54q_fixture" ]] ||
 fi
 echo "[CoreBoundary] PASS: F54q interruption uses ordinary Core timed-cast lifecycle without admission policy."
 
+# Direct-Heal target relation belongs to the owning-Map Bot preflight.
+# For a caster-target spell, a different injured member of the same Group must
+# be rejected before an ordinary Core Spell is dispatched.
+f54n_fixture="$(sed -n '/F54n: the first whole-action Complete case is Desperate Prayer/,/F54o:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54n_fixture" ]] ||
+   ! grep -q 'f54nWrongRecipientRejected' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nOtherGroupRecipientGuid' <<< "$f54n_fixture" ||
+   ! grep -q 'tank->GetGroup() == group.get()' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nSnapshot->FindMember(f54nOtherGroupRecipientGuid)' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nHealerAI->CanCastDirectHeal(' <<< "$f54n_fixture"; then
+    echo "::error::F54n must prove the owning-Map Bot preflight rejects a non-caster same-Group target before Core dispatch."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by owning-Map Bot preflight before Core dispatch."
+
+# The optional admission interface may remain in the simulator during migration,
+# but no production PlayerBots host may implement it.
+production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cppecho "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
+ || true)"
+if [[ -n "$production_admission_implementations" ]]; then
+    echo "::error::Production PlayerBots code must not implement the legacy Core spell-admission capability."
+    printf '%s\\n' "$production_admission_implementations"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerSpellCastAdmission has no production PlayerBots implementation."
+
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

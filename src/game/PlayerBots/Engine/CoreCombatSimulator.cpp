@@ -43187,8 +43187,11 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jInterruptedReservationHeld =
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u;
                 f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-                f66jAdvanceTerminal(3u);
-                f66jInterruptedTerminal = terminalProbe->events.size() >= 3u &&
+                // The MainTank-drift attempt above was rejected before Core
+                // Spell creation, so it emits no terminal. The probe contains
+                // only the initial Succeeded event before this Interrupted one.
+                f66jAdvanceTerminal(2u);
+                f66jInterruptedTerminal = terminalProbe->events.size() >= 2u &&
                     terminalProbe->events.back().actionId == f66jInterruptedActionId &&
                     terminalProbe->events.back().status ==
                         CoreSpellTerminalStatus::Interrupted;

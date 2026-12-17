@@ -41706,6 +41706,19 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eAppliedDamage > 0u && f66eActualThreatDelta > 0.0f &&
         f66eThreatParity;
 
+    if (f66ePlayer &&
+        f66ePlayer->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+        f66ePlayer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    if (f66eSession.GetPlayer())
+        f66eSession.LogoutPlayer(false);
+    else if (f66ePlayer)
+        delete f66ePlayer;
+    bool const f66ePlayerCleaned = f66eSession.GetPlayer() == nullptr;
+    bool const f66eHostileCleaned = DestroySimulatorActor(map, f66eHostile);
+    bool const f66eCleanupPassed =
+        f66ePlayerCleaned && f66eHostileCleaned;
+    bool const f66ePassed = f66eImpactAccepted && f66eCleanupPassed;
+
     f66hDamageWithinBound =
         f66hUpperBound.maxAppliedDamage >= f66eAppliedDamage &&
         f66hUpperBound.maxAppliedDamage > 0u;
@@ -41836,7 +41849,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jMutableSmite ? f66jMutableSmite->CastingTimeIndex : 0u;
     if (f66jMutableSmite)
     {
-        // Same narrowly-scoped simulator-only mutation as F66g: the real
+        // Same narrowly-scoped simulator-only mutation as the preceding Smite probe: the real
         // Smite spell is normally reflectable/delayable. Exercise this exact
         // CoreAction contract on the already-proven instant, non-reflected
         // single-target shape, then restore the shared DBC row unconditionally.
@@ -41847,7 +41860,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jMutableSmite->CastingTimeIndex = 1u;
     }
 
-    // F66j owns fresh Core actors. The preceding F66e/F66g fixtures have
+    // F66j owns fresh Core actors. The preceding F66e fixture has
     // already logged out their Priest and detached their hostile; never reuse
     // those pointers across fixture teardown boundaries.
     SimulatorActor f66jHostile;

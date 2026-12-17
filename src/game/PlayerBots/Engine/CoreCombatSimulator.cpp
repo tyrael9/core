@@ -16453,8 +16453,9 @@ if (f54mPassed)
 
     uint64 const f54oActionId = 0xF54F0001ULL;
     uint64 const f54oEncounterId = 0xF54F0002ULL;
-    if (f54nPassed && f54nHealerAI && f54nHostilesCreated &&
-        healer && healer->IsAlive() && tank && tank->IsAlive() &&
+    if (f54nRowReady && f54nHostilesCreated && f54nStateRestored &&
+        f54nHealerAI && healer && healer->IsAlive() &&
+        tank && tank->IsAlive() &&
         f54nDesperatePrayer && healer->HasSpell(f54nDesperatePrayer->Id) &&
         healer->AI() == f54nHealerAI.get() && healer->GetGroup() == group.get())
     {

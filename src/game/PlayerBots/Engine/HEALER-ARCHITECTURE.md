@@ -50,7 +50,7 @@ Unknown target selectors, scripts, AuraScripts, triggered child graphs, projecti
 
 ### F54o is not a universal healing-cast permission
 
-The currently validated deferred-admission path is intentionally narrow: a non-triggered, non-scripted, zero-projectile-speed, instant single-effect Mana heal whose sole resolved recipient is the caster, with no delayed effect. The generic hook names do not make party-target casts, cast-time heals, chained heals, AoE heals or scripted effects safe. Expanding that Core admission shape requires its own fixtures and threat/effect proof.
+F54o now keeps recipient policy in the owning-Map Bot preflight: it rejects a wrong same-Group recipient before Core dispatch, then accepts only the caster target and proves a real self-heal through ordinary Core Player::CastSpell with a passive lifecycle observer. This is a named instant, self-target, single-effect Mana-Heal proof, not a general healing permission. It does not authorize party-target casts, cast-time heals, chained heals, AoE heals or scripted effects; the 1.5-second timed-Heal estimate remains Unknown and no healer action is production-registered.
 
 ### F54u is a negative safety proof
 
@@ -166,7 +166,7 @@ Use Shaman Lesser Healing Wave (six known ranks) as the next pure class-adapter 
 - use only rows whose snapshot also has `supportedSingleTargetDirect=true`;
 - exclude Chain Heal, Healing Wave ranks with unsupported target metadata, totems, proc-triggered spells and all other Shaman healing abilities from this first adapter.
 
-The pure adapter owns only the class/rank allow-list and shared triage/rank-selection composition. It preserves Core-calculated mana cost and cast time. It is not a Core action and cannot dispatch spells. These ranks have nonzero cast time; the current whole-action threat estimator remains instant-only, and F54o's proven admission shape remains self-only. A future action therefore stays blocked until Core cast-time recipient/threat closure and pre-impact admission are separately implemented and trusted-runtime tested.
+The pure adapter owns only the class/rank allow-list and shared triage/rank-selection composition. It preserves Core-calculated mana cost and cast time. It is not a Core action and cannot dispatch spells. These ranks have nonzero cast time; the current whole-action threat estimator remains instant-only. F54o proves only owning-Map preflight plus ordinary Core self-target lifecycle for an instant spell; it is not a deferred-admission shape that can be generalized to LHW. A future timed-Heal action stays blocked until cast-time recipient/threat closure and lifecycle validation are separately implemented and trusted-runtime tested.
 
 Acceptance gates:
 

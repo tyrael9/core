@@ -1586,10 +1586,10 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54t used an ordinary Core cast with no
     exit 1
 fi
 
-f54u_line="$(grep -F '[PartyBotSimulator] F54u cross-Map Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
-for expected in "castAccepted=1" "queuedBeforeTransfer=1" "selectorChanged=1" "inputTargetChanged=1" "sourceRemoved=1" "groupPreserved=1" "destinationAdded=1" "liveOnDestination=1" "sourceCannotResolve=1" "queuedGuidRetained=1" "coreRejected=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "terminalCalls=1" "terminalActionId=4115595275" "terminalEncounterId=4115595276" "terminalSuccess=0" "terminalInterrupted=0" "terminalEngineAction=1" "currentSpellCleared=1" "eventReaped=1" "adapterIntactBeforeUpdate=1" "adapterIntactAfterUpdate=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "destinationRemoved=1" "mapRestored=1" "worldRestored=1" "locationRestored=1" "groupRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "leaderRestored=1" "assistantRestored=1" "destinationBindReleased=1" "destinationMapDeleted=1" "adapterRestored=1"; do
+f54u_line="$(grep -F '[PartyBotSimulator] F54u cross-Map Group recipient:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "gatePassed=1" "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeTransfer=1" "selectorChanged=1" "inputTargetChanged=1" "sourceRemoved=1" "groupPreserved=1" "destinationAdded=1" "liveOnDestination=1" "sourceCannotResolve=1" "queuedGuidRetained=1" "nativeTerminalObserved=1" "terminalMatched=1" "terminalOnce=1" "terminalCalls=1" "nativeInterrupted=1" "terminalSuccess=0" "terminalInterrupted=1" "terminalEngineAction=0" "terminalActionId=4115595275" "terminalEncounterId=4115595276" "terminalSpellId=19236" "terminalTargetMatchesCaster=1" "currentSpellCleared=1" "eventReaped=1" "probeIntactBeforeUpdate=1" "probeIntactAfterUpdate=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "gcdApplicable=1" "gcdCommittedAtPrepare=1" "gcdResetOnCancel=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "destinationRemoved=1" "mapRestored=1" "worldRestored=1" "locationRestored=1" "groupRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "leaderRestored=1" "assistantRestored=1" "destinationBindReleased=1" "destinationMapDeleted=1" "probeRestored=1"; do
     if [[ "$f54u_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F54u cross-Map recipient assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F54u ordinary-Core cross-Map assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
@@ -1602,21 +1602,18 @@ if [[ "$f54u_expected_guid" == "$f54t_expected_guid" ]]; then
     echo "[PartyBotSimulator] F54u must use a different live Group recipient from F54t." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54u_core_rejection="$(grep -F '[PartyBotSpellAdmission] cast CheckCast(false) rejected: spell=19236' "$LOG_FILE" | grep -F "target=$f54u_expected_guid" | grep -F 'skipCheck=0 state=1' | tail -n 1 || true)"
-if [[ -z "$f54u_core_rejection" ]]; then
-    echo "[PartyBotSimulator] F54u Core did not reject the exact queued cross-Map target during CheckCast(false)." | tee -a "$LOG_FILE"
+if grep -F "[PartyBotSpellAdmission] cast CheckCast(false) rejected: spell=19236" "$LOG_FILE" | grep -F "target=$f54u_expected_guid" | grep -F 'skipCheck=0 state=1' >/dev/null; then
+    echo "[PartyBotSimulator] F54u unexpectedly used the retired deferred-admission rejection path." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F54u kept the queued recipient alive and in the Group on a distinct destination Map/instance;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F54u cross-Map recipient PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F54u used ordinary Core cast without admission capability;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F54u ordinary-Core cross-Map PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54u_line="$(grep -F '[PartyBotSimulator] F54u cross-Map Group recipient:' "$LOG_FILE" | tail -n 1 || true)"
 if [[ "$f54u_line" != *"locationRestored=1"* ]]; then
     echo "[PartyBotSimulator] F54u did not restore the queued recipient's exact source location." | tee -a "$LOG_FILE"
     exit 1
 fi
-
 f67a_line="$(grep -F '[PartyBotSimulator] Group/Raid Phase 2c cross-Map partition lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
 if [[ -z "$f67a_line" ]]; then
     echo "[PartyBotSimulator] The Phase 2c cross-Map partition lifecycle summary was not found." | tee -a "$LOG_FILE"

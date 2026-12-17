@@ -412,6 +412,21 @@ if [[ -z "$f56an_fixture" ]] ||
 fi
 echo "[CoreBoundary] PASS: F56an Group-recipient policy is checked by PartyBotAI before any Core spell dispatch."
 
+# F54u cross-Map recipient lifecycle must use ordinary Core cast semantics.
+# Preserve the real Map transfer and same-Group membership while forbidding
+# the old admission adapter and its pre-impact policy callbacks.
+f54u_fixture="$(sed -n '/^[[:space:]]*\\/\\/ F54u: an ordinary Core cast must lose an explicit recipient/,/f54uPassed =/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54u_fixture" ]] ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNoAdmissionCapability' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNativeInterrupted' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uGcdResetOnCancel' <<< "$f54u_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|destinationAdapter|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|f54uAdapter' <<< "$f54u_fixture"; then
+    echo "::error::F54u must exercise ordinary Core cross-Map target-loss lifecycle with no deferred-admission adapter."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54u cross-Map target-loss fixture uses passive ordinary-Core lifecycle observation, not admission policy."
+
 # The optional admission interface may remain in the simulator during migration,
 # but no production PlayerBots host may implement it.
 production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cpp$' || true)"

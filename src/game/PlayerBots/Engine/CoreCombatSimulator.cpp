@@ -22708,8 +22708,8 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F54t used an ordinary Core cast with no admission adapter; detaching a queued Group recipient caused native target-loss cancellation and one Interrupted terminal before effects, with GCD reset and no heal, mana, threat or cooldown impact.");
 
-    // F54u: the queued Group recipient remains alive and in-world, but is
-    // transferred to a distinct dungeon Map/instance before deferred impact.
+    // F54u: an ordinary Core cast must lose an explicit recipient that moves
+    // to another live Map while remaining a member of the same Core Group.
     static uint32 constexpr F54uDestinationMapId = 34; // Stockades.
     uint64 const f54uActionId = 0xF54F000BULL;
     uint64 const f54uEncounterId = 0xF54F000CULL;
@@ -22760,20 +22760,23 @@ if (f54mPassed)
     bool f54uSourceRemoved = false, f54uGroupPreserved = false;
     bool f54uDestinationAdded = false, f54uLiveOnDestination = false;
     bool f54uSourceCannotResolve = false, f54uGuidRetained = false;
-    bool f54uCoreRejected = false, f54uAuthorizeSkipped = false;
-    bool f54uTerminalOnce = false, f54uTerminalFailed = false;
-    bool f54uCurrentCleared = false, f54uEventReaped = false;
-    bool f54uNoEffects = false, f54uReadyBefore = false;
-    bool f54uNoGcdBefore = false, f54uReadyAfter = false;
-    bool f54uNoGcdAfter = false, f54uSelectorRestored = false;
+    bool f54uNoAdmissionCapability = false;
+    bool f54uNativeTerminalObserved = false, f54uTerminalMatched = false;
+    bool f54uTerminalTargetMatchesCaster = false, f54uTerminalOnce = false;
+    bool f54uNativeInterrupted = false, f54uCurrentCleared = false;
+    bool f54uEventReaped = false, f54uNoEffects = false;
+    bool f54uReadyBefore = false, f54uNoGcdBefore = false;
+    bool f54uReadyAfter = false, f54uNoGcdAfter = false;
+    bool f54uGcdApplicable = false, f54uGcdCommittedAtPrepare = false;
+    bool f54uGcdResetOnCancel = false, f54uSelectorRestored = false;
     bool f54uDestinationRemoved = false, f54uMapRestored = false;
     bool f54uWorldRestored = false, f54uLocationRestored = false;
     bool f54uGroupRestored = false, f54uSubgroupRestored = false;
     bool f54uInstanceRestored = false, f54uLeaderRestored = false;
     bool f54uAssistantRestored = false, f54uDestinationBindReleased = false;
-    bool f54uDestinationMapDeleted = false, f54uAdapterRestored = false;
-    bool f54uAdapterIntactBeforeUpdate = false;
-    bool f54uAdapterIntactAfterUpdate = false;
+    bool f54uDestinationMapDeleted = false, f54uProbeRestored = false;
+    bool f54uProbeIntactBeforeUpdate = false;
+    bool f54uProbeIntactAfterUpdate = false;
     uint32 f54uObservedTerminalCalls = 0;
     uint64 f54uObservedTerminalActionId = 0;
     uint64 f54uObservedTerminalEncounterId = 0;
@@ -23083,9 +23086,15 @@ if (f54mPassed)
                 : 0.0f;
         }
 
-        SimulatorDeferredSpellAdmissionAI destinationAdapter(
-            healer, true, f54uActionId, f54uEncounterId);
-        healer->SetAI(&destinationAdapter);
+        SimulatorSpellLifecycleProbeAI lifecycleProbe(
+            healer, f54uActionId, f54uEncounterId);
+        static_assert(
+            !std::is_base_of<PlayerSpellCastAdmission,
+                             SimulatorSpellLifecycleProbeAI>::value,
+            "ordinary Core cross-Map fixture must not opt into deferred admission");
+        healer->SetAI(&lifecycleProbe);
+        f54uNoAdmissionCapability =
+            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
         SpellCastResult const castResult =
             healer->CastSpell(healer, f54nDesperatePrayer, false);
         f54uCastAccepted = castResult == SPELL_CAST_OK;
@@ -23115,9 +23124,17 @@ if (f54mPassed)
             countF54uEvents() == 1 &&
             queuedSpell->m_targets.getUnitTarget() == healer &&
             mutableSpell && savedTargetA == TARGET_UNIT_CASTER &&
-            destinationAdapter.intentCalls == 1 &&
-            destinationAdapter.authorizeCalls == 0 &&
-            destinationAdapter.terminalCalls == 0;
+            lifecycleProbe.prepareCalls == 1 &&
+            lifecycleProbe.finishCalls == 0 &&
+            lifecycleProbe.preparedSpellId == f54nDesperatePrayer->Id &&
+            !lifecycleProbe.preparedEngineAction &&
+            lifecycleProbe.coreTargetGuidAtPrepare ==
+                healer->GetObjectGuid().GetRawValue();
+
+        f54uGcdApplicable = f54nDesperatePrayer->StartRecoveryTime > 0;
+        f54uGcdCommittedAtPrepare = f54uGcdApplicable
+            ? healer->HasGCD(f54nDesperatePrayer)
+            : !healer->HasGCD(f54nDesperatePrayer);
 
         if (f54uQueued)
         {
@@ -23167,42 +23184,46 @@ if (f54mPassed)
             if (f54uLiveOnDestination && f54uSourceCannotResolve &&
                 f54uGroupPreserved)
             {
-                f54uAdapterIntactBeforeUpdate =
-                    healer->AI() == &destinationAdapter;
+                f54uProbeIntactBeforeUpdate =
+                    healer->AI() == &lifecycleProbe;
                 for (uint32 tick = 0;
-                     destinationAdapter.terminalCalls == 0 && tick < 20; ++tick)
+                     lifecycleProbe.finishCalls == 0 && tick < 20; ++tick)
                 {
                     healer->Unit::Update(50, 50);
                     ++f54uEventUpdates;
-                    f54uAdapterIntactAfterUpdate =
-                        healer->AI() == &destinationAdapter;
+                    f54uProbeIntactAfterUpdate =
+                        healer->AI() == &lifecycleProbe;
                 }
             }
-            // Preserve the actual adapter callback payload before restoring the prior AI.
-            f54uObservedTerminalCalls = destinationAdapter.terminalCalls;
-            f54uObservedTerminalActionId = destinationAdapter.terminalActionId;
-            f54uObservedTerminalEncounterId = destinationAdapter.terminalEncounterId;
-            f54uObservedTerminalSuccess = destinationAdapter.terminalSuccess;
-            f54uObservedTerminalInterrupted = destinationAdapter.terminalInterrupted;
-            f54uObservedTerminalEngineAction = destinationAdapter.terminalEngineAction;
         }
 
+        // Capture native Core terminal facts before cleanup can interrupt the spell.
+        f54uObservedTerminalCalls = lifecycleProbe.finishCalls;
+        f54uObservedTerminalActionId = lifecycleProbe.finishedActionId;
+        f54uObservedTerminalEncounterId = lifecycleProbe.finishedEncounterId;
+        f54uObservedTerminalSuccess = lifecycleProbe.finishedSuccessfully;
+        f54uObservedTerminalInterrupted = lifecycleProbe.finishedInterrupted;
+        f54uObservedTerminalEngineAction = lifecycleProbe.finishedEngineAction;
+        f54uNativeTerminalObserved = lifecycleProbe.finishCalls == 1;
+        f54uTerminalTargetMatchesCaster =
+            lifecycleProbe.finishedTargetGuid ==
+                healer->GetObjectGuid().GetRawValue();
+        f54uTerminalMatched =
+            f54uNativeTerminalObserved &&
+            lifecycleProbe.finishedActionId == f54uActionId &&
+            lifecycleProbe.finishedEncounterId == f54uEncounterId &&
+            lifecycleProbe.finishedSpellId == f54nDesperatePrayer->Id &&
+            f54uTerminalTargetMatchesCaster &&
+            !lifecycleProbe.finishedSuccessfully &&
+            lifecycleProbe.finishedInterrupted &&
+            !lifecycleProbe.finishedEngineAction;
+        f54uTerminalOnce = lifecycleProbe.finishCalls == 1 &&
+            lifecycleProbe.finishedActionId == f54uActionId;
+        f54uNativeInterrupted = f54uTerminalMatched &&
+            lifecycleProbe.finishedInterrupted;
+        f54uGcdResetOnCancel = !healer->HasGCD(f54nDesperatePrayer);
         f54uCurrentCleared =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-        f54uCoreRejected =
-            destinationAdapter.terminalCalls == 1 &&
-            destinationAdapter.terminalActionId == f54uActionId &&
-            destinationAdapter.terminalEncounterId == f54uEncounterId &&
-            destinationAdapter.terminalEngineAction &&
-            !destinationAdapter.terminalSuccess;
-        f54uAuthorizeSkipped = destinationAdapter.authorizeCalls == 0;
-        f54uTerminalOnce =
-            destinationAdapter.terminalCalls == 1 &&
-            destinationAdapter.terminalActionId == f54uActionId;
-        // A CheckCast(false) rejection is a failed cast, not an explicit
-        // Spell::cancel() interruption. Preserve that Core lifecycle distinction.
-        f54uTerminalFailed = f54uCoreRejected &&
-            !destinationAdapter.terminalInterrupted;
 
         // The target must stay on the destination until Core has rejected it and
         // the SpellEvent has been reaped; only then restore it to the source.
@@ -23294,7 +23315,7 @@ if (f54mPassed)
             group->IsAssistant(f54uGuid) == f54uAssistant;
 
         healer->SetAI(f54uPreviousAI);
-        f54uAdapterRestored = healer->AI() == f54uPreviousAI;
+        f54uProbeRestored = healer->AI() == f54uPreviousAI;
         healer->SetHealth(f54uSavedHealerHealth);
         healer->SetPower(POWER_MANA, f54uSavedHealerMana);
         f54uMember->SetHealth(f54uSavedMemberHealth);
@@ -23484,8 +23505,11 @@ if (f54mPassed)
             f54uTargetChanged && f54uSourceRemoved && f54uGroupPreserved &&
             f54uDestinationAdded && f54uLiveOnDestination &&
             f54uSourceCannotResolve && f54uGuidRetained &&
-            f54uCoreRejected && f54uAuthorizeSkipped && f54uTerminalOnce &&
-            f54uTerminalFailed && f54uCurrentCleared && f54uEventReaped &&
+            f54uNoAdmissionCapability && f54uNativeTerminalObserved &&
+            f54uTerminalMatched && f54uTerminalTargetMatchesCaster &&
+            f54uTerminalOnce && f54uNativeInterrupted &&
+            f54uGcdApplicable && f54uGcdCommittedAtPrepare &&
+            f54uGcdResetOnCancel && f54uCurrentCleared && f54uEventReaped &&
             f54uNoEffects && f54uReadyBefore && f54uNoGcdBefore &&
             f54uReadyAfter && f54uNoGcdAfter && f54uSelectorRestored &&
             f54uDestinationRemoved && f54uMapRestored && f54uWorldRestored &&
@@ -23493,8 +23517,8 @@ if (f54mPassed)
             f54uSubgroupRestored && f54uInstanceRestored &&
             f54uLeaderRestored && f54uAssistantRestored &&
             f54uDestinationBindReleased && f54uDestinationMapDeleted &&
-            f54uAdapterRestored && f54uAdapterIntactBeforeUpdate &&
-            f54uAdapterIntactAfterUpdate && !f54uGuid.IsEmpty();
+            f54uProbeRestored && f54uProbeIntactBeforeUpdate &&
+            f54uProbeIntactAfterUpdate && !f54uGuid.IsEmpty();
     }
 
     sLog.Out(LOG_BASIC, f54uGate ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
@@ -23516,30 +23540,35 @@ if (f54mPassed)
         static_cast<unsigned long long>(f54uGuid.GetRawValue()));
 
     sLog.Out(LOG_BASIC, f54uPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54u cross-Map Group recipient: gatePassed=%u castAccepted=%u queuedBeforeTransfer=%u selectorChanged=%u inputTargetChanged=%u sourceRemoved=%u groupPreserved=%u destinationAdded=%u liveOnDestination=%u sourceCannotResolve=%u queuedGuidRetained=%u coreRejected=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u adapterIntactBeforeUpdate=%u adapterIntactAfterUpdate=%u terminalCalls=%u terminalActionId=%llu terminalEncounterId=%llu terminalSuccess=%u terminalInterrupted=%u terminalEngineAction=%u healerHealth=%u/%u recipientHealth=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u selectorRestored=%u destinationRemoved=%u mapRestored=%u worldRestored=%u locationRestored=%u groupRestored=%u subgroupRestored=%u instanceValidRestored=%u leaderRestored=%u assistantRestored=%u destinationBindReleased=%u destinationMapDeleted=%u adapterRestored=%u expectedTargetGuid=%llu.",
+        "[PartyBotSimulator] F54u cross-Map Group recipient: gatePassed=%u castAccepted=%u noAdmissionCapability=%u queuedBeforeTransfer=%u selectorChanged=%u inputTargetChanged=%u sourceRemoved=%u groupPreserved=%u destinationAdded=%u liveOnDestination=%u sourceCannotResolve=%u queuedGuidRetained=%u nativeTerminalObserved=%u terminalMatched=%u terminalOnce=%u terminalCalls=%u nativeInterrupted=%u terminalSuccess=%u terminalInterrupted=%u terminalEngineAction=%u terminalActionId=%llu terminalEncounterId=%llu terminalSpellId=%u terminalTargetMatchesCaster=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u probeIntactBeforeUpdate=%u probeIntactAfterUpdate=%u healerHealth=%u/%u recipientHealth=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u gcdApplicable=%u gcdCommittedAtPrepare=%u gcdResetOnCancel=%u spellReadyAfter=%u noGcdAfter=%u selectorRestored=%u destinationRemoved=%u mapRestored=%u worldRestored=%u locationRestored=%u groupRestored=%u subgroupRestored=%u instanceValidRestored=%u leaderRestored=%u assistantRestored=%u destinationBindReleased=%u destinationMapDeleted=%u probeRestored=%u expectedTargetGuid=%llu.",
         f54uGate ? 1u : 0u, f54uCastAccepted ? 1u : 0u,
+        f54uNoAdmissionCapability ? 1u : 0u,
         f54uQueued ? 1u : 0u, f54uSelectorChanged ? 1u : 0u,
         f54uTargetChanged ? 1u : 0u, f54uSourceRemoved ? 1u : 0u,
         f54uGroupPreserved ? 1u : 0u, f54uDestinationAdded ? 1u : 0u,
         f54uLiveOnDestination ? 1u : 0u, f54uSourceCannotResolve ? 1u : 0u,
-        f54uGuidRetained ? 1u : 0u, f54uCoreRejected ? 1u : 0u,
-        f54uAuthorizeSkipped ? 1u : 0u, f54uTerminalOnce ? 1u : 0u,
-        f54uTerminalFailed ? 1u : 0u, f54uCurrentCleared ? 1u : 0u,
-        f54uEventReaped ? 1u : 0u, f54uEventUpdates,
-        f54uAdapterIntactBeforeUpdate ? 1u : 0u,
-        f54uAdapterIntactAfterUpdate ? 1u : 0u,
-        f54uObservedTerminalCalls,
-        static_cast<unsigned long long>(f54uObservedTerminalActionId),
-        static_cast<unsigned long long>(f54uObservedTerminalEncounterId),
+        f54uGuidRetained ? 1u : 0u, f54uNativeTerminalObserved ? 1u : 0u,
+        f54uTerminalMatched ? 1u : 0u, f54uTerminalOnce ? 1u : 0u,
+        f54uObservedTerminalCalls, f54uNativeInterrupted ? 1u : 0u,
         f54uObservedTerminalSuccess ? 1u : 0u,
         f54uObservedTerminalInterrupted ? 1u : 0u,
         f54uObservedTerminalEngineAction ? 1u : 0u,
+        static_cast<unsigned long long>(f54uObservedTerminalActionId),
+        static_cast<unsigned long long>(f54uObservedTerminalEncounterId),
+        f54nDesperatePrayer ? f54nDesperatePrayer->Id : 0u,
+        f54uTerminalTargetMatchesCaster ? 1u : 0u,
+        f54uCurrentCleared ? 1u : 0u, f54uEventReaped ? 1u : 0u,
+        f54uEventUpdates, f54uProbeIntactBeforeUpdate ? 1u : 0u,
+        f54uProbeIntactAfterUpdate ? 1u : 0u,
         f54uHealerHealthBefore, f54uHealerHealthAfter,
         f54uMemberHealthBefore, f54uMemberHealthAfter,
         f54uManaBefore, f54uManaAfter, f54uThreatDelta,
         f54uNoEffects ? 1u : 0u, f54uReadyBefore ? 1u : 0u,
-        f54uNoGcdBefore ? 1u : 0u, f54uReadyAfter ? 1u : 0u,
-        f54uNoGcdAfter ? 1u : 0u, f54uSelectorRestored ? 1u : 0u,
+        f54uNoGcdBefore ? 1u : 0u, f54uGcdApplicable ? 1u : 0u,
+        f54uGcdCommittedAtPrepare ? 1u : 0u,
+        f54uGcdResetOnCancel ? 1u : 0u,
+        f54uReadyAfter ? 1u : 0u, f54uNoGcdAfter ? 1u : 0u,
+        f54uSelectorRestored ? 1u : 0u,
         f54uDestinationRemoved ? 1u : 0u, f54uMapRestored ? 1u : 0u,
         f54uWorldRestored ? 1u : 0u, f54uLocationRestored ? 1u : 0u,
         f54uGroupRestored ? 1u : 0u, f54uSubgroupRestored ? 1u : 0u,
@@ -23547,11 +23576,11 @@ if (f54mPassed)
         f54uAssistantRestored ? 1u : 0u,
         f54uDestinationBindReleased ? 1u : 0u,
         f54uDestinationMapDeleted ? 1u : 0u,
-        f54uAdapterRestored ? 1u : 0u,
+        f54uProbeRestored ? 1u : 0u,
         static_cast<unsigned long long>(f54uGuid.GetRawValue()));
     if (f54uPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F54u kept the queued recipient alive and in the Group on a distinct destination Map/instance; the caster's source Map could not resolve its GUID, so Core rejected the cast before authorization with no effects and full restoration.");
+            "[PartyBotSimulator] PASS: F54u used ordinary Core cast without admission capability; moving a queued Group recipient to a distinct live Map made the source Map lose its GUID, so Core emitted one native Interrupted terminal, reset GCD and reaped the SpellEvent with no effects and full restoration.");
 
     if (f54uDestinationMap)
     {

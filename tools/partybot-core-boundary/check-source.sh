@@ -387,11 +387,10 @@ echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by ow
 
 # The optional admission interface may remain in the simulator during migration,
 # but no production PlayerBots host may implement it.
-production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cppecho "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
- || true)"
+production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cpp$' || true)"
 if [[ -n "$production_admission_implementations" ]]; then
     echo "::error::Production PlayerBots code must not implement the legacy Core spell-admission capability."
-    printf '%s\\n' "$production_admission_implementations"
+    printf '%s\n' "$production_admission_implementations"
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerSpellCastAdmission has no production PlayerBots implementation."

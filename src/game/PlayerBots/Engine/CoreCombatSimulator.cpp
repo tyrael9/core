@@ -19064,6 +19064,8 @@ if (f54mPassed)
     bool f56anHostileCreated = false;
     bool f56anHostileReferenceReady = false;
     bool f56anBotAIReady = false;
+    bool f56anTargetsInjuredForPreflight = false;
+    bool f56anPreflightManaAdjusted = false;
     bool f56anPreflightAIInstalled = false;
     bool f56anPreflightAIRestored = false;
     bool f56anSnapshotReady = false;
@@ -19170,6 +19172,7 @@ if (f54mPassed)
             f56anOutsiderHealthBeforePreflight = f56anOutsider->GetHealth();
             f56anRecipientManaBeforePreflight =
                 f56anRecipient->GetPower(POWER_MANA);
+            f56anTargetsInjuredForPreflight = true;
             f56anPaladin->SetHealth(1);
             f56anOutsider->SetHealth(1);
             f56anHostile.creature->AddThreat(
@@ -19227,6 +19230,7 @@ if (f54mPassed)
             f56anPreflightAI->PopulateSpellData();
             f56anPreflightAI->m_spellListDirectHeal.insert(f56anLesserHeal);
 
+            f56anPreflightManaAdjusted = true;
             f56anRecipient->SetPower(
                 POWER_MANA, f56anRecipient->GetMaxPower(POWER_MANA));
             f56anRecipient->RemoveSpellCooldown(f56anLesserHeal, false);
@@ -19331,13 +19335,14 @@ if (f54mPassed)
             f56anRecipient->SetAI(f56anPreviousRecipientAI);
             f56anPreflightAIRestored =
                 f56anRecipient->AI() == f56anPreviousRecipientAI;
-            f56anRecipient->SetPower(
-                POWER_MANA, f56anRecipientManaBeforePreflight);
+            if (f56anPreflightManaAdjusted)
+                f56anRecipient->SetPower(
+                    POWER_MANA, f56anRecipientManaBeforePreflight);
         }
         f56anPreflightAI.reset();
-        if (f56anPaladin)
+        if (f56anTargetsInjuredForPreflight && f56anPaladin)
             f56anPaladin->SetHealth(f56anPaladinHealthBeforePreflight);
-        if (f56anOutsider)
+        if (f56anTargetsInjuredForPreflight && f56anOutsider)
             f56anOutsider->SetHealth(f56anOutsiderHealthBeforePreflight);
 
     // F56ao: extend the same-Group recipient boundary from deferred Prepare

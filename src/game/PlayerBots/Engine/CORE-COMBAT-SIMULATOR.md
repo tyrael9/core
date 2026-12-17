@@ -1,6 +1,6 @@
 ## Current Group/Raid validation status — master Phase 7C, refreshed 2026-12-17 PT
 
-**Architecture Gate note — refreshed 2026-12-17 PT:** direct damage is fully on ordinary Core `DoCastSpell` after final owning-Map snapshot refresh, threat reservation and Group/Raid assignment binding; its deferred `PlayerAI`/`Spell` path and F66g adapter are retired. Direct-Heal policy has left generic `PlayerAI`: the optional `PlayerSpellCastAdmission` capability is a transitional test-only compatibility surface, not a generic gameplay policy. F54n/F56an and the new F54o rejection use owning-Map Bot preflight; F54o's successful self-target path now uses ordinary Player `CastSpell` and a passive lifecycle probe. F54q/r/s/t are ordinary-Core fixtures. Trusted [#5852](https://github.com/tyrael9/core/actions/runs/50155316997) and PR-safe [#5853](https://github.com/tyrael9/core/actions/runs/50155333231) passed F54t and aggregate Runtime; F54o's source/runner migration is awaiting fresh Trusted validation. F54u has also been source-migrated to ordinary Core cross-Map failure semantics (Failed/non-interrupted terminal with its post-Prepare GCD retained); only F55b–F55d remain adapter-backed. Fresh Trusted validation of the F54o/F54u migrations is pending. No Heal strategy is production-registered.
+**Architecture Gate note — refreshed 2026-12-17 PT:** direct damage and Crowd Control use ordinary Core casts after final owning-Map Bot preflight; their deferred Core branches are retired. Direct-Heal policy has left generic `PlayerAI`: F54n/F56an and F54o's wrong-recipient case use owning-Map Bot preflight; F54o's positive self-Heal and F54q/r/s/t/u use ordinary Core lifecycle with passive probes. F55b–F55d have now also migrated to ordinary Core self-Heals with passive lifecycle observation: Group leave after Prepare does not veto the self-Heal; a late third hostile reference receives its share of actual Core heal-assist threat; same-GUID raw-threat drift does not suppress normal impact. The obsolete `SimulatorDeferredSpellAdmissionAI` is removed. The optional `PlayerSpellCastAdmission` interface and Heal-only `SpellDeferredCastState` still remain unused in generic Core and are the next removal target. The previous Trusted push [#50182407491](https://github.com/tyrael9/core/actions/runs/50182407491) passed F54o/u's named fixture markers but failed at the independent F62b Test-map gate `tankTauntEngineAction=0`; that run is not aggregate acceptance. Fresh Trusted validation of the new F55 markers and full matrix remains pending. No Heal strategy is production-registered.
 
 The Group/Raid track-local Phase 1–5 labels map to master 7C.1–7C.5; historical simulator marker names remain unchanged. The earlier Foundation Phases 0–5 and simulator Stages A–G are a separate, retained Engine/Core substrate.
 
@@ -210,6 +210,15 @@ The first trusted run #2469 failed because it read `ThreatManager::getThreat(tar
 
 Only this root/child pair is covered; all other hard-coded ScriptEffect and DB `spell_scripts` paths remain unsupported. This is not a Paladin adapter.
 
+
+## Current F55 source migration — ordinary Core Heal behavior (source-integrated; Trusted runtime pending)
+
+The F55b–F55d code below has been replaced on the current branch. The historical blocks preserve the old deferred-admission test design and its past acceptance evidence only; they no longer describe the current source.
+
+- **F55b:** an ordinary Core self-target Desperate Prayer remains queued while the caster leaves its original Group, then completes successfully on the same live Map. A passive probe observes the one Succeeded terminal; normal Heal, Mana, GCD/cooldown and SpellEvent retirement are asserted, and original Group/leadership/subgroup/AI state is restored.
+- **F55c:** after the ordinary Core self-Heal is queued with two hostile references, a third live hostile reference is added. The cast completes and the fixture verifies actual positive, equal heal-assist threat deltas across the three live references.
+- **F55d/F55e:** one of two existing references receives additional raw threat without changing the GUID set. F55e confirms the stable pre-mutation value snapshot; F55d verifies the changed snapshot and then confirms ordinary Core Heal impact and equal threat fan-out across the two current references.
+- The simulator-only deferred-admission adapter is deleted; Trusted runner assertions and the source ratchet now require the new ordinary-Core semantics. Runtime acceptance remains pending.
 
 ## F55c — deferred hostile-reference identity drift (trusted runtime validated 2026-11-28 PT)
 

@@ -15885,6 +15885,7 @@ if (f54mPassed)
     // accepted when the target GUID resolves back to the caster itself.
     bool f54nRowReady = false;
     bool f54nLivePreflight = false;
+    bool f54nWrongRecipientRejected = false;
     bool f54nEstimateUnknown = false;
     bool f54nSnapshotMatches = false;
     bool f54nImpactHostilesMatch = false;
@@ -16076,6 +16077,17 @@ if (f54mPassed)
                 f54nLivePreflight = f54nHealerAI->CanCastDirectHeal(
                     f54nContext, f54nCandidate.targetGuid,
                     f54nCandidate.spellId);
+                // Desperate Prayer is caster-targeted: Bot preflight must
+                // reject another live Group member before Core sees a cast.
+                Guid const f54nOtherGroupRecipientGuid = tank
+                    ? tank->GetObjectGuid().GetRawValue() : 0;
+                f54nWrongRecipientRejected =
+                    tank && tank != healer && tank->IsAlive() &&
+                    tank->GetGroup() == group.get() &&
+                    f54nSnapshot->FindMember(f54nOtherGroupRecipientGuid) &&
+                    !f54nHealerAI->CanCastDirectHeal(
+                        f54nContext, f54nOtherGroupRecipientGuid,
+                        f54nCandidate.spellId);
                 f54nEstimateUnknown =
                     initialEstimate.completeness ==
                         ThreatImpactCompleteness::Unknown &&
@@ -23126,7 +23138,8 @@ if (f54mPassed)
         f54nHostile0Cleaned && f54nHostile1Cleaned && f54nHostile2Cleaned;
 
     bool const f54nPassed =
-        f54nRowReady && f54nLivePreflight && f54nEstimateUnknown &&
+        f54nRowReady && f54nLivePreflight && f54nWrongRecipientRejected &&
+        f54nEstimateUnknown &&
         f54nSnapshotMatches && f54nImpactHostilesMatch &&
         f54nProcVeto && f54nProcAuraRemoved && f54nProcFlagsRestored &&
         f54nCastTimeUnknown && f54nAoeRejected && f54nCastStarted &&
@@ -23136,7 +23149,7 @@ if (f54mPassed)
         f54nStateRestored && f54nSpellListRestored &&
         f54nHostilesCreated && f54nHostilesCleaned && f54nAiRestored;
     sLog.Out(LOG_BASIC, f54nPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54n deferred instant-heal recipient race: rowReady=%u outerGate=%u priestAI=%u hostilesCreated=%u hostilesCleaned=%u aiRestored=%u healerReady=%u inspirationEntry=%u inspirationAbsent=%u learnedBeforeList=%u listBeforeRestore=%u hasSpellAfterCleanup=%u listAfterCleanup=%u supportedShape=%u effect0=%u targetA=%u targetB=%u effect1=%u speed=%.3f castTime=%u scriptId=%u noHelpfulThreat=%u weaponProcs=%u reflectable=%u channeled=%u livePreflight=%u estimateUnknown=%u snapshotMatches=%u impacts=%u componentImpacts=%u targetRefs=%u uniqueHostiles=%u procVeto=%u procAuraRemoved=%u procFlagsRestored=%u castTimeUnknown=%u aoeRejected=%u castStarted=%u eventDeferred=%u lateRecipientAdded=%u lateRecipientUnpredicted=%u lateRecipientThreatApplied=%u lateRecipientThreat=%.3f eventUpdates=%u healApplied=%u threatBoundsMatched=%u stateRestored=%u spellListRestored=%u expectedThreat=%.3f/%.3f actualThreat=%.3f/%.3f.",
+        "[PartyBotSimulator] F54n deferred instant-heal recipient race: rowReady=%u outerGate=%u priestAI=%u hostilesCreated=%u hostilesCleaned=%u aiRestored=%u healerReady=%u inspirationEntry=%u inspirationAbsent=%u learnedBeforeList=%u listBeforeRestore=%u hasSpellAfterCleanup=%u listAfterCleanup=%u supportedShape=%u effect0=%u targetA=%u targetB=%u effect1=%u speed=%.3f castTime=%u scriptId=%u noHelpfulThreat=%u weaponProcs=%u reflectable=%u channeled=%u livePreflight=%u wrongRecipientRejected=%u estimateUnknown=%u snapshotMatches=%u impacts=%u componentImpacts=%u targetRefs=%u uniqueHostiles=%u procVeto=%u procAuraRemoved=%u procFlagsRestored=%u castTimeUnknown=%u aoeRejected=%u castStarted=%u eventDeferred=%u lateRecipientAdded=%u lateRecipientUnpredicted=%u lateRecipientThreatApplied=%u lateRecipientThreat=%.3f eventUpdates=%u healApplied=%u threatBoundsMatched=%u stateRestored=%u spellListRestored=%u expectedThreat=%.3f/%.3f actualThreat=%.3f/%.3f.",
         f54nRowReady ? 1u : 0u,
         f54nOuterGateEntered ? 1u : 0u,
         f54nPriestAIReady ? 1u : 0u,
@@ -23166,6 +23179,7 @@ if (f54mPassed)
         f54nDesperatePrayer && f54nDesperatePrayer->IsReflectableSpell() ? 1u : 0u,
         f54nDesperatePrayer && f54nDesperatePrayer->IsChanneledSpell() ? 1u : 0u,
         f54nLivePreflight ? 1u : 0u,
+        f54nWrongRecipientRejected ? 1u : 0u,
         f54nEstimateUnknown ? 1u : 0u,
         f54nSnapshotMatches ? 1u : 0u,
         f54nImpactCount,
@@ -23192,7 +23206,7 @@ if (f54mPassed)
         f54nActualThreat0, f54nActualThreat1);
     if (f54nPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F54n kept the deferred instant self-heal Unknown, added a third hostile reference after cast start but before its queued SpellEvent, observed Core apply healing threat to that previously unpredicted recipient, and restored Player/AI/actor state.");
+            "[PartyBotSimulator] PASS: F54n kept the instant self-heal threat forecast Unknown, accepted only the caster target and rejected a different injured same-Group recipient in owning-Map Bot preflight before Core dispatch; the ordinary Core SpellEvent included a hostile reference added after cast start and restored Player/AI/actor state.");
     sLog.Out(LOG_BASIC,
         f55fThreatDeltasMatch ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] F55f direct-heal threat distribution: healApplied=%u healGain=%u refCount=%u recipientSetExact=%u noSpellThreatBonus=%u ownersAllowAssistThreat=%u spellThreatMultiplier=%.3f expectedPerReference=%.3f actualThreat=%.3f/%.3f/%.3f deltaMatches=%u.",

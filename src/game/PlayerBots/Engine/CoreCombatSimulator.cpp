@@ -19344,6 +19344,7 @@ if (f54mPassed)
             f56anPaladin->SetHealth(f56anPaladinHealthBeforePreflight);
         if (f56anTargetsInjuredForPreflight && f56anOutsider)
             f56anOutsider->SetHealth(f56anOutsiderHealthBeforePreflight);
+    }
 
     // F56ao: extend the same-Group recipient boundary from deferred Prepare
     // capture to a real ordinary Player Holy Light impact. This deliberately

@@ -150,7 +150,7 @@ fi
 # Spell's temporary Engine contract imports are also an explicit migration
 # allow-list. PlayerAI must remain free of Engine headers.
 spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
-expected_spell_cpp_engine_includes=$'DirectDamageImpactContract.h\nDirectHealImpactContract.h\nDirectHealThreatComponents.h'
+expected_spell_cpp_engine_includes=$'DirectHealImpactContract.h\nDirectHealThreatComponents.h'
 spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"
 expected_spell_h_engine_includes=''
 if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
@@ -162,15 +162,15 @@ if [[ "$spell_cpp_engine_includes" != "$expected_spell_cpp_engine_includes" ||
 fi
 echo "[CoreBoundary] PASS: deferred spell transaction remains confined to the audited Spell/PlayerAI boundary."
 spell_deferred_state_allocations="$(grep -c 'm_deferredCastState.reset(new SpellDeferredCastState())' "$ROOT/src/game/Spells/Spell.cpp" || true)"
-if [[ "$spell_deferred_state_allocations" != "2" ]]; then
-    echo "::error::Deferred Spell state must be allocated only in the two remaining Heal and direct-damage admission branches."
+if [[ "$spell_deferred_state_allocations" != "1" ]]; then
+    echo "::error::Deferred Spell state must be allocated only for the remaining legacy direct-Heal admission branch."
     exit 1
 fi
 if ! grep -qF 'return m_deferredCastState && m_deferredCastState->effectsRequested;' "$ROOT/src/game/Spells/Spell.cpp"; then
     echo "::error::Deferred Spell admission predicate must be null-safe and must read the stored request flag directly."
     exit 1
 fi
-echo "[CoreBoundary] PASS: deferred Spell state is allocated only on explicit Heal/direct-damage admission."
+echo "[CoreBoundary] PASS: deferred Spell state is allocated only on the explicit legacy direct-Heal admission."
 
 # Crowd Control no longer has a generic Spell deferred-admission or pre-impact
 # authorization path. Its exact live target and reservation checks run in the
@@ -237,12 +237,21 @@ for direct_damage_profile_fact in \
         exit 1
     fi
 done
-direct_damage_spell_shape="$(sed -n '/bool Spell::IsSafePartyBotDeferredDirectDamageShape/,/^}/p' "$ROOT/src/game/Spells/Spell.cpp")"
-if printf '%s\n' "$direct_damage_spell_shape" | grep -nE 'm_spellInfo->(ScriptId|speed|IsDirectDamageSpell|IsReflectableSpell|IsAreaOfEffectSpell|CanTriggerWeaponProcs|HasDirectThreatIncreaseEffect|EquippedItemClass|Effect\[|EffectImplicitTarget|EffectRadiusIndex|EffectChainTarget|EffectTriggerSpell|Reagent|ReagentCount)'; then
-    echo "::error::Core Spell direct-damage shape helper must not own immutable DBC profile policy."
+# Direct-damage DBC/profile and tactical races belong exclusively to the owning-Map
+# PartyBot dispatch preflight. Generic PlayerAI/Spell must not retain a second
+# direct-damage admission, target-shape, context-capture or pre-impact path.
+direct_damage_deferred_symbols='DeferDirectDamageEffectsUntilImpact|OnDirectDamageSpellCastPreImpactAuthorize|directDamageEffectsRequested|CapturePartyBotDeferredDirectDamageImpactContext|IsPartyBotDeferredDirectDamageImpactContextCurrent|IsSafePartyBotDeferredDirectDamageShape|PartyBotDeferredDirectDamage'
+if grep -nE "$direct_damage_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::Direct damage must use ordinary Core casts after owning-Map Engine preflight; legacy deferred hooks are forbidden."
     exit 1
 fi
-echo "[CoreBoundary] PASS: static direct-damage DBC profile is owned by PartyBotAI preflight; Core retains cast-instance/target validation."
+echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
 # Engine evaluation can age between selection and execution. Direct-damage
 # dispatch must rebuild a fresh owning-Map snapshot and use it for every
@@ -264,10 +273,10 @@ if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
 fi
 echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
 
-# The implementation-private deferred state must not acquire a second owner.
+# The remaining implementation-private deferred state is Heal-only.
 # Keep its declaration/opaque handle confined to generic Core Spell itself;
-# PlayerAI supplies the legacy admission policy, while the Engine observes only
-# value events and owns its own action-correlation registry.
+# PlayerAI supplies only the legacy Heal admission policy, while direct damage
+# uses ordinary Core casts and passive SpellRuntimeId observations.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
 expected_deferred_state_refs='src/game/Spells/Spell.cpp
 src/game/Spells/Spell.h'

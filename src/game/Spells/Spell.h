@@ -525,11 +525,8 @@ class Spell
         void HandleDelayedSpellLaunch(TargetInfo *target);
         bool HasDeferredSpellAdmission() const;
         bool IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const;
-        bool IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const;
         bool CapturePartyBotDeferredImpactContext();
         bool IsPartyBotDeferredImpactContextCurrent() const;
-        bool CapturePartyBotDeferredDirectDamageImpactContext();
-        bool IsPartyBotDeferredDirectDamageImpactContextCurrent() const;
         bool CommitPartyBotDeferredEffects();
         void RejectPartyBotDeferredEffects();
         void InitializeDamageMultipliers();

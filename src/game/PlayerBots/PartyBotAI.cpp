@@ -1270,11 +1270,6 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
         traceTargetGuid = m_activeEngineActionTargetGuid
             ? m_activeEngineActionTargetGuid : coreTargetGuid;
         m_activeEngineActionSpellBound = true;
-        if (m_pendingDirectDamageActionId == m_activeEngineActionId &&
-            m_pendingDirectDamageSpellId == spellId &&
-            m_pendingDirectDamageTargetGuid == traceTargetGuid &&
-            m_pendingDirectDamageEncounterId == m_activeEngineActionEncounterId)
-            m_pendingDirectDamageSpellBound = true;
         if (m_pendingGroupRaidCoreActionId == m_activeEngineActionId &&
             m_pendingGroupRaidActionSpellId == spellId &&
             m_pendingGroupRaidActionTargetGuid == traceTargetGuid)
@@ -2068,15 +2063,9 @@ bool PartyBotAI::StartDirectDamage(
             upperBound.threatImpact, dispatchContext.nowMs))
         return false;
 
+    // Keep only the in-flight action identity; policy has already been fully
+    // checked at this owning-Map dispatch boundary.
     m_pendingDirectDamageActionId = actionId;
-    m_pendingDirectDamageEncounterId = context.coordinator.GetEncounterId();
-    m_pendingDirectDamageMainTankGuid = mainTankGuid;
-    m_pendingDirectDamageTargetGuid = targetGuid;
-    m_pendingDirectDamageSpellId = spellId;
-    m_pendingDirectDamageGroupId = dispatchContext.snapshot.groupId;
-    m_pendingDirectDamageMapId = dispatchContext.snapshot.mapId;
-    m_pendingDirectDamageInstanceId = dispatchContext.snapshot.instanceId;
-    m_pendingDirectDamageSpellBound = false;
 
     // If this Bot has a current Group/Raid observation, a real Core action must
     // be bound to the exact AddOwnership row already in InFlight. This keeps
@@ -2286,14 +2275,6 @@ void PartyBotAI::ClearPendingGroupRaidAction()
 void PartyBotAI::ClearPendingDirectDamageAction()
 {
     m_pendingDirectDamageActionId = 0;
-    m_pendingDirectDamageEncounterId = 0;
-    m_pendingDirectDamageMainTankGuid = 0;
-    m_pendingDirectDamageTargetGuid = 0;
-    m_pendingDirectDamageSpellId = 0;
-    m_pendingDirectDamageGroupId = 0;
-    m_pendingDirectDamageMapId = 0;
-    m_pendingDirectDamageInstanceId = 0;
-    m_pendingDirectDamageSpellBound = false;
 }
 
 void PartyBotAI::ClearPendingCrowdControlAction()
@@ -2465,130 +2446,6 @@ bool PartyBotAI::StartCrowdControl(
     context.coordinator.InvalidateSnapshot();
     m_partyBotEngine.InvalidateDecisionState();
     return true;
-}
-
-PlayerSpellCastAdmissionPolicy PartyBotAI::OnSpellCastAdmissionIntent(
-    Spell const* spell)
-{
-    Map* const map = me ? me->GetMap() : nullptr;
-    if (!spell || !me || !map || spell->m_casterUnit != me)
-        return PlayerSpellCastAdmissionPolicy::Unmanaged;
-
-    PartyBotEngine::SpellActionCorrelation correlation;
-    if (!PartyBotEngine::CopyPartyBotSpellActionCorrelation(
-            spell->GetRuntimeIdentityGeneration(),
-            me->GetObjectGuid().GetRawValue(), map->GetId(),
-            map->GetInstanceId(), map->GetLifetimeGeneration(), correlation) ||
-        !correlation.engineAction)
-        return PlayerSpellCastAdmissionPolicy::Unmanaged;
-
-    // The temporary pre-impact policy now remains only for direct damage.
-    // Crowd Control has complete owning-Map preflight before ordinary Core cast.
-    if (m_pendingDirectDamageActionId &&
-        correlation.actionId == m_pendingDirectDamageActionId)
-        return PlayerSpellCastAdmissionPolicy::DeferDirectDamageEffectsUntilImpact;
-
-    return PlayerSpellCastAdmissionPolicy::Unmanaged;
-}
-
-bool PartyBotAI::OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell)
-{
-    using namespace PartyBotEngine;
-    PartyBotEngine::SpellActionCorrelation correlation;
-    Map* const spellMap = me ? me->GetMap() : nullptr;
-    if (!spell || !me || !spellMap || !m_pendingDirectDamageActionId ||
-        !m_pendingDirectDamageSpellBound ||
-        spell->m_casterUnit != me || !spell->m_spellInfo ||
-        !PartyBotEngine::CopyPartyBotSpellActionCorrelation(
-            spell->GetRuntimeIdentityGeneration(),
-            me->GetObjectGuid().GetRawValue(), spellMap->GetId(),
-            spellMap->GetInstanceId(), spellMap->GetLifetimeGeneration(),
-            correlation) ||
-        !correlation.engineAction ||
-        correlation.actionId != m_pendingDirectDamageActionId ||
-        correlation.encounterId != m_pendingDirectDamageEncounterId ||
-        correlation.targetGuid != m_pendingDirectDamageTargetGuid ||
-        spell->m_spellInfo->Id != m_pendingDirectDamageSpellId ||
-        m_pendingDirectDamageSpellId != 585u ||
-        !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
-        !m_partyCoordinator ||
-        m_partyCoordinatorMapId != me->GetMapId() ||
-        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
-        !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() !=
-            m_pendingDirectDamageEncounterId ||
-        m_pendingDirectDamageMapId != me->GetMapId() ||
-        m_pendingDirectDamageInstanceId != me->GetInstanceId())
-        return false;
-
-    Map* const map = me->GetMap();
-    Group* const group = me->GetGroup();
-    if (!group || group->isBGGroup() ||
-        group->GetId() != m_pendingDirectDamageGroupId ||
-        group->GetId() != m_partyCoordinator->GetEncounterGroupId() ||
-        !group->IsMember(me->GetObjectGuid()) ||
-        spell->m_targets.getUnitTarget() !=
-            map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid)) ||
-        me->GetCurrentSpell(CURRENT_GENERIC_SPELL) != spell)
-        return false;
-
-    uint32 const nowMs = WorldTimer::getMSTime();
-    m_partyCoordinator->InvalidateSnapshot();
-    PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
-        me, *m_partyCoordinator, nowMs, 0u);
-    if (!snapshot ||
-        static_cast<std::uint32_t>(nowMs - snapshot->capturedAtMs) > 250u ||
-        snapshot->groupId != m_pendingDirectDamageGroupId ||
-        snapshot->mapId != m_pendingDirectDamageMapId ||
-        snapshot->instanceId != m_pendingDirectDamageInstanceId ||
-        !snapshot->hostilesComplete)
-        return false;
-
-    PartyMemberSnapshot const* botSnapshot =
-        snapshot->FindMember(me->GetObjectGuid().GetRawValue());
-    if (!botSnapshot)
-        return false;
-    DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
-        nowMs, nullptr, nullptr, nullptr, nullptr, this);
-
-    if (GetDpsMainTankAssistPreflightRejectionReason(
-            context, m_pendingDirectDamageMainTankGuid,
-            m_pendingDirectDamageTargetGuid) != nullptr)
-        return false;
-
-    Unit* const targetUnit =
-        map->GetUnit(ObjectGuid(m_pendingDirectDamageTargetGuid));
-    Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
-    SpellEntry const* const spellInfo = spell->m_spellInfo;
-    HostileSnapshot const* hostileSnapshot =
-        snapshot->FindHostile(m_pendingDirectDamageTargetGuid);
-    if (!hostile || !hostileSnapshot || !hostileSnapshot->alive ||
-        hostileSnapshot->crowdControlProtected ||
-        IsLiveCrowdControlProtected(hostile) ||
-        spell->m_targets.getUnitTarget() != hostile ||
-        !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
-        !spellInfo || spellInfo->Id != 585u ||
-        !me->IsSpellReady(spellInfo) || me->HasGCD(spellInfo) ||
-        me->GetPower(POWER_MANA) < spell->GetPowerCost())
-        return false;
-
-    DirectDamageThreatUpperBound const upperBound =
-        EstimateSupportedDirectDamageThreatUpperBound(
-            me, hostile, spellInfo, snapshot->epoch);
-    if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
-        !IsThreatImpactEstimateForSnapshot(
-            upperBound.threatImpact, snapshot->epoch))
-        return false;
-
-    ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
-        *snapshot, upperBound.threatImpact, *m_partyCoordinator,
-        nowMs, 250u, nullptr, m_pendingDirectDamageActionId);
-    if (budget.status != ThreatImpactBudgetStatus::Safe)
-        return false;
-
-    return ReserveDirectDamageThreatRows(
-        *m_partyCoordinator, me->GetObjectGuid().GetRawValue(),
-        m_pendingDirectDamageActionId, upperBound.threatImpact, nowMs);
 }
 
 bool PartyBotAI::CanCastWarriorTaunt(
@@ -3315,7 +3172,7 @@ void PartyBotAI::OnEngineActionEvent(
         !m_pendingGroupRaidActionSpellBound)
         ClearPendingGroupRaidAction();
     if (m_pendingDirectDamageActionId == event.actionId &&
-        !m_pendingDirectDamageSpellBound)
+        !m_activeEngineActionSpellBound)
         ClearPendingDirectDamageAction();
     if (m_pendingCrowdControlActionId == event.actionId &&
         !m_pendingCrowdControlSpellBound)

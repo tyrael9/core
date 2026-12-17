@@ -70,9 +70,6 @@ public:
                              uint32 spellId, uint64 targetGuid,
                              bool success, bool interrupted, bool engineAction,
                              bool hasTargetMissCondition, uint8 targetMissCondition);
-    PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
-        Spell const* spell) final;
-    bool OnDirectDamageSpellCastPreImpactAuthorize(Spell const* spell) final;
     PartyBotEngine::ItemUseId OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
     PartyBotEngine::ItemUseChildId OnItemUseChildPreparing(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex,
@@ -293,16 +290,8 @@ public:
     mutable uint64 m_pendingCastTraceTargetGuid = 0;
     mutable uint32 m_pendingCastTraceSpellId = 0;
     mutable bool m_pendingCastTraceSpellBound = false;
-    // F66j: only one root Smite action can be in flight per PartyBotAI instance.
+    // Prevent duplicate direct-damage dispatch while awaiting its Core terminal.
     uint64 m_pendingDirectDamageActionId = 0;
-    uint64 m_pendingDirectDamageEncounterId = 0;
-    uint64 m_pendingDirectDamageMainTankGuid = 0;
-    uint64 m_pendingDirectDamageTargetGuid = 0;
-    uint32 m_pendingDirectDamageSpellId = 0;
-    uint32 m_pendingDirectDamageGroupId = 0;
-    uint32 m_pendingDirectDamageMapId = 0;
-    uint32 m_pendingDirectDamageInstanceId = 0;
-    bool m_pendingDirectDamageSpellBound = false;
     // Group/Raid execution correlation captured before the Core cast is started.
     bool m_pendingGroupRaidActionBound = false;
     PartyBotEngine::ActionId m_pendingGroupRaidCoreActionId = 0;

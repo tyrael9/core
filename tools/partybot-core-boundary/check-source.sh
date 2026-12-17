@@ -443,7 +443,7 @@ for fixture_name in F55b F55c F55d; do
        ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
        ! grep -q 'CastSpell(healer, f54nDesperatePrayer, false)' <<< "$fixture_body" ||
        ! grep -q 'countPendingSpellEvent' <<< "$fixture_body" ||
-       ! grep -q 'terminalSucceeded\\|terminalSuccess' <<< "$fixture_body"; then
+       ! grep -qE 'terminalSucceeded|terminalSuccess' <<< "$fixture_body"; then
         echo "::error::$fixture_name must use ordinary Core Player::CastSpell and passive lifecycle observation; deferred admission/rejection assertions are forbidden."
         exit 1
     fi

@@ -137,11 +137,36 @@ echo "[CoreBoundary] PASS: Spell terminal observations contain values only and a
 echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge-owned SpellRuntimeId correlation."
 # The legacy deferred-cast transaction is a known Critical exception, not a
 # reusable Core extension point. Its opt-in policy surface belongs to a separate
-# capability, never the generic PlayerAI base; the remaining state/dispatch is
+# capability, never the generic PlayerAI base; remaining state/dispatch stays
 # confined to the audited Spell implementation and opaque header handle.
 legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|m_partyBotDeferred|m_deferredCastState'
 legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_legacy_spell_policy_refs=
+expected_legacy_spell_policy_refs="$(printf '%s\n' 'src/game/AI/PlayerSpellCastAdmission.h' 'src/game/Spells/Spell.cpp' 'src/game/Spells/Spell.h')"
+if [[ "$legacy_spell_policy_refs" != "$expected_legacy_spell_policy_refs" ]]; then
+    echo "::error::Deferred spell policy/state escaped its optional capability and audited Spell boundary."
+    diff -u <(printf '%s\n' "$expected_legacy_spell_policy_refs") <(printf '%s\n' "$legacy_spell_policy_refs") || true
+    exit 1
+fi
+
+# The optional capability must stay independent of the generic PlayerAI and
+# PartyBot implementation details; Core Spell is its only runtime consumer.
+admission_capability="$ROOT/src/game/AI/PlayerSpellCastAdmission.h"
+if [[ ! -f "$admission_capability" ]] ||
+   ! grep -qE '^class PlayerSpellCastAdmission([[:space:]]|$)' "$admission_capability" ||
+   ! grep -q 'enum class PlayerSpellCastAdmissionPolicy' "$admission_capability"; then
+    echo "::error::PlayerSpellCastAdmission must remain a standalone optional capability."
+    exit 1
+fi
+if grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*(PlayerAI|PlayerBots|Engine)[^">]*)[>"]|:[[:space:]]*public[[:space:]]+PlayerAI|PlayerAI[[:space:]]*[*&]' "$admission_capability"; then
+    echo "::error::Optional spell-admission capability must not depend on PlayerAI or Engine/PartyBot headers."
+    exit 1
+fi
+if grep -nE 'PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' "$ROOT/src/game/AI/PlayerAI.h"; then
+    echo "::error::Generic PlayerAI must not regain deferred spell-admission policy hooks."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: optional spell-admission capability is separate from generic PlayerAI."
+
 # Spell's temporary Engine contract imports are also an explicit migration
 # allow-list. PlayerAI must remain free of Engine headers.
 spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sed -E 's#^"PlayerBots/Engine/([^"]+)"$#\1#' | sort || true)"

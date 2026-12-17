@@ -397,7 +397,9 @@ fi
 echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by owning-Map Bot preflight before Core dispatch."
 
 # F56an recipient policy must run in the owning-Map Bot preflight, before Core dispatch.
-f56an_fixture="$(sed -n '/F56an owning-Map Priest Bot direct-Heal preflight:/,/F56ao:/p' "$simulator_spell_fixtures")"
+# Anchor both markers to their standalone comments; the diagnostic log line
+# repeats the start text and must not open a second sed range through the file tail.
+f56an_fixture="$(sed -n '/^[[:space:]]*\/\/ F56an owning-Map Priest Bot direct-Heal preflight:$/,/^[[:space:]]*\/\/ F56ao:/p' "$simulator_spell_fixtures")"
 if [[ -z "$f56an_fixture" ]] ||
    ! grep -q 'PartyBotAI' <<< "$f56an_fixture" ||
    ! grep -q 'CanCastDirectHeal' <<< "$f56an_fixture" ||

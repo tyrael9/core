@@ -1323,7 +1323,7 @@ echo "[PartyBotSimulator] PASS: F55b Core revalidated live Group membership at i
 echo "[PartyBotSimulator] PASS: F54p verified rejected admission preserves cooldown/GCD before reset and authorized admission commits applicable SpellEntry cooldown/GCD." | tee -a "$LOG_FILE"
 # F57a distinguishes Bot threat-forecast policy from ordinary Core cast policy.
 f57a_line="$(grep -F '[PartyBotSimulator] F57a ordinary timed Heal lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "timingProfile=1" "castTimeMs=1500" "botForecastUnknown=1" "coreCastAccepted=1" "noAdmissionCapability=1" "currentSpellObserved=1" "interruptedTerminalOnce=1" "currentSpellCleared=1" "eventReaped=1" "noImpact=1" "spellReadyBefore=1" "spellReadyAfter=1" "gcdCommitted=1" "aiRestored=1" "castingTimeRestored=1"; do
+for expected in "timingProfile=1" "castTimeMs=1500" "botForecastUnknown=1" "coreCastAccepted=1" "noAdmissionCapability=1" "currentSpellObserved=1" "interruptedTerminalOnce=1" "currentSpellCleared=1" "eventReaped=1" "noImpact=1" "spellReadyBefore=1" "spellReadyAfter=1" "gcdCommitted=1" "aiRestored=1" "spellListRestored=1" "castingTimeRestored=1"; do
     if [[ "$f57a_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F57a ordinary timed Heal assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

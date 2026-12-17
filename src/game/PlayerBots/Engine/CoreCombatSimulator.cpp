@@ -16577,6 +16577,7 @@ if (f54mPassed)
     bool f57aGcdApplicable = false;
     bool f57aGcdCommitted = false;
     bool f57aAiRestored = false;
+    bool f57aSpellListRestored = false;
     bool f57aCastingTimeRestored = false;
     uint32 f57aCastTimeMs = 0;
     uint32 f57aHealthBefore = 0;
@@ -16609,6 +16610,13 @@ if (f54mPassed)
             PlayerAI* const f57aPreviousAI = healer->AI();
             uint32 const f57aOriginalHealth = healer->GetHealth();
             uint32 const f57aOriginalMana = healer->GetPower(POWER_MANA);
+            bool const f57aWasInHealList =
+                f57aHealerAI->m_spellListDirectHeal.find(
+                    f54nDesperatePrayer) !=
+                f57aHealerAI->m_spellListDirectHeal.end();
+            if (!f57aWasInHealList)
+                f57aHealerAI->m_spellListDirectHeal.insert(
+                    f54nDesperatePrayer);
             healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
             if (f54nDesperatePrayer->Category)
                 healer->RemoveSpellCategoryCooldown(
@@ -16749,6 +16757,14 @@ if (f54mPassed)
                 !f57aGcdApplicable ||
                 healer->HasGCD(f54nDesperatePrayer);
 
+            if (!f57aWasInHealList)
+                f57aHealerAI->m_spellListDirectHeal.erase(
+                    f54nDesperatePrayer);
+            f57aSpellListRestored =
+                f57aWasInHealList ||
+                f57aHealerAI->m_spellListDirectHeal.find(
+                    f54nDesperatePrayer) ==
+                    f57aHealerAI->m_spellListDirectHeal.end();
             healer->SetAI(f57aPreviousAI);
             f57aAiRestored = healer->AI() == f57aPreviousAI;
             f57aMutableRoot->CastingTimeIndex =
@@ -16772,9 +16788,10 @@ if (f54mPassed)
         f57aCurrentSpellObserved && f57aInterruptedTerminalOnce &&
         f57aCurrentSpellCleared && f57aEventReaped &&
         f57aNoHealManaOrThreatImpact && f57aGcdCommitted &&
-        f57aAiRestored && f57aCastingTimeRestored;
+        f57aAiRestored && f57aSpellListRestored &&
+        f57aCastingTimeRestored;
     sLog.Out(LOG_BASIC, f57aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F57a ordinary timed Heal lifecycle: timingProfile=%u castTimeMs=%u botForecastUnknown=%u coreCastAccepted=%u noAdmissionCapability=%u currentSpellObserved=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noImpact=%u spellReadyBefore=%u spellReadyAfter=%u gcdApplicable=%u gcdCommitted=%u aiRestored=%u castingTimeRestored=%u.",
+        "[PartyBotSimulator] F57a ordinary timed Heal lifecycle: timingProfile=%u castTimeMs=%u botForecastUnknown=%u coreCastAccepted=%u noAdmissionCapability=%u currentSpellObserved=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noImpact=%u spellReadyBefore=%u spellReadyAfter=%u gcdApplicable=%u gcdCommitted=%u aiRestored=%u spellListRestored=%u castingTimeRestored=%u.",
         f57aTimingProfileReady ? 1u : 0u, f57aCastTimeMs,
         f57aBotForecastUnknown ? 1u : 0u,
         f57aNormalCastAccepted ? 1u : 0u,
@@ -16791,6 +16808,7 @@ if (f54mPassed)
         f57aGcdApplicable ? 1u : 0u,
         f57aGcdCommitted ? 1u : 0u,
         f57aAiRestored ? 1u : 0u,
+        f57aSpellListRestored ? 1u : 0u,
         f57aCastingTimeRestored ? 1u : 0u);
     if (f57aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,

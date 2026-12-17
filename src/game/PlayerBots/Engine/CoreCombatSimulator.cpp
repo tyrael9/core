@@ -30624,7 +30624,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                 "[PartyBotSimulator] PASS: F52g-C1 interrupted a real Core resurrection cast; the matching Engine terminal released only its exact corpse reservation, preserved another Bot's reservation, and created no resurrection offer.");
         sLog.Out(LOG_BASIC, f52gC2Passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F52g-C2 failed group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu failedPreflightRejected=%u reservationReleased=%u noOffer=%u.",
+            "[PartyBotSimulator] F52g-C2 failed group resurrection: listener=%u selected=%u castStarted=%u actionId=%llu failedTerminal=%u reservationReleased=%u noOffer=%u.",
             f52gC2ListenerAdded ? 1u : 0u, f52gC2ActionSelected ? 1u : 0u,
             f52gC2CastStarted ? 1u : 0u,
             static_cast<unsigned long long>(f52gC2ActionId),

@@ -3588,9 +3588,9 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         // set timer base at cast time
         ReSetTimer();
 
-        // The remaining compatibility paths (Heal and direct damage) are
-        // deliberately instant-only. Crowd Control uses Bot preflight and the
-        // ordinary Core cast pipeline, including native cast/GCD/resource timing.
+        // The remaining compatibility path (direct Heal) is deliberately
+        // instant-only. Direct damage and Crowd Control use Bot preflight and
+        // the ordinary Core cast pipeline, including native cast/GCD/resource timing.
         if (HasDeferredSpellAdmission() && m_timer > 0)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -3658,7 +3658,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
             // will show cast bar
             SendSpellStart();
             // add gcd server side (client side is handled by client itself).
-            // Deferred Engine effects wait for the pre-impact authorization hook.
+            // The legacy direct-Heal transaction waits for its pre-impact authorization hook.
             if (!HasDeferredSpellAdmission() &&
                 (!m_caster->IsPlayer() || !static_cast<Player*>(m_caster)->HasCheatOption(PLAYER_CHEAT_NO_COOLDOWN)))
                 m_caster->AddGCD(m_spellInfo);

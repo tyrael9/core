@@ -44500,6 +44500,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     bool phase5CoreActionReplayDuplicate = false;
     bool phase5CoreActionWrongActionRejected = false;
     std::uint64_t phase5CoreActionFailedId = 0u;
+    bool phase5CoreActionFailureSelected = false;
+    uint32 phase5CoreActionFailureCandidateStatus = 0u;
+    uint32 phase5CoreActionFailureCandidateResult = 0u;
+    std::string phase5CoreActionFailureCandidateReason;
+    uint32 phase5CoreActionFailedCastTimeMs = 0u;
     bool phase5CoreActionFailureAttempted = false;
     bool phase5CoreActionTerminalFailed = false;
     bool phase5CoreActionFailedBound = false;
@@ -44507,7 +44512,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     bool phase5CoreActionFailedWrongActionRejected = false;
     bool phase5CoreActionFailedEventWasFinished = false;
     bool phase5CoreActionFailedNoPendingEvent = false;
-    bool phase5CoreActionFailedNoSideEffects = false;
+    bool phase5CoreActionFailedNoImpactEffects = false;
     bool phase5CoreActionFailedSlotPreserved = false;
     bool phase5CoreActionHostileCleaned = true;
     std::uint64_t phase5CoreActionId = 0;
@@ -47791,11 +47796,14 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     phase4Authority->ApplyEvent(wrongAction) ==
                                         AuthorityResult::LifecycleRejected;
                             }
-                                // Exercise the real Core Failed terminal without
-                                // weakening the direct-damage instant-only policy.
-                                // A second unique Smite action enters Spell::prepare
-                                // with a Vanilla cast-time profile; Core rejects it
-                                // through finish(false) before GCD/power/effect commit.
+                                // Exercise a genuine ordinary-Core Failed terminal.
+                                // Owning-Map preflight accepts a real delayed Smite and
+                                // Core starts its normal cast. Remove Mana only after
+                                // Spell::prepare accepted it; Core's finish-time
+                                // CheckPower revalidation must finish that exact Root
+                                // Spell as Failed before any damage or threat is applied.
+                                // Normal Core GCD/cooldown-at-start semantics are not
+                                // treated as reversible Bot admission side effects.
                                 if (phase5CoreActionTerminalSucceeded &&
                                     phase5CoreActionReplayDuplicate &&
                                     phase5CoreActionWrongActionRejected)
@@ -47817,8 +47825,6 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                     uint32 const failedCastTimeMs =
                                         mutableSmite->GetCastTime(owner);
-                                    uint32 const manaBeforeFailedAttempt =
-                                        owner->GetPower(POWER_MANA);
                                     uint32 const ownerHealthBeforeFailedAttempt =
                                         owner->GetHealth();
                                     uint32 const hostileHealthBeforeFailedAttempt =
@@ -47892,45 +47898,56 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                 failedActionReport.candidates[failedSelectedIndex];
                                             phase5CoreActionFailedId =
                                                 failedEvaluation.candidate.actionId;
+                                            phase5CoreActionFailureSelected = true;
+                                            phase5CoreActionFailureCandidateStatus =
+                                                static_cast<uint32>(failedEvaluation.status);
+                                            phase5CoreActionFailureCandidateResult =
+                                                static_cast<uint32>(failedEvaluation.actionResult);
+                                            phase5CoreActionFailureCandidateReason =
+                                                failedEvaluation.reason;
                                             phase5CoreActionFailureAttempted =
                                                 phase5CoreActionFailedId != 0u &&
                                                 phase5CoreActionFailedId != phase5CoreActionId &&
-                                                failedEvaluation.status ==
-                                                    CandidateStatus::ExecutionFailed &&
-                                                failedEvaluation.actionResult ==
-                                                    ActionResult::Impossible &&
+                                                failedEvaluation.status == CandidateStatus::Executed &&
+                                                failedEvaluation.actionResult == ActionResult::Success &&
                                                 failedEvaluation.reason ==
-                                                    "priest_smite_direct_damage_core_cast_rejected";
+                                                    "priest_smite_direct_damage_core_cast_started";
                                         }
 
-                                        // Spell::prepare queues its SpellEvent before CheckCast
-                                        // can reject the cast. finish(false) reports the terminal
-                                        // synchronously, but Core retires the finished event and
-                                        // current-spell pointer on the owning Unit's next spell
-                                        // update. Confirm the queued event is finished, then advance
-                                        // only Unit::Update (never Player::Update) so this fixture
-                                        // does not run Bot AI a second time.
-                                        std::size_t failedActionSpellEventCount = 0u;
-                                        bool failedActionSpellEventsFinished = true;
-                                        for (auto const& event : owner->m_Events.GetEvents())
+                                        // This is now an ordinary Core cast, not a
+                                        // Bot-specific admission rejection. Remove Mana
+                                        // only after Spell::prepare has accepted and
+                                        // bound the Root Spell. The finish-time CheckPower
+                                        // pass must emit its exact Failed terminal.
+                                        phase5CoreActionFailedCastTimeMs = failedCastTimeMs;
+                                        if (phase5CoreActionFailureAttempted)
+                                            owner->SetPower(POWER_MANA, 0u);
+
+                                        std::size_t const maxFailedCastTicks =
+                                            failedCastTimeMs / 50u + 40u;
+                                        for (uint32 tick = 0u;
+                                             phase5CoreActionFailureAttempted &&
+                                             coreTerminalProbe->events.size() ==
+                                                 terminalEventsBeforeFailure &&
+                                             tick < maxFailedCastTicks;
+                                             ++tick)
                                         {
-                                            SpellEvent* spellEvent =
-                                                dynamic_cast<SpellEvent*>(event.second);
-                                            if (!spellEvent || !spellEvent->GetSpell())
-                                                continue;
-                                            if (GetSimulatorSpellTraceActionId(spellEvent->GetSpell()) ==
-                                                phase5CoreActionFailedId)
-                                            {
-                                                ++failedActionSpellEventCount;
-                                                failedActionSpellEventsFinished =
-                                                    failedActionSpellEventsFinished &&
-                                                    spellEvent->GetSpell()->getState() ==
-                                                        SPELL_STATE_FINISHED;
-                                            }
+                                            std::this_thread::sleep_for(
+                                                std::chrono::milliseconds(50));
+                                            owner->Unit::Update(50u, 50u);
                                         }
+
                                         phase5CoreActionFailedEventWasFinished =
-                                            failedActionSpellEventCount == 1u &&
-                                            failedActionSpellEventsFinished;
+                                            coreTerminalProbe->events.size() ==
+                                                terminalEventsBeforeFailure + 1u &&
+                                            coreTerminalProbe->events.back().actionId ==
+                                                phase5CoreActionFailedId &&
+                                            coreTerminalProbe->events.back().targetGuid ==
+                                                actionHostile->GetObjectGuid().GetRawValue() &&
+                                            coreTerminalProbe->events.back().spellId ==
+                                                PriestSmiteDirectDamageAction::SmiteRank1SpellId &&
+                                            coreTerminalProbe->events.back().status ==
+                                                CoreSpellTerminalStatus::Failed;
 
                                         auto hasFailedActionSpellEvent = [&]() -> bool
                                         {
@@ -47947,10 +47964,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             return false;
                                         };
                                         for (uint32 tick = 0u;
-                                             phase5CoreActionFailedEventWasFinished &&
-                                             hasFailedActionSpellEvent() && tick < 20u;
+                                             (owner->GetCurrentSpell(CURRENT_GENERIC_SPELL) ||
+                                              hasFailedActionSpellEvent()) && tick < 40u;
                                              ++tick)
                                         {
+                                            std::this_thread::sleep_for(
+                                                std::chrono::milliseconds(50));
                                             owner->Unit::Update(50u, 50u);
                                         }
 
@@ -48001,10 +48020,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                 AssignmentState::InFlight &&
                                             phase4Authority->ActiveCount() > 0u;
 
-                                        phase5CoreActionFailedNoSideEffects =
+                                        phase5CoreActionFailedNoImpactEffects =
                                             phase5CoreActionFailureAttempted &&
-                                            owner->GetPower(POWER_MANA) ==
-                                                manaBeforeFailedAttempt &&
+                                            owner->GetPower(POWER_MANA) == 0u &&
                                             owner->GetHealth() ==
                                                 ownerHealthBeforeFailedAttempt &&
                                             actionHostile->GetHealth() ==
@@ -48014,9 +48032,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                 ownerThreatBeforeFailedAttempt) <= 0.01f &&
                                             std::fabs(
                                                 actionHostile->GetThreatManager().getThreat(mainTank) -
-                                                tankThreatBeforeFailedAttempt) <= 0.01f &&
-                                            !owner->HasGCD(mutableSmite) &&
-                                            owner->IsSpellReady(mutableSmite);
+                                                tankThreatBeforeFailedAttempt) <= 0.01f;
+
+                                        // The Failed terminal applied no damage/threat.
+                                        // Restore the disposable fixture Bot's Mana for
+                                        // the later Group/Raid Heal lifecycle probes.
+                                        owner->SetPower(POWER_MANA, owner->GetMaxPower(POWER_MANA));
 
                                         if (phase5CoreActionTerminalFailed &&
                                             phase5CoreActionFailedBound)
@@ -51226,6 +51247,18 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: a real Core Bot received only its own AddOwnership assignment, the owning-Map NewEngine host marked it InFlight after live same-Map victim validation, and cross-Map actor rebind cancelled the prior assignment and rejected both delayed old-binding Succeeded/Interrupted events.");
 
+    sLog.Out(LOG_BASIC,
+        phase5CoreActionFailureSelected ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Group/Raid Phase 5b delayed-Core Failed probe: selected=%u status=%u result=%u reason=%s castTimeMs=%u terminalFailed=%u noImpact=%u eventReaped=%u.",
+        phase5CoreActionFailureSelected ? 1u : 0u,
+        phase5CoreActionFailureCandidateStatus,
+        phase5CoreActionFailureCandidateResult,
+        phase5CoreActionFailureCandidateReason.empty()
+            ? "none" : phase5CoreActionFailureCandidateReason.c_str(),
+        phase5CoreActionFailedCastTimeMs,
+        phase5CoreActionFailedEventWasFinished ? 1u : 0u,
+        phase5CoreActionFailedNoImpactEffects ? 1u : 0u,
+        phase5CoreActionFailedNoPendingEvent ? 1u : 0u);
     bool const phase5bTerminalsPassed =
         phase5TargetDeathSucceeded && phase5SuccessReplayDuplicate &&
         phase5CoreActionDispatched && phase5CoreActionBound &&
@@ -51234,7 +51267,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase5CoreActionFailureAttempted && phase5CoreActionTerminalFailed &&
         phase5CoreActionFailedBound && phase5CoreActionFailedReplayDuplicate &&
         phase5CoreActionFailedWrongActionRejected &&
-        phase5CoreActionFailedNoPendingEvent && phase5CoreActionFailedNoSideEffects &&
+        phase5CoreActionFailedNoPendingEvent && phase5CoreActionFailedNoImpactEffects &&
         phase5CoreActionFailedSlotPreserved &&
         phase5VictimDriftInterrupted && phase5InterruptReplayDuplicate;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
@@ -51265,7 +51298,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase5cAssistRejection.empty() ? "none" : phase5cAssistRejection.c_str(),
         phase5cDirectDamageRejection.empty() ? "none" : phase5cDirectDamageRejection.c_str());
     sLog.Out(LOG_BASIC, phase5bTerminalsPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u coreActionFailureAttempted=%u coreActionTerminalFailed=%u coreActionFailedBound=%u coreActionFailedReplayDuplicate=%u coreActionFailedWrongActionRejected=%u coreActionFailedNoPendingEvent=%u coreActionFailedNoSideEffects=%u coreActionFailedSlotPreserved=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
+        "[PartyBotSimulator] Group/Raid Phase 5b/5c Core owner terminals: targetDeathSucceeded=%u successReplayDuplicate=%u coreActionDispatched=%u coreActionBound=%u coreActionTerminalSucceeded=%u coreActionReplayDuplicate=%u wrongActionRejected=%u actionHostileCleaned=%u coreActionFailureAttempted=%u coreActionTerminalFailed=%u coreActionFailedBound=%u coreActionFailedReplayDuplicate=%u coreActionFailedWrongActionRejected=%u coreActionFailedNoPendingEvent=%u coreActionFailedNoImpactEffects=%u coreActionFailedSlotPreserved=%u victimDriftInterrupted=%u interruptReplayDuplicate=%u.",
         phase5TargetDeathSucceeded ? 1u : 0u,
         phase5SuccessReplayDuplicate ? 1u : 0u,
         phase5CoreActionDispatched ? 1u : 0u,
@@ -51280,7 +51313,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         phase5CoreActionFailedReplayDuplicate ? 1u : 0u,
         phase5CoreActionFailedWrongActionRejected ? 1u : 0u,
         phase5CoreActionFailedNoPendingEvent ? 1u : 0u,
-        phase5CoreActionFailedNoSideEffects ? 1u : 0u,
+        phase5CoreActionFailedNoImpactEffects ? 1u : 0u,
         phase5CoreActionFailedSlotPreserved ? 1u : 0u,
         phase5VictimDriftInterrupted ? 1u : 0u,
         phase5InterruptReplayDuplicate ? 1u : 0u);

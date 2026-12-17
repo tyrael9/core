@@ -22213,6 +22213,10 @@ if (f54mPassed)
     uint32 f54tHealerHealthBefore = 0, f54tHealerHealthAfter = 0;
     uint32 f54tMemberHealthBefore = 0, f54tMemberHealthAfter = 0;
     uint32 f54tManaBefore = 0, f54tManaAfter = 0, f54tEventUpdates = 0;
+    uint64 f54tTerminalActionId = 0, f54tTerminalEncounterId = 0;
+    uint32 f54tTerminalSpellId = 0;
+    bool f54tTerminalSuccess = false, f54tTerminalInterrupted = false;
+    bool f54tTerminalEngineAction = false;
     float f54tThreatDelta = 0.0f;
     bool f54tPassed = false;
 
@@ -22356,6 +22360,12 @@ if (f54mPassed)
             lifecycleProbe.finishedInterrupted &&
             !lifecycleProbe.finishedEngineAction;
         f54tTerminalOnce = lifecycleProbe.finishCalls == 1;
+        f54tTerminalActionId = lifecycleProbe.finishedActionId;
+        f54tTerminalEncounterId = lifecycleProbe.finishedEncounterId;
+        f54tTerminalSpellId = lifecycleProbe.finishedSpellId;
+        f54tTerminalSuccess = lifecycleProbe.finishedSuccessfully;
+        f54tTerminalInterrupted = lifecycleProbe.finishedInterrupted;
+        f54tTerminalEngineAction = lifecycleProbe.finishedEngineAction;
         f54tInterrupted = f54tTerminalMatched &&
             lifecycleProbe.finishedInterrupted;
         f54tGcdResetOnCancel = f54tGcdApplicable
@@ -22479,12 +22489,12 @@ if (f54mPassed)
         f54tNativeTerminalObserved ? 1u : 0u,
         f54tTerminalMatched ? 1u : 0u,
         f54tTerminalOnce ? 1u : 0u,
-        lifecycleProbe.finishedInterrupted ? 1u : 0u,
-        lifecycleProbe.finishedSuccessfully ? 1u : 0u,
-        lifecycleProbe.finishedEngineAction ? 1u : 0u,
-        static_cast<unsigned long long>(lifecycleProbe.finishedActionId),
-        static_cast<unsigned long long>(lifecycleProbe.finishedEncounterId),
-        lifecycleProbe.finishedSpellId,
+        f54tTerminalInterrupted ? 1u : 0u,
+        f54tTerminalSuccess ? 1u : 0u,
+        f54tTerminalEngineAction ? 1u : 0u,
+        static_cast<unsigned long long>(f54tTerminalActionId),
+        static_cast<unsigned long long>(f54tTerminalEncounterId),
+        f54tTerminalSpellId,
         f54tTerminalTargetMatchesCaster ? 1u : 0u,
         f54tCurrentCleared ? 1u : 0u, f54tEventReaped ? 1u : 0u,
         f54tEventUpdates, f54tHealerHealthBefore, f54tHealerHealthAfter,

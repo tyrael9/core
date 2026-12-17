@@ -419,8 +419,8 @@ f54u_fixture="$(sed -n '/F54u: an ordinary Core cast must lose an explicit recip
 if [[ -z "$f54u_fixture" ]] ||
    ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54u_fixture" ||
    ! grep -q 'f54uNoAdmissionCapability' <<< "$f54u_fixture" ||
-   ! grep -q 'f54uNativeInterrupted' <<< "$f54u_fixture" ||
-   ! grep -q 'f54uGcdResetOnCancel' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNativeFailed' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uGcdRetainedAfterFailure' <<< "$f54u_fixture" ||
    grep -nE 'SimulatorDeferredSpellAdmissionAI|destinationAdapter|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|f54uAdapter' <<< "$f54u_fixture"; then
     echo "::error::F54u must exercise ordinary Core cross-Map target-loss lifecycle with no deferred-admission adapter."
     exit 1

@@ -358,7 +358,7 @@ for fixture_name in F57b F57d; do
 done
 echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
 
-f54q_fixture="$(sed -n '/F54q ordinary Core timed-cast interruption:/,/F54r:/p' "$simulator_spell_fixtures")"
+f54q_fixture="$(sed -n '/F54q: exercise ordinary Core timed-cast interruption/,/F54r:/p' "$simulator_spell_fixtures")"
 if [[ -z "$f54q_fixture" ]] ||
    grep -nE 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls' <<< "$f54q_fixture" ||
    ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54q_fixture" ||

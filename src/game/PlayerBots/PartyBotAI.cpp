@@ -2011,13 +2011,35 @@ bool PartyBotAI::StartDirectDamage(
     PartyBotEngine::ThreatActionId threatActionId)
 {
     using namespace PartyBotEngine;
-    if (!actionId || threatActionId != actionId ||
+    if (!me || !me->IsInWorld() || !me->IsAlive() || !me->GetMap() ||
+        !actionId || threatActionId != actionId ||
         m_activeEngineActionId != actionId ||
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
         m_pendingDirectDamageActionId)
         return false;
-    if (!CanCastDirectDamage(context, mainTankGuid, targetGuid, spellId))
+
+    // Engine evaluation is advisory. Rebuild the complete owning-Map snapshot
+    // at the final dispatch boundary so MainTank victim, live CC, target,
+    // spell readiness and ThreatBudget are checked against current Core state.
+    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
+    context.coordinator.InvalidateSnapshot();
+    uint32 const dispatchNowMs = WorldTimer::getMSTime();
+    PartySnapshot const* dispatchSnapshot = PartySnapshotBuilder::GetOrBuild(
+        me, context.coordinator, dispatchNowMs, 0u);
+    PartyMemberSnapshot const* dispatchBotSnapshot = dispatchSnapshot
+        ? dispatchSnapshot->FindMember(ownerGuid) : nullptr;
+    if (!dispatchSnapshot || !dispatchBotSnapshot ||
+        static_cast<uint32_t>(dispatchNowMs - dispatchSnapshot->capturedAtMs) > 250u)
+        return false;
+
+    DecisionContext dispatchContext(
+        *dispatchSnapshot, *dispatchBotSnapshot, context.coordinator, dispatchNowMs);
+    if (!context.coordinator.HasActiveEncounter() ||
+        context.coordinator.GetEncounterGroupId() !=
+            dispatchContext.snapshot.groupId ||
+        !CanCastDirectDamage(
+            dispatchContext, mainTankGuid, targetGuid, spellId))
         return false;
 
     Unit* const targetUnit =
@@ -2029,22 +2051,21 @@ bool PartyBotAI::StartDirectDamage(
 
     DirectDamageThreatUpperBound const upperBound =
         EstimateSupportedDirectDamageThreatUpperBound(
-            me, hostile, spell, context.snapshot.epoch);
+            me, hostile, spell, dispatchContext.snapshot.epoch);
     if (upperBound.threatImpact.completeness != ThreatImpactCompleteness::Complete ||
         !IsThreatImpactEstimateForSnapshot(
-            upperBound.threatImpact, context.snapshot.epoch))
+            upperBound.threatImpact, dispatchContext.snapshot.epoch))
         return false;
 
     ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
-        context.snapshot, upperBound.threatImpact, context.coordinator,
-        context.nowMs, 250u, nullptr, actionId);
+        dispatchContext.snapshot, upperBound.threatImpact, context.coordinator,
+        dispatchContext.nowMs, 250u, nullptr, actionId);
     if (budget.status != ThreatImpactBudgetStatus::Safe)
         return false;
 
-    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
     if (!ReserveDirectDamageThreatRows(
             context.coordinator, ownerGuid, actionId,
-            upperBound.threatImpact, context.nowMs))
+            upperBound.threatImpact, dispatchContext.nowMs))
         return false;
 
     m_pendingDirectDamageActionId = actionId;
@@ -2052,9 +2073,9 @@ bool PartyBotAI::StartDirectDamage(
     m_pendingDirectDamageMainTankGuid = mainTankGuid;
     m_pendingDirectDamageTargetGuid = targetGuid;
     m_pendingDirectDamageSpellId = spellId;
-    m_pendingDirectDamageGroupId = context.snapshot.groupId;
-    m_pendingDirectDamageMapId = context.snapshot.mapId;
-    m_pendingDirectDamageInstanceId = context.snapshot.instanceId;
+    m_pendingDirectDamageGroupId = dispatchContext.snapshot.groupId;
+    m_pendingDirectDamageMapId = dispatchContext.snapshot.mapId;
+    m_pendingDirectDamageInstanceId = dispatchContext.snapshot.instanceId;
     m_pendingDirectDamageSpellBound = false;
 
     // If this Bot has a current Group/Raid observation, a real Core action must
@@ -2068,13 +2089,13 @@ bool PartyBotAI::StartDirectDamage(
     AssignmentId boundAssignment;
     AssignmentGeneration boundGeneration;
     MemberBindingGeneration boundOwnerBinding;
-    if (context.snapshot.hasGroupRaidObservation)
+    if (dispatchContext.snapshot.hasGroupRaidObservation)
     {
         using namespace GroupRaid;
         Group* const coreGroup = me->GetGroup();
         if (!coreGroup || coreGroup->isBGGroup() ||
-            !context.snapshot.hasCompleteGroupRoster ||
-            context.snapshot.groupRaidObservation.completeness !=
+            !dispatchContext.snapshot.hasCompleteGroupRoster ||
+            dispatchContext.snapshot.groupRaidObservation.completeness !=
                 ObservationCompleteness::Complete)
         {
             ClearPendingDirectDamageAction();
@@ -2087,15 +2108,15 @@ bool PartyBotAI::StartDirectDamage(
         GroupRosterCursor currentRoster;
         GroupRaidObservation currentObservation;
         boundOwnerBinding.value = me->GetMapBindingGeneration();
-        if (!boundGroup.IsValid() || context.snapshot.groupIdentity != boundGroup ||
+        if (!boundGroup.IsValid() || dispatchContext.snapshot.groupIdentity != boundGroup ||
             !boundOwnerBinding.IsValid() ||
             !GroupRosterRegistry::Instance().CopyCurrentComplete(boundGroup, currentRoster) ||
-            currentRoster.membership != context.snapshot.groupRoster.membership ||
+            currentRoster.membership != dispatchContext.snapshot.groupRoster.membership ||
             !GroupRaidObservationRegistry::Instance().CopyCurrent(
-                boundGroup, currentRoster.membership, context.nowMs,
+                boundGroup, currentRoster.membership, dispatchContext.nowMs,
                 GroupRaidObservationRegistry::DefaultMaxSourceAgeMs, currentObservation) ||
             currentObservation.completeness != ObservationCompleteness::Complete ||
-            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
+            currentObservation.epoch != dispatchContext.snapshot.groupRaidObservation.epoch)
         {
             ClearPendingDirectDamageAction();
             context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
@@ -2128,7 +2149,7 @@ bool PartyBotAI::StartDirectDamage(
             GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(boundGroup);
         std::vector<AuthorizedAssignment> inFlight;
         if (!authority || !authority->CopyInFlightAssignmentsForOwner(
-                ownerGuid, boundOwnerBinding, context.nowMs, inFlight))
+                ownerGuid, boundOwnerBinding, dispatchContext.nowMs, inFlight))
         {
             ClearPendingDirectDamageAction();
             context.coordinator.ReleaseThreatAction(actionId, ownerGuid);
@@ -2170,7 +2191,7 @@ bool PartyBotAI::StartDirectDamage(
         bind.actionId = actionId;
         bind.actionTargetGuid = targetGuid;
         bind.actionSpellId = spellId;
-        bind.nowMs = context.nowMs;
+        bind.nowMs = dispatchContext.nowMs;
         if (authority->ApplyEvent(bind) != AuthorityResult::Accepted)
         {
             ClearPendingDirectDamageAction();

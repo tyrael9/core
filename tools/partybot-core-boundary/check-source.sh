@@ -244,6 +244,26 @@ if printf '%s\n' "$direct_damage_spell_shape" | grep -nE 'm_spellInfo->(ScriptId
 fi
 echo "[CoreBoundary] PASS: static direct-damage DBC profile is owned by PartyBotAI preflight; Core retains cast-instance/target validation."
 
+# Engine evaluation can age between selection and execution. Direct-damage
+# dispatch must rebuild a fresh owning-Map snapshot and use it for every
+# snapshot/time-dependent decision before ordinary Core DoCastSpell.
+start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
+if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
+   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
+   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
+   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
+   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
+    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+    exit 1
+fi
+if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
+    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+
 # The implementation-private deferred state must not acquire a second owner.
 # Keep its declaration/opaque handle confined to generic Core Spell itself;
 # PlayerAI supplies the legacy admission policy, while the Engine observes only

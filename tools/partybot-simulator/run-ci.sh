@@ -15,6 +15,7 @@ CONFIG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
 
 PLAYER_AI_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
 PLAYER_ADMISSION_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
+CORE_SIMULATOR_SOURCE="${GITHUB_WORKSPACE:-$PWD}/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if grep -Eq 'PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' "$PLAYER_AI_HEADER"; then
     echo "[PartyBotSimulator] Deferred-spell admission leaked back into generic PlayerAI." | tee -a "$LOG_FILE"
     exit 1
@@ -24,6 +25,22 @@ if ! grep -Fq "class PlayerSpellCastAdmission" "$PLAYER_ADMISSION_HEADER"; then
     exit 1
 fi
 echo "[PartyBotSimulator] PASS: deferred-spell admission is an optional capability, not part of generic PlayerAI." | tee -a "$LOG_FILE"
+
+# F54o must keep policy in the owning-Map Bot preflight and use an ordinary
+# Player cast. Do not reintroduce the simulator's transitional admission adapter.
+F54O_FIXTURE="$(sed -n '/^    \/\/ F54o:/,/^    \/\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
+if [[ -z "$F54O_FIXTURE" ]] ||
+   grep -Eq 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<<"$F54O_FIXTURE"; then
+    echo "[PartyBotSimulator] F54o regressed to the deferred Core admission transaction." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for required in "CanCastDirectHeal" "CastSpell(healer, f54nDesperatePrayer, false)" "SimulatorSpellLifecycleProbeAI" "dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr"; do
+    if ! grep -Fq "$required" <<<"$F54O_FIXTURE"; then
+        echo "[PartyBotSimulator] F54o ordinary-Core/preflight source assertion missing $required." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+echo "[PartyBotSimulator] PASS: F54o owns recipient rejection in the Bot preflight and uses ordinary Core Player::CastSpell." | tee -a "$LOG_FILE"
 
 
 if [[ -z "${PARTYBOT_SIMULATOR_DATA_URL:-}" && -z "${PARTYBOT_SIMULATOR_DATA_SHA256:-}" ]]; then

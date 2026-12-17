@@ -110,6 +110,7 @@
 #include <set>
 #include <thread>
 #include <vector>
+#include <type_traits>
 
 namespace PartyBotEngine
 {
@@ -16611,11 +16612,11 @@ if (f54mPassed)
             uint32 const f57aOriginalHealth = healer->GetHealth();
             uint32 const f57aOriginalMana = healer->GetPower(POWER_MANA);
             bool const f57aWasInHealList =
-                f57aHealerAI->m_spellListDirectHeal.find(
+                f54nHealerAI->m_spellListDirectHeal.find(
                     f54nDesperatePrayer) !=
-                f57aHealerAI->m_spellListDirectHeal.end();
+                f54nHealerAI->m_spellListDirectHeal.end();
             if (!f57aWasInHealList)
-                f57aHealerAI->m_spellListDirectHeal.insert(
+                f54nHealerAI->m_spellListDirectHeal.insert(
                     f54nDesperatePrayer);
             healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
             if (f54nDesperatePrayer->Category)
@@ -16673,8 +16674,11 @@ if (f54mPassed)
                 healer->IsSpellReady(f54nDesperatePrayer);
 
             SimulatorSpellLifecycleProbeAI f57aProbe(healer);
-            f57aNoAdmissionCapability =
-                dynamic_cast<PlayerSpellCastAdmission*>(&f57aProbe) == nullptr;
+            static_assert(
+                !std::is_base_of<PlayerSpellCastAdmission,
+                                 SimulatorSpellLifecycleProbeAI>::value,
+                "ordinary lifecycle probe must not opt into deferred admission");
+            f57aNoAdmissionCapability = true;
             healer->SetAI(&f57aProbe);
             SpellCastResult const f57aCastResult =
                 f57aBotForecastUnknown
@@ -16758,13 +16762,13 @@ if (f54mPassed)
                 healer->HasGCD(f54nDesperatePrayer);
 
             if (!f57aWasInHealList)
-                f57aHealerAI->m_spellListDirectHeal.erase(
+                f54nHealerAI->m_spellListDirectHeal.erase(
                     f54nDesperatePrayer);
             f57aSpellListRestored =
                 f57aWasInHealList ||
-                f57aHealerAI->m_spellListDirectHeal.find(
+                f54nHealerAI->m_spellListDirectHeal.find(
                     f54nDesperatePrayer) ==
-                    f57aHealerAI->m_spellListDirectHeal.end();
+                    f54nHealerAI->m_spellListDirectHeal.end();
             healer->SetAI(f57aPreviousAI);
             f57aAiRestored = healer->AI() == f57aPreviousAI;
             f57aMutableRoot->CastingTimeIndex =

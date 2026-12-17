@@ -1558,7 +1558,7 @@ for expected in "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeRemoval=
         exit 1
     fi
 done
-f54t_expected_guid="$(printf '%s\\n' "$f54t_line" | sed -nE 's/.*expectedTargetGuid=([0-9]+).*/\\1/p')"
+f54t_expected_guid="$(printf '%s\n' "$f54t_line" | sed -nE 's/.*expectedTargetGuid=([0-9]+).*/\1/p')"
 if [[ -z "$f54t_expected_guid" ]]; then
     echo "[PartyBotSimulator] F54t expected detached recipient GUID was not reported." | tee -a "$LOG_FILE"
     exit 1

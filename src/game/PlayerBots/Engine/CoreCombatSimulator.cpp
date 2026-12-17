@@ -20321,10 +20321,109 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F54v captured Vanilla Desperate Prayer (19236) as a real non-Engine PREPARING spell with a zero timer, retained its direct-heal event at arrivalMs=0, then let Core's queued SpellEvent apply the heal and reap normally.");
 
-    // F55b: keep the queued cast strictly self-targeted, then remove its
-    // caster from the live Group before the impact-time context validator runs.
-    // This must reach the new Group-context rejection branch rather than the
-    // earlier resolved-target/selector gates covered by F54r/s/t/u.
+    // F55b–F55d: observe ordinary Core Heal behavior while Group membership
+    // and the live hostile-reference values change after Prepare. These cases
+    // deliberately do not install PlayerSpellCastAdmission: Core owns the cast
+    // transaction, and Heal threat uses the live reference set at impact.
+    auto countPendingSpellEvent = [](Player* actor, Spell* pendingSpell) -> uint32
+    {
+        if (!actor || !pendingSpell)
+            return 0;
+        uint32 count = 0;
+        for (auto const& event : actor->m_Events.GetEvents())
+        {
+            SpellEvent* const spellEvent =
+                dynamic_cast<SpellEvent*>(event.second);
+            if (spellEvent && spellEvent->GetSpell() == pendingSpell)
+                ++count;
+        }
+        return count;
+    };
+
+    static_assert(
+        !std::is_base_of<PlayerSpellCastAdmission,
+                         SimulatorSpellLifecycleProbeAI>::value,
+        "F55 ordinary-Core probes must not opt into spell admission");
+
+    // Capture the exact reference values once. F55c/F55d temporarily replace
+    // this set with controlled two-reference baselines and restore it exactly.
+    float f55OriginalThreat[3] = {};
+    bool f55OriginalHadReference[3] = {};
+    std::vector<uint64> f55OriginalHostiles;
+    uint32 f55OriginalReferenceCount = 0;
+    bool f55OriginalReferencesKnown = healer && f54nHostilesCreated;
+    if (f55OriginalReferencesKnown)
+    {
+        for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ++f55OriginalReferenceCount;
+            Unit* const source = ref->getSourceUnit();
+            bool matched = false;
+            for (uint32 i = 0; i < 3; ++i)
+            {
+                if (source != f54nHostiles[i].creature)
+                    continue;
+                f55OriginalHadReference[i] = true;
+                f55OriginalThreat[i] = ref->getThreat();
+                f55OriginalHostiles.push_back(
+                    source->GetObjectGuid().GetRawValue());
+                matched = true;
+                break;
+            }
+            if (!matched)
+                f55OriginalReferencesKnown = false;
+        }
+        std::sort(f55OriginalHostiles.begin(), f55OriginalHostiles.end());
+    }
+    bool const f55OriginalReferencesReady =
+        f55OriginalReferencesKnown &&
+        f55OriginalReferenceCount == f55OriginalHostiles.size() &&
+        IsCanonicalDirectHealThreatRecipientSet(f55OriginalHostiles) &&
+        f55OriginalHostiles.size() == 3;
+
+    auto restoreF55OriginalReferences = [&]() -> bool
+    {
+        if (!healer || !f55OriginalReferencesReady)
+            return false;
+        healer->GetHostileRefManager().deleteReferences();
+        for (uint32 i = 0; i < 3; ++i)
+            if (f55OriginalHadReference[i] && f54nHostiles[i].creature)
+                f54nHostiles[i].creature->AddThreat(
+                    healer, f55OriginalThreat[i], false,
+                    SPELL_SCHOOL_MASK_NORMAL, nullptr);
+
+        std::vector<uint64> restoredHostiles;
+        uint32 restoredCount = 0;
+        bool threatValuesRestored = true;
+        for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
+             ref; ref = ref->next())
+        {
+            ++restoredCount;
+            Unit* const source = ref->getSourceUnit();
+            if (source)
+                restoredHostiles.push_back(
+                    source->GetObjectGuid().GetRawValue());
+        }
+        std::sort(restoredHostiles.begin(), restoredHostiles.end());
+        for (uint32 i = 0; i < 3; ++i)
+        {
+            float const restored = f54nHostiles[i].creature
+                ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
+                : 0.0f;
+            if (std::fabs(restored - f55OriginalThreat[i]) > 0.01f)
+                threatValuesRestored = false;
+        }
+        return restoredCount == f55OriginalReferenceCount &&
+            IsExactDirectHealThreatRecipientSet(
+                f55OriginalHostiles, restoredHostiles) &&
+            threatValuesRestored;
+    };
+
+    // F55b: remove the caster from its real five-member Group after an ordinary
+    // self-targeted Heal has entered Core's SpellEvent queue. Group membership
+    // is not a second impact-time Core admission rule; the cast should finish
+    // normally because the caster remains alive on the same Map.
     uint64 const f55bActionId = 0xF55B0001ULL;
     uint64 const f55bEncounterId = 0xF55B0002ULL;
     ObjectGuid const f55bCasterGuid = healer
@@ -20344,113 +20443,79 @@ if (f54mPassed)
     bool const f55bSavedInstanceValid = healer && healer->m_instanceValid;
     uint32 const f55bSavedMapId = healer ? healer->GetMapId() : 0;
     uint32 const f55bSavedInstanceId = healer ? healer->GetInstanceId() : 0;
+
     bool f55bCastAccepted = false;
     bool f55bQueuedBeforeRemoval = false;
-    bool f55bSelfTargetPreserved = false;
     bool f55bMemberRemoved = false;
     bool f55bCasterStillLive = false;
-    bool f55bCoreGateReached = false;
-    bool f55bAuthorizationSkipped = false;
     bool f55bTerminalExactlyOnce = false;
-    bool f55bTerminalFailed = false;
+    bool f55bTerminalSucceeded = false;
     bool f55bCurrentSpellCleared = false;
     bool f55bEventReaped = false;
-    bool f55bNoEffects = false;
-    bool f55bSpellReadyBefore = false;
-    bool f55bNoGcdBefore = false;
-    bool f55bSpellReadyAfter = false;
-    bool f55bNoGcdAfter = false;
+    bool f55bHealApplied = false;
+    bool f55bManaNonIncreasing = false;
+    bool f55bGcdCommitted = false;
+    bool f55bCooldownCommitted = false;
     bool f55bGroupRestored = false;
     bool f55bSubgroupRestored = false;
     bool f55bLeaderRestored = false;
     bool f55bAssistantRestored = false;
     bool f55bInstanceValidRestored = false;
     bool f55bLocationRestored = false;
-    bool f55bAdapterRestored = false;
+    bool f55bReferencesRestored = false;
+    bool f55bProbeRestored = false;
     uint32 f55bHealthBefore = 0;
     uint32 f55bHealthAfter = 0;
     uint32 f55bManaBefore = 0;
     uint32 f55bManaAfter = 0;
     uint32 f55bEventUpdates = 0;
-    float f55bThreatDelta = 0.0f;
     bool f55bPassed = false;
-    bool const f55bGate = f54oPassed && healer && f55bGroup &&
+
+    bool const f55bGate = f54oPassed && f55OriginalReferencesReady &&
+        healer && f55bGroup &&
         f55bSavedGroupCount == MAX_GROUP_SIZE &&
-        !f55bCasterGuid.IsEmpty() &&
-        f55bGroup->GetId() != 0 &&
+        !f55bCasterGuid.IsEmpty() && f55bGroup->GetId() != 0 &&
         f55bGroup->IsMember(f55bCasterGuid) &&
-        healer->GetGroup() == f55bGroup &&
-        healer->IsInWorld() && healer->IsAlive() &&
-        healer->GetMap() == &map &&
+        healer->GetGroup() == f55bGroup && healer->IsInWorld() &&
+        healer->IsAlive() && healer->GetMap() == &map &&
         f55bSavedSubgroup < MAX_RAID_SUBGROUPS &&
-        f54nDesperatePrayer &&
-        healer->HasSpell(f54nDesperatePrayer->Id);
+        f54nDesperatePrayer && healer->HasSpell(f54nDesperatePrayer->Id);
     if (f55bGate)
     {
-        PlayerAI* const f55bPreviousAI = healer->AI();
-        uint32 const f55bSavedHealth = healer->GetHealth();
-        uint32 const f55bSavedMana = healer->GetPower(POWER_MANA);
-
+        PlayerAI* const previousAI = healer->AI();
+        uint32 const savedHealth = healer->GetHealth();
+        uint32 const savedMana = healer->GetPower(POWER_MANA);
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
         if (f54nDesperatePrayer->Category)
             healer->RemoveSpellCategoryCooldown(
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
-        f55bSpellReadyBefore = healer->IsSpellReady(f54nDesperatePrayer);
-        f55bNoGcdBefore = !healer->HasGCD(f54nDesperatePrayer);
         healer->SetHealth(std::max<uint32>(
             1u, healer->GetMaxHealth() / 2u));
         healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
         f55bHealthBefore = healer->GetHealth();
         f55bManaBefore = healer->GetPower(POWER_MANA);
 
-        float f55bThreatBefore[3] = {};
-        for (uint32 i = 0; i < 3; ++i)
-            f55bThreatBefore[i] = f54nHostiles[i].creature
-                ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
-                : 0.0f;
-
-        SimulatorDeferredSpellAdmissionAI groupDriftAdapter(
-            healer, true, f55bActionId, f55bEncounterId);
-        healer->SetAI(&groupDriftAdapter);
-        SpellCastResult const castResult =
-            healer->CastSpell(healer, f54nDesperatePrayer, false);
-        f55bCastAccepted = castResult == SPELL_CAST_OK;
+        SimulatorSpellLifecycleProbeAI groupLeaveProbe(
+            healer, f55bActionId, f55bEncounterId);
+        healer->SetAI(&groupLeaveProbe);
+        f55bCastAccepted =
+            healer->CastSpell(healer, f54nDesperatePrayer, false) == SPELL_CAST_OK;
         Spell* const queuedSpell =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        auto countF55bQueuedEvents = [&]() -> uint32
-        {
-            uint32 count = 0;
-            for (auto const& event : healer->m_Events.GetEvents())
-            {
-                SpellEvent* spellEvent =
-                    dynamic_cast<SpellEvent*>(event.second);
-                Spell* pendingSpell =
-                    spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pendingSpell &&
-                    GetSimulatorSpellTraceActionId(pendingSpell) == f55bActionId)
-                    ++count;
-            }
-            return count;
-        };
-
-        f55bQueuedBeforeRemoval =
-            f55bCastAccepted && queuedSpell &&
+        f55bQueuedBeforeRemoval = f55bCastAccepted && queuedSpell &&
             queuedSpell->getState() == SPELL_STATE_PREPARING &&
-            countF55bQueuedEvents() == 1 &&
+            countPendingSpellEvent(healer, queuedSpell) == 1 &&
+            queuedSpell->m_spellInfo &&
+            queuedSpell->m_spellInfo->Id == f54nDesperatePrayer->Id &&
             queuedSpell->m_targets.getUnitTarget() == healer &&
             queuedSpell->m_targets.getUnitTargetGuid() == f55bCasterGuid &&
-            queuedSpell->m_spellInfo &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetB[0] == 0 &&
-            groupDriftAdapter.intentCalls == 1 &&
-            groupDriftAdapter.authorizeCalls == 0 &&
-            groupDriftAdapter.terminalCalls == 0;
-        f55bSelfTargetPreserved = f55bQueuedBeforeRemoval;
+            groupLeaveProbe.prepareCalls == 1 &&
+            groupLeaveProbe.finishCalls == 0 &&
+            groupLeaveProbe.preparedSpellId == f54nDesperatePrayer->Id &&
+            groupLeaveProbe.coreTargetGuidAtPrepare == f55bCasterGuid.GetRawValue() &&
+            !groupLeaveProbe.preparedEngineAction;
 
-        // Remove the actual caster member through Core Group::RemoveMember.
-        // The Player stays alive/on the same Map; only its Group identity and
-        // membership change between capture and impact.
         if (f55bQueuedBeforeRemoval)
         {
             f55bMemberRemoved =
@@ -20464,11 +20529,10 @@ if (f54mPassed)
                 healer->GetMapId() == f55bSavedMapId &&
                 healer->GetInstanceId() == f55bSavedInstanceId;
 
-            // Drive the real queued SpellEvent after the Group change.
             for (uint32 tick = 0;
                  f55bMemberRemoved &&
-                 (groupDriftAdapter.terminalCalls == 0 ||
-                  countF55bQueuedEvents() != 0) &&
+                 (groupLeaveProbe.finishCalls == 0 ||
+                  countPendingSpellEvent(healer, queuedSpell) != 0) &&
                  tick < 20;
                  ++tick)
             {
@@ -20479,52 +20543,37 @@ if (f54mPassed)
 
         f55bCurrentSpellCleared =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-        f55bEventReaped = countF55bQueuedEvents() == 0;
-        f55bAuthorizationSkipped = groupDriftAdapter.authorizeCalls == 0;
+        f55bEventReaped = countPendingSpellEvent(healer, queuedSpell) == 0;
         f55bTerminalExactlyOnce =
-            groupDriftAdapter.terminalCalls == 1 &&
-            groupDriftAdapter.terminalActionId == f55bActionId &&
-            groupDriftAdapter.terminalEncounterId == f55bEncounterId &&
-            groupDriftAdapter.terminalEngineAction &&
-            !groupDriftAdapter.terminalSuccess &&
-            !groupDriftAdapter.terminalInterrupted;
-        f55bTerminalFailed =
-            groupDriftAdapter.terminalCalls == 1 &&
-            !groupDriftAdapter.terminalSuccess &&
-            !groupDriftAdapter.terminalInterrupted;
-        f55bCoreGateReached = f55bMemberRemoved &&
-            f55bCurrentSpellCleared && f55bEventReaped &&
-            f55bAuthorizationSkipped && f55bTerminalFailed;
-
+            groupLeaveProbe.finishCalls == 1 &&
+            groupLeaveProbe.finishedActionId == f55bActionId &&
+            groupLeaveProbe.finishedEncounterId == f55bEncounterId &&
+            groupLeaveProbe.finishedSpellId == f54nDesperatePrayer->Id &&
+            groupLeaveProbe.finishedTargetGuid == f55bCasterGuid.GetRawValue() &&
+            !groupLeaveProbe.finishedEngineAction;
+        f55bTerminalSucceeded = f55bTerminalExactlyOnce &&
+            groupLeaveProbe.finishedSuccessfully &&
+            !groupLeaveProbe.finishedInterrupted;
         f55bHealthAfter = healer->GetHealth();
         f55bManaAfter = healer->GetPower(POWER_MANA);
-        for (uint32 i = 0; i < 3; ++i)
-        {
-            if (f54nHostiles[i].creature)
-            {
-                float const after =
-                    f54nHostiles[i].creature->GetThreatManager().getThreat(healer);
-                f55bThreatDelta += std::fabs(after - f55bThreatBefore[i]);
-            }
-        }
-        f55bNoEffects =
-            f55bHealthAfter == f55bHealthBefore &&
-            f55bManaAfter == f55bManaBefore &&
-            f55bThreatDelta < 0.01f;
-        f55bSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
-        f55bNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
+        f55bHealApplied = f55bHealthAfter > f55bHealthBefore;
+        f55bManaNonIncreasing = f55bManaAfter <= f55bManaBefore;
+        f55bGcdCommitted =
+            (f54nDesperatePrayer->StartRecoveryTime == 0 &&
+             f54nDesperatePrayer->StartRecoveryCategory == 0) ||
+            healer->HasGCD(f54nDesperatePrayer);
+        f55bCooldownCommitted = !healer->IsSpellReady(f54nDesperatePrayer);
 
-        // Restore the actual Group membership before any later simulator
-        // fixture uses the five-member roster. Restore all captured metadata.
-        bool f55bRejoined =
-            f55bGroup->IsMember(f55bCasterGuid) &&
+        // Restore the exact Group identity/leadership/subgroup before later
+        // fixtures consume the shared five-member roster.
+        bool rejoined = f55bGroup->IsMember(f55bCasterGuid) &&
             healer->GetGroup() == f55bGroup;
-        if (!f55bRejoined)
-            f55bRejoined = f55bGroup->AddMember(
+        if (!rejoined)
+            rejoined = f55bGroup->AddMember(
                 f55bCasterGuid, healer->GetName()) &&
                 f55bGroup->IsMember(f55bCasterGuid) &&
                 healer->GetGroup() == f55bGroup;
-        if (f55bRejoined)
+        if (rejoined)
         {
             if (f55bSavedRaidGroup &&
                 f55bSavedSubgroup < MAX_RAID_SUBGROUPS)
@@ -20532,139 +20581,114 @@ if (f54mPassed)
                     f55bCasterGuid, f55bSavedSubgroup);
             if (f55bSavedRaidGroup &&
                 f55bGroup->IsAssistant(f55bCasterGuid) != f55bSavedAssistant)
-                f55bGroup->SetAssistant(
-                    f55bCasterGuid, f55bSavedAssistant);
+                f55bGroup->SetAssistant(f55bCasterGuid, f55bSavedAssistant);
             if (f55bGroup->GetLeaderGuid() != f55bSavedLeaderGuid &&
                 f55bGroup->IsMember(f55bSavedLeaderGuid))
                 f55bGroup->ChangeLeader(f55bSavedLeaderGuid);
             if (healer->m_instanceValid != f55bSavedInstanceValid)
                 healer->m_instanceValid = f55bSavedInstanceValid;
         }
-
-        f55bGroupRestored =
-            f55bRejoined &&
+        f55bGroupRestored = rejoined &&
             f55bGroup->GetMembersCount() == f55bSavedGroupCount &&
             f55bGroup->GetId() == f55bSavedGroupId &&
             f55bGroup->IsMember(f55bCasterGuid) &&
             healer->GetGroup() == f55bGroup;
-        f55bSubgroupRestored =
-            f55bGroupRestored &&
+        f55bSubgroupRestored = f55bGroupRestored &&
             f55bGroup->GetMemberGroup(f55bCasterGuid) == f55bSavedSubgroup;
         f55bLeaderRestored =
             f55bGroup->GetLeaderGuid() == f55bSavedLeaderGuid;
-        f55bAssistantRestored =
-            !f55bSavedRaidGroup ||
+        f55bAssistantRestored = !f55bSavedRaidGroup ||
             f55bGroup->IsAssistant(f55bCasterGuid) == f55bSavedAssistant;
-        f55bInstanceValidRestored =
-            f55bGroupRestored &&
+        f55bInstanceValidRestored = f55bGroupRestored &&
             healer->m_instanceValid == f55bSavedInstanceValid;
-        f55bLocationRestored =
-            healer->IsInWorld() && healer->GetMap() == &map &&
+        f55bLocationRestored = healer->IsInWorld() &&
+            healer->GetMap() == &map &&
             healer->GetMapId() == f55bSavedMapId &&
             healer->GetInstanceId() == f55bSavedInstanceId;
 
-        healer->SetAI(f55bPreviousAI);
-        f55bAdapterRestored = healer->AI() == f55bPreviousAI;
-        healer->SetHealth(f55bSavedHealth);
-        healer->SetPower(POWER_MANA, f55bSavedMana);
+        healer->SetAI(previousAI);
+        f55bProbeRestored = healer->AI() == previousAI;
+        healer->SetHealth(savedHealth);
+        healer->SetPower(POWER_MANA, savedMana);
+        healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+        if (f54nDesperatePrayer->Category)
+            healer->RemoveSpellCategoryCooldown(
+                f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
     }
 
-    f55bPassed =
-        f55bGate && f55bCastAccepted && f55bQueuedBeforeRemoval &&
-        f55bSelfTargetPreserved && f55bMemberRemoved &&
-        f55bCasterStillLive && f55bCoreGateReached &&
-        f55bAuthorizationSkipped && f55bTerminalExactlyOnce &&
-        f55bTerminalFailed && f55bCurrentSpellCleared && f55bEventReaped &&
-        f55bNoEffects && f55bSpellReadyBefore && f55bNoGcdBefore &&
-        f55bSpellReadyAfter && f55bNoGcdAfter && f55bGroupRestored &&
-        f55bSubgroupRestored && f55bLeaderRestored &&
+    f55bPassed = f55bGate && f55bCastAccepted &&
+        f55bQueuedBeforeRemoval && f55bMemberRemoved && f55bCasterStillLive &&
+        f55bTerminalExactlyOnce && f55bTerminalSucceeded &&
+        f55bCurrentSpellCleared && f55bEventReaped && f55bHealApplied &&
+        f55bManaNonIncreasing && f55bGcdCommitted && f55bCooldownCommitted &&
+        f55bGroupRestored && f55bSubgroupRestored && f55bLeaderRestored &&
         f55bAssistantRestored && f55bInstanceValidRestored &&
-        f55bLocationRestored && f55bAdapterRestored;
-
+        f55bLocationRestored && f55bProbeRestored;
     sLog.Out(LOG_BASIC, f55bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55b queued self-heal Group drift: gate=%u castAccepted=%u queuedBeforeRemoval=%u selfTargetPreserved=%u memberRemoved=%u casterStillLive=%u coreGateReached=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u adapterRestored=%u expectedCasterGuid=%llu expectedGroupId=%u.",
-        f55bGate ? 1u : 0u,
-        f55bCastAccepted ? 1u : 0u,
-        f55bQueuedBeforeRemoval ? 1u : 0u,
-        f55bSelfTargetPreserved ? 1u : 0u,
-        f55bMemberRemoved ? 1u : 0u,
+        "[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave: gate=%u castAccepted=%u queuedBeforeRemoval=%u memberRemoved=%u casterStillLive=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u heal=%u/%u mana=%u/%u manaNonIncreasing=%u gcdCommitted=%u cooldownCommitted=%u groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u probeRestored=%u.",
+        f55bGate ? 1u : 0u, f55bCastAccepted ? 1u : 0u,
+        f55bQueuedBeforeRemoval ? 1u : 0u, f55bMemberRemoved ? 1u : 0u,
         f55bCasterStillLive ? 1u : 0u,
-        f55bCoreGateReached ? 1u : 0u,
-        f55bAuthorizationSkipped ? 1u : 0u,
         f55bTerminalExactlyOnce ? 1u : 0u,
-        f55bTerminalFailed ? 1u : 0u,
-        f55bCurrentSpellCleared ? 1u : 0u,
-        f55bEventReaped ? 1u : 0u,
-        f55bEventUpdates,
-        f55bHealthBefore, f55bHealthAfter,
+        f55bTerminalSucceeded ? 1u : 0u,
+        f55bCurrentSpellCleared ? 1u : 0u, f55bEventReaped ? 1u : 0u,
+        f55bEventUpdates, f55bHealthBefore, f55bHealthAfter,
         f55bManaBefore, f55bManaAfter,
-        f55bThreatDelta,
-        f55bNoEffects ? 1u : 0u,
-        f55bSpellReadyBefore ? 1u : 0u,
-        f55bNoGcdBefore ? 1u : 0u,
-        f55bSpellReadyAfter ? 1u : 0u,
-        f55bNoGcdAfter ? 1u : 0u,
-        f55bGroupRestored ? 1u : 0u,
-        f55bSubgroupRestored ? 1u : 0u,
-        f55bLeaderRestored ? 1u : 0u,
-        f55bAssistantRestored ? 1u : 0u,
+        f55bManaNonIncreasing ? 1u : 0u,
+        f55bGcdCommitted ? 1u : 0u, f55bCooldownCommitted ? 1u : 0u,
+        f55bGroupRestored ? 1u : 0u, f55bSubgroupRestored ? 1u : 0u,
+        f55bLeaderRestored ? 1u : 0u, f55bAssistantRestored ? 1u : 0u,
         f55bInstanceValidRestored ? 1u : 0u,
-        f55bLocationRestored ? 1u : 0u,
-        f55bAdapterRestored ? 1u : 0u,
-        static_cast<unsigned long long>(f55bCasterGuid.GetRawValue()),
-        f55bSavedGroupId);
+        f55bLocationRestored ? 1u : 0u, f55bProbeRestored ? 1u : 0u);
     if (f55bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55b removed the caster from its actual Group after the self-targeted SpellEvent was queued; Core rejected the new impact-context mismatch before authorization with no heal, mana, hostile threat, cooldown or GCD effect, then fully restored the five-member Group.");
-    
+            "[PartyBotSimulator] PASS: F55b left the caster outside its original Group after Prepare and verified ordinary Core still completed the self-Heal with one passive correlated terminal, native GCD/cooldown and complete Group/session restoration.");
 
-    // F55c: mutate the live hostile-reference set after prepare has captured
-    // it, but before the real queued SpellEvent reaches pre-impact admission.
+    // F55c: add a third live hostile reference after an ordinary Core self-Heal
+    // is queued. The Heal must complete; Core's heal-assist threat fan-out must
+    // use all three live references at impact rather than a stale prepare-time
+    // recipient set.
     uint64 const f55cActionId = 0xF55C0001ULL;
     uint64 const f55cEncounterId = 0xF55C0002ULL;
-    Group* const f55cGroup = healer ? healer->GetGroup() : nullptr;
-    uint32 const f55cGroupId = f55cGroup ? f55cGroup->GetId() : 0;
-    uint32 const f55cGroupCount = f55cGroup ? f55cGroup->GetMembersCount() : 0;
     float f55cOriginalThreat[3] = {};
     bool f55cOriginalHadReference[3] = {};
     std::vector<uint64> f55cOriginalHostiles;
     uint32 f55cOriginalReferenceCount = 0;
-    bool f55cOriginalSetKnown = healer && f54nHostilesCreated;
-    if (f55cOriginalSetKnown)
+    bool f55cOriginalReferencesKnown = healer && f54nHostilesCreated;
+    if (f55cOriginalReferencesKnown)
     {
         for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
         {
             ++f55cOriginalReferenceCount;
-            Unit* source = ref->getSourceUnit();
-            bool matchedKnownFixtureHostile = false;
+            Unit* const source = ref->getSourceUnit();
+            bool matched = false;
             for (uint32 i = 0; i < 3; ++i)
-                if (source == f54nHostiles[i].creature)
-                {
-                    f55cOriginalHadReference[i] = true;
-                    f55cOriginalThreat[i] =
-                        f54nHostiles[i].creature->GetThreatManager().getThreat(healer);
-                    f55cOriginalHostiles.push_back(
-                        f54nHostiles[i].creature->GetObjectGuid().GetRawValue());
-                    matchedKnownFixtureHostile = true;
-                    break;
-                }
-            if (!matchedKnownFixtureHostile)
-                f55cOriginalSetKnown = false;
+            {
+                if (source != f54nHostiles[i].creature)
+                    continue;
+                f55cOriginalHadReference[i] = true;
+                f55cOriginalThreat[i] = ref->getThreat();
+                f55cOriginalHostiles.push_back(
+                    source->GetObjectGuid().GetRawValue());
+                matched = true;
+                break;
+            }
+            if (!matched)
+                f55cOriginalReferencesKnown = false;
         }
         std::sort(f55cOriginalHostiles.begin(), f55cOriginalHostiles.end());
     }
-    bool const f55cOriginalSetReady =
-        f55cOriginalSetKnown &&
+    bool const f55cOriginalReferencesReady =
+        f55cOriginalReferencesKnown &&
         f55cOriginalReferenceCount == f55cOriginalHostiles.size() &&
-        IsCanonicalDirectHealThreatRecipientSet(f55cOriginalHostiles);
+        IsExactDirectHealThreatRecipientSet(
+            f55OriginalHostiles, f55cOriginalHostiles) &&
+        f55cOriginalReferenceCount == 3;
 
-    // F54n deliberately leaves its third late hostile reference in place.
-    // Preserve that exact fixture state, then establish an isolated two-ref
-    // baseline so F55c can add the third source after Spell::prepare.
     bool f55cBaselinePrepared = false;
-    if (f55cOriginalSetReady)
+    if (f55cOriginalReferencesReady)
     {
         healer->GetHostileRefManager().deleteReferences();
         for (uint32 i = 0; i < 2; ++i)
@@ -20675,45 +20699,52 @@ if (f54mPassed)
 
     std::vector<uint64> f55cExpectedHostiles;
     std::vector<uint64> f55cInitialHostiles;
-    if (f54nHostilesCreated)
+    if (f55cBaselinePrepared)
         for (uint32 i = 0; i < 2; ++i)
             f55cExpectedHostiles.push_back(
                 f54nHostiles[i].creature->GetObjectGuid().GetRawValue());
+    std::sort(f55cExpectedHostiles.begin(), f55cExpectedHostiles.end());
     uint32 f55cRefsBefore = 0;
     if (healer)
         for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
         {
             ++f55cRefsBefore;
-            Unit* source = ref->getSourceUnit();
+            Unit* const source = ref->getSourceUnit();
             if (source)
                 f55cInitialHostiles.push_back(
                     source->GetObjectGuid().GetRawValue());
         }
-    std::sort(f55cExpectedHostiles.begin(), f55cExpectedHostiles.end());
     std::sort(f55cInitialHostiles.begin(), f55cInitialHostiles.end());
     bool const f55cInitialSetReady = f55cBaselinePrepared &&
         f55cRefsBefore == 2 &&
         IsExactDirectHealThreatRecipientSet(
             f55cExpectedHostiles, f55cInitialHostiles);
 
-    bool f55cCastAccepted = false, f55cQueued = false;
-    bool f55cFixtureSetMatches = false, f55cLateReferenceAdded = false;
-    bool f55cCurrentSetExpanded = false, f55cRecipientSetChanged = false;
-    bool f55cGroupUnchanged = false, f55cAuthorizeSkipped = false;
-    bool f55cTerminalOnce = false, f55cTerminalFailed = false;
-    bool f55cCurrentSpellCleared = false, f55cEventReaped = false;
-    bool f55cNoEffects = false, f55cSpellReadyBefore = false;
-    bool f55cNoGcdBefore = false, f55cSpellReadyAfter = false;
-    bool f55cNoGcdAfter = false, f55cReferencesRestored = false;
-    bool f55cAdapterRestored = false, f55cPassed = false;
+    Group* const f55cGroup = healer ? healer->GetGroup() : nullptr;
+    uint32 const f55cGroupId = f55cGroup ? f55cGroup->GetId() : 0;
+    uint32 const f55cGroupCount = f55cGroup ? f55cGroup->GetMembersCount() : 0;
+    bool f55cCastAccepted = false;
+    bool f55cQueued = false;
+    bool f55cLateReferenceAdded = false;
+    bool f55cCurrentSetExpanded = false;
+    bool f55cGroupUnchanged = false;
+    bool f55cTerminalOnce = false;
+    bool f55cTerminalSucceeded = false;
+    bool f55cCurrentSpellCleared = false;
+    bool f55cEventReaped = false;
+    bool f55cHealApplied = false;
+    bool f55cManaNonIncreasing = false;
+    bool f55cThreatFanoutMatches = false;
+    bool f55cReferencesRestored = false;
+    bool f55cProbeRestored = false;
     uint32 f55cHealthBefore = 0, f55cHealthAfter = 0;
     uint32 f55cManaBefore = 0, f55cManaAfter = 0;
     uint32 f55cEventUpdates = 0, f55cRefsAfter = 0;
-    float f55cThreatDelta = 0.0f;
-    bool const f55cGate = f54oPassed && f54nHostilesCreated &&
-        f55cBaselinePrepared && f55cInitialSetReady &&
-        healer && f55cGroup && f55cGroupId &&
+    float f55cThreatDelta[3] = {};
+    bool f55cPassed = false;
+    bool const f55cGate = f55bPassed && f55cOriginalReferencesReady &&
+        f55cInitialSetReady && healer && f55cGroup && f55cGroupId &&
         f55cGroupCount == MAX_GROUP_SIZE &&
         f55cGroup->IsMember(healer->GetObjectGuid()) &&
         healer->GetGroup() == f55cGroup && healer->IsInWorld() &&
@@ -20732,48 +20763,31 @@ if (f54mPassed)
             healer->RemoveSpellCategoryCooldown(
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
-        f55cSpellReadyBefore = healer->IsSpellReady(f54nDesperatePrayer);
-        f55cNoGcdBefore = !healer->HasGCD(f54nDesperatePrayer);
-        healer->SetHealth(std::max<uint32>(1u, healer->GetMaxHealth() / 2u));
+        healer->SetHealth(std::max<uint32>(
+            1u, healer->GetMaxHealth() / 2u));
         healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
         f55cHealthBefore = healer->GetHealth();
         f55cManaBefore = healer->GetPower(POWER_MANA);
 
-        SimulatorDeferredSpellAdmissionAI adapter(
-            healer, true, f55cActionId, f55cEncounterId);
-        healer->SetAI(&adapter);
+        SimulatorSpellLifecycleProbeAI probe(
+            healer, f55cActionId, f55cEncounterId);
+        healer->SetAI(&probe);
         f55cCastAccepted =
             healer->CastSpell(healer, f54nDesperatePrayer, false) == SPELL_CAST_OK;
         Spell* const queuedSpell = healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        auto countQueuedEvents = [&]() -> uint32
-        {
-            uint32 count = 0;
-            for (auto const& event : healer->m_Events.GetEvents())
-            {
-                SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
-                Spell* pending = spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pending && GetSimulatorSpellTraceActionId(pending) == f55cActionId)
-                    ++count;
-            }
-            return count;
-        };
         f55cQueued = f55cCastAccepted && queuedSpell &&
             queuedSpell->getState() == SPELL_STATE_PREPARING &&
-            countQueuedEvents() == 1 &&
+            countPendingSpellEvent(healer, queuedSpell) == 1 &&
+            queuedSpell->m_spellInfo &&
+            queuedSpell->m_spellInfo->Id == f54nDesperatePrayer->Id &&
             queuedSpell->m_targets.getUnitTarget() == healer &&
             queuedSpell->m_targets.getUnitTargetGuid() == healer->GetObjectGuid() &&
-            queuedSpell->m_spellInfo &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetB[0] == 0 &&
-            adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
-            adapter.terminalCalls == 0;
-        // The simulator records its own pre-mutation fixture set. It does
-        // not inspect Spell's private capture; the later Core rejection before
-        // authorization and absence of every side effect prove the guard.
-        f55cFixtureSetMatches = f55cQueued && f55cInitialSetReady &&
-            f55cExpectedHostiles == f55cInitialHostiles;
+            probe.prepareCalls == 1 && probe.finishCalls == 0 &&
+            probe.preparedSpellId == f54nDesperatePrayer->Id &&
+            probe.coreTargetGuidAtPrepare == healer->GetObjectGuid().GetRawValue() &&
+            !probe.preparedEngineAction;
 
-        if (f55cFixtureSetMatches)
+        if (f55cQueued)
         {
             float const before = f54nHostiles[2].creature
                 ->GetThreatManager().getThreat(healer);
@@ -20784,29 +20798,26 @@ if (f54mPassed)
             f55cLateReferenceAdded = after > before + 0.5f;
         }
 
-        std::vector<uint64> currentHostiles;
+        std::vector<uint64> liveHostiles;
         if (f55cLateReferenceAdded)
         {
             for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
                  ref; ref = ref->next())
             {
                 ++f55cRefsAfter;
-                Unit* source = ref->getSourceUnit();
+                Unit* const source = ref->getSourceUnit();
                 if (source)
-                    currentHostiles.push_back(
+                    liveHostiles.push_back(
                         source->GetObjectGuid().GetRawValue());
             }
-            std::sort(currentHostiles.begin(), currentHostiles.end());
+            std::sort(liveHostiles.begin(), liveHostiles.end());
             std::vector<uint64> expectedWithThird = f55cExpectedHostiles;
             expectedWithThird.push_back(
                 f54nHostiles[2].creature->GetObjectGuid().GetRawValue());
             std::sort(expectedWithThird.begin(), expectedWithThird.end());
             f55cCurrentSetExpanded = f55cRefsAfter == 3 &&
                 IsExactDirectHealThreatRecipientSet(
-                    expectedWithThird, currentHostiles);
-            f55cRecipientSetChanged = f55cCurrentSetExpanded &&
-                !IsExactDirectHealThreatRecipientSet(
-                    f55cExpectedHostiles, currentHostiles);
+                    expectedWithThird, liveHostiles);
         }
 
         float threatBaseline[3] = {};
@@ -20814,52 +20825,57 @@ if (f54mPassed)
             threatBaseline[i] = f54nHostiles[i].creature
                 ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
                 : 0.0f;
-        f55cGroupUnchanged = healer->GetGroup() == f55cGroup &&
-            f55cGroup->GetId() == f55cGroupId &&
-            f55cGroup->GetMembersCount() == f55cGroupCount &&
-            f55cGroup->IsMember(healer->GetObjectGuid()) &&
-            healer->IsInWorld() && healer->IsAlive() &&
-            healer->GetMap() == &map;
-
-        for (uint32 tick = 0;
-             f55cCastAccepted &&
-             (adapter.terminalCalls == 0 || countQueuedEvents() != 0) &&
-             tick < 20; ++tick)
-        {
-            healer->Unit::Update(50, 50);
-            ++f55cEventUpdates;
-        }
-        f55cCurrentSpellCleared =
-            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-        f55cEventReaped = countQueuedEvents() == 0;
-        f55cAuthorizeSkipped = adapter.authorizeCalls == 0;
-        f55cTerminalOnce = adapter.terminalCalls == 1 &&
-            adapter.terminalActionId == f55cActionId &&
-            adapter.terminalEncounterId == f55cEncounterId &&
-            adapter.terminalEngineAction &&
-            !adapter.terminalSuccess && !adapter.terminalInterrupted;
-        f55cTerminalFailed = adapter.terminalCalls == 1 &&
-            !adapter.terminalSuccess && !adapter.terminalInterrupted;
-
-        f55cHealthAfter = healer->GetHealth();
-        f55cManaAfter = healer->GetPower(POWER_MANA);
-        for (uint32 i = 0; i < 3; ++i)
-            if (f54nHostiles[i].creature)
-                f55cThreatDelta += std::fabs(
-                    f54nHostiles[i].creature->GetThreatManager().getThreat(healer) -
-                    threatBaseline[i]);
-        f55cNoEffects = f55cHealthAfter == f55cHealthBefore &&
-            f55cManaAfter == f55cManaBefore && f55cThreatDelta < 0.01f;
-        f55cSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
-        f55cNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
-        f55cGroupUnchanged = f55cGroupUnchanged &&
+        f55cGroupUnchanged =
             healer->GetGroup() == f55cGroup &&
             f55cGroup->GetId() == f55cGroupId &&
             f55cGroup->GetMembersCount() == f55cGroupCount &&
             f55cGroup->IsMember(healer->GetObjectGuid());
 
+        for (uint32 tick = 0;
+             f55cCastAccepted &&
+             (probe.finishCalls == 0 ||
+              countPendingSpellEvent(healer, queuedSpell) != 0) &&
+             tick < 20;
+             ++tick)
+        {
+            healer->Unit::Update(50, 50);
+            ++f55cEventUpdates;
+        }
+
+        f55cCurrentSpellCleared =
+            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+        f55cEventReaped = countPendingSpellEvent(healer, queuedSpell) == 0;
+        f55cTerminalOnce = probe.finishCalls == 1 &&
+            probe.finishedActionId == f55cActionId &&
+            probe.finishedEncounterId == f55cEncounterId &&
+            probe.finishedSpellId == f54nDesperatePrayer->Id &&
+            probe.finishedTargetGuid == healer->GetObjectGuid().GetRawValue() &&
+            !probe.finishedEngineAction;
+        f55cTerminalSucceeded = f55cTerminalOnce &&
+            probe.finishedSuccessfully && !probe.finishedInterrupted;
+        f55cHealthAfter = healer->GetHealth();
+        f55cManaAfter = healer->GetPower(POWER_MANA);
+        f55cHealApplied = f55cHealthAfter > f55cHealthBefore;
+        f55cManaNonIncreasing = f55cManaAfter <= f55cManaBefore;
+        for (uint32 i = 0; i < 3; ++i)
+            f55cThreatDelta[i] = f54nHostiles[i].creature
+                ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer) -
+                    threatBaseline[i]
+                : 0.0f;
+        f55cThreatFanoutMatches =
+            f55cCurrentSetExpanded &&
+            f55cThreatDelta[0] > 0.0f &&
+            f55cThreatDelta[1] > 0.0f &&
+            f55cThreatDelta[2] > 0.0f &&
+            std::fabs(f55cThreatDelta[0] - f55cThreatDelta[1]) <= 0.5f &&
+            std::fabs(f55cThreatDelta[1] - f55cThreatDelta[2]) <= 0.5f;
+        f55cGroupUnchanged = f55cGroupUnchanged &&
+            healer->GetGroup() == f55cGroup &&
+            f55cGroup->GetId() == f55cGroupId &&
+            f55cGroup->GetMembersCount() == f55cGroupCount;
+
         healer->SetAI(previousAI);
-        f55cAdapterRestored = healer->AI() == previousAI;
+        f55cProbeRestored = healer->AI() == previousAI;
         healer->SetHealth(savedHealth);
         healer->SetPower(POWER_MANA, savedMana);
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
@@ -20868,93 +20884,39 @@ if (f54mPassed)
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
     }
-
-    // Restore the exact hostile-reference set and threat amounts that were
-    // present before F55c normalized the preceding F54n fixture's state.
-    if (f55cBaselinePrepared && healer)
-    {
-        healer->GetHostileRefManager().deleteReferences();
-        std::vector<uint64> expectedRestoredHostiles;
-        for (uint32 i = 0; i < 3; ++i)
-            if (f55cOriginalHadReference[i])
-            {
-                expectedRestoredHostiles.push_back(
-                    f54nHostiles[i].creature->GetObjectGuid().GetRawValue());
-                f54nHostiles[i].creature->AddThreat(
-                    healer, f55cOriginalThreat[i], false,
-                    SPELL_SCHOOL_MASK_NORMAL, nullptr);
-            }
-        std::sort(expectedRestoredHostiles.begin(),
-                  expectedRestoredHostiles.end());
-
-        std::vector<uint64> restoredHostiles;
-        uint32 restoredRefs = 0;
-        for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
-             ref; ref = ref->next())
-        {
-            ++restoredRefs;
-            Unit* source = ref->getSourceUnit();
-            if (source)
-                restoredHostiles.push_back(
-                    source->GetObjectGuid().GetRawValue());
-        }
-        std::sort(restoredHostiles.begin(), restoredHostiles.end());
-        bool threatValuesRestored = true;
-        for (uint32 i = 0; i < 3; ++i)
-        {
-            float const restoredThreat =
-                f54nHostiles[i].creature
-                    ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
-                    : 0.0f;
-            if (std::fabs(restoredThreat - f55cOriginalThreat[i]) > 0.01f)
-                threatValuesRestored = false;
-        }
-        f55cReferencesRestored =
-            restoredRefs == f55cOriginalReferenceCount &&
-            IsExactDirectHealThreatRecipientSet(
-                expectedRestoredHostiles, restoredHostiles) &&
-            threatValuesRestored;
-    }
+    f55cReferencesRestored = restoreF55OriginalReferences();
 
     f55cPassed = f55cGate && f55cCastAccepted && f55cQueued &&
-        f55cFixtureSetMatches && f55cLateReferenceAdded &&
-        f55cCurrentSetExpanded && f55cRecipientSetChanged &&
-        f55cGroupUnchanged && f55cAuthorizeSkipped && f55cTerminalOnce &&
-        f55cTerminalFailed && f55cCurrentSpellCleared && f55cEventReaped &&
-        f55cNoEffects && f55cSpellReadyBefore && f55cNoGcdBefore &&
-        f55cSpellReadyAfter && f55cNoGcdAfter &&
-        f55cReferencesRestored && f55cAdapterRestored;
-
+        f55cLateReferenceAdded && f55cCurrentSetExpanded &&
+        f55cGroupUnchanged && f55cTerminalOnce && f55cTerminalSucceeded &&
+        f55cCurrentSpellCleared && f55cEventReaped && f55cHealApplied &&
+        f55cManaNonIncreasing && f55cThreatFanoutMatches &&
+        f55cReferencesRestored && f55cProbeRestored;
     sLog.Out(LOG_BASIC, f55cPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55c deferred hostile-reference drift: gate=%u castAccepted=%u queuedBeforeMutation=%u fixtureSetMatches=%u lateReferenceAdded=%u currentSetExpanded=%u recipientSetChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u originalRefs=%u baselineReady=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referenceSetRestored=%u adapterRestored=%u expectedGroupId=%u.",
+        "[PartyBotSimulator] F55c ordinary-Core Heal with late hostile reference: gate=%u castAccepted=%u queued=%u lateReferenceAdded=%u liveSetExpanded=%u groupUnchanged=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u heal=%u/%u mana=%u/%u threatDelta=%.3f/%.3f/%.3f liveThreatFanout=%u referencesRestored=%u probeRestored=%u.",
         f55cGate ? 1u : 0u, f55cCastAccepted ? 1u : 0u,
-        f55cQueued ? 1u : 0u, f55cFixtureSetMatches ? 1u : 0u,
-        f55cLateReferenceAdded ? 1u : 0u, f55cCurrentSetExpanded ? 1u : 0u,
-        f55cRecipientSetChanged ? 1u : 0u, f55cGroupUnchanged ? 1u : 0u,
-        f55cAuthorizeSkipped ? 1u : 0u, f55cTerminalOnce ? 1u : 0u,
-        f55cTerminalFailed ? 1u : 0u, f55cCurrentSpellCleared ? 1u : 0u,
-        f55cEventReaped ? 1u : 0u, f55cEventUpdates, f55cRefsBefore,
-        f55cRefsAfter, f55cOriginalReferenceCount,
-        f55cBaselinePrepared ? 1u : 0u,
-        f55cHealthBefore, f55cHealthAfter,
-        f55cManaBefore, f55cManaAfter, f55cThreatDelta,
-        f55cNoEffects ? 1u : 0u, f55cSpellReadyBefore ? 1u : 0u,
-        f55cNoGcdBefore ? 1u : 0u, f55cSpellReadyAfter ? 1u : 0u,
-        f55cNoGcdAfter ? 1u : 0u, f55cReferencesRestored ? 1u : 0u,
-        f55cAdapterRestored ? 1u : 0u, f55cGroupId);
+        f55cQueued ? 1u : 0u, f55cLateReferenceAdded ? 1u : 0u,
+        f55cCurrentSetExpanded ? 1u : 0u, f55cGroupUnchanged ? 1u : 0u,
+        f55cTerminalOnce ? 1u : 0u, f55cTerminalSucceeded ? 1u : 0u,
+        f55cCurrentSpellCleared ? 1u : 0u, f55cEventReaped ? 1u : 0u,
+        f55cEventUpdates, f55cRefsBefore, f55cRefsAfter,
+        f55cHealthBefore, f55cHealthAfter, f55cManaBefore, f55cManaAfter,
+        f55cThreatDelta[0], f55cThreatDelta[1], f55cThreatDelta[2],
+        f55cThreatFanoutMatches ? 1u : 0u,
+        f55cReferencesRestored ? 1u : 0u, f55cProbeRestored ? 1u : 0u);
     if (f55cPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55c rejected a queued self-heal when a third live hostile reference appeared after prepare; Group/Map identity stayed unchanged and Core committed no heal, mana, threat, cooldown or GCD effect.");
+            "[PartyBotSimulator] PASS: F55c completed an ordinary Core self-Heal after a third hostile reference appeared post-Prepare; live Core distributed heal-assist threat equally to all three current references and emitted one passive terminal.");
 
-
-    // F55d: keep the same two live hostile references but change one raw
-    // HostileReference value after prepare and before the queued SpellEvent.
-    // This is deliberately distinct from F55c's add/remove/replace identity test.
+    // F55d: keep the same two hostile GUIDs but change one raw reference value
+    // after Prepare. Ordinary Core must still finish the Heal; the active
+    // ThreatManagers and current references, not a captured Bot authorization
+    // snapshot, determine the normal impact-time threat result.
     uint64 const f55dActionId = 0xF55D0001ULL;
     uint64 const f55dEncounterId = 0xF55D0002ULL;
     bool f55dBaselinePrepared = false;
-    if (f55cPassed && f55cOriginalSetReady && healer &&
-        f54nHostiles[0].creature && f54nHostiles[1].creature)
+    if (f55cPassed && f55cOriginalReferencesReady &&
+        healer && f54nHostiles[0].creature && f54nHostiles[1].creature)
     {
         healer->GetHostileRefManager().deleteReferences();
         for (uint32 i = 0; i < 2; ++i)
@@ -20970,25 +20932,19 @@ if (f54mPassed)
         for (uint32 i = 0; i < 2; ++i)
             f55dExpectedHostiles.push_back(
                 f54nHostiles[i].creature->GetObjectGuid().GetRawValue());
+    std::sort(f55dExpectedHostiles.begin(), f55dExpectedHostiles.end());
     uint32 f55dRefsBefore = 0;
     if (healer)
         for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
              ref; ref = ref->next())
         {
             ++f55dRefsBefore;
-            Unit* source = ref->getSourceUnit();
-            if (source)
-            {
-                uint64 const hostileGuid =
-                    source->GetObjectGuid().GetRawValue();
-                f55dInitialHostiles.push_back(hostileGuid);
-                f55dPreparedThreatSnapshots.emplace_back(
-                    hostileGuid, ref->getThreat());
-            }
-            else
-                f55dPreparedThreatSnapshots.emplace_back(0, ref->getThreat());
+            Unit* const source = ref->getSourceUnit();
+            uint64 const guid = source
+                ? source->GetObjectGuid().GetRawValue() : 0;
+            f55dInitialHostiles.push_back(guid);
+            f55dPreparedThreatSnapshots.emplace_back(guid, ref->getThreat());
         }
-    std::sort(f55dExpectedHostiles.begin(), f55dExpectedHostiles.end());
     std::sort(f55dInitialHostiles.begin(), f55dInitialHostiles.end());
     std::sort(f55dPreparedThreatSnapshots.begin(),
         f55dPreparedThreatSnapshots.end(),
@@ -21005,30 +20961,37 @@ if (f54mPassed)
     Group* const f55dGroup = healer ? healer->GetGroup() : nullptr;
     uint32 const f55dGroupId = f55dGroup ? f55dGroup->GetId() : 0;
     uint32 const f55dGroupCount = f55dGroup ? f55dGroup->GetMembersCount() : 0;
-    bool f55dCastAccepted = false, f55dQueued = false;
-    bool f55dFixtureSnapshotReady = false, f55dMutationApplied = false;
+    bool f55dCastAccepted = false;
+    bool f55dQueued = false;
+    bool f55dFixtureSnapshotReady = false;
     bool f55eStableSnapshotAccepted = false;
-    bool f55dGuidSetStable = false, f55dSnapshotChanged = false;
-    bool f55dGroupUnchanged = false, f55dAuthorizeSkipped = false;
-    bool f55dTerminalOnce = false, f55dTerminalFailed = false;
-    bool f55dCurrentSpellCleared = false, f55dEventReaped = false;
-    bool f55dNoEffects = false, f55dSpellReadyBefore = false;
-    bool f55dNoGcdBefore = false, f55dSpellReadyAfter = false;
-    bool f55dNoGcdAfter = false, f55dAdapterRestored = false;
-    bool f55dReferencesRestored = false, f55dPassed = false;
+    bool f55dMutationApplied = false;
+    bool f55dGuidSetStable = false;
+    bool f55dSnapshotChanged = false;
+    bool f55dGroupUnchanged = false;
+    bool f55dTerminalOnce = false;
+    bool f55dTerminalSucceeded = false;
+    bool f55dCurrentSpellCleared = false;
+    bool f55dEventReaped = false;
+    bool f55dHealApplied = false;
+    bool f55dManaNonIncreasing = false;
+    bool f55dThreatFanoutMatches = false;
+    bool f55dProbeRestored = false;
+    bool f55dReferencesRestored = false;
     uint32 f55dHealthBefore = 0, f55dHealthAfter = 0;
     uint32 f55dManaBefore = 0, f55dManaAfter = 0;
     uint32 f55dEventUpdates = 0, f55dRefsAfter = 0;
-    float f55dThreatDelta = 0.0f, f55dThreatBefore = 0.0f;
-    float f55dThreatAfterMutation = 0.0f;
-    bool const f55dGate = f55dInitialSetReady && f54oPassed &&
+    float f55dThreatBefore = 0.0f, f55dThreatAfterMutation = 0.0f;
+    float f55dThreatBaseline[2] = {};
+    float f55dThreatDelta[2] = {};
+    bool f55dPassed = false;
+    bool const f55dGate = f55cPassed && f55dInitialSetReady &&
         healer && f55dGroup && f55dGroupId &&
         f55dGroupCount == MAX_GROUP_SIZE &&
         f55dGroup->IsMember(healer->GetObjectGuid()) &&
-        healer->GetGroup() == f55dGroup &&
-        healer->IsInWorld() && healer->IsAlive() && healer->GetMap() == &map &&
+        healer->GetGroup() == f55dGroup && healer->IsInWorld() &&
+        healer->IsAlive() && healer->GetMap() == &map &&
         f54nDesperatePrayer && healer->HasSpell(f54nDesperatePrayer->Id);
-
     if (f55dGate)
     {
         PlayerAI* const previousAI = healer->AI();
@@ -21039,79 +21002,37 @@ if (f54mPassed)
             healer->RemoveSpellCategoryCooldown(
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
-        f55dSpellReadyBefore = healer->IsSpellReady(f54nDesperatePrayer);
-        f55dNoGcdBefore = !healer->HasGCD(f54nDesperatePrayer);
         healer->SetHealth(std::max<uint32>(
             1u, healer->GetMaxHealth() / 2u));
         healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
         f55dHealthBefore = healer->GetHealth();
         f55dManaBefore = healer->GetPower(POWER_MANA);
 
-        SimulatorDeferredSpellAdmissionAI adapter(
-            healer, true, f55dActionId, f55dEncounterId);
-        healer->SetAI(&adapter);
+        SimulatorSpellLifecycleProbeAI probe(
+            healer, f55dActionId, f55dEncounterId);
+        healer->SetAI(&probe);
         f55dCastAccepted =
             healer->CastSpell(healer, f54nDesperatePrayer, false) == SPELL_CAST_OK;
         Spell* const queuedSpell = healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        auto countF55dQueuedEvents = [&]() -> uint32
-        {
-            uint32 count = 0;
-            for (auto const& event : healer->m_Events.GetEvents())
-            {
-                SpellEvent* spellEvent = dynamic_cast<SpellEvent*>(event.second);
-                Spell* pending = spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pending && GetSimulatorSpellTraceActionId(pending) == f55dActionId)
-                    ++count;
-            }
-            return count;
-        };
-
         f55dQueued = f55dCastAccepted && queuedSpell &&
             queuedSpell->getState() == SPELL_STATE_PREPARING &&
-            countF55dQueuedEvents() == 1 &&
+            countPendingSpellEvent(healer, queuedSpell) == 1 &&
+            queuedSpell->m_spellInfo &&
+            queuedSpell->m_spellInfo->Id == f54nDesperatePrayer->Id &&
             queuedSpell->m_targets.getUnitTarget() == healer &&
             queuedSpell->m_targets.getUnitTargetGuid() == healer->GetObjectGuid() &&
-            queuedSpell->m_spellInfo &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER &&
-            queuedSpell->m_spellInfo->EffectImplicitTargetB[0] == 0 &&
-            adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
-            adapter.terminalCalls == 0;
+            probe.prepareCalls == 1 && probe.finishCalls == 0 &&
+            probe.preparedSpellId == f54nDesperatePrayer->Id &&
+            probe.coreTargetGuidAtPrepare == healer->GetObjectGuid().GetRawValue() &&
+            !probe.preparedEngineAction;
 
-        // Simulator-owned baseline, independent of Spell's private state.
-        // Post-mutation failure and no-effects assertions prove Core used its
-        // own prepare-time snapshot.
-        f55dFixtureSnapshotReady = f55dQueued && f55dInitialSetReady &&
+        f55dFixtureSnapshotReady = f55dQueued &&
+            f55dInitialSetReady &&
             f55dExpectedHostiles == f55dInitialHostiles &&
             f55dPreparedThreatSnapshots.size() == 2;
-        if (f55dFixtureSnapshotReady)
-        {
-            for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
-                 ref; ref = ref->next())
-            {
-                Unit* source = ref->getSourceUnit();
-                bool found = false;
-                if (source)
-                    for (auto const& snapshot :
-                         f55dPreparedThreatSnapshots)
-                        if (snapshot.hostileGuid ==
-                            source->GetObjectGuid().GetRawValue())
-                        {
-                            found = std::fabs(snapshot.threat - ref->getThreat()) < 0.001f;
-                            break;
-                        }
-                if (!found)
-                {
-                    f55dFixtureSnapshotReady = false;
-                    break;
-                }
-            }
-        }
-
-        // F55e: exercise the exact Core threat-snapshot comparator against
-        // the live, non-empty HostileReference set before F55d mutates it.
-        // Collect source GUID + raw value from Core references, then run the
-        // same comparator used by IsPartyBotDeferredImpactContextCurrent.
-        // This is read-only; the queued SpellEvent remains pending.
+        // F55e remains a pure value-contract test. It verifies the exact
+        // GUID/value comparator on a stable non-empty snapshot, independently
+        // of Spell or Bot admission state.
         if (f55dFixtureSnapshotReady)
         {
             std::vector<uint64> stableHostileGuids;
@@ -21119,11 +21040,11 @@ if (f54mPassed)
             for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
                  ref; ref = ref->next())
             {
-                Unit* source = ref->getSourceUnit();
-                uint64 const hostileGuid = source
+                Unit* const source = ref->getSourceUnit();
+                uint64 const guid = source
                     ? source->GetObjectGuid().GetRawValue() : 0;
-                stableHostileGuids.push_back(hostileGuid);
-                stableThreatSnapshots.emplace_back(hostileGuid, ref->getThreat());
+                stableHostileGuids.push_back(guid);
+                stableThreatSnapshots.emplace_back(guid, ref->getThreat());
             }
             std::sort(stableHostileGuids.begin(), stableHostileGuids.end());
             std::sort(stableThreatSnapshots.begin(), stableThreatSnapshots.end(),
@@ -21135,15 +21056,11 @@ if (f54mPassed)
             f55eStableSnapshotAccepted =
                 stableHostileGuids.size() == 2 &&
                 IsExactDirectHealThreatRecipientSet(
-                    f55dExpectedHostiles,
-                    stableHostileGuids) &&
+                    f55dExpectedHostiles, stableHostileGuids) &&
                 IsExactDirectHealThreatRecipientSnapshot(
-                    f55dPreparedThreatSnapshots,
-                    stableThreatSnapshots);
+                    f55dPreparedThreatSnapshots, stableThreatSnapshots);
         }
 
-        // Mutate an existing reference. Its source GUID and the complete
-        // recipient GUID set must remain unchanged.
         if (f55dFixtureSnapshotReady)
         {
             f55dThreatBefore = f54nHostiles[0].creature
@@ -21164,17 +21081,11 @@ if (f54mPassed)
                  ref; ref = ref->next())
             {
                 ++f55dRefsAfter;
-                Unit* source = ref->getSourceUnit();
-                if (source)
-                {
-                    uint64 const hostileGuid =
-                        source->GetObjectGuid().GetRawValue();
-                    currentHostiles.push_back(hostileGuid);
-                    currentThreatSnapshots.emplace_back(
-                        hostileGuid, ref->getThreat());
-                }
-                else
-                    currentThreatSnapshots.emplace_back(0, ref->getThreat());
+                Unit* const source = ref->getSourceUnit();
+                uint64 const guid = source
+                    ? source->GetObjectGuid().GetRawValue() : 0;
+                currentHostiles.push_back(guid);
+                currentThreatSnapshots.emplace_back(guid, ref->getThreat());
             }
             std::sort(currentHostiles.begin(), currentHostiles.end());
             std::sort(currentThreatSnapshots.begin(), currentThreatSnapshots.end(),
@@ -21188,25 +21099,24 @@ if (f54mPassed)
                     f55dExpectedHostiles, currentHostiles);
             f55dSnapshotChanged = f55dGuidSetStable &&
                 !IsExactDirectHealThreatRecipientSnapshot(
-                    f55dPreparedThreatSnapshots,
-                    currentThreatSnapshots);
+                    f55dPreparedThreatSnapshots, currentThreatSnapshots);
         }
 
-        float threatBaselineAfterMutation[3] = {};
-        for (uint32 i = 0; i < 3; ++i)
-            threatBaselineAfterMutation[i] = f54nHostiles[i].creature
+        for (uint32 i = 0; i < 2; ++i)
+            f55dThreatBaseline[i] = f54nHostiles[i].creature
                 ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
                 : 0.0f;
         f55dGroupUnchanged = healer->GetGroup() == f55dGroup &&
             f55dGroup->GetId() == f55dGroupId &&
             f55dGroup->GetMembersCount() == f55dGroupCount &&
-            f55dGroup->IsMember(healer->GetObjectGuid()) &&
-            healer->IsInWorld() && healer->IsAlive() && healer->GetMap() == &map;
+            f55dGroup->IsMember(healer->GetObjectGuid());
 
         for (uint32 tick = 0;
              f55dCastAccepted &&
-             (adapter.terminalCalls == 0 || countF55dQueuedEvents() != 0) &&
-             tick < 20; ++tick)
+             (probe.finishCalls == 0 ||
+              countPendingSpellEvent(healer, queuedSpell) != 0) &&
+             tick < 20;
+             ++tick)
         {
             healer->Unit::Update(50, 50);
             ++f55dEventUpdates;
@@ -21214,33 +21124,35 @@ if (f54mPassed)
 
         f55dCurrentSpellCleared =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-        f55dEventReaped = countF55dQueuedEvents() == 0;
-        f55dAuthorizeSkipped = adapter.authorizeCalls == 0;
-        f55dTerminalOnce = adapter.terminalCalls == 1 &&
-            adapter.terminalActionId == f55dActionId &&
-            adapter.terminalEncounterId == f55dEncounterId &&
-            adapter.terminalEngineAction &&
-            !adapter.terminalSuccess && !adapter.terminalInterrupted;
-        f55dTerminalFailed = adapter.terminalCalls == 1 &&
-            !adapter.terminalSuccess && !adapter.terminalInterrupted;
+        f55dEventReaped = countPendingSpellEvent(healer, queuedSpell) == 0;
+        f55dTerminalOnce = probe.finishCalls == 1 &&
+            probe.finishedActionId == f55dActionId &&
+            probe.finishedEncounterId == f55dEncounterId &&
+            probe.finishedSpellId == f54nDesperatePrayer->Id &&
+            probe.finishedTargetGuid == healer->GetObjectGuid().GetRawValue() &&
+            !probe.finishedEngineAction;
+        f55dTerminalSucceeded = f55dTerminalOnce &&
+            probe.finishedSuccessfully && !probe.finishedInterrupted;
         f55dHealthAfter = healer->GetHealth();
         f55dManaAfter = healer->GetPower(POWER_MANA);
-        for (uint32 i = 0; i < 3; ++i)
-            if (f54nHostiles[i].creature)
-                f55dThreatDelta += std::fabs(
-                    f54nHostiles[i].creature->GetThreatManager().getThreat(healer) -
-                    threatBaselineAfterMutation[i]);
-        f55dNoEffects = f55dHealthAfter == f55dHealthBefore &&
-            f55dManaAfter == f55dManaBefore && f55dThreatDelta < 0.01f;
-        f55dSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
-        f55dNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
+        f55dHealApplied = f55dHealthAfter > f55dHealthBefore;
+        f55dManaNonIncreasing = f55dManaAfter <= f55dManaBefore;
+        for (uint32 i = 0; i < 2; ++i)
+            f55dThreatDelta[i] = f54nHostiles[i].creature
+                ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer) -
+                    f55dThreatBaseline[i]
+                : 0.0f;
+        f55dThreatFanoutMatches =
+            f55dGuidSetStable &&
+            f55dThreatDelta[0] > 0.0f && f55dThreatDelta[1] > 0.0f &&
+            std::fabs(f55dThreatDelta[0] - f55dThreatDelta[1]) <= 0.5f;
         f55dGroupUnchanged = f55dGroupUnchanged &&
             healer->GetGroup() == f55dGroup &&
             f55dGroup->GetId() == f55dGroupId &&
             f55dGroup->GetMembersCount() == f55dGroupCount;
 
         healer->SetAI(previousAI);
-        f55dAdapterRestored = healer->AI() == previousAI;
+        f55dProbeRestored = healer->AI() == previousAI;
         healer->SetHealth(savedHealth);
         healer->SetPower(POWER_MANA, savedMana);
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
@@ -21249,79 +21161,42 @@ if (f54mPassed)
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
     }
-
-    // Restore the exact pre-F55c hostile reference fixture so later scenarios
-    // see the same source set and values they started with.
-    if (f55dBaselinePrepared && healer)
-    {
-        healer->GetHostileRefManager().deleteReferences();
-        for (uint32 i = 0; i < 3; ++i)
-            if (f55cOriginalHadReference[i])
-                f54nHostiles[i].creature->AddThreat(
-                    healer, f55cOriginalThreat[i], false,
-                    SPELL_SCHOOL_MASK_NORMAL, nullptr);
-
-        std::vector<uint64> restoredHostiles;
-        uint32 restoredRefs = 0;
-        for (HostileReference* ref = healer->GetHostileRefManager().getFirst();
-             ref; ref = ref->next())
-        {
-            ++restoredRefs;
-            Unit* source = ref->getSourceUnit();
-            if (source)
-                restoredHostiles.push_back(
-                    source->GetObjectGuid().GetRawValue());
-        }
-        std::sort(restoredHostiles.begin(), restoredHostiles.end());
-        bool restoredThreatValues = true;
-        for (uint32 i = 0; i < 3; ++i)
-        {
-            float const restoredThreat = f54nHostiles[i].creature
-                ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
-                : 0.0f;
-            if (std::fabs(restoredThreat - f55cOriginalThreat[i]) > 0.01f)
-                restoredThreatValues = false;
-        }
-        f55dReferencesRestored = restoredRefs == f55cOriginalReferenceCount &&
-            IsExactDirectHealThreatRecipientSet(
-                f55cOriginalHostiles, restoredHostiles) &&
-            restoredThreatValues;
-    }
+    f55dReferencesRestored = restoreF55OriginalReferences();
 
     f55dPassed = f55dGate && f55dCastAccepted && f55dQueued &&
         f55dFixtureSnapshotReady && f55dMutationApplied &&
         f55dGuidSetStable && f55dSnapshotChanged &&
-        f55dGroupUnchanged && f55dAuthorizeSkipped && f55dTerminalOnce &&
-        f55dTerminalFailed && f55dCurrentSpellCleared && f55dEventReaped &&
-        f55dNoEffects && f55dSpellReadyBefore && f55dNoGcdBefore &&
-        f55dSpellReadyAfter && f55dNoGcdAfter &&
-        f55dAdapterRestored && f55dReferencesRestored;
-
+        f55dGroupUnchanged && f55dTerminalOnce && f55dTerminalSucceeded &&
+        f55dCurrentSpellCleared && f55dEventReaped && f55dHealApplied &&
+        f55dManaNonIncreasing && f55dThreatFanoutMatches &&
+        f55dProbeRestored && f55dReferencesRestored;
+    sLog.Out(LOG_BASIC, f55eStableSnapshotAccepted ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F55e pure Heal threat-snapshot comparator: stableNonEmptyGuidValueSnapshot=%u.",
+        f55eStableSnapshotAccepted ? 1u : 0u);
+    if (f55eStableSnapshotAccepted)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F55e accepted an unchanged non-empty GUID/value snapshot using the Engine's value-only comparator; no Core Spell state or admission callback was involved.");
     sLog.Out(LOG_BASIC, f55dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55d same-reference threat value drift: gate=%u baselineReady=%u castAccepted=%u queuedBeforeMutation=%u fixtureSnapshotReady=%u stableSnapshotAccepted=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u authorizeSkipped=%u terminalOnce=%u terminalFailed=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u health=%u/%u mana=%u/%u threatDeltaAfterMutation=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u referencesRestored=%u adapterRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
+        "[PartyBotSimulator] F55d ordinary-Core Heal after raw threat drift: gate=%u baselineReady=%u castAccepted=%u queued=%u fixtureSnapshotReady=%u threatMutationApplied=%u sameGuidSet=%u snapshotChanged=%u groupUnchanged=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u refsBefore=%u refsAfter=%u heal=%u/%u mana=%u/%u threatDelta=%.3f/%.3f liveThreatFanout=%u referencesRestored=%u probeRestored=%u expectedThreat=%.3f changedThreat=%.3f expectedGroupId=%u.",
         f55dGate ? 1u : 0u, f55dInitialSetReady ? 1u : 0u,
         f55dCastAccepted ? 1u : 0u, f55dQueued ? 1u : 0u,
         f55dFixtureSnapshotReady ? 1u : 0u,
-        f55eStableSnapshotAccepted ? 1u : 0u,
         f55dMutationApplied ? 1u : 0u, f55dGuidSetStable ? 1u : 0u,
         f55dSnapshotChanged ? 1u : 0u, f55dGroupUnchanged ? 1u : 0u,
-        f55dAuthorizeSkipped ? 1u : 0u, f55dTerminalOnce ? 1u : 0u,
-        f55dTerminalFailed ? 1u : 0u,
-        f55dCurrentSpellCleared ? 1u : 0u, f55dEventReaped ? 1u : 0u,
-        f55dEventUpdates, f55dRefsBefore, f55dRefsAfter,
-        f55dHealthBefore, f55dHealthAfter, f55dManaBefore, f55dManaAfter,
-        f55dThreatDelta, f55dNoEffects ? 1u : 0u,
-        f55dSpellReadyBefore ? 1u : 0u, f55dNoGcdBefore ? 1u : 0u,
-        f55dSpellReadyAfter ? 1u : 0u, f55dNoGcdAfter ? 1u : 0u,
+        f55dTerminalOnce ? 1u : 0u, f55dTerminalSucceeded ? 1u : 0u,
+        f55dCurrentSpellCleared ? 1u : 0u,
+        f55dEventReaped ? 1u : 0u, f55dEventUpdates,
+        f55dRefsBefore, f55dRefsAfter,
+        f55dHealthBefore, f55dHealthAfter,
+        f55dManaBefore, f55dManaAfter,
+        f55dThreatDelta[0], f55dThreatDelta[1],
+        f55dThreatFanoutMatches ? 1u : 0u,
         f55dReferencesRestored ? 1u : 0u,
-        f55dAdapterRestored ? 1u : 0u,
+        f55dProbeRestored ? 1u : 0u,
         f55dThreatBefore, f55dThreatAfterMutation, f55dGroupId);
-    if (f55eStableSnapshotAccepted)
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55e fixture comparator accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation; the predicate probe committed no deferred effects.");
     if (f55dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change; no deferred effects were committed.");
+            "[PartyBotSimulator] PASS: F55d completed an ordinary Core self-Heal after one existing hostile reference's raw threat value changed while the same two GUIDs remained live; one passive terminal and equal Core threat fan-out were observed.");
 
     // F54q: exercise ordinary Core timed-cast interruption with the native
     // Spell::prepare -> queued SpellEvent -> InterruptSpell -> terminal path.

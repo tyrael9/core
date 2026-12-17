@@ -16576,7 +16576,8 @@ if (f54mPassed)
     bool f57aSpellReadyBefore = false;
     bool f57aSpellReadyAfter = false;
     bool f57aGcdApplicable = false;
-    bool f57aGcdCommitted = false;
+    bool f57aGcdCommittedAtPrepare = false;
+    bool f57aGcdResetOnInterrupt = false;
     bool f57aAiRestored = false;
     bool f57aSpellListRestored = false;
     bool f57aCastingTimeRestored = false;
@@ -16697,6 +16698,12 @@ if (f54mPassed)
                 f57aQueuedSpell->GetCastedTime() > 0 &&
                 f57aQueuedSpell->m_targets.getUnitTargetGuid() ==
                     healer->GetObjectGuid();
+            f57aGcdApplicable =
+                f54nDesperatePrayer->StartRecoveryTime > 0 ||
+                f54nDesperatePrayer->StartRecoveryCategory != 0;
+            f57aGcdCommittedAtPrepare =
+                !f57aGcdApplicable ||
+                healer->HasGCD(f54nDesperatePrayer);
 
             auto countF57aQueuedEvents = [&]() -> uint32
             {
@@ -16718,6 +16725,9 @@ if (f54mPassed)
             // or recovery cooldown may be fabricated by the Bot forecast gate.
             if (f57aCurrentSpellObserved)
                 healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+            f57aGcdResetOnInterrupt =
+                !f57aGcdApplicable ||
+                !healer->HasGCD(f54nDesperatePrayer);
             f57aCurrentSpellCleared =
                 healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
             f57aInterruptedTerminalOnce =
@@ -16754,13 +16764,6 @@ if (f54mPassed)
                 f57aManaAfter == f57aManaBefore &&
                 f57aThreatDelta < 0.01f &&
                 f57aSpellReadyBefore && f57aSpellReadyAfter;
-            f57aGcdApplicable =
-                f54nDesperatePrayer->StartRecoveryTime > 0 ||
-                f54nDesperatePrayer->StartRecoveryCategory != 0;
-            f57aGcdCommitted =
-                !f57aGcdApplicable ||
-                healer->HasGCD(f54nDesperatePrayer);
-
             if (!f57aWasInHealList)
                 f54nHealerAI->m_spellListDirectHeal.erase(
                     f54nDesperatePrayer);
@@ -16791,11 +16794,12 @@ if (f54mPassed)
         f57aNormalCastAccepted && f57aNoAdmissionCapability &&
         f57aCurrentSpellObserved && f57aInterruptedTerminalOnce &&
         f57aCurrentSpellCleared && f57aEventReaped &&
-        f57aNoHealManaOrThreatImpact && f57aGcdCommitted &&
+        f57aNoHealManaOrThreatImpact &&
+        f57aGcdCommittedAtPrepare && f57aGcdResetOnInterrupt &&
         f57aAiRestored && f57aSpellListRestored &&
         f57aCastingTimeRestored;
     sLog.Out(LOG_BASIC, f57aPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F57a ordinary timed Heal lifecycle: timingProfile=%u castTimeMs=%u botForecastUnknown=%u coreCastAccepted=%u noAdmissionCapability=%u currentSpellObserved=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noImpact=%u spellReadyBefore=%u spellReadyAfter=%u gcdApplicable=%u gcdCommitted=%u aiRestored=%u spellListRestored=%u castingTimeRestored=%u.",
+        "[PartyBotSimulator] F57a ordinary timed Heal lifecycle: timingProfile=%u castTimeMs=%u botForecastUnknown=%u coreCastAccepted=%u noAdmissionCapability=%u currentSpellObserved=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noImpact=%u spellReadyBefore=%u spellReadyAfter=%u gcdApplicable=%u gcdCommittedAtPrepare=%u gcdResetOnInterrupt=%u aiRestored=%u spellListRestored=%u castingTimeRestored=%u.",
         f57aTimingProfileReady ? 1u : 0u, f57aCastTimeMs,
         f57aBotForecastUnknown ? 1u : 0u,
         f57aNormalCastAccepted ? 1u : 0u,
@@ -16810,13 +16814,14 @@ if (f54mPassed)
         f57aSpellReadyBefore ? 1u : 0u,
         f57aSpellReadyAfter ? 1u : 0u,
         f57aGcdApplicable ? 1u : 0u,
-        f57aGcdCommitted ? 1u : 0u,
+        f57aGcdCommittedAtPrepare ? 1u : 0u,
+        f57aGcdResetOnInterrupt ? 1u : 0u,
         f57aAiRestored ? 1u : 0u,
         f57aSpellListRestored ? 1u : 0u,
         f57aCastingTimeRestored ? 1u : 0u);
     if (f57aPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F57a kept the cast-time Heal forecast Unknown for the Bot while ordinary Core accepted the 1.5-second Player cast, committed its native GCD, and delivered one Interrupted terminal with no heal, Mana spend, threat impact or recovery cooldown; the SpellEvent and fixture state were restored.");
+            "[PartyBotSimulator] PASS: F57a kept the cast-time Heal forecast Unknown for the Bot while ordinary Core accepted the 1.5-second Player cast, committed its native GCD at prepare, reset that GCD on interruption, and delivered one Interrupted terminal with no heal, Mana spend, threat impact or recovery cooldown; the SpellEvent and fixture state were restored.");
 
     // F57b validates the real Shaman rank-1 spell, not a Priest spell with a
     // borrowed cast-time row. The current deferred-heal contract is deliberately

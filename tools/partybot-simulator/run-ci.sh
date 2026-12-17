@@ -28,7 +28,7 @@ echo "[PartyBotSimulator] PASS: deferred-spell admission is an optional capabili
 
 # F54o must keep policy in the owning-Map Bot preflight and use an ordinary
 # Player cast. Do not reintroduce the simulator's transitional admission adapter.
-F54O_FIXTURE="$(sed -n '/^    \/\/ F54o:/,/^    \/\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
+F54O_FIXTURE="$(sed -n '/^    \/\/ F54o:/,/^\/\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
 if [[ -z "$F54O_FIXTURE" ]] ||
    grep -Eq 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<<"$F54O_FIXTURE"; then
     echo "[PartyBotSimulator] F54o regressed to the deferred Core admission transaction." | tee -a "$LOG_FILE"

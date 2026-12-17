@@ -1538,6 +1538,18 @@ fi
 
 
 
+f56an_line="$(grep -F '[PartyBotSimulator] F56an owning-Map Priest Bot direct-Heal preflight:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
+for expected in "isolatedWorldMap=1" "groupReady=1" "hostileReferenceReady=1" "botAIReady=1" "preflightAIInstalled=1" "snapshotReady=1" "sameGroupRecipientInSnapshot=1" "groupPreflightAccepted=1" "outsiderAbsentFromSnapshot=1" "outsiderPreflightRejected=1" "castTimeEstimateUnknown=1" "noCoreDispatch=1" "preflightAIRestored=1" "referenceCleanup=1" "groupCleaned=1" "groupUnregistered=1" "sessionsCleaned=1" "playersDetached=1" "actorsCleaned=1" "mapDeleted=1" "cleanup=1"; do
+    if [[ "$f56an_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56an Bot preflight assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: owning-Map Priest PartyBotAI accepted an injured same-Group member and rejected an injured same-faction outsider before Core dispatch;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F56an Bot preflight PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f56ao_line="$(grep -F '[PartyBotSimulator] F56ao same-Group member Holy Light impact/threat:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
 for expected in "groupMembers=2" "sameGroupAtImpact=1" "noAdmissionAdapter=1" "hostilesCreated=1" "recipientReferences=3" "referencesExact=1" "casterDecoyReferenceExact=1" "castAccepted=1" "queuedCastTime=2500" "queuedTimer=2500" "queuedTarget=1" "queuedPreparing=1" "noHealBeforeImpact=1" "impactCompleted=1" "actualHeal=1" "manaSpent=1" "spellEventReaped=1" "noSpellThreatBonus=1" "threatDeltasMatch=1" "recipientThreatStable=1" "decoyThreatIsolated=1" "hostileRefsCleaned=1" "actorsCleaned=1" "cleanup=1"; do
     if [[ "$f56ao_line" != *"$expected"* ]]; then

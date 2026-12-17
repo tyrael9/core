@@ -396,6 +396,20 @@ if [[ -z "$f54n_fixture" ]] ||
 fi
 echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by owning-Map Bot preflight before Core dispatch."
 
+# F56an recipient policy must run in the owning-Map Bot preflight, before Core dispatch.
+f56an_fixture="$(sed -n '/F56an owning-Map Priest Bot direct-Heal preflight:/,/F56ao:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f56an_fixture" ]] ||
+   ! grep -q 'PartyBotAI' <<< "$f56an_fixture" ||
+   ! grep -q 'CanCastDirectHeal' <<< "$f56an_fixture" ||
+   ! grep -q 'EstimateSupportedInstantDirectHealThreat' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anCastTimeEstimateUnknown' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anNoCoreDispatch' <<< "$f56an_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|->CastSpell[[:space:]]*\(|DoCastSpell[[:space:]]*\(|StartDirectHeal[[:space:]]*\(' <<< "$f56an_fixture"; then
+    echo "::error::F56an must use owning-Map PartyBotAI preflight, keep cast-time Heal estimation Unknown and dispatch no Core spell."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F56an Group-recipient policy is checked by PartyBotAI before any Core spell dispatch."
+
 # The optional admission interface may remain in the simulator during migration,
 # but no production PlayerBots host may implement it.
 production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cpp$' || true)"

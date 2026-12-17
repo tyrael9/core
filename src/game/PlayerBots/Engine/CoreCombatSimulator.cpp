@@ -21399,6 +21399,7 @@ if (f54mPassed)
     bool f54rInputTargetChanged = false;
     bool f54rNoHealBeforeImpact = false;
     bool f54rTerminalSucceeded = false;
+    bool f54rTerminalInterrupted = false;
     bool f54rTerminalExactlyOnce = false;
     bool f54rCurrentSpellCleared = false;
     bool f54rEventReaped = false;
@@ -21561,6 +21562,7 @@ if (f54mPassed)
             lifecycleProbe.finishedSuccessfully &&
             !lifecycleProbe.finishedInterrupted &&
             !lifecycleProbe.finishedEngineAction;
+        f54rTerminalInterrupted = lifecycleProbe.finishedInterrupted;
         f54rTerminalExactlyOnce = lifecycleProbe.finishCalls == 1;
         f54rCurrentSpellCleared =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
@@ -21646,7 +21648,7 @@ if (f54mPassed)
         f54rInputTargetChanged ? 1u : 0u,
         f54rNoHealBeforeImpact ? 1u : 0u,
         f54rTerminalSucceeded ? 1u : 0u,
-        lifecycleProbe.finishedInterrupted ? 1u : 0u,
+        f54rTerminalInterrupted ? 1u : 0u,
         f54rTerminalExactlyOnce ? 1u : 0u,
         f54rCurrentSpellCleared ? 1u : 0u,
         f54rEventReaped ? 1u : 0u,

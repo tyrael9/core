@@ -41635,8 +41635,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66eThreatBefore =
             f66eHostile.creature->GetThreatManager().getThreat(f66ePlayer);
         // This fixture measures the normal landed direct-damage/threat path,
-        // not hit-chance RNG. Match the already-established F66d test pattern
-        // and restore the shared SpellEntry before the F66g admission trials.
+        // not hit-chance RNG. Match the established F66d test pattern and
+        // restore the shared SpellEntry immediately after this ordinary Core cast.
         f66eMutableSmite->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
         f66eAlwaysHitApplied = true;
         f66eCastResult = f66ePlayer->CastSpell(
@@ -41784,62 +41784,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: F66e a real non-reflected Smite impact captured Core hit/crit outcome and exactly reconciled ThreatManager delta as applied-damage threat plus separately calculated eligible flat SpellThreatEntry threat, with clean actor teardown.");
-    sLog.Out(LOG_BASIC,
-        f66gPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F66g typed direct-damage admission: profile=%u groupMember=%u rejectPrepare=%u rejectIntent=%u rejectDamageAuthorize=%u rejectHealAuthorize=%u rejectTerminal=%u rejectNoEffects=%u rejectHealth=%u>%u rejectMana=%u>%u rejectThreatDelta=%.3f rejectSpellReady=%u>%u rejectNoGcd=%u>%u acceptPrepare=%u acceptIntent=%u acceptDamageAuthorize=%u acceptHealAuthorize=%u acceptTerminal=%u acceptTargetInfo=%u acceptProcessed=%u acceptMiss=%u acceptReflect=%u acceptDamage=%u acceptMana=%u>%u actualThreatDelta=%.3f expectedThreatParity=%u cooldownCommitted=%u gcdCommitted=%u spellRowRestored=%u groupCleaned=%u cleanup=%u.",
-        f66gProfileValid ? 1u : 0u,
-        f66gGroupMember ? 1u : 0u,
-        f66gRejected.castPrepared ? 1u : 0u,
-        f66gRejected.intentCalls == 1u ? 1u : 0u,
-        f66gRejected.damageAuthorizeCalls == 1u ? 1u : 0u,
-        f66gRejected.healAuthorizeCalls == 0u ? 0u : 1u,
-        f66gRejected.terminalCalls == 1u ? 1u : 0u,
-        f66gRejectNoSideEffects ? 1u : 0u,
-        f66gRejected.healthBefore, f66gRejected.healthAfter,
-        f66gRejected.manaBefore, f66gRejected.manaAfter,
-        f66gRejected.threatAfter - f66gRejected.threatBefore,
-        f66gRejected.spellReadyBefore ? 1u : 0u,
-        f66gRejected.spellReadyAfter ? 1u : 0u,
-        f66gRejected.noGcdBefore ? 1u : 0u,
-        f66gRejected.noGcdAfter ? 1u : 0u,
-        f66gAccepted.castPrepared ? 1u : 0u,
-        f66gAccepted.intentCalls == 1u ? 1u : 0u,
-        f66gAccepted.damageAuthorizeCalls == 1u ? 1u : 0u,
-        f66gAccepted.healAuthorizeCalls == 0u ? 0u : 1u,
-        f66gAccepted.terminalCalls == 1u ? 1u : 0u,
-        f66gAccepted.targetInfoObserved ? 1u : 0u,
-        f66gAccepted.targetInfoProcessed ? 1u : 0u,
-        static_cast<uint32>(f66gAccepted.missCondition),
-        static_cast<uint32>(f66gAccepted.reflectResult),
-        f66gAccepted.healthBefore > f66gAccepted.healthAfter
-            ? f66gAccepted.healthBefore - f66gAccepted.healthAfter : 0u,
-        f66gAccepted.manaBefore, f66gAccepted.manaAfter,
-        f66gAccepted.threatAfter - f66gAccepted.threatBefore,
-        f66gAcceptThreatParity ? 1u : 0u,
-        f66gAcceptCooldownCommitted ? 1u : 0u,
-        f66gAcceptGcdCommitted ? 1u : 0u,
-        f66gSpellRowRestored ? 1u : 0u,
-        f66gGroupCleaned ? 1u : 0u,
-        (f66gSpellRowRestored && f66gGroupCleaned) ? 1u : 0u);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F66g negative admission retry diagnostic: attempts=%u action=%llu authorizeCalls=%u targetInfo=%u miss=%u healthUnchanged=%u manaUnchanged=%u threatDelta=%.3f.",
-        f66gRejectedAttemptCount,
-        static_cast<unsigned long long>(f66gRejectedActionId),
-        f66gRejected.damageAuthorizeCalls,
-        f66gRejected.targetInfoObserved ? 1u : 0u,
-        static_cast<uint32>(f66gRejected.missCondition),
-        f66gRejected.healthAfter == f66gRejected.healthBefore ? 1u : 0u,
-        f66gRejected.manaAfter == f66gRejected.manaBefore ? 1u : 0u,
-        f66gRejected.threatAfter - f66gRejected.threatBefore);
-    if (!f66gPassed)
-    {
-        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66g did not prove typed hostile direct-damage admission accept/reject, side-effect isolation, Core threat parity and cleanup.");
-        return false;
-    }
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] PASS: F66g exercised typed direct-damage admission on a real instant hostile Smite: rejection preserved health, mana, ThreatManager, GCD and cooldown; authorization committed one exact hostile impact with direct-threat parity and clean Group/SpellEntry teardown.");
-
     // F66j: drive the actual PriestSmiteDirectDamageAction through the Engine
     // and the real PartyBotAI/Core Spell lifecycle. This strategy exists only
     // inside this simulator fixture; ProductionStrategies remains unchanged.

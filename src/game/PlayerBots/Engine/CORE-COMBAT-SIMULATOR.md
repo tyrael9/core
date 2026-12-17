@@ -1,4 +1,6 @@
-## Current Group/Raid validation status — master Phase 7C, refreshed 2026-12-14 PT
+## Current Group/Raid validation status — master Phase 7C, refreshed 2026-12-16 PT
+
+**Architecture Gate note:** source integration [`d0713b5`](https://github.com/tyrael9/core/commit/d0713b5a2f005c59e82fd511d1e7d583af554a43) refreshes the complete owning-Map snapshot at `StartDirectDamage` immediately before final preflight, threat budgeting/reservation and Group/Raid assignment binding. The Engine-evaluation snapshot/time are no longer reused at that boundary. This source change is pending dedicated CI and Trusted-runtime validation; it does not yet remove the historical direct-damage `PlayerAI`/Core `Spell` deferred-impact path. F66g/F66j/F66k records below document the previous deferred-hook fixtures and are not acceptance evidence for the new dispatch-snapshot boundary.
 
 The Group/Raid track-local Phase 1–5 labels map to master 7C.1–7C.5; historical simulator marker names remain unchanged. The earlier Foundation Phases 0–5 and simulator Stages A–G are a separate, retained Engine/Core substrate.
 

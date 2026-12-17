@@ -1509,28 +1509,22 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54r used an ordinary Core timed cast w
     exit 1
 fi
 
-f54s_line="$(grep -F '[PartyBotSimulator] F54s removed Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
-for expected in "castAccepted=1" "queuedBeforeRemoval=1" "selectorChanged=1" "inputTargetChanged=1" "memberRemoved=1" "recipientStillLive=1" "coreRejected=1" "authorizeSkipped=1" "terminalOnce=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "memberRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "locationRestored=1" "leaderRestored=1" "assistantRestored=1" "adapterRestored=1"; do
+f54s_line="$(grep -F '[PartyBotSimulator] F54s ordinary-Core removed Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
+for expected in "gatePassed=1" "timingProfile=1" "castTimeMs=1500" "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeRemoval=1" "selectorChanged=1" "inputTargetChanged=1" "memberRemoved=1" "recipientStillLive=1" "terminalSucceeded=1" "terminalInterrupted=0" "terminalOnce=1" "targetResults=0" "currentSpellCleared=1" "eventReaped=1" "manaMatchesCoreCost=1" "noGroupHealing=1" "spellReadyBefore=1" "gcdCommittedAtPrepare=1" "cooldownCommitted=1" "selectorRestored=1" "castingTimeRestored=1" "memberRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "locationRestored=1" "leaderRestored=1" "assistantRestored=1" "probeRestored=1"; do
     if [[ "$f54s_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F54s removed-Group-recipient assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F54s ordinary-Core removed-recipient assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-f54s_expected_guid="$(printf '%s\n' "$f54s_line" | sed -nE 's/.*expectedTargetGuid=([0-9]+).*/\1/p')"
-if [[ -z "$f54s_expected_guid" ]]; then
-    echo "[PartyBotSimulator] F54s expected departed recipient GUID was not reported." | tee -a "$LOG_FILE"
+f54s_threat_delta="$(printf '%s\n' "$f54s_line" | sed -nE 's/.*threatDelta=([-0-9.]+).*/\1/p')"
+if [[ "$f54s_threat_delta" != "0.000" ]]; then
+    echo "[PartyBotSimulator] F54s ordinary-Core empty target set changed healer/recipient threat: $f54s_threat_delta." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54s_resolved_reject="$(grep -F '[PartyBotSpellAdmission] resolved direct-heal shape rejected: spell=19236' "$LOG_FILE" | grep -F "targetUnit=$f54s_expected_guid" | grep -F 'targetCount=0' | grep -F 'targetGuid=0' | tail -n 1 || true)"
-if [[ -z "$f54s_resolved_reject" ]]; then
-    echo "[PartyBotSimulator] F54s Core log did not prove the departed Group recipient resolved to targetCount=0 / targetGuid=0." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F54s used an ordinary Core timed cast after Group::RemoveMember(GROUP_LEAVE);" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F54s ordinary-Core empty-recipient PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F54s removed the queued non-leader recipient through Group::RemoveMember(GROUP_LEAVE);" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F54s removed-Group-recipient PASS marker was not found." | tee -a "$LOG_FILE"
-    exit 1
-fi
-
 
 
 f56an_line="$(grep -F '[PartyBotSimulator] F56an owning-Map Priest Bot direct-Heal preflight:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"

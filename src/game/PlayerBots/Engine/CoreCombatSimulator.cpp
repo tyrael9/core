@@ -2424,6 +2424,7 @@ public:
         finishedTargetGuid = correlation.targetGuid;
         finishedSuccessfully = observation.success;
         finishedInterrupted = observation.interrupted;
+        finishedTargetCount = static_cast<uint32>(observation.targetResults.size());
         finishedEngineAction = correlation.engineAction;
     }
 
@@ -2441,6 +2442,7 @@ public:
     bool preparedEngineAction = false;
     bool finishedSuccessfully = false;
     bool finishedInterrupted = false;
+    uint32 finishedTargetCount = 0;
     bool finishedEngineAction = false;
 
 private:
@@ -21671,20 +21673,29 @@ if (f54mPassed)
 
 
     // F54s: remove a queued party recipient from the live Group before impact.
-    // Core must re-resolve TARGET_UNIT_PARTY to an empty recipient set; retaining
-    // the old explicit Unit pointer/GUID is not authority to heal a departed member.
+// Ordinary Vanilla Core must finish the cast normally but resolve TARGET_UNIT_PARTY
+// to an empty recipient set. The departed Player remains alive and in this Map;
+// retaining the explicit Unit pointer/GUID is not authority to heal a non-member.
     uint64 const f54sActionId = 0xF54F0007ULL;
     uint64 const f54sEncounterId = 0xF54F0008ULL;
+    SpellEntry const* const f54sTimingProfile = sSpellMgr.GetSpellEntry(8004);
+    SpellEntry* const f54sMutableSpell =
+        const_cast<SpellEntry*>(f54nDesperatePrayer);
+    uint32 const f54sOriginalCastTimeIndex =
+        f54sMutableSpell ? f54sMutableSpell->CastingTimeIndex : 0;
+    uint32 const f54sOriginalTargetA =
+        f54sMutableSpell ? f54sMutableSpell->EffectImplicitTargetA[0] : 0;
+
     // Select by live Group identity, not roster index: the simulator's
     // controller/Bot can occupy any slot and may itself be Group leader.
     Player* f54sDepartingMember = nullptr;
     if (group)
     {
-        ObjectGuid const f54sCurrentLeaderGuid = group->GetLeaderGuid();
+        ObjectGuid const currentLeaderGuid = group->GetLeaderGuid();
         for (Player* member : players)
         {
             if (member && member != healer && member != tank &&
-                member->GetObjectGuid() != f54sCurrentLeaderGuid &&
+                member->GetObjectGuid() != currentLeaderGuid &&
                 group->IsMember(member->GetObjectGuid()) &&
                 member->GetGroup() == group.get())
             {
@@ -21714,30 +21725,10 @@ if (f54mPassed)
     uint32 const f54sSavedMemberHealth =
         f54sDepartingMember ? f54sDepartingMember->GetHealth() : 0;
 
-    bool f54sCastAccepted = false;
-    bool f54sQueuedBeforeRemoval = false;
-    bool f54sSelectorChanged = false;
-    bool f54sInputTargetChanged = false;
-    bool f54sMemberRemoved = false;
-    bool f54sRecipientStillLive = false;
-    bool f54sCoreRejected = false;
-    bool f54sAuthorizationSkipped = false;
-    bool f54sTerminalExactlyOnce = false;
-    bool f54sCurrentSpellCleared = false;
-    bool f54sEventReaped = false;
-    bool f54sNoEffects = false;
-    bool f54sSpellReadyBefore = false;
-    bool f54sNoGcdBefore = false;
-    bool f54sSpellReadyAfter = false;
-    bool f54sNoGcdAfter = false;
-    bool f54sSelectorRestored = false;
-    bool f54sMemberRestored = false;
-    bool f54sSubgroupRestored = false;
-    bool f54sInstanceValidRestored = false;
-    bool f54sLocationRestored = false;
-    bool f54sLeaderRestored = false;
-    bool f54sAssistantRestored = false;
-    bool f54sAdapterRestored = false;
+    uint32 f54sCastTimeMs = 0;
+    uint32 f54sCastResultCode = 0;
+    uint32 f54sExpectedPowerCost = 0;
+    uint32 f54sExpectedManaAfter = 0;
     uint32 f54sHealerHealthBefore = 0;
     uint32 f54sHealerHealthAfter = 0;
     uint32 f54sMemberHealthBefore = 0;
@@ -21746,8 +21737,41 @@ if (f54mPassed)
     uint32 f54sManaAfter = 0;
     uint32 f54sEventUpdates = 0;
     uint32 f54sMembersAfterLeave = 0;
+    uint32 f54sTargetResults = 0;
     float f54sThreatDelta = 0.0f;
+
+    bool f54sTimingProfileReady = false;
+    bool f54sCastAccepted = false;
+    bool f54sNoAdmissionCapability = false;
+    bool f54sQueuedBeforeRemoval = false;
+    bool f54sSelectorChanged = false;
+    bool f54sInputTargetChanged = false;
+    bool f54sMemberRemoved = false;
+    bool f54sRecipientStillLive = false;
+    bool f54sTerminalSucceeded = false;
+    bool f54sTerminalInterrupted = false;
+    bool f54sTerminalExactlyOnce = false;
+    bool f54sCurrentSpellCleared = false;
+    bool f54sEventReaped = false;
+    bool f54sNoGroupHealing = false;
+    bool f54sManaMatchesCoreCost = false;
+    bool f54sGcdApplicable = false;
+    bool f54sGcdCommittedAtPrepare = false;
+    bool f54sNoGcdAfter = false;
+    bool f54sCooldownExpected = false;
+    bool f54sCooldownCommitted = false;
+    bool f54sSpellReadyBefore = false;
+    bool f54sSelectorRestored = false;
+    bool f54sCastingTimeRestored = false;
+    bool f54sMemberRestored = false;
+    bool f54sSubgroupRestored = false;
+    bool f54sInstanceValidRestored = false;
+    bool f54sLocationRestored = false;
+    bool f54sLeaderRestored = false;
+    bool f54sAssistantRestored = false;
+    bool f54sProbeRestored = false;
     bool f54sPassed = false;
+
     bool const f54sGateF54rPassed = f54rPassed;
     bool const f54sGateHealerAlive = healer && healer->IsAlive();
     bool const f54sGateRecipientAlive =
@@ -21774,13 +21798,15 @@ if (f54mPassed)
         f54sGateRecipientAlive && f54sGateFiveMembers &&
         f54sGateMember && f54sGateGroupBackref &&
         f54sGateNonLeader && f54sGateSubgroup &&
-        f54sGateSpellPresent && f54sGateSpellKnown;
-    uint32 f54sCastResultCode = 0;
+        f54sGateSpellPresent && f54sGateSpellKnown &&
+        f54sTimingProfile && f54sMutableSpell &&
+        f54sOriginalTargetA == TARGET_UNIT_CASTER;
+
     if (f54sGatePassed)
     {
-        PlayerAI* const f54sPreviousAI = healer->AI();
-        uint32 const f54sSavedHealerHealth = healer->GetHealth();
-        uint32 const f54sSavedHealerMana = healer->GetPower(POWER_MANA);
+        PlayerAI* const previousAI = healer->AI();
+        uint32 const savedHealerHealth = healer->GetHealth();
+        uint32 const savedHealerMana = healer->GetPower(POWER_MANA);
 
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
         if (f54nDesperatePrayer->Category)
@@ -21788,7 +21814,15 @@ if (f54mPassed)
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
         f54sSpellReadyBefore = healer->IsSpellReady(f54nDesperatePrayer);
-        f54sNoGcdBefore = !healer->HasGCD(f54nDesperatePrayer);
+
+        uint32 const profileCastTime =
+            f54sTimingProfile->GetCastTime(healer);
+        f54sMutableSpell->CastingTimeIndex =
+            f54sTimingProfile->CastingTimeIndex;
+        f54sCastTimeMs = f54sMutableSpell->GetCastTime(healer);
+        f54sTimingProfileReady =
+            profileCastTime == 1500 && f54sCastTimeMs == profileCastTime;
+
         healer->SetHealth(std::max<uint32>(
             1u, healer->GetMaxHealth() / 2u));
         f54sDepartingMember->SetHealth(std::max<uint32>(
@@ -21797,6 +21831,18 @@ if (f54mPassed)
         f54sHealerHealthBefore = healer->GetHealth();
         f54sMemberHealthBefore = f54sDepartingMember->GetHealth();
         f54sManaBefore = healer->GetPower(POWER_MANA);
+
+        std::vector<Player*> f54sGroupPlayers;
+        std::vector<uint32> f54sGroupHealthBefore;
+        for (Player* member : players)
+        {
+            if (member && group->IsMember(member->GetObjectGuid()) &&
+                member->GetGroup() == group.get())
+            {
+                f54sGroupPlayers.push_back(member);
+                f54sGroupHealthBefore.push_back(member->GetHealth());
+            }
+        }
 
         float f54sHealerThreatBefore[3] = {};
         float f54sMemberThreatBefore[3] = {};
@@ -21811,31 +21857,34 @@ if (f54mPassed)
                 : 0.0f;
         }
 
-        SimulatorDeferredSpellAdmissionAI departedRecipientAdapter(
-            healer, true, f54sActionId, f54sEncounterId);
-        healer->SetAI(&departedRecipientAdapter);
-        SpellCastResult const castResult =
-            healer->CastSpell(healer, f54nDesperatePrayer, false);
+        SimulatorSpellLifecycleProbeAI lifecycleProbe(
+            healer, f54sActionId, f54sEncounterId);
+        static_assert(
+            !std::is_base_of<PlayerSpellCastAdmission,
+                             SimulatorSpellLifecycleProbeAI>::value,
+            "ordinary Core removal fixture must not opt into deferred admission");
+        healer->SetAI(&lifecycleProbe);
+        f54sNoAdmissionCapability =
+            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+
+        SpellCastResult const castResult = f54sTimingProfileReady
+            ? healer->CastSpell(healer, f54nDesperatePrayer, false)
+            : SPELL_FAILED_ERROR;
         f54sCastResultCode = static_cast<uint32>(castResult);
         f54sCastAccepted = castResult == SPELL_CAST_OK;
         Spell* const queuedSpell =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        SpellEntry* const f54sMutableSpell = queuedSpell
-            ? const_cast<SpellEntry*>(queuedSpell->m_spellInfo) : nullptr;
-        uint32 const f54sSavedTargetA = f54sMutableSpell
-            ? f54sMutableSpell->EffectImplicitTargetA[0] : 0;
 
         auto countF54sQueuedEvents = [&]() -> uint32
         {
             uint32 count = 0;
             for (auto const& event : healer->m_Events.GetEvents())
             {
-                SpellEvent* spellEvent =
+                SpellEvent* const spellEvent =
                     dynamic_cast<SpellEvent*>(event.second);
-                Spell* pendingSpell =
+                Spell* const pendingSpell =
                     spellEvent ? spellEvent->GetSpell() : nullptr;
-                if (pendingSpell &&
-                    GetSimulatorSpellTraceActionId(pendingSpell) == f54sActionId)
+                if (queuedSpell && pendingSpell == queuedSpell)
                     ++count;
             }
             return count;
@@ -21843,32 +21892,47 @@ if (f54mPassed)
 
         f54sQueuedBeforeRemoval =
             f54sCastAccepted && queuedSpell &&
+            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell &&
+            queuedSpell->m_spellInfo &&
+            queuedSpell->m_spellInfo->Id == f54nDesperatePrayer->Id &&
             queuedSpell->getState() == SPELL_STATE_PREPARING &&
-            countF54sQueuedEvents() == 1 &&
+            queuedSpell->GetCastTime() == static_cast<int32>(f54sCastTimeMs) &&
+            queuedSpell->GetCastedTime() > 0 &&
             queuedSpell->m_targets.getUnitTarget() == healer &&
-            f54sMutableSpell &&
-            f54sSavedTargetA == TARGET_UNIT_CASTER &&
-            departedRecipientAdapter.intentCalls == 1 &&
-            departedRecipientAdapter.authorizeCalls == 0 &&
-            departedRecipientAdapter.terminalCalls == 0;
+            queuedSpell->m_targets.getUnitTargetGuid() == healer->GetObjectGuid() &&
+            queuedSpell->m_spellInfo->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER &&
+            lifecycleProbe.prepareCalls == 1 &&
+            lifecycleProbe.finishCalls == 0 &&
+            !lifecycleProbe.preparedEngineAction &&
+            lifecycleProbe.coreTargetGuidAtPrepare ==
+                healer->GetObjectGuid().GetRawValue() &&
+            countF54sQueuedEvents() == 1;
+        f54sGcdApplicable = f54nDesperatePrayer->StartRecoveryTime > 0;
+        f54sGcdCommittedAtPrepare =
+            f54sGcdApplicable
+                ? healer->HasGCD(f54nDesperatePrayer)
+                : !healer->HasGCD(f54nDesperatePrayer);
 
         if (f54sQueuedBeforeRemoval)
         {
-            // Mutate the exact queued Spell, then remove its recipient from the
-            // live five-Player Group through Core's actual leave operation.
+            // The spell is now an ordinary Core cast with the changed party
+            // target. The departed Player remains live/in-map but is no longer
+            // a member; native FillTargetMap must therefore produce no targets.
             f54sMutableSpell->EffectImplicitTargetA[0] = TARGET_UNIT_PARTY;
             queuedSpell->m_targets.setUnitTarget(f54sDepartingMember);
             f54sSelectorChanged =
                 f54sMutableSpell->EffectImplicitTargetA[0] == TARGET_UNIT_PARTY;
             f54sInputTargetChanged =
                 queuedSpell->m_targets.getUnitTarget() == f54sDepartingMember &&
-                queuedSpell->m_targets.getUnitTarget() != healer;
+                queuedSpell->m_targets.getUnitTargetGuid() ==
+                    f54sDepartingMember->GetObjectGuid();
 
             f54sMembersAfterLeave = group->RemoveMember(
                 f54sExpectedTargetGuid, GROUP_LEAVE);
             f54sRecipientStillLive =
                 map.GetUnit(f54sExpectedTargetGuid) == f54sDepartingMember &&
-                f54sDepartingMember->IsInWorld();
+                f54sDepartingMember->IsInWorld() &&
+                f54sDepartingMember->GetMap() == &map;
             f54sMemberRemoved =
                 f54sMembersAfterLeave + 1 == f54sSavedGroupCount &&
                 group->GetMembersCount() == f54sSavedGroupCount - 1 &&
@@ -21880,7 +21944,7 @@ if (f54mPassed)
             if (f54sMemberRemoved)
             {
                 for (uint32 tick = 0;
-                     departedRecipientAdapter.terminalCalls == 0 && tick < 20;
+                     lifecycleProbe.finishCalls == 0 && tick < 60;
                      ++tick)
                 {
                     healer->Unit::Update(50, 50);
@@ -21889,38 +21953,41 @@ if (f54mPassed)
             }
         }
 
+        f54sTerminalSucceeded =
+            lifecycleProbe.finishCalls == 1 &&
+            lifecycleProbe.finishedActionId == f54sActionId &&
+            lifecycleProbe.finishedEncounterId == f54sEncounterId &&
+            lifecycleProbe.finishedSpellId == f54nDesperatePrayer->Id &&
+            lifecycleProbe.finishedTargetGuid ==
+                healer->GetObjectGuid().GetRawValue() &&
+            lifecycleProbe.finishedSuccessfully &&
+            !lifecycleProbe.finishedInterrupted &&
+            !lifecycleProbe.finishedEngineAction;
+        f54sTerminalInterrupted = lifecycleProbe.finishedInterrupted;
+        f54sTerminalExactlyOnce = lifecycleProbe.finishCalls == 1;
+        f54sTargetResults = lifecycleProbe.finishedTargetCount;
         f54sCurrentSpellCleared =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-        f54sCoreRejected =
-            departedRecipientAdapter.terminalCalls == 1 &&
-            departedRecipientAdapter.terminalActionId == f54sActionId &&
-            departedRecipientAdapter.terminalEncounterId == f54sEncounterId &&
-            departedRecipientAdapter.terminalEngineAction &&
-            !departedRecipientAdapter.terminalSuccess &&
-            !departedRecipientAdapter.terminalInterrupted;
-        f54sAuthorizationSkipped =
-            departedRecipientAdapter.authorizeCalls == 0;
-        f54sTerminalExactlyOnce =
-            departedRecipientAdapter.terminalCalls == 1 &&
-            departedRecipientAdapter.terminalActionId == f54sActionId;
-
-        // Do not let a failed assertion leave a queued Spell alive while the
-        // shared SpellEntry selector or Group membership is being restored.
-        if (queuedSpell &&
-            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell)
-            healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-        for (uint32 tick = 0;
-             countF54sQueuedEvents() != 0 && tick < 20;
-             ++tick)
-        {
-            healer->Unit::Update(50, 50);
-            ++f54sEventUpdates;
-        }
         f54sEventReaped = countF54sQueuedEvents() == 0;
+
+        // A normal cast commits resource/cooldown state even if its live
+        // party target set has become empty. Measure before fixture cleanup.
+        if (queuedSpell)
+            f54sExpectedPowerCost = queuedSpell->GetPowerCost();
+        f54sExpectedManaAfter = f54sManaBefore >= f54sExpectedPowerCost
+            ? f54sManaBefore - f54sExpectedPowerCost : 0u;
 
         f54sHealerHealthAfter = healer->GetHealth();
         f54sMemberHealthAfter = f54sDepartingMember->GetHealth();
         f54sManaAfter = healer->GetPower(POWER_MANA);
+        bool f54sAllGroupHealthUnchanged =
+            f54sGroupPlayers.size() == f54sGroupHealthBefore.size() &&
+            !f54sGroupPlayers.empty();
+        for (std::size_t i = 0; i < f54sGroupPlayers.size(); ++i)
+            if (!f54sGroupPlayers[i] ||
+                f54sGroupPlayers[i]->GetHealth() != f54sGroupHealthBefore[i])
+                f54sAllGroupHealthUnchanged = false;
+
         for (uint32 i = 0; i < 3; ++i)
         {
             if (f54nHostiles[i].creature)
@@ -21935,20 +22002,44 @@ if (f54mPassed)
                     std::fabs(memberAfter - f54sMemberThreatBefore[i]);
             }
         }
-        f54sNoEffects =
+        f54sNoGroupHealing =
             f54sHealerHealthAfter == f54sHealerHealthBefore &&
             f54sMemberHealthAfter == f54sMemberHealthBefore &&
-            f54sManaAfter == f54sManaBefore &&
+            f54sAllGroupHealthUnchanged &&
             f54sThreatDelta < 0.01f;
-        f54sSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
+        f54sManaMatchesCoreCost = f54sManaAfter == f54sExpectedManaAfter;
+
+        f54sCooldownExpected =
+            !f54nDesperatePrayer->HasAttribute(SPELL_ATTR_PASSIVE) &&
+            (f54nDesperatePrayer->RecoveryTime > 0 ||
+             f54nDesperatePrayer->CategoryRecoveryTime > 0);
+        f54sCooldownCommitted = f54sCooldownExpected
+            ? !healer->IsSpellReady(f54nDesperatePrayer)
+            : healer->IsSpellReady(f54nDesperatePrayer);
         f54sNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
 
-        if (f54sMutableSpell)
+        // Ensure no failed assertion leaves a pending event alive while
+        // shared SpellEntry or Group state is being restored.
+        if (queuedSpell &&
+            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell)
+            healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+        for (uint32 tick = 0;
+             countF54sQueuedEvents() != 0 && tick < 20;
+             ++tick)
         {
-            f54sMutableSpell->EffectImplicitTargetA[0] = f54sSavedTargetA;
-            f54sSelectorRestored =
-                f54sMutableSpell->EffectImplicitTargetA[0] == f54sSavedTargetA;
+            healer->Unit::Update(50, 50);
+            ++f54sEventUpdates;
         }
+        f54sCurrentSpellCleared =
+            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+        f54sEventReaped = countF54sQueuedEvents() == 0;
+
+        f54sMutableSpell->EffectImplicitTargetA[0] = f54sOriginalTargetA;
+        f54sMutableSpell->CastingTimeIndex = f54sOriginalCastTimeIndex;
+        f54sSelectorRestored =
+            f54sMutableSpell->EffectImplicitTargetA[0] == f54sOriginalTargetA;
+        f54sCastingTimeRestored =
+            f54sMutableSpell->CastingTimeIndex == f54sOriginalCastTimeIndex;
 
         // Rejoin through Core, then restore subgroup, assistant, leader and
         // instance-valid fixture state before the enclosing Group is reused.
@@ -21997,86 +22088,83 @@ if (f54mPassed)
             !f54sSavedRaidGroup ||
             group->IsAssistant(f54sExpectedTargetGuid) == f54sSavedAssistant;
 
-        healer->SetAI(f54sPreviousAI);
-        f54sAdapterRestored = healer->AI() == f54sPreviousAI;
-        healer->SetHealth(f54sSavedHealerHealth);
-        healer->SetPower(POWER_MANA, f54sSavedHealerMana);
+        healer->SetAI(previousAI);
+        f54sProbeRestored = healer->AI() == previousAI;
+        healer->SetHealth(savedHealerHealth);
+        healer->SetPower(POWER_MANA, savedHealerMana);
         f54sDepartingMember->SetHealth(f54sSavedMemberHealth);
+        healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+        if (f54nDesperatePrayer->Category)
+            healer->RemoveSpellCategoryCooldown(
+                f54nDesperatePrayer->Category, false);
+        healer->ResetGCD(f54nDesperatePrayer);
 
         f54sPassed =
-            f54sCastAccepted && f54sQueuedBeforeRemoval &&
+            f54sTimingProfileReady && f54sCastAccepted &&
+            f54sNoAdmissionCapability && f54sQueuedBeforeRemoval &&
             f54sSelectorChanged && f54sInputTargetChanged &&
-            f54sMemberRemoved && f54sRecipientStillLive && f54sCoreRejected &&
-            f54sAuthorizationSkipped && f54sTerminalExactlyOnce &&
-            f54sCurrentSpellCleared && f54sEventReaped && f54sNoEffects &&
-            f54sSpellReadyBefore && f54sNoGcdBefore &&
-            f54sSpellReadyAfter && f54sNoGcdAfter &&
-            f54sSelectorRestored && f54sMemberRestored &&
-            f54sSubgroupRestored && f54sInstanceValidRestored &&
-            f54sLocationRestored && f54sLeaderRestored &&
-            f54sAssistantRestored && f54sAdapterRestored &&
+            f54sMemberRemoved && f54sRecipientStillLive &&
+            f54sTerminalSucceeded && f54sTerminalExactlyOnce &&
+            f54sTargetResults == 0 &&
+            f54sCurrentSpellCleared && f54sEventReaped &&
+            f54sNoGroupHealing && f54sManaMatchesCoreCost &&
+            f54sSpellReadyBefore && f54sGcdCommittedAtPrepare &&
+            f54sCooldownCommitted &&
+            f54sSelectorRestored && f54sCastingTimeRestored &&
+            f54sMemberRestored && f54sSubgroupRestored &&
+            f54sInstanceValidRestored && f54sLocationRestored &&
+            f54sLeaderRestored && f54sAssistantRestored &&
+            f54sProbeRestored &&
             !f54sExpectedTargetGuid.IsEmpty();
     }
 
-    sLog.Out(LOG_BASIC, f54sGatePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54s gate diagnostics: f54rPassed=%u healerAlive=%u recipientAlive=%u distinctRoles=%u fiveMembers=%u member=%u groupBackref=%u nonLeader=%u subgroupValid=%u subgroup=%u raid=%u spellPresent=%u spellKnown=%u healerHealth=%u/%u recipientHealth=%u/%u expectedTargetGuid=%llu.",
-        f54sGateF54rPassed ? 1u : 0u,
-        f54sGateHealerAlive ? 1u : 0u,
-        f54sGateRecipientAlive ? 1u : 0u,
-        f54sGateDistinctRoles ? 1u : 0u,
-        f54sGateFiveMembers ? 1u : 0u,
-        f54sGateMember ? 1u : 0u,
-        f54sGateGroupBackref ? 1u : 0u,
-        f54sGateNonLeader ? 1u : 0u,
-        f54sGateSubgroup ? 1u : 0u,
-        f54sSavedSubgroup,
-        f54sSavedRaidGroup ? 1u : 0u,
-        f54sGateSpellPresent ? 1u : 0u,
-        f54sGateSpellKnown ? 1u : 0u,
-        healer ? healer->GetHealth() : 0u,
-        healer ? healer->GetMaxHealth() : 0u,
-        f54sDepartingMember ? f54sDepartingMember->GetHealth() : 0u,
-        f54sDepartingMember ? f54sDepartingMember->GetMaxHealth() : 0u,
-        static_cast<unsigned long long>(f54sExpectedTargetGuid.GetRawValue()));
-
     sLog.Out(LOG_BASIC, f54sPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54s removed Group recipient: gatePassed=%u castResult=%u castAccepted=%u queuedBeforeRemoval=%u selectorChanged=%u inputTargetChanged=%u memberRemoved=%u recipientStillLive=%u membersAfterLeave=%u coreRejected=%u authorizeSkipped=%u terminalOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u healerHealth=%u/%u recipientHealth=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u selectorRestored=%u memberRestored=%u subgroupRestored=%u instanceValidRestored=%u locationRestored=%u leaderRestored=%u assistantRestored=%u adapterRestored=%u expectedTargetGuid=%llu.",
+        "[PartyBotSimulator] F54s ordinary-Core removed Group recipient: gatePassed=%u timingProfile=%u castTimeMs=%u castResult=%u castAccepted=%u noAdmissionCapability=%u queuedBeforeRemoval=%u selectorChanged=%u inputTargetChanged=%u memberRemoved=%u recipientStillLive=%u membersAfterLeave=%u terminalSucceeded=%u terminalInterrupted=%u terminalOnce=%u targetResults=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u healerHealth=%u/%u recipientHealth=%u/%u mana=%u/%u expectedPowerCost=%u expectedManaAfter=%u manaMatchesCoreCost=%u threatDelta=%.3f noGroupHealing=%u spellReadyBefore=%u gcdApplicable=%u gcdCommittedAtPrepare=%u noGcdAfter=%u cooldownExpected=%u cooldownCommitted=%u selectorRestored=%u castingTimeRestored=%u memberRestored=%u subgroupRestored=%u instanceValidRestored=%u locationRestored=%u leaderRestored=%u assistantRestored=%u probeRestored=%u expectedTargetGuid=%llu.",
         f54sGatePassed ? 1u : 0u,
+        f54sTimingProfileReady ? 1u : 0u,
+        f54sCastTimeMs,
         f54sCastResultCode,
         f54sCastAccepted ? 1u : 0u,
+        f54sNoAdmissionCapability ? 1u : 0u,
         f54sQueuedBeforeRemoval ? 1u : 0u,
         f54sSelectorChanged ? 1u : 0u,
         f54sInputTargetChanged ? 1u : 0u,
         f54sMemberRemoved ? 1u : 0u,
         f54sRecipientStillLive ? 1u : 0u,
         f54sMembersAfterLeave,
-        f54sCoreRejected ? 1u : 0u,
-        f54sAuthorizationSkipped ? 1u : 0u,
+        f54sTerminalSucceeded ? 1u : 0u,
+        f54sTerminalInterrupted ? 1u : 0u,
         f54sTerminalExactlyOnce ? 1u : 0u,
+        f54sTargetResults,
         f54sCurrentSpellCleared ? 1u : 0u,
         f54sEventReaped ? 1u : 0u,
         f54sEventUpdates,
         f54sHealerHealthBefore, f54sHealerHealthAfter,
         f54sMemberHealthBefore, f54sMemberHealthAfter,
         f54sManaBefore, f54sManaAfter,
+        f54sExpectedPowerCost, f54sExpectedManaAfter,
+        f54sManaMatchesCoreCost ? 1u : 0u,
         f54sThreatDelta,
-        f54sNoEffects ? 1u : 0u,
+        f54sNoGroupHealing ? 1u : 0u,
         f54sSpellReadyBefore ? 1u : 0u,
-        f54sNoGcdBefore ? 1u : 0u,
-        f54sSpellReadyAfter ? 1u : 0u,
+        f54sGcdApplicable ? 1u : 0u,
+        f54sGcdCommittedAtPrepare ? 1u : 0u,
         f54sNoGcdAfter ? 1u : 0u,
+        f54sCooldownExpected ? 1u : 0u,
+        f54sCooldownCommitted ? 1u : 0u,
         f54sSelectorRestored ? 1u : 0u,
+        f54sCastingTimeRestored ? 1u : 0u,
         f54sMemberRestored ? 1u : 0u,
         f54sSubgroupRestored ? 1u : 0u,
         f54sInstanceValidRestored ? 1u : 0u,
         f54sLocationRestored ? 1u : 0u,
         f54sLeaderRestored ? 1u : 0u,
         f54sAssistantRestored ? 1u : 0u,
-        f54sAdapterRestored ? 1u : 0u,
+        f54sProbeRestored ? 1u : 0u,
         static_cast<unsigned long long>(f54sExpectedTargetGuid.GetRawValue()));
     if (f54sPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F54s removed the queued non-leader recipient through Group::RemoveMember(GROUP_LEAVE); Core re-resolved the old target GUID to an empty recipient set and rejected before authorization with no healing, mana, threat, cooldown or GCD side effects.");
+            "[PartyBotSimulator] PASS: F54s used an ordinary Core timed cast after Group::RemoveMember(GROUP_LEAVE); Core completed one native Succeeded terminal with an empty target set, no Group healing or threat delta, and normal Mana/GCD/cooldown accounting.");
 
 
     // F54t: retain Group membership while detaching the queued recipient

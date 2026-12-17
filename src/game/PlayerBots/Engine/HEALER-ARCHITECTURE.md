@@ -564,6 +564,8 @@ Trusted push [#5414](https://github.com/tyrael9/core/actions/runs/49585012718) o
 
 ## Decoupling status — 2026-12-17 PT
 
-F56an is accepted at the bounded owning-Map recipient-preflight boundary (Trusted #5410); it does not permit positive timed-Heal casts. F54r is now implemented as an ordinary Vanilla Core timed cast with a passive lifecycle probe instead of the simulator deferred-admission adapter: the queued native SpellEvent re-resolves a changed live Group recipient and must apply the real Heal and emit one Succeeded terminal. Fresh Trusted validation of this migration is pending.
+F56an is accepted at the bounded owning-Map recipient-preflight boundary (Trusted #5410); it does not permit positive timed-Heal casts. F54r is accepted on the ordinary Vanilla Core path (Trusted #50142388430; PR-safe #50142400424): a passive lifecycle probe observes an ordinary 1.5-second cast whose target selector/recipient changes after Prepare, and Core applies the Heal to the newly resolved live Group member with one Succeeded terminal.
 
-This test-only selector mutation does not change production Bot permissions. The Bot non-instant Heal estimate remains Unknown; unknown threat/proc/effect graphs remain fail-closed; no healer strategy is registered. F54s, F54t/u and F55b-d remain to be migrated before deleting the optional PlayerSpellCastAdmission capability and SpellDeferredCastState from Core Spell.
+F54s is implemented and awaiting fresh Trusted validation. It removes a queued non-leader Group recipient while the Player remains alive and in the same Map. Vanilla Core is expected to complete the cast normally with an empty TARGET_UNIT_PARTY target set: no recipient healing or threat effect, while normal Core Mana/GCD/cooldown accounting still occurs. Neither F54r nor F54s grants positive Bot timed-heal permission.
+
+The Bot non-instant Heal estimate remains Unknown; unknown threat/proc/effect graphs remain fail-closed; no healer strategy is registered. F54t/u and F55b-d remain to be migrated before deleting the optional PlayerSpellCastAdmission capability and SpellDeferredCastState from Core Spell.

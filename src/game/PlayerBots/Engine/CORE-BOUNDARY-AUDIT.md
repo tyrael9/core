@@ -1,6 +1,6 @@
 # Core Boundary Audit and Decoupling Plan
 
-**Status:** Architecture Gate remains active. Direct-damage source passed Trusted [#5765](https://github.com/tyrael9/core/actions/runs/49972562881) pure Engine tests, the generic Core boundary ratchet, Configure and the full Linux ARM64 / Vanilla 5875 Server/Realm build. Runtime passed F66e/F66h/F66j/F66k and 7C.6h's 20-member/two-Map Heal overlap, but 7C.6d–6j were skipped because Phase 5b still expected the now-retired direct-damage deferred-admission rejection rather than a normal Core Failed terminal. This revision uses a real delayed Core cast followed by a late Mana veto at finish-time CheckPower. PR-safe [#5766](https://github.com/tyrael9/core/actions/runs/49972570331) passed all public/non-secret CI stages. Fresh Trusted runtime validation is pending.
+**Status:** Architecture Gate remains active. The last accepted Trusted baseline is push [#50009011511](https://github.com/tyrael9/core/actions/runs/50009011511) on `a9feb2da`, which passed the Linux ARM64 / Vanilla 5875 build, pure Engine tests, Core-boundary ratchet, Core-backed simulator and aggregate Runtime gate. The current source revision migrates F57b and F57d's Shaman Lesser Healing Wave fixtures from the optional deferred-admission transaction to ordinary Core cast/interrupt lifecycle, matching the F57a/F56ak direction. Trusted validation of this migration is pending; F54/F55 recipient/context/impact fixtures still depend on the legacy Heal transaction, so `PlayerSpellCastAdmission` and `SpellDeferredCastState` remain in place and feature work remains paused.
 
 **Date:** 2026-12-17 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
@@ -10,7 +10,7 @@
 
 - Direct damage is authorized only by the owning-Map PartyBot dispatch path. `StartDirectDamage` rebuilds the current snapshot, runs MainTank/CC/target/Spell-readiness and ThreatBudget checks, reserves the estimate, binds the Group/Raid assignment and calls ordinary Core `DoCastSpell`.
 - Generic `PlayerAI` no longer exposes direct-damage admission or pre-impact authorization. Generic `Spell` no longer has direct-damage deferred state, target-shape helpers, impact-context capture or a type-specific commit branch.
-- The only remaining `SpellDeferredCastState`/admission transaction is the legacy direct-Heal path. Its removal is the next Critical migration; no production Heal strategy is registered.
+- The only remaining `SpellDeferredCastState`/admission transaction is the legacy direct-Heal path, still covered by older F54/F55 recipient/context/impact fixtures. F57b/F57d now exercise Shaman LHW through ordinary Core cast/interrupt lifecycle without the optional admission capability. Its removal remains the next Critical migration; no production Heal strategy is registered.
 - Core prepare/terminal observations remain passive value events keyed by `SpellRuntimeId`; the PartyBot bridge owns `ActionId` correlation. This change does not add Bot/Engine identity or policy to Core `Spell`.
 - F66g tested the removed implementation-specific deferred policy; its simulator adapter is retired. Current active evidence is F66e (ordinary Core damage/threat), F66j (Engine-dispatched success and MainTank drift) and F66k (late CC and competing ThreatBudget vetoes).
 

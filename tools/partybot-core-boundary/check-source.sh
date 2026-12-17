@@ -337,4 +337,25 @@ if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
 fi
 echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."
 
+# Shaman timed-Heal fixtures must exercise ordinary Core lifecycle.
+# Keep their PlayerAI probes passive; no legacy deferred-admission adapter may
+# return to the F57b/F57d rank fixtures.
+simulator_spell_fixtures="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+f57b_fixture="$(sed -n '/F57b ordinary Core lifecycle:/,/F57c:/p' "$simulator_spell_fixtures")"
+f57d_fixture="$(sed -n '/F57d ordinary Core lifecycle:/,/F56ak:/p' "$simulator_spell_fixtures")"
+for fixture_name in F57b F57d; do
+    fixture_body="$f57b_fixture"
+    if [[ "$fixture_name" == "F57d" ]]; then
+        fixture_body="$f57d_fixture"
+    fi
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must prove ordinary Core cast/interrupt lifecycle without the deferred-admission transaction."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
+
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

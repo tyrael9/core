@@ -16835,33 +16835,33 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F57a kept the cast-time Heal forecast Unknown for the Bot while ordinary Core accepted the 1.5-second Player cast, committed its native GCD at prepare, reset that GCD on interruption, and delivered one Interrupted terminal with no heal, Mana spend, threat impact or recovery cooldown; the SpellEvent and fixture state were restored.");
 
-    // F57b validates the real Shaman rank-1 spell, not a Priest spell with a
-    // borrowed cast-time row. The current deferred-heal contract is deliberately
-    // self-target-only, so Lesser Healing Wave's friendly-unit selector must
-    // fail closed before authorization. F57a independently guards the later
-    // nonzero-timer boundary for a shape that passes the current static gate.
+    // F57b ordinary Core lifecycle: the real Shaman LHW friendly-unit selector
+    // is exercised through the same ordinary Player::CastSpell path as a human.
+    // The probe is passive and deliberately does not implement admission policy.
     uint64 const f57bActionId = 0xF57B0001ULL;
     uint64 const f57bEncounterId = 0xF57B0002ULL;
     bool f57bShamanCreated = false;
     bool f57bSpellbookReady = false;
     bool f57bProfileReady = false;
     bool f57bHasNonCasterTargetSelector = false;
-    bool f57bIntentSeen = false;
-    bool f57bRejectedAtPrepare = false;
-    bool f57bAuthorizationSkipped = false;
-    bool f57bTerminalFailedOnce = false;
+    bool f57bNoAdmissionCapability = false;
+    bool f57bCastAccepted = false;
+    bool f57bPrepareObserved = false;
+    bool f57bQueuedPreparing = false;
+    bool f57bInterruptIssued = false;
+    bool f57bInterruptedTerminalOnce = false;
     bool f57bCurrentSpellCleared = false;
+    bool f57bEventQueued = false;
     bool f57bEventReaped = false;
-    bool f57bNoEffects = false;
-    bool f57bSpellReadyBefore = false;
-    bool f57bSpellReadyAfter = false;
-    bool f57bNoGcdBefore = false;
-    bool f57bNoGcdAfter = false;
+    bool f57bNoSideEffects = false;
+    bool f57bGcdApplicable = false;
+    bool f57bGcdCommittedAtPrepare = false;
+    bool f57bGcdResetOnInterrupt = false;
     bool f57bHostilesSeeded = false;
     bool f57bHostileReferencesRetained = false;
     bool f57bThreatRowsCleaned = false;
     bool f57bOtherRowsPreserved = false;
-    bool f57bAdapterRestored = false;
+    bool f57bProbeRestored = false;
     bool f57bSessionCleaned = false;
     bool f57bPlayerDetached = false;
     bool f57bCleanup = false;
@@ -16934,13 +16934,11 @@ if (f54mPassed)
                     POWER_MANA, f57bShaman->GetMaxPower(POWER_MANA));
                 f57bHealthBefore = f57bShaman->GetHealth();
                 f57bManaBefore = f57bShaman->GetPower(POWER_MANA);
-                f57bSpellReadyBefore =
+                bool const spellReadyBefore =
                     f57bShaman->IsSpellReady(f57bLesserHealingWave);
-                f57bNoGcdBefore =
-                    !f57bShaman->HasGCD(f57bLesserHealingWave);
 
-                float f57bThreatBefore[3] = {};
                 float f57bOtherThreatBefore[3] = {};
+                float f57bThreatBefore[3] = {};
                 bool f57bAllHostilesReady = true;
                 for (uint32 i = 0; i < 3; ++i)
                 {
@@ -16964,41 +16962,81 @@ if (f54mPassed)
                     f57bShaman->GetHostileRefManager().getSize() == 3;
 
                 PlayerAI* const f57bPreviousAI = f57bShaman->AI();
-                SimulatorDeferredSpellAdmissionAI f57bAdapter(
-                    f57bShaman, true, f57bActionId, f57bEncounterId);
-                f57bShaman->SetAI(&f57bAdapter);
+                SimulatorSpellLifecycleProbeAI f57bProbe(
+                    f57bShaman, f57bActionId, f57bEncounterId);
+                f57bShaman->SetAI(&f57bProbe);
+                f57bNoAdmissionCapability =
+                    dynamic_cast<PlayerSpellCastAdmission*>(
+                        f57bShaman->AI()) == nullptr;
+
                 SpellCastResult const f57bCastResult =
-                    f57bShaman->CastSpell(
-                        f57bShaman, f57bLesserHealingWave, false);
-                f57bIntentSeen = f57bAdapter.intentCalls == 1;
-                f57bRejectedAtPrepare =
-                    f57bCastResult == SPELL_FAILED_ERROR;
-                f57bAuthorizationSkipped = f57bAdapter.authorizeCalls == 0;
-                f57bCurrentSpellCleared =
-                    f57bShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-                f57bTerminalFailedOnce =
-                    f57bAdapter.terminalCalls == 1 &&
-                    f57bAdapter.terminalActionId == f57bActionId &&
-                    f57bAdapter.terminalEncounterId == f57bEncounterId &&
-                    f57bAdapter.terminalEngineAction &&
-                    !f57bAdapter.terminalSuccess &&
-                    !f57bAdapter.terminalInterrupted;
+                    f57bHostilesSeeded && f57bProfileReady
+                        ? f57bShaman->CastSpell(
+                            f57bShaman, f57bLesserHealingWave, false)
+                        : SPELL_FAILED_ERROR;
+                f57bCastAccepted = f57bCastResult == SPELL_CAST_OK;
+                f57bPrepareObserved =
+                    f57bProbe.prepareCalls == 1 &&
+                    f57bProbe.preparedSpellId == f57bLesserHealingWave->Id &&
+                    f57bProbe.coreTargetGuidAtPrepare ==
+                        f57bShaman->GetObjectGuid().GetRawValue() &&
+                    !f57bProbe.preparedEngineAction;
+
+                Spell* const f57bQueuedSpell =
+                    f57bShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                f57bQueuedPreparing =
+                    f57bCastAccepted && f57bQueuedSpell &&
+                    f57bQueuedSpell->m_spellInfo &&
+                    f57bQueuedSpell->m_spellInfo->Id ==
+                        f57bLesserHealingWave->Id &&
+                    f57bQueuedSpell->getState() == SPELL_STATE_PREPARING &&
+                    f57bQueuedSpell->GetCastTime() == 1500 &&
+                    f57bQueuedSpell->m_targets.getUnitTargetGuid() ==
+                        f57bShaman->GetObjectGuid();
+
+                f57bGcdApplicable =
+                    f57bLesserHealingWave->StartRecoveryTime > 0 ||
+                    f57bLesserHealingWave->StartRecoveryCategory != 0;
+                f57bGcdCommittedAtPrepare =
+                    !f57bGcdApplicable ||
+                    f57bShaman->HasGCD(f57bLesserHealingWave);
 
                 auto countF57bQueuedEvents = [&]() -> uint32
                 {
+                    if (!f57bQueuedSpell)
+                        return 0;
                     uint32 count = 0;
                     for (auto const& event : f57bShaman->m_Events.GetEvents())
                     {
                         SpellEvent* const spellEvent =
                             dynamic_cast<SpellEvent*>(event.second);
-                        Spell* const pendingSpell =
-                            spellEvent ? spellEvent->GetSpell() : nullptr;
-                        if (pendingSpell &&
-                            GetSimulatorSpellTraceActionId(pendingSpell) == f57bActionId)
+                        if (spellEvent &&
+                            spellEvent->GetSpell() == f57bQueuedSpell)
                             ++count;
                     }
                     return count;
                 };
+                f57bEventQueued = countF57bQueuedEvents() == 1;
+                if (f57bQueuedSpell &&
+                    f57bShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) ==
+                        f57bQueuedSpell)
+                {
+                    f57bShaman->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                    f57bInterruptIssued = true;
+                }
+                f57bCurrentSpellCleared =
+                    f57bShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+                f57bInterruptedTerminalOnce =
+                    f57bProbe.finishCalls == 1 &&
+                    f57bProbe.finishedActionId == f57bActionId &&
+                    f57bProbe.finishedEncounterId == f57bEncounterId &&
+                    f57bProbe.finishedSpellId == f57bLesserHealingWave->Id &&
+                    f57bProbe.finishedTargetGuid ==
+                        f57bShaman->GetObjectGuid().GetRawValue() &&
+                    f57bProbe.finishedInterrupted &&
+                    !f57bProbe.finishedSuccessfully &&
+                    !f57bProbe.finishedEngineAction;
+
                 for (uint32 tick = 0;
                      countF57bQueuedEvents() != 0 && tick < 20;
                      ++tick)
@@ -17007,13 +17045,14 @@ if (f54mPassed)
                     ++f57bEventUpdates;
                 }
                 f57bEventReaped = countF57bQueuedEvents() == 0;
+                f57bGcdResetOnInterrupt =
+                    !f57bGcdApplicable ||
+                    !f57bShaman->HasGCD(f57bLesserHealingWave);
 
                 f57bHealthAfter = f57bShaman->GetHealth();
                 f57bManaAfter = f57bShaman->GetPower(POWER_MANA);
-                f57bSpellReadyAfter =
+                bool const spellReadyAfter =
                     f57bShaman->IsSpellReady(f57bLesserHealingWave);
-                f57bNoGcdAfter =
-                    !f57bShaman->HasGCD(f57bLesserHealingWave);
                 for (uint32 i = 0; i < 3; ++i)
                 {
                     Creature* const hostile = f54nHostiles[i].creature;
@@ -17025,12 +17064,11 @@ if (f54mPassed)
                 }
                 f57bHostileReferencesRetained =
                     f57bShaman->GetHostileRefManager().getSize() == 3;
-                f57bNoEffects =
+                f57bNoSideEffects =
                     f57bHealthAfter == f57bHealthBefore &&
                     f57bManaAfter == f57bManaBefore &&
-                    f57bThreatDelta < 0.01f &&
-                    f57bSpellReadyBefore && f57bSpellReadyAfter &&
-                    f57bNoGcdBefore && f57bNoGcdAfter;
+                    f57bThreatDelta < 0.01f && spellReadyBefore &&
+                    spellReadyAfter && f57bGcdResetOnInterrupt;
 
                 f57bShaman->GetHostileRefManager().deleteReferences();
                 f57bThreatRowsCleaned =
@@ -17054,7 +17092,7 @@ if (f54mPassed)
                 }
 
                 f57bShaman->SetAI(f57bPreviousAI);
-                f57bAdapterRestored = f57bShaman->AI() == f57bPreviousAI;
+                f57bProbeRestored = f57bShaman->AI() == f57bPreviousAI;
                 f57bShaman->SetHealth(originalHealth);
                 f57bShaman->SetPower(POWER_MANA, originalMana);
                 f57bShaman->RemoveSpellCooldown(f57bLesserHealingWave, false);
@@ -17081,41 +17119,40 @@ if (f54mPassed)
     f57bPassed =
         f57bShamanCreated && f57bSpellbookReady && f57bProfileReady &&
         f57bHasNonCasterTargetSelector && f57bHostilesSeeded &&
-        f57bIntentSeen && f57bRejectedAtPrepare &&
-        f57bAuthorizationSkipped && f57bTerminalFailedOnce &&
-        f57bCurrentSpellCleared && f57bEventReaped &&
-        f57bHostileReferencesRetained && f57bNoEffects &&
-        f57bAdapterRestored && f57bCleanup;
+        f57bNoAdmissionCapability && f57bCastAccepted &&
+        f57bPrepareObserved && f57bQueuedPreparing && f57bInterruptIssued &&
+        f57bInterruptedTerminalOnce && f57bCurrentSpellCleared &&
+        f57bEventQueued && f57bEventReaped && f57bNoSideEffects &&
+        f57bGcdCommittedAtPrepare && f57bGcdResetOnInterrupt &&
+        f57bHostileReferencesRetained && f57bProbeRestored && f57bCleanup;
     sLog.Out(LOG_BASIC, f57bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F57b real Shaman Lesser Healing Wave static-shape veto: shamanCreated=%u spellbook=%u profile=%u spell=8004 castTimeMs=%u effect0=%u targetA=%u targetB=%u nonCasterTarget=%u hostilesSeeded=%u intentSeen=%u rejectedAtPrepare=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f refsRetained=%u spellReadyBefore=%u spellReadyAfter=%u noGcdBefore=%u noGcdAfter=%u otherRowsPreserved=%u adapterRestored=%u cleanup=%u.",
-        f57bShamanCreated ? 1u : 0u,
-        f57bSpellbookReady ? 1u : 0u,
-        f57bProfileReady ? 1u : 0u,
-        f57bCastTimeMs, f57bEffect0, f57bEffectTargetA, f57bEffectTargetB,
+        "[PartyBotSimulator] F57b ordinary Shaman LHW Core lifecycle: shamanCreated=%u spellbook=%u profile=%u spell=8004 castTimeMs=%u effect0=%u targetA=%u targetB=%u nonCasterTarget=%u hostilesSeeded=%u noAdmissionCapability=%u castAccepted=%u prepareObserved=%u queuedPreparing=%u interruptIssued=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventQueued=%u eventReaped=%u eventUpdates=%u noImpact=%u gcdApplicable=%u gcdCommittedAtPrepare=%u gcdResetOnInterrupt=%u refsRetained=%u threatRowsCleaned=%u otherRowsPreserved=%u probeRestored=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
+        f57bShamanCreated ? 1u : 0u, f57bSpellbookReady ? 1u : 0u,
+        f57bProfileReady ? 1u : 0u, f57bCastTimeMs, f57bEffect0,
+        f57bEffectTargetA, f57bEffectTargetB,
         f57bHasNonCasterTargetSelector ? 1u : 0u,
         f57bHostilesSeeded ? 1u : 0u,
-        f57bIntentSeen ? 1u : 0u,
-        f57bRejectedAtPrepare ? 1u : 0u,
-        f57bAuthorizationSkipped ? 1u : 0u,
-        f57bTerminalFailedOnce ? 1u : 0u,
-        f57bCurrentSpellCleared ? 1u : 0u,
+        f57bNoAdmissionCapability ? 1u : 0u,
+        f57bCastAccepted ? 1u : 0u, f57bPrepareObserved ? 1u : 0u,
+        f57bQueuedPreparing ? 1u : 0u, f57bInterruptIssued ? 1u : 0u,
+        f57bInterruptedTerminalOnce ? 1u : 0u,
+        f57bCurrentSpellCleared ? 1u : 0u, f57bEventQueued ? 1u : 0u,
         f57bEventReaped ? 1u : 0u, f57bEventUpdates,
-        f57bHealthBefore, f57bHealthAfter,
-        f57bManaBefore, f57bManaAfter, f57bThreatDelta,
+        f57bNoSideEffects ? 1u : 0u,
+        f57bGcdApplicable ? 1u : 0u,
+        f57bGcdCommittedAtPrepare ? 1u : 0u,
+        f57bGcdResetOnInterrupt ? 1u : 0u,
         f57bHostileReferencesRetained ? 1u : 0u,
-        f57bSpellReadyBefore ? 1u : 0u,
-        f57bSpellReadyAfter ? 1u : 0u,
-        f57bNoGcdBefore ? 1u : 0u,
-        f57bNoGcdAfter ? 1u : 0u,
+        f57bThreatRowsCleaned ? 1u : 0u,
         f57bOtherRowsPreserved ? 1u : 0u,
-        f57bAdapterRestored ? 1u : 0u,
-        f57bCleanup ? 1u : 0u);
+        f57bProbeRestored ? 1u : 0u,
+        f57bSessionCleaned ? 1u : 0u,
+        f57bPlayerDetached ? 1u : 0u, f57bCleanup ? 1u : 0u);
     if (f57bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F57b used an actual Orc Shaman Player with Lesser Healing Wave rank 1 in its spellbook; the current self-target-only deferred-heal contract rejected the spell's friendly-unit selector before authorization, with no Heal, Mana, hostile-threat, cooldown or GCD side effects and complete threat/session cleanup.");
+            "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without PlayerSpellCastAdmission; Core entered PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped the SpellEvent with complete reference/session cleanup.");
 
-
-    // F57c: audit every explicit H2 Shaman LHW rank against the live 5875
+// F57c: audit every explicit H2 Shaman LHW rank against the live 5875
     // SpellEntry data. This is a data-shape/metadata gate only: it does not
     // register an action, authorize a cast, or weaken F57a/F57b's vetoes.
     bool f57cShamanCreated = false;
@@ -17460,27 +17497,32 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F56ai discovered every Holy Light rank from Core's loaded spell_chain, learned the complete chain on a real Paladin Player, and verified identical single-target direct-Heal shape, nonzero matching cast time, Mana power and no script/area/equipment/reagent/totem requirements; no spell was cast and no healer action was registered.");
 
-    // F57d: carry F57b's negative Prepare proof across every H2 Shaman
-    // Lesser Healing Wave rank. A regression that accidentally admits one
-    // rank is interrupted immediately, before its delayed Heal can land.
+    // F57d ordinary Core lifecycle: exercise all six H2 Shaman LHW ranks with a
+    // passive PlayerAI probe. No rank is rejected by a Bot-specific Core gate;
+    // each normal cast is interrupted before its delayed Heal can land.
     bool f57dShamanCreated = false;
     bool f57dSpellbookReady = true;
+    bool f57dNoAdmissionCapability = true;
     bool f57dSessionCleaned = false;
     bool f57dPlayerDetached = false;
     bool f57dCleanup = false;
     bool f57dPassed = false;
     uint32 f57dRanksAttempted = 0;
     uint32 f57dRanksValidated = 0;
-    uint32 f57dPrepareRejected = 0;
-    uint32 f57dIntentSeen = 0;
-    uint32 f57dAuthorizationSkipped = 0;
-    uint32 f57dTerminalFailedOnce = 0;
+    uint32 f57dCastAccepted = 0;
+    uint32 f57dPrepareObserved = 0;
+    uint32 f57dQueuedPreparing = 0;
+    uint32 f57dInterruptIssued = 0;
+    uint32 f57dInterruptedTerminalOnce = 0;
     uint32 f57dCurrentSpellCleared = 0;
+    uint32 f57dEventsQueued = 0;
     uint32 f57dEventsReaped = 0;
     uint32 f57dNoSideEffects = 0;
+    uint32 f57dGcdCommittedAtPrepare = 0;
+    uint32 f57dGcdResetOnInterrupt = 0;
     uint32 f57dReferencesRetained = 0;
     uint32 f57dReferenceCleanup = 0;
-    uint32 f57dAdapterRestored = 0;
+    uint32 f57dProbeRestored = 0;
     uint32 f57dBadSpellId = 0;
     ObjectGuid f57dShamanGuid;
     static uint32 const f57dLesserHealingWaveRanks[] = {
@@ -17549,10 +17591,8 @@ if (f54mPassed)
                 f57dShaman->ResetGCD(spell);
 
                 uint32 const healthBefore = f57dShaman->GetHealth();
-                uint32 const manaBefore =
-                    f57dShaman->GetPower(POWER_MANA);
+                uint32 const manaBefore = f57dShaman->GetPower(POWER_MANA);
                 bool const spellReadyBefore = f57dShaman->IsSpellReady(spell);
-                bool const noGcdBefore = !f57dShaman->HasGCD(spell);
                 float otherThreatBefore[3] = {};
                 float tankThreatBefore[3] = {};
                 bool hostilesReady = true;
@@ -17580,69 +17620,111 @@ if (f54mPassed)
                 uint64 const actionId = 0xF57D0001ULL + index;
                 uint64 const encounterId = 0xF57D1001ULL + index;
                 PlayerAI* const previousAI = f57dShaman->AI();
-                SimulatorDeferredSpellAdmissionAI adapter(
-                    f57dShaman, true, actionId, encounterId);
-                f57dShaman->SetAI(&adapter);
-                SpellCastResult const castResult =
-                    referencesSeeded
-                        ? f57dShaman->CastSpell(f57dShaman, spell, false)
-                        : SPELL_FAILED_ERROR;
-                bool const rejectedAtPrepare = castResult == SPELL_FAILED_ERROR;
-                if (rejectedAtPrepare)
-                    ++f57dPrepareRejected;
-                if (adapter.intentCalls == 1)
-                    ++f57dIntentSeen;
-                if (adapter.authorizeCalls == 0)
-                    ++f57dAuthorizationSkipped;
+                SimulatorSpellLifecycleProbeAI probe(
+                    f57dShaman, actionId, encounterId);
+                f57dShaman->SetAI(&probe);
+                bool const noAdmissionCapability =
+                    dynamic_cast<PlayerSpellCastAdmission*>(
+                        f57dShaman->AI()) == nullptr;
+                f57dNoAdmissionCapability =
+                    f57dNoAdmissionCapability && noAdmissionCapability;
 
-                // If a future Core change admits any of these spells, cancel
-                // that cast before advancing its SpellEvent queue. The fixture
-                // must never accidentally apply a real Heal as part of a
-                // negative admission regression.
-                if (f57dShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-                    f57dShaman->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-                auto countF57dQueuedEvents = [&]() -> uint32
+                SpellCastResult const castResult = referencesSeeded
+                    ? f57dShaman->CastSpell(f57dShaman, spell, false)
+                    : SPELL_FAILED_ERROR;
+                bool const castAccepted = castResult == SPELL_CAST_OK;
+                if (castAccepted)
+                    ++f57dCastAccepted;
+                bool const prepareObserved =
+                    probe.prepareCalls == 1 &&
+                    probe.preparedSpellId == spellId &&
+                    probe.coreTargetGuidAtPrepare ==
+                        f57dShaman->GetObjectGuid().GetRawValue() &&
+                    !probe.preparedEngineAction;
+                if (prepareObserved)
+                    ++f57dPrepareObserved;
+
+                Spell* const queuedSpell =
+                    f57dShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                bool const queuedPreparing =
+                    castAccepted && queuedSpell && queuedSpell->m_spellInfo &&
+                    queuedSpell->m_spellInfo->Id == spellId &&
+                    queuedSpell->getState() == SPELL_STATE_PREPARING &&
+                    queuedSpell->GetCastTime() == 1500 &&
+                    queuedSpell->m_targets.getUnitTargetGuid() ==
+                        f57dShaman->GetObjectGuid();
+                if (queuedPreparing)
+                    ++f57dQueuedPreparing;
+
+                bool const gcdApplicable =
+                    spell->StartRecoveryTime > 0 ||
+                    spell->StartRecoveryCategory != 0;
+                bool const gcdCommittedAtPrepare =
+                    !gcdApplicable || f57dShaman->HasGCD(spell);
+                if (gcdCommittedAtPrepare)
+                    ++f57dGcdCommittedAtPrepare;
+
+                auto countQueuedEvents = [&]() -> uint32
                 {
+                    if (!queuedSpell)
+                        return 0;
                     uint32 count = 0;
                     for (auto const& event : f57dShaman->m_Events.GetEvents())
                     {
                         SpellEvent* const spellEvent =
                             dynamic_cast<SpellEvent*>(event.second);
-                        Spell* const pendingSpell =
-                            spellEvent ? spellEvent->GetSpell() : nullptr;
-                        if (pendingSpell &&
-                            GetSimulatorSpellTraceActionId(pendingSpell) == actionId)
+                        if (spellEvent && spellEvent->GetSpell() == queuedSpell)
                             ++count;
                     }
                     return count;
                 };
-                for (uint32 tick = 0;
-                     countF57dQueuedEvents() != 0 && tick < 20;
-                     ++tick)
-                    f57dShaman->Unit::Update(50, 50);
-                bool const eventsReaped = countF57dQueuedEvents() == 0;
-                if (eventsReaped)
-                    ++f57dEventsReaped;
+                bool const eventQueued = countQueuedEvents() == 1;
+                if (eventQueued)
+                    ++f57dEventsQueued;
 
-                bool const terminalFailedOnce =
-                    adapter.terminalCalls == 1 &&
-                    adapter.terminalActionId == actionId &&
-                    adapter.terminalEncounterId == encounterId &&
-                    adapter.terminalEngineAction &&
-                    !adapter.terminalSuccess &&
-                    !adapter.terminalInterrupted;
-                if (terminalFailedOnce)
-                    ++f57dTerminalFailedOnce;
+                bool interruptIssued = false;
+                if (queuedSpell &&
+                    f57dShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) ==
+                        queuedSpell)
+                {
+                    f57dShaman->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                    interruptIssued = true;
+                    ++f57dInterruptIssued;
+                }
                 bool const currentSpellCleared =
                     f57dShaman->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
                 if (currentSpellCleared)
                     ++f57dCurrentSpellCleared;
 
+                bool const interruptedTerminalOnce =
+                    probe.finishCalls == 1 &&
+                    probe.finishedActionId == actionId &&
+                    probe.finishedEncounterId == encounterId &&
+                    probe.finishedSpellId == spellId &&
+                    probe.finishedTargetGuid ==
+                        f57dShaman->GetObjectGuid().GetRawValue() &&
+                    probe.finishedInterrupted &&
+                    !probe.finishedSuccessfully &&
+                    !probe.finishedEngineAction;
+                if (interruptedTerminalOnce)
+                    ++f57dInterruptedTerminalOnce;
+
+                for (uint32 tick = 0;
+                     countQueuedEvents() != 0 && tick < 20;
+                     ++tick)
+                    f57dShaman->Unit::Update(50, 50);
+                bool const eventsReaped = countQueuedEvents() == 0;
+                if (eventsReaped)
+                    ++f57dEventsReaped;
+
+                bool const gcdResetOnInterrupt =
+                    !gcdApplicable || !f57dShaman->HasGCD(spell);
+                if (gcdResetOnInterrupt)
+                    ++f57dGcdResetOnInterrupt;
+
                 uint32 const healthAfter = f57dShaman->GetHealth();
-                uint32 const manaAfter =
-                    f57dShaman->GetPower(POWER_MANA);
+                uint32 const manaAfter = f57dShaman->GetPower(POWER_MANA);
                 bool const spellReadyAfter = f57dShaman->IsSpellReady(spell);
-                bool const noGcdAfter = !f57dShaman->HasGCD(spell);
                 float threatDelta = 0.0f;
                 for (uint32 hostileIndex = 0; hostileIndex < 3; ++hostileIndex)
                 {
@@ -17663,7 +17745,7 @@ if (f54mPassed)
                 bool const noSideEffects =
                     healthAfter == healthBefore && manaAfter == manaBefore &&
                     threatDelta < 0.01f && spellReadyBefore && spellReadyAfter &&
-                    noGcdBefore && noGcdAfter;
+                    gcdResetOnInterrupt;
                 if (noSideEffects)
                     ++f57dNoSideEffects;
 
@@ -17688,21 +17770,24 @@ if (f54mPassed)
                     ++f57dReferenceCleanup;
 
                 f57dShaman->SetAI(previousAI);
-                bool const adapterRestored = f57dShaman->AI() == previousAI;
-                if (adapterRestored)
-                    ++f57dAdapterRestored;
+                bool const probeRestored = f57dShaman->AI() == previousAI;
+                if (probeRestored)
+                    ++f57dProbeRestored;
                 f57dShaman->SetHealth(originalHealth);
                 f57dShaman->SetPower(POWER_MANA, originalMana);
                 f57dShaman->RemoveSpellCooldown(spell, false);
                 if (spell->Category)
-                    f57dShaman->RemoveSpellCategoryCooldown(spell->Category, false);
+                    f57dShaman->RemoveSpellCategoryCooldown(
+                        spell->Category, false);
                 f57dShaman->ResetGCD(spell);
 
-                bool const rankPassed = referencesSeeded && rejectedAtPrepare &&
-                    adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
-                    terminalFailedOnce && currentSpellCleared && eventsReaped &&
-                    referencesRetained && noSideEffects && referenceRowsClean &&
-                    adapterRestored;
+                bool const rankPassed = referencesSeeded &&
+                    noAdmissionCapability && castAccepted && prepareObserved &&
+                    queuedPreparing && interruptIssued &&
+                    interruptedTerminalOnce && currentSpellCleared &&
+                    eventQueued && eventsReaped && noSideEffects &&
+                    gcdCommittedAtPrepare && gcdResetOnInterrupt &&
+                    referencesRetained && referenceRowsClean && probeRestored;
                 if (rankPassed)
                     ++f57dRanksValidated;
                 else
@@ -17726,26 +17811,32 @@ if (f54mPassed)
     f57dCleanup = f57dSessionCleaned && f57dPlayerDetached &&
         f57dReferenceCleanup == 6;
     f57dPassed = f57dShamanCreated && f57dSpellbookReady &&
-        f57dRanksAttempted == 6 && f57dRanksValidated == 6 &&
-        f57dPrepareRejected == 6 && f57dIntentSeen == 6 &&
-        f57dAuthorizationSkipped == 6 && f57dTerminalFailedOnce == 6 &&
-        f57dCurrentSpellCleared == 6 && f57dEventsReaped == 6 &&
-        f57dNoSideEffects == 6 && f57dReferencesRetained == 6 &&
-        f57dAdapterRestored == 6 && f57dCleanup;
+        f57dNoAdmissionCapability && f57dRanksAttempted == 6 &&
+        f57dRanksValidated == 6 && f57dCastAccepted == 6 &&
+        f57dPrepareObserved == 6 && f57dQueuedPreparing == 6 &&
+        f57dInterruptIssued == 6 && f57dInterruptedTerminalOnce == 6 &&
+        f57dCurrentSpellCleared == 6 && f57dEventsQueued == 6 &&
+        f57dEventsReaped == 6 && f57dNoSideEffects == 6 &&
+        f57dGcdCommittedAtPrepare == 6 && f57dGcdResetOnInterrupt == 6 &&
+        f57dReferencesRetained == 6 && f57dProbeRestored == 6 &&
+        f57dCleanup;
     sLog.Out(LOG_BASIC, f57dPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F57d all-rank Shaman Lesser Healing Wave Prepare veto: shamanCreated=%u spellbook=%u ranksAttempted=%u ranksValidated=%u prepareRejected=%u intentSeen=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventsReaped=%u noSideEffects=%u referencesRetained=%u adapterRestored=%u referenceCleanup=%u badSpell=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
+        "[PartyBotSimulator] F57d all-rank Shaman LHW ordinary Core lifecycle: shamanCreated=%u spellbook=%u noAdmissionCapability=%u ranksAttempted=%u ranksValidated=%u castAccepted=%u prepareObserved=%u queuedPreparing=%u interruptIssued=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventsQueued=%u eventsReaped=%u noImpact=%u gcdCommittedAtPrepare=%u gcdResetOnInterrupt=%u referencesRetained=%u probeRestored=%u referenceCleanup=%u badSpell=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
         f57dShamanCreated ? 1u : 0u, f57dSpellbookReady ? 1u : 0u,
-        f57dRanksAttempted, f57dRanksValidated, f57dPrepareRejected,
-        f57dIntentSeen, f57dAuthorizationSkipped, f57dTerminalFailedOnce,
-        f57dCurrentSpellCleared, f57dEventsReaped, f57dNoSideEffects,
-        f57dReferencesRetained, f57dAdapterRestored, f57dReferenceCleanup,
+        f57dNoAdmissionCapability ? 1u : 0u,
+        f57dRanksAttempted, f57dRanksValidated, f57dCastAccepted,
+        f57dPrepareObserved, f57dQueuedPreparing, f57dInterruptIssued,
+        f57dInterruptedTerminalOnce, f57dCurrentSpellCleared,
+        f57dEventsQueued, f57dEventsReaped, f57dNoSideEffects,
+        f57dGcdCommittedAtPrepare, f57dGcdResetOnInterrupt,
+        f57dReferencesRetained, f57dProbeRestored, f57dReferenceCleanup,
         f57dBadSpellId, f57dSessionCleaned ? 1u : 0u,
         f57dPlayerDetached ? 1u : 0u, f57dCleanup ? 1u : 0u);
     if (f57dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: every Shaman Lesser Healing Wave rank was rejected by the real Core Prepare path before authorization, with no Heal/Mana/threat/cooldown/GCD side effects, no surviving SpellEvent, exact terminal correlation and complete threat/session cleanup. Unexpectedly admitted casts were interrupted before the simulator advanced the event queue.");
+            "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without PlayerSpellCastAdmission; each reached PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped its SpellEvent with full threat/reference/session cleanup.");
 
-        // F56ak: prove ordinary Core timed-cast/interrupt parity for every
+// F56ak: prove ordinary Core timed-cast/interrupt parity for every
     // audited Holy Light rank. F56aj independently proves the Bot's instant-only
     // threat estimator remains Unknown for all nine ranks. This fixture does
     // not install PlayerSpellCastAdmission: Core accepts the ordinary Player
@@ -25020,7 +25111,7 @@ if (f54mPassed)
     if (!f54oPassed || !f56aiPassed || !f56ajPassed || !f56akPassed || !f56alPassed || !f56amPassed || !f56anPassed || !f56aoPassed || !f57aPassed || !f57bPassed || !f57cPassed || !f57dPassed || !f54vPassed || !f55cPassed || !f54qPassed || !f54rPassed || !f54sPassed || !f54tPassed || !f54uPassed || !f67aPassed || !f58iPassed || !f58jPassed || !f58mPassed || !f58mCleanupPassed || !f58nPassed || !f58oPassed || !f58pPassed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F56ak all-rank Holy Light Prepare veto, F56al Core Holy Light self-Heal impact/threat parity, F56am distinct-recipient impact/threat isolation, F56an Group-member direct-Heal Prepare context, F56ao same-Group member Holy Light impact/threat, F57c all-rank LHW profile and F57d all-rank Prepare veto), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
+                 "[PartyBotSimulator] A required Core spell-admission lifecycle (including F56ai all-rank Holy Light profile, F56aj all-rank timed-cast estimator veto, F56ak all-rank Holy Light ordinary Core lifecycle, F56al Core Holy Light self-Heal impact/threat parity, F56am distinct-recipient impact/threat isolation, F56an Group-member direct-Heal Prepare context, F56ao same-Group member Holy Light impact/threat, F57b Shaman LHW Core lifecycle, F57c all-rank LHW profile and F57d all-rank Shaman LHW ordinary Core lifecycle), F58i target-transition, F58m source-membership or F58n/F58o/F58p direct-spell safety fixture failed; refusing aggregate runtime success.");
         return false;
     }
     return true;

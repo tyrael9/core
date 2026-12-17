@@ -1334,6 +1334,30 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F57a kept the cast-time Heal forecast U
     exit 1
 fi
 
+f57b_line="$(grep -F '[PartyBotSimulator] F57b ordinary Shaman LHW Core lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "shamanCreated=1" "spellbook=1" "profile=1" "castTimeMs=1500" "nonCasterTarget=1" "hostilesSeeded=1" "noAdmissionCapability=1" "castAccepted=1" "prepareObserved=1" "queuedPreparing=1" "interruptIssued=1" "interruptedTerminalOnce=1" "currentSpellCleared=1" "eventQueued=1" "eventReaped=1" "noImpact=1" "gcdCommittedAtPrepare=1" "gcdResetOnInterrupt=1" "refsRetained=1" "threatRowsCleaned=1" "otherRowsPreserved=1" "probeRestored=1" "sessionCleaned=1" "playerDetached=1" "cleanup=1"; do
+    if [[ -z "$f57b_line" || "$f57b_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F57b ordinary Core lifecycle assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F57b ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
+f57d_line="$(grep -F '[PartyBotSimulator] F57d all-rank Shaman LHW ordinary Core lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "shamanCreated=1" "spellbook=1" "noAdmissionCapability=1" "ranksAttempted=6" "ranksValidated=6" "castAccepted=6" "prepareObserved=6" "queuedPreparing=6" "interruptIssued=6" "interruptedTerminalOnce=6" "currentSpellCleared=6" "eventsQueued=6" "eventsReaped=6" "noImpact=6" "gcdCommittedAtPrepare=6" "gcdResetOnInterrupt=6" "referencesRetained=6" "probeRestored=6" "referenceCleanup=6" "badSpell=0" "sessionCleaned=1" "playerDetached=1" "cleanup=1"; do
+    if [[ -z "$f57d_line" || "$f57d_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F57d ordinary Core lifecycle assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F57d ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f56ak_line="$(grep -F '[PartyBotSimulator] F56ak all-rank Paladin Holy Light ordinary Core timed-cast lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
 for expected in "paladinCreated=1" "spellbook=1" "noAdmissionCapability=1" "ranksAttempted=9" "ranksValidated=9" "castAccepted=9" "prepareObserved=9" "queuedPreparing=9" "interruptIssued=9" "interruptedTerminalOnce=9" "currentSpellCleared=9" "eventsReaped=9" "noSideEffects=9" "gcdCommittedAtPrepare=9" "gcdResetOnInterrupt=9" "referencesRetained=9" "probeRestored=9" "referenceCleanup=9" "badSpell=0" "sessionCleaned=1" "playerDetached=1" "cleanup=1"; do
     if [[ -z "$f56ak_line" || "$f56ak_line" != *"$expected"* ]]; then

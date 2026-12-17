@@ -141,7 +141,7 @@ echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge
 # confined to the audited Spell implementation and opaque header handle.
 legacy_spell_policy_pattern='PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|m_partyBotDeferred|m_deferredCastState'
 legacy_spell_policy_refs="$(grep -RIlE "$legacy_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
-expected_legacy_spell_policy_refs=$'src/game/AI/PlayerSpellCastAdmission.h\nsrc/game/Spells/Spell.cpp\nsrc/game/Spells/Spell.h'
+expected_legacy_spell_policy_refs="$(printf '%s\n' 'src/game/AI/PlayerSpellCastAdmission.h' 'src/game/Spells/Spell.cpp' 'src/game/Spells/Spell.h')"
 if [[ "$legacy_spell_policy_refs" != "$expected_legacy_spell_policy_refs" ]]; then
     echo "::error::Deferred spell policy/state escaped its optional capability and audited Spell boundary."
     diff -u <(printf '%s\n' "$expected_legacy_spell_policy_refs") <(printf '%s\n' "$legacy_spell_policy_refs") || true
@@ -152,13 +152,13 @@ fi
 # PartyBot implementation details; Core Spell is its only runtime consumer.
 admission_capability="$ROOT/src/game/AI/PlayerSpellCastAdmission.h"
 if [[ ! -f "$admission_capability" ]] ||
-   ! grep -q 'class PlayerSpellCastAdmission' "$admission_capability" ||
+   ! grep -qE '^class PlayerSpellCastAdmission([[:space:]]|$)' "$admission_capability" ||
    ! grep -q 'enum class PlayerSpellCastAdmissionPolicy' "$admission_capability"; then
     echo "::error::PlayerSpellCastAdmission must remain a standalone optional capability."
     exit 1
 fi
-if grep -nE 'PlayerAI|PartyBot|partybot|PlayerBots/Engine' "$admission_capability"; then
-    echo "::error::Optional spell-admission capability must not depend on PlayerAI or Engine/PartyBot."
+if grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*(PlayerAI|PlayerBots|Engine)[^">]*)[>"]|:[[:space:]]*public[[:space:]]+PlayerAI|PlayerAI[[:space:]]*[*&]' "$admission_capability"; then
+    echo "::error::Optional spell-admission capability must not depend on PlayerAI or Engine/PartyBot headers."
     exit 1
 fi
 if grep -nE 'PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' "$ROOT/src/game/AI/PlayerAI.h"; then

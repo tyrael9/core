@@ -1305,20 +1305,8 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54o rejected a wrong same-Group recipi
     exit 1
 fi
 
-# F55b must execute its Core-owned live Group/map/instance impact validator on
-# the successful F54o path. This positive marker complements pure negative
-# contract tests; it does not claim a live Group-drift rejection fixture.
-f55b_context_line="$(grep -F '[PartyBotSpellAdmission] impact Group/map/instance context accepted: spell=19236' "$LOG_FILE" | tail -n 1 || true)"
-if [[ -z "$f55b_context_line" ]]; then
-    echo "[PartyBotSimulator] F55b live Core impact-context acceptance marker was not found." | tee -a "$LOG_FILE"
-    exit 1
-fi
-for expected in "groupSame=1" "memberBoth=1" "mapSame=1" "liveBoth=1" "aliveBoth=1"; do
-    if [[ "$f55b_context_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F55b live impact-context assertion missing $expected." | tee -a "$LOG_FILE"
-        exit 1
-    fi
-done
+# F54o now uses ordinary Core casting and has no admission capability.
+# The legacy F55b Group-drift fixture retains only its negative impact-context check.
 f55b_line="$(grep -F '[PartyBotSimulator] F55b queued self-heal Group drift:' "$LOG_FILE" | tail -n 1 || true)"
 for expected in "gate=1" "castAccepted=1" "queuedBeforeRemoval=1" "selfTargetPreserved=1" "memberRemoved=1" "casterStillLive=1" "coreGateReached=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "groupRestored=1" "subgroupRestored=1" "leaderRestored=1" "assistantRestored=1" "instanceValidRestored=1" "locationRestored=1" "adapterRestored=1"; do
     if [[ "$f55b_line" != *"$expected"* ]]; then

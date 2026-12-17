@@ -87,6 +87,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "AI/PlayerAI.h"
+#include "AI/PlayerSpellCastAdmission.h"
 #include "PlayerBots/PartyBotAI.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "PlayerBots/PlayerBotMgr.h"
@@ -1607,7 +1608,7 @@ bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Pl
         (!requiredSpellId || player->HasSpell(requiredSpellId));
 }
 
-class SimulatorDeferredSpellAdmissionAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
+class SimulatorDeferredSpellAdmissionAI final : public PlayerAI, public PlayerSpellCastAdmission, public SimulatorSpellLifecycleProbe
 {
 public:
     explicit SimulatorDeferredSpellAdmissionAI(
@@ -17957,7 +17958,7 @@ if (f54mPassed)
     if (f56akPaladin && f56akSpellbookReady && f56alHolyLight)
     {
         f56alNoAdmissionAdapter =
-            dynamic_cast<SimulatorDeferredSpellAdmissionAI*>(
+            dynamic_cast<PlayerSpellCastAdmission*>(
                 f56akPaladin->AI()) == nullptr;
         f56alProfileReady =
             f56akPaladin->HasSpell(f56alHolyLight->Id) &&
@@ -18363,7 +18364,7 @@ if (f54mPassed)
     {
         f56amRecipientGuid = f56amRecipient->GetObjectGuid();
         f56amNoAdmissionAdapter =
-            dynamic_cast<SimulatorDeferredSpellAdmissionAI*>(
+            dynamic_cast<PlayerSpellCastAdmission*>(
                 f56akPaladin->AI()) == nullptr;
         f56amProfileReady =
             f56akPaladin->HasSpell(f56amHolyLight->Id) &&
@@ -19072,7 +19073,7 @@ if (f54mPassed)
         SimulatorActor casterDecoy;
 
         noAdmissionAdapter = f56anPaladin &&
-            dynamic_cast<SimulatorDeferredSpellAdmissionAI*>(
+            dynamic_cast<PlayerSpellCastAdmission*>(
                 f56anPaladin->AI()) == nullptr;
         membershipReady = f56anMapCreated && f56anGroupReady &&
             f56anGroup && f56anGroupRegisteredAtCapture &&

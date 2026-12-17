@@ -27,15 +27,7 @@ class WorldObject;
 class Unit;
 class Creature;
 class Player;
-class Spell;
 class SpellEntry;
-
-enum class PlayerSpellCastAdmissionPolicy : uint8
-{
-    Unmanaged,
-    // Existing healer-only contract: the resolved recipient must be the caster.
-    DeferEffectsUntilImpact,
-};
 
 class PlayerAI
 {
@@ -49,21 +41,6 @@ class PlayerAI
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
 
-        // Opt-in only for an Engine root spell whose adapter has explicitly
-        // requested Core to defer irreversible effects until its resolved target
-        // set is available. Ordinary Player casts remain unmanaged.
-        virtual PlayerSpellCastAdmissionPolicy OnSpellCastAdmissionIntent(
-            Spell const* /*spell*/)
-        {
-            return PlayerSpellCastAdmissionPolicy::Unmanaged;
-        }
-        // Called on the owning Map thread after Core has resolved the real
-        // per-effect target set but before GCD/cooldown, power, procs, threat or
-        // spell effects are committed. False rejects the cast without those effects.
-        virtual bool OnSpellCastPreImpactAuthorize(Spell const* /*spell*/)
-        {
-            return false;
-        }
         // Notify observers only when the Core changes a Player between alive and dead.
         virtual void OnAliveStateChanged(bool /*wasAlive*/, bool /*isAlive*/) {}
         // Called after Core applies one hit to a Player; values are actual health before/after.

@@ -13,6 +13,19 @@ CONFIG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
 
 : >"$LOG_FILE"
 
+PLAYER_AI_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
+PLAYER_ADMISSION_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
+if grep -Eq 'PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' "$PLAYER_AI_HEADER"; then
+    echo "[PartyBotSimulator] Deferred-spell admission leaked back into generic PlayerAI." | tee -a "$LOG_FILE"
+    exit 1
+fi
+if ! grep -Fq "class PlayerSpellCastAdmission" "$PLAYER_ADMISSION_HEADER"; then
+    echo "[PartyBotSimulator] The optional PlayerSpellCastAdmission capability is missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: deferred-spell admission is an optional capability, not part of generic PlayerAI." | tee -a "$LOG_FILE"
+
+
 if [[ -z "${PARTYBOT_SIMULATOR_DATA_URL:-}" && -z "${PARTYBOT_SIMULATOR_DATA_SHA256:-}" ]]; then
     echo "[PartyBotSimulator] Runtime test skipped: configure repository secrets PARTYBOT_SIMULATOR_DATA_URL and PARTYBOT_SIMULATOR_DATA_SHA256." | tee -a "$LOG_FILE"
     exit 0

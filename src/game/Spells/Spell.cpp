@@ -33,6 +33,7 @@
 #include "SpellMgr.h"
 #include "Player.h"
 #include "PlayerAI.h"
+#include "AI/PlayerSpellCastAdmission.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
 #include "Pet.h"
@@ -3465,8 +3466,12 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         {
             if (PlayerAI* ai = player->AI())
             {
+                PlayerSpellCastAdmission* admissionProvider =
+                    dynamic_cast<PlayerSpellCastAdmission*>(ai);
                 PlayerSpellCastAdmissionPolicy const admission =
-                    ai->OnSpellCastAdmissionIntent(this);
+                    admissionProvider
+                        ? admissionProvider->OnSpellCastAdmissionIntent(this)
+                        : PlayerSpellCastAdmissionPolicy::Unmanaged;
                 if (admission == PlayerSpellCastAdmissionPolicy::DeferEffectsUntilImpact)
                 {
                     m_deferredCastState.reset(new SpellDeferredCastState());
@@ -4130,7 +4135,10 @@ bool Spell::CommitPartyBotDeferredEffects()
 
     Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr;
     PlayerAI* ai = player ? player->AI() : nullptr;
-    if (!ai || !ai->OnSpellCastPreImpactAuthorize(this))
+    PlayerSpellCastAdmission* admissionProvider =
+        ai ? dynamic_cast<PlayerSpellCastAdmission*>(ai) : nullptr;
+    if (!admissionProvider ||
+        !admissionProvider->OnSpellCastPreImpactAuthorize(this))
         return false;
 
     // Only the legacy direct-Heal compatibility path remains deferred.

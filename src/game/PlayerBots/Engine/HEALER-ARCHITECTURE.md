@@ -17,7 +17,7 @@ The branch already contains useful shared infrastructure:
 - `HealingForecast` models ordered Heal/Damage events and lower/upper outcome bounds. HoT tick values preserve Core random-dither bounds rather than inventing an exact future tick.
 - `PartyCoordinator` Heal reservations remain a legacy Map/instance-local execution/cache mechanism. The canonical cross-Map responsibility is now a Group/Raid-wide `GroupRaidAssignmentAuthority` assignment with value-only spell/coverage metadata. Multiple healer Bots may own distinct coverage slots for the same recipient; a collision on one exact slot has one winner. A target-wide exclusive lock would be a regression.
 - `Action::EstimateThreatImpact` defaults to `Unknown`; the threat budget accepts only an epoch-matched complete estimate or explicit `NoThreat`. Unknown/incomplete fan-out remains fail-closed.
-- `PlayerAI` retains generic passive lifecycle observations. Spell-admission policy is not part of the generic `PlayerAI` contract: Core discovers the separate optional `PlayerSpellCastAdmission` capability only when a specific AI implements it. F57a's ordinary Player cast/interrupt fixture demonstrates that the Bot's timed-Heal forecast remains fail-closed without giving generic Core Spell a PartyBot-specific admission veto.
+- `PlayerAI` exposes generic spell lifecycle/admission hooks, but admission is opt-in and the defaults do not authorize a cast.
 
 These are shared mechanisms, not yet a complete shared healer implementation. Important current Priest-only gates remain:
 

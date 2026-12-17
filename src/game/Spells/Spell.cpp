@@ -4098,38 +4098,17 @@ bool Spell::IsPartyBotDeferredDirectDamageImpactContextCurrent() const
 
 bool Spell::IsSafePartyBotDeferredDirectDamageShape(bool requireResolvedTargets) const
 {
+    // Immutable DBC facts are checked by the owning-Map PartyBotAI
+    // preflight before the normal action dispatch can create this Spell.
+    // Core retains cast-instance and resolved-target validation here.
     if (!m_casterUnit || !m_casterUnit->IsPlayer() ||
         !m_deferredCastState->directDamageEffectsRequested ||
         m_IsTriggeredSpell || m_triggeredByAuraSpell ||
         m_CastItem || m_spellScript || !m_spellInfo ||
-        m_spellInfo->ScriptId != 0 || m_spellInfo->speed != 0.0f ||
         m_channeled || m_autoRepeat ||
-        !m_spellInfo->IsDirectDamageSpell() ||
-        m_spellInfo->IsReflectableSpell() ||
-        m_spellInfo->IsAreaOfEffectSpell() ||
-        m_spellInfo->CanTriggerWeaponProcs() ||
-        m_spellInfo->HasDirectThreatIncreaseEffect() ||
-        m_spellInfo->EquippedItemClass != -1 ||
-        m_spellInfo->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
-        m_spellInfo->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
-        m_spellInfo->EffectImplicitTargetB[0] != 0 ||
-        m_spellInfo->EffectRadiusIndex[0] != 0 ||
-        m_spellInfo->EffectChainTarget[0] > 1 ||
-        m_spellInfo->EffectTriggerSpell[0] != 0 ||
-        m_spellInfo->EffectTriggerSpell[1] != 0 ||
-        m_spellInfo->EffectTriggerSpell[2] != 0 ||
-        m_spellInfo->Effect[1] != 0 || m_spellInfo->Effect[2] != 0 ||
-        m_spellInfo->EffectImplicitTargetA[1] != 0 ||
-        m_spellInfo->EffectImplicitTargetA[2] != 0 ||
-        m_spellInfo->EffectImplicitTargetB[1] != 0 ||
-        m_spellInfo->EffectImplicitTargetB[2] != 0 ||
         m_targets.getGOTargetGuid() || m_targets.getItemTargetGuid() ||
         m_targets.getCorpseTargetGuid())
         return false;
-
-    for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
-        if (m_spellInfo->Reagent[index] || m_spellInfo->ReagentCount[index])
-            return false;
 
     Unit* target = m_targets.getUnitTarget();
     Creature* hostile = target ? target->ToCreature() : nullptr;

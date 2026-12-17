@@ -211,6 +211,39 @@ if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/
 fi
 echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell state."
 
+# Direct-damage DBC policy belongs to the owning-Map PartyBot preflight.
+# Spell's remaining helper is limited to cast-instance and resolved-target facts.
+direct_damage_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+if ! grep -qF 'IsSupportedPartyBotDirectDamageSpellProfile(spell)' "$direct_damage_preflight"; then
+    echo "::error::Direct-damage DBC profile must be checked by PartyBotAI before ordinary Core dispatch."
+    exit 1
+fi
+for direct_damage_profile_fact in \
+    'spell->ScriptId != 0' \
+    'spell->speed != 0.0f' \
+    '!spell->IsDirectDamageSpell()' \
+    'spell->IsReflectableSpell()' \
+    'spell->IsAreaOfEffectSpell()' \
+    'spell->CanTriggerWeaponProcs()' \
+    'spell->HasDirectThreatIncreaseEffect()' \
+    'spell->EquippedItemClass != -1' \
+    'spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE' \
+    'spell->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY' \
+    'spell->EffectChainTarget[0] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$direct_damage_profile_fact" "$direct_damage_preflight"; then
+        echo "::error::PartyBotAI direct-damage profile lost a static SpellEntry constraint: $direct_damage_profile_fact"
+        exit 1
+    fi
+done
+direct_damage_spell_shape="$(sed -n '/bool Spell::IsSafePartyBotDeferredDirectDamageShape/,/^}/p' "$ROOT/src/game/Spells/Spell.cpp")"
+if printf '%s\n' "$direct_damage_spell_shape" | grep -nE 'm_spellInfo->(ScriptId|speed|IsDirectDamageSpell|IsReflectableSpell|IsAreaOfEffectSpell|CanTriggerWeaponProcs|HasDirectThreatIncreaseEffect|EquippedItemClass|Effect\[|EffectImplicitTarget|EffectRadiusIndex|EffectChainTarget|EffectTriggerSpell|Reagent|ReagentCount)'; then
+    echo "::error::Core Spell direct-damage shape helper must not own immutable DBC profile policy."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: static direct-damage DBC profile is owned by PartyBotAI preflight; Core retains cast-instance/target validation."
+
 # The implementation-private deferred state must not acquire a second owner.
 # Keep its declaration/opaque handle confined to generic Core Spell itself;
 # PlayerAI supplies the legacy admission policy, while the Engine observes only

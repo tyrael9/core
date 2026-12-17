@@ -1344,6 +1344,10 @@ The five-Player Core fixture retains the A attack candidate, changes the MainTan
 
 **Boundary:** this accepts bounded MainTank-assist intent continuity and the regressions above. It does not complete autonomous DPS, add damage/threat-budget actions, class/resource rotations, or register any combat strategy.
 
+## F66n — direct-damage profile moves to owning-Map preflight (source-integrated; Trusted validation pending)
+
+The static Smite SpellEntry eligibility gate is now evaluated by `PartyBotAI::GetDirectDamagePreflightRejectionReason()` before threat reservation and Core Spell creation. The Core deferred direct-damage helper no longer rechecks immutable DBC effects, target selectors, proc metadata or reagent rows; it retains only cast-instance and resolved-target checks. The boundary ratchet requires the static profile checks to remain in the adapter and absent from the Spell helper. This is one ownership split, not proof that Bot-issued direct damage already uses the fully ordinary Core transaction: the deferred admission hook and impact callback remain in this stage.
+
 ## F66a — loaded direct-damage SpellEntry profile discovery (class-skill inventory passed; player acquisition unresolved)
 
 F65b is aggregate accepted by Trusted [#47750875481](https://github.com/tyrael9/core/actions/runs/47750875481); F66 is unblocked, but no DPS damage action exists.

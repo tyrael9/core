@@ -152,6 +152,8 @@ Recommended order:
 - Corrected source/test head [5b2081c](https://github.com/tyrael9/core/commit/5b2081cd288efb28f6a0cee2449c5175c659203d) passed pure Engine tests, the generic Core boundary check, report-collector tests and Configure in Trusted push [#49941374237](https://github.com/tyrael9/core/actions/runs/49941374237) and PR-safe [#49941384815](https://github.com/tyrael9/core/actions/runs/49941384815). Both server builds were still in progress at the latest status check; the Trusted simulator and PR-safe harness/secret checks had not started. The earlier [#49936078362](https://github.com/tyrael9/core/actions/runs/49936078362) ARM64 build succeeded but its simulator failed on the obsolete post-prepare F66m expectation. Generic CI was skipped by path filtering.
 - Generic CI Build is skipped by branch path filtering and is not evidence of a successful code build. The dedicated PartyBot Core workflow is authoritative.
 - Preserve one Group/Raid tactical domain and one process-wide assignment authority; Maps/subgroups remain observation/execution partitions, never independent planners or assignment namespaces.
+- **F66n direct-damage static profile ownership — source-integrated; Trusted validation pending:** immutable Smite SpellEntry checks now run in the owning-Map PartyBotAI preflight. The generic Spell helper retains only per-cast mode and resolved-target validation; deferred admission/correlation and pre-impact authorization are not yet removed. The source ratchet checks both sides of this split. This does not close CBA-1/CBA-2 or authorize production DPS registration.
+
 ### CBA-2 — acceptance and regression (partially implemented; runtime acceptance pending)
 
 - [ ] Build the normal server and the separate simulator/test target.

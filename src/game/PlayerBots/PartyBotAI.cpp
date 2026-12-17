@@ -72,6 +72,37 @@ enum PartyBotSpells
 
 namespace
 {
+    // Keep the DBC-only contract beside the owning-Map Bot preflight.
+    // Spell retains only cast-instance and resolved-target checks; this profile
+    // is evaluated before Engine dispatch can create a Core Spell.
+    bool IsSupportedPartyBotDirectDamageSpellProfile(SpellEntry const* spell)
+    {
+        if (!spell || spell->ScriptId != 0 || spell->speed != 0.0f ||
+            !spell->IsDirectDamageSpell() || spell->IsReflectableSpell() ||
+            spell->IsAreaOfEffectSpell() || spell->CanTriggerWeaponProcs() ||
+            spell->HasDirectThreatIncreaseEffect() || spell->EquippedItemClass != -1 ||
+            spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE ||
+            spell->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY ||
+            spell->EffectImplicitTargetB[0] != 0 ||
+            spell->EffectRadiusIndex[0] != 0 ||
+            spell->EffectChainTarget[0] > 1 ||
+            spell->EffectTriggerSpell[0] != 0 ||
+            spell->EffectTriggerSpell[1] != 0 ||
+            spell->EffectTriggerSpell[2] != 0 ||
+            spell->Effect[1] != 0 || spell->Effect[2] != 0 ||
+            spell->EffectImplicitTargetA[1] != 0 ||
+            spell->EffectImplicitTargetA[2] != 0 ||
+            spell->EffectImplicitTargetB[1] != 0 ||
+            spell->EffectImplicitTargetB[2] != 0)
+            return false;
+
+        for (uint8 index = 0; index < MAX_SPELL_REAGENTS; ++index)
+            if (spell->Reagent[index] || spell->ReagentCount[index])
+                return false;
+
+        return true;
+    }
+
     PartyBotEngine::ExecutionAuthorityMode GetPartyBotExecutionAuthority(int32 simulatorOverride)
     {
         int32 const configuredValue = simulatorOverride >= 0
@@ -1912,6 +1943,8 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
 
     if (!spell || spell->Id != 585u)
         return "priest_smite_spell_entry_invalid";
+    if (!IsSupportedPartyBotDirectDamageSpellProfile(spell))
+        return "priest_smite_spell_profile_unsupported";
     if (!me->HasSpell(spellId))
         return "priest_smite_spell_not_known";
     if (!SpellMgr::IsSpellValid(spell, me, false))

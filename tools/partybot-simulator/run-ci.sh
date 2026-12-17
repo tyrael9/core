@@ -1551,25 +1551,20 @@ if ! grep -Fq "[PartyBotSimulator] PASS: an ordinary Paladin Player completed a 
     exit 1
 fi
 
-f54t_line="$(grep -F '[PartyBotSimulator] F54t detached Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
-for expected in "castAccepted=1" "queuedBeforeRemoval=1" "selectorChanged=1" "inputTargetChanged=1" "mapRemoved=1" "groupPreserved=1" "queuedGuidRetained=1" "coreCanceled=1" "authorizeSkipped=1" "terminalOnce=1" "terminalInterrupted=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "mapRestored=1" "worldRestored=1" "locationRestored=1" "groupRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "leaderRestored=1" "assistantRestored=1" "adapterRestored=1"; do
+f54t_line="$(grep -F '[PartyBotSimulator] F54t ordinary-Core detached Group recipient:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
+for expected in "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeRemoval=1" "selectorChanged=1" "inputTargetChanged=1" "mapRemoved=1" "groupPreserved=1" "queuedGuidRetained=1" "nativeTerminalObserved=1" "terminalMatched=1" "terminalOnce=1" "terminalInterrupted=1" "terminalSuccess=0" "terminalEngineAction=0" "terminalActionId=4115595273" "terminalEncounterId=4115595274" "terminalSpellId=19236" "terminalTargetMatchesCaster=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "gcdApplicable=1" "gcdCommittedAtPrepare=1" "gcdResetOnCancel=1" "spellReadyAfter=1" "noGcdAfter=1" "selectorRestored=1" "mapRestored=1" "worldRestored=1" "locationRestored=1" "groupRestored=1" "subgroupRestored=1" "instanceValidRestored=1" "leaderRestored=1" "assistantRestored=1" "probeRestored=1"; do
     if [[ "$f54t_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F54t detached-recipient assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F54t ordinary-Core detached-recipient assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-f54t_expected_guid="$(printf '%s\n' "$f54t_line" | sed -nE 's/.*expectedTargetGuid=([0-9]+).*/\1/p')"
+f54t_expected_guid="$(printf '%s\\n' "$f54t_line" | sed -nE 's/.*expectedTargetGuid=([0-9]+).*/\\1/p')"
 if [[ -z "$f54t_expected_guid" ]]; then
     echo "[PartyBotSimulator] F54t expected detached recipient GUID was not reported." | tee -a "$LOG_FILE"
     exit 1
 fi
-f54t_core_cancel="$(grep -F '[PartyBotSpellAdmission] update canceled deferred cast because explicit target is unavailable from caster map: spell=19236' "$LOG_FILE" | grep -F "targetGuid=$f54t_expected_guid" | grep -F 'targetUnit=0' | tail -n 1 || true)"
-if [[ -z "$f54t_core_cancel" ]]; then
-    echo "[PartyBotSimulator] F54t Core did not prove the retained explicit GUID resolved to no live world target." | tee -a "$LOG_FILE"
-    exit 1
-fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F54t detached a queued recipient from the live Map while retaining Group membership;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F54t detached-recipient PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F54t used an ordinary Core cast with no admission adapter;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F54t ordinary-Core detached-recipient PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 

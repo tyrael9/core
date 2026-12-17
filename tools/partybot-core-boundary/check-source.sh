@@ -358,6 +358,17 @@ for fixture_name in F57b F57d; do
 done
 echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
 
+# The deleted-target projectile fixture needs a deterministic live-target control.
+f54g_deleted_fixture="$(sed -n '/F54g deleted-target boundary:/,/F54n:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54g_deleted_fixture" ]] ||
+   ! grep -q 'SPELL_ATTR_EX3_ALWAYS_HIT' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedAlwaysHitApplied' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedSavedRootAttributesEx3' <<< "$f54g_deleted_fixture"; then
+    echo "::error::F54g deleted-target fixture must force the live control projectile to hit and restore the shared SpellEntry flags."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54g delayed-projectile control hit is deterministic and restores the DBC SpellEntry."
+
 f54q_fixture="$(sed -n '/F54q: exercise ordinary Core timed-cast interruption/,/F54r:/p' "$simulator_spell_fixtures")"
 if [[ -z "$f54q_fixture" ]] ||
    grep -nE 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls' <<< "$f54q_fixture" ||

@@ -1480,15 +1480,15 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-hea
 fi
 echo "[PartyBotSimulator] PASS: F55d rejected a deferred heal when a captured HostileReference threat value changed with an unchanged GUID set; authorization and deferred side effects remained blocked." | tee -a "$LOG_FILE"
 
-f54q_line="$(grep -F '[PartyBotSimulator] F54q queued deferred-cast interruption:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
-for expected in "castAccepted=1" "queuedBeforeCancel=1" "interruptApi=1" "currentSpellCleared=1" "spellFinished=1" "eventRetained=1" "terminalInterrupted=1" "authorizeSkipped=1" "terminalOnce=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "adapterRestored=1"; do
+f54q_line="$(grep -F '[PartyBotSimulator] F54q ordinary Core timed-cast interruption:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
+for expected in "timingProfile=1" "castTimeMs=1500" "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeCancel=1" "currentSpellObserved=1" "interruptApi=1" "currentSpellCleared=1" "spellFinished=1" "eventRetained=1" "terminalInterrupted=1" "terminalOnce=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "gcdCommittedAtPrepare=1" "gcdResetOnInterrupt=1" "spellReadyAfter=1" "noGcdAfter=1" "aiRestored=1" "castingTimeRestored=1"; do
     if [[ "$f54q_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F54q queued-cancellation assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F54q ordinary-Core interruption assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F54q canceled a queued deferred Core Spell before pre-impact authorization;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F54q queued-cancellation PASS marker was not found." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F54q used ordinary Core timed-cast interruption;" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F54q ordinary-Core interruption PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
 

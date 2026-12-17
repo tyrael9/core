@@ -358,4 +358,16 @@ for fixture_name in F57b F57d; do
 done
 echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
 
+f54q_fixture="$(sed -n '/F54q ordinary Core timed-cast interruption:/,/F54r:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54q_fixture" ]] ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls' <<< "$f54q_fixture" ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54q_fixture" ||
+   ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdCommittedAtPrepare' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdResetOnInterrupt' <<< "$f54q_fixture"; then
+    echo "::error::F54q must use a passive lifecycle probe and ordinary Core timed-cast interruption, not deferred admission."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54q interruption uses ordinary Core timed-cast lifecycle without admission policy."
+
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."

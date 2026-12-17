@@ -21053,18 +21053,28 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change; no deferred effects were committed.");
 
-    // F54q: interrupt the real deferred self-heal after prepare queued its
-    // SpellEvent but before the event can reach pre-impact authorization.
+    // F54q: exercise ordinary Core timed-cast interruption with the native
+    // Spell::prepare -> queued SpellEvent -> InterruptSpell -> terminal path.
+    // Bot policy is deliberately absent: a passive PlayerAI probe observes
+    // the ordinary Core lifecycle and never implements spell admission.
     uint64 const f54qActionId = 0xF54F0003ULL;
     uint64 const f54qEncounterId = 0xF54F0004ULL;
+    SpellEntry const* const f54qTimingProfile = sSpellMgr.GetSpellEntry(8004);
+    SpellEntry* const f54qMutableSpell =
+        const_cast<SpellEntry*>(f54nDesperatePrayer);
+    uint32 const f54qOriginalCastTimeIndex =
+        f54qMutableSpell ? f54qMutableSpell->CastingTimeIndex : 0;
+    uint32 f54qCastTimeMs = 0;
+    bool f54qTimingProfileReady = false;
     bool f54qCastAccepted = false;
+    bool f54qNoAdmissionCapability = false;
     bool f54qQueuedBeforeCancel = false;
+    bool f54qCurrentSpellObserved = false;
     bool f54qInterruptApiIssued = false;
     bool f54qCurrentSpellCleared = false;
     bool f54qSpellFinished = false;
     bool f54qEventRetained = false;
     bool f54qTerminalInterrupted = false;
-    bool f54qAuthorizationSkipped = false;
     bool f54qTerminalExactlyOnce = false;
     bool f54qEventReaped = false;
     bool f54qNoEffects = false;
@@ -21072,7 +21082,11 @@ if (f54mPassed)
     bool f54qNoGcdBefore = false;
     bool f54qSpellReadyAfter = false;
     bool f54qNoGcdAfter = false;
-    bool f54qAdapterRestored = false;
+    bool f54qGcdApplicable = false;
+    bool f54qGcdCommittedAtPrepare = false;
+    bool f54qGcdResetOnInterrupt = false;
+    bool f54qAiRestored = false;
+    bool f54qCastingTimeRestored = false;
     uint32 f54qHealthBefore = 0;
     uint32 f54qHealthAfter = 0;
     uint32 f54qManaBefore = 0;
@@ -21081,14 +21095,21 @@ if (f54mPassed)
     float f54qThreatDelta = 0.0f;
     bool f54qPassed = false;
     if (f54oPassed && healer && f54nDesperatePrayer &&
-        healer->HasSpell(f54nDesperatePrayer->Id))
+        healer->HasSpell(f54nDesperatePrayer->Id) &&
+        f54qTimingProfile && f54qMutableSpell)
     {
+        uint32 const profileCastTime =
+            f54qTimingProfile->GetCastTime(healer);
+        f54qMutableSpell->CastingTimeIndex =
+            f54qTimingProfile->CastingTimeIndex;
+        f54qCastTimeMs = f54qMutableSpell->GetCastTime(healer);
+        f54qTimingProfileReady =
+            profileCastTime == 1500 && f54qCastTimeMs == profileCastTime;
+
         PlayerAI* const f54qPreviousAI = healer->AI();
         uint32 const f54qSavedHealth = healer->GetHealth();
         uint32 const f54qSavedMana = healer->GetPower(POWER_MANA);
 
-        // Isolate this trial from F54o's successful cast. Deferred admission
-        // must not commit either cooldown or GCD until the SpellEvent impact.
         healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
         if (f54nDesperatePrayer->Category)
             healer->RemoveSpellCategoryCooldown(
@@ -21108,43 +21129,61 @@ if (f54mPassed)
                 ? f54nHostiles[i].creature->GetThreatManager().getThreat(healer)
                 : 0.0f;
 
-        SimulatorDeferredSpellAdmissionAI cancelAdapter(
-            healer, true, f54qActionId, f54qEncounterId);
-        healer->SetAI(&cancelAdapter);
-        SpellCastResult const castResult =
-            healer->CastSpell(healer, f54nDesperatePrayer, false);
+        SimulatorSpellLifecycleProbeAI cancelProbe(
+            healer, f54qActionId, f54qEncounterId);
+        static_assert(
+            !std::is_base_of<PlayerSpellCastAdmission,
+                             SimulatorSpellLifecycleProbeAI>::value,
+            "ordinary lifecycle probe must not opt into deferred admission");
+        f54qNoAdmissionCapability = true;
+        healer->SetAI(&cancelProbe);
+        SpellCastResult const castResult = f54qTimingProfileReady
+            ? healer->CastSpell(healer, f54nDesperatePrayer, false)
+            : SPELL_FAILED_ERROR;
         f54qCastAccepted = castResult == SPELL_CAST_OK;
         Spell* const queuedSpell =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
 
         auto countF54qQueuedEvents = [&]() -> uint32
         {
+            if (!queuedSpell)
+                return 0;
             uint32 count = 0;
             for (auto const& event : healer->m_Events.GetEvents())
             {
-                SpellEvent* spellEvent =
+                SpellEvent* const spellEvent =
                     dynamic_cast<SpellEvent*>(event.second);
-                Spell* pendingSpell = spellEvent
-                    ? spellEvent->GetSpell() : nullptr;
-                if (pendingSpell &&
-                    GetSimulatorSpellTraceActionId(pendingSpell) == f54qActionId)
+                if (spellEvent && spellEvent->GetSpell() == queuedSpell)
                     ++count;
             }
             return count;
         };
 
-        f54qQueuedBeforeCancel =
+        f54qCurrentSpellObserved =
             f54qCastAccepted && queuedSpell &&
+            healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell &&
+            queuedSpell->m_spellInfo &&
+            queuedSpell->m_spellInfo->Id == f54nDesperatePrayer->Id &&
             queuedSpell->getState() == SPELL_STATE_PREPARING &&
-            countF54qQueuedEvents() == 1 &&
-            cancelAdapter.intentCalls == 1 &&
-            cancelAdapter.authorizeCalls == 0 &&
-            cancelAdapter.terminalCalls == 0;
+            queuedSpell->GetCastTime() ==
+                static_cast<int32>(f54qCastTimeMs) &&
+            queuedSpell->GetCastedTime() > 0 &&
+            queuedSpell->m_targets.getUnitTargetGuid() ==
+                healer->GetObjectGuid();
+        f54qQueuedBeforeCancel =
+            f54qCurrentSpellObserved && countF54qQueuedEvents() == 1 &&
+            cancelProbe.prepareCalls == 1 && cancelProbe.finishCalls == 0 &&
+            !cancelProbe.preparedEngineAction;
+        f54qGcdApplicable =
+            f54nDesperatePrayer->StartRecoveryTime > 0 ||
+            f54nDesperatePrayer->StartRecoveryCategory != 0;
+        f54qGcdCommittedAtPrepare =
+            !f54qGcdApplicable || healer->HasGCD(f54nDesperatePrayer);
 
-        // Use Core's normal current-spell interrupt path. It cancels the Spell
-        // synchronously, clears the current slot, and leaves the owning
-        // SpellEvent responsible for the eventual Spell deletion.
-        if (queuedSpell &&
+        // Interrupt the ordinary PREPARING spell before its 1.5-second impact.
+        // Core emits the terminal synchronously; EventProcessor still owns
+        // the finished Spell until the queued SpellEvent is reaped.
+        if (f54qCurrentSpellObserved &&
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell)
         {
             healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
@@ -21157,15 +21196,16 @@ if (f54mPassed)
             queuedSpell->getState() == SPELL_STATE_FINISHED;
         f54qEventRetained = countF54qQueuedEvents() == 1;
         f54qTerminalInterrupted =
-            cancelAdapter.terminalCalls == 1 &&
-            cancelAdapter.terminalActionId == f54qActionId &&
-            cancelAdapter.terminalEngineAction &&
-            !cancelAdapter.terminalSuccess &&
-            cancelAdapter.terminalInterrupted;
-        f54qAuthorizationSkipped = cancelAdapter.authorizeCalls == 0;
+            cancelProbe.finishCalls == 1 &&
+            cancelProbe.finishedActionId == f54qActionId &&
+            cancelProbe.finishedEncounterId == f54qEncounterId &&
+            cancelProbe.finishedSpellId == f54nDesperatePrayer->Id &&
+            cancelProbe.finishedTargetGuid ==
+                healer->GetObjectGuid().GetRawValue() &&
+            cancelProbe.finishedInterrupted &&
+            !cancelProbe.finishedSuccessfully &&
+            !cancelProbe.finishedEngineAction;
 
-        // A finished Spell must remain owned by its queued SpellEvent until
-        // EventProcessor processes it. Never delete the Spell from this test.
         for (uint32 tick = 0;
              countF54qQueuedEvents() != 0 && tick < 20;
              ++tick)
@@ -21175,12 +21215,11 @@ if (f54mPassed)
         }
         f54qEventReaped = countF54qQueuedEvents() == 0;
         f54qTerminalExactlyOnce =
-            cancelAdapter.terminalCalls == 1 &&
-            cancelAdapter.terminalActionId == f54qActionId &&
-            cancelAdapter.terminalEngineAction &&
-            !cancelAdapter.terminalSuccess &&
-            cancelAdapter.terminalInterrupted &&
-            cancelAdapter.authorizeCalls == 0;
+            cancelProbe.prepareCalls == 1 && cancelProbe.finishCalls == 1 &&
+            cancelProbe.finishedActionId == f54qActionId &&
+            cancelProbe.finishedEncounterId == f54qEncounterId &&
+            cancelProbe.finishedInterrupted &&
+            !cancelProbe.finishedSuccessfully;
 
         f54qHealthAfter = healer->GetHealth();
         f54qManaAfter = healer->GetPower(POWER_MANA);
@@ -21191,39 +21230,56 @@ if (f54mPassed)
                 : 0.0f;
             f54qThreatDelta += std::fabs(after - f54qThreatBefore[i]);
         }
+        f54qSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
+        f54qNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
+        f54qGcdResetOnInterrupt =
+            !f54qGcdApplicable || f54qNoGcdAfter;
         f54qNoEffects =
             f54qHealthAfter == f54qHealthBefore &&
             f54qManaAfter == f54qManaBefore &&
-            f54qThreatDelta < 0.01f;
-        f54qSpellReadyAfter = healer->IsSpellReady(f54nDesperatePrayer);
-        f54qNoGcdAfter = !healer->HasGCD(f54nDesperatePrayer);
+            f54qThreatDelta < 0.01f &&
+            f54qSpellReadyAfter && f54qNoGcdAfter;
 
         healer->SetAI(f54qPreviousAI);
-        f54qAdapterRestored = healer->AI() == f54qPreviousAI;
+        f54qAiRestored = healer->AI() == f54qPreviousAI;
+        f54qMutableSpell->CastingTimeIndex =
+            f54qOriginalCastTimeIndex;
+        f54qCastingTimeRestored =
+            f54qMutableSpell->CastingTimeIndex ==
+            f54qOriginalCastTimeIndex;
         healer->SetHealth(f54qSavedHealth);
         healer->SetPower(POWER_MANA, f54qSavedMana);
+        healer->RemoveSpellCooldown(f54nDesperatePrayer, false);
+        if (f54nDesperatePrayer->Category)
+            healer->RemoveSpellCategoryCooldown(
+                f54nDesperatePrayer->Category, false);
+        healer->ResetGCD(f54nDesperatePrayer);
 
         f54qPassed =
-            f54qCastAccepted && f54qQueuedBeforeCancel &&
+            f54qTimingProfileReady && f54qCastAccepted &&
+            f54qNoAdmissionCapability && f54qQueuedBeforeCancel &&
             f54qInterruptApiIssued && f54qCurrentSpellCleared &&
             f54qSpellFinished && f54qEventRetained &&
-            f54qTerminalInterrupted && f54qAuthorizationSkipped &&
-            f54qTerminalExactlyOnce && f54qEventReaped &&
-            f54qNoEffects && f54qSpellReadyBefore && f54qNoGcdBefore &&
-            f54qSpellReadyAfter && f54qNoGcdAfter &&
-            f54qAdapterRestored;
+            f54qTerminalInterrupted && f54qTerminalExactlyOnce &&
+            f54qEventReaped && f54qNoEffects &&
+            f54qSpellReadyBefore && f54qNoGcdBefore &&
+            f54qGcdCommittedAtPrepare && f54qGcdResetOnInterrupt &&
+            f54qAiRestored && f54qCastingTimeRestored;
     }
 
     sLog.Out(LOG_BASIC, f54qPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54q queued deferred-cast interruption: castAccepted=%u queuedBeforeCancel=%u interruptApi=%u currentSpellCleared=%u spellFinished=%u eventRetained=%u terminalInterrupted=%u authorizeSkipped=%u terminalOnce=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u spellReadyAfter=%u noGcdAfter=%u adapterRestored=%u.",
+        "[PartyBotSimulator] F54q ordinary Core timed-cast interruption: timingProfile=%u castTimeMs=%u castAccepted=%u noAdmissionCapability=%u queuedBeforeCancel=%u currentSpellObserved=%u interruptApi=%u currentSpellCleared=%u spellFinished=%u eventRetained=%u terminalInterrupted=%u terminalOnce=%u eventReaped=%u eventUpdates=%u health=%u/%u mana=%u/%u threatDelta=%.3f noEffects=%u spellReadyBefore=%u noGcdBefore=%u gcdApplicable=%u gcdCommittedAtPrepare=%u gcdResetOnInterrupt=%u spellReadyAfter=%u noGcdAfter=%u aiRestored=%u castingTimeRestored=%u.",
+        f54qTimingProfileReady ? 1u : 0u,
+        f54qCastTimeMs,
         f54qCastAccepted ? 1u : 0u,
+        f54qNoAdmissionCapability ? 1u : 0u,
         f54qQueuedBeforeCancel ? 1u : 0u,
+        f54qCurrentSpellObserved ? 1u : 0u,
         f54qInterruptApiIssued ? 1u : 0u,
         f54qCurrentSpellCleared ? 1u : 0u,
         f54qSpellFinished ? 1u : 0u,
         f54qEventRetained ? 1u : 0u,
         f54qTerminalInterrupted ? 1u : 0u,
-        f54qAuthorizationSkipped ? 1u : 0u,
         f54qTerminalExactlyOnce ? 1u : 0u,
         f54qEventReaped ? 1u : 0u,
         f54qEventUpdates,
@@ -21233,12 +21289,16 @@ if (f54mPassed)
         f54qNoEffects ? 1u : 0u,
         f54qSpellReadyBefore ? 1u : 0u,
         f54qNoGcdBefore ? 1u : 0u,
+        f54qGcdApplicable ? 1u : 0u,
+        f54qGcdCommittedAtPrepare ? 1u : 0u,
+        f54qGcdResetOnInterrupt ? 1u : 0u,
         f54qSpellReadyAfter ? 1u : 0u,
         f54qNoGcdAfter ? 1u : 0u,
-        f54qAdapterRestored ? 1u : 0u);
+        f54qAiRestored ? 1u : 0u,
+        f54qCastingTimeRestored ? 1u : 0u);
     if (f54qPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F54q canceled a queued deferred Core Spell before pre-impact authorization; Core emitted exactly one interrupted terminal, applied no healing, mana, threat, cooldown or GCD, and reaped the retained SpellEvent.");
+            "[PartyBotSimulator] PASS: F54q used ordinary Core timed-cast interruption; Core committed the native GCD at Prepare, reset it on InterruptSpell, emitted one Interrupted terminal, applied no Heal/Mana/threat effects and reaped the retained SpellEvent.");
 
     // F54r: mutate the explicit recipient only after Core accepted and queued
     // the self-heal. At impact FillTargetMap must now resolve the real group

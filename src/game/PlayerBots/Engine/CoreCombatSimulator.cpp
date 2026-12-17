@@ -21874,6 +21874,10 @@ if (f54mPassed)
         f54sCastAccepted = castResult == SPELL_CAST_OK;
         Spell* const queuedSpell =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        // Capture the Core-calculated cost while the queued Spell is still live;
+        // the native SpellEvent may delete it as soon as the terminal is emitted.
+        if (queuedSpell)
+            f54sExpectedPowerCost = queuedSpell->GetPowerCost();
 
         auto countF54sQueuedEvents = [&]() -> uint32
         {
@@ -21972,8 +21976,6 @@ if (f54mPassed)
 
         // A normal cast commits resource/cooldown state even if its live
         // party target set has become empty. Measure before fixture cleanup.
-        if (queuedSpell)
-            f54sExpectedPowerCost = queuedSpell->GetPowerCost();
         f54sExpectedManaAfter = f54sManaBefore >= f54sExpectedPowerCost
             ? f54sManaBefore - f54sExpectedPowerCost : 0u;
 

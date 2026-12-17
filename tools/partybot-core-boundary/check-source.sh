@@ -415,7 +415,7 @@ echo "[CoreBoundary] PASS: F56an Group-recipient policy is checked by PartyBotAI
 # F54u cross-Map recipient lifecycle must use ordinary Core cast semantics.
 # Preserve the real Map transfer and same-Group membership while forbidding
 # the old admission adapter and its pre-impact policy callbacks.
-f54u_fixture="$(sed -n '/^[[:space:]]*\\/\\/ F54u: an ordinary Core cast must lose an explicit recipient/,/f54uPassed =/p' "$simulator_spell_fixtures")"
+f54u_fixture="$(sed -n '/F54u: an ordinary Core cast must lose an explicit recipient/,/f54uPassed =/p' "$simulator_spell_fixtures")"
 if [[ -z "$f54u_fixture" ]] ||
    ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54u_fixture" ||
    ! grep -q 'f54uNoAdmissionCapability' <<< "$f54u_fixture" ||

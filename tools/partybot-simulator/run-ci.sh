@@ -1334,6 +1334,18 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F57a kept the cast-time Heal forecast U
     exit 1
 fi
 
+f56ak_line="$(grep -F '[PartyBotSimulator] F56ak all-rank Paladin Holy Light ordinary Core timed-cast lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "paladinCreated=1" "spellbook=1" "noAdmissionCapability=1" "ranksAttempted=9" "ranksValidated=9" "castAccepted=9" "prepareObserved=9" "queuedPreparing=9" "interruptIssued=9" "interruptedTerminalOnce=9" "currentSpellCleared=9" "eventsReaped=9" "noSideEffects=9" "gcdCommittedAtPrepare=9" "gcdResetOnInterrupt=9" "referencesRetained=9" "probeRestored=9" "referenceCleanup=9" "badSpell=0" "sessionCleaned=1" "playerDetached=1" "cleanup=1"; do
+    if [[ -z "$f56ak_line" || "$f56ak_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F56ak ordinary Core timed-cast assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F56ak ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 
 
 # F55c requires a real queued self-heal to reject when its live hostile set

@@ -2380,7 +2380,13 @@ private:
 class SimulatorSpellLifecycleProbeAI final : public PlayerAI, public SimulatorSpellLifecycleProbe
 {
 public:
-    explicit SimulatorSpellLifecycleProbeAI(Player* player) : PlayerAI(player) {}
+    explicit SimulatorSpellLifecycleProbeAI(Player* player)
+        : PlayerAI(player), m_actionId(0x51a7u),
+          m_encounterId(0x50424f54ull) {}
+
+    SimulatorSpellLifecycleProbeAI(
+        Player* player, uint64 actionId, uint64 encounterId)
+        : PlayerAI(player), m_actionId(actionId), m_encounterId(encounterId) {}
 
     uint64 OnSpellCastPreparing(
         PlayerSpellPreparingObservation const& observation,
@@ -2401,9 +2407,10 @@ public:
         ++prepareCalls;
         preparedSpellId = spellId;
         coreTargetGuidAtPrepare = coreTargetGuid;
-        encounterId = expectedEncounterId;
+        preparedEngineAction = engineAction;
+        encounterId = m_encounterId;
         traceTargetGuid = coreTargetGuid;
-        return expectedActionId;
+        return m_actionId;
     }
 
     void OnSpellCastFinished(
@@ -2417,6 +2424,7 @@ public:
         finishedTargetGuid = correlation.targetGuid;
         finishedSuccessfully = observation.success;
         finishedInterrupted = observation.interrupted;
+        finishedEngineAction = correlation.engineAction;
     }
 
     static uint32 const expectedActionId = 0x51a7u;
@@ -2430,11 +2438,15 @@ public:
     uint64 finishedEncounterId = 0;
     uint32 finishedSpellId = 0;
     uint64 finishedTargetGuid = 0;
+    bool preparedEngineAction = false;
     bool finishedSuccessfully = false;
     bool finishedInterrupted = false;
+    bool finishedEngineAction = false;
 
 private:
     bool m_bound = false;
+    uint64 m_actionId;
+    uint64 m_encounterId;
 };
 
 
@@ -17733,27 +17745,33 @@ if (f54mPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: every Shaman Lesser Healing Wave rank was rejected by the real Core Prepare path before authorization, with no Heal/Mana/threat/cooldown/GCD side effects, no surviving SpellEvent, exact terminal correlation and complete threat/session cleanup. Unexpectedly admitted casts were interrupted before the simulator advanced the event queue.");
 
-    // F56ak: carry F57b's negative Prepare proof across every audited Paladin
-    // Holy Light rank. A regression that accidentally admits one
-    // rank is interrupted immediately, before its delayed Heal can land.
+        // F56ak: prove ordinary Core timed-cast/interrupt parity for every
+    // audited Holy Light rank. F56aj independently proves the Bot's instant-only
+    // threat estimator remains Unknown for all nine ranks. This fixture does
+    // not install PlayerSpellCastAdmission: Core accepts the ordinary Player
+    // cast, enters PREPARING, then emits a native Interrupted terminal.
     bool f56akPaladinCreated = false;
     bool f56akSpellbookReady = true;
     bool f56akSessionCleaned = false;
     bool f56akPlayerDetached = false;
     bool f56akCleanup = false;
     bool f56akPassed = false;
+    bool f56akNoAdmissionCapability = true;
     uint32 f56akRanksAttempted = 0;
     uint32 f56akRanksValidated = 0;
-    uint32 f56akPrepareRejected = 0;
-    uint32 f56akIntentSeen = 0;
-    uint32 f56akAuthorizationSkipped = 0;
-    uint32 f56akTerminalFailedOnce = 0;
+    uint32 f56akCastAccepted = 0;
+    uint32 f56akPrepareObserved = 0;
+    uint32 f56akQueuedPreparing = 0;
+    uint32 f56akInterruptIssued = 0;
+    uint32 f56akInterruptedTerminalOnce = 0;
     uint32 f56akCurrentSpellCleared = 0;
     uint32 f56akEventsReaped = 0;
     uint32 f56akNoSideEffects = 0;
+    uint32 f56akGcdCommittedAtPrepare = 0;
+    uint32 f56akGcdResetOnInterrupt = 0;
     uint32 f56akReferencesRetained = 0;
     uint32 f56akReferenceCleanup = 0;
-    uint32 f56akAdapterRestored = 0;
+    uint32 f56akProbeRestored = 0;
     uint32 f56akBadSpellId = 0;
     ObjectGuid f56akPaladinGuid;
     WorldSession f56akSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -17762,6 +17780,10 @@ if (f54mPassed)
         f56akPaladinCreated = CreateSimulatorPlayer(
             map, partyFaction, f56akSession, f56akPaladin,
             20.0f, 9.0f, 0.0f, CLASS_PALADIN, 0, RACE_HUMAN);
+    static_assert(
+        !std::is_base_of<PlayerSpellCastAdmission,
+                         SimulatorSpellLifecycleProbeAI>::value,
+        "ordinary Holy Light lifecycle probe must not opt into spell admission");
     if (f56akPaladinCreated && f56akPaladin)
     {
         f56akPaladinGuid = f56akPaladin->GetObjectGuid();
@@ -17859,45 +17881,108 @@ if (f54mPassed)
                 bool const referencesSeeded = hostilesReady &&
                     f56akPaladin->GetHostileRefManager().getSize() == 3;
 
-                uint64 const actionId = 0xF57D0001ULL + index;
-                uint64 const encounterId = 0xF57D1001ULL + index;
+                uint64 const actionId = 0xF56A0001ULL + index;
+                uint64 const encounterId = 0xF56A1001ULL + index;
                 PlayerAI* const previousAI = f56akPaladin->AI();
-                SimulatorDeferredSpellAdmissionAI adapter(
-                    f56akPaladin, true, actionId, encounterId);
-                f56akPaladin->SetAI(&adapter);
-                SpellCastResult const castResult =
-                    referencesSeeded
-                        ? f56akPaladin->CastSpell(f56akPaladin, spell, false)
-                        : SPELL_FAILED_ERROR;
-                bool const rejectedAtPrepare = castResult == SPELL_FAILED_ERROR;
-                if (rejectedAtPrepare)
-                    ++f56akPrepareRejected;
-                if (adapter.intentCalls == 1)
-                    ++f56akIntentSeen;
-                if (adapter.authorizeCalls == 0)
-                    ++f56akAuthorizationSkipped;
+                SimulatorSpellLifecycleProbeAI probe(
+                    f56akPaladin, actionId, encounterId);
+                f56akPaladin->SetAI(&probe);
+                bool const noAdmissionCapability =
+                    dynamic_cast<PlayerSpellCastAdmission*>(
+                        f56akPaladin->AI()) == nullptr;
+                f56akNoAdmissionCapability =
+                    f56akNoAdmissionCapability && noAdmissionCapability;
 
-                // If a future Core change admits any of these spells, cancel
-                // that cast before advancing its SpellEvent queue. The fixture
-                // must never accidentally apply a real Heal as part of a
-                // negative admission regression.
-                if (f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-                    f56akPaladin->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                SpellCastResult const castResult = referencesSeeded
+                    ? f56akPaladin->CastSpell(f56akPaladin, spell, false)
+                    : SPELL_FAILED_ERROR;
+                bool const castAccepted = castResult == SPELL_CAST_OK;
+                if (castAccepted)
+                    ++f56akCastAccepted;
+                bool const prepareObserved =
+                    probe.prepareCalls == 1 &&
+                    probe.preparedSpellId == spellId &&
+                    probe.coreTargetGuidAtPrepare ==
+                        f56akPaladin->GetObjectGuid().GetRawValue() &&
+                    !probe.preparedEngineAction;
+                if (prepareObserved)
+                    ++f56akPrepareObserved;
+
+                Spell* const queuedSpell =
+                    f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                bool const queuedPreparing =
+                    castAccepted && queuedSpell && queuedSpell->m_spellInfo &&
+                    queuedSpell->m_spellInfo->Id == spellId &&
+                    queuedSpell->getState() == SPELL_STATE_PREPARING &&
+                    queuedSpell->GetCastTime() == 2500 &&
+                    queuedSpell->GetCastedTime() == 2500 &&
+                    queuedSpell->m_targets.getUnitTargetGuid() ==
+                        f56akPaladin->GetObjectGuid();
+                if (queuedPreparing)
+                    ++f56akQueuedPreparing;
+
+                bool const gcdApplicable =
+                    spell->StartRecoveryTime > 0 ||
+                    spell->StartRecoveryCategory != 0;
+                bool const gcdCommittedAtPrepare =
+                    !gcdApplicable || f56akPaladin->HasGCD(spell);
+                if (gcdCommittedAtPrepare)
+                    ++f56akGcdCommittedAtPrepare;
+
                 auto countF56akQueuedEvents = [&]() -> uint32
                 {
+                    if (!queuedSpell)
+                        return 0;
                     uint32 count = 0;
                     for (auto const& event : f56akPaladin->m_Events.GetEvents())
                     {
                         SpellEvent* const spellEvent =
                             dynamic_cast<SpellEvent*>(event.second);
-                        Spell* const pendingSpell =
-                            spellEvent ? spellEvent->GetSpell() : nullptr;
-                        if (pendingSpell &&
-                            GetSimulatorSpellTraceActionId(pendingSpell) == actionId)
+                        if (spellEvent && spellEvent->GetSpell() == queuedSpell)
                             ++count;
                     }
                     return count;
                 };
+                bool const queuedEventOwned = countF56akQueuedEvents() == 1;
+
+                bool interruptIssued = false;
+                if (queuedSpell &&
+                    f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) ==
+                        queuedSpell)
+                {
+                    f56akPaladin->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                    interruptIssued = true;
+                }
+                if (interruptIssued)
+                    ++f56akInterruptIssued;
+                bool const gcdResetOnInterrupt =
+                    !gcdApplicable || !f56akPaladin->HasGCD(spell);
+                if (gcdResetOnInterrupt)
+                    ++f56akGcdResetOnInterrupt;
+
+                bool const currentSpellCleared =
+                    f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
+                if (currentSpellCleared)
+                    ++f56akCurrentSpellCleared;
+                bool const spellFinished = queuedSpell &&
+                    queuedSpell->getState() == SPELL_STATE_FINISHED;
+                bool const eventRetainedAfterInterrupt =
+                    countF56akQueuedEvents() == 1;
+                bool const interruptedTerminalOnce =
+                    probe.finishCalls == 1 &&
+                    probe.finishedActionId == actionId &&
+                    probe.finishedEncounterId == encounterId &&
+                    probe.finishedSpellId == spellId &&
+                    probe.finishedTargetGuid ==
+                        f56akPaladin->GetObjectGuid().GetRawValue() &&
+                    probe.finishedInterrupted &&
+                    !probe.finishedSuccessfully &&
+                    !probe.finishedEngineAction;
+                if (interruptedTerminalOnce)
+                    ++f56akInterruptedTerminalOnce;
+
+                // Core owns the finished Spell until EventProcessor consumes
+                // its queued SpellEvent. Do not delete or detach it from here.
                 for (uint32 tick = 0;
                      countF56akQueuedEvents() != 0 && tick < 20;
                      ++tick)
@@ -17906,25 +17991,10 @@ if (f54mPassed)
                 if (eventsReaped)
                     ++f56akEventsReaped;
 
-                bool const terminalFailedOnce =
-                    adapter.terminalCalls == 1 &&
-                    adapter.terminalActionId == actionId &&
-                    adapter.terminalEncounterId == encounterId &&
-                    adapter.terminalEngineAction &&
-                    !adapter.terminalSuccess &&
-                    !adapter.terminalInterrupted;
-                if (terminalFailedOnce)
-                    ++f56akTerminalFailedOnce;
-                bool const currentSpellCleared =
-                    f56akPaladin->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-                if (currentSpellCleared)
-                    ++f56akCurrentSpellCleared;
-
                 uint32 const healthAfter = f56akPaladin->GetHealth();
                 uint32 const manaAfter =
                     f56akPaladin->GetPower(POWER_MANA);
                 bool const spellReadyAfter = f56akPaladin->IsSpellReady(spell);
-                bool const noGcdAfter = !f56akPaladin->HasGCD(spell);
                 float threatDelta = 0.0f;
                 for (uint32 hostileIndex = 0; hostileIndex < 3; ++hostileIndex)
                 {
@@ -17944,8 +18014,9 @@ if (f54mPassed)
                     ++f56akReferencesRetained;
                 bool const noSideEffects =
                     healthAfter == healthBefore && manaAfter == manaBefore &&
-                    threatDelta < 0.01f && spellReadyBefore && spellReadyAfter &&
-                    noGcdBefore && noGcdAfter;
+                    threatDelta < 0.01f &&
+                    spellReadyBefore && spellReadyAfter &&
+                    noGcdBefore && gcdResetOnInterrupt;
                 if (noSideEffects)
                     ++f56akNoSideEffects;
 
@@ -17961,30 +18032,38 @@ if (f54mPassed)
                         hostilesReady = false;
                         continue;
                     }
-                    if (std::fabs(hostile->GetThreatManager().getThreat(f56akPaladin)) > 0.02f ||
-                        std::fabs(hostile->GetThreatManager().getThreat(healer) -
-                                  otherThreatBefore[hostileIndex]) > 0.02f)
+                    if (std::fabs(
+                            hostile->GetThreatManager().getThreat(f56akPaladin)) >
+                            0.02f ||
+                        std::fabs(
+                            hostile->GetThreatManager().getThreat(healer) -
+                            otherThreatBefore[hostileIndex]) > 0.02f)
                         referenceRowsClean = false;
                 }
                 if (referenceRowsClean)
                     ++f56akReferenceCleanup;
 
                 f56akPaladin->SetAI(previousAI);
-                bool const adapterRestored = f56akPaladin->AI() == previousAI;
-                if (adapterRestored)
-                    ++f56akAdapterRestored;
+                bool const probeRestored = f56akPaladin->AI() == previousAI;
+                if (probeRestored)
+                    ++f56akProbeRestored;
                 f56akPaladin->SetHealth(originalHealth);
                 f56akPaladin->SetPower(POWER_MANA, originalMana);
                 f56akPaladin->RemoveSpellCooldown(spell, false);
                 if (spell->Category)
-                    f56akPaladin->RemoveSpellCategoryCooldown(spell->Category, false);
+                    f56akPaladin->RemoveSpellCategoryCooldown(
+                        spell->Category, false);
                 f56akPaladin->ResetGCD(spell);
 
-                bool const rankPassed = referencesSeeded && rejectedAtPrepare &&
-                    adapter.intentCalls == 1 && adapter.authorizeCalls == 0 &&
-                    terminalFailedOnce && currentSpellCleared && eventsReaped &&
-                    referencesRetained && noSideEffects && referenceRowsClean &&
-                    adapterRestored;
+                bool const rankPassed =
+                    referencesSeeded && castAccepted && prepareObserved &&
+                    queuedPreparing && queuedEventOwned && interruptIssued &&
+                    spellFinished && eventRetainedAfterInterrupt &&
+                    interruptedTerminalOnce && currentSpellCleared &&
+                    eventsReaped && noSideEffects && gcdCommittedAtPrepare &&
+                    gcdResetOnInterrupt && referencesRetained &&
+                    referenceRowsClean && probeRestored &&
+                    noAdmissionCapability;
                 if (rankPassed)
                     ++f56akRanksValidated;
                 else
@@ -17994,7 +18073,6 @@ if (f54mPassed)
 
         f56akPaladin->GetHostileRefManager().deleteReferences();
     }
-
 
     // F56al: prove the ordinary Core direct-Heal impact and heal-assist
     // threat path for Holy Light without installing a Bot/Engine admission
@@ -19632,24 +19710,30 @@ if (f54mPassed)
     f56akCleanup = f56akSessionCleaned && f56akPlayerDetached &&
         f56akReferenceCleanup == 9;
     f56akPassed = f56akPaladinCreated && f56akSpellbookReady &&
+        f56akNoAdmissionCapability &&
         f56akRanksAttempted == 9 && f56akRanksValidated == 9 &&
-        f56akPrepareRejected == 9 && f56akIntentSeen == 9 &&
-        f56akAuthorizationSkipped == 9 && f56akTerminalFailedOnce == 9 &&
-        f56akCurrentSpellCleared == 9 && f56akEventsReaped == 9 &&
-        f56akNoSideEffects == 9 && f56akReferencesRetained == 9 &&
-        f56akAdapterRestored == 9 && f56akCleanup;
+        f56akCastAccepted == 9 && f56akPrepareObserved == 9 &&
+        f56akQueuedPreparing == 9 && f56akInterruptIssued == 9 &&
+        f56akInterruptedTerminalOnce == 9 && f56akCurrentSpellCleared == 9 &&
+        f56akEventsReaped == 9 && f56akNoSideEffects == 9 &&
+        f56akGcdCommittedAtPrepare == 9 && f56akGcdResetOnInterrupt == 9 &&
+        f56akReferencesRetained == 9 && f56akProbeRestored == 9 &&
+        f56akCleanup;
     sLog.Out(LOG_BASIC, f56akPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F56ak all-rank Paladin Holy Light Prepare veto: paladinCreated=%u spellbook=%u ranksAttempted=%u ranksValidated=%u prepareRejected=%u intentSeen=%u authorizationSkipped=%u terminalFailedOnce=%u currentSpellCleared=%u eventsReaped=%u noSideEffects=%u referencesRetained=%u adapterRestored=%u referenceCleanup=%u badSpell=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
+        "[PartyBotSimulator] F56ak all-rank Paladin Holy Light ordinary Core timed-cast lifecycle: paladinCreated=%u spellbook=%u noAdmissionCapability=%u ranksAttempted=%u ranksValidated=%u castAccepted=%u prepareObserved=%u queuedPreparing=%u interruptIssued=%u interruptedTerminalOnce=%u currentSpellCleared=%u eventsReaped=%u noSideEffects=%u gcdCommittedAtPrepare=%u gcdResetOnInterrupt=%u referencesRetained=%u probeRestored=%u referenceCleanup=%u badSpell=%u sessionCleaned=%u playerDetached=%u cleanup=%u.",
         f56akPaladinCreated ? 1u : 0u, f56akSpellbookReady ? 1u : 0u,
-        f56akRanksAttempted, f56akRanksValidated, f56akPrepareRejected,
-        f56akIntentSeen, f56akAuthorizationSkipped, f56akTerminalFailedOnce,
-        f56akCurrentSpellCleared, f56akEventsReaped, f56akNoSideEffects,
-        f56akReferencesRetained, f56akAdapterRestored, f56akReferenceCleanup,
+        f56akNoAdmissionCapability ? 1u : 0u,
+        f56akRanksAttempted, f56akRanksValidated, f56akCastAccepted,
+        f56akPrepareObserved, f56akQueuedPreparing, f56akInterruptIssued,
+        f56akInterruptedTerminalOnce, f56akCurrentSpellCleared,
+        f56akEventsReaped, f56akNoSideEffects,
+        f56akGcdCommittedAtPrepare, f56akGcdResetOnInterrupt,
+        f56akReferencesRetained, f56akProbeRestored, f56akReferenceCleanup,
         f56akBadSpellId, f56akSessionCleaned ? 1u : 0u,
         f56akPlayerDetached ? 1u : 0u, f56akCleanup ? 1u : 0u);
     if (f56akPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: every Paladin Holy Light rank was rejected by the real Core Prepare path before authorization, with no Heal/Mana/threat/cooldown/GCD side effects, no surviving SpellEvent, exact terminal correlation and complete threat/session cleanup. Unexpectedly admitted casts were interrupted before the simulator advanced the event queue.");
+            "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without PlayerSpellCastAdmission; each reached the real 2.5-second PREPARING state, committed native GCD, emitted one exact Interrupted terminal, reset GCD, applied no Heal/Mana/threat/cooldown effects and reaped its SpellEvent with complete reference/session cleanup.");
 
     // F54v: observe a real non-triggered instant direct heal while its
     // Core Spell is still PREPARING with a zero timer and queued SpellEvent.

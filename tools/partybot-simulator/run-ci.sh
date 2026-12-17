@@ -1701,7 +1701,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54g skipped a target removed after the
     exit 1
 fi
 f54g_deleted_line="$(grep -F '[PartyBotSimulator] F54g deleted-target guard:' "$LOG_FILE" | tail -n 1)"
-for expected in "rowReady=1" "auraAttached=1" "controlCast=1" "controlPending=1" "controlRootHit=1" "deletedCast=1" "projectilePending=1" "targetRemoved=1" "targetGuidUnresolved=1" "casterUnhealed=1" "remainingThreatUnchanged=1" "auraRemoved=1" "spellRowsRestored=1"; do
+for expected in "rowReady=1" "auraAttached=1" "alwaysHitApplied=1" "controlCast=1" "controlPending=1" "controlRootHit=1" "deletedCast=1" "projectilePending=1" "targetRemoved=1" "targetGuidUnresolved=1" "casterUnhealed=1" "remainingThreatUnchanged=1" "auraRemoved=1" "spellRowsRestored=1"; do
     if [[ "$f54g_deleted_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F54g deleted-target assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1

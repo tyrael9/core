@@ -37309,8 +37309,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         bool f66mAuraApplied = false;
         bool f66mTerminalReleased = false;
         bool f66mLateSelected = false;
-        bool f66mLateDispatched = false;
-        bool f66mLateSpellBound = false;
+        bool f66mLatePreflightRejected = false;
+        bool f66mLateSpellNotBound = false;
         bool f66mLateAuraInjected = false;
         bool f66mLateDenied = false;
         bool f66mLateNoSideEffects = false;
@@ -37507,6 +37507,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             evaluation.actionResult == ActionResult::Success &&
                             evaluation.reason ==
                                 "mage_polymorph_core_cast_started";
+                        f66mNormalCastGcdCommitted = f66mDispatched &&
+                            bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr &&
+                            bot->HasGCD(f66mPolymorphSpell);
                         f66mFirstActionId = evaluation.actionId;
                     }
                 }
@@ -37573,9 +37576,10 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             savedF66mPolymorphAttributesEx3;
                 }
 
-                // Remove the successful control Aura, reset normal cooldown/GCD
-                // state, then repeat the same Engine action with a live CC Aura
-                // injected after the root Spell is prepared but before impact.
+                // Re-evaluate after removing the successful Aura. Mutate the live target
+                // after Engine selection but before ExecuteSelected: the owning-Bot
+                // Core-action preflight must reject stale work before any ordinary
+                // Core Spell is created or any cast-start side effect occurs.
                 engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
                 bot->RemoveAllCooldowns(false);
                 bot->ResetGCD();
@@ -37605,69 +37609,55 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                             CandidateStatus::Selected;
                     if (f66mLateSelected)
                     {
-                        f66mEngine.ExecuteSelected(lateContext, lateReport);
-                        CandidateEvaluation const& evaluation =
-                            lateReport.candidates[lateIndex];
-                        f66mLateDispatched =
-                            evaluation.status == CandidateStatus::Executed &&
-                            evaluation.actionResult == ActionResult::Success &&
-                            evaluation.reason ==
-                                "mage_polymorph_core_cast_started";
-                        f66mLateActionId = evaluation.actionId;
+                        // Snapshot/selection said this target was free. Inject a
+                        // live CC Aura before the action's final Core preflight.
+                        f66mManaBeforeLate = bot->GetPower(POWER_MANA);
+                        f66mHealthBeforeLate =
+                            engineCrowdControlTarget.creature->GetHealth();
+                        f66mGcdBeforeLate = bot->HasGCD(f66mPolymorphSpell);
+                        f66mReadyBeforeLate = bot->IsSpellReady(f66mPolymorphSpell);
+                        SpellEntry const* const lateProtectSpell =
+                            sSpellMgr.GetSpellEntry(12824u);
+                        f66mLateAuraInjected = lateProtectSpell &&
+                            engineCrowdControlTarget.creature->AddAura(
+                                12824u, 0u, bot) != nullptr &&
+                            engineCrowdControlTarget.creature->IsPolymorphed() &&
+                            engineCrowdControlTarget.creature
+                                ->HasBreakableByDamageCrowdControlAura();
+                        if (f66mLateAuraInjected)
+                        {
+                            f66mEngine.ExecuteSelected(lateContext, lateReport);
+                            CandidateEvaluation const& evaluation =
+                                lateReport.candidates[lateIndex];
+                            f66mLateActionId = evaluation.actionId;
+                            f66mLatePreflightRejected =
+                                evaluation.actionResult == ActionResult::Impossible &&
+                                evaluation.reason ==
+                                    "mage_polymorph_live_preflight_rejected";
+                        }
                     }
                 }
 
-                f66mLateSpellBound = f66mLateDispatched &&
-                    actionRuntime->m_pendingCrowdControlActionId ==
-                        f66mLateActionId &&
-                    actionRuntime->m_pendingCrowdControlSpellBound;
-                f66mNormalCastGcdCommitted = f66mLateSpellBound &&
-                    bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr &&
-                    bot->HasGCD(f66mPolymorphSpell);
-                SpellEntry const* const lateProtectSpell =
-                    sSpellMgr.GetSpellEntry(12824u);
-                if (f66mLateSpellBound && lateProtectSpell &&
-                    !engineCrowdControlTarget.creature->IsPolymorphed())
-                {
-                    f66mManaBeforeLate = bot->GetPower(POWER_MANA);
-                    f66mHealthBeforeLate =
-                        engineCrowdControlTarget.creature->GetHealth();
-                    f66mGcdBeforeLate = bot->HasGCD(f66mPolymorphSpell);
-                    f66mReadyBeforeLate = bot->IsSpellReady(f66mPolymorphSpell);
-                    f66mLateAuraInjected =
-                        engineCrowdControlTarget.creature->AddAura(
-                            12824u, 0u, bot) != nullptr &&
-                        engineCrowdControlTarget.creature->IsPolymorphed() &&
-                        engineCrowdControlTarget.creature
-                            ->HasBreakableByDamageCrowdControlAura();
-                }
-
-                if (f66mLateSpellBound && f66mLateAuraInjected)
-                {
-                    for (uint32 tick = 0; tick < 100u &&
-                         actionRuntime->m_pendingCrowdControlActionId;
-                         ++tick)
-                    {
-                        std::this_thread::sleep_for(
-                            std::chrono::milliseconds(50));
-                        bot->Update(50u, 50u);
-                    }
-                    f66mLateDenied =
-                        actionRuntime->m_pendingCrowdControlActionId == 0 &&
-                        engineCrowdControlTarget.creature->HasAura(12824u) &&
-                        !engineCrowdControlTarget.creature->HasAura(118u);
-                    f66mLateNoSideEffects = f66mLateDenied &&
-                        bot->GetPower(POWER_MANA) == f66mManaBeforeLate &&
-                        engineCrowdControlTarget.creature->GetHealth() ==
-                            f66mHealthBeforeLate &&
-                        bot->HasGCD(f66mPolymorphSpell) == f66mGcdBeforeLate &&
-                        bot->IsSpellReady(f66mPolymorphSpell) == f66mReadyBeforeLate;
-                    f66mLateReservationReleased =
-                        !f66mCoordinator->HasReservation(
-                            ReservationType::CrowdControl,
-                            engineCrowdControlTargetGuid, 0u,
-                            WorldTimer::getMSTime());
-                }
+                f66mLateSpellNotBound = f66mLatePreflightRejected &&
+                    !actionRuntime->m_pendingCrowdControlActionId &&
+                    !actionRuntime->m_pendingCrowdControlSpellBound &&
+                    !bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                f66mLateDenied = f66mLateSelected && f66mLateAuraInjected &&
+                    f66mLatePreflightRejected && f66mLateSpellNotBound &&
+                    engineCrowdControlTarget.creature->HasAura(12824u) &&
+                    !engineCrowdControlTarget.creature->HasAura(118u);
+                f66mLateNoSideEffects = f66mLateDenied &&
+                    bot->GetPower(POWER_MANA) == f66mManaBeforeLate &&
+                    engineCrowdControlTarget.creature->GetHealth() ==
+                        f66mHealthBeforeLate &&
+                    bot->HasGCD(f66mPolymorphSpell) == f66mGcdBeforeLate &&
+                    bot->IsSpellReady(f66mPolymorphSpell) == f66mReadyBeforeLate &&
+                    !bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                f66mLateReservationReleased =
+                    !f66mCoordinator->HasReservation(
+                        ReservationType::CrowdControl,
+                        engineCrowdControlTargetGuid, 0u,
+                        WorldTimer::getMSTime());
 
                 engineCrowdControlTarget.creature->RemoveAurasDueToSpell(118u);
                 engineCrowdControlTarget.creature->RemoveAurasDueToSpell(12824u);
@@ -37702,12 +37692,12 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mSelected && f66mDispatched && f66mSpellBound &&
             f66mAlwaysHitApplied && f66mSpellRowRestored &&
             f66mContenderRejected && f66mAuraApplied && f66mTerminalReleased &&
-            f66mLateSelected && f66mLateDispatched && f66mLateSpellBound &&
-            f66mLateAuraInjected && f66mLateDenied && f66mLateNoSideEffects &&
-            f66mNormalCastGcdCommitted &&
+            f66mLateSelected && f66mLateAuraInjected &&
+            f66mLatePreflightRejected && f66mLateSpellNotBound &&
+            f66mLateDenied && f66mLateNoSideEffects && f66mNormalCastGcdCommitted &&
             f66mLateReservationReleased && f66mCleanup;
         sLog.Out(LOG_BASIC, f66mPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u alwaysHitApplied=%u spellRowRestored=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateDispatched=%u lateSpellBound=%u lateAuraInjected=%u lateDenied=%u lateNoSideEffects=%u normalCastGcdCommitted=%u lateReservationReleased=%u cleanup=%u.",
+            "[PartyBotSimulator] F66m Core CC action: mageRoleInstalled=%u roleRestored=%u snapshot=%u preResetCastIdle=%u preResetSpellReady=%u preResetGcdClear=%u initialCastIdle=%u initialSpellReady=%u initialGcdClear=%u actionRegistered=%u triggerRegistered=%u selected=%u dispatched=%u spellBound=%u normalCastGcdCommitted=%u alwaysHitApplied=%u spellRowRestored=%u competingOwnerRejected=%u auraApplied=%u terminalReleased=%u lateSelected=%u lateAuraInjected=%u latePreflightRejected=%u lateSpellNotBound=%u lateDenied=%u lateNoSideEffects=%u lateReservationReleased=%u cleanup=%u.",
             f66mMageRoleInstalled ? 1u : 0u,
             f66mRoleRestored ? 1u : 0u,
             f66mSnapshotValid ? 1u : 0u,
@@ -37726,14 +37716,18 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             f66mSpellRowRestored ? 1u : 0u,
             f66mContenderRejected ? 1u : 0u,
             f66mAuraApplied ? 1u : 0u,
+            f66mNormalCastGcdCommitted ? 1u : 0u,
+            f66mAlwaysHitApplied ? 1u : 0u,
+            f66mSpellRowRestored ? 1u : 0u,
+            f66mContenderRejected ? 1u : 0u,
+            f66mAuraApplied ? 1u : 0u,
             f66mTerminalReleased ? 1u : 0u,
             f66mLateSelected ? 1u : 0u,
-            f66mLateDispatched ? 1u : 0u,
-            f66mLateSpellBound ? 1u : 0u,
             f66mLateAuraInjected ? 1u : 0u,
+            f66mLatePreflightRejected ? 1u : 0u,
+            f66mLateSpellNotBound ? 1u : 0u,
             f66mLateDenied ? 1u : 0u,
             f66mLateNoSideEffects ? 1u : 0u,
-            f66mNormalCastGcdCommitted ? 1u : 0u,
             f66mLateReservationReleased ? 1u : 0u,
             f66mCleanup ? 1u : 0u);
     }

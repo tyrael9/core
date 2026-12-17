@@ -1305,28 +1305,20 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F54o rejected a wrong same-Group recipi
     exit 1
 fi
 
-# F54o now uses ordinary Core casting and has no admission capability.
-# The legacy F55b Group-drift fixture retains only its negative impact-context check.
-f55b_line="$(grep -F '[PartyBotSimulator] F55b queued self-heal Group drift:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "castAccepted=1" "queuedBeforeRemoval=1" "selfTargetPreserved=1" "memberRemoved=1" "casterStillLive=1" "coreGateReached=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "groupRestored=1" "subgroupRestored=1" "leaderRestored=1" "assistantRestored=1" "instanceValidRestored=1" "locationRestored=1" "adapterRestored=1"; do
+# F55b now uses an ordinary Core self-Heal after the caster leaves its Group.
+# The passive lifecycle probe observes the real Succeeded terminal; no admission
+# callback or deferred side-effect rollback is expected.
+f55b_line="$(grep -F '[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "gate=1" "castAccepted=1" "queuedBeforeRemoval=1" "memberRemoved=1" "casterStillLive=1" "terminalOnce=1" "terminalSuccess=1" "currentSpellCleared=1" "eventReaped=1" "manaNonIncreasing=1" "gcdCommitted=1" "cooldownCommitted=1" "groupRestored=1" "subgroupRestored=1" "leaderRestored=1" "assistantRestored=1" "instanceValidRestored=1" "locationRestored=1" "probeRestored=1"; do
     if [[ "$f55b_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F55b live Group-drift assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F55b ordinary-Core Group-leave assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-f55b_expected_guid="$(printf '%s\n' "$f55b_line" | sed -nE 's/.*expectedCasterGuid=([0-9]+).*/\1/p')"
-f55b_expected_group="$(printf '%s\n' "$f55b_line" | sed -nE 's/.*expectedGroupId=([0-9]+).*/\1/p')"
-if [[ -z "$f55b_expected_guid" || -z "$f55b_expected_group" || "$f55b_expected_group" == "0" ]]; then
-    echo "[PartyBotSimulator] F55b expected caster/Group identity diagnostics are missing." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F55b left the caster outside its original Group after Prepare and verified ordinary Core still completed the self-Heal" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55b ordinary-Core lifecycle PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-f55b_context_reject="$(grep -F '[PartyBotSpellAdmission] impact Group/map/instance context rejected: spell=19236' "$LOG_FILE" | grep -F "expectedCaster=$f55b_expected_guid" | grep -F "expectedRecipient=$f55b_expected_guid" | grep -F "expectedGroup=$f55b_expected_group" | tail -n 1 || true)"
-if [[ -z "$f55b_context_reject" ]]; then
-    echo "[PartyBotSimulator] F55b did not reach the new Core impact-context rejection branch for the same self-targeted caster and captured Group." | tee -a "$LOG_FILE"
-    exit 1
-fi
-echo "[PartyBotSimulator] PASS: F55b Core revalidated live Group membership at impact; both positive and real negative Group-drift paths rejected/passed at the intended Core gate." | tee -a "$LOG_FILE"
-echo "[PartyBotSimulator] PASS: F54p verified rejected admission preserves cooldown/GCD before reset and authorized admission commits applicable SpellEntry cooldown/GCD." | tee -a "$LOG_FILE"
 # F57a distinguishes Bot threat-forecast policy from ordinary Core cast policy.
 f57a_line="$(grep -F '[PartyBotSimulator] F57a ordinary timed Heal lifecycle:' "$LOG_FILE" | tail -n 1 || true)"
 for expected in "timingProfile=1" "castTimeMs=1500" "botForecastUnknown=1" "coreCastAccepted=1" "noAdmissionCapability=1" "currentSpellObserved=1" "interruptedTerminalOnce=1" "currentSpellCleared=1" "eventReaped=1" "noImpact=1" "spellReadyBefore=1" "spellReadyAfter=1" "gcdApplicable=1" "gcdCommittedAtPrepare=1" "gcdResetOnInterrupt=1" "aiRestored=1" "spellListRestored=1" "castingTimeRestored=1"; do
@@ -1378,52 +1370,40 @@ fi
 
 
 
-# F55c requires a real queued self-heal to reject when its live hostile set
-# grows from two to three before impact, without any Group/Map drift.
-f55c_line="$(grep -F '[PartyBotSimulator] F55c deferred hostile-reference drift:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "fixtureSetMatches=1" "lateReferenceAdded=1" "currentSetExpanded=1" "recipientSetChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=3" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referenceSetRestored=1" "adapterRestored=1"; do
+# F55c requires ordinary Core impact-time Heal threat fan-out over a third
+# hostile reference added after Prepare. Group/Map identity remains unchanged.
+f55c_line="$(grep -F '[PartyBotSimulator] F55c ordinary-Core Heal with late hostile reference:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "gate=1" "castAccepted=1" "queued=1" "lateReferenceAdded=1" "liveSetExpanded=1" "groupUnchanged=1" "terminalOnce=1" "terminalSuccess=1" "currentSpellCleared=1" "eventReaped=1" "liveThreatFanout=1" "referencesRestored=1" "probeRestored=1"; do
     if [[ "$f55c_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F55c hostile-reference assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F55c ordinary-Core live-reference assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-f55c_reject="$(grep -F '[PartyBotSpellAdmission] impact threat-recipient set changed: spell=19236 expectedCount=2 currentCount=3.' "$LOG_FILE" | tail -n 1 || true)"
-if [[ -z "$f55c_reject" ]]; then
-    echo "[PartyBotSimulator] F55c did not reach the Core-owned hostile-recipient-set rejection branch." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F55c completed an ordinary Core self-Heal after a third hostile reference appeared post-Prepare" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55c ordinary-Core threat fan-out PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F55c rejected a queued self-heal when a third live hostile reference appeared after prepare;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F55c hostile-reference PASS marker was not found." | tee -a "$LOG_FILE"
-    exit 1
-fi
-echo "[PartyBotSimulator] PASS: F55c rejected a deferred heal when its hostile-reference set changed between prepare and impact; authorization and deferred side effects remained blocked." | tee -a "$LOG_FILE"
 
-# F55d keeps the hostile GUID set stable while mutating one existing reference's
-# raw Core threat value. The new value gate must reject before authorization.
-f55d_line="$(grep -F '[PartyBotSimulator] F55d same-reference threat value drift:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queuedBeforeMutation=1" "fixtureSnapshotReady=1" "stableSnapshotAccepted=1" "threatMutationApplied=1" "sameGuidSet=1" "snapshotChanged=1" "groupUnchanged=1" "authorizeSkipped=1" "terminalOnce=1" "terminalFailed=1" "currentSpellCleared=1" "eventReaped=1" "refsBefore=2" "refsAfter=2" "noEffects=1" "spellReadyBefore=1" "noGcdBefore=1" "spellReadyAfter=1" "noGcdAfter=1" "referencesRestored=1" "adapterRestored=1"; do
+# F55d mutates one raw threat value while preserving both hostile GUIDs.
+# F55e separately proves the pure value comparator still accepts an unchanged
+# non-empty snapshot. Neither fixture installs an admission policy.
+f55d_line="$(grep -F '[PartyBotSimulator] F55d ordinary-Core Heal after raw threat drift:' "$LOG_FILE" | tail -n 1 || true)"
+for expected in "gate=1" "baselineReady=1" "castAccepted=1" "queued=1" "fixtureSnapshotReady=1" "threatMutationApplied=1" "sameGuidSet=1" "snapshotChanged=1" "groupUnchanged=1" "terminalOnce=1" "terminalSuccess=1" "currentSpellCleared=1" "eventReaped=1" "liveThreatFanout=1" "referencesRestored=1" "probeRestored=1"; do
     if [[ "$f55d_line" != *"$expected"* ]]; then
-        echo "[PartyBotSimulator] F55d same-reference threat-value assertion missing $expected." | tee -a "$LOG_FILE"
+        echo "[PartyBotSimulator] F55d ordinary-Core raw-threat assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
     fi
 done
-f55d_reject="$(grep -F '[PartyBotSpellAdmission] impact threat-recipient values changed: spell=19236 expectedCount=2 currentCount=2' "$LOG_FILE" | tail -n 1 || true)"
-if [[ -z "$f55d_reject" ]]; then
-    echo "[PartyBotSimulator] F55d did not reach Core's same-GUID numeric threat-value rejection branch." | tee -a "$LOG_FILE"
+f55e_line="$(grep -F '[PartyBotSimulator] F55e pure Heal threat-snapshot comparator:' "$LOG_FILE" | tail -n 1 || true)"
+if [[ "$f55e_line" != *"stableNonEmptyGuidValueSnapshot=1"* ]] ||
+   ! grep -Fq "[PartyBotSimulator] PASS: F55e accepted an unchanged non-empty GUID/value snapshot" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55e stable-snapshot positive comparator assertion failed." | tee -a "$LOG_FILE"
     exit 1
 fi
-f55d_expected_threat="$(grep -oE 'expectedThreat=-?[0-9]+([.][0-9]+)?' <<< "$f55d_reject" | cut -d= -f2)"
-f55d_current_threat="$(grep -oE 'currentThreat=-?[0-9]+([.][0-9]+)?' <<< "$f55d_reject" | cut -d= -f2)"
-if ! [[ "$f55d_expected_threat" =~ ^-?[0-9]+([.][0-9]+)?$ && "$f55d_current_threat" =~ ^-?[0-9]+([.][0-9]+)?$ ]] ||
-   ! awk -v expected="$f55d_expected_threat" -v current="$f55d_current_threat" 'BEGIN { if (current <= expected + 0.5) exit 1 }'; then
-    echo "[PartyBotSimulator] F55d Core expected/current raw threat values did not prove a positive same-reference mutation." | tee -a "$LOG_FILE"
+if ! grep -Fq "[PartyBotSimulator] PASS: F55d completed an ordinary Core self-Heal after one existing hostile reference's raw threat value changed" "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55d ordinary-Core Heal/threat PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: F55e fixture comparator accepted a non-empty unchanged hostile-reference GUID/value snapshot before F55d's same-reference drift mutation;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F55e stable-snapshot positive predicate marker was not found." | tee -a "$LOG_FILE"
-    exit 1
-fi
-
 # F55f validates the actual successful direct-heal threat distribution across
 # every live hostile reference attached to the healed target.
 f55f_line="$(grep -F '[PartyBotSimulator] F55f direct-heal threat distribution:' "$LOG_FILE" | tail -n 1 || true)"

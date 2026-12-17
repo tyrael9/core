@@ -15629,6 +15629,7 @@ if (f54mPassed)
             ? f54gMutableChildSpell->EffectImplicitTargetB[0] : 0;
 
     bool f54gDeletedAuraAttached = false;
+    bool f54gDeletedAlwaysHitApplied = false;
     bool f54gDeletedControlCastAccepted = false;
     bool f54gDeletedControlProjectilePending = false;
     bool f54gDeletedControlRootHit = false;
@@ -15664,7 +15665,11 @@ if (f54mPassed)
             SPELL_ATTR_EX2_CANT_CRIT;
         f54gMutableReflectRootSpell->AttributesEx3 |=
             SPELL_ATTR_EX3_SUPPRESS_CASTER_PROCS |
-            SPELL_ATTR_EX3_SUPPRESS_TARGET_PROCS;
+            SPELL_ATTR_EX3_SUPPRESS_TARGET_PROCS |
+            SPELL_ATTR_EX3_ALWAYS_HIT;
+        f54gDeletedAlwaysHitApplied =
+            (f54gMutableReflectRootSpell->AttributesEx3 &
+             SPELL_ATTR_EX3_ALWAYS_HIT) != 0;
         f54gMutableReflectRootSpell->EffectDieSides[0] = 0;
         // Positive projectile speed makes the Core retain TargetInfo by GUID
         // and process its impact asynchronously through SpellEvent.
@@ -15844,6 +15849,7 @@ if (f54mPassed)
 
     bool const f54gDeletedTargetSkipped =
         f54gDeletedRowReady && f54gDeletedAuraAttached &&
+        f54gDeletedAlwaysHitApplied &&
         f54gDeletedControlCastAccepted &&
         f54gDeletedControlProjectilePending &&
         f54gDeletedControlRootHit &&
@@ -15858,9 +15864,10 @@ if (f54mPassed)
         f54gDeletedRowsRestored;
     sLog.Out(LOG_BASIC,
         f54gDeletedTargetSkipped ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54g deleted-target guard: rowReady=%u auraAttached=%u controlCast=%u controlPending=%u controlRootHit=%u controlChildGain=%u deletedCast=%u projectilePending=%u targetRemoved=%u targetGuidUnresolved=%u casterUnhealed=%u remainingThreatUnchanged=%u auraRemoved=%u spellRowsRestored=%u childGain=%u rootDamage=%u delayMs=%u.",
+        "[PartyBotSimulator] F54g deleted-target guard: rowReady=%u auraAttached=%u alwaysHitApplied=%u controlCast=%u controlPending=%u controlRootHit=%u controlChildGain=%u deletedCast=%u projectilePending=%u targetRemoved=%u targetGuidUnresolved=%u casterUnhealed=%u remainingThreatUnchanged=%u auraRemoved=%u spellRowsRestored=%u childGain=%u rootDamage=%u delayMs=%u.",
         f54gDeletedRowReady ? 1u : 0u,
         f54gDeletedAuraAttached ? 1u : 0u,
+        f54gDeletedAlwaysHitApplied ? 1u : 0u,
         f54gDeletedControlCastAccepted ? 1u : 0u,
         f54gDeletedControlProjectilePending ? 1u : 0u,
         f54gDeletedControlRootHit ? 1u : 0u,

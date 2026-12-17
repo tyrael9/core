@@ -427,6 +427,38 @@ if [[ -z "$f54u_fixture" ]] ||
 fi
 echo "[CoreBoundary] PASS: F54u cross-Map target-loss fixture uses passive ordinary-Core lifecycle observation, not admission policy."
 
+# F55b–F55d now use ordinary Core Spell semantics with passive value observers.
+# The old Group/hostile-snapshot denial adapter must not return to these fixtures.
+f55b_fixture="$(sed -n '/^[[:space:]]*\/\/ F55b: remove the caster from its real five-member Group/,/^[[:space:]]*\/\/ F55c: add a third live hostile reference/p' "$simulator_spell_fixtures")"
+f55c_fixture="$(sed -n '/^[[:space:]]*\/\/ F55c: add a third live hostile reference/,/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/p' "$simulator_spell_fixtures")"
+f55d_fixture="$(sed -n '/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/,/^[[:space:]]*\/\/ F54q: exercise ordinary Core timed-cast interruption/p' "$simulator_spell_fixtures")"
+for fixture_name in F55b F55c F55d; do
+    fixture_body="$f55b_fixture"
+    case "$fixture_name" in
+        F55c) fixture_body="$f55c_fixture" ;;
+        F55d) fixture_body="$f55d_fixture" ;;
+    esac
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmission|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|authorizeSkipped|terminalFailed|noEffects' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'CastSpell(healer, f54nDesperatePrayer, false)' <<< "$fixture_body" ||
+       ! grep -q 'countPendingSpellEvent' <<< "$fixture_body" ||
+       ! grep -q 'terminalSucceeded\\|terminalSuccess' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must use ordinary Core Player::CastSpell and passive lifecycle observation; deferred admission/rejection assertions are forbidden."
+        exit 1
+    fi
+done
+if ! grep -q 'RemoveMember(f55bCasterGuid, GROUP_LEAVE)' <<< "$f55b_fixture" ||
+   ! grep -q 'f55cLateReferenceAdded' <<< "$f55c_fixture" ||
+   ! grep -q 'f55cThreatFanoutMatches' <<< "$f55c_fixture" ||
+   ! grep -q 'f55dMutationApplied' <<< "$f55d_fixture" ||
+   ! grep -q 'f55dThreatFanoutMatches' <<< "$f55d_fixture" ||
+   ! grep -q 'f55eStableSnapshotAccepted' <<< "$f55d_fixture"; then
+    echo "::error::F55b–F55d ordinary-Core Group/hostile-reference mutation and impact assertions are incomplete."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F55b–F55d use passive ordinary-Core Heal lifecycle and no deferred admission adapter."
+
 # The optional admission interface may remain in the simulator during migration,
 # but no production PlayerBots host may implement it.
 production_admission_implementations="$(grep -RIlE 'public[[:space:]]+PlayerSpellCastAdmission' "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | grep -v '/CoreCombatSimulator.cpp$' || true)"

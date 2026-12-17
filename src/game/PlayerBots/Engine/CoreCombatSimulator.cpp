@@ -16424,6 +16424,7 @@ if (f54mPassed)
     bool f54oNoGcdAfterReject = false;
     bool f54oNoAdmissionCapability = false;
     bool f54oCastAccepted = false;
+    bool f54oQueuedBeforeImpact = false;
     bool f54oTerminalMatched = false;
     bool f54oTerminalOnce = false;
     bool f54oTerminalTargetMatchesCaster = false;
@@ -16615,10 +16616,16 @@ if (f54mPassed)
                     return count;
                 };
 
+                f54oQueuedBeforeImpact =
+                    f54oCastAccepted && queuedSpell &&
+                    queuedSpell->getState() == SPELL_STATE_PREPARING &&
+                    countF54oQueuedEvents() == 1;
+
+                // Observe native cooldown/GCD at the Core Succeeded terminal,
+                // before the extra EventProcessor ticks needed to reap the
+                // finished SpellEvent. These are distinct lifecycle facts.
                 for (uint32 tick = 0;
-                     f54oCastAccepted &&
-                     (lifecycleProbe.finishCalls == 0 ||
-                      countF54oQueuedEvents() != 0) &&
+                     f54oCastAccepted && lifecycleProbe.finishCalls == 0 &&
                      tick < 20; ++tick)
                 {
                     healer->Unit::Update(50, 50);
@@ -16627,18 +16634,6 @@ if (f54mPassed)
 
                 f54oCurrentSpellCleared =
                     healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == nullptr;
-                if (queuedSpell &&
-                    healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell)
-                    healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-                for (uint32 tick = 0;
-                     countF54oQueuedEvents() != 0 && tick < 20; ++tick)
-                {
-                    healer->Unit::Update(50, 50);
-                    ++f54oEventUpdates;
-                }
-                f54oEventReaped = countF54oPrayerEvents() ==
-                    f54oEventsBeforeReject;
-
                 f54oTerminalOnce = lifecycleProbe.finishCalls == 1;
                 f54oTerminalTargetMatchesCaster =
                     lifecycleProbe.finishedTargetGuid == f54oSelfGuid;
@@ -16666,8 +16661,9 @@ if (f54mPassed)
                 f54oManaNonIncreasing =
                     f54oManaAfterCast <= f54oManaBeforeCast;
                 f54oCooldownApplicable =
-                    f54nDesperatePrayer->RecoveryTime > 0 ||
-                    f54nDesperatePrayer->CategoryRecoveryTime > 0;
+                    !f54nDesperatePrayer->HasAttribute(SPELL_ATTR_PASSIVE) &&
+                    (f54nDesperatePrayer->RecoveryTime > 0 ||
+                     f54nDesperatePrayer->CategoryRecoveryTime > 0);
                 f54oCooldownCommitted =
                     !f54oCooldownApplicable ||
                     !healer->IsSpellReady(f54nDesperatePrayer);
@@ -16677,6 +16673,19 @@ if (f54mPassed)
                 f54oGcdCommitted =
                     !f54oGcdApplicable ||
                     healer->HasGCD(f54nDesperatePrayer);
+
+                if (queuedSpell &&
+                    healer->GetCurrentSpell(CURRENT_GENERIC_SPELL) == queuedSpell)
+                    healer->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                for (uint32 tick = 0;
+                     countF54oQueuedEvents() != 0 && tick < 20; ++tick)
+                {
+                    healer->Unit::Update(50, 50);
+                    ++f54oEventUpdates;
+                }
+                f54oEventReaped =
+                    f54oQueuedBeforeImpact &&
+                    countF54oQueuedEvents() == 0;
             }
         }
 
@@ -16723,7 +16732,7 @@ if (f54mPassed)
         f54oNoCoreDispatch && f54oRejectedNoEffects &&
         f54oSelfRecipientInSnapshot && f54oSelfPreflightAccepted &&
         f54oNoAdmissionCapability && f54oCastAccepted &&
-        f54oTerminalMatched && f54oTerminalOnce &&
+        f54oQueuedBeforeImpact && f54oTerminalMatched && f54oTerminalOnce &&
         f54oTerminalTargetMatchesCaster && f54oHealApplied &&
         f54oManaNonIncreasing && f54oCooldownApplicable &&
         f54oCooldownCommitted && f54oGcdApplicable &&
@@ -16732,7 +16741,7 @@ if (f54mPassed)
         f54oSpellListRestored && f54oCleanup;
 
     sLog.Out(LOG_BASIC, f54oPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F54o owning-Map preflight and ordinary-Core self-heal: wrongGroupMemberInSnapshot=%u wrongRecipientPreflightRejected=%u noCoreDispatch=%u rejectedNoEffects=%u rejectThreatDelta=%.3f spellReadyBefore=%u noGcdBefore=%u spellReadyAfterReject=%u noGcdAfterReject=%u healerHealth=%u/%u wrongTargetHealth=%u/%u manaReject=%u/%u selfRecipientInSnapshot=%u selfPreflightAccepted=%u noAdmissionCapability=%u coreCastAccepted=%u terminalMatched=%u terminalOnce=%u terminalInterrupted=%u terminalSuccess=%u terminalEngineAction=%u terminalActionId=%llu terminalEncounterId=%llu terminalSpellId=%u terminalTargetMatchesCaster=%u healApplied=%u manaNonIncreasing=%u cooldownApplicable=%u cooldownCommitted=%u gcdApplicable=%u gcdCommitted=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u aiRestored=%u spellListRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] F54o owning-Map preflight and ordinary-Core self-heal: wrongGroupMemberInSnapshot=%u wrongRecipientPreflightRejected=%u noCoreDispatch=%u rejectedNoEffects=%u rejectThreatDelta=%.3f spellReadyBefore=%u noGcdBefore=%u spellReadyAfterReject=%u noGcdAfterReject=%u healerHealth=%u/%u wrongTargetHealth=%u/%u manaReject=%u/%u selfRecipientInSnapshot=%u selfPreflightAccepted=%u noAdmissionCapability=%u coreCastAccepted=%u queuedBeforeImpact=%u terminalMatched=%u terminalOnce=%u terminalInterrupted=%u terminalSuccess=%u terminalEngineAction=%u terminalActionId=%llu terminalEncounterId=%llu terminalSpellId=%u terminalTargetMatchesCaster=%u healApplied=%u manaNonIncreasing=%u cooldownApplicable=%u cooldownCommitted=%u gcdApplicable=%u gcdCommitted=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u aiRestored=%u spellListRestored=%u cleanup=%u.",
         f54oWrongGroupMemberInSnapshot ? 1u : 0u,
         f54oWrongRecipientPreflightRejected ? 1u : 0u,
         f54oNoCoreDispatch ? 1u : 0u,
@@ -16749,6 +16758,7 @@ if (f54mPassed)
         f54oSelfPreflightAccepted ? 1u : 0u,
         f54oNoAdmissionCapability ? 1u : 0u,
         f54oCastAccepted ? 1u : 0u,
+        f54oQueuedBeforeImpact ? 1u : 0u,
         f54oTerminalMatched ? 1u : 0u,
         f54oTerminalOnce ? 1u : 0u,
         f54oTerminalInterrupted ? 1u : 0u,

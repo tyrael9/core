@@ -2,7 +2,7 @@
 
 **Status:** Architecture Gate remains active and feature work remains paused. Latest fully accepted aggregate Trusted baseline remains [#5852](https://github.com/tyrael9/core/actions/runs/50155316997) with PR-safe [#5853](https://github.com/tyrael9/core/actions/runs/50155333231). The 2026-12-17 cleanup removed the unused `PlayerSpellCastAdmission` interface, `SpellDeferredCastState`, deferred `Spell::prepare/cast/cancel/update/finish` branches, simulator adapter and type probes. The simulator executable graph now passes Configure, ARM64/5875 build and link at `58ae2bd2`; Trusted [#50208301479](https://github.com/tyrael9/core/actions/runs/50208301479) nevertheless fails F55b cooldown commitment after ordinary Core self-Heal, one successful terminal, Heal and GCD pass. F55c/d and the Group threat-snapshot stage remain downstream-unaccepted; PR-safe [#50208309104](https://github.com/tyrael9/core/actions/runs/50208309104) passes public validation and skips only secret-backed runtime. Follow movement source has been decoupled: Engine action consumes only GUID/slot host commands, PartyBotAI owns live Core validation and dispatch, PartyBotMapObserver provides value-only snapshot copying, and generic Follow movement has no Bot-specific offset getters. New Follow source awaits Trusted build/runtime acceptance.
 
-**Date:** 2026-12-18 PT  
+**Date:** 2026-12-18 PT
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`
 

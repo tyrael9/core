@@ -23,6 +23,8 @@ The following are architectural constraints, not optional cleanup preferences:
 
 A required design test is: *Could an unrelated Core subsystem or a different in-process AI consumer use this seam without knowing PartyBot exists?* If not, the seam is too Bot-specific and must be moved behind the adapter or generalized.
 
+Session lifecycle policy follows the same rule: generic `WorldSession` may hold an optional `WorldSessionPolicy` pointer, but the provider receives only copied scalar facts (account/player GUID, context presence and offline state). The provider must outlive attached sessions. Bot-specific saving, temporary-account and ChatBot rules stay in `PlayerBotMgr`; the generic Session implementation does not include that manager or call its singleton.
+
 Until the Core boundary audit is closed, new Healer/Tank/DPS/encounter behavior and new Bot-specific Core hooks are paused. Existing named milestones and their historical test evidence remain recorded, but they do not grandfather deep Core coupling into the target architecture.
 
 Research and API boundaries:
@@ -330,8 +332,7 @@ NewEngine remains an exclusive development authority with no Legacy policy fallb
 
 **Feature tracks remain paused until CBA-0 through CBA-2 are closed with a fresh Trusted aggregate Runtime PASS.** The following are gate work, not permission to resume healer/combat features.
 
-0. Complete and validate the `SessionOwnedAIContext` caller migration: the first Trusted/PR-safe builds on `acedf947` exposed a stale `GetBot()` in `CharacterHandler.cpp:478`. The correction uses `WorldSession::IsBot()` and ratchets the login call site. Require a fresh ARM64/5875 compile before moving the Session policy boundary again.
-0. Finish SessionOwnedAIContext API migration in CoreCombatSimulator: Trusted #6068 and PR-safe #6069 proved the `CharacterHandler.cpp` caller fix but found seven stale GetBot/SetBot fixture calls; the source fix now uses generic Session context operations and a dedicated ratchet. Require fresh ARM64/5875 build and simulator validation.
+0. Validate the completed Session context and policy seams under Trusted #6072 / PR-safe #6073: simulator Bot fixtures use only the generic context API; `WorldSession.cpp` delegates logout save, keep-alive and socketless packet policy through optional scalar-only `WorldSessionPolicy`; verify Bot login/offline/online, keep-alive, saving, ChatBot packet and KickPlayer lifecycle. Require full ARM64/5875 build and aggregate Trusted runtime proof.
 1. Re-accept the ordinary Core cooldown lifecycle. Trusted #6058 reached F55b after pure tests, source ratchet, Configure and ARM64/Vanilla 5875 server+realm build passed, but the fixture reported `cooldownAtTerminal=1`, `cooldownAfterEvent=0` and `cooldownCommitted=0`. Diagnose the owning-Map clock/category cooldown retirement without weakening the DBC cooldown assertion.
 2. Re-run F55c/F55d, Group threat-snapshot and the full Core-backed simulator only after F55b passes. PR-safe #6059 passed public validation; its secret-backed runtime was skipped by policy.
 3. Validate the Session-owned generic PlayerAI boundary: `BeforeAddToMap`, `SetAI` → `SetPlayer` → `OnPlayerLogin`, login/re-add, controlled-AI restoration and socketless packet callback dispatch. `WorldSession.cpp` now uses `PlayerAI::OnPacketReceived`; the ratchet forbids its previous concrete `PlayerBotAI` dependency. Trusted runtime acceptance remains pending.

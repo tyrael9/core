@@ -136,6 +136,19 @@ for relative_path in "${generic_core_files[@]}"; do
     fi
 done
 
+# Cooldowns are pruned from Unit::Update with the owning Map clock. Their
+# deadlines must use that same clock domain, with World time only off-Map.
+spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
+spell_cooldown_block="$(sed -n '/^void SpellCaster::AddCooldown(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$spell_cooldown_block" ]] ||
+   ! grep -Fq "Map const* const map = GetMap();" <<<"$spell_cooldown_block" ||
+   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_cooldown_block" ||
+   ! grep -Fq ": sWorld.GetCurrentClockTime();" <<<"$spell_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$spell_cooldown_block"; then
+    echo "::error::Spell/category cooldown deadlines must use the owning Map clock consumed by Unit::Update, with a World-clock fallback only when the caster has no Map."
+    exit 1
+fi
+
 # Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
 # Bot correlation helpers out of generic Spell and PlayerAI APIs even while
 # their separate deferred-spell/admission work remains under audit.

@@ -2507,7 +2507,15 @@ void SpellCaster::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const*
 {
     uint32 recTimeDuration = forcedDuration ? forcedDuration : spellEntry->RecoveryTime;
     if (recTimeDuration || spellEntry->CategoryRecoveryTime)
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTimeDuration, spellEntry->Category, spellEntry->CategoryRecoveryTime);
+    {
+        // Unit::Update prunes spell/category cooldowns with the owning Map clock.
+        // Match AddGCD so a Map-local update cannot compare against a stale World tick.
+        Map const* const map = GetMap();
+        TimePoint const now = map ? map->GetCurrentClockTime()
+                                  : sWorld.GetCurrentClockTime();
+        m_cooldownMap.AddCooldown(now, spellEntry, recTimeDuration,
+            spellEntry->Category, spellEntry->CategoryRecoveryTime);
+    }
 }
 
 void SpellCaster::UpdateCooldowns(TimePoint const& now)

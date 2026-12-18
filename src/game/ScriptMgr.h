@@ -340,10 +340,12 @@ class ScriptMgr
         InstanceData* CreateInstanceData(Map* pMap);
         SpellScript* GetSpellScript(SpellEntry const* pSpell);
         AuraScript* GetAuraScript(SpellEntry const* pSpell);
+#ifdef PARTYBOT_CORE_SIMULATOR
         // Temporarily replace one script slot for an isolated in-process simulator
         // fixture. The caller must restore the returned pointer before the
         // replacement Script object leaves scope.
         Script* ExchangeScript(uint32 scriptId, Script* replacement);
+#endif
 
         bool OnGossipHello(Player* pPlayer, Creature* pCreature);
         bool OnGossipHello(Player* pPlayer, GameObject* pGameObject);

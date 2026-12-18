@@ -669,6 +669,9 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
     target_compile_options(partybot_simulator PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
   endif()
   target_link_libraries(partybot_simulator PUBLIC game)
+  source_group("PartyBot Simulator"
+    REGULAR_EXPRESSION "PlayerBots/Engine/(CoreCombatSimulator|AuraScriptProcSimulator|NaturalMeleeDamageSimulator|NaturalSpellDamageSimulator|NaturalPeriodicDamageSimulator|ScriptMgrSimulatorAccess)\\.cpp"
+  )
   set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")
 endif()
 

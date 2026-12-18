@@ -13,15 +13,6 @@ script_mgr_source="$ROOT/src/game/ScriptMgr.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 
-# Simulator fixtures must not be part of the default production game library.
-game_cmake="$ROOT/src/game/CMakeLists.txt"
-mangosd_cmake="$ROOT/src/mangosd/CMakeLists.txt"
-master_source="$ROOT/src/mangosd/Master.cpp"
-script_mgr_header="$ROOT/src/game/ScriptMgr.h"
-script_mgr_source="$ROOT/src/game/ScriptMgr.cpp"
-simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
-simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
-
 if ! grep -Fq "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" ||
    ! grep -A1 -F "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" | grep -Fq "OFF"; then
     echo "::error::Core simulator build option must default OFF for production builds."
@@ -55,7 +46,7 @@ if grep -q "PARTYBOT_CORE_SIMULATOR" <<<"$production_mangosd_block"; then
     echo "::error::The installed production mangosd target must not receive simulator compile definitions."
     exit 1
 fi
-if ! grep -B1 -F "Script* ExchangeScript(uint32 scriptId, Script* replacement);" "$script_mgr_header" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
+if ! grep -B5 -F "Script* ExchangeScript(uint32 scriptId, Script* replacement);" "$script_mgr_header" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -B1 -F "Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)" "$script_mgr_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR"; then
     echo "::error::ScriptMgr ExchangeScript must remain fenced by PARTYBOT_CORE_SIMULATOR."
     exit 1

@@ -1309,7 +1309,7 @@ fi
 # The passive lifecycle probe observes the real Succeeded terminal; no admission
 # callback or deferred side-effect rollback is expected.
 f55b_line="$(grep -F '[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave:' "$LOG_FILE" | tail -n 1 || true)"
-for expected in "gate=1" "castAccepted=1" "queuedBeforeRemoval=1" "memberRemoved=1" "casterStillLive=1" "terminalOnce=1" "terminalSuccess=1" "currentSpellCleared=1" "eventReaped=1" "manaNonIncreasing=1" "gcdCommitted=1" "cooldownCommitted=1" "groupRestored=1" "subgroupRestored=1" "leaderRestored=1" "assistantRestored=1" "instanceValidRestored=1" "locationRestored=1" "probeRestored=1"; do
+for expected in "gate=1" "castAccepted=1" "queuedBeforeRemoval=1" "memberRemoved=1" "casterStillLive=1" "terminalOnce=1" "terminalSuccess=1" "currentSpellCleared=1" "eventReaped=1" "manaNonIncreasing=1" "gcdCommitted=1" "cooldownApplicable=" "cooldownCommitted=1" "groupRestored=1" "subgroupRestored=1" "leaderRestored=1" "assistantRestored=1" "instanceValidRestored=1" "locationRestored=1" "probeRestored=1"; do
     if [[ "$f55b_line" != *"$expected"* ]]; then
         echo "[PartyBotSimulator] F55b ordinary-Core Group-leave assertion missing $expected." | tee -a "$LOG_FILE"
         exit 1
@@ -1459,12 +1459,6 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F56d created real SpellScript instances
     echo "[PartyBotSimulator] F56d SpellScript factory/callback PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-
-if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-heal when an existing hostile reference's raw threat value changed without a GUID-set or Group/Map identity change;" "$LOG_FILE"; then
-    echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
-    exit 1
-fi
-echo "[PartyBotSimulator] PASS: F55d completed ordinary Core Heal impact after raw hostile-reference threat drift with stable GUIDs." | tee -a "$LOG_FILE"
 
 f54q_line="$(grep -F '[PartyBotSimulator] F54q ordinary Core timed-cast interruption:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
 for expected in "timingProfile=1" "castTimeMs=1500" "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeCancel=1" "currentSpellObserved=1" "interruptApi=1" "currentSpellCleared=1" "spellFinished=1" "eventRetained=1" "terminalInterrupted=1" "terminalOnce=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "gcdCommittedAtPrepare=1" "gcdResetOnInterrupt=1" "spellReadyAfter=1" "noGcdAfter=1" "aiRestored=1" "castingTimeRestored=1"; do

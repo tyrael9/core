@@ -184,6 +184,9 @@ echo "[CoreBoundary] PASS: Character login uses the generic WorldSession save-ca
 
 # WorldSession delegates session-host policy through an optional value-only provider.
 world_session_policy_header="$ROOT/src/game/Server/WorldSessionPolicy.h"
+session_policy_world_header="$ROOT/src/game/World.h"
+session_policy_world_source="$ROOT/src/game/World.cpp"
+session_policy_bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|IsChatBot" "$session_source" ||
    grep -nF 'PlayerBotMgr.h' "$session_source" ||
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$session_source" ||
@@ -197,11 +200,11 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq "virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;" "$world_session_policy_header" ||
    ! grep -Fq "class PlayerBotMgr : public WorldSessionPolicy" "$bot_mgr_header" ||
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
-   ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$world_header" ||
-   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$world_header" ||
+   ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$session_policy_world_header" ||
+   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$session_policy_world_header" ||
    ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
-   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$world_source" ||
-   grep -Fq 'session->SetSessionPolicy(this);' "$bot_mgr_source"; then
+   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$session_policy_world_source" ||
+   grep -Fq 'session->SetSessionPolicy(this);' "$session_policy_bot_mgr_source"; then
     echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
     exit 1
 fi

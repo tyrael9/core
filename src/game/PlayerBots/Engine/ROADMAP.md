@@ -1,6 +1,6 @@
 # Architecture Gate — Core boundary audit (2026-12-18 PT)
 
-**Current workstream:** Core-boundary audit and decoupling. `ba0cba3` Push #6094/PR #6095 failed compile at the unconverted Who List read in `MiscHandler.cpp:91`. Follow-up `44fd787` removed that read and introduced process-wide neutral provider injection, World-wide session attachment and async scalar capture. It compiled through the source check, but Push #6096/PR #6097 then failed because the pre-existing Session-policy ratchet still required per-Bot `session->SetSessionPolicy(this)` injection. The ratchet is now updated to require the global lifecycle and reject per-Bot injection; fresh CI is required.  
+**Current workstream:** Core-boundary audit and decoupling. The `44fd787` provider fix compiled, but Push #6096 failed at `check-source.sh:200` because the ratchet referenced `world_header` before it was initialized under `set -u`. The latest follow-up gives the Session-policy gate local paths and keeps it independent of later script variables. PR #6099 is still validating the previous source-check logic; fresh Push/PR results for this fix are required.  
 **Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.  
 **Architecture invariant:** PartyBotEngine remains one Group/Raid-wide tactical domain and one assignment namespace. Maps/subgroups are observation and execution partitions, never independent planners.
 

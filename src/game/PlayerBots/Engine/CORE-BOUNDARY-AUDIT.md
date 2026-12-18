@@ -2,11 +2,11 @@
 
 **Status:** Architecture Gate remains active and feature work remains paused. Latest fully accepted aggregate Trusted baseline remains [#5852](https://github.com/tyrael9/core/actions/runs/50155316997) with PR-safe [#5853](https://github.com/tyrael9/core/actions/runs/50155333231). The 2026-12-18 cleanup removed the unused `PlayerSpellCastAdmission` interface, `SpellDeferredCastState`, deferred `Spell::prepare/cast/cancel/update/finish` branches, simulator adapter and type probes. F55b's runtime assertion was corrected to respect whether its SpellEntry has an applicable cooldown; the full F55/Group matrix has not yet earned aggregate acceptance. A first simulator-host isolation slice is now source-integrated: the five fixture sources are excluded from default `game_SRCS` by `BUILD_PARTYBOT_CORE_SIMULATOR=OFF`; Trusted opts in to a separate non-installed `mangosd-simulator`; `Master.cpp` simulator startup and `ScriptMgr::ExchangeScript` are compile-gated; the runner and source ratchet require the split. Current limitation: when opted in, fixtures are still appended to the `game` static library, so a dedicated simulator support target and simulator-owned ScriptMgr access remain to be implemented. Fresh Trusted ARM64/5875 and PR-safe validation of the cleaned source ratchet and host split is in progress.
 
-**Date:** 2026-12-17 PT  
+**Date:** 2026-12-18 PT  
 **Repository / branch:** `tyrael9/core` / `work/partybot-engine-foundation`  
 **Pinned vMaNGOS baseline:** `0e3ff01e76d4758e8a7c3108b2717cc785ed56fa`
 
-## Current source state — 2026-12-17 PT (supersedes older transitional descriptions below)
+## Current source state — 2026-12-18 PT (supersedes older transitional descriptions below)
 
 - Direct damage is authorized only by the owning-Map PartyBot dispatch path. `StartDirectDamage` rebuilds the current snapshot, runs MainTank/CC/target/Spell-readiness and ThreatBudget checks, reserves the estimate, binds the Group/Raid assignment and calls ordinary Core `DoCastSpell`.
 - Generic `PlayerAI` no longer exposes direct-damage admission or pre-impact authorization. Generic `Spell` no longer has direct-damage deferred state, target-shape helpers, impact-context capture or a type-specific commit branch.

@@ -9,15 +9,11 @@ class RecordingMapObserver final : public MapRuntimeObserver
 public:
     void OnWorldMapUpdateStarting() override { ++starts; }
     void OnWorldMapUpdateFinished() override { ++finishes; }
-    void OnPointMovementFinished(Unit* mover, std::uint64_t identity,
-        std::uint32_t pointId, bool naturalCompletion, float finalDistance) override
+    void OnPointMovementFinished(
+        PointMovementFinishedObservation const& observation) override
     {
         ++movementFinished;
-        lastMover = mover;
-        lastMovementIdentity = identity;
-        lastMovementPointId = pointId;
-        lastMovementNaturalCompletion = naturalCompletion;
-        lastMovementFinalDistance = finalDistance;
+        lastMovement = observation;
     }
     void OnPlayerSpellFinished(PlayerSpellTerminalObservation const& event) override
     {
@@ -41,11 +37,7 @@ public:
     unsigned movementFinished=0;
     unsigned spellFinished=0;
     PlayerSpellTerminalObservation lastSpellTerminal;
-    Unit* lastMover=nullptr;
-    std::uint64_t lastMovementIdentity=0;
-    std::uint32_t lastMovementPointId=0;
-    bool lastMovementNaturalCompletion=false;
-    float lastMovementFinalDistance=0.0f;
+    PointMovementFinishedObservation lastMovement;
     CoreRuntime::ItemUseDispatchId lastDispatchId{}; CoreRuntime::SpellRuntimeId lastSpellIdentity{}; std::uint64_t lastActorGuid=0,lastItemGuid=0;
     std::uint32_t lastEntry=0,lastCount=0,lastSpellId=0;
     std::uint8_t lastBag=0,lastItemSlot=0,lastRequested=0,lastSlot=0xff;
@@ -137,7 +129,16 @@ int main()
     NotifyPlayerItemUseMutation(itemUseActorGuid,CoreRuntime::SpellRuntimeId(9002),mutation);
     NotifyPlayerItemUseChildFinished(itemUseActorGuid,CoreRuntime::SpellRuntimeId(9002),2374,true,false);
     NotifyPlayerItemUseDispatchFinished(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001));
-    NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
+    PointMovementFinishedObservation movement;
+    movement.moverGuid = 9100;
+    movement.mapId = 44;
+    movement.instanceId = 55;
+    movement.mapLifetimeGeneration = 66;
+    movement.requestIdentity = 8001;
+    movement.pointId = 17;
+    movement.naturalCompletion = true;
+    movement.finalDistance = 0.75f;
+    NotifyPointMovementFinished(movement); // no subscribers: no-op
     NotifyPlayerSpellFinished(spellTerminal);
     assert(mapObserver.spellFinished == 0 && mapObserverSecond.spellFinished == 0);
     assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
@@ -191,13 +192,22 @@ int main()
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().missCondition == 0);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().reflectResult == 0);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().critical);
-    NotifyPointMovementFinished(nullptr,8001,17,true,0.75f);
-    NotifyPointMovementFinished(nullptr,8002,19,false,4.5f);
+    NotifyPointMovementFinished(movement);
+    PointMovementFinishedObservation interruptedMovement = movement;
+    interruptedMovement.requestIdentity = 8002;
+    interruptedMovement.pointId = 19;
+    interruptedMovement.naturalCompletion = false;
+    interruptedMovement.finalDistance = 4.5f;
+    NotifyPointMovementFinished(interruptedMovement);
     assert(mapObserverSecond.movementFinished==2);
-    assert(mapObserverSecond.lastMover==nullptr && mapObserverSecond.lastMovementIdentity==8002);
-    assert(mapObserverSecond.lastMovementPointId==19);
-    assert(!mapObserverSecond.lastMovementNaturalCompletion &&
-           mapObserverSecond.lastMovementFinalDistance==4.5f);
+    assert(mapObserverSecond.lastMovement.moverGuid==9100);
+    assert(mapObserverSecond.lastMovement.mapId==44 &&
+           mapObserverSecond.lastMovement.instanceId==55 &&
+           mapObserverSecond.lastMovement.mapLifetimeGeneration==66);
+    assert(mapObserverSecond.lastMovement.requestIdentity==8002);
+    assert(mapObserverSecond.lastMovement.pointId==19);
+    assert(!mapObserverSecond.lastMovement.naturalCompletion &&
+           mapObserverSecond.lastMovement.finalDistance==4.5f);
     assert(UnregisterMapRuntimeObserver(&mapObserverSecond));
     return 0;
 }

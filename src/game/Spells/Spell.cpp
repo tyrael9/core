@@ -32,7 +32,6 @@
 #include "ObjectMgr.h"
 #include "SpellMgr.h"
 #include "Player.h"
-#include "PlayerAI.h"
 #include "Pet.h"
 #include "DynamicObject.h"
 #include "Group.h"

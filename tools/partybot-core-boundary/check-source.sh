@@ -489,8 +489,6 @@ fi
 echo "[CoreBoundary] PASS: simulator spell lifecycle probes are passive and use ordinary Core commands."
 
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
- "$game_cmake" ||
-   ! grep -qE '^[[:space:]]*"Build the opt-in Core-backed PartyBot simulator executable and fixtures" OFF
 # Ratchet only the Core seams already migrated behind generic observers.
 # Intentionally excluded until their own refactors are complete:
 # Spell, PlayerAI, Group, World, ScriptMgr and Master.

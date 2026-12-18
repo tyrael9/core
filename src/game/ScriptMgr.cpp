@@ -1861,17 +1861,6 @@ AuraScript* ScriptMgr::GetAuraScript(SpellEntry const* pSpell)
     return pTempScript->GetAuraScript(pSpell);
 }
 
-#ifdef PARTYBOT_CORE_SIMULATOR
-Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)
-{
-    if (scriptId >= m_scripts.size())
-        m_scripts.resize(scriptId + 1, nullptr);
-
-    Script* previous = m_scripts[scriptId];
-    m_scripts[scriptId] = replacement;
-    return previous;
-}
-#endif
 
 bool ScriptMgr::OnGossipHello(Player* pPlayer, Creature* pCreature)
 {

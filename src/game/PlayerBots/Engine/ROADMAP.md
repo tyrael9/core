@@ -1,4 +1,4 @@
-# Architecture Gate — Core boundary audit (2026-12-17 PT)
+# Architecture Gate — Core boundary audit (2026-12-18 PT)
 
 **Current workstream:** Core-boundary audit and decoupling.  
 **Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.  

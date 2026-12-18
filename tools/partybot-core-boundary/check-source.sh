@@ -26,7 +26,7 @@ if ! grep -Fq "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" ||
     exit 1
 fi
 game_source_block="$(sed -n '/^set (game_SRCS/,/^)/p' "$game_cmake")"
-simulator_source_block="$(sed -n '/^if(BUILD_PARTYBOT_CORE_SIMULATOR)/,/^endif()/p' "$game_cmake")"
+simulator_source_block="$(sed -n '/^  add_library(partybot_simulator STATIC/,/^  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")/p' "$game_cmake")"
 for simulator_source in \
     CoreCombatSimulator.cpp \
     AuraScriptProcSimulator.cpp \

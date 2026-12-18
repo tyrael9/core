@@ -20359,6 +20359,18 @@ if (f54mPassed)
     bool f55bGcdCommitted = false;
     bool f55bCooldownApplicable = false;
     bool f55bCooldownCommitted = false;
+    bool f55bSpellReadyBeforeCast = false;
+    bool f55bCooldownPresentAfterCast = false;
+    bool f55bFirstUpdateObserved = false;
+    bool f55bCooldownPresentAfterFirstUpdate = false;
+    bool f55bTerminalCooldownObserved = false;
+    bool f55bCooldownPresentAtTerminal = false;
+    bool f55bCooldownPresentAfterEvent = false;
+    bool f55bNoCooldownCheat = false;
+    uint32 f55bSpellRecoveryTime = 0;
+    uint32 f55bSpellCategory = 0;
+    uint32 f55bSpellCategoryRecoveryTime = 0;
+    long long f55bMapWorldClockDeltaAtTerminalMs = 0;
     bool f55bGroupRestored = false;
     bool f55bSubgroupRestored = false;
     bool f55bLeaderRestored = false;
@@ -20393,6 +20405,14 @@ if (f54mPassed)
             healer->RemoveSpellCategoryCooldown(
                 f54nDesperatePrayer->Category, false);
         healer->ResetGCD(f54nDesperatePrayer);
+        f55bSpellRecoveryTime = f54nDesperatePrayer->RecoveryTime;
+        f55bSpellCategory = f54nDesperatePrayer->Category;
+        f55bSpellCategoryRecoveryTime =
+            f54nDesperatePrayer->CategoryRecoveryTime;
+        f55bNoCooldownCheat =
+            !healer->HasCheatOption(PLAYER_CHEAT_NO_COOLDOWN);
+        f55bSpellReadyBeforeCast =
+            healer->IsSpellReady(f54nDesperatePrayer);
         healer->SetHealth(std::max<uint32>(
             1u, healer->GetMaxHealth() / 2u));
         healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
@@ -20404,6 +20424,8 @@ if (f54mPassed)
         healer->SetAI(&groupLeaveProbe);
         f55bCastAccepted =
             healer->CastSpell(healer, f54nDesperatePrayer, false) == SPELL_CAST_OK;
+        f55bCooldownPresentAfterCast =
+            !healer->IsSpellReady(f54nDesperatePrayer);
         Spell* const queuedSpell =
             healer->GetCurrentSpell(CURRENT_GENERIC_SPELL);
         f55bQueuedBeforeRemoval = f55bCastAccepted && queuedSpell &&
@@ -20441,6 +20463,23 @@ if (f54mPassed)
             {
                 healer->Unit::Update(50, 50);
                 ++f55bEventUpdates;
+                if (!f55bFirstUpdateObserved)
+                {
+                    f55bFirstUpdateObserved = true;
+                    f55bCooldownPresentAfterFirstUpdate =
+                        !healer->IsSpellReady(f54nDesperatePrayer);
+                }
+                if (groupLeaveProbe.finishCalls > 0 &&
+                    !f55bTerminalCooldownObserved)
+                {
+                    f55bTerminalCooldownObserved = true;
+                    f55bCooldownPresentAtTerminal =
+                        !healer->IsSpellReady(f54nDesperatePrayer);
+                    f55bMapWorldClockDeltaAtTerminalMs =
+                        std::chrono::duration_cast<std::chrono::milliseconds>(
+                            map.GetCurrentClockTime() -
+                            sWorld.GetCurrentClockTime()).count();
+                }
             }
         }
 
@@ -20471,6 +20510,8 @@ if (f54mPassed)
              f54nDesperatePrayer->CategoryRecoveryTime > 0);
         f55bCooldownCommitted =
             !f55bCooldownApplicable ||
+            !healer->IsSpellReady(f54nDesperatePrayer);
+        f55bCooldownPresentAfterEvent =
             !healer->IsSpellReady(f54nDesperatePrayer);
 
         // Restore the exact Group identity/leadership/subgroup before later
@@ -20535,7 +20576,7 @@ if (f54mPassed)
         f55bAssistantRestored && f55bInstanceValidRestored &&
         f55bLocationRestored && f55bProbeRestored;
     sLog.Out(LOG_BASIC, f55bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave: gate=%u castAccepted=%u queuedBeforeRemoval=%u memberRemoved=%u casterStillLive=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u heal=%u/%u mana=%u/%u manaNonIncreasing=%u gcdCommitted=%u cooldownApplicable=%u cooldownCommitted=%u groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u probeRestored=%u.",
+        "[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave: gate=%u castAccepted=%u queuedBeforeRemoval=%u memberRemoved=%u casterStillLive=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u heal=%u/%u mana=%u/%u manaNonIncreasing=%u gcdCommitted=%u cooldownApplicable=%u cooldownCommitted=%u readyBeforeCast=%u cooldownAfterCast=%u cooldownAfterFirstUpdate=%u cooldownAtTerminal=%u cooldownAfterEvent=%u recovery=%u category=%u categoryRecovery=%u noCooldownCheat=%u mapWorldClockDeltaAtTerminalMs=%lld groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u probeRestored=%u.",
         f55bGate ? 1u : 0u, f55bCastAccepted ? 1u : 0u,
         f55bQueuedBeforeRemoval ? 1u : 0u, f55bMemberRemoved ? 1u : 0u,
         f55bCasterStillLive ? 1u : 0u,
@@ -20548,6 +20589,14 @@ if (f54mPassed)
         f55bGcdCommitted ? 1u : 0u,
         f55bCooldownApplicable ? 1u : 0u,
         f55bCooldownCommitted ? 1u : 0u,
+        f55bSpellReadyBeforeCast ? 1u : 0u,
+        f55bCooldownPresentAfterCast ? 1u : 0u,
+        f55bCooldownPresentAfterFirstUpdate ? 1u : 0u,
+        f55bCooldownPresentAtTerminal ? 1u : 0u,
+        f55bCooldownPresentAfterEvent ? 1u : 0u,
+        f55bSpellRecoveryTime, f55bSpellCategory,
+        f55bSpellCategoryRecoveryTime, f55bNoCooldownCheat ? 1u : 0u,
+        f55bMapWorldClockDeltaAtTerminalMs,
         f55bGroupRestored ? 1u : 0u, f55bSubgroupRestored ? 1u : 0u,
         f55bLeaderRestored ? 1u : 0u, f55bAssistantRestored ? 1u : 0u,
         f55bInstanceValidRestored ? 1u : 0u,

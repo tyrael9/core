@@ -6,18 +6,18 @@ set -euo pipefail
 # 5875/dbc, maps, vmaps and mmaps. World/character/login/log schemas are seeded
 # from the public vmangos-deploy database image and cloned into disposable DBs.
 
-LOG_FILE="\${GITHUB_WORKSPACE:-$PWD}/simulator.log"
+LOG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator.log"
 DB_CONTAINER="partybot-simulator-db"
-DATA_DIR="\${GITHUB_WORKSPACE:-$PWD}/simulator-data"
-CONFIG_FILE="\${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
+DATA_DIR="${GITHUB_WORKSPACE:-$PWD}/simulator-data"
+CONFIG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
 
 : >"$LOG_FILE"
 
-PLAYER_AI_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
-PLAYER_ADMISSION_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
-SPELL_SOURCE="\${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.cpp"
-SPELL_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.h"
-CORE_SIMULATOR_SOURCE="\${GITHUB_WORKSPACE:-$PWD}/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+PLAYER_AI_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
+PLAYER_ADMISSION_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
+SPELL_SOURCE="${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.cpp"
+SPELL_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.h"
+CORE_SIMULATOR_SOURCE="${GITHUB_WORKSPACE:-$PWD}/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 RETIRED_ADMISSION_PATTERN='PlayerSpellCastAdmission|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission|PartyBotSpellAdmission'
 if [[ -e "$PLAYER_ADMISSION_HEADER" ]] ||
    grep -nE "$RETIRED_ADMISSION_PATTERN" "$PLAYER_AI_HEADER" "$SPELL_SOURCE" "$SPELL_HEADER" "$CORE_SIMULATOR_SOURCE"; then

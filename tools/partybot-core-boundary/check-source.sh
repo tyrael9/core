@@ -433,6 +433,30 @@ if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovement
     exit 1
 fi
 
+# Movement completion crosses the passive Core observer boundary as copied
+# scalar identity/state, never as a borrowed Unit pointer. The PartyBot bridge
+# resolves the mover GUID on the owning thread and fences the original Map lifetime.
+movement_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPointMovementFinished[[:space:]]*\([[:space:]]*Unit[[:space:]]*\*|NotifyPointMovementFinished[[:space:]]*\([[:space:]]*Unit[[:space:]]*\*|Unit[[:space:]]*\* mover' "${movement_observer_files[@]}"; then
+    echo "::error::Point-movement observer must not transport a borrowed Unit pointer."
+    exit 1
+fi
+if ! grep -Fq 'struct PointMovementFinishedObservation' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'std::uint64_t moverGuid' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'std::uint64_t mapLifetimeGeneration' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
+   ! grep -Fq 'NotifyPointMovementFinished(observation)' "$ROOT/src/game/Movement/PointMovementGenerator.cpp"; then
+    echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: point-movement completion observer is value-only and revalidated by mover GUID/Map lifetime."
+
 # Item-use observation carries actor GUIDs and strong Core identities; the
 # bridge resolves the actor on the owning Map thread and revalidates its binding.
 item_use_observer_files=(

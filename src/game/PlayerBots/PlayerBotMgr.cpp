@@ -542,7 +542,6 @@ bool PlayerBotMgr::AddBot(uint32 playerGUID, bool chatBot, PlayerBotAI* pAI)
     e->ai->botEntry = e.get();
     e->state = PB_STATE_LOADING;
     WorldSession* session = new WorldSession(accountId, nullptr, sAccountMgr.GetSecurity(accountId), 0, LOCALE_enUS);
-    session->SetSessionPolicy(this);
     session->SetSessionOwnedContext(e);
     sWorld.AddSession(session);
     m_stats.loadingCount++;

@@ -1,6 +1,6 @@
 # Architecture Gate — Core boundary audit (2026-12-18 PT)
 
-**Current workstream:** Core-boundary audit and decoupling.  
+**Current workstream:** Core-boundary audit and decoupling. The `ba0cba3` validation passed the full Core-boundary source ratchet but both Push #6094 and PR #6095 ARM64 builds failed at `MiscHandler.cpp:91`, where Who List still read the retired Bot config enum. The follow-up keeps global visibility behind `WorldSessionPolicy`, installs that provider for all new sessions from the composition root, and snapshots the scalar before asynchronous Who List execution. Fresh CI is required.  
 **Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.  
 **Architecture invariant:** PartyBotEngine remains one Group/Raid-wide tactical domain and one assignment namespace. Maps/subgroups are observation and execution partitions, never independent planners.
 

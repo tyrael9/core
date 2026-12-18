@@ -248,6 +248,7 @@ world_header="$ROOT/src/game/World.h"
 world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
 master_source="$ROOT/src/mangosd/Master.cpp"
 bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+misc_handler_source="$ROOT/src/game/Handlers/MiscHandler.cpp"
 bot_config_identifiers=(
     CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
     CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
@@ -289,6 +290,7 @@ if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
 fi
 if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
    ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
    ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||
@@ -297,7 +299,19 @@ if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'void PlayerBotMgr::OnWorldDataLoaded()' "$bot_mgr_source" ||
    ! grep -Fq 'void PlayerBotMgr::OnWorldUpdate(uint32 diff)' "$bot_mgr_source" ||
    ! grep -Fq 'void PlayerBotMgr::OnWorldShutdown()' "$bot_mgr_source"; then
-    echo "::error::The composition root must inject the generic lifecycle provider; the Bot host must implement its no-argument contract."
+    echo "::error::The composition root must inject generic lifecycle and session-policy providers; the Bot host must implement their neutral contracts."
+    exit 1
+fi
+if ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$world_header" ||
+   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$world_header" ||
+   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$world_source" ||
+   ! grep -Fq 'ShouldIncludeSessionOwnedPlayersInWhoList() const { return false; }' "$ROOT/src/game/Server/WorldSessionPolicy.h" ||
+   ! grep -Fq 'bool WorldSession::ShouldIncludeSessionOwnedPlayersInWhoList() const' "$ROOT/src/game/Server/WorldSession.cpp" ||
+   ! grep -Fq 'ShouldIncludeSessionOwnedPlayersInWhoList() const override { return m_confShowInWhoList; }' "$bot_mgr_header" ||
+   ! grep -Fq 'task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();' "$misc_handler_source" ||
+   ! grep -Fq 'pPlayer->GetSession()->HasSessionOwnedContext()' "$misc_handler_source" ||
+   grep -nE 'CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST|showBotsInWhoList|pPlayer->IsBot\(\)' "$misc_handler_source"; then
+    echo "::error::Who List visibility must consume a copied neutral session-policy capability, not World Bot config or Bot identity."
     exit 1
 fi
 for setting in 'm_confShowInWhoList = sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false)' 'm_confMaxPartyBots = sConfig.GetIntDefault("PartyBot.MaxBots", 0)' 'm_confSkipPartyBotChecks = sConfig.GetBoolDefault("PartyBot.SkipChecks", false)' 'm_confPartyBotAutoEquip = LoadPlayerBotAutoEquipMode("PartyBot.AutoEquip")' 'm_confBattleBotAutoEquip = LoadPlayerBotAutoEquipMode("BattleBot.AutoEquip")' 'm_confRandomGearLevelDifference = sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10)'; do

@@ -151,6 +151,11 @@ bool WorldSession::ShouldKeepSessionAlive() const
         GetAccountId(), HasSessionOwnedContext(), IsSessionOwnedContextOffline());
 }
 
+bool WorldSession::ShouldIncludeSessionOwnedPlayersInWhoList() const
+{
+    return m_sessionPolicy && m_sessionPolicy->ShouldIncludeSessionOwnedPlayersInWhoList();
+}
+
 // Get the player name
 char const* WorldSession::GetPlayerName() const
 {

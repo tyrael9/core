@@ -260,6 +260,10 @@ void World::AddSession_(WorldSession* s)
 {
     MANGOS_ASSERT(s);
 
+    // Every session receives the same optional host policy; Bot and ordinary
+    // sessions therefore share one generic capability surface.
+    s->SetSessionPolicy(m_sessionPolicyProvider);
+
     // NOTE - Still there is race condition in WorldSession* being used in the Sockets
 
     // kick already loaded player with same account (if any) and remove session

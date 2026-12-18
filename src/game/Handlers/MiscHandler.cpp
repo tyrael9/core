@@ -71,6 +71,7 @@ class WhoListClientQueryTask
 {
 public:
     uint32 accountId;
+    bool includeSessionOwnedPlayers;
     uint32 levelMin, levelMax, raceMask, classMask, zonesCount, strCount;
     uint32 zoneIds[10];                                     // 10 is client limit
     std::wstring str[4];                                    // 4 is client limit
@@ -88,7 +89,6 @@ public:
         Team const team = sess->GetPlayer()->GetTeam();
         AccountTypes const security = sess->GetSecurity();
         bool const allowTwoSideWhoList = sWorld.getConfig(CONFIG_BOOL_ALLOW_TWO_SIDE_WHO_LIST);
-        bool const showBotsInWhoList = sWorld.getConfig(CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST);
         AccountTypes const gmLevelInWhoList = (AccountTypes)sWorld.getConfig(CONFIG_UINT32_GM_LEVEL_IN_WHO_LIST);
         uint32 const zone = sess->GetPlayer()->GetCachedZoneId();
         bool const notInBattleground = !((zone == 2597) || (zone == 3277) || (zone == 3358));
@@ -114,8 +114,8 @@ public:
                     continue;
             }
 
-            // skip bots
-            if (!showBotsInWhoList && pPlayer->IsBot())
+            // skip players attached to a host-owned AI context
+            if (!includeSessionOwnedPlayers && pPlayer->GetSession()->HasSessionOwnedContext())
                 continue;
 
             // do not process players which are not in world
@@ -235,6 +235,7 @@ void WorldSession::HandleWhoOpcode(WorldPackets::Misc::Who const& packet)
 
     WhoListClientQueryTask task;
     task.accountId = GetAccountId();
+    task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();
     task.levelMin = packet.levelMin;
     task.levelMax = packet.levelMax;
     task.raceMask = packet.raceMask;

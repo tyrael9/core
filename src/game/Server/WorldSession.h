@@ -319,6 +319,7 @@ class WorldSession
         void SetSessionPolicy(WorldSessionPolicy const* policy);
         bool CanSavePlayerData() const;
         bool ShouldKeepSessionAlive() const;
+        bool ShouldIncludeSessionOwnedPlayersInWhoList() const;
 
         // Warden / Anticheat
         void InitWarden();

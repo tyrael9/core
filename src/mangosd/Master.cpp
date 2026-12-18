@@ -250,6 +250,7 @@ int Master::Run()
 
     // Assemble the optional World lifecycle host before config and data loading.
     sWorld.SetLifecycleService(&sPlayerBotMgr);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
 
     // Initialize the World
     sWorld.SetInitialWorldSettings();

@@ -54,6 +54,7 @@ class SqlResultQueue;
 class QueryResult;
 class World;
 class WorldLifecycleService;
+class WorldSessionPolicy;
 class MovementBroadcaster;
 struct PlayerTransactionData;
 
@@ -742,8 +743,9 @@ class World
             return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl*5;
         }
 
-        // The host installs a process-lifetime service before initial configuration.
+        // The host installs process-lifetime services before initial configuration.
         void SetLifecycleService(WorldLifecycleService* service) { m_lifecycleService = service; }
+        void SetSessionPolicyProvider(WorldSessionPolicy const* policy) { m_sessionPolicyProvider = policy; }
         void SetInitialWorldSettings();
         void LoadConfigSettings(bool reload = false);
 
@@ -924,6 +926,7 @@ class World
         uint32 m_ShutdownMask = 0;
         // Non-owning host service; injected before SetInitialWorldSettings().
         WorldLifecycleService* m_lifecycleService = nullptr;
+        WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;
 
         uint32 m_MaintenanceTimeChecker = 0;
 

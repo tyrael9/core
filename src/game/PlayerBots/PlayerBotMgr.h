@@ -110,7 +110,7 @@ class PlayerBotMgr : public WorldSessionPolicy
         void AddTempBot(uint32 account, uint32 time);
         void RefreshTempBot(uint32 account);
 
-        bool ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const override;
+        bool CanSavePlayerData(bool hasSessionOwnedContext) const override;
         bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
                                     bool sessionOwnedContextOffline) const override;
         bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;

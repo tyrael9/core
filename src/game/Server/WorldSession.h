@@ -317,7 +317,7 @@ class WorldSession
         void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
         void RequestSessionOwnedRemoval();
         void SetSessionPolicy(WorldSessionPolicy const* policy);
-        bool ShouldSavePlayerOnLogout() const;
+        bool CanSavePlayerData() const;
         bool ShouldKeepSessionAlive() const;
 
         // Warden / Anticheat

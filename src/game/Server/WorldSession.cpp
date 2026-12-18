@@ -88,7 +88,7 @@ WorldSession::~WorldSession()
 {
     // unload player if not unloaded
     if (_player)
-        LogoutPlayer(ShouldSavePlayerOnLogout());
+        LogoutPlayer(CanSavePlayerData());
 
     // If have unclosed socket, close it
     if (m_socket)
@@ -138,10 +138,10 @@ void WorldSession::SetSessionPolicy(WorldSessionPolicy const* policy)
     m_sessionPolicy = policy;
 }
 
-bool WorldSession::ShouldSavePlayerOnLogout() const
+bool WorldSession::CanSavePlayerData() const
 {
     return m_sessionPolicy
-        ? m_sessionPolicy->ShouldSavePlayerOnLogout(HasSessionOwnedContext())
+        ? m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())
         : !HasSessionOwnedContext();
 }
 
@@ -520,7 +520,7 @@ bool WorldSession::Update(PacketFilter& updater)
     {
         if (IsSessionOwnedContextOffline())
         {
-            LogoutPlayer(ShouldSavePlayerOnLogout());
+            LogoutPlayer(CanSavePlayerData());
             return false;
         }
 

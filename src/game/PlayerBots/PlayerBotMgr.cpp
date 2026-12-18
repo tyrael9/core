@@ -651,9 +651,9 @@ void PlayerBotMgr::DeleteBattleBots()
     m_confBattleBotAutoJoin = false;
 }
 
-bool PlayerBotMgr::ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const
+bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const
 {
-    return !hasSessionOwnedContext || IsSavingAllowed();
+    return !hasSessionOwnedContext || m_confAllowSaving;
 }
 
 bool PlayerBotMgr::ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,

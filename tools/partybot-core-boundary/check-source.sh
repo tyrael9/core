@@ -173,13 +173,14 @@ if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
     exit 1
 fi
 
-# Character login must consume generic session identity, not the retired Bot entry accessor.
-if grep -nE "GetBot\\(|SetBot\\(" "$character_handler_source" ||
-   ! grep -Fq "if (IsBot() && !sPlayerBotMgr.IsSavingAllowed())" "$character_handler_source"; then
-    echo "::error::Character login save policy must use generic WorldSession identity after Bot-entry extraction."
+# Character login must use the generic Session save capability, not Bot manager policy.
+if grep -nE "PlayerBotMgr|sPlayerBotMgr|IsSavingAllowed|GetBot\\(|SetBot\\(" "$character_handler_source" ||
+   ! grep -Fq "if (!CanSavePlayerData())" "$character_handler_source" ||
+   ! grep -Fq "bool CanSavePlayerData() const;" "$session_header"; then
+    echo "::error::Character login save policy must use WorldSession::CanSavePlayerData and must not depend on PlayerBotMgr."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Character login uses the generic WorldSession Bot identity contract."
+echo "[CoreBoundary] PASS: Character login uses the generic WorldSession save-capability contract."
 
 # WorldSession delegates session-host policy through an optional value-only provider.
 world_session_policy_header="$ROOT/src/game/Server/WorldSessionPolicy.h"
@@ -188,7 +189,10 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$session_source" ||
    ! grep -Fq "WorldSessionPolicy const* m_sessionPolicy;" "$session_header" ||
    ! grep -Fq "void SetSessionPolicy(WorldSessionPolicy const* policy);" "$session_header" ||
-   ! grep -Fq "virtual bool ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool CanSavePlayerData(bool hasSessionOwnedContext) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "bool WorldSession::CanSavePlayerData() const" "$session_source" ||
+   ! grep -Fq "m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())" "$session_source" ||
+   ! grep -Fq "bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
    ! grep -Fq "virtual bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext," "$world_session_policy_header" ||
    ! grep -Fq "virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;" "$world_session_policy_header" ||
    ! grep -Fq "class PlayerBotMgr : public WorldSessionPolicy" "$bot_mgr_header" ||

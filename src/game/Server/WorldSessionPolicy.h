@@ -13,7 +13,7 @@ class WorldSessionPolicy
     public:
         virtual ~WorldSessionPolicy() = default;
 
-        virtual bool ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const = 0;
+        virtual bool CanSavePlayerData(bool hasSessionOwnedContext) const = 0;
         virtual bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
                                             bool sessionOwnedContextOffline) const = 0;
         virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;

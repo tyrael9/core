@@ -40,7 +40,6 @@
 #include "Anticheat.h"
 #include "MasterPlayer.h"
 #include "PlayerBroadcaster.h"
-#include "PlayerBotMgr.h"
 #include "MapManager.h"
 #include "AccountMgr.h"
 
@@ -475,7 +474,7 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
         pCurrChar = new Player(this);
         pCurrChar->GetMotionMaster()->Initialize();
 
-        if (IsBot() && !sPlayerBotMgr.IsSavingAllowed())
+        if (!CanSavePlayerData())
             pCurrChar->m_saveDisabled = true;
     }
 

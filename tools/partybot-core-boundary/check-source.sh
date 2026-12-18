@@ -345,7 +345,12 @@ if ! grep -Fq "sPlayerBotMgr.GetMaxPartyBots()" <<<"$partybot_add_requirement_bl
    ! grep -Fq "!skipPartyBotChecks" <<<"$partybot_add_requirement_block" ||
    ! grep -Fq "sPlayerBotMgr.SkipPartyBotChecks()" <<<"$partybot_add_command_block" ||
    ! grep -Fq "|| skipPartyBotChecks" <<<"$partybot_add_command_block" ||
-   grep -nE "m_confMaxPartyBots|m_confSkipPartyBotChecks" <<<"$partybot_add_requirement_block"
+   grep -nE "m_confMaxPartyBots|m_confSkipPartyBotChecks" <<<"$partybot_add_requirement_block" ||
+   grep -nE "m_confMaxPartyBots|m_confSkipPartyBotChecks" <<<"$partybot_add_command_block"; then
+    echo "::error::ChatHandler PartyBot commands must read Bot settings through PlayerBotMgr public getters, not manager-owned fields."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ChatHandler PartyBot commands consume PlayerBotMgr settings through public host getters."
 # Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
 # default TimePoint, so the shared helper falls back to World time and finally Clock::now.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
@@ -805,10 +810,7 @@ trap 'rm -rf "$observer_test_dir"' EXIT
     -o "$observer_test_dir/player-observer-contract-tests"
 "$observer_test_dir/player-observer-contract-tests"
 echo "[CoreBoundary] PASS: passive observer contract tests"
-\n'"$partybot_add_command_block"; then
-    echo "::error::ChatHandler PartyBot commands must read Bot settings through PlayerBotMgr public getters, not manager-owned fields."
-    exit 1
-fi
+
 echo "[CoreBoundary] PASS: ChatHandler PartyBot commands consume PlayerBotMgr settings through public host getters."
 
 # Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a

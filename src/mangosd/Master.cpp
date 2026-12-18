@@ -41,7 +41,9 @@
 #include "remote/soap/MaNGOSsoap.h"
 #include "Util.h"
 #include "MassMailMgr.h"
+#ifdef PARTYBOT_CORE_SIMULATOR
 #include "PlayerBots/Engine/CoreCombatSimulator.h"
+#endif
 #include "DBCStores.h"
 #include "WorldSocketMgr.h"
 #include "IO/Context/IoContext.h"
@@ -131,6 +133,7 @@ Master::~Master()
 {
 }
 
+#ifdef PARTYBOT_CORE_SIMULATOR
 namespace
 {
 bool ValidatePartyBotSimulatorDatabases()
@@ -177,12 +180,18 @@ bool ValidatePartyBotSimulatorDatabases()
 }
 }
 
+#endif
+
 // Main function
 int Master::Run()
 {
+#ifdef PARTYBOT_CORE_SIMULATOR
     bool const partyBotSimulator = sConfig.GetBoolDefault("PartyBot.Simulator.Enable", false);
     if (partyBotSimulator && !ValidatePartyBotSimulatorDatabases())
         return EXIT_FAILURE;
+#else
+    bool const partyBotSimulator = false;
+#endif
 
     // worldd PID file creation
     std::string pidFilePath = sConfig.GetStringDefault("PidFile", "");
@@ -241,6 +250,7 @@ int Master::Run()
     // Initialize the World
     sWorld.SetInitialWorldSettings();
 
+#ifdef PARTYBOT_CORE_SIMULATOR
     // Run the opt-in Core-backed smoke test after normal Core initialization,
     // before starting the world loop or opening any client-facing listener.
     if (partyBotSimulator)
@@ -301,6 +311,8 @@ int Master::Run()
                  passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
         World::StopNow(passed ? SHUTDOWN_EXIT_CODE : ERROR_EXIT_CODE);
     }
+
+#endif
 
 #ifndef WIN32
     if (!partyBotSimulator)

@@ -918,53 +918,6 @@ fi
 echo "[CoreBoundary] PASS: simulator spell lifecycle probes are passive and use ordinary Core commands."
 
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
- "$game_cmake"; then
-    echo "::error::Core simulator build option must default OFF for production builds."
-    exit 1
-fi
-simulator_source_block="$(sed -n '/^if(BUILD_PARTYBOT_CORE_SIMULATOR)/,/^endif()/p' "$game_cmake")"
-for simulator_source in \
-    CoreCombatSimulator.cpp \
-    AuraScriptProcSimulator.cpp \
-    NaturalMeleeDamageSimulator.cpp \
-    NaturalSpellDamageSimulator.cpp \
-    NaturalPeriodicDamageSimulator.cpp; do
-    source_path="PlayerBots/Engine/$simulator_source"
-    source_count="$(grep -Fc "$source_path" "$game_cmake" || true)"
-    if [[ "$source_count" != "1" ]] ||
-       ! grep -Fq "$source_path" <<<"$simulator_source_block"; then
-        echo "::error::$source_path must be compiled only inside BUILD_PARTYBOT_CORE_SIMULATOR."
-        exit 1
-    fi
-done
-if ! grep -Fq 'target_compile_definitions(game PRIVATE PARTYBOT_CORE_SIMULATOR=1)' "$game_cmake"; then
-    echo "::error::Simulator-only ScriptMgr fixture API must be enabled only on the opt-in game build."
-    exit 1
-fi
-if ! grep -Fq 'set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)' "$mangosd_cmake" ||
-   ! grep -Fq 'PRIVATE PARTYBOT_CORE_SIMULATOR=1' "$mangosd_cmake"; then
-    echo "::error::The simulator must run through its separate non-installed mangosd-simulator host."
-    exit 1
-fi
-production_mangosd_block="$(sed -n '/# The installed production daemon/,/# Trusted CI opts/p' "$mangosd_cmake")"
-if grep -q 'PARTYBOT_CORE_SIMULATOR' <<<"$production_mangosd_block"; then
-    echo "::error::The installed production mangosd target must not receive simulator compile definitions."
-    exit 1
-fi
-if ! grep -B1 -Fq 'Script* ExchangeScript(uint32 scriptId, Script* replacement);' "$script_mgr_header" ||
-   ! grep -B1 -Fq 'Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)' "$script_mgr_source"; then
-    echo "::error::ScriptMgr ExchangeScript must remain fenced by PARTYBOT_CORE_SIMULATOR."
-    exit 1
-fi
-if ! grep -Fq '#ifdef PARTYBOT_CORE_SIMULATOR' "$master_source" ||
-   ! grep -Fq 'mangosd-simulator' "$simulator_runner" ||
-   ! grep -Fq 'BUILD_PARTYBOT_CORE_SIMULATOR=ON' "$simulator_workflow"; then
-    echo "::error::Master simulator startup, Trusted runner and workflow must agree on the isolated simulator host."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: simulator fixtures and ScriptMgr slot mutation are opt-in and the installed mangosd host stays simulator-free."
-
-
 # Ratchet only the Core seams already migrated behind generic observers.
 # Intentionally excluded until their own refactors are complete:
 # Spell, PlayerAI, Group, World, ScriptMgr and Master.

@@ -15,6 +15,9 @@ simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAcce
 simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
 follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+core_action_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h"
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
@@ -78,12 +81,17 @@ if grep -q "ExchangeScript" "$script_mgr_header" "$script_mgr_source" ||
 fi
 if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$core_combat_simulator_source" ||
    grep -Eq "FollowMovementGenerator|MotionMaster|TargetedMovementGenerator|MoveFollow" "$follow_action_header" ||
+   grep -Eq "GetFollowFormationOffset|Engine/Formation.h" "$partybot_ai_header" "$partybot_ai_source" ||
    ! grep -Fq "InspectFollowPartyMember" "$follow_action_header" ||
    ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||
+   ! grep -Fq "GetFollowFormationOffset(candidate.formationSlot)" "$follow_action_header" ||
+   ! grep -Fq "offset.distance, offset.angle" "$follow_action_header" ||
+   ! grep -Fq "std::uint8_t, float, float" "$core_action_runtime_header" ||
+   ! grep -Fq "MoveFollow(target, followDistance, followAngle)" "$partybot_ai_source" ||
    ! grep -Fq "CopyPartyBotFollowMovementObservation" "$snapshot_builder_source" ||
    ! grep -Fq "CopyFollowMovementObservation" "$partybot_map_observer_source" ||
    grep -Fq '"PlayerBots/PartyBotAI.h"' "$snapshot_builder_source"; then
-    echo "::error::Follow internals must remain in the PartyBot host adapter; generic Core movement types and Engine actions expose only value/command contracts."
+    echo "::error::Follow policy geometry must stay in Engine; the PartyBot host may only validate live state, forward scalar MoveFollow parameters, and publish value-only observations."
     exit 1
 fi
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||

@@ -83,9 +83,12 @@ protected:
     {
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "follow_party_member_host_runtime_missing");
+        FollowFormationOffset const offset =
+            GetFollowFormationOffset(candidate.formationSlot);
         CoreFollowActionResult const result =
             context.coreActionRuntime->StartFollowPartyMember(
-                context, candidate.targetGuid, candidate.formationSlot);
+                context, candidate.targetGuid, candidate.formationSlot,
+                offset.distance, offset.angle);
         if (result.status == CoreFollowActionStatus::Started)
             return Accept(result.reason);
         return ConvertHostResult(result);

@@ -38,6 +38,7 @@
 #include "DirectDamageImpactContract.h"
 #include "Spells/AuraProcResultContract.h"
 #include "FollowPartyLeaderTrigger.h"
+#include "FollowPartyMemberAction.h"
 #include "BotBehaviorState.h"
 #include "AutoResurrectSelfTrigger.h"
 #include "ResurrectionPolicy.h"
@@ -886,7 +887,38 @@ public:
         result.reason = "test_core_context_resolved";
         return result;
     }
+    CoreFollowActionResult InspectFollowPartyMember(
+        DecisionContext const&, Guid targetGuid, std::uint8_t formationSlot) const override {
+        ++followInspectCalls;
+        inspectedFollowTargetGuid = targetGuid;
+        inspectedFollowSlot = formationSlot;
+        CoreFollowActionResult result;
+        result.status = CoreFollowActionStatus::Ready;
+        result.reason = "test_follow_preflight_ready";
+        return result;
+    }
+    CoreFollowActionResult StartFollowPartyMember(
+        DecisionContext const&, Guid targetGuid, std::uint8_t formationSlot,
+        float followDistance, float followAngle) override {
+        ++followStartCalls;
+        startedFollowTargetGuid = targetGuid;
+        startedFollowSlot = formationSlot;
+        startedFollowDistance = followDistance;
+        startedFollowAngle = followAngle;
+        CoreFollowActionResult result;
+        result.status = CoreFollowActionStatus::Started;
+        result.reason = "test_follow_command_started";
+        return result;
+    }
     mutable std::uint32_t resolveCalls = 0;
+    mutable std::uint32_t followInspectCalls = 0;
+    std::uint32_t followStartCalls = 0;
+    mutable Guid inspectedFollowTargetGuid = 0;
+    Guid startedFollowTargetGuid = 0;
+    mutable std::uint8_t inspectedFollowSlot = InvalidFormationSlot;
+    std::uint8_t startedFollowSlot = InvalidFormationSlot;
+    float startedFollowDistance = 0.0f;
+    float startedFollowAngle = 0.0f;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -953,6 +985,44 @@ protected:
 private:
     std::string m_name;
 };
+
+void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 93;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    PartyMemberSnapshot bot;
+    bot.guid = 11;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    TestCoreActionRuntime runtime;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1000);
+    context.coreActionRuntime = &runtime;
+
+    FollowPartyMemberAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 1;
+    candidate.targetGuid = 22;
+    candidate.formationSlot = 2;
+    ActionExecutionResult const execution = action.ExecuteDetailed(context, candidate);
+    FollowFormationOffset const expected = GetFollowFormationOffset(2);
+
+    assert(execution.result == ActionResult::Success);
+    assert(runtime.followInspectCalls == 1 && runtime.followStartCalls == 1);
+    assert(runtime.inspectedFollowTargetGuid == candidate.targetGuid);
+    assert(runtime.startedFollowTargetGuid == candidate.targetGuid);
+    assert(runtime.inspectedFollowSlot == candidate.formationSlot);
+    assert(runtime.startedFollowSlot == candidate.formationSlot);
+    assert(runtime.startedFollowDistance == expected.distance);
+    assert(runtime.startedFollowAngle == expected.angle);
+}
 
 void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
 {
@@ -12611,6 +12681,7 @@ int main() {
     TestItemUseAggregateExpiryAndClockWrap();
     TestItemUseAggregateLateChildCannotBeatDeadline();
     TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts();
+    TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

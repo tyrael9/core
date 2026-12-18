@@ -22,7 +22,6 @@
 #include "CreatureAI.h"
 #include "MotionMaster.h"
 #include "TargetedMovementGenerator.h"
-#include "Engine/Formation.h"
 #include "ObjectMgr.h"
 #include "PlayerBotMgr.h"
 #include "Opcodes.h"
@@ -2999,7 +2998,8 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
 
 PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
     PartyBotEngine::DecisionContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot)
+    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
+    float followDistance, float followAngle)
 {
     using PartyBotEngine::CoreFollowActionResult;
     using PartyBotEngine::CoreFollowActionStatus;
@@ -3022,9 +3022,7 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
         return failed;
     }
 
-    PartyBotEngine::FollowFormationOffset const offset =
-        PartyBotEngine::GetFollowFormationOffset(formationSlot);
-    motionMaster->MoveFollow(target, offset.distance, offset.angle);
+    motionMaster->MoveFollow(target, followDistance, followAngle);
 
     FollowMovementGenerator<Player> const* follow =
         GetCurrentPartyBotFollow(actor);

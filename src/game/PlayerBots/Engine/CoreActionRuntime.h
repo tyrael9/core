@@ -60,11 +60,12 @@ public:
     virtual CoreActionResolution ResolveUnitContext(
         DecisionContext const& context, Guid targetGuid) const = 0;
 
-    // PartyBot's host adapter inspects native movement state and issues follow commands.
+    // The Engine resolves formation policy to scalar movement parameters.
+    // The host only validates live Core state and dispatches the ordinary command.
     virtual CoreFollowActionResult InspectFollowPartyMember(
         DecisionContext const&, Guid, std::uint8_t) const { return {}; }
     virtual CoreFollowActionResult StartFollowPartyMember(
-        DecisionContext const&, Guid, std::uint8_t) { return {}; }
+        DecisionContext const&, Guid, std::uint8_t, float, float) { return {}; }
 
     // Resolve the Engine association for a Core-owned SpellRuntimeId without
     // exposing the PartyBot observer registry to Engine actions. Implementations

@@ -186,7 +186,8 @@ public:
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;
     PartyBotEngine::CoreFollowActionResult StartFollowPartyMember(
         PartyBotEngine::DecisionContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) final;
+        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
+        float followDistance, float followAngle) final;
     bool CopyFollowMovementObservation(
         PartyBotEngine::Guid& targetGuid, std::uint8_t& formationSlot);
     Player* GetPartyLeader() const;

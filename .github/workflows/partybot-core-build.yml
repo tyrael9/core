@@ -180,6 +180,7 @@ jobs:
             -DUSE_SCRIPTS=ON \
             -DBUILD_EXTRACTORS=OFF \
             -DBUILD_REALMMERGE=OFF \
+            -DBUILD_PARTYBOT_CORE_SIMULATOR=ON \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build server and realm daemon

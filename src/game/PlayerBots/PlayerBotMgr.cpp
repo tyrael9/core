@@ -479,7 +479,7 @@ bool PlayerBotMgr::AddBot(uint32 playerGUID, bool chatBot, PlayerBotAI* pAI)
     e->ai->botEntry = e.get();
     e->state = PB_STATE_LOADING;
     WorldSession* session = new WorldSession(accountId, nullptr, sAccountMgr.GetSecurity(accountId), 0, LOCALE_enUS);
-    session->SetBot(e);
+    session->SetSessionOwnedContext(e);
     sWorld.AddSession(session);
     m_stats.loadingCount++;
     if (chatBot)
@@ -652,8 +652,8 @@ void PlayerBotMgr::DeleteBattleBots()
 
 bool PlayerBotMgr::ForceAccountConnection(WorldSession* sess)
 {
-    if (sess->GetBot())
-        return sess->GetBot()->state != PB_STATE_OFFLINE;
+    if (sess->HasSessionOwnedContext())
+        return !sess->IsSessionOwnedContextOffline();
 
     // Temporary bots.
     return m_tempBots.find(sess->GetAccountId()) != m_tempBots.end();

@@ -5,6 +5,7 @@
 #include "Policies/Singleton.h"
 #include "Database/DatabaseEnv.h"
 #include "PlayerBotAI.h"
+#include "SessionOwnedAIContext.h"
 #include "BattleGroundDefines.h"
 
 #include <vector>
@@ -28,7 +29,7 @@ enum PlayerBotState
     PB_STATE_ONLINE
 };
 
-struct PlayerBotEntry
+struct PlayerBotEntry : public SessionOwnedAIContext
 {
     uint64 playerGUID;
     std::string name;
@@ -45,6 +46,11 @@ struct PlayerBotEntry
     {}
     PlayerBotEntry(): playerGUID(0), accountId(0), chance(100.0f), state(PB_STATE_OFFLINE), isChatBot(false), customBot(false), requestRemoval(false), ai(nullptr)
     {}
+
+    PlayerAI* GetPlayerAI() const override { return ai.get(); }
+    bool IsBotSession() const override { return true; }
+    bool IsOffline() const override { return state == PB_STATE_OFFLINE; }
+    void RequestRemoval() override { requestRemoval = true; }
 };
 
 struct PlayerBotStats

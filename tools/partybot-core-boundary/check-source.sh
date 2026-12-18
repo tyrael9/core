@@ -142,6 +142,8 @@ session_header="$ROOT/src/game/Server/WorldSession.h"
 session_source="$ROOT/src/game/Server/WorldSession.cpp"
 player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
 bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
+session_context_header="$ROOT/src/game/Server/SessionOwnedAIContext.h"
+bot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
 if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
     echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
@@ -149,7 +151,9 @@ fi
 if ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
    ! grep -Fq "bool IsBot() const { return m_session->IsBot(); }" "$player_header" ||
    ! grep -Fq "PlayerAI* GetSessionOwnedAI() const;" "$session_header" ||
-   ! grep -Fq "bool IsBot() const { return static_cast<bool>(m_bot); }" "$session_header" ||
+   ! grep -Fq "bool IsBot() const;" "$session_header" ||
+   ! grep -Fq "bool HasSessionOwnedContext() const" "$session_header" ||
+   ! grep -Fq "std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;" "$session_header" ||
    ! grep -Fq "PlayerAI* WorldSession::GetSessionOwnedAI() const" "$session_source" ||
    ! grep -Fq "virtual void BeforeAddToMap(Player* /*player*/) {}" "$player_ai_header" ||
    ! grep -Fq "virtual void OnPlayerLogin() {}" "$player_ai_header"; then
@@ -164,6 +168,21 @@ if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
    ! grep -Fq 'virtual void OnPacketReceived(WorldPacket const* /*packet*/) {}' "$player_ai_header" ||
    ! grep -Fq 'void OnPacketReceived(WorldPacket const* /*packet*/) override {}' "$bot_ai_header"; then
     echo "::error::WorldSession packet forwarding must use the generic PlayerAI callback; Bot AI may only override it."
+    exit 1
+fi
+
+# The generic WorldSession owns only a neutral context, not PlayerBotEntry state.
+if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$session_header" "$session_source" ||
+   ! grep -Fq 'class SessionOwnedAIContext;' "$session_header" ||
+   ! grep -Fq 'std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;' "$session_header" ||
+   ! grep -Fq 'virtual PlayerAI* GetPlayerAI() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual bool IsBotSession() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual bool IsOffline() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual void RequestRemoval() = 0;' "$session_context_header" ||
+   ! grep -Fq 'struct PlayerBotEntry : public SessionOwnedAIContext' "$bot_mgr_header" ||
+   ! grep -Fq 'bool IsOffline() const override { return state == PB_STATE_OFFLINE; }' "$bot_mgr_header" ||
+   ! grep -Fq 'void RequestRemoval() override { requestRemoval = true; }' "$bot_mgr_header"; then
+    echo "::error::WorldSession must access Bot lifecycle only through SessionOwnedAIContext; concrete Bot entry state belongs to the PlayerBot host."
     exit 1
 fi
 

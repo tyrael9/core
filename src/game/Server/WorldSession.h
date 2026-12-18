@@ -91,7 +91,7 @@ class MasterPlayer;
 
 struct OpcodeHandler;
 struct OpcodeHandlerPacketImplDetails;
-struct PlayerBotEntry;
+class SessionOwnedAIContext;
 
 enum PartyOperation
 {
@@ -308,13 +308,13 @@ class WorldSession
         time_t GetLastPubChanMsgTime() const { return m_lastPubChannelMsgTime; }
         void SetLastPubChanMsgTime(time_t time) { m_lastPubChannelMsgTime = time; }
 
-        // Generic Player code sees only PlayerAI; the session host retains concrete ownership details.
+        // Generic Player code sees only PlayerAI; session ownership is hidden behind a neutral context.
         PlayerAI* GetSessionOwnedAI() const;
-        bool IsBot() const { return static_cast<bool>(m_bot); }
-
-        // Bot subsystem state for Bot host components.
-        PlayerBotEntry* GetBot() const { return m_bot.get(); }
-        void SetBot(std::shared_ptr<PlayerBotEntry> const& b) { m_bot = b; }
+        bool IsBot() const;
+        bool HasSessionOwnedContext() const { return static_cast<bool>(m_sessionOwnedContext); }
+        bool IsSessionOwnedContextOffline() const;
+        void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
+        void RequestSessionOwnedRemoval();
 
         // Warden / Anticheat
         void InitWarden();
@@ -880,7 +880,7 @@ class WorldSession
         ClientPlatformType m_clientPlatform;
         uint32 m_gameBuild;
         bool m_verifiedEmail;
-        std::shared_ptr<PlayerBotEntry> m_bot;
+        std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;
         std::unique_ptr<SniffFile> m_sniffFile;
 
         Warden* m_warden;

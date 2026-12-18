@@ -15,7 +15,7 @@ simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAcce
 simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
-if ! grep -Fq 'cmakelists.txt|*.cmake|*.cmake.in)' "$simulator_workflow"; then
+if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in)' "$simulator_workflow"; then
     echo "::error::CMake build-graph changes must be classified as code and trigger ARM64 validation."
     exit 1
 fi

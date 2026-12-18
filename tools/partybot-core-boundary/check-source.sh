@@ -46,7 +46,7 @@ if grep -q "PARTYBOT_CORE_SIMULATOR" <<<"$production_mangosd_block"; then
     echo "::error::The installed production mangosd target must not receive simulator compile definitions."
     exit 1
 fi
-if ! grep -B5 -F "Script* ExchangeScript(uint32 scriptId, Script* replacement);" "$script_mgr_header" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
+if ! grep -B6 -F "Script* ExchangeScript(uint32 scriptId, Script* replacement);" "$script_mgr_header" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -B1 -F "Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)" "$script_mgr_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR"; then
     echo "::error::ScriptMgr ExchangeScript must remain fenced by PARTYBOT_CORE_SIMULATOR."
     exit 1

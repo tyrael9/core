@@ -14,6 +14,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "ScriptMgrSimulatorAccess.h"
 #include "SpellCaster.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
@@ -739,7 +740,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
     Script fixtureScript;
     fixtureScript.Name = "PartyBotAuraProcSimulatorFixture";
     fixtureScript.GetAuraScript = &CreateSimulatorAuraProcScript;
-    Script* const previousScript = sScriptMgr.ExchangeScript(
+    Script* const previousScript = ExchangeScriptForSimulator(
         syntheticScriptId, &fixtureScript);
 
     SpellEntry* auraSpell = const_cast<SpellEntry*>(auraSpellConst);
@@ -874,7 +875,7 @@ bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId)
         caster->RemoveAurasDueToSpell(SimulatorAuraSpellId);
     s_auraProcFixtureState = nullptr;
     auraSpell->ScriptId = oldAuraScriptId;
-    sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+    ExchangeScriptForSimulator(syntheticScriptId, previousScript);
 
     // Test-map destruction owns the temporary summons; request ordinary Core
     // removal first so their threat references and Aura holders are released.
@@ -935,7 +936,7 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
     Script fixtureScript;
     fixtureScript.Name = "PartyBotSpellScriptSimulatorFixture";
     fixtureScript.GetSpellScript = &CreateSimulatorSpellScript;
-    Script* const previousScript = sScriptMgr.ExchangeScript(
+    Script* const previousScript = ExchangeScriptForSimulator(
         syntheticScriptId, &fixtureScript);
 
     SpellEntry* childSpell = const_cast<SpellEntry*>(childSpellConst);
@@ -1013,7 +1014,7 @@ bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId)
 
     s_spellScriptFixtureState = nullptr;
     childSpell->ScriptId = oldScriptId;
-    sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+    ExchangeScriptForSimulator(syntheticScriptId, previousScript);
     bool const scriptSlotRestored = childSpell->ScriptId == oldScriptId;
     passed = passed && scriptSlotRestored;
 
@@ -1115,7 +1116,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     fixtureScript.Name = "PartyBotFlashOfLightChildSimulatorFixture";
     fixtureScript.GetSpellScript = &CreateFlashOfLightChildSpellScript;
     Script* const previousScript =
-        sScriptMgr.ExchangeScript(syntheticScriptId, &fixtureScript);
+        ExchangeScriptForSimulator(syntheticScriptId, &fixtureScript);
     childSpell->ScriptId = syntheticScriptId;
 
     FlashOfLightChildScriptState state;
@@ -3612,7 +3613,7 @@ bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId)
     s_flashOfLightChildScriptState = nullptr;
     childSpell->ScriptId = oldScriptId;
     Script* const removedFixture =
-        sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+        ExchangeScriptForSimulator(syntheticScriptId, previousScript);
     scriptSlotRestored =
         removedFixture == &fixtureScript &&
         childSpell->ScriptId == oldScriptId;
@@ -4304,7 +4305,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     Script fixtureScript;
     fixtureScript.Name = "PartyBotNaturalPlayerAuraProcFixture";
     fixtureScript.GetAuraScript = &CreateSimulatorAuraProcScript;
-    Script* const previousScript = sScriptMgr.ExchangeScript(
+    Script* const previousScript = ExchangeScriptForSimulator(
         syntheticScriptId, &fixtureScript);
 
     SpellEntry* auraSpell = const_cast<SpellEntry*>(auraSpellConst);
@@ -4882,7 +4883,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         Script f56wChildFixtureScript;
         f56wChildFixtureScript.Name = "PartyBotNaturalAuraChildHealSpellFixture";
         f56wChildFixtureScript.GetSpellScript = &CreateSimulatorSpellScript;
-        Script* const f56wPreviousChildScript = sScriptMgr.ExchangeScript(
+        Script* const f56wPreviousChildScript = ExchangeScriptForSimulator(
             f56wSyntheticChildScriptId, &f56wChildFixtureScript);
         f56wChildSpell->ScriptId = f56wSyntheticChildScriptId;
 
@@ -7237,7 +7238,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
         s_auraProcFixtureState = nullptr;
         s_spellScriptFixtureState = nullptr;
         f56wChildSpell->ScriptId = f56wOldChildScriptId;
-        Script* const f56wRemovedChildFixture = sScriptMgr.ExchangeScript(
+        Script* const f56wRemovedChildFixture = ExchangeScriptForSimulator(
             f56wSyntheticChildScriptId, f56wPreviousChildScript);
         f56wScriptSlotRestored =
             f56wRemovedChildFixture == &f56wChildFixtureScript &&
@@ -7268,7 +7269,7 @@ bool RunNaturalPlayerAuraProcSimulatorSmokeTest(
     s_auraProcFixtureState = nullptr;
     auraSpell->ScriptId = oldAuraScriptId;
     Script* const removedFixture =
-        sScriptMgr.ExchangeScript(syntheticScriptId, previousScript);
+        ExchangeScriptForSimulator(syntheticScriptId, previousScript);
     scriptSlotRestored =
         removedFixture == &fixtureScript &&
         auraSpell->ScriptId == oldAuraScriptId;

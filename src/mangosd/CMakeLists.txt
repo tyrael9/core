@@ -77,12 +77,12 @@ endif()
 # Display some debug informations at server startup
 set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${DEFINITIONS}")
 
-function(configure_mangosd_target target_name)
+function(configure_mangosd_target target_name game_library_target)
   mangos_target_flags(${target_name})
 
   if(USE_SCRIPTS)
     target_link_libraries(${target_name}
-      game
+      ${game_library_target}
       scripts
       shared
       framework
@@ -91,7 +91,7 @@ function(configure_mangosd_target target_name)
     )
   else()
     target_link_libraries(${target_name}
-      game
+      ${game_library_target}
       shared
       framework
       g3dlite
@@ -137,10 +137,10 @@ endfunction()
 # The installed production daemon is always built without simulator startup,
 # fixture APIs or the Core-backed simulator sources.
 add_executable(${EXECUTABLE_NAME} ${EXECUTABLE_SRCS})
-configure_mangosd_target(${EXECUTABLE_NAME})
+configure_mangosd_target(${EXECUTABLE_NAME} game)
 
 # Trusted CI opts into a separate, non-installed host that runs the exact same
-# Core fixtures against the same game library. Production mangosd never gets
+# Core fixtures from a separate simulator support library linked to the production game library. Production mangosd never gets
 # the simulator compile definition, even when both targets are built together.
 if(BUILD_PARTYBOT_CORE_SIMULATOR)
   set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)
@@ -148,7 +148,7 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
   target_compile_definitions(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME}
     PRIVATE PARTYBOT_CORE_SIMULATOR=1
   )
-  configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME})
+  configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)
   set_target_properties(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PROPERTIES
     FOLDER "Test Hosts"
   )

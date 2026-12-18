@@ -204,16 +204,6 @@ void PlayerBotMgr::OnBotLogout(PlayerBotEntry *e)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "[PlayerBot][Logout] '%s' GUID:%u Acc:%u", e->name.c_str(), e->playerGUID, e->accountId);
 }
 
-void PlayerBotMgr::OnPlayerInWorld(Player* player)
-{
-    if (PlayerBotEntry* e = player->GetSession()->GetBot())
-    {
-        player->SetAI(e->ai.get());
-        e->ai->SetPlayer(player);
-        e->ai->OnPlayerLogin();
-    }
-}
-
 void PlayerBotMgr::Update(uint32 diff)
 {
     // Temporary bots.

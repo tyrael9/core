@@ -64,8 +64,6 @@ public:
     virtual void OnMapUpdateFinished(Map&) {}
     virtual void OnMapDestroying(Map const&) {}
     virtual void OnPlayerRemovingFromMap(Map const&, Player const&) {}
-    // Player::AddToWorld publishes a stable identity synchronously on its owner thread.
-    virtual void OnPlayerAddedToWorld(std::uint64_t actorGuid) {}
     // Opaque Core-owned request identity; completion is passive and reported
     // on the movement owner's thread. False means finalization was interrupted.
     virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
@@ -88,7 +86,6 @@ void NotifyWorldMapUpdateFinished();
 void NotifyMapUpdateFinished(Map& map);
 void NotifyMapDestroying(Map const& map);
 void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
-void NotifyPlayerAddedToWorld(std::uint64_t actorGuid);
 void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance);

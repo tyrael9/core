@@ -106,6 +106,11 @@ WorldSession::~WorldSession()
     delete m_cheatData;
 }
 
+PlayerAI* WorldSession::GetSessionOwnedAI() const
+{
+    return m_bot && m_bot->ai ? m_bot->ai.get() : nullptr;
+}
+
 // Get the player name
 char const* WorldSession::GetPlayerName() const
 {

@@ -40,6 +40,9 @@ class PlayerAI
         // Called at World update tick
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
+        // Session-owned AI lifecycle callbacks; Bot implementations override these in the host module.
+        virtual void BeforeAddToMap(Player* /*player*/) {}
+        virtual void OnPlayerLogin() {}
 
         // Notify observers only when the Core changes a Player between alive and dead.
         virtual void OnAliveStateChanged(bool /*wasAlive*/, bool /*isAlive*/) {}

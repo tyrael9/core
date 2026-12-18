@@ -75,6 +75,7 @@ class Creature;
 class Item;
 class Object;
 class Player;
+class PlayerAI;
 class Unit;
 class WorldPacket;
 class WorldSocket;
@@ -307,7 +308,11 @@ class WorldSession
         time_t GetLastPubChanMsgTime() const { return m_lastPubChannelMsgTime; }
         void SetLastPubChanMsgTime(time_t time) { m_lastPubChannelMsgTime = time; }
 
-        // Bot system
+        // Generic access to the AI owned by this session. The backing subsystem entry stays private.
+        PlayerAI* GetSessionOwnedAI() const;
+        bool IsBot() const { return static_cast<bool>(m_bot); }
+
+        // Bot subsystem state for Bot host components.
         PlayerBotEntry* GetBot() const { return m_bot.get(); }
         void SetBot(std::shared_ptr<PlayerBotEntry> const& b) { m_bot = b; }
 

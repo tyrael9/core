@@ -2204,7 +2204,12 @@ void Player::AddToWorld()
         if (m_items[i])
             m_items[i]->AddToWorld();
     }
-    NotifyPlayerAddedToWorld(GetObjectGuid().GetRawValue());
+    if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())
+    {
+        SetAI(sessionAI);
+        sessionAI->SetPlayer(this);
+        sessionAI->OnPlayerLogin();
+    }
 }
 
 void Player::RemoveFromWorld()
@@ -14847,8 +14852,8 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
         }
     }
 
-    if (PlayerBotEntry* e = GetSession()->GetBot())
-        e->ai->BeforeAddToMap(this);
+    if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())
+        sessionAI->BeforeAddToMap(this);
 
     // player bounded instance saves loaded in _LoadBoundInstances, group versions at group loading
     DungeonPersistentState* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());
@@ -21167,23 +21172,23 @@ void Player::RemoveAI()
 
 void Player::RemoveTemporaryAI()
 {
-    PlayerBotEntry* pBot = GetSession()->GetBot();
+    PlayerAI* const sessionAI = GetSession()->GetSessionOwnedAI();
 
-    if (!pBot || (pBot->ai.get() != AI()))
+    if (!sessionAI || sessionAI != AI())
         RemoveAI();
 
-    if (pBot && (pBot->ai.get() != AI()))
-        SetAI(pBot->ai.get());
+    if (sessionAI && sessionAI != AI())
+        SetAI(sessionAI);
 }
 
 void Player::SetControlledBy(Unit* pWho)
 {
     if (m_AI)
     {
-        PlayerBotEntry* pBot = GetSession()->GetBot();
+        PlayerAI* const sessionAI = GetSession()->GetSessionOwnedAI();
 
-        // Careful not to delete bot ai
-        if (!pBot || (pBot->ai.get() != m_AI))
+        // The session retains ownership of its AI while Player control is temporary.
+        if (!sessionAI || sessionAI != m_AI)
             delete m_AI;
 
         m_AI = nullptr;

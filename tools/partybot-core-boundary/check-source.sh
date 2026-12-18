@@ -137,14 +137,22 @@ for relative_path in "${generic_core_files[@]}"; do
 done
 
 player_source="$ROOT/src/game/Objects/Player.cpp"
-if grep -nE 'PlayerBotMgr|PlayerBotAI|sPlayerBotMgr|OnPlayerInWorld' "$player_source"; then
-    echo "::error::Player.cpp must not include or call PlayerBotMgr/PlayerBotAI directly."
+player_header="$ROOT/src/game/Objects/Player.h"
+session_header="$ROOT/src/game/Server/WorldSession.h"
+session_source="$ROOT/src/game/Server/WorldSession.cpp"
+player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
+if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
+    echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
 fi
-if ! grep -Fq "NotifyPlayerAddedToWorld(GetObjectGuid().GetRawValue())" "$player_source" ||
-   ! grep -Fq "void NotifyPlayerAddedToWorld(std::uint64_t actorGuid);" "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq "sPlayerBotMgr.OnPlayerInWorld(player);" "$partybot_map_observer_source"; then
-    echo "::error::Player add-to-world must use a generic GUID observer and keep Bot ownership in its bridge."
+if ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
+   ! grep -Fq "bool IsBot() const { return m_session->IsBot(); }" "$player_header" ||
+   ! grep -Fq "PlayerAI* GetSessionOwnedAI() const;" "$session_header" ||
+   ! grep -Fq "bool IsBot() const { return static_cast<bool>(m_bot); }" "$session_header" ||
+   ! grep -Fq "PlayerAI* WorldSession::GetSessionOwnedAI() const" "$session_source" ||
+   ! grep -Fq "virtual void BeforeAddToMap(Player* /*player*/) {}" "$player_ai_header" ||
+   ! grep -Fq "virtual void OnPlayerLogin() {}" "$player_ai_header"; then
+    echo "::error::Player lifecycle must use the generic Session-owned PlayerAI interface."
     exit 1
 fi
 

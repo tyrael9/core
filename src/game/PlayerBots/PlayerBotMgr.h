@@ -100,7 +100,6 @@ class PlayerBotMgr
 
         void OnBotLogout(PlayerBotEntry *e);
         void OnBotLogin(PlayerBotEntry *e);
-        void OnPlayerInWorld(Player* pPlayer);
         void AddTempBot(uint32 account, uint32 time);
         void RefreshTempBot(uint32 account);
 

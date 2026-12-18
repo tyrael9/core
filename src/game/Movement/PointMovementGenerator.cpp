@@ -72,8 +72,19 @@ void PointMovementGenerator<T>::Finalize(T& unit)
         float const dy = unit.GetPositionY() - m_y;
         float const dz = unit.GetPositionZ() - m_z;
         float const finalDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
-        NotifyPointMovementFinished(&unit, m_runtimeRequestIdentity, m_id,
-                                    m_naturalCompletion, finalDistance);
+        PointMovementFinishedObservation observation;
+        observation.moverGuid = unit.GetObjectGuid().GetRawValue();
+        if (Map const* map = unit.GetMap())
+        {
+            observation.mapId = map->GetId();
+            observation.instanceId = map->GetInstanceId();
+            observation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+        }
+        observation.requestIdentity = m_runtimeRequestIdentity;
+        observation.pointId = m_id;
+        observation.naturalCompletion = m_naturalCompletion;
+        observation.finalDistance = finalDistance;
+        NotifyPointMovementFinished(observation);
     }
 
     unit.ClearUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);

@@ -156,8 +156,9 @@ spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/gam
 spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sort || true)"
 if [[ -n "$spell_cpp_engine_includes" || -n "$spell_h_engine_includes" ]] ||
    grep -nE 'PartyBotEngine::|PlayerBots/Engine' "$ROOT/src/game/Spells/Spell.cpp" "$ROOT/src/game/Spells/Spell.h" ||
-   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h"; then
-    echo "::error::Generic Spell/PlayerAI must not depend on PartyBot Engine contracts."
+   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h" ||
+   grep -nF '#include "PlayerAI.h"' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Generic Spell must not depend on PlayerAI or PartyBot Engine contracts."
     exit 1
 fi
 echo "[CoreBoundary] PASS: generic Spell and PlayerAI are independent of PartyBot Engine headers/contracts."

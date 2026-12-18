@@ -872,6 +872,9 @@ bool ChatHandler::HandleBotStartCommand(char * args)
 
 bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player const* pTarget)
 {
+    uint32 const maxPartyBots = sPlayerBotMgr.GetMaxPartyBots();
+    bool const skipPartyBotChecks = sPlayerBotMgr.SkipPartyBotChecks();
+
     if (pPlayer->IsTaxiFlying())
     {
         SendSysMessage("Cannot add bots while flying.");
@@ -885,8 +888,8 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
         return false;
     }
 
-    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || m_confMaxPartyBots &&
-        (pPlayer->GetGroup()->GetMembersCount() - 1 >= m_confMaxPartyBots)))
+    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || maxPartyBots &&
+        (pPlayer->GetGroup()->GetMembersCount() - 1 >= maxPartyBots)))
     {
         SendSysMessage("Cannot add more bots. Group is full.");
         return false;
@@ -909,7 +912,7 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
     }
 
     // Restrictions when the command is made public to avoid abuse.
-    if (GetSession()->GetSecurity() <= SEC_PLAYER && !m_confSkipPartyBotChecks)
+    if (GetSession()->GetSecurity() <= SEC_PLAYER && !skipPartyBotChecks)
     {
         if (pPlayer->IsDead())
         {
@@ -960,6 +963,8 @@ bool ChatHandler::HandlePartyBotAddCommand(char* args)
     Player* pPlayer = m_session->GetPlayer();
     if (!pPlayer)
         return false;
+
+    bool const skipPartyBotChecks = sPlayerBotMgr.SkipPartyBotChecks();
 
     if (!PartyBotAddRequirementCheck(pPlayer, nullptr))
     {
@@ -1021,7 +1026,7 @@ bool ChatHandler::HandlePartyBotAddCommand(char* args)
         }
 
         // Prevent setting a custom level for bots unless the account is a GM or skipping checks is enabled.
-        if (GetSession()->GetSecurity() > SEC_PLAYER || m_confSkipPartyBotChecks)
+        if (GetSession()->GetSecurity() > SEC_PLAYER || skipPartyBotChecks)
             ExtractUInt32(&args, botLevel);
     }
 

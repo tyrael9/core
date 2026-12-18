@@ -1827,3 +1827,8 @@ Neither fixture changes production Bot permissions. The Bot non-instant Heal est
 
 
 **2026-12-17 F54u migration — Trusted passed in #6050:** source fixture, runtime-log assertions and the generic Core-boundary ratchet require a passive `SimulatorSpellLifecycleProbeAI`, no admission adapter, one native Failed/non-interrupted terminal after Prepare, retained GCD, no Heal/Mana/threat/cooldown effects, SpellEvent cleanup and exact cross-Map/Group state restoration. Trusted #6050 passed all fields.
+
+
+## 2026-12-18 PT — ChatHandler Bot-config getter correction
+
+Trusted Push #6100 and PR-safe #6101 on `ac0d1d22` passed PartyBotEngine tests, the complete Core-boundary `check-source.sh` ratchet and passive observer contract tests. Both ARM64/Vanilla 5875 builds then failed at the same three compile sites: `ChatHandler::PartyBotAddRequirementCheck()` referenced `m_confMaxPartyBots` and `m_confSkipPartyBotChecks`; `ChatHandler::HandlePartyBotAddCommand()` referenced `m_confSkipPartyBotChecks`. These functions are `ChatHandler` methods, not `PlayerBotMgr` methods. The correction snapshots the values through `sPlayerBotMgr.GetMaxPartyBots()` and `sPlayerBotMgr.SkipPartyBotChecks()` and adds a source ratchet that rejects direct manager-field access from both command bodies. The compile failure prevented Configure/runtime/simulator stages; no Runtime acceptance is claimed. Existing F42 multi-slot ON_USE and F62b Warrior Taunt blockers remain unresolved.

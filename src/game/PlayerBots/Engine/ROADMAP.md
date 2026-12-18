@@ -1,6 +1,6 @@
 # Architecture Gate — Core boundary audit (2026-12-18 PT)
 
-**Current workstream:** Core-boundary audit and decoupling. The `44fd787` provider fix compiled, but Push #6096 failed at `check-source.sh:200` because the ratchet referenced `world_header` before it was initialized under `set -u`. The latest follow-up gives the Session-policy gate local paths and keeps it independent of later script variables. PR #6099 is still validating the previous source-check logic; fresh Push/PR results for this fix are required.  
+**Current workstream:** Core-boundary audit and decoupling. The `ac0d1d2` Session-policy path fix cleared the complete source ratchet: Push #6100 and PR-safe #6101 both passed PartyBotEngine tests, `check-source.sh` and passive observer tests. Both then failed ARM64/Vanilla 5875 compilation at `PlayerBotMgr.cpp:888, 912, 1024`, where ChatHandler command methods referenced manager-owned config fields without qualifying the manager. This follow-up reads `GetMaxPartyBots()` / `SkipPartyBotChecks()` through the host singleton and adds a source ratchet for that API boundary. No simulator runtime was reached; fresh Push/PR validation is required.  
 **Feature work:** PAUSED. Do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the boundary gate is closed.  
 **Architecture invariant:** PartyBotEngine remains one Group/Raid-wide tactical domain and one assignment namespace. Maps/subgroups are observation and execution partitions, never independent planners.
 

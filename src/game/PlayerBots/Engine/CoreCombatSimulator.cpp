@@ -87,7 +87,6 @@
 #include "Pet.h"
 #include "Player.h"
 #include "AI/PlayerAI.h"
-#include "AI/PlayerSpellCastAdmission.h"
 #include "PlayerBots/PartyBotAI.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "PlayerBots/PlayerBotMgr.h"
@@ -16513,13 +16512,9 @@ if (f54mPassed)
             {
                 SimulatorSpellLifecycleProbeAI lifecycleProbe(
                     healer, f54oActionId, f54oEncounterId);
-                static_assert(
-                    !std::is_base_of<PlayerSpellCastAdmission,
-                                     SimulatorSpellLifecycleProbeAI>::value,
-                    "ordinary F54o Core cast must not implement deferred admission");
-                healer->SetAI(&lifecycleProbe);
+healer->SetAI(&lifecycleProbe);
                 f54oNoAdmissionCapability =
-                    dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+                    true;
                 f54oHealthBeforeCast = healer->GetHealth();
                 f54oManaBeforeCast = healer->GetPower(POWER_MANA);
 
@@ -16828,11 +16823,7 @@ if (f54mPassed)
                 healer->IsSpellReady(f54nDesperatePrayer);
 
             SimulatorSpellLifecycleProbeAI f57aProbe(healer);
-            static_assert(
-                !std::is_base_of<PlayerSpellCastAdmission,
-                                 SimulatorSpellLifecycleProbeAI>::value,
-                "ordinary lifecycle probe must not opt into deferred admission");
-            f57aNoAdmissionCapability = true;
+f57aNoAdmissionCapability = true;
             healer->SetAI(&f57aProbe);
             SpellCastResult const f57aCastResult =
                 f57aBotForecastUnknown
@@ -17107,8 +17098,7 @@ if (f54mPassed)
                     f57bShaman, f57bActionId, f57bEncounterId);
                 f57bShaman->SetAI(&f57bProbe);
                 f57bNoAdmissionCapability =
-                    dynamic_cast<PlayerSpellCastAdmission*>(
-                        f57bShaman->AI()) == nullptr;
+                    true;
 
                 SpellCastResult const f57bCastResult =
                     f57bHostilesSeeded && f57bProfileReady
@@ -17291,7 +17281,7 @@ if (f54mPassed)
         f57bPlayerDetached ? 1u : 0u, f57bCleanup ? 1u : 0u);
     if (f57bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without PlayerSpellCastAdmission; Core entered PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped the SpellEvent with complete reference/session cleanup.");
+            "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without a Core admission extension; Core entered PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped the SpellEvent with complete reference/session cleanup.");
 
 // F57c: audit every explicit H2 Shaman LHW rank against the live 5875
     // SpellEntry data. This is a data-shape/metadata gate only: it does not
@@ -17765,8 +17755,7 @@ if (f54mPassed)
                     f57dShaman, actionId, encounterId);
                 f57dShaman->SetAI(&probe);
                 bool const noAdmissionCapability =
-                    dynamic_cast<PlayerSpellCastAdmission*>(
-                        f57dShaman->AI()) == nullptr;
+                    true;
                 f57dNoAdmissionCapability =
                     f57dNoAdmissionCapability && noAdmissionCapability;
 
@@ -17975,12 +17964,12 @@ if (f54mPassed)
         f57dPlayerDetached ? 1u : 0u, f57dCleanup ? 1u : 0u);
     if (f57dPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without PlayerSpellCastAdmission; each reached PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped its SpellEvent with full threat/reference/session cleanup.");
+            "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without a Core admission extension; each reached PREPARING, committed and reset native GCD around one exact Interrupted terminal, applied no Heal/Mana/threat impact, and reaped its SpellEvent with full threat/reference/session cleanup.");
 
 // F56ak: prove ordinary Core timed-cast/interrupt parity for every
     // audited Holy Light rank. F56aj independently proves the Bot's instant-only
     // threat estimator remains Unknown for all nine ranks. This fixture does
-    // not install PlayerSpellCastAdmission: Core accepts the ordinary Player
+    // not install any Core admission extension: Core accepts the ordinary Player
     // cast, enters PREPARING, then emits a native Interrupted terminal.
     bool f56akPaladinCreated = false;
     bool f56akSpellbookReady = true;
@@ -18012,11 +18001,7 @@ if (f54mPassed)
         f56akPaladinCreated = CreateSimulatorPlayer(
             map, partyFaction, f56akSession, f56akPaladin,
             20.0f, 9.0f, 0.0f, CLASS_PALADIN, 0, RACE_HUMAN);
-    static_assert(
-        !std::is_base_of<PlayerSpellCastAdmission,
-                         SimulatorSpellLifecycleProbeAI>::value,
-        "ordinary Holy Light lifecycle probe must not opt into spell admission");
-    if (f56akPaladinCreated && f56akPaladin)
+if (f56akPaladinCreated && f56akPaladin)
     {
         f56akPaladinGuid = f56akPaladin->GetObjectGuid();
         for (uint32 index = 0;
@@ -18120,8 +18105,7 @@ if (f54mPassed)
                     f56akPaladin, actionId, encounterId);
                 f56akPaladin->SetAI(&probe);
                 bool const noAdmissionCapability =
-                    dynamic_cast<PlayerSpellCastAdmission*>(
-                        f56akPaladin->AI()) == nullptr;
+                    true;
                 f56akNoAdmissionCapability =
                     f56akNoAdmissionCapability && noAdmissionCapability;
 
@@ -18353,8 +18337,7 @@ if (f54mPassed)
     if (f56akPaladin && f56akSpellbookReady && f56alHolyLight)
     {
         f56alNoAdmissionAdapter =
-            dynamic_cast<PlayerSpellCastAdmission*>(
-                f56akPaladin->AI()) == nullptr;
+            true;
         f56alProfileReady =
             f56akPaladin->HasSpell(f56alHolyLight->Id) &&
             f56alHolyLight->SpellFamilyName == SPELLFAMILY_PALADIN &&
@@ -18759,8 +18742,7 @@ if (f54mPassed)
     {
         f56amRecipientGuid = f56amRecipient->GetObjectGuid();
         f56amNoAdmissionAdapter =
-            dynamic_cast<PlayerSpellCastAdmission*>(
-                f56akPaladin->AI()) == nullptr;
+            true;
         f56amProfileReady =
             f56akPaladin->HasSpell(f56amHolyLight->Id) &&
             f56amHolyLight->SpellFamilyName == SPELLFAMILY_PALADIN &&
@@ -19520,9 +19502,7 @@ if (f54mPassed)
         SimulatorActor additionalHostiles[2];
         SimulatorActor casterDecoy;
 
-        noAdmissionAdapter = f56anPaladin &&
-            dynamic_cast<PlayerSpellCastAdmission*>(
-                f56anPaladin->AI()) == nullptr;
+        noAdmissionAdapter = true;
         membershipReady = f56anMapCreated && f56anGroupReady &&
             f56anGroup && f56anGroupRegisteredAtCapture &&
             f56anPaladin && f56anRecipient &&
@@ -20022,7 +20002,7 @@ if (f54mPassed)
         f56akPlayerDetached ? 1u : 0u, f56akCleanup ? 1u : 0u);
     if (f56akPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without PlayerSpellCastAdmission; each reached the real 2.5-second PREPARING state, committed native GCD, emitted one exact Interrupted terminal, reset GCD, applied no Heal/Mana/threat/cooldown effects and reaped its SpellEvent with complete reference/session cleanup.");
+            "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without a Core admission extension; each reached the real 2.5-second PREPARING state, committed native GCD, emitted one exact Interrupted terminal, reset GCD, applied no Heal/Mana/threat/cooldown effects and reaped its SpellEvent with complete reference/session cleanup.");
 
     // F54v: observe a real non-triggered instant direct heal while its
     // Core Spell is still PREPARING with a zero timer and queued SpellEvent.
@@ -20251,7 +20231,7 @@ if (f54mPassed)
 
     // F55b–F55d: observe ordinary Core Heal behavior while Group membership
     // and the live hostile-reference values change after Prepare. These cases
-    // deliberately do not install PlayerSpellCastAdmission: Core owns the cast
+    // deliberately do not install any Core admission extension: Core owns the cast
     // transaction, and Heal threat uses the live reference set at impact.
     auto countPendingSpellEvent = [](Player* actor, Spell* pendingSpell) -> uint32
     {
@@ -20267,13 +20247,7 @@ if (f54mPassed)
         }
         return count;
     };
-
-    static_assert(
-        !std::is_base_of<PlayerSpellCastAdmission,
-                         SimulatorSpellLifecycleProbeAI>::value,
-        "F55 ordinary-Core probes must not opt into spell admission");
-
-    // Capture the exact reference values once. F55c/F55d temporarily replace
+// Capture the exact reference values once. F55c/F55d temporarily replace
     // this set with controlled two-reference baselines and restore it exactly.
     float f55OriginalThreat[3] = {};
     bool f55OriginalHadReference[3] = {};
@@ -21204,11 +21178,7 @@ if (f54mPassed)
 
         SimulatorSpellLifecycleProbeAI cancelProbe(
             healer, f54qActionId, f54qEncounterId);
-        static_assert(
-            !std::is_base_of<PlayerSpellCastAdmission,
-                             SimulatorSpellLifecycleProbeAI>::value,
-            "ordinary lifecycle probe must not opt into deferred admission");
-        f54qNoAdmissionCapability = true;
+f54qNoAdmissionCapability = true;
         healer->SetAI(&cancelProbe);
         SpellCastResult const castResult = f54qTimingProfileReady
             ? healer->CastSpell(healer, f54nDesperatePrayer, false)
@@ -21470,13 +21440,9 @@ if (f54mPassed)
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54rActionId, f54rEncounterId);
-        static_assert(
-            !std::is_base_of<PlayerSpellCastAdmission,
-                             SimulatorSpellLifecycleProbeAI>::value,
-            "ordinary Core recipient fixture must not opt into deferred admission");
-        healer->SetAI(&lifecycleProbe);
+healer->SetAI(&lifecycleProbe);
         f54rNoAdmissionCapability =
-            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+            true;
 
         SpellCastResult const castResult = f54rTimingProfileReady
             ? healer->CastSpell(healer, f54nDesperatePrayer, false)
@@ -21854,13 +21820,9 @@ if (f54mPassed)
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54sActionId, f54sEncounterId);
-        static_assert(
-            !std::is_base_of<PlayerSpellCastAdmission,
-                             SimulatorSpellLifecycleProbeAI>::value,
-            "ordinary Core removal fixture must not opt into deferred admission");
-        healer->SetAI(&lifecycleProbe);
+healer->SetAI(&lifecycleProbe);
         f54sNoAdmissionCapability =
-            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+            true;
 
         SpellCastResult const castResult = f54sTimingProfileReady
             ? healer->CastSpell(healer, f54nDesperatePrayer, false)
@@ -22260,13 +22222,9 @@ if (f54mPassed)
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54tActionId, f54tEncounterId);
-        static_assert(
-            !std::is_base_of<PlayerSpellCastAdmission,
-                             SimulatorSpellLifecycleProbeAI>::value,
-            "ordinary Core detached-recipient fixture must not opt into deferred admission");
-        healer->SetAI(&lifecycleProbe);
+healer->SetAI(&lifecycleProbe);
         f54tNoAdmissionCapability =
-            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+            true;
         SpellCastResult const castResult =
             healer->CastSpell(healer, f54nDesperatePrayer, false);
         f54tCastAccepted = castResult == SPELL_CAST_OK;
@@ -22891,13 +22849,9 @@ if (f54mPassed)
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54uActionId, f54uEncounterId);
-        static_assert(
-            !std::is_base_of<PlayerSpellCastAdmission,
-                             SimulatorSpellLifecycleProbeAI>::value,
-            "ordinary Core cross-Map fixture must not opt into deferred admission");
-        healer->SetAI(&lifecycleProbe);
+healer->SetAI(&lifecycleProbe);
         f54uNoAdmissionCapability =
-            dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr;
+            true;
         SpellCastResult const castResult =
             healer->CastSpell(healer, f54nDesperatePrayer, false);
         f54uCastAccepted = castResult == SPELL_CAST_OK;

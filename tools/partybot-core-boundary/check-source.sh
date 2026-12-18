@@ -46,7 +46,7 @@ if ! grep -Fq "add_library(partybot_simulator STATIC" <<<"$simulator_source_bloc
     exit 1
 fi
 if ! grep -Fq "set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)" "$mangosd_cmake" ||
-   ! grep -Fq "configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)" "$mangosd_cmake" ||
+   ! grep -Fq 'configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)' "$mangosd_cmake" ||
    ! grep -Fq "PRIVATE PARTYBOT_CORE_SIMULATOR=1" "$mangosd_cmake"; then
     echo "::error::The non-installed mangosd-simulator must link the dedicated support library and own the simulator compile definition."
     exit 1

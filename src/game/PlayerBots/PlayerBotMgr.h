@@ -7,6 +7,7 @@
 #include "PlayerBotAI.h"
 #include "SessionOwnedAIContext.h"
 #include "WorldSessionPolicy.h"
+#include "Server/WorldLifecycleService.h"
 #include "BattleGroundDefines.h"
 
 #include <vector>
@@ -14,6 +15,7 @@
 
 class PlayerBotAI;
 class WorldSession;
+class World;
 class Player;
 
 enum PlayerBotAutoEquip
@@ -74,7 +76,7 @@ struct PlayerBotStats
 };
 
 
-class PlayerBotMgr : public WorldSessionPolicy
+class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
 {
     public:
         PlayerBotMgr();
@@ -82,6 +84,11 @@ class PlayerBotMgr : public WorldSessionPolicy
 
         void LoadConfig();
         void Load();
+
+        void OnWorldConfigLoaded(World& world) override;
+        void OnWorldDataLoaded() override;
+        void OnWorldUpdate(uint32 diff) override;
+        void OnWorldShutdown() override;
 
         void Update(uint32 diff);
         bool AddOrRemoveBot();

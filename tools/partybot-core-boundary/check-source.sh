@@ -241,6 +241,43 @@ if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
 fi
 echo "[CoreBoundary] PASS: forced logout cleanup is keyed by the generic SessionOwnedAIContext."
 
+# World delegates host lifecycle to a neutral, injected service. Bot-specific
+# config registration and manager access belong to the composition root/host.
+world_source="$ROOT/src/game/World.cpp"
+world_header="$ROOT/src/game/World.h"
+world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
+master_source="$ROOT/src/mangosd/Master.cpp"
+if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoList|PartyBot.MaxBots|PartyBot.SkipChecks|PartyBot.AutoEquip|BattleBot.AutoEquip|PartyBot.RandomGearLevelDifference' "$world_source" ||
+   ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
+   ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
+   ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded(World& world) = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
+   grep -nE 'PlayerBot|PartyBot|BattleBot|Engine' "$world_lifecycle_header"; then
+    echo "::error::World lifecycle must remain a neutral injected host contract with no Bot policy in generic World."
+    exit 1
+fi
+if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded(*this)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
+    echo "::error::World is missing a required lifecycle callback."
+    exit 1
+fi
+if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
+   ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldConfigLoaded(World& world)' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldDataLoaded()' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldUpdate(uint32 diff)' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldShutdown()' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"; then
+    echo "::error::The server composition root must inject a lifecycle provider and the Bot host must implement the generic contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: World has no Bot-manager/config dependency; the composition root injects the generic WorldLifecycleService."
+
 # Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
 # default TimePoint, so the shared helper falls back to World time and finally Clock::now.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"

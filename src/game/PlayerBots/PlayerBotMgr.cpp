@@ -65,6 +65,45 @@ void PlayerBotMgr::LoadConfig()
         m_tempBots.clear();
 }
 
+void PlayerBotMgr::OnWorldConfigLoaded(World& world)
+{
+    // Preserve World::LoadConfigSettings ordering: first load Bot-host policy,
+    // then publish its typed values into the generic World configuration store.
+    LoadConfig();
+    world.setConfig(CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST,
+                    sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false));
+    world.setConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS,
+                    sConfig.GetIntDefault("PartyBot.MaxBots", 0));
+    world.setConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS,
+                    sConfig.GetBoolDefault("PartyBot.SkipChecks", false));
+    world.setConfigMinMax(CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP, "PartyBot.AutoEquip",
+                          PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR,
+                          PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR,
+                          PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR);
+    world.setConfigMinMax(CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP, "BattleBot.AutoEquip",
+                          PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR,
+                          PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR,
+                          PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR);
+    world.setConfig(CONFIG_UINT32_PARTY_BOT_RANDOM_GEAR_LEVEL_DIFFERENCE,
+                    sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10));
+}
+
+void PlayerBotMgr::OnWorldDataLoaded()
+{
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading PlayerBot ...");
+    Load();
+}
+
+void PlayerBotMgr::OnWorldUpdate(uint32 diff)
+{
+    Update(diff);
+}
+
+void PlayerBotMgr::OnWorldShutdown()
+{
+    Shutdown();
+}
+
 void PlayerBotMgr::Load()
 {
     RegisterPartyBotDamageObserver();

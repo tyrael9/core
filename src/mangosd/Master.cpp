@@ -41,6 +41,7 @@
 #include "remote/soap/MaNGOSsoap.h"
 #include "Util.h"
 #include "MassMailMgr.h"
+#include "PlayerBots/PlayerBotMgr.h"
 #ifdef PARTYBOT_CORE_SIMULATOR
 #include "PlayerBots/Engine/CoreCombatSimulator.h"
 #endif
@@ -246,6 +247,9 @@ int Master::Run()
             ioCtx->RunUntilShutdown();
         }));
     }
+
+    // Assemble the optional World lifecycle host before config and data loading.
+    sWorld.SetLifecycleService(&sPlayerBotMgr);
 
     // Initialize the World
     sWorld.SetInitialWorldSettings();

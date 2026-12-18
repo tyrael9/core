@@ -3958,7 +3958,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
                 if (m_role == ROLE_INVALID)
                     AutoAssignRole();
 
-                AutoEquipGear(sWorld.getConfig(CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP));
+                AutoEquipGear(sPlayerBotMgr.GetPartyBotAutoEquipMode());
 
                 // fix client bug causing some item slots to not be visible
                 if (Player* pLeader = GetPartyLeader())

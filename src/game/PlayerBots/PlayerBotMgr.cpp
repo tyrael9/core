@@ -21,6 +21,30 @@
 #include "Utilities/Random.h"
 #include "Spell.h"
 
+namespace
+{
+uint32 LoadPlayerBotAutoEquipMode(char const* fieldName)
+{
+    uint32 value = sConfig.GetIntDefault(fieldName, PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR);
+    uint32 const minValue = PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR;
+    uint32 const maxValue = PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR;
+
+    if (value < minValue)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s (%u) must be in range %u...%u. Using %u instead.",
+                 fieldName, value, minValue, maxValue, minValue);
+        value = minValue;
+    }
+    else if (value > maxValue)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s (%u) must be in range %u...%u. Using %u instead.",
+                 fieldName, value, minValue, maxValue, maxValue);
+        value = maxValue;
+    }
+    return value;
+}
+}
+
 INSTANTIATE_SINGLETON_1(PlayerBotMgr);
 
 
@@ -37,6 +61,12 @@ PlayerBotMgr::PlayerBotMgr()
     m_confEnableRandomBots      = false;
     m_confDebug                 = false;
     m_confBattleBotAutoJoin     = false;
+    m_confShowInWhoList         = false;
+    m_confMaxPartyBots          = 0;
+    m_confSkipPartyBotChecks    = false;
+    m_confPartyBotAutoEquip     = PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR;
+    m_confBattleBotAutoEquip    = PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR;
+    m_confRandomGearLevelDifference = 10;
 
     // Time
     m_elapsedTime = 0;
@@ -65,27 +95,21 @@ void PlayerBotMgr::LoadConfig()
         m_tempBots.clear();
 }
 
-void PlayerBotMgr::OnWorldConfigLoaded(World& world)
+void PlayerBotMgr::LoadHostConfig()
 {
-    // Preserve World::LoadConfigSettings ordering: first load Bot-host policy,
-    // then publish its typed values into the generic World configuration store.
+    m_confShowInWhoList = sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false);
+    m_confMaxPartyBots = sConfig.GetIntDefault("PartyBot.MaxBots", 0);
+    m_confSkipPartyBotChecks = sConfig.GetBoolDefault("PartyBot.SkipChecks", false);
+    m_confPartyBotAutoEquip = LoadPlayerBotAutoEquipMode("PartyBot.AutoEquip");
+    m_confBattleBotAutoEquip = LoadPlayerBotAutoEquipMode("BattleBot.AutoEquip");
+    m_confRandomGearLevelDifference = sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10);
+}
+
+void PlayerBotMgr::OnWorldConfigLoaded()
+{
+    // Preserve config load order without passing World into Bot host policy.
     LoadConfig();
-    world.setConfig(CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST,
-                    sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false));
-    world.setConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS,
-                    sConfig.GetIntDefault("PartyBot.MaxBots", 0));
-    world.setConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS,
-                    sConfig.GetBoolDefault("PartyBot.SkipChecks", false));
-    world.setConfigMinMax(CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP, "PartyBot.AutoEquip",
-                          PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR,
-                          PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR,
-                          PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR);
-    world.setConfigMinMax(CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP, "BattleBot.AutoEquip",
-                          PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR,
-                          PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR,
-                          PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR);
-    world.setConfig(CONFIG_UINT32_PARTY_BOT_RANDOM_GEAR_LEVEL_DIFFERENCE,
-                    sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10));
+    LoadHostConfig();
 }
 
 void PlayerBotMgr::OnWorldDataLoaded()
@@ -862,8 +886,8 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
         return false;
     }
 
-    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || sWorld.getConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS) &&
-        (pPlayer->GetGroup()->GetMembersCount() - 1 >= sWorld.getConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS))))
+    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || m_confMaxPartyBots &&
+        (pPlayer->GetGroup()->GetMembersCount() - 1 >= m_confMaxPartyBots)))
     {
         SendSysMessage("Cannot add more bots. Group is full.");
         return false;
@@ -886,7 +910,7 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
     }
 
     // Restrictions when the command is made public to avoid abuse.
-    if (GetSession()->GetSecurity() <= SEC_PLAYER && !sWorld.getConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS))
+    if (GetSession()->GetSecurity() <= SEC_PLAYER && !m_confSkipPartyBotChecks)
     {
         if (pPlayer->IsDead())
         {
@@ -998,7 +1022,7 @@ bool ChatHandler::HandlePartyBotAddCommand(char* args)
         }
 
         // Prevent setting a custom level for bots unless the account is a GM or skipping checks is enabled.
-        if (GetSession()->GetSecurity() > SEC_PLAYER || sWorld.getConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS))
+        if (GetSession()->GetSecurity() > SEC_PLAYER || m_confSkipPartyBotChecks)
             ExtractUInt32(&args, botLevel);
     }
 

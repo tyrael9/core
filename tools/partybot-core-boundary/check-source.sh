@@ -247,36 +247,74 @@ world_source="$ROOT/src/game/World.cpp"
 world_header="$ROOT/src/game/World.h"
 world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
 master_source="$ROOT/src/mangosd/Master.cpp"
+bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+bot_config_identifiers=(
+    CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
+    CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
+    CONFIG_UINT32_PARTY_BOT_MAX_BOTS
+    CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP
+    CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP
+    CONFIG_UINT32_PARTY_BOT_RANDOM_GEAR_LEVEL_DIFFERENCE
+)
+for config_key in "${bot_config_identifiers[@]}"; do
+    if grep -nF "$config_key" "$world_header" "$world_source" "$world_lifecycle_header"; then
+        echo "::error::Bot-only config key $config_key leaked into generic World/lifecycle code."
+        exit 1
+    fi
+    if grep -R -nF --include='*.cpp' --include='*.h' "$config_key" "$ROOT/src/game/PlayerBots"; then
+        echo "::error::Retired World config enum $config_key remains in Bot C++ sources; use PlayerBotMgr-owned settings."
+        exit 1
+    fi
+done
 if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoList|PartyBot.MaxBots|PartyBot.SkipChecks|PartyBot.AutoEquip|BattleBot.AutoEquip|PartyBot.RandomGearLevelDifference' "$world_source" ||
    ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
    ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
    ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
-   ! grep -Fq 'virtual void OnWorldConfigLoaded(World& world) = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded() = 0;' "$world_lifecycle_header" ||
+   grep -Fq 'OnWorldConfigLoaded(World& world)' "$world_lifecycle_header" ||
    ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
    ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
    ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
-   grep -nE 'PlayerBot|PartyBot|BattleBot|Engine' "$world_lifecycle_header"; then
-    echo "::error::World lifecycle must remain a neutral injected host contract with no Bot policy in generic World."
+   grep -nE 'PlayerBot|PartyBot|BattleBot|Engine|class World;' "$world_lifecycle_header"; then
+    echo "::error::World lifecycle must remain a neutral no-argument config notification with no Bot policy in generic World."
     exit 1
 fi
-if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded(*this)' "$world_source" ||
+if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
+   grep -Fq 'OnWorldConfigLoaded(*this)' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
-    echo "::error::World is missing a required lifecycle callback."
+    echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
 fi
 if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
-   ! grep -Fq 'void PlayerBotMgr::OnWorldConfigLoaded(World& world)' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
-   ! grep -Fq 'void PlayerBotMgr::OnWorldDataLoaded()' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
-   ! grep -Fq 'void PlayerBotMgr::OnWorldUpdate(uint32 diff)' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
-   ! grep -Fq 'void PlayerBotMgr::OnWorldShutdown()' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"; then
-    echo "::error::The server composition root must inject a lifecycle provider and the Bot host must implement the generic contract."
+   ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
+   ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldConfigLoaded()' "$bot_mgr_source" ||
+   ! grep -Fq 'LoadHostConfig();' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldDataLoaded()' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldUpdate(uint32 diff)' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldShutdown()' "$bot_mgr_source"; then
+    echo "::error::The composition root must inject the generic lifecycle provider; the Bot host must implement its no-argument contract."
     exit 1
 fi
-echo "[CoreBoundary] PASS: World has no Bot-manager/config dependency; the composition root injects the generic WorldLifecycleService."
+for setting in 'm_confShowInWhoList = sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false)' 'm_confMaxPartyBots = sConfig.GetIntDefault("PartyBot.MaxBots", 0)' 'm_confSkipPartyBotChecks = sConfig.GetBoolDefault("PartyBot.SkipChecks", false)' 'm_confPartyBotAutoEquip = LoadPlayerBotAutoEquipMode("PartyBot.AutoEquip")' 'm_confBattleBotAutoEquip = LoadPlayerBotAutoEquipMode("BattleBot.AutoEquip")' 'm_confRandomGearLevelDifference = sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10)'; do
+    if ! grep -Fq "$setting" "$bot_mgr_source"; then
+        echo "::error::PlayerBotMgr does not own/load its Bot setting: $setting"
+        exit 1
+    fi
+done
+if ! grep -Fq 'GetPartyBotAutoEquipMode()' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -Fq 'GetBattleBotAutoEquipMode()' "$ROOT/src/game/PlayerBots/BattleBotAI.cpp" ||
+   ! grep -Fq 'GetRandomGearLevelDifference()' "$ROOT/src/game/PlayerBots/CombatBotBaseAI.cpp" ||
+   ! grep -Fq 'm_confMaxPartyBots' "$bot_mgr_source" ||
+   ! grep -Fq 'm_confSkipPartyBotChecks' "$bot_mgr_source"; then
+    echo "::error::Bot execution paths must read settings from the Bot host, not World's generic config array."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Bot configuration is PlayerBotMgr-owned and World lifecycle config is a neutral notification."
 
 # Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
 # default TimePoint, so the shared helper falls back to World time and finally Clock::now.

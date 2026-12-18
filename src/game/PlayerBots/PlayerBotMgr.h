@@ -15,7 +15,6 @@
 
 class PlayerBotAI;
 class WorldSession;
-class World;
 class Player;
 
 enum PlayerBotAutoEquip
@@ -85,7 +84,7 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         void LoadConfig();
         void Load();
 
-        void OnWorldConfigLoaded(World& world) override;
+        void OnWorldConfigLoaded() override;
         void OnWorldDataLoaded() override;
         void OnWorldUpdate(uint32 diff) override;
         void OnWorldShutdown() override;
@@ -126,11 +125,19 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         bool IsPermanentBot(uint32 playerGuid);
         bool IsChatBot(uint32 playerGuid) const;
         bool IsSavingAllowed() const { return m_confAllowSaving; }
+        bool ShouldShowInWhoList() const { return m_confShowInWhoList; }
+        uint32 GetMaxPartyBots() const { return m_confMaxPartyBots; }
+        bool SkipPartyBotChecks() const { return m_confSkipPartyBotChecks; }
+        uint32 GetPartyBotAutoEquipMode() const { return m_confPartyBotAutoEquip; }
+        uint32 GetBattleBotAutoEquipMode() const { return m_confBattleBotAutoEquip; }
+        uint32 GetRandomGearLevelDifference() const { return m_confRandomGearLevelDifference; }
 
         uint32 GenBotAccountId() { return ++m_maxAccountId; }
         PlayerBotStats& GetStats(){ return m_stats; }
         void Start() { m_confEnableRandomBots = true; }
     protected:
+        void LoadHostConfig();
+
         // How long since last update?
         uint32 m_elapsedTime;
         uint32 m_lastBotsRefresh;
@@ -151,6 +158,12 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         bool m_confDebug;
         bool m_confEnableRandomBots;
         bool m_confBattleBotAutoJoin;
+        bool m_confShowInWhoList;
+        uint32 m_confMaxPartyBots;
+        bool m_confSkipPartyBotChecks;
+        uint32 m_confPartyBotAutoEquip;
+        uint32 m_confBattleBotAutoEquip;
+        uint32 m_confRandomGearLevelDifference;
 };
 
 #define sPlayerBotMgr MaNGOS::Singleton<PlayerBotMgr>::Instance()

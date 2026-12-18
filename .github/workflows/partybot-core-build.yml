@@ -95,6 +95,10 @@ jobs:
             count=$((count + 1))
             lower_path="$(printf '%s' "$changed_path" | tr '[:upper:]' '[:lower:]')"
             case "$lower_path" in
+              cmakelists.txt|*.cmake|*.cmake.in)
+                code_changed=true
+                break
+                ;;
               *.md|*.mdx|*.rst|*.adoc|*.txt) ;;
               *) code_changed=true; break ;;
             esac

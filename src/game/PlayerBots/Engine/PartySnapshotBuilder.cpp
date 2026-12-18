@@ -3,7 +3,6 @@
 #include "HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
-#include "PlayerBots/PartyBotAI.h"
 #include "Creature.h"
 #include "Group.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
@@ -786,13 +785,8 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     chaseTarget->GetObjectGuid().GetRawValue();
         }
 
-        if (PartyBotAI* const partyBotAI =
-                dynamic_cast<PartyBotAI*>(member->AI()))
-        {
-            // The Bot host translates native movement state into GUID/slot values.
-            partyBotAI->CopyFollowMovementObservation(
-                memberData.followTargetGuid, memberData.followFormationSlot);
-        }
+        CopyPartyBotFollowMovementObservation(
+            member, memberData.followTargetGuid, memberData.followFormationSlot);
 
         if (currentMovement &&
             currentMovement->GetMovementGeneratorType() == POINT_MOTION_TYPE)

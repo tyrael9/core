@@ -16,6 +16,7 @@ simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
 follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
+partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then
@@ -78,7 +79,9 @@ if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" ||
    grep -Eq "FollowMovementGenerator|MotionMaster|TargetedMovementGenerator|MoveFollow" "$follow_action_header" ||
    ! grep -Fq "InspectFollowPartyMember" "$follow_action_header" ||
    ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||
-   ! grep -Fq "CopyFollowMovementObservation" "$snapshot_builder_source"; then
+   ! grep -Fq "CopyPartyBotFollowMovementObservation" "$snapshot_builder_source" ||
+   ! grep -Fq "CopyFollowMovementObservation" "$partybot_map_observer_source" ||
+   grep -Fq '"PlayerBots/PartyBotAI.h"' "$snapshot_builder_source"; then
     echo "::error::Follow internals must remain in the PartyBot host adapter; generic Core movement types and Engine actions expose only value/command contracts."
     exit 1
 fi

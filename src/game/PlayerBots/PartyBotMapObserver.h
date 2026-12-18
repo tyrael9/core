@@ -4,6 +4,8 @@
 #include "Engine/SpellActionCorrelation.h"
 #include <cstdint>
 
+class Player;
+
 namespace PartyBotEngine
 {
 // Map-thread lookup of Bot-owned action metadata. Core Spell carries only its
@@ -20,6 +22,10 @@ void RetirePartyBotSpellActionCorrelation(
     CoreRuntime::SpellRuntimeId spellRuntimeId,
     std::uint64_t actorGuid, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration);
+
+// Copy native Bot follow state into value-only snapshot fields on the owning Map thread.
+bool CopyPartyBotFollowMovementObservation(
+    Player* player, std::uint64_t& targetGuid, std::uint8_t& formationSlot);
 }
 
 bool RegisterPartyBotMapObserver();

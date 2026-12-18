@@ -139,16 +139,19 @@ endfunction()
 add_executable(${EXECUTABLE_NAME} ${EXECUTABLE_SRCS})
 configure_mangosd_target(${EXECUTABLE_NAME} game)
 
-# Trusted CI opts into a separate, non-installed host that runs the exact same
-# Core fixtures from a separate simulator support library linked to the production game library. Production mangosd never gets
-# the simulator compile definition, even when both targets are built together.
+# Trusted CI opts into a separate, non-installed host. Its fixture archive is
+# linked before the ordinary Core dependency chain; installed production mangosd
+# never receives simulator compile definitions, even when both targets are built.
 if(BUILD_PARTYBOT_CORE_SIMULATOR)
   set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)
   add_executable(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} ${EXECUTABLE_SRCS})
   target_compile_definitions(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME}
     PRIVATE PARTYBOT_CORE_SIMULATOR=1
   )
-  configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)
+  # Link fixture code first, then keep the production Core archive/dependency order.
+  # game has references into scripts/shared/framework, so it must precede those archives.
+  target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PRIVATE partybot_simulator)
+  configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} game)
   set_target_properties(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PROPERTIES
     FOLDER "Test Hosts"
   )

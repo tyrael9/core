@@ -636,23 +636,10 @@ option(BUILD_PARTYBOT_CORE_SIMULATOR
   "Build the opt-in Core-backed PartyBot simulator executable and fixtures" OFF
 )
 
-if(BUILD_PARTYBOT_CORE_SIMULATOR)
-  list(APPEND game_SRCS
-    PlayerBots/Engine/CoreCombatSimulator.cpp
-    PlayerBots/Engine/AuraScriptProcSimulator.cpp
-    PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
-    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
-    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
-  )
-endif()
-
 add_library(game STATIC
   ${game_SRCS}
 )
 mangos_target_flags(game)
-if(BUILD_PARTYBOT_CORE_SIMULATOR)
-  target_compile_definitions(game PRIVATE PARTYBOT_CORE_SIMULATOR=1)
-endif()
 if(GAME_EXTRA_CXX_FLAGS)
   target_compile_options(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
 endif()
@@ -664,6 +651,26 @@ target_link_libraries(game
   Detour
   g3dlite
 )
+
+# All Core-backed simulator fixtures live in a separate opt-in support library.
+# The production game library never compiles simulator code, even when Trusted
+# CI builds both the production daemon and its dedicated simulator host.
+if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  add_library(partybot_simulator STATIC
+    PlayerBots/Engine/CoreCombatSimulator.cpp
+    PlayerBots/Engine/AuraScriptProcSimulator.cpp
+    PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
+    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
+    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
+    PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp
+  )
+  mangos_target_flags(partybot_simulator)
+  if(GAME_EXTRA_CXX_FLAGS)
+    target_compile_options(partybot_simulator PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
+  endif()
+  target_link_libraries(partybot_simulator PUBLIC game)
+  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")
+endif()
 
 #add_dependencies(game revision.h)
 

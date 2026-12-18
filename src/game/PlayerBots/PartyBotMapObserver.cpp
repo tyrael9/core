@@ -486,6 +486,15 @@ public:
         PartyBotEngine::MapMemberPartitionRegistry::Instance().PublishFrame(
             partition, sampledAtMs, frame);
     }
+    void OnPlayerAddedToWorld(std::uint64_t actorGuid) override
+    {
+        // Resolve on the same owner thread; PlayerBotMgr retains Bot-specific
+        // session inspection and the established AI attachment sequence.
+        Player* const player = FindItemUseObserverActor(actorGuid);
+        if (!player || player->GetObjectGuid().GetRawValue() != actorGuid)
+            return;
+        sPlayerBotMgr.OnPlayerInWorld(player);
+    }
     void OnPlayerRemovingFromMap(Map const& map, Player const& player) override
     {
         std::uint64_t actorGuid=player.GetObjectGuid().GetRawValue();

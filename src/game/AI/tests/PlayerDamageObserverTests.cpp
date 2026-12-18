@@ -9,6 +9,11 @@ class RecordingMapObserver final : public MapRuntimeObserver
 public:
     void OnWorldMapUpdateStarting() override { ++starts; }
     void OnWorldMapUpdateFinished() override { ++finishes; }
+    void OnPlayerAddedToWorld(std::uint64_t actorGuid) override
+    {
+        ++playerAdded;
+        lastAddedPlayerGuid = actorGuid;
+    }
     void OnPointMovementFinished(Unit* mover, std::uint64_t identity,
         std::uint32_t pointId, bool naturalCompletion, float finalDistance) override
     {
@@ -38,6 +43,8 @@ public:
     void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity, PlayerItemUseMutationObservation const& event) override
     { ++mutations; lastActorGuid=actorGuid; lastSpellIdentity=identity; lastMutation=event; }
     unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
+    unsigned playerAdded=0;
+    std::uint64_t lastAddedPlayerGuid=0;
     unsigned movementFinished=0;
     unsigned spellFinished=0;
     PlayerSpellTerminalObservation lastSpellTerminal;
@@ -130,6 +137,7 @@ int main()
     mutation.itemGuid=7001; mutation.itemEntry=118; mutation.kind=PlayerItemUseMutationKind::ReagentConsumed;
     mutation.phase=PlayerItemUseMutationPhase::BeforeEffects; mutation.slotIndex=0xff; mutation.beforeCount=3; mutation.afterCount=2; mutation.itemExistsAfter=true;
     // Item-use events are optional and inert when no observer is registered.
+    NotifyPlayerAddedToWorld(9100); // optional event has no subscriber
     std::uint64_t const itemUseActorGuid = 9006;
     NotifyPlayerItemUseStarted(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001),7001,118,3,0,4,2);
     NotifyPlayerItemUseChildPreparing(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001),CoreRuntime::SpellRuntimeId(9002),2,2374,true);
@@ -142,6 +150,7 @@ int main()
     assert(mapObserver.spellFinished == 0 && mapObserverSecond.spellFinished == 0);
     assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
+    assert(mapObserver.playerAdded == 0 && mapObserverSecond.playerAdded == 0);
     assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
     assert(mapObserver.mutations == 0 && mapObserverSecond.mutations == 0);
     assert(RegisterMapRuntimeObserver(&mapObserver));
@@ -149,8 +158,11 @@ int main()
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
     NotifyWorldMapUpdateStarting();
     NotifyWorldMapUpdateFinished();
+    NotifyPlayerAddedToWorld(9101);
     assert(mapObserver.starts == 1 && mapObserver.finishes == 1);
     assert(mapObserverSecond.starts == 1 && mapObserverSecond.finishes == 1);
+    assert(mapObserver.playerAdded == 1 && mapObserver.lastAddedPlayerGuid == 9101);
+    assert(mapObserverSecond.playerAdded == 1 && mapObserverSecond.lastAddedPlayerGuid == 9101);
     assert(UnregisterMapRuntimeObserver(&mapObserver));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
     NotifyWorldMapUpdateStarting();

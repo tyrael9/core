@@ -136,6 +136,18 @@ for relative_path in "${generic_core_files[@]}"; do
     fi
 done
 
+player_source="$ROOT/src/game/Objects/Player.cpp"
+if grep -nE 'PlayerBotMgr|PlayerBotAI|sPlayerBotMgr|OnPlayerInWorld' "$player_source"; then
+    echo "::error::Player.cpp must not include or call PlayerBotMgr/PlayerBotAI directly."
+    exit 1
+fi
+if ! grep -Fq "NotifyPlayerAddedToWorld(GetObjectGuid().GetRawValue())" "$player_source" ||
+   ! grep -Fq "void NotifyPlayerAddedToWorld(std::uint64_t actorGuid);" "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq "sPlayerBotMgr.OnPlayerInWorld(player);" "$partybot_map_observer_source"; then
+    echo "::error::Player add-to-world must use a generic GUID observer and keep Bot ownership in its bridge."
+    exit 1
+fi
+
 # Cooldowns are pruned from Unit::Update with the owning Map clock. Their
 # deadlines must use that same clock domain, with World time only off-Map.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
@@ -545,3 +557,15 @@ fi
 echo "[CoreBoundary] PASS: simulator spell lifecycle probes are passive and use ordinary Core commands."
 
 echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
+
+
+# Compile and execute passive MapRuntimeObserver contract tests.
+observer_test_dir="$(mktemp -d)"
+trap 'rm -rf "$observer_test_dir"' EXIT
+"${CXX:-c++}" -std=c++14 -pthread -I"$ROOT/src/game" \
+    "$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp" \
+    "$ROOT/src/game/AI/PlayerDamageObserver.cpp" \
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp" \
+    -o "$observer_test_dir/player-observer-contract-tests"
+"$observer_test_dir/player-observer-contract-tests"
+echo "[CoreBoundary] PASS: passive observer contract tests"

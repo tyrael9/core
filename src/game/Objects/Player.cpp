@@ -74,8 +74,6 @@
 #include "MovementPacketSender.h"
 #include "ZoneScript.h"
 #include "ZoneScriptMgr.h"
-#include "PlayerBotMgr.h"
-#include "PlayerBotAI.h"
 #include "AccountMgr.h"
 #include "Anticheat.h"
 #include "MovementBroadcaster.h"
@@ -2206,7 +2204,7 @@ void Player::AddToWorld()
         if (m_items[i])
             m_items[i]->AddToWorld();
     }
-    sPlayerBotMgr.OnPlayerInWorld(this);
+    NotifyPlayerAddedToWorld(GetObjectGuid().GetRawValue());
 }
 
 void Player::RemoveFromWorld()

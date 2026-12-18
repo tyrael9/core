@@ -64,6 +64,12 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player)
 {
     NotifyObservers([&map,&player](MapRuntimeObserver& o){ o.OnPlayerRemovingFromMap(map,player); });
 }
+void NotifyPlayerAddedToWorld(std::uint64_t actorGuid)
+{
+    NotifyObservers([actorGuid](MapRuntimeObserver& o) {
+        o.OnPlayerAddedToWorld(actorGuid);
+    });
+}
 void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
                                  std::uint32_t pointId, bool naturalCompletion,
                                  float finalDistance)

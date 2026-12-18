@@ -20357,6 +20357,7 @@ if (f54mPassed)
     bool f55bHealApplied = false;
     bool f55bManaNonIncreasing = false;
     bool f55bGcdCommitted = false;
+    bool f55bCooldownApplicable = false;
     bool f55bCooldownCommitted = false;
     bool f55bGroupRestored = false;
     bool f55bSubgroupRestored = false;
@@ -20464,7 +20465,13 @@ if (f54mPassed)
             (f54nDesperatePrayer->StartRecoveryTime == 0 &&
              f54nDesperatePrayer->StartRecoveryCategory == 0) ||
             healer->HasGCD(f54nDesperatePrayer);
-        f55bCooldownCommitted = !healer->IsSpellReady(f54nDesperatePrayer);
+        f55bCooldownApplicable =
+            !f54nDesperatePrayer->HasAttribute(SPELL_ATTR_PASSIVE) &&
+            (f54nDesperatePrayer->RecoveryTime > 0 ||
+             f54nDesperatePrayer->CategoryRecoveryTime > 0);
+        f55bCooldownCommitted =
+            !f55bCooldownApplicable ||
+            !healer->IsSpellReady(f54nDesperatePrayer);
 
         // Restore the exact Group identity/leadership/subgroup before later
         // fixtures consume the shared five-member roster.
@@ -20528,7 +20535,7 @@ if (f54mPassed)
         f55bAssistantRestored && f55bInstanceValidRestored &&
         f55bLocationRestored && f55bProbeRestored;
     sLog.Out(LOG_BASIC, f55bPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave: gate=%u castAccepted=%u queuedBeforeRemoval=%u memberRemoved=%u casterStillLive=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u heal=%u/%u mana=%u/%u manaNonIncreasing=%u gcdCommitted=%u cooldownCommitted=%u groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u probeRestored=%u.",
+        "[PartyBotSimulator] F55b ordinary-Core self-Heal after Group leave: gate=%u castAccepted=%u queuedBeforeRemoval=%u memberRemoved=%u casterStillLive=%u terminalOnce=%u terminalSuccess=%u currentSpellCleared=%u eventReaped=%u eventUpdates=%u heal=%u/%u mana=%u/%u manaNonIncreasing=%u gcdCommitted=%u cooldownApplicable=%u cooldownCommitted=%u groupRestored=%u subgroupRestored=%u leaderRestored=%u assistantRestored=%u instanceValidRestored=%u locationRestored=%u probeRestored=%u.",
         f55bGate ? 1u : 0u, f55bCastAccepted ? 1u : 0u,
         f55bQueuedBeforeRemoval ? 1u : 0u, f55bMemberRemoved ? 1u : 0u,
         f55bCasterStillLive ? 1u : 0u,
@@ -20538,14 +20545,16 @@ if (f54mPassed)
         f55bEventUpdates, f55bHealthBefore, f55bHealthAfter,
         f55bManaBefore, f55bManaAfter,
         f55bManaNonIncreasing ? 1u : 0u,
-        f55bGcdCommitted ? 1u : 0u, f55bCooldownCommitted ? 1u : 0u,
+        f55bGcdCommitted ? 1u : 0u,
+        f55bCooldownApplicable ? 1u : 0u,
+        f55bCooldownCommitted ? 1u : 0u,
         f55bGroupRestored ? 1u : 0u, f55bSubgroupRestored ? 1u : 0u,
         f55bLeaderRestored ? 1u : 0u, f55bAssistantRestored ? 1u : 0u,
         f55bInstanceValidRestored ? 1u : 0u,
         f55bLocationRestored ? 1u : 0u, f55bProbeRestored ? 1u : 0u);
     if (f55bPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F55b left the caster outside its original Group after Prepare and verified ordinary Core still completed the self-Heal with one passive correlated terminal, native GCD/cooldown and complete Group/session restoration.");
+            "[PartyBotSimulator] PASS: F55b left the caster outside its original Group after Prepare and verified ordinary Core still completed the self-Heal with one passive correlated terminal, native GCD and cooldown-applicability accounting, and complete Group/session restoration.");
 
     // F55c: add a third live hostile reference after an ordinary Core self-Heal
     // is queued. The Heal must complete; Core's heal-assist threat fan-out must

@@ -1,4 +1,4 @@
-# Core-boundary audit acceptance gates (2026-12-17 PT)
+# Core-boundary audit acceptance gates (2026-12-18 PT)
 
 Feature-track tests remain paused. During the Architecture Gate, tests must establish that the Engine uses ordinary Core commands and that Core integration is generic and passive.
 

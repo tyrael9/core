@@ -144,6 +144,7 @@ player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
 bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 session_context_header="$ROOT/src/game/Server/SessionOwnedAIContext.h"
 bot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
+character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
 if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
     echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
@@ -170,6 +171,14 @@ if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
     echo "::error::WorldSession packet forwarding must use the generic PlayerAI callback; Bot AI may only override it."
     exit 1
 fi
+
+# Character login must consume generic session identity, not the retired Bot entry accessor.
+if grep -nE "GetBot\\(|SetBot\\(" "$character_handler_source" ||
+   ! grep -Fq "if (IsBot() && !sPlayerBotMgr.IsSavingAllowed())" "$character_handler_source"; then
+    echo "::error::Character login save policy must use generic WorldSession identity after Bot-entry extraction."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Character login uses the generic WorldSession Bot identity contract."
 
 # The generic WorldSession owns only a neutral context, not PlayerBotEntry state.
 if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$session_header" "$session_source" ||

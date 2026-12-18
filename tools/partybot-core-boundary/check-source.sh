@@ -180,6 +180,24 @@ if grep -nE "GetBot\\(|SetBot\\(" "$character_handler_source" ||
 fi
 echo "[CoreBoundary] PASS: Character login uses the generic WorldSession Bot identity contract."
 
+# WorldSession delegates session-host policy through an optional value-only provider.
+world_session_policy_header="$ROOT/src/game/Server/WorldSessionPolicy.h"
+if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|IsChatBot" "$session_source" ||
+   grep -nF 'PlayerBotMgr.h' "$session_source" ||
+   ! grep -Fq '#include "WorldSessionPolicy.h"' "$session_source" ||
+   ! grep -Fq "WorldSessionPolicy const* m_sessionPolicy;" "$session_header" ||
+   ! grep -Fq "void SetSessionPolicy(WorldSessionPolicy const* policy);" "$session_header" ||
+   ! grep -Fq "virtual bool ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext," "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "class PlayerBotMgr : public WorldSessionPolicy" "$bot_mgr_header" ||
+   ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
+   ! grep -Fq "session->SetSessionPolicy(this);" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"; then
+    echo "::error::WorldSession host policy must be generic, optional, scalar-only and injected by the owning manager; generic Session must not include/call PlayerBotMgr."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: WorldSession delegates save/keep-alive/socketless-packet policy through the optional scalar WorldSessionPolicy seam."
+
 # The generic WorldSession owns only a neutral context, not PlayerBotEntry state.
 if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$session_header" "$session_source" ||
    ! grep -Fq 'class SessionOwnedAIContext;' "$session_header" ||

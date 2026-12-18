@@ -6,6 +6,7 @@
 #include "Database/DatabaseEnv.h"
 #include "PlayerBotAI.h"
 #include "SessionOwnedAIContext.h"
+#include "WorldSessionPolicy.h"
 #include "BattleGroundDefines.h"
 
 #include <vector>
@@ -73,7 +74,7 @@ struct PlayerBotStats
 };
 
 
-class PlayerBotMgr
+class PlayerBotMgr : public WorldSessionPolicy
 {
     public:
         PlayerBotMgr();
@@ -109,10 +110,15 @@ class PlayerBotMgr
         void AddTempBot(uint32 account, uint32 time);
         void RefreshTempBot(uint32 account);
 
-        bool ForceAccountConnection(WorldSession* sess);
+        bool ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const override;
+        bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
+                                    bool sessionOwnedContextOffline) const override;
+        bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;
+        bool ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
+                                    bool sessionOwnedContextOffline) const;
         bool IsPermanentBot(uint32 playerGuid);
-        bool IsChatBot(uint32 playerGuid);
-        bool IsSavingAllowed() { return m_confAllowSaving; }
+        bool IsChatBot(uint32 playerGuid) const;
+        bool IsSavingAllowed() const { return m_confAllowSaving; }
 
         uint32 GenBotAccountId() { return ++m_maxAccountId; }
         PlayerBotStats& GetStats(){ return m_stats; }

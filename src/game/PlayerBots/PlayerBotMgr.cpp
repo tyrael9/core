@@ -479,6 +479,7 @@ bool PlayerBotMgr::AddBot(uint32 playerGUID, bool chatBot, PlayerBotAI* pAI)
     e->ai->botEntry = e.get();
     e->state = PB_STATE_LOADING;
     WorldSession* session = new WorldSession(accountId, nullptr, sAccountMgr.GetSecurity(accountId), 0, LOCALE_enUS);
+    session->SetSessionPolicy(this);
     session->SetSessionOwnedContext(e);
     sWorld.AddSession(session);
     m_stats.loadingCount++;
@@ -650,13 +651,31 @@ void PlayerBotMgr::DeleteBattleBots()
     m_confBattleBotAutoJoin = false;
 }
 
-bool PlayerBotMgr::ForceAccountConnection(WorldSession* sess)
+bool PlayerBotMgr::ShouldSavePlayerOnLogout(bool hasSessionOwnedContext) const
 {
-    if (sess->HasSessionOwnedContext())
-        return !sess->IsSessionOwnedContextOffline();
+    return !hasSessionOwnedContext || IsSavingAllowed();
+}
 
-    // Temporary bots.
-    return m_tempBots.find(sess->GetAccountId()) != m_tempBots.end();
+bool PlayerBotMgr::ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
+                                          bool sessionOwnedContextOffline) const
+{
+    return ForceAccountConnection(accountId, hasSessionOwnedContext,
+                                  sessionOwnedContextOffline);
+}
+
+bool PlayerBotMgr::CanProcessPacketsWithoutSocket(uint32 playerGuid) const
+{
+    return IsChatBot(playerGuid);
+}
+
+bool PlayerBotMgr::ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
+                                          bool sessionOwnedContextOffline) const
+{
+    if (hasSessionOwnedContext)
+        return !sessionOwnedContextOffline;
+
+    // Temporary bots without an AI context remain pinned by their account lease.
+    return m_tempBots.find(accountId) != m_tempBots.end();
 }
 
 bool PlayerBotMgr::IsPermanentBot(uint32 playerGUID)
@@ -665,7 +684,7 @@ bool PlayerBotMgr::IsPermanentBot(uint32 playerGUID)
     return iter != m_bots.end();
 }
 
-bool PlayerBotMgr::IsChatBot(uint32 playerGuid)
+bool PlayerBotMgr::IsChatBot(uint32 playerGuid) const
 {
     auto iter = m_bots.find(playerGuid);
     return iter != m_bots.end() && iter->second->isChatBot;

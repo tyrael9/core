@@ -92,6 +92,7 @@ class MasterPlayer;
 struct OpcodeHandler;
 struct OpcodeHandlerPacketImplDetails;
 class SessionOwnedAIContext;
+class WorldSessionPolicy;
 
 enum PartyOperation
 {
@@ -315,6 +316,9 @@ class WorldSession
         bool IsSessionOwnedContextOffline() const;
         void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
         void RequestSessionOwnedRemoval();
+        void SetSessionPolicy(WorldSessionPolicy const* policy);
+        bool ShouldSavePlayerOnLogout() const;
+        bool ShouldKeepSessionAlive() const;
 
         // Warden / Anticheat
         void InitWarden();
@@ -881,6 +885,7 @@ class WorldSession
         uint32 m_gameBuild;
         bool m_verifiedEmail;
         std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;
+        WorldSessionPolicy const* m_sessionPolicy; // Optional host-owned, process-lifetime policy provider.
         std::unique_ptr<SniffFile> m_sniffFile;
 
         Warden* m_warden;

@@ -35,7 +35,7 @@
 #include "BattleGroundMgr.h"
 #include "MapManager.h"
 #include "SocialMgr.h"
-#include "PlayerBotMgr.h"
+#include "WorldSessionPolicy.h"
 #include "PlayerAI.h"
 #include "SessionOwnedAIContext.h"
 #include "Anticheat.h"
@@ -76,7 +76,7 @@ WorldSession::WorldSession(uint32 id, std::shared_ptr<WorldSocket> sock, Account
     m_exhaustionState(0), m_createTime(time(nullptr)), m_previousPlayTime(0), m_logoutTime(0), m_inQueue(false),
     m_playerLoading(false), m_playerLogout(false), m_playerRecentlyLogout(false), m_playerSave(false), m_sessionDbcLocale(sWorld.GetAvailableDbcLocale(locale)),
     m_sessionDbLocaleIndex(sObjectMgr.GetIndexForLocale(locale)), m_latency(0), m_tutorialState(TUTORIALDATA_UNCHANGED), m_warden(nullptr), m_cheatData(nullptr),
-    m_sessionOwnedContext(nullptr), m_clientOS(CLIENT_OS_UNKNOWN), m_clientPlatform(CLIENT_PLATFORM_UNKNOWN), m_gameBuild(0), m_verifiedEmail(true),
+    m_sessionOwnedContext(nullptr), m_sessionPolicy(nullptr), m_clientOS(CLIENT_OS_UNKNOWN), m_clientPlatform(CLIENT_PLATFORM_UNKNOWN), m_gameBuild(0), m_verifiedEmail(true),
     m_charactersCount(std::numeric_limits<uint32>::max()), m_characterMaxLevel(0), m_lastPubChannelMsgTime(0), m_moveRejectTime(0), m_masterPlayer(nullptr), m_receivedPacketType{},
     m_floodPacketsCount{}, m_tutorials{}
 {
@@ -88,7 +88,7 @@ WorldSession::~WorldSession()
 {
     // unload player if not unloaded
     if (_player)
-        LogoutPlayer(!HasSessionOwnedContext() || sPlayerBotMgr.IsSavingAllowed());
+        LogoutPlayer(ShouldSavePlayerOnLogout());
 
     // If have unclosed socket, close it
     if (m_socket)
@@ -131,6 +131,24 @@ void WorldSession::RequestSessionOwnedRemoval()
 {
     if (m_sessionOwnedContext)
         m_sessionOwnedContext->RequestRemoval();
+}
+
+void WorldSession::SetSessionPolicy(WorldSessionPolicy const* policy)
+{
+    m_sessionPolicy = policy;
+}
+
+bool WorldSession::ShouldSavePlayerOnLogout() const
+{
+    return m_sessionPolicy
+        ? m_sessionPolicy->ShouldSavePlayerOnLogout(HasSessionOwnedContext())
+        : !HasSessionOwnedContext();
+}
+
+bool WorldSession::ShouldKeepSessionAlive() const
+{
+    return m_sessionPolicy && m_sessionPolicy->ShouldKeepSessionAlive(
+        GetAccountId(), HasSessionOwnedContext(), IsSessionOwnedContextOffline());
 }
 
 // Get the player name
@@ -502,7 +520,7 @@ bool WorldSession::Update(PacketFilter& updater)
     {
         if (IsSessionOwnedContextOffline())
         {
-            LogoutPlayer(sPlayerBotMgr.IsSavingAllowed());
+            LogoutPlayer(ShouldSavePlayerOnLogout());
             return false;
         }
 
@@ -545,7 +563,7 @@ bool WorldSession::Update(PacketFilter& updater)
             CheckPlayedTimeLimit(currTime);
 
         ///- If necessary, log the player out
-        bool const forceConnection = !sWorld.IsStopped() && sPlayerBotMgr.ForceAccountConnection(this);
+        bool const forceConnection = !sWorld.IsStopped() && ShouldKeepSessionAlive();
 
         if ((!m_socket || (ShouldLogOut(currTime) && !m_playerLoading)) && !forceConnection && !HasSessionOwnedContext())
             LogoutPlayer(true);
@@ -569,7 +587,8 @@ bool WorldSession::Update(PacketFilter& updater)
 
 bool WorldSession::CanProcessPackets() const
 {
-    return ((m_socket && !m_socket->IsClosing()) || (_player && (HasSessionOwnedContext() || sPlayerBotMgr.IsChatBot(_player->GetGUIDLow()))));
+    return ((m_socket && !m_socket->IsClosing()) || (_player && (HasSessionOwnedContext() ||
+        (m_sessionPolicy && m_sessionPolicy->CanProcessPacketsWithoutSocket(_player->GetGUIDLow())))));
 }
 
 void WorldSession::ProcessPackets(PacketFilter& updater)

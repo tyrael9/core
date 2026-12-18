@@ -2572,7 +2572,7 @@ bool SpellCaster::GetExpireTime(SpellEntry const* spellEntry, TimePoint& expireT
         TimePoint spellExpireTime = TimePoint();
         TimePoint catExpireTime = TimePoint();
         bool foundSpellCD = cdData->GetSpellCDExpireTime(spellExpireTime);
-        bool foundCatCD = cdData->GetSpellCDExpireTime(catExpireTime);
+        bool foundCatCD = cdData->GetCatCDExpireTime(catExpireTime);
         if (foundCatCD || foundSpellCD)
         {
             expireTime = spellExpireTime > catExpireTime ? spellExpireTime : catExpireTime;
@@ -2613,7 +2613,9 @@ bool SpellCaster::IsSpellReady(SpellEntry const* spellEntry, ItemPrototype const
 
 bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 {
-    TimePoint now = World::GetCurrentClockTime();
+    Map const* const map = GetMap();
+    TimePoint const now = map ? map->GetCurrentClockTime()
+                              : sWorld.GetCurrentClockTime();
 
     auto itr = m_cooldownMap.FindBySpellId(spellEntry->Id);
     if (itr != m_cooldownMap.end() && !(*itr).second->IsSpellCDExpired(now))
@@ -2624,10 +2626,13 @@ bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 
 void SpellCaster::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 {
+    Map const* const map = GetMap();
+    TimePoint const now = map ? map->GetCurrentClockTime()
+                              : sWorld.GetCurrentClockTime();
     for (uint32 i = 0; i < MAX_SPELL_SCHOOL; ++i)
     {
         if (schoolMask & (1 << i))
-            m_lockoutMap.emplace(SpellSchools(i), std::chrono::milliseconds(duration) + sWorld.GetCurrentClockTime());
+            m_lockoutMap.emplace(SpellSchools(i), std::chrono::milliseconds(duration) + now);
     }
 }
 

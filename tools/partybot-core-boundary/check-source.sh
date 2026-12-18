@@ -239,6 +239,27 @@ if [[ -z "$spell_cooldown_block" ]] ||
     exit 1
 fi
 
+# Player overrides SpellCaster::AddCooldown. It must share the same clock
+# for existing-entry checks, permanent/ordinary inserts and cooldown-category GCD.
+player_cooldown_block="$(sed -n '/^void Player::AddCooldown(/,/^void Player::RemoveSpellCooldown(/p' "$player_source")"
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+player_world_clock_count="$(grep -Fc 'sWorld.GetCurrentClockTime()' <<<"$player_cooldown_block" || true)"
+if [[ -z "$player_cooldown_block" || "$player_world_clock_count" != "1" ]] ||
+   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsSpellCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsCatCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$player_cooldown_block" ||
+   ! grep -Fq "std::chrono::milliseconds(recTime) + now" <<<"$player_cooldown_block" ||
+   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_permanent_cooldown_block" ||
+   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_lockout_block" ||
+   ! grep -Fq "GetCatCDExpireTime(catExpireTime)" <<<"$spell_expire_block"; then
+    echo "::error::Player cooldown insertion/expiry checks and SpellCaster permanent/lockout readers must share the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Player and SpellCaster cooldown/lockout paths share the owning Map clock."
+
 # Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
 # Bot correlation helpers out of generic Spell and PlayerAI APIs even while
 # their separate deferred-spell/admission work remains under audit.

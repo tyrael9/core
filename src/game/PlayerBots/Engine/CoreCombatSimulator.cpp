@@ -20461,25 +20461,51 @@ if (f54mPassed)
                  tick < 20;
                  ++tick)
             {
+                TimePoint const mapClockBefore = map.GetCurrentClockTime();
+                TimePoint const worldClockBefore = sWorld.GetCurrentClockTime();
+                bool const readyBeforeTick =
+                    healer->IsSpellReady(f54nDesperatePrayer);
                 healer->Unit::Update(50, 50);
                 ++f55bEventUpdates;
+                TimePoint const mapClockAfter = map.GetCurrentClockTime();
+                TimePoint const worldClockAfter = sWorld.GetCurrentClockTime();
+                bool const readyAfterTick =
+                    healer->IsSpellReady(f54nDesperatePrayer);
+                long long const mapClockDeltaThisTickMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        mapClockAfter - mapClockBefore).count();
+                long long const mapClockEpochAfterMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        mapClockAfter.time_since_epoch()).count();
+                long long const worldClockEpochAfterMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        worldClockAfter.time_since_epoch()).count();
+
                 if (!f55bFirstUpdateObserved)
                 {
                     f55bFirstUpdateObserved = true;
-                    f55bCooldownPresentAfterFirstUpdate =
-                        !healer->IsSpellReady(f54nDesperatePrayer);
+                    f55bCooldownPresentAfterFirstUpdate = !readyAfterTick;
                 }
                 if (groupLeaveProbe.finishCalls > 0 &&
                     !f55bTerminalCooldownObserved)
                 {
                     f55bTerminalCooldownObserved = true;
-                    f55bCooldownPresentAtTerminal =
-                        !healer->IsSpellReady(f54nDesperatePrayer);
+                    f55bCooldownPresentAtTerminal = !readyAfterTick;
                     f55bMapWorldClockDeltaAtTerminalMs =
                         std::chrono::duration_cast<std::chrono::milliseconds>(
-                            map.GetCurrentClockTime() -
-                            sWorld.GetCurrentClockTime()).count();
+                            mapClockAfter - worldClockAfter).count();
                 }
+
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                    "[PartyBotSimulator] F55b cooldown tick: tick=%u readyBefore=%u readyAfter=%u terminalObserved=%u cooldownAtTerminal=%u finishCalls=%u pendingEvents=%u mapClockDeltaMs=%lld mapClockEpochMs=%lld worldClockEpochMs=%lld.",
+                    f55bEventUpdates, readyBeforeTick ? 1u : 0u,
+                    readyAfterTick ? 1u : 0u,
+                    f55bTerminalCooldownObserved ? 1u : 0u,
+                    f55bCooldownPresentAtTerminal ? 1u : 0u,
+                    groupLeaveProbe.finishCalls,
+                    countPendingSpellEvent(healer, queuedSpell),
+                    mapClockDeltaThisTickMs, mapClockEpochAfterMs,
+                    worldClockEpochAfterMs);
             }
         }
 

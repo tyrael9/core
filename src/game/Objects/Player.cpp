@@ -22150,6 +22150,9 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
     uint32 spellCategory = spellEntry->Category;
     uint32 recTime = spellEntry->RecoveryTime; // int because of spellmod calculations
     uint32 categoryRecTime = spellEntry->CategoryRecoveryTime; // int because of spellmod calculations
+    Map const* const map = GetMap();
+    TimePoint const now = map ? map->GetCurrentClockTime()
+                              : sWorld.GetCurrentClockTime();
     uint32 itemId = 0;
 
     auto pickCooldowns = [&](ItemPrototype const* itemProto)
@@ -22180,7 +22183,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
     if (cdDataItr != m_cooldownMap.end())
     {
         auto& cdData = cdDataItr->second;
-        if (!cdData->IsPermanent() && (!cdData->IsSpellCDExpired(sWorld.GetCurrentClockTime()) || !cdData->IsCatCDExpired(sWorld.GetCurrentClockTime())))
+        if (!cdData->IsPermanent() && (!cdData->IsSpellCDExpired(now) || !cdData->IsCatCDExpired(now)))
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Player::AddCooldown> Spell(%u) try to add and already existing cooldown?", spellEntry->Id);
             return;
@@ -22193,7 +22196,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
 
     if (permanent)
     {
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellCategory, categoryRecTime, itemId, true);
+        m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellCategory, categoryRecTime, itemId, true);
         return;
     }
 
@@ -22221,7 +22224,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
 
         // ready to add the cooldown
         if (recTime || categoryRecTime) // only send event if was permanent but no cds
-            m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellCategory, categoryRecTime, itemId);
+            m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellCategory, categoryRecTime, itemId);
 
         // after some aura fade or potion activation we have to send cooldown event to start cd client side
         if (haveToSendEvent)
@@ -22257,7 +22260,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
         {
             if (pCategoryEntry->Flags & SCF_COOLDOWN_IS_GLOBAL)
             {
-                m_GCDCatMap.emplace(SPELLCATEGORY_GLOBAL, std::chrono::milliseconds(recTime) + sWorld.GetCurrentClockTime());
+                m_GCDCatMap.emplace(SPELLCATEGORY_GLOBAL, std::chrono::milliseconds(recTime) + now);
             }
         }
     }

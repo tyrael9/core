@@ -2,9 +2,9 @@
 
 Independent Group/Raid-coordinated AI for the pinned Vanilla 1.12.1 / build 5875 vMaNGOS Core. The design borrows the Strategy / Trigger / Action / Value / Multiplier model from CMaNGOS PlayerBots and encounter-strategy ideas from AzerothCore, but all runtime behavior is implemented against the pinned vMaNGOS C++14 APIs.
 
-## Current status (refreshed 2026-12-17 PT)
+## Current status (refreshed 2026-12-18 PT)
 
-## Architecture Gate — Core boundary audit (2026-12-17 PT)
+## Architecture Gate — Core boundary audit (2026-12-18 PT)
 
 **Feature-track status: paused.** The immediate work is to make PartyBotEngine a plugin-like in-process policy module behind a thin, generic Core bridge. The Engine should read value-only observations and issue ordinary Core commands; generic Core gameplay paths must not contain Bot-specific policy, deferred spell semantics, Engine registries or simulator orchestration.
 

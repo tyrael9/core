@@ -49,7 +49,7 @@ if ! grep -Fq "add_library(partybot_simulator STATIC" <<<"$simulator_source_bloc
     echo "::error::Simulator fixtures must be a separate support library; the production game target must remain simulator-free."
     exit 1
 fi
-simulator_support_link_line="$(grep -nF 'target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PRIVATE partybot_simulator)' "$mangosd_cmake" | cut -d: -f1 || true)"
+simulator_support_link_line="$(grep -nF 'target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)' "$mangosd_cmake" | cut -d: -f1 || true)"
 simulator_game_link_line="$(grep -nF 'configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} game)' "$mangosd_cmake" | cut -d: -f1 || true)"
 if ! grep -Fq "set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)" "$mangosd_cmake" ||
    [[ -z "$simulator_support_link_line" || -z "$simulator_game_link_line" ]] ||

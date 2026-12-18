@@ -150,7 +150,7 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
   )
   # Link fixture code first, then keep the production Core archive/dependency order.
   # game has references into scripts/shared/framework, so it must precede those archives.
-  target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PRIVATE partybot_simulator)
+  target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)
   configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} game)
   set_target_properties(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PROPERTIES
     FOLDER "Test Hosts"

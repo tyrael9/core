@@ -28,7 +28,7 @@ echo "[PartyBotSimulator] PASS: no Core spell-admission interface or deferred Sp
 
 # F54o must keep recipient policy in the owning-Map Bot preflight and issue an
 # ordinary Player cast; no Core admission capability exists to intercept it.
-F54O_FIXTURE="$(sed -n '/^    \\/\\/ F54o:/,/^\\/\\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
+F54O_FIXTURE="$(sed -n '/^    \/\/ F54o:/,/^\/\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
 if [[ -z "$F54O_FIXTURE" ]] ||
    grep -Eq 'dynamic_cast<.*Admission|std::is_base_of<.*Admission|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<<"$F54O_FIXTURE"; then
     echo "[PartyBotSimulator] F54o regressed from ordinary Core lifecycle." | tee -a "$LOG_FILE"

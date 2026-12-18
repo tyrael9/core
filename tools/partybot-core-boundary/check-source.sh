@@ -197,8 +197,12 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq "virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;" "$world_session_policy_header" ||
    ! grep -Fq "class PlayerBotMgr : public WorldSessionPolicy" "$bot_mgr_header" ||
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
-   ! grep -Fq "session->SetSessionPolicy(this);" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"; then
-    echo "::error::WorldSession host policy must be generic, optional, scalar-only and injected by the owning manager; generic Session must not include/call PlayerBotMgr."
+   ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$world_header" ||
+   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$world_header" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$world_source" ||
+   grep -Fq 'session->SetSessionPolicy(this);' "$bot_mgr_source"; then
+    echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
     exit 1
 fi
 echo "[CoreBoundary] PASS: WorldSession delegates save/keep-alive/socketless-packet policy through the optional scalar WorldSessionPolicy seam."

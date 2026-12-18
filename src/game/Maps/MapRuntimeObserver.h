@@ -5,7 +5,6 @@
 #include "Runtime/CoreRuntimeIdentity.h"
 class Map;
 class Player;
-class Unit;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
 struct PlayerSpellTargetResultObservation
@@ -41,6 +40,20 @@ struct PlayerSpellTerminalObservation
     std::vector<PlayerSpellTargetResultObservation> targetResults;
 };
 
+// Copied facts for a completed point movement. No Core object pointer crosses
+// the passive observer boundary; the consumer resolves moverGuid on its owner thread.
+struct PointMovementFinishedObservation
+{
+    std::uint64_t moverGuid = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+    std::uint64_t requestIdentity = 0;
+    std::uint32_t pointId = 0;
+    bool naturalCompletion = false;
+    float finalDistance = 0.0f;
+};
+
 struct PlayerItemUseMutationObservation
 {
     std::uint64_t itemGuid = 0; std::uint32_t itemEntry = 0;
@@ -64,10 +77,9 @@ public:
     virtual void OnMapUpdateFinished(Map&) {}
     virtual void OnMapDestroying(Map const&) {}
     virtual void OnPlayerRemovingFromMap(Map const&, Player const&) {}
-    // Opaque Core-owned request identity; completion is passive and reported
-    // on the movement owner's thread. False means finalization was interrupted.
-    virtual void OnPointMovementFinished(Unit*, std::uint64_t, std::uint32_t,
-                                         bool, float) {}
+    // Core-owned request identity and copied movement facts; delivery remains
+    // passive and occurs on the movement owner's thread.
+    virtual void OnPointMovementFinished(PointMovementFinishedObservation const&) {}
     // Spell preparation is reported as copied values only.
     virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&) {}
     virtual void OnPlayerSpellFinished(PlayerSpellTerminalObservation const&) {}
@@ -86,9 +98,7 @@ void NotifyWorldMapUpdateFinished();
 void NotifyMapUpdateFinished(Map& map);
 void NotifyMapDestroying(Map const& map);
 void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
-void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
-                                 std::uint32_t pointId, bool naturalCompletion,
-                                 float finalDistance);
+void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation);
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);
 void NotifyPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t);

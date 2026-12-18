@@ -27756,13 +27756,17 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
             formationMovement->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE
                 ? static_cast<FollowMovementGenerator<Player> const*>(formationMovement)
                 : nullptr;
-        FollowFormationOffset const slotOneOffset = GetFollowFormationOffset(1);
+        Guid observedFormationTarget = 0;
+        std::uint8_t observedFormationSlot = InvalidFormationSlot;
+        bool const formationObservationCopied =
+            actionRuntime->CopyFollowMovementObservation(
+                observedFormationTarget, observedFormationSlot);
         sameTargetFormationReapplied = formationEvaluation &&
             formationEvaluation->status == CandidateStatus::Executed &&
             formationEvaluation->actionResult == ActionResult::Success &&
             formationFollow && formationFollow->GetTarget() == firstLeader &&
-            formationFollow->GetFollowDistance() == slotOneOffset.distance &&
-            formationFollow->GetFollowAngle() == slotOneOffset.angle;
+            formationObservationCopied &&
+            observedFormationTarget == firstGuid && observedFormationSlot == 1;
 
         PartyBotEngine retargetEngine;
         std::shared_ptr<FollowPartyMemberAction> retargetAction(
@@ -28429,15 +28433,13 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             follow->GetTarget() == leader &&
             bot->HasUnitState(UNIT_STATE_FOLLOW);
 
-        if (follow && slotValid)
-        {
-            FollowFormationOffset const expected = GetFollowFormationOffset(slot);
-            allOffsetsMatch = allOffsetsMatch &&
-                std::fabs(follow->GetFollowDistance() - expected.distance) < 0.0001f &&
-                std::fabs(follow->GetFollowAngle() - expected.angle) < 0.0001f;
-        }
-        else
-            allOffsetsMatch = false;
+        Guid observedFollowTarget = 0;
+        std::uint8_t observedFollowSlot = InvalidFormationSlot;
+        bool const followObservationCopied =
+            ai.CopyFollowMovementObservation(observedFollowTarget, observedFollowSlot);
+        allOffsetsMatch = allOffsetsMatch && follow && slotValid && followObservationCopied &&
+            observedFollowTarget == leader->GetObjectGuid().GetRawValue() &&
+            observedFollowSlot == slot;
 
         allNewEngineOnly = allNewEngineOnly &&
             ai.m_simulatorNewEngineTickCount == 1 &&
@@ -28650,18 +28652,17 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         current && current->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE
                             ? static_cast<FollowMovementGenerator<Player> const*>(current)
                             : nullptr;
-                    regroupFollowsRestored = regroupFollowsRestored && follow &&
+                    Guid observedFollowTarget = 0;
+                    std::uint8_t observedFollowSlot = InvalidFormationSlot;
+                    bool const followObservationCopied =
+                        ai.CopyFollowMovementObservation(
+                            observedFollowTarget, observedFollowSlot);
+                    regroupFollowsRestored = regroupFollowsRestored && follow && slotValid &&
                         follow->GetTarget() == players[0] &&
-                        bot->HasUnitState(UNIT_STATE_FOLLOW);
-                    if (follow && slotValid)
-                    {
-                        FollowFormationOffset const expected = GetFollowFormationOffset(slot);
-                        regroupFollowsRestored = regroupFollowsRestored &&
-                            std::fabs(follow->GetFollowDistance() - expected.distance) < 0.0001f &&
-                            std::fabs(follow->GetFollowAngle() - expected.angle) < 0.0001f;
-                    }
-                    else
-                        regroupFollowsRestored = false;
+                        bot->HasUnitState(UNIT_STATE_FOLLOW) &&
+                        followObservationCopied &&
+                        observedFollowTarget == players[0]->GetObjectGuid().GetRawValue() &&
+                        observedFollowSlot == slot;
 
                     regroupNewEngineOnly = regroupNewEngineOnly &&
                         ai.m_simulatorLegacyPolicyEntryCount == 0 &&
@@ -29007,22 +29008,21 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     current && current->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE
                         ? static_cast<FollowMovementGenerator<Player> const*>(current)
                         : nullptr;
+                Guid observedFollowTarget = 0;
+                std::uint8_t observedFollowSlot = InvalidFormationSlot;
+                bool const followObservationCopied =
+                    ai.CopyFollowMovementObservation(
+                        observedFollowTarget, observedFollowSlot);
                 f52fResurrectionRecovered = f52fResurrectionRecovered &&
                     bot->IsAlive() && ai.m_partyCoordinator &&
                     ai.m_partyCoordinator.get() == wipeCoordinator.get() &&
                     slotValid && slot == slotByBot[index] &&
                     follow && follow->GetTarget() == leader &&
                     bot->HasUnitState(UNIT_STATE_FOLLOW) &&
+                    followObservationCopied &&
+                    observedFollowTarget == leader->GetObjectGuid().GetRawValue() &&
+                    observedFollowSlot == slot &&
                     ai.m_botBehaviorStateMachine.GetState() == BotBehaviorState::FollowingLeader;
-                if (follow && slotValid)
-                {
-                    FollowFormationOffset const expected = GetFollowFormationOffset(slot);
-                    f52fResurrectionRecovered = f52fResurrectionRecovered &&
-                        std::fabs(follow->GetFollowDistance() - expected.distance) < 0.0001f &&
-                        std::fabs(follow->GetFollowAngle() - expected.angle) < 0.0001f;
-                }
-                else
-                    f52fResurrectionRecovered = false;
                 f52fResurrectionRecovered = f52fResurrectionRecovered &&
                     ai.m_simulatorLegacyPolicyEntryCount == 0 &&
                     ai.m_simulatorLegacyPolicyDispatchCount == 0 &&

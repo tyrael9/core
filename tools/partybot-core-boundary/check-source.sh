@@ -17,6 +17,7 @@ targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
 follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then
@@ -75,7 +76,7 @@ if grep -q "ExchangeScript" "$script_mgr_header" "$script_mgr_source" ||
     echo "::error::ScriptMgr slot mutation must be implemented only by simulator-owned support code, not the generic ScriptMgr API."
     exit 1
 fi
-if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" ||
+if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$core_combat_simulator_source" ||
    grep -Eq "FollowMovementGenerator|MotionMaster|TargetedMovementGenerator|MoveFollow" "$follow_action_header" ||
    ! grep -Fq "InspectFollowPartyMember" "$follow_action_header" ||
    ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||

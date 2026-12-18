@@ -6,35 +6,35 @@ set -euo pipefail
 # 5875/dbc, maps, vmaps and mmaps. World/character/login/log schemas are seeded
 # from the public vmangos-deploy database image and cloned into disposable DBs.
 
-LOG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator.log"
+LOG_FILE="\${GITHUB_WORKSPACE:-$PWD}/simulator.log"
 DB_CONTAINER="partybot-simulator-db"
-DATA_DIR="${GITHUB_WORKSPACE:-$PWD}/simulator-data"
-CONFIG_FILE="${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
+DATA_DIR="\${GITHUB_WORKSPACE:-$PWD}/simulator-data"
+CONFIG_FILE="\${GITHUB_WORKSPACE:-$PWD}/simulator-mangosd.conf"
 
 : >"$LOG_FILE"
 
-PLAYER_AI_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
-PLAYER_ADMISSION_HEADER="${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
-CORE_SIMULATOR_SOURCE="${GITHUB_WORKSPACE:-$PWD}/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
-if grep -Eq 'PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' "$PLAYER_AI_HEADER"; then
-    echo "[PartyBotSimulator] Deferred-spell admission leaked back into generic PlayerAI." | tee -a "$LOG_FILE"
+PLAYER_AI_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerAI.h"
+PLAYER_ADMISSION_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/AI/PlayerSpellCastAdmission.h"
+SPELL_SOURCE="\${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.cpp"
+SPELL_HEADER="\${GITHUB_WORKSPACE:-$PWD}/src/game/Spells/Spell.h"
+CORE_SIMULATOR_SOURCE="\${GITHUB_WORKSPACE:-$PWD}/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+RETIRED_ADMISSION_PATTERN='PlayerSpellCastAdmission|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission|PartyBotSpellAdmission'
+if [[ -e "$PLAYER_ADMISSION_HEADER" ]] ||
+   grep -nE "$RETIRED_ADMISSION_PATTERN" "$PLAYER_AI_HEADER" "$SPELL_SOURCE" "$SPELL_HEADER" "$CORE_SIMULATOR_SOURCE"; then
+    echo "[PartyBotSimulator] Retired Core spell-admission/deferred-transaction API or state returned." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "class PlayerSpellCastAdmission" "$PLAYER_ADMISSION_HEADER"; then
-    echo "[PartyBotSimulator] The optional PlayerSpellCastAdmission capability is missing." | tee -a "$LOG_FILE"
-    exit 1
-fi
-echo "[PartyBotSimulator] PASS: deferred-spell admission is an optional capability, not part of generic PlayerAI." | tee -a "$LOG_FILE"
+echo "[PartyBotSimulator] PASS: no Core spell-admission interface or deferred Spell transaction remains." | tee -a "$LOG_FILE"
 
-# F54o must keep policy in the owning-Map Bot preflight and use an ordinary
-# Player cast. Do not reintroduce the simulator's transitional admission adapter.
-F54O_FIXTURE="$(sed -n '/^    \/\/ F54o:/,/^\/\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
+# F54o must keep recipient policy in the owning-Map Bot preflight and issue an
+# ordinary Player cast; no Core admission capability exists to intercept it.
+F54O_FIXTURE="$(sed -n '/^    \\/\\/ F54o:/,/^\\/\\/ F57a:/p' "$CORE_SIMULATOR_SOURCE")"
 if [[ -z "$F54O_FIXTURE" ]] ||
-   grep -Eq 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<<"$F54O_FIXTURE"; then
-    echo "[PartyBotSimulator] F54o regressed to the deferred Core admission transaction." | tee -a "$LOG_FILE"
+   grep -Eq 'dynamic_cast<.*Admission|std::is_base_of<.*Admission|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<<"$F54O_FIXTURE"; then
+    echo "[PartyBotSimulator] F54o regressed from ordinary Core lifecycle." | tee -a "$LOG_FILE"
     exit 1
 fi
-for required in "CanCastDirectHeal" "CastSpell(healer, f54nDesperatePrayer, false)" "SimulatorSpellLifecycleProbeAI" "dynamic_cast<PlayerSpellCastAdmission*>(healer->AI()) == nullptr"; do
+for required in "CanCastDirectHeal" "CastSpell(healer, f54nDesperatePrayer, false)" "SimulatorSpellLifecycleProbeAI"; do
     if ! grep -Fq "$required" <<<"$F54O_FIXTURE"; then
         echo "[PartyBotSimulator] F54o ordinary-Core/preflight source assertion missing $required." | tee -a "$LOG_FILE"
         exit 1
@@ -1339,7 +1339,7 @@ for expected in "shamanCreated=1" "spellbook=1" "profile=1" "castTimeMs=1500" "n
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F57b ran Lesser Healing Wave rank 1 through ordinary Core Player CastSpell without a Core admission extension" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F57b ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -1351,7 +1351,7 @@ for expected in "shamanCreated=1" "spellbook=1" "noAdmissionCapability=1" "ranks
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: all six Shaman Lesser Healing Wave ranks used ordinary Core Player CastSpell without a Core admission extension" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F57d ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -1363,7 +1363,7 @@ for expected in "paladinCreated=1" "spellbook=1" "noAdmissionCapability=1" "rank
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without PlayerSpellCastAdmission" "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F56ak ran all nine Holy Light ranks through ordinary Core Player CastSpell without a Core admission extension" "$LOG_FILE"; then
     echo "[PartyBotSimulator] F56ak ordinary Core cast/interrupt PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -1464,7 +1464,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F55d rejected a queued instant self-hea
     echo "[PartyBotSimulator] F55d same-reference threat-value PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-echo "[PartyBotSimulator] PASS: F55d rejected a deferred heal when a captured HostileReference threat value changed with an unchanged GUID set; authorization and deferred side effects remained blocked." | tee -a "$LOG_FILE"
+echo "[PartyBotSimulator] PASS: F55d completed ordinary Core Heal impact after raw hostile-reference threat drift with stable GUIDs." | tee -a "$LOG_FILE"
 
 f54q_line="$(grep -F '[PartyBotSimulator] F54q ordinary Core timed-cast interruption:' "$LOG_FILE" | tail -n 1 | sed -E 's/\\x1B\\[[0-9;]*[[:alpha:]]//g')"
 for expected in "timingProfile=1" "castTimeMs=1500" "castAccepted=1" "noAdmissionCapability=1" "queuedBeforeCancel=1" "currentSpellObserved=1" "interruptApi=1" "currentSpellCleared=1" "spellFinished=1" "eventRetained=1" "terminalInterrupted=1" "terminalOnce=1" "eventReaped=1" "noEffects=1" "threatDelta=0.000" "spellReadyBefore=1" "noGcdBefore=1" "gcdCommittedAtPrepare=1" "gcdResetOnInterrupt=1" "spellReadyAfter=1" "noGcdAfter=1" "aiRestored=1" "castingTimeRestored=1"; do

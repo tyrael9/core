@@ -40,7 +40,7 @@ class PlayerAI
         // Called at World update tick
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
-        // Session-owned AI lifecycle callbacks; Bot implementations override these in the host module.
+        // Called while a session-owned AI's Player is prepared for or attached to the World.
         virtual void BeforeAddToMap(Player* /*player*/) {}
         virtual void OnPlayerLogin() {}
 
@@ -50,7 +50,7 @@ class PlayerAI
         virtual void OnDamageTaken(uint64 /*attackerGuid*/, uint32 /*damage*/,
                                    uint32 /*healthBefore*/, uint32 /*healthAfter*/,
                                    uint32 /*spellId*/, uint8 /*damageType*/) {}
-        // Called once after world updates stop and before bot/player teardown.
+        // Called once after world updates stop and before Player/session teardown.
         virtual void OnServerShutdown() {}
         // Called on the source Map thread before this Player is detached from it.
         virtual void OnMapLeave(uint32 /*mapId*/, uint32 /*instanceId*/) {}

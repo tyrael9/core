@@ -308,7 +308,7 @@ class WorldSession
         time_t GetLastPubChanMsgTime() const { return m_lastPubChannelMsgTime; }
         void SetLastPubChanMsgTime(time_t time) { m_lastPubChannelMsgTime = time; }
 
-        // Generic access to the AI owned by this session. The backing subsystem entry stays private.
+        // Generic Player code sees only PlayerAI; the session host retains concrete ownership details.
         PlayerAI* GetSessionOwnedAI() const;
         bool IsBot() const { return static_cast<bool>(m_bot); }
 

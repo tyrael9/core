@@ -1969,7 +1969,7 @@ class Player final: public Unit
         void SetAI(PlayerAI* otherAI) { m_AI = otherAI; }
         void SetControlledBy(Unit* pWho);
         void RemoveAI();
-        void RemoveTemporaryAI(); // will restore player bot AI if needed
+        void RemoveTemporaryAI(); // restores the session-owned AI after temporary control
         void ModPossessPet(Pet* pPet, bool apply, AuraRemoveMode m_removeMode = AURA_REMOVE_BY_DEFAULT);
 
         void SetDeathState(DeathState s) override;                   // overwrite Unit::SetDeathState

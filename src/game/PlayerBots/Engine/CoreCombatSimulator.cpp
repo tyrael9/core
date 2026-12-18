@@ -45070,25 +45070,25 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         if (!player || !player->GetSession())
             return false;
 
-        PlayerBotEntry* const marker = player->GetSession()->GetBot();
+        bool const hasBotContext = player->GetSession()->IsBot();
         std::shared_ptr<PlayerBotEntry> retainedMarker;
-        if (marker && !marker->ai)
+        if (hasBotContext && !player->GetSession()->GetSessionOwnedAI())
         {
             for (std::shared_ptr<PlayerBotEntry> const& entry : botEntries)
-                if (entry.get() == marker)
+                if (entry && entry->playerGUID == player->GetGUIDLow() && !entry->ai)
                 {
                     retainedMarker = entry;
                     break;
                 }
             if (!retainedMarker)
                 return false;
-            player->GetSession()->SetBot(
-                std::shared_ptr<PlayerBotEntry>());
+            player->GetSession()->SetSessionOwnedContext(
+                std::shared_ptr<SessionOwnedAIContext>());
         }
 
         bool const added = destination.Add(player);
         if (retainedMarker)
-            player->GetSession()->SetBot(retainedMarker);
+            player->GetSession()->SetSessionOwnedContext(retainedMarker);
         return added;
     };
 
@@ -45434,8 +45434,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         // intentionally have no production AI attached. Clear the marker
         // before logout so normal disposable-player cleanup is used.
         for (std::unique_ptr<WorldSession>& session : sessions)
-            if (session && session->GetBot())
-                session->SetBot(std::shared_ptr<PlayerBotEntry>());
+            if (session && session->IsBot())
+                session->SetSessionOwnedContext(
+                    std::shared_ptr<SessionOwnedAIContext>());
 
         bool sessionsCleaned = true;
         for (std::unique_ptr<WorldSession>& session : sessions)
@@ -45595,7 +45596,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             std::shared_ptr<PlayerBotEntry> entry(new PlayerBotEntry(
                 player->GetGUIDLow(), 0u, 100u));
             entry->state = PB_STATE_ONLINE;
-            sessions.back()->SetBot(entry);
+            sessions.back()->SetSessionOwnedContext(entry);
             botEntries.push_back(std::move(entry));
         }
 
@@ -49646,8 +49647,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     secondHealerOwner->GetGroup() == group.get() &&
                     secondHealerOwner->IsBot() &&
                     secondHealerOwner->GetSession() &&
-                    secondHealerOwner->GetSession()->GetBot() ==
-                        phase6fSecondHealerEntry.get())
+                    secondHealerOwner->GetSession()->GetSessionOwnedAI() ==
+                        phase6fSecondHealerEntry->ai.get())
                 {
                     phase6fPreviousSecondHealerAI = secondHealerOwner->AI();
                     if (!secondHealerOwner->HasSpell(healSpell->Id))

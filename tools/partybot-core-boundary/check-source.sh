@@ -195,6 +195,19 @@ if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$
     exit 1
 fi
 
+# The simulator must use the generic session context contract as production does.
+if grep -nE "GetBot\\(|SetBot\\(" "$core_combat_simulator_source"; then
+    echo "::error::CoreCombatSimulator must not call retired WorldSession Bot-entry accessors."
+    exit 1
+fi
+if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
+   ! grep -Fq "GetSessionOwnedAI()" "$core_combat_simulator_source" ||
+   ! grep -Fq "IsBot()" "$core_combat_simulator_source"; then
+    echo "::error::CoreCombatSimulator must exercise the generic SessionOwnedAIContext identity and AI contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic SessionOwnedAIContext API."
+
 # Cooldowns are pruned from Unit::Update with the owning Map clock. Their
 # deadlines must use that same clock domain, with World time only off-Map.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"

@@ -137,6 +137,7 @@ for relative_path in "${generic_core_files[@]}"; do
 done
 
 player_source="$ROOT/src/game/Objects/Player.cpp"
+creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"
 session_source="$ROOT/src/game/Server/WorldSession.cpp"
@@ -259,6 +260,17 @@ if [[ -z "$player_cooldown_block" || "$player_world_clock_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Player and SpellCaster cooldown/lockout paths share the owning Map clock."
+
+# Creature overrides SpellCaster::AddCooldown as well; keep it in the same clock domain.
+creature_cooldown_block="$(sed -n '/^void Creature::AddCooldown(/,/^time_t Creature::GetRespawnTimeEx(/p' "$creature_source")"
+creature_world_clock_count="$(grep -Fc 'sWorld.GetCurrentClockTime()' <<<"$creature_cooldown_block" || true)"
+if [[ -z "$creature_cooldown_block" || "$creature_world_clock_count" != "1" ]] ||
+   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$creature_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$creature_cooldown_block"; then
+    echo "::error::Creature cooldown insertion must use the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Creature cooldown insertion uses the owning Map clock."
 
 # Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
 # Bot correlation helpers out of generic Spell and PlayerAI APIs even while

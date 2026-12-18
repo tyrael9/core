@@ -36,6 +36,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "MapManager.h"
+#include "Map.h"
 #include "CreatureAI.h"
 #include "CreatureAISelector.h"
 #include "MovementGenerator.h"
@@ -3279,6 +3280,10 @@ void Creature::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 
 void Creature::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* /*itemProto*/, bool /*permanent*/, uint32 forcedDuration)
 {
+    // Creature::Update prunes cooldowns with the owning Map clock.
+    Map const* const map = GetMap();
+    TimePoint const now = map ? map->GetCurrentClockTime()
+                              : sWorld.GetCurrentClockTime();
     uint32 recTime;
     if (forcedDuration)
         recTime = forcedDuration;
@@ -3296,7 +3301,7 @@ void Creature::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* /*
                 modOwner->ApplySpellMod(spellEntry->Id, SPELLMOD_COOLDOWN, categoryRecTime);
         }
 
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellEntry->Category, categoryRecTime);
+        m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellEntry->Category, categoryRecTime);
         if (Player const* player = ::ToPlayer(GetCharmer()))
             player->SendSpellCooldown(spellEntry->Id, Milliseconds(recTime ? recTime : categoryRecTime), GetObjectGuid());
     }

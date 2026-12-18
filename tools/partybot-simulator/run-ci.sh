@@ -155,9 +155,9 @@ for source_schema in mangos characters realmd logs; do
 done
 
 CONFIG_TEMPLATE="$PWD/build/src/mangosd/mangosd.conf.dist"
-MANGOSD_BIN="$PWD/build/src/mangosd/mangosd"
+MANGOSD_BIN="$PWD/build/src/mangosd/mangosd-simulator"
 if [[ ! -s "$CONFIG_TEMPLATE" || ! -x "$MANGOSD_BIN" ]]; then
-    echo "[PartyBotSimulator] Expected configured mangosd binary/config were not found under build/src/mangosd." | tee -a "$LOG_FILE"
+    echo "[PartyBotSimulator] Expected configured mangosd-simulator binary/config were not found under build/src/mangosd." | tee -a "$LOG_FILE"
     exit 1
 fi
 

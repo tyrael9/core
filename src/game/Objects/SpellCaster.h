@@ -385,6 +385,8 @@ public:
     // Event handler
     EventProcessor m_Events;
 protected:
+    // Use the owning Map's initialized update clock for Map-owned expiry; fall back during load/off-Map setup.
+    TimePoint GetCooldownClockTime() const;
     explicit SpellCaster() = default;
 
     // cooldown system

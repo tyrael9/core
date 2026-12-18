@@ -231,18 +231,29 @@ if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
 fi
 echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic SessionOwnedAIContext API."
 
-# Cooldowns are pruned from Unit::Update with the owning Map clock. Their
-# deadlines must use that same clock domain, with World time only off-Map.
+# Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
+# default TimePoint, so the shared helper falls back to World time and finally Clock::now.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
+spell_cooldown_helper="$(sed -n '/^TimePoint SpellCaster::GetCooldownClockTime() const/,/^}/p' "$spell_caster_source")"
+spell_gcd_block="$(sed -n '/^void SpellCaster::AddGCD(/,/^}/p' "$spell_caster_source")"
 spell_cooldown_block="$(sed -n '/^void SpellCaster::AddCooldown(/,/^}/p' "$spell_caster_source")"
-if [[ -z "$spell_cooldown_block" ]] ||
-   ! grep -Fq "Map const* const map = GetMap();" <<<"$spell_cooldown_block" ||
-   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_cooldown_block" ||
-   ! grep -Fq ": sWorld.GetCurrentClockTime();" <<<"$spell_cooldown_block" ||
-   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$spell_cooldown_block"; then
-    echo "::error::Spell/category cooldown deadlines must use the owning Map clock consumed by Unit::Update, with a World-clock fallback only when the caster has no Map."
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$spell_cooldown_helper" ]] ||
+   ! grep -Fq "Map const* const map = GetMap();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "if (mapNow != TimePoint())" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "TimePoint const worldNow = sWorld.GetCurrentClockTime();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "Clock::now()" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_gcd_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_permanent_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_lockout_block" ||
+   ! grep -Fq "GetCatCDExpireTime(catExpireTime)" <<<"$spell_expire_block"; then
+    echo "::error::SpellCaster cooldown/GCD/permanent/lockout paths must use the shared initialized-Map clock helper."
     exit 1
 fi
+echo "[CoreBoundary] PASS: SpellCaster cooldown/GCD/permanent/lockout paths use the shared initialized-Map clock helper."
 
 # Player overrides SpellCaster::AddCooldown. It must share the same clock
 # for existing-entry checks, permanent/ordinary inserts and cooldown-category GCD.
@@ -250,16 +261,12 @@ player_cooldown_block="$(sed -n '/^void Player::AddCooldown(/,/^void Player::Rem
 spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
 spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
 spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
-player_world_clock_count="$(grep -Fc 'sWorld.GetCurrentClockTime()' <<<"$player_cooldown_block" || true)"
-if [[ -z "$player_cooldown_block" || "$player_world_clock_count" != "1" ]] ||
-   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$player_cooldown_block" ||
+if [[ -z "$player_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$player_cooldown_block" ||
    ! grep -Fq "cdData->IsSpellCDExpired(now)" <<<"$player_cooldown_block" ||
    ! grep -Fq "cdData->IsCatCDExpired(now)" <<<"$player_cooldown_block" ||
    ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$player_cooldown_block" ||
-   ! grep -Fq "std::chrono::milliseconds(recTime) + now" <<<"$player_cooldown_block" ||
-   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_permanent_cooldown_block" ||
-   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$spell_lockout_block" ||
-   ! grep -Fq "GetCatCDExpireTime(catExpireTime)" <<<"$spell_expire_block"; then
+   ! grep -Fq "std::chrono::milliseconds(recTime) + now" <<<"$player_cooldown_block"; then
     echo "::error::Player cooldown insertion/expiry checks and SpellCaster permanent/lockout readers must share the owning Map clock, with World fallback only off-Map."
     exit 1
 fi
@@ -267,9 +274,8 @@ echo "[CoreBoundary] PASS: Player and SpellCaster cooldown/lockout paths share t
 
 # Creature overrides SpellCaster::AddCooldown as well; keep it in the same clock domain.
 creature_cooldown_block="$(sed -n '/^void Creature::AddCooldown(/,/^time_t Creature::GetRespawnTimeEx(/p' "$creature_source")"
-creature_world_clock_count="$(grep -Fc 'sWorld.GetCurrentClockTime()' <<<"$creature_cooldown_block" || true)"
-if [[ -z "$creature_cooldown_block" || "$creature_world_clock_count" != "1" ]] ||
-   ! grep -Fq "TimePoint const now = map ? map->GetCurrentClockTime()" <<<"$creature_cooldown_block" ||
+if [[ -z "$creature_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$creature_cooldown_block" ||
    ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$creature_cooldown_block"; then
     echo "::error::Creature cooldown insertion must use the owning Map clock, with World fallback only off-Map."
     exit 1

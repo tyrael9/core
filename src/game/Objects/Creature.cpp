@@ -3281,9 +3281,7 @@ void Creature::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 void Creature::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* /*itemProto*/, bool /*permanent*/, uint32 forcedDuration)
 {
     // Creature::Update prunes cooldowns with the owning Map clock.
-    Map const* const map = GetMap();
-    TimePoint const now = map ? map->GetCurrentClockTime()
-                              : sWorld.GetCurrentClockTime();
+    TimePoint const now = GetCooldownClockTime();
     uint32 recTime;
     if (forcedDuration)
         recTime = forcedDuration;

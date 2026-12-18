@@ -2476,6 +2476,23 @@ SpellCastResult SpellCaster::CastSpell(float x, float y, float z, SpellEntry con
     return spell->prepare(std::move(targets), triggeredByAura);
 }
 
+TimePoint SpellCaster::GetCooldownClockTime() const
+{
+    Map const* const map = GetMap();
+    if (map)
+    {
+        TimePoint const mapNow = map->GetCurrentClockTime();
+        if (mapNow != TimePoint())
+            return mapNow;
+    }
+
+    TimePoint const worldNow = sWorld.GetCurrentClockTime();
+    if (worldNow != TimePoint())
+        return worldNow;
+
+    return std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now());
+}
+
 void SpellCaster::AddGCD(SpellEntry const* spellEntry, uint32 forcedDuration /*= 0*/, bool /*updateClient = false*/)
 {
     uint32 gcdRecTime = forcedDuration ? forcedDuration : spellEntry->StartRecoveryTime;
@@ -2485,9 +2502,7 @@ void SpellCaster::AddGCD(SpellEntry const* spellEntry, uint32 forcedDuration /*=
     // Unit::Update prunes GCD entries with the owning Map clock. Anchor the
     // deadline to that same clock when available; isolated Map updates (and
     // early object updates) need not advance the enclosing World tick.
-    Map const* const map = GetMap();
-    TimePoint const now = map ? map->GetCurrentClockTime()
-                              : sWorld.GetCurrentClockTime();
+    TimePoint const now = GetCooldownClockTime();
     m_GCDCatMap.emplace(spellEntry->StartRecoveryCategory,
         std::chrono::milliseconds(gcdRecTime) + now);
 }
@@ -2510,9 +2525,7 @@ void SpellCaster::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const*
     {
         // Unit::Update prunes spell/category cooldowns with the owning Map clock.
         // Match AddGCD so a Map-local update cannot compare against a stale World tick.
-        Map const* const map = GetMap();
-        TimePoint const now = map ? map->GetCurrentClockTime()
-                                  : sWorld.GetCurrentClockTime();
+        TimePoint const now = GetCooldownClockTime();
         m_cooldownMap.AddCooldown(now, spellEntry, recTimeDuration,
             spellEntry->Category, spellEntry->CategoryRecoveryTime);
     }
@@ -2613,9 +2626,7 @@ bool SpellCaster::IsSpellReady(SpellEntry const* spellEntry, ItemPrototype const
 
 bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 {
-    Map const* const map = GetMap();
-    TimePoint const now = map ? map->GetCurrentClockTime()
-                              : sWorld.GetCurrentClockTime();
+    TimePoint const now = GetCooldownClockTime();
 
     auto itr = m_cooldownMap.FindBySpellId(spellEntry->Id);
     if (itr != m_cooldownMap.end() && !(*itr).second->IsSpellCDExpired(now))
@@ -2626,9 +2637,7 @@ bool SpellCaster::IsSpellOnPermanentCooldown(SpellEntry const* spellEntry) const
 
 void SpellCaster::LockOutSpells(SpellSchoolMask schoolMask, uint32 duration)
 {
-    Map const* const map = GetMap();
-    TimePoint const now = map ? map->GetCurrentClockTime()
-                              : sWorld.GetCurrentClockTime();
+    TimePoint const now = GetCooldownClockTime();
     for (uint32 i = 0; i < MAX_SPELL_SCHOOL; ++i)
     {
         if (schoolMask & (1 << i))

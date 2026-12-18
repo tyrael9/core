@@ -64,13 +64,10 @@ void NotifyPlayerRemovingFromMap(Map const& map, Player const& player)
 {
     NotifyObservers([&map,&player](MapRuntimeObserver& o){ o.OnPlayerRemovingFromMap(map,player); });
 }
-void NotifyPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
-                                 std::uint32_t pointId, bool naturalCompletion,
-                                 float finalDistance)
+void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)
 {
-    NotifyObservers([=](MapRuntimeObserver& o) {
-        o.OnPointMovementFinished(mover, requestIdentity, pointId,
-                                  naturalCompletion, finalDistance);
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnPointMovementFinished(observation);
     });
 }
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation)

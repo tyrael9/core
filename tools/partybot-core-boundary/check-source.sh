@@ -13,6 +13,9 @@ script_mgr_source="$ROOT/src/game/ScriptMgr.cpp"
 simulator_access_header="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.h"
 simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp"
 simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
+targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
+follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then
@@ -69,6 +72,14 @@ if grep -q "ExchangeScript" "$script_mgr_header" "$script_mgr_source" ||
    ! grep -Fq "ExchangeScriptForSimulator(" "$ROOT/src/game/PlayerBots/Engine/AuraScriptProcSimulator.cpp" ||
    ! grep -Fq "ScriptMgrSimulatorAccess.cpp" <<<"$simulator_source_block"; then
     echo "::error::ScriptMgr slot mutation must be implemented only by simulator-owned support code, not the generic ScriptMgr API."
+    exit 1
+fi
+if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" ||
+   grep -Eq "FollowMovementGenerator|MotionMaster|TargetedMovementGenerator|MoveFollow" "$follow_action_header" ||
+   ! grep -Fq "InspectFollowPartyMember" "$follow_action_header" ||
+   ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||
+   ! grep -Fq "CopyFollowMovementObservation" "$snapshot_builder_source"; then
+    echo "::error::Follow internals must remain in the PartyBot host adapter; generic Core movement types and Engine actions expose only value/command contracts."
     exit 1
 fi
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||

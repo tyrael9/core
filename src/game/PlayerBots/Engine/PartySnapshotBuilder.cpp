@@ -3,6 +3,7 @@
 #include "HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
+#include "PlayerBots/PartyBotAI.h"
 #include "Creature.h"
 #include "Group.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
@@ -785,32 +786,12 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     chaseTarget->GetObjectGuid().GetRawValue();
         }
 
-        if (currentMovement &&
-            currentMovement->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        if (PartyBotAI* const partyBotAI =
+                dynamic_cast<PartyBotAI*>(member->AI()))
         {
-            // FollowMovementGenerator<Player> owns a live Core reference.
-            // Copy only its target GUID into the value snapshot.
-            FollowMovementGenerator<Player> const* follow =
-                static_cast<FollowMovementGenerator<Player> const*>(currentMovement);
-            Unit* followTarget = follow->GetTarget();
-            if (followTarget && followTarget->IsInWorld() &&
-                followTarget->GetMap() == map &&
-                followTarget->GetMapId() == snapshot.mapId &&
-                followTarget->GetInstanceId() == snapshot.instanceId)
-            {
-                memberData.followTargetGuid =
-                    followTarget->GetObjectGuid().GetRawValue();
-                for (std::uint8_t slot = 0; slot < MaxPartyFormationSlots; ++slot)
-                {
-                    FollowFormationOffset const expected = GetFollowFormationOffset(slot);
-                    if (follow->GetFollowDistance() == expected.distance &&
-                        follow->GetFollowAngle() == expected.angle)
-                    {
-                        memberData.followFormationSlot = slot;
-                        break;
-                    }
-                }
-            }
+            // The Bot host translates native movement state into GUID/slot values.
+            partyBotAI->CopyFollowMovementObservation(
+                memberData.followTargetGuid, memberData.followFormationSlot);
         }
 
         if (currentMovement &&

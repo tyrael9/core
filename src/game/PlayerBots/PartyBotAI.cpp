@@ -21,6 +21,8 @@
 #include "Map.h"
 #include "CreatureAI.h"
 #include "MotionMaster.h"
+#include "TargetedMovementGenerator.h"
+#include "Engine/Formation.h"
 #include "ObjectMgr.h"
 #include "PlayerBotMgr.h"
 #include "Opcodes.h"
@@ -72,6 +74,16 @@ enum PartyBotSpells
 
 namespace
 {
+    FollowMovementGenerator<Player> const* GetCurrentPartyBotFollow(Player* actor)
+    {
+        if (!actor || !actor->GetMotionMaster())
+            return nullptr;
+        MovementGenerator const* current = actor->GetMotionMaster()->GetCurrent();
+        if (!current || current->GetMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+            return nullptr;
+        return static_cast<FollowMovementGenerator<Player> const*>(current);
+    }
+
     // Keep the DBC-only contract beside the owning-Map Bot preflight.
     // Spell retains only cast-instance and resolved-target checks; this profile
     // is evaluated before Engine dispatch can create a Core Spell.
@@ -2903,6 +2915,174 @@ PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
     return result;
 }
 
+PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const
+{
+    using PartyBotEngine::CoreFollowActionResult;
+    using PartyBotEngine::CoreFollowActionStatus;
+    auto reject = [](CoreFollowActionStatus status, char const* reason)
+    {
+        CoreFollowActionResult result;
+        result.status = status;
+        result.reason = reason;
+        return result;
+    };
+
+    Player* const actor = me;
+    MotionMaster* const motionMaster = actor ? actor->GetMotionMaster() : nullptr;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    Unit* const targetUnit = map && targetGuid
+        ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    PartyBotEngine::PartyMemberSnapshot const* targetSnapshot =
+        context.snapshot.FindMember(targetGuid);
+    Group* const actorGroup = actor ? actor->GetGroup() : nullptr;
+
+    if (!actor || !motionMaster || !map || !target || !targetSnapshot ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !context.bot.online || !actor->IsInWorld() || !target->IsInWorld() ||
+        !actor->IsAlive() || !target->IsAlive() ||
+        !targetGuid || targetGuid == context.bot.guid ||
+        target->GetObjectGuid().GetRawValue() != targetGuid ||
+        !targetSnapshot->online || !targetSnapshot->alive ||
+        targetSnapshot->guid != targetGuid ||
+        targetSnapshot->mapId != context.snapshot.mapId ||
+        targetSnapshot->instanceId != context.snapshot.instanceId ||
+        actor->GetMap() != map || target->GetMap() != map ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        target->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        target->GetInstanceId() != context.snapshot.instanceId ||
+        !actorGroup || actorGroup->isBGGroup() ||
+        actorGroup->GetId() != context.snapshot.groupId ||
+        !actorGroup->IsMember(actor->GetObjectGuid()) ||
+        target->GetGroup() != actorGroup ||
+        !actorGroup->IsMember(target->GetObjectGuid()) ||
+        !actor->IsFriendlyTo(target))
+        return reject(CoreFollowActionStatus::Impossible,
+            "follow_party_member_live_group_or_target_invalid");
+
+    if (actor->HasUnitState(UNIT_STATE_LOST_CONTROL |
+                            UNIT_STATE_CAN_NOT_MOVE |
+                            UNIT_STATE_POSSESSED))
+        return reject(CoreFollowActionStatus::Impossible,
+            "follow_party_member_actor_cannot_move");
+
+    if (actor->IsInCombat() || actor->GetVictim())
+        return reject(CoreFollowActionStatus::Useless,
+            actor->IsInCombat()
+                ? "follow_party_member_actor_in_combat"
+                : "follow_party_member_actor_has_combat_victim");
+
+    for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+            return reject(CoreFollowActionStatus::Useless,
+                "follow_party_member_actor_casting");
+
+    FollowMovementGenerator<Player> const* currentFollow =
+        GetCurrentPartyBotFollow(actor);
+    if (currentFollow && currentFollow->GetTarget() == target &&
+        m_currentFollowTargetGuid == targetGuid &&
+        m_currentFollowFormationSlot == formationSlot)
+        return reject(CoreFollowActionStatus::Useless,
+            "follow_party_member_same_target_already_active");
+
+    if (!currentFollow && !motionMaster->IsUsingIdleOrDefaultMovement())
+        return reject(CoreFollowActionStatus::Useless,
+            "follow_party_member_unrelated_movement_active");
+
+    return reject(CoreFollowActionStatus::Ready,
+        "follow_party_member_live_preflight_passed");
+}
+
+PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
+    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot)
+{
+    using PartyBotEngine::CoreFollowActionResult;
+    using PartyBotEngine::CoreFollowActionStatus;
+    CoreFollowActionResult const preflight =
+        InspectFollowPartyMember(context, targetGuid, formationSlot);
+    if (preflight.status != CoreFollowActionStatus::Ready)
+        return preflight;
+
+    Player* const actor = me;
+    MotionMaster* const motionMaster = actor ? actor->GetMotionMaster() : nullptr;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    Unit* const targetUnit = map && targetGuid
+        ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    if (!actor || !motionMaster || !map || !target)
+    {
+        CoreFollowActionResult failed;
+        failed.status = CoreFollowActionStatus::Impossible;
+        failed.reason = "follow_party_member_live_target_lost_before_command";
+        return failed;
+    }
+
+    PartyBotEngine::FollowFormationOffset const offset =
+        PartyBotEngine::GetFollowFormationOffset(formationSlot);
+    motionMaster->MoveFollow(target, offset.distance, offset.angle);
+
+    FollowMovementGenerator<Player> const* follow =
+        GetCurrentPartyBotFollow(actor);
+    if (follow && follow->GetTarget() == target &&
+        actor->HasUnitState(UNIT_STATE_FOLLOW))
+    {
+        m_currentFollowTargetGuid = targetGuid;
+        m_currentFollowFormationSlot = formationSlot;
+        CoreFollowActionResult started;
+        started.status = CoreFollowActionStatus::Started;
+        started.reason = "follow_party_member_started";
+        return started;
+    }
+
+    m_currentFollowTargetGuid = 0;
+    m_currentFollowFormationSlot = 0xff;
+    CoreFollowActionResult failed;
+    failed.status = CoreFollowActionStatus::Failed;
+    failed.reason = "follow_party_member_core_generator_not_started";
+    return failed;
+}
+
+bool PartyBotAI::CopyFollowMovementObservation(
+    PartyBotEngine::Guid& targetGuid, std::uint8_t& formationSlot)
+{
+    targetGuid = 0;
+    formationSlot = 0xff;
+    FollowMovementGenerator<Player> const* follow =
+        GetCurrentPartyBotFollow(me);
+    if (!me || !me->IsInWorld() || !follow)
+    {
+        m_currentFollowTargetGuid = 0;
+        m_currentFollowFormationSlot = 0xff;
+        return false;
+    }
+
+    Unit* const target = follow->GetTarget();
+    Map* const map = me->GetMap();
+    if (!target || !map || !target->IsInWorld() ||
+        target->GetMap() != map || target->GetMapId() != map->GetId() ||
+        target->GetInstanceId() != map->GetInstanceId())
+    {
+        m_currentFollowTargetGuid = 0;
+        m_currentFollowFormationSlot = 0xff;
+        return false;
+    }
+
+    targetGuid = target->GetObjectGuid().GetRawValue();
+    if (m_currentFollowTargetGuid == targetGuid)
+        formationSlot = m_currentFollowFormationSlot;
+    else
+    {
+        m_currentFollowTargetGuid = 0;
+        m_currentFollowFormationSlot = 0xff;
+    }
+    return true;
+}
+
 char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
     PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::Guid mainTankGuid,
@@ -3619,6 +3799,8 @@ void PartyBotAI::OnPacketReceived(WorldPacket const* packet)
 void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
 {
     ClearPendingPointMovementRequest();
+    m_currentFollowTargetGuid = 0;
+    m_currentFollowFormationSlot = 0xff;
     m_partyBotEngine.ExpireAllItemUses(WorldTimer::getMSTime());
     if (!me || !m_partyCoordinator ||
         m_partyCoordinatorMapId != mapId ||
@@ -3691,6 +3873,8 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
 void PartyBotAI::OnServerShutdown()
 {
     ClearPendingPointMovementRequest();
+    m_currentFollowTargetGuid = 0;
+    m_currentFollowFormationSlot = 0xff;
     m_partyBotEngine.ExpireAllItemUses(WorldTimer::getMSTime());
     m_partyBotEngine.ResetDecisionState();
     if (!me || !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter())

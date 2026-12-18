@@ -181,6 +181,14 @@ public:
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorShieldWall(PartyBotEngine::DecisionContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+    PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;
+    PartyBotEngine::CoreFollowActionResult StartFollowPartyMember(
+        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) final;
+    bool CopyFollowMovementObservation(
+        PartyBotEngine::Guid& targetGuid, std::uint8_t& formationSlot);
     Player* GetPartyLeader() const;
     bool IsPartyInCombat() const;
     bool AttackStart(Unit* pVictim);
@@ -239,6 +247,10 @@ public:
     float m_o = 0.0f;
     bool m_resetSpellData = false;
     uint32 m_ownerOfflineTimer = 0;
+
+    // The host adapter owns the current Bot Follow target/formation identity.
+    PartyBotEngine::Guid m_currentFollowTargetGuid = 0;
+    std::uint8_t m_currentFollowFormationSlot = 0xff;
 
     // Party/map/instance shard and per-bot decision engine; shard mutation stays map-thread confined.
     std::shared_ptr<PartyBotEngine::PartyCoordinator> m_partyCoordinator;

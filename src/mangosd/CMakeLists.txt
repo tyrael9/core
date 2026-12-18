@@ -77,69 +77,82 @@ endif()
 # Display some debug informations at server startup
 set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${DEFINITIONS}")
 
-add_executable(${EXECUTABLE_NAME}
-  ${EXECUTABLE_SRCS}
-)
-mangos_target_flags(${EXECUTABLE_NAME})
+function(configure_mangosd_target target_name)
+  mangos_target_flags(${target_name})
 
-if(USE_SCRIPTS)
-  target_link_libraries(${EXECUTABLE_NAME}
-    game
-    scripts
-    shared
-    framework
-    g3dlite
-    gsoap
-  )
-else()
-  target_link_libraries(${EXECUTABLE_NAME}
-    game
-    #scripts
-    shared
-    framework
-    g3dlite
-    gsoap
-  )
-endif()
-
-if(WIN32)
-  target_link_libraries(${EXECUTABLE_NAME}
-    optimized ${MYSQL_LIBRARY}
-    optimized ${OPENSSL_LIBRARIES}
-    debug ${MYSQL_DEBUG_LIBRARY}
-    debug ${OPENSSL_DEBUG_LIBRARIES}
-  )
-  if(MINGW)
-    target_link_libraries(${EXECUTABLE_NAME}
-      -lws2_32
+  if(USE_SCRIPTS)
+    target_link_libraries(${target_name}
+      game
+      scripts
+      shared
+      framework
+      g3dlite
+      gsoap
+    )
+  else()
+    target_link_libraries(${target_name}
+      game
+      shared
+      framework
+      g3dlite
+      gsoap
     )
   endif()
-  if(PLATFORM MATCHES X86)
-    target_link_libraries(${EXECUTABLE_NAME})
-  endif()
-endif()
 
-if(UNIX)
-  target_link_libraries(${EXECUTABLE_NAME}
-    ${MYSQL_LIBRARY}
-    ${OPENSSL_LIBRARIES}
-    ${OPENSSL_EXTRA_LIBRARIES}
+  if(WIN32)
+    target_link_libraries(${target_name}
+      optimized ${MYSQL_LIBRARY}
+      optimized ${OPENSSL_LIBRARIES}
+      debug ${MYSQL_DEBUG_LIBRARY}
+      debug ${OPENSSL_DEBUG_LIBRARIES}
+    )
+    if(MINGW)
+      target_link_libraries(${target_name}
+        -lws2_32
+      )
+    endif()
+    if(PLATFORM MATCHES X86)
+      target_link_libraries(${target_name})
+    endif()
+  endif()
+
+  if(UNIX)
+    target_link_libraries(${target_name}
+      ${MYSQL_LIBRARY}
+      ${OPENSSL_LIBRARIES}
+      ${OPENSSL_EXTRA_LIBRARIES}
+    )
+  endif()
+
+  set(target_link_flags "")
+  if(UNIX)
+    set(target_link_flags "-pthread ${target_link_flags} -rdynamic")
+  endif()
+  if(APPLE)
+    set(target_link_flags "-framework Carbon ${target_link_flags}")
+  endif()
+  set_target_properties(${target_name} PROPERTIES LINK_FLAGS "${target_link_flags}")
+endfunction()
+
+# The installed production daemon is always built without simulator startup,
+# fixture APIs or the Core-backed simulator sources.
+add_executable(${EXECUTABLE_NAME} ${EXECUTABLE_SRCS})
+configure_mangosd_target(${EXECUTABLE_NAME})
+
+# Trusted CI opts into a separate, non-installed host that runs the exact same
+# Core fixtures against the same game library. Production mangosd never gets
+# the simulator compile definition, even when both targets are built together.
+if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)
+  add_executable(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} ${EXECUTABLE_SRCS})
+  target_compile_definitions(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME}
+    PRIVATE PARTYBOT_CORE_SIMULATOR=1
+  )
+  configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME})
+  set_target_properties(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} PROPERTIES
+    FOLDER "Test Hosts"
   )
 endif()
-
-set(EXECUTABLE_LINK_FLAGS "")
-
-if(UNIX)
-  set(EXECUTABLE_LINK_FLAGS "-pthread ${EXECUTABLE_LINK_FLAGS} -rdynamic")
-endif()
-
-if(APPLE)
-  set(EXECUTABLE_LINK_FLAGS "-framework Carbon ${EXECUTABLE_LINK_FLAGS}")
-endif()
-
-set_target_properties(${EXECUTABLE_NAME} PROPERTIES LINK_FLAGS
-  "${EXECUTABLE_LINK_FLAGS}"
-)
 
 install(TARGETS ${EXECUTABLE_NAME} DESTINATION ${BIN_DIR})
 install(FILES run-mangosd DESTINATION ${BIN_DIR})

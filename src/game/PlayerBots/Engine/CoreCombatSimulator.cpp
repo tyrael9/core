@@ -27657,8 +27657,11 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
     bool const registered = engine.RegisterAction(action);
     std::shared_ptr<Strategy> firstStrategy(
         new Strategy("simulator_follow_party_member_first"));
+    std::uint8_t const firstFormationSlot =
+        initialCoordinator.GetFormationSlot(botGuid);
     firstStrategy->AddTrigger(
-        std::make_shared<SimulatorFollowPartyMemberTrigger>(firstGuid));
+        std::make_shared<SimulatorFollowPartyMemberTrigger>(
+            firstGuid, firstFormationSlot));
     engine.AddStrategy(firstStrategy);
 
     PartyMemberSnapshot const* botSnapshot = beforeFollow.FindMember(botGuid);

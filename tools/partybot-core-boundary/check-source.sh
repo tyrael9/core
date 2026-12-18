@@ -231,6 +231,16 @@ if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
 fi
 echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic SessionOwnedAIContext API."
 
+# Forced socket-loss cleanup must follow the neutral session-owned AI lifecycle,
+# not branch on whether the attached AI happens to identify as a Bot.
+forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^}/p' "$session_source")"
+if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
+   grep -Fq 'if (IsBot())' <<<"$forced_logout_block"; then
+    echo "::error::Forced logout cleanup must use generic SessionOwnedAIContext presence, not Bot identity."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: forced logout cleanup is keyed by the generic SessionOwnedAIContext."
+
 # Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
 # default TimePoint, so the shared helper falls back to World time and finally Clock::now.
 spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"

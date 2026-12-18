@@ -479,8 +479,9 @@ bool WorldSession::ForcePlayerLogoutDelay()
 {
     if (!sWorld.IsStopped() && GetPlayer() && GetPlayer()->FindMap() && GetPlayer()->IsInWorld())
     {
-        if (IsBot())
+        if (HasSessionOwnedContext())
         {
+            // Session-owned AI must leave the Group when its session is forcibly logged out.
             GetPlayer()->RemoveFromGroup();
         }
         else if (sWorld.getConfig(CONFIG_BOOL_FORCE_LOGOUT_DELAY))

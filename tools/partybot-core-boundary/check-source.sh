@@ -4,12 +4,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 
-# Simulator fixtures must not be part of the default production game library.
+# Simulator fixtures must live outside the generic game library.
 game_cmake="$ROOT/src/game/CMakeLists.txt"
 mangosd_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 master_source="$ROOT/src/mangosd/Master.cpp"
 script_mgr_header="$ROOT/src/game/ScriptMgr.h"
 script_mgr_source="$ROOT/src/game/ScriptMgr.cpp"
+simulator_access_header="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.h"
+simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp"
+simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 
@@ -18,27 +21,34 @@ if ! grep -Fq "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" ||
     echo "::error::Core simulator build option must default OFF for production builds."
     exit 1
 fi
+game_source_block="$(sed -n '/^set (game_SRCS/,/^)/p' "$game_cmake")"
 simulator_source_block="$(sed -n '/^if(BUILD_PARTYBOT_CORE_SIMULATOR)/,/^endif()/p' "$game_cmake")"
 for simulator_source in \
     CoreCombatSimulator.cpp \
     AuraScriptProcSimulator.cpp \
     NaturalMeleeDamageSimulator.cpp \
     NaturalSpellDamageSimulator.cpp \
-    NaturalPeriodicDamageSimulator.cpp; do
+    NaturalPeriodicDamageSimulator.cpp \
+    ScriptMgrSimulatorAccess.cpp; do
     source_path="PlayerBots/Engine/$simulator_source"
     source_count="$(grep -Fc "$source_path" "$game_cmake" || true)"
-    if [[ "$source_count" != "1" ]] || ! grep -Fq "$source_path" <<<"$simulator_source_block"; then
-        echo "::error::$source_path must be compiled only inside BUILD_PARTYBOT_CORE_SIMULATOR."
+    if [[ "$source_count" != "1" ]] ||
+       ! grep -Fq "$source_path" <<<"$simulator_source_block" ||
+       grep -Fq "$source_path" <<<"$game_source_block"; then
+        echo "::error::$source_path must belong only to the opt-in partybot_simulator target, never game_SRCS."
         exit 1
     fi
 done
-if ! grep -Fq "target_compile_definitions(game PRIVATE PARTYBOT_CORE_SIMULATOR=1)" "$game_cmake"; then
-    echo "::error::Simulator-only ScriptMgr fixture API must be enabled only on the opt-in game build."
+if ! grep -Fq "add_library(partybot_simulator STATIC" <<<"$simulator_source_block" ||
+   ! grep -Fq "target_link_libraries(partybot_simulator PUBLIC game)" <<<"$simulator_source_block" ||
+   grep -Fq "target_compile_definitions(game" "$game_cmake"; then
+    echo "::error::Simulator fixtures must be a separate support library; the production game target must remain simulator-free."
     exit 1
 fi
 if ! grep -Fq "set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)" "$mangosd_cmake" ||
+   ! grep -Fq "configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)" "$mangosd_cmake" ||
    ! grep -Fq "PRIVATE PARTYBOT_CORE_SIMULATOR=1" "$mangosd_cmake"; then
-    echo "::error::The simulator must run through its separate non-installed mangosd-simulator host."
+    echo "::error::The non-installed mangosd-simulator must link the dedicated support library and own the simulator compile definition."
     exit 1
 fi
 production_mangosd_block="$(sed -n '/# The installed production daemon/,/# Trusted CI opts/p' "$mangosd_cmake")"
@@ -46,19 +56,22 @@ if grep -q "PARTYBOT_CORE_SIMULATOR" <<<"$production_mangosd_block"; then
     echo "::error::The installed production mangosd target must not receive simulator compile definitions."
     exit 1
 fi
-if ! grep -B6 -F "Script* ExchangeScript(uint32 scriptId, Script* replacement);" "$script_mgr_header" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
-   ! grep -B1 -F "Script* ScriptMgr::ExchangeScript(uint32 scriptId, Script* replacement)" "$script_mgr_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR"; then
-    echo "::error::ScriptMgr ExchangeScript must remain fenced by PARTYBOT_CORE_SIMULATOR."
+if grep -q "ExchangeScript" "$script_mgr_header" "$script_mgr_source" ||
+   ! grep -Fq "ExchangeScriptForSimulator(uint32 scriptId, Script* replacement)" "$simulator_access_header" ||
+   ! grep -Fq "Script* ExchangeScriptForSimulator(uint32 scriptId, Script* replacement)" "$simulator_access_source" ||
+   ! grep -Fq "ExchangeScriptForSimulator(" "$ROOT/src/game/PlayerBots/Engine/AuraScriptProcSimulator.cpp" ||
+   ! grep -Fq "ScriptMgrSimulatorAccess.cpp" <<<"$simulator_source_block"; then
+    echo "::error::ScriptMgr slot mutation must be implemented only by simulator-owned support code, not the generic ScriptMgr API."
     exit 1
 fi
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||
-   ! grep -Fq "mangosd-simulator" "$simulator_runner" ||
+   ! grep -Fq "build/src/mangosd/mangosd-simulator" "$simulator_runner" ||
    ! grep -Fq "BUILD_PARTYBOT_CORE_SIMULATOR=ON" "$simulator_workflow"; then
     echo "::error::Master simulator startup, Trusted runner and workflow must agree on the isolated simulator host."
     exit 1
 fi
-echo "[CoreBoundary] PASS: simulator fixtures and ScriptMgr slot mutation are opt-in and the installed mangosd host stays simulator-free."
+echo "[CoreBoundary] PASS: fixture sources are in a dedicated simulator support library; game, ScriptMgr API and installed mangosd remain simulator-free."
 
 # Ratchet only the Core seams already migrated behind generic observers.
 # Intentionally excluded until their own refactors are complete:

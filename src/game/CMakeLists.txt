@@ -200,11 +200,6 @@ set (game_SRCS
     PlayerBots/Engine/ProductionStrategies.cpp
     PlayerBots/Engine/ShadowStrategies.cpp
     PlayerBots/Engine/PartySnapshotBuilder.cpp
-    PlayerBots/Engine/CoreCombatSimulator.cpp
-    PlayerBots/Engine/AuraScriptProcSimulator.cpp
-    PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
-    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
-    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp
@@ -637,10 +632,27 @@ source_group("Anticheat"
   REGULAR_EXPRESSION Anticheat
 )
 
+option(BUILD_PARTYBOT_CORE_SIMULATOR
+  "Build the opt-in Core-backed PartyBot simulator executable and fixtures" OFF
+)
+
+if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  list(APPEND game_SRCS
+    PlayerBots/Engine/CoreCombatSimulator.cpp
+    PlayerBots/Engine/AuraScriptProcSimulator.cpp
+    PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
+    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
+    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
+  )
+endif()
+
 add_library(game STATIC
   ${game_SRCS}
 )
 mangos_target_flags(game)
+if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  target_compile_definitions(game PRIVATE PARTYBOT_CORE_SIMULATOR=1)
+endif()
 if(GAME_EXTRA_CXX_FLAGS)
   target_compile_options(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
 endif()

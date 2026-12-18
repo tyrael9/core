@@ -562,17 +562,28 @@ public:
                 coordinator->ReleaseReservationsForTarget(player.GetObjectGuid().GetRawValue());
         }
     }
-    void OnPointMovementFinished(Unit* mover, std::uint64_t requestIdentity,
-                                 std::uint32_t pointId, bool naturalCompletion,
-                                 float finalDistance) override
+    void OnPointMovementFinished(
+        PointMovementFinishedObservation const& observation) override
     {
-        Player* const player = mover ? mover->ToPlayer() : nullptr;
-        if (!player)
+        if (!observation.moverGuid || !observation.requestIdentity ||
+            !observation.mapLifetimeGeneration)
             return;
+
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.moverGuid));
+        if (!player || !player->IsInWorld())
+            return;
+        Map* const map = player->GetMap();
+        if (!map || map->GetId() != observation.mapId ||
+            map->GetInstanceId() != observation.instanceId ||
+            map->GetLifetimeGeneration() != observation.mapLifetimeGeneration)
+            return;
+
         PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
         if (partyBotAI)
             partyBotAI->OnPointMovementFinished(
-                requestIdentity, pointId, naturalCompletion, finalDistance);
+                observation.requestIdentity, observation.pointId,
+                observation.naturalCompletion, observation.finalDistance);
     }
 
     void OnMapDestroying(Map const& map) override

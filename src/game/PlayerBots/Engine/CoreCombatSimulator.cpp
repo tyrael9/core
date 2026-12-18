@@ -25853,6 +25853,24 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     bool multiSecondTriggered = false;
     bool multiChargesConsumed = false;
     bool multiPlayerCleaned = false;
+    std::uint8_t multiTerminalStatus = 0xff;
+    std::uint8_t multiCompletedChildren = 0;
+    std::uint8_t multiSucceededChildren = 0;
+    std::uint8_t multiFailedChildren = 0;
+    std::uint8_t multiObservedMutations = 0;
+    std::uint8_t multiFirstChildStatus = 0xff;
+    std::uint8_t multiSecondChildStatus = 0xff;
+    std::uint8_t multiFirstChildSlot = 0xff;
+    std::uint8_t multiSecondChildSlot = 0xff;
+    std::uint32_t multiFirstChildSpellId = 0;
+    std::uint32_t multiSecondChildSpellId = 0;
+    std::int32_t multiFirstChargesAfter = -999;
+    std::int32_t multiSecondChargesAfter = -999;
+    std::uint32_t multiHealthBeforeValue = 0;
+    std::uint32_t multiHealthAfter = 0;
+    std::uint32_t multiItemCountAfter = 0;
+    bool multiItemStillOwned = false;
+    std::uint32_t multiPrototypeStackable = 0;
 
     if (multiSpellSlot < MAX_ITEM_PROTO_SPELLS)
     {
@@ -25863,6 +25881,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         mutablePotionPrototype->Spells[multiSpellSlot] =
             mutablePotionPrototype->Spells[spellSlot];
         mutablePotionPrototype->Spells[multiSpellSlot].SpellCharges = 2;
+        multiPrototypeStackable = mutablePotionPrototype->Stackable;
 
         WorldSession multiSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
         Player* multiPlayer = nullptr;
@@ -25891,6 +25910,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             }
 
             uint32 const multiHealthBefore = multiPlayer->GetMaxHealth() / 2;
+            multiHealthBeforeValue = multiHealthBefore;
             multiPlayer->SetHealth(multiHealthBefore);
             SpellCastTargets multiTargets;
             multiTargets.PrepareForSpellSystem(multiPlayer);
@@ -25907,6 +25927,11 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
 
             Item* multiStillOwned = multiPotionGuid
                 ? multiPlayer->GetItemByGuid(multiPotionGuid) : nullptr;
+            multiItemStillOwned = multiStillOwned != nullptr;
+            multiItemCountAfter = multiStillOwned ? multiStillOwned->GetCount() : 0;
+            multiFirstChargesAfter = multiStillOwned ? multiStillOwned->GetSpellCharges(spellSlot) : -999;
+            multiSecondChargesAfter = multiStillOwned ? multiStillOwned->GetSpellCharges(multiSpellSlot) : -999;
+            multiHealthAfter = multiPlayer->GetHealth();
             multiChargesConsumed = multiStillOwned &&
                 multiStillOwned->GetCount() == 1 &&
                 multiStillOwned->GetSpellCharges(spellSlot) == 1 &&
@@ -25917,6 +25942,17 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             if (multiCapture->events.size() == 1 && multiChildCount == 2)
             {
                 ItemUseTerminalEvent const& event = multiCapture->events[0];
+                multiTerminalStatus = static_cast<std::uint8_t>(event.status);
+                multiCompletedChildren = event.completedChildCount;
+                multiSucceededChildren = event.succeededChildCount;
+                multiFailedChildren = event.failedChildCount;
+                multiObservedMutations = event.observedMutationCount;
+                multiFirstChildStatus = static_cast<std::uint8_t>(event.children[0].status);
+                multiSecondChildStatus = static_cast<std::uint8_t>(event.children[1].status);
+                multiFirstChildSlot = event.children[0].slotIndex;
+                multiSecondChildSlot = event.children[1].slotIndex;
+                multiFirstChildSpellId = event.children[0].spellId;
+                multiSecondChildSpellId = event.children[1].spellId;
                 multiFirstTriggered = event.children[0].triggered;
                 multiSecondTriggered = event.children[1].triggered;
                 multiSlotFixturePassed = listenerAdded && multiDispatchId &&
@@ -26280,6 +26316,13 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         multiSlotFixturePassed && multiPlayerCleaned &&
         successPlayerCleaned && rejectedPlayerCleaned &&
         delayedCancellationFixturePassed;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] F42 multi-slot detail: rootStatus=%u completed=%u succeeded=%u failed=%u observedMutations=%u child0Status=%u slot=%u spell=%u triggered=%u child1Status=%u slot=%u spell=%u triggered=%u itemPresent=%u itemCount=%u charges=2>%d,2>%d health=%u>%u prototypeStackable=%u.",
+             multiTerminalStatus, multiCompletedChildren, multiSucceededChildren, multiFailedChildren, multiObservedMutations,
+             multiFirstChildStatus, multiFirstChildSlot, multiFirstChildSpellId, multiFirstTriggered ? 1u : 0u,
+             multiSecondChildStatus, multiSecondChildSlot, multiSecondChildSpellId, multiSecondTriggered ? 1u : 0u,
+             multiItemStillOwned ? 1u : 0u, multiItemCountAfter, multiFirstChargesAfter, multiSecondChargesAfter,
+             multiHealthBeforeValue, multiHealthAfter, multiPrototypeStackable);
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
              "[PartyBotSimulator] F42 Core item-use aggregate: prototype=%u spellSlot=%u spellId=%u healed=%u>%u consumed=%u successRoot=%u successChildren=%u successMutations=%u rejectedRoot=%u rejectedChildren=%u rejectedMutations=%u multiSlot=%u multiDispatch=%u multiChildren=%u firstTriggered=%u secondTriggered=%u multiMutations=%u multiChargesConsumed=%u cleanup=%u/%u/%u.",
              prototypeValid ? 1u : 0u, spellSlot,

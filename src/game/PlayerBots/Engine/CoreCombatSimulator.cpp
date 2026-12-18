@@ -16512,7 +16512,7 @@ if (f54mPassed)
             {
                 SimulatorSpellLifecycleProbeAI lifecycleProbe(
                     healer, f54oActionId, f54oEncounterId);
-healer->SetAI(&lifecycleProbe);
+                healer->SetAI(&lifecycleProbe);
                 f54oNoAdmissionCapability =
                     true;
                 f54oHealthBeforeCast = healer->GetHealth();
@@ -16823,7 +16823,7 @@ healer->SetAI(&lifecycleProbe);
                 healer->IsSpellReady(f54nDesperatePrayer);
 
             SimulatorSpellLifecycleProbeAI f57aProbe(healer);
-f57aNoAdmissionCapability = true;
+            f57aNoAdmissionCapability = true;
             healer->SetAI(&f57aProbe);
             SpellCastResult const f57aCastResult =
                 f57aBotForecastUnknown
@@ -18001,7 +18001,7 @@ f57aNoAdmissionCapability = true;
         f56akPaladinCreated = CreateSimulatorPlayer(
             map, partyFaction, f56akSession, f56akPaladin,
             20.0f, 9.0f, 0.0f, CLASS_PALADIN, 0, RACE_HUMAN);
-if (f56akPaladinCreated && f56akPaladin)
+    if (f56akPaladinCreated && f56akPaladin)
     {
         f56akPaladinGuid = f56akPaladin->GetObjectGuid();
         for (uint32 index = 0;
@@ -21178,7 +21178,7 @@ if (f56akPaladinCreated && f56akPaladin)
 
         SimulatorSpellLifecycleProbeAI cancelProbe(
             healer, f54qActionId, f54qEncounterId);
-f54qNoAdmissionCapability = true;
+        f54qNoAdmissionCapability = true;
         healer->SetAI(&cancelProbe);
         SpellCastResult const castResult = f54qTimingProfileReady
             ? healer->CastSpell(healer, f54nDesperatePrayer, false)
@@ -21440,7 +21440,7 @@ f54qNoAdmissionCapability = true;
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54rActionId, f54rEncounterId);
-healer->SetAI(&lifecycleProbe);
+        healer->SetAI(&lifecycleProbe);
         f54rNoAdmissionCapability =
             true;
 
@@ -21820,7 +21820,7 @@ healer->SetAI(&lifecycleProbe);
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54sActionId, f54sEncounterId);
-healer->SetAI(&lifecycleProbe);
+        healer->SetAI(&lifecycleProbe);
         f54sNoAdmissionCapability =
             true;
 
@@ -22222,7 +22222,7 @@ healer->SetAI(&lifecycleProbe);
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54tActionId, f54tEncounterId);
-healer->SetAI(&lifecycleProbe);
+        healer->SetAI(&lifecycleProbe);
         f54tNoAdmissionCapability =
             true;
         SpellCastResult const castResult =
@@ -22849,7 +22849,7 @@ healer->SetAI(&lifecycleProbe);
 
         SimulatorSpellLifecycleProbeAI lifecycleProbe(
             healer, f54uActionId, f54uEncounterId);
-healer->SetAI(&lifecycleProbe);
+        healer->SetAI(&lifecycleProbe);
         f54uNoAdmissionCapability =
             true;
         SpellCastResult const castResult =

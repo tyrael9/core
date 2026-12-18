@@ -33,10 +33,8 @@
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
 #include <vector>
-#include <memory>
 
 struct SpellScript;
-struct SpellDeferredCastState;
 class WorldSession;
 class WorldPacket;
 class DynamicObj;
@@ -294,9 +292,6 @@ class Spell
         SpellCastTargets m_targets;
         CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
         bool m_wasInterrupted = false; // generic Core outcome fact
-    private:
-        std::unique_ptr<SpellDeferredCastState> m_deferredCastState;
-
     public:
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
@@ -523,12 +518,6 @@ class Spell
         void AddItemTarget(Item* target, SpellEffectIndex effIndex);
         void DoAllEffectOnTarget(TargetInfo *target);
         void HandleDelayedSpellLaunch(TargetInfo *target);
-        bool HasDeferredSpellAdmission() const;
-        bool IsSafePartyBotDeferredDirectHealShape(bool requireResolvedTargets) const;
-        bool CapturePartyBotDeferredImpactContext();
-        bool IsPartyBotDeferredImpactContextCurrent() const;
-        bool CommitPartyBotDeferredEffects();
-        void RejectPartyBotDeferredEffects();
         void InitializeDamageMultipliers();
         void ResetEffectDamageAndHeal();
         void DoSpellHitOnUnit(Unit* unit, uint32 effectMask);

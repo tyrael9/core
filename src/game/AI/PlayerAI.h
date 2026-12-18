@@ -28,6 +28,7 @@ class Unit;
 class Creature;
 class Player;
 class SpellEntry;
+class WorldPacket;
 
 class PlayerAI
 {
@@ -40,6 +41,8 @@ class PlayerAI
         // Called at World update tick
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
+        // Receives server-generated packets when the session has no network socket.
+        virtual void OnPacketReceived(WorldPacket const* /*packet*/) {}
         // Called while a session-owned AI's Player is prepared for or attached to the World.
         virtual void BeforeAddToMap(Player* /*player*/) {}
         virtual void OnPlayerLogin() {}

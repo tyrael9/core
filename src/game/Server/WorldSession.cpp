@@ -36,7 +36,7 @@
 #include "MapManager.h"
 #include "SocialMgr.h"
 #include "PlayerBotMgr.h"
-#include "PlayerBotAI.h"
+#include "PlayerAI.h"
 #include "Anticheat.h"
 #include "Language.h"
 #include "Chat.h"
@@ -136,8 +136,8 @@ void WorldSession::SendPacket(std::unique_ptr<ServerPacket const> packet)
 
     if (!m_socket)
     {
-        if (GetBot() && GetBot()->ai)
-            GetBot()->ai->OnPacketReceived(&buffer); // TODO Direct forward `ServerPacket` to bot in next PR
+        if (PlayerAI* sessionAI = GetSessionOwnedAI())
+            sessionAI->OnPacketReceived(&buffer);
         return;
     }
 
@@ -157,8 +157,8 @@ void WorldSession::SendPacket(WorldPacket const* packet)
 
     if (!m_socket)
     {
-        if (GetBot() && GetBot()->ai)
-            GetBot()->ai->OnPacketReceived(packet);
+        if (PlayerAI* sessionAI = GetSessionOwnedAI())
+            sessionAI->OnPacketReceived(packet);
         return;
     }
 
@@ -235,8 +235,8 @@ void WorldSession::SendMovementPacket(WorldPacket const* packet)
 
     if (!m_socket)
     {
-        if (GetBot() && GetBot()->ai)
-            GetBot()->ai->OnPacketReceived(packet);
+        if (PlayerAI* sessionAI = GetSessionOwnedAI())
+            sessionAI->OnPacketReceived(packet);
         return;
     }
 

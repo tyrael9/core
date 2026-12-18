@@ -326,11 +326,14 @@ Still gated:
 
 NewEngine remains an exclusive development authority with no Legacy policy fallback, not a complete/playable combat AI. CI/Trusted simulator evidence is limited to executed paths; in-game quality and deployment remain separate acceptance gates.
 
-## 18. Immediate next implementation sequence (refreshed 2026-12-15 PT)
+## 18. Immediate next implementation sequence (refreshed 2026-12-17 PT)
 
-1. Continue the Phase 6 healer safety roadmap without widening production permissions: H3 supported AuraScript/proc/ScriptEffect and child-effect closure, exact recipient/threat accounting, and named Group/Map/timeout/teardown lifecycle gates remain in progress.
-2. H5 remains open after F56al/F56am normal-Player Holy Light impact/threat diagnostics and F56an/F56ao same-Group context/impact acceptance. Continue whole-action direct-Heal threat/proc closure, broader supported effect/proc and lifecycle coverage, and the separate Flash of Light 19750→19993 ScriptEffect child path. Do not enable NewEngine positive cast-time admission or register a healer action.
-3. Keep bounded Phase 7A Tank and 7B DPS work test-only while broadening only against the named Core-backed gates in ROADMAP.md. The Group/Raid-wide authority remains global across all subgroups and Maps.
-4. Phase 8 generic raid-wide encounter strategy and encounter modules remain downstream and not started.
+**Feature tracks remain paused until CBA-0 through CBA-2 are closed with a fresh Trusted aggregate Runtime PASS.** The following are gate work, not permission to resume healer/combat features.
 
-No merge, image publication, production deployment or live-realm change is implied by these milestones.
+1. Re-accept the ordinary Core cooldown lifecycle. Trusted #6058 reached F55b after pure tests, source ratchet, Configure and ARM64/Vanilla 5875 server+realm build passed, but the fixture reported `cooldownAtTerminal=1`, `cooldownAfterEvent=0` and `cooldownCommitted=0`. Diagnose the owning-Map clock/category cooldown retirement without weakening the DBC cooldown assertion.
+2. Re-run F55c/F55d, Group threat-snapshot and the full Core-backed simulator only after F55b passes. PR-safe #6059 passed public validation; its secret-backed runtime was skipped by policy.
+3. Validate the Session-owned generic PlayerAI boundary: `BeforeAddToMap`, `SetAI` → `SetPlayer` → `OnPlayerLogin`, login/re-add, controlled-AI restoration and socketless packet callback dispatch. `WorldSession.cpp` now uses `PlayerAI::OnPacketReceived`; the ratchet forbids its previous concrete `PlayerBotAI` dependency. Trusted runtime acceptance remains pending.
+4. Continue extracting Bot-specific session ownership. Keep `PlayerBotEntry` and manager lifecycle behind the narrow Session host seam; audit each WorldSession path and preserve login/logout/removal behavior while moving policy out of generic Core code.
+5. Keep simulator fixtures in the opt-in `partybot_simulator` target; production `mangosd` remains linked to `game` only. Require both production and simulator targets in the Trusted ARM64/5875 validation.
+
+After CBA-0 through CBA-2 close, resume the Phase 6 H3/H5 safety roadmap, then the bounded Phase 7A/7B work. Phase 8 remains downstream. No merge, image publication, production deployment or live-realm change is implied by these milestones.

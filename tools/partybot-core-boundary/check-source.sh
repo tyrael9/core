@@ -141,6 +141,7 @@ player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"
 session_source="$ROOT/src/game/Server/WorldSession.cpp"
 player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
+bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
     echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
@@ -153,6 +154,16 @@ if ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
    ! grep -Fq "virtual void BeforeAddToMap(Player* /*player*/) {}" "$player_ai_header" ||
    ! grep -Fq "virtual void OnPlayerLogin() {}" "$player_ai_header"; then
     echo "::error::Player lifecycle must use the generic Session-owned PlayerAI interface."
+    exit 1
+fi
+
+# Socketless packet delivery is a generic PlayerAI callback, not a concrete Bot cast.
+if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
+   ! grep -Fq '#include "PlayerAI.h"' "$session_source" ||
+   ! grep -Fq 'class WorldPacket;' "$player_ai_header" ||
+   ! grep -Fq 'virtual void OnPacketReceived(WorldPacket const* /*packet*/) {}' "$player_ai_header" ||
+   ! grep -Fq 'void OnPacketReceived(WorldPacket const* /*packet*/) override {}' "$bot_ai_header"; then
+    echo "::error::WorldSession packet forwarding must use the generic PlayerAI callback; Bot AI may only override it."
     exit 1
 fi
 

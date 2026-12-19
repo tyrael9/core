@@ -3033,7 +3033,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectAttackTarget(
             return reject(ActionResult::Impossible, assistRejection);
     }
 
-    if (IsLiveCrowdControlProtected(target))
+    if (PartyBotEngine::IsLiveCrowdControlProtected(target))
         return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
 
     if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||

@@ -1740,7 +1740,7 @@ if ! grep -Fq "InspectMoveDistance" "$command_runtime" ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$move_distance_fixture" ||
    ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_distance_pure_test" ||
    ! grep -Fq "TestMoveDistanceActionUsesResolverFreeCommand();" "$engine_tests" ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MoveDistance\(|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|IsValidMapCoord|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$move_distance_action"; then
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|(^|[^[:alnum:]_])MoveDistance[[:space:]]*\(|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|IsValidMapCoord|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$move_distance_action"; then
     echo "::error::MoveDistanceAction must be a resolver-free GUID/distance command; owning-Map hosts must preserve native Distancing stacking, exact underlying-generator restore and movement safety."
     exit 1
 fi

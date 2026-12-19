@@ -26257,6 +26257,18 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         multiSpellSlot < MAX_ITEM_PROTO_SPELLS ? multiSpellSlot : spellSlot];
     uint32 const savedPotionStackable = mutablePotionPrototype->Stackable;
 
+    // Use a second, distinct real Vanilla self-utility spell in the synthetic
+    // second ON_USE slot. Reusing spell 439 in both slots makes the triggered
+    // child apply its spell cooldown before the first non-triggered child gets
+    // its SpellEvent turn, so that first child correctly fails a same-spell
+    // cooldown recheck. Distinct SpellId values test multi-slot fan-out rather
+    // than intentionally colliding the same spell's cooldown.
+    static uint32 const MultiSlotSpellId = 2374; // Lesser Agility
+    SpellEntry const* const multiSlotSpellInfo =
+        sSpellMgr.GetSpellEntry(MultiSlotSpellId);
+    bool const multiSlotSpellValid = multiSlotSpellInfo &&
+        IsF47BoundedItemUtilitySpell(*multiSlotSpellInfo);
+
     bool multiSlotFixturePassed = false;
     CoreRuntime::ItemUseDispatchId multiDispatchId{};
     std::uint8_t multiChildCount = 0;
@@ -26284,7 +26296,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     bool multiItemStillOwned = false;
     std::uint32_t multiPrototypeStackable = 0;
 
-    if (multiSpellSlot < MAX_ITEM_PROTO_SPELLS)
+    if (multiSpellSlot < MAX_ITEM_PROTO_SPELLS && multiSlotSpellValid)
     {
         // Core persists finite spell charges on non-stackable items. Make this
         // disposable one-count fixture exercise that real mutation path.
@@ -26292,6 +26304,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
         mutablePotionPrototype->Spells[spellSlot].SpellCharges = 2;
         mutablePotionPrototype->Spells[multiSpellSlot] =
             mutablePotionPrototype->Spells[spellSlot];
+        mutablePotionPrototype->Spells[multiSpellSlot].SpellId = MultiSlotSpellId;
         mutablePotionPrototype->Spells[multiSpellSlot].SpellCharges = 2;
         multiPrototypeStackable = mutablePotionPrototype->Stackable;
 
@@ -26376,12 +26389,13 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
                     event.children[0].status == ItemUseChildStatus::Succeeded &&
                     !event.children[0].triggered &&
                     event.children[1].slotIndex == multiSpellSlot &&
-                    event.children[1].spellId == savedFirstSpell.SpellId &&
+                    event.children[1].spellId == MultiSlotSpellId &&
                     event.children[1].status == ItemUseChildStatus::Succeeded &&
                     event.children[1].triggered &&
                     event.observedMutationCount == 2 &&
                     multiChargesConsumed &&
                     multiPlayer->GetHealth() > multiHealthBefore &&
+                    multiPlayer->HasAura(MultiSlotSpellId) &&
                     multiAI.m_partyBotEngine.GetPendingItemUseCount() == 0;
 
                 ItemUseMutationEvent mutation;
@@ -26754,7 +26768,7 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
              multiPlayerCleaned ? 1u : 0u);
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                 "[PartyBotSimulator] PASS: F42 real Core aggregated single-slot use/rejection, a synthetic two-ON_USE-slot prototype, and a real delayed Brimstone/Fireball ON_USE cancellation before and after its Core charge mutation.");
+                 "[PartyBotSimulator] PASS: F42 real Core aggregated single-slot use/rejection, a two-ON_USE-slot prototype with distinct real spell IDs and finite per-slot charges, and a real delayed Brimstone/Fireball ON_USE cancellation before and after its Core charge mutation.");
     return passed;
 }
 
@@ -27900,8 +27914,12 @@ bool RunEngineCoreItemUtilityActionSmokeTest(Map& map)
     snapshot.members.push_back(bot);
 
     PartyCoordinator coordinator;
+    // This simulator-only action intentionally remains on the transitional
+    // CoreAction path, so wire both halves of PartyBotAI's composite runtime:
+    // the scalar command bridge and the separate synchronous object resolver.
     DecisionContext context(snapshot, snapshot.members[0], coordinator,
-                            WorldTimer::getMSTime(), nullptr, nullptr, &itemAI, nullptr, &itemAI);
+                            WorldTimer::getMSTime(), nullptr, nullptr, &itemAI,
+                            nullptr, &itemAI, &itemAI);
     PartyBotEngine engine;
     std::shared_ptr<SimulatorCoreItemUtilityUseAction> action(
         new SimulatorCoreItemUtilityUseAction());

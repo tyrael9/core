@@ -65,9 +65,11 @@ protected:
     {
         std::string reason;
         if (!IsPossible(context, candidate, reason))
-            return Reject(ActionResult::Impossible, reason.c_str());
+            return Reject(ActionResult::Impossible,
+                          "dismount_for_combat_not_mounted_for_selected_hostile");
         if (!IsUseful(context, candidate, reason))
-            return Reject(ActionResult::Useless, reason.c_str());
+            return Reject(ActionResult::Useless,
+                          "dismount_for_combat_not_needed_from_snapshot");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible,
                           "dismount_for_combat_command_runtime_missing");

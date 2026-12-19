@@ -58,6 +58,16 @@ public:
         return "dps_assist_main_tank_live_preflight_unavailable";
     }
 
+    // Clear an idle Bot's stale selection without exposing Player/Unit objects.
+    // The host repeats the complete live preflight immediately before mutation.
+    virtual char const* GetClearIdleTargetPreflightRejectionReason(
+        CoreCommandContext const&, Guid) const
+    {
+        return "clear_idle_target_live_preflight_unavailable";
+    }
+    virtual bool StartClearIdleTarget(CoreCommandContext const&, Guid)
+    { return false; }
+
     // Optional host capability used by the Engine's generic group-resurrection
     // action. Core/PartyBotAI owns spellbook and class-specific cast checks.
     virtual std::uint32_t GetResurrectionSpellId() const { return 0; }

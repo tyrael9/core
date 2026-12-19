@@ -126,6 +126,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/TankShieldBlockAction.h"
     "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||

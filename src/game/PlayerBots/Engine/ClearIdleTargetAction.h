@@ -1,17 +1,14 @@
 #ifndef MANGOS_PARTYBOT_CLEAR_IDLE_TARGET_ACTION_H
 #define MANGOS_PARTYBOT_CLEAR_IDLE_TARGET_ACTION_H
 
-#include "CoreAction.h"
-
-#include "Player.h"
-#include "Unit.h"
+#include "CoreCommandAction.h"
 
 namespace PartyBotEngine
 {
 // Clear a stale Player selection only when the live Player is completely idle.
-// A nonzero selection snapshot with no victim is not sufficient: final preflight
-// rechecks combat, melee state, all current Spell slots and both live GUID fields.
-class ClearIdleTargetAction final : public CoreAction
+// Core owns live selection/combat/cast-slot validation and the SetSelectionGuid
+// side effect; Engine policy sends only the expected selection GUID.
+class ClearIdleTargetAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -53,77 +50,61 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
+        return CheckLiveState(context, candidate);
+    }
+
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
+    {
+        ActionExecutionResult result = CheckLiveState(context, candidate);
+        if (result.result != ActionResult::Success)
+            return result;
+
+        if (!context.coreActionRuntime->StartClearIdleTarget(
+                context.GetCoreCommandContext(), context.bot.selectionGuid))
+        {
+            result.result = ActionResult::Failed;
+            result.reason = "clear_idle_target_clear_failed";
+            return result;
+        }
+
+        result.result = ActionResult::Success;
+        result.reason = "clear_idle_target_cleared";
+        return result;
+    }
+
+private:
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
+    }
+
+    static ActionExecutionResult CheckLiveState(
+        DecisionContext const& context, ActionCandidate const& candidate)
+    {
+        if (!context.coreActionRuntime || candidate.targetGuid ||
+            !context.bot.selectionGuid)
+            return Reject(ActionResult::Impossible,
+                          "clear_idle_target_command_context_invalid");
+
+        char const* const rejection =
+            context.coreActionRuntime->GetClearIdleTargetPreflightRejectionReason(
+                context.GetCoreCommandContext(), context.bot.selectionGuid);
+        if (rejection)
+            return Reject(ActionResult::Impossible, rejection);
+
         ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        std::uint64_t const expectedSelection = context.bot.selectionGuid;
-        if (!actor || resolved.target || candidate.targetGuid ||
-            !expectedSelection || !actor->IsAlive() ||
-            actor->GetSelectionGuid().GetRawValue() != expectedSelection ||
-            actor->GetTargetGuid().GetRawValue() != expectedSelection)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "clear_idle_target_live_selection_mismatch";
-            return result;
-        }
-
-        if (actor->IsInCombat() || actor->GetVictim() ||
-            actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
-        {
-            result.result = ActionResult::Useless;
-            result.reason = "clear_idle_target_player_not_idle";
-            return result;
-        }
-
-        for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
-             spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
-        {
-            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
-            {
-                result.result = ActionResult::Useless;
-                result.reason = "clear_idle_target_spell_in_progress";
-                return result;
-            }
-        }
-
         result.result = ActionResult::Success;
         result.reason = "clear_idle_target_live_preflight_passed";
         return result;
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
-    {
-        ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        std::uint64_t const expectedSelection = context.bot.selectionGuid;
-        if (!actor || resolved.target || candidate.targetGuid ||
-            !expectedSelection ||
-            actor->GetSelectionGuid().GetRawValue() != expectedSelection ||
-            actor->GetTargetGuid().GetRawValue() != expectedSelection ||
-            actor->IsInCombat() || actor->GetVictim() ||
-            actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "clear_idle_target_context_changed_before_dispatch";
-            return result;
-        }
-
-        actor->SetSelectionGuid(ObjectGuid());
-        bool const cleared = actor->GetSelectionGuid().IsEmpty() &&
-            actor->GetTargetGuid().IsEmpty() && actor->GetVictim() == nullptr;
-        result.result = cleared ? ActionResult::Success : ActionResult::Failed;
-        result.reason = cleared
-            ? "clear_idle_target_cleared"
-            : "clear_idle_target_clear_failed";
-        return result;
-    }
-
-private:
     std::string m_name = "core_clear_idle_target";
 };
 } // namespace PartyBotEngine

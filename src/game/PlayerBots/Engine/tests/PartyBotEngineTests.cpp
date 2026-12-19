@@ -7,6 +7,7 @@
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
 #include "CoreActionRuntime.h"
+#include "ClearIdleTargetAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -936,6 +937,22 @@ public:
         startedResurrectionBotGuid = context.bot.guid;
         return startResurrectionSucceeds && spellId == resurrectionSpellId;
     }
+    char const* GetClearIdleTargetPreflightRejectionReason(
+        CoreCommandContext const& context, Guid expectedSelectionGuid) const override {
+        ++clearIdlePreflightCalls;
+        observedClearIdleSelectionGuid = expectedSelectionGuid;
+        observedClearIdleBotGuid = context.bot.guid;
+        observedClearIdleMapId = context.snapshot.mapId;
+        observedClearIdleNowMs = context.nowMs;
+        return clearIdlePreflightReason;
+    }
+    bool StartClearIdleTarget(
+        CoreCommandContext const& context, Guid expectedSelectionGuid) override {
+        ++clearIdleStartCalls;
+        if (GetClearIdleTargetPreflightRejectionReason(context, expectedSelectionGuid))
+            return false;
+        return clearIdleStartSucceeds;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -962,6 +979,14 @@ public:
     Guid startedResurrectionTargetGuid = 0;
     std::uint32_t startedResurrectionSpellId = 0;
     Guid startedResurrectionBotGuid = 0;
+    mutable std::uint32_t clearIdlePreflightCalls = 0;
+    std::uint32_t clearIdleStartCalls = 0;
+    char const* clearIdlePreflightReason = nullptr;
+    bool clearIdleStartSucceeds = true;
+    mutable Guid observedClearIdleSelectionGuid = 0;
+    mutable Guid observedClearIdleBotGuid = 0;
+    mutable std::uint32_t observedClearIdleMapId = 0;
+    mutable std::uint32_t observedClearIdleNowMs = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1181,6 +1206,57 @@ void TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts()
     assert(pending.completedCandidates.size() == 1);
     assert(pending.completedCandidates[0].reason == "test_core_action_executed");
     assert(runtime.resolveCalls == 2);
+}
+
+void TestClearIdleTargetActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 51;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    snapshot.epoch = 9;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 11;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.selectionGuid = 22;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1600);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    ClearIdleTargetAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 703;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "clear_idle_target_cleared");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.clearIdlePreflightCalls == 3);
+    assert(runtime.clearIdleStartCalls == 1);
+    assert(runtime.observedClearIdleSelectionGuid == bot.selectionGuid);
+    assert(runtime.observedClearIdleBotGuid == bot.guid);
+    assert(runtime.observedClearIdleMapId == snapshot.mapId);
+    assert(runtime.observedClearIdleNowMs == context.nowMs);
+
+    runtime.clearIdlePreflightReason = "clear_idle_target_spell_in_progress";
+    candidate.actionId = 704;
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Impossible);
+    assert(vetoed.reason == "clear_idle_target_spell_in_progress");
+    assert(runtime.clearIdleStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
 }
 
 void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
@@ -12762,6 +12838,7 @@ int main() {
     TestItemUseAggregateLateChildCannotBeatDeadline();
     TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
+    TestClearIdleTargetActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

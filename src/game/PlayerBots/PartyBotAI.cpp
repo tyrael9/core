@@ -2914,6 +2914,53 @@ PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
     return result;
 }
 
+char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedSelectionGuid) const
+{
+    if (!me || !me->IsInWorld() || !me->IsAlive() || !expectedSelectionGuid ||
+        !context.bot.online || !context.bot.alive ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.selectionGuid != expectedSelectionGuid)
+        return "clear_idle_target_actor_context_invalid";
+
+    Map* const map = me->GetMap();
+    if (!map || context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId())
+        return "clear_idle_target_snapshot_context_invalid";
+
+    if (me->GetSelectionGuid().GetRawValue() != expectedSelectionGuid ||
+        me->GetTargetGuid().GetRawValue() != expectedSelectionGuid)
+        return "clear_idle_target_live_selection_mismatch";
+
+    if (me->IsInCombat() || me->GetVictim() ||
+        me->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+        return "clear_idle_target_player_not_idle";
+
+    for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+    {
+        if (me->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+            return "clear_idle_target_spell_in_progress";
+    }
+
+    return nullptr;
+}
+
+bool PartyBotAI::StartClearIdleTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedSelectionGuid)
+{
+    if (GetClearIdleTargetPreflightRejectionReason(context, expectedSelectionGuid))
+        return false;
+
+    me->SetSelectionGuid(ObjectGuid());
+    return me->GetSelectionGuid().IsEmpty() &&
+        me->GetTargetGuid().IsEmpty() && me->GetVictim() == nullptr;
+}
+
 PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const

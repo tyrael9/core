@@ -25953,6 +25953,8 @@ private:
     std::string m_name = "simulator_candidate_trace_overflow";
 };
 
+bool IsF47BoundedItemUtilitySpell(SpellEntry const& spell);
+
 bool RunEngineCoreItemUseSmokeTest(Map& map)
 {
     static uint32 const MinorHealingPotionItemId = 118;
@@ -26306,6 +26308,12 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
             mutablePotionPrototype->Spells[spellSlot];
         mutablePotionPrototype->Spells[multiSpellSlot].SpellId = MultiSlotSpellId;
         mutablePotionPrototype->Spells[multiSpellSlot].SpellCharges = 2;
+        // Do not share the first spell's potion-category cooldown: the triggered
+        // child executes synchronously during prepare(), before the first
+        // non-triggered child's SpellEvent performs its later CheckCast().
+        mutablePotionPrototype->Spells[multiSpellSlot].SpellCategory = 0;
+        mutablePotionPrototype->Spells[multiSpellSlot].SpellCooldown = 0;
+        mutablePotionPrototype->Spells[multiSpellSlot].SpellCategoryCooldown = 0;
         multiPrototypeStackable = mutablePotionPrototype->Stackable;
 
         WorldSession multiSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);

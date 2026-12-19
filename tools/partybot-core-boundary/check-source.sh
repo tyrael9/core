@@ -427,9 +427,15 @@ movement_generic_files=(
     "$ROOT/src/game/Movement/PointMovementGenerator.h"
     "$ROOT/src/game/Movement/PointMovementGenerator.cpp"
     "$ROOT/src/game/AI/PlayerAI.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
 )
 if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovementResult|PlayerPointMovementResult|m_engineActionId|m_engineEncounterId|engineArrivalTolerance' "${movement_generic_files[@]}"; then
     echo "::error::Engine-specific movement correlation found in generic Core movement/AI APIs."
+    exit 1
+fi
+if grep -nE '\b(PartyBot|PlayerBots|PartyCoordinator|PartyBotEngine|ActionId|EncounterId)\b' "${movement_generic_files[@]}"; then
+    echo "::error::PartyBot policy/identity leaked into generic movement or observer APIs."
     exit 1
 fi
 
@@ -444,10 +450,29 @@ if grep -nE 'OnPointMovementFinished[[:space:]]*\([[:space:]]*Unit[[:space:]]*\*
     echo "::error::Point-movement observer must not transport a borrowed Unit pointer."
     exit 1
 fi
-if ! grep -Fq 'struct PointMovementFinishedObservation' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'std::uint64_t moverGuid' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'std::uint64_t mapLifetimeGeneration' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+movement_observation_block="$(sed -n '/^struct PointMovementFinishedObservation$/,/^};/p' "$ROOT/src/game/Maps/MapRuntimeObserver.h")"
+required_movement_fields=(
+    "std::uint64_t moverGuid"
+    "std::uint32_t mapId"
+    "std::uint32_t instanceId"
+    "std::uint64_t mapLifetimeGeneration"
+    "std::uint64_t requestIdentity"
+    "std::uint32_t pointId"
+    "bool naturalCompletion"
+    "float finalDistance"
+)
+if [[ -z "$movement_observation_block" ]] ||
+   grep -nE '[*&]|CoreRuntime::|PartyBot|PlayerBots' <<<"$movement_observation_block"; then
+    echo "::error::PointMovementFinishedObservation must remain a pointer-free scalar value type."
+    exit 1
+fi
+for field in "${required_movement_fields[@]}"; do
+    if ! grep -Fq "$field" <<<"$movement_observation_block"; then
+        echo "::error::PointMovementFinishedObservation is missing required field: $field"
+        exit 1
+    fi
+done
+if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
    ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
    ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
    ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
@@ -455,7 +480,7 @@ if ! grep -Fq 'struct PointMovementFinishedObservation' "$ROOT/src/game/Maps/Map
     echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
     exit 1
 fi
-echo "[CoreBoundary] PASS: point-movement completion observer is value-only and revalidated by mover GUID/Map lifetime."
+echo "[CoreBoundary] PASS: point-movement payload is pointer-free and the bridge revalidates mover GUID/Map lifetime."
 
 # Item-use observation carries actor GUIDs and strong Core identities; the
 # bridge resolves the actor on the owning Map thread and revalidates its binding.

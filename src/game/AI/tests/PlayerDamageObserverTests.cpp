@@ -2,6 +2,12 @@
 #include "Maps/MapRuntimeObserver.h"
 #include <cassert>
 #include <cstdint>
+#include <type_traits>
+static_assert(std::is_standard_layout<PointMovementFinishedObservation>::value,
+              "Point-movement observer payload must remain a standard-layout value type");
+static_assert(std::is_trivially_copyable<PointMovementFinishedObservation>::value,
+              "Point-movement observer payload must remain trivially copyable");
+
 namespace
 {
 class RecordingMapObserver final : public MapRuntimeObserver
@@ -193,6 +199,16 @@ int main()
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().reflectResult == 0);
     assert(mapObserverSecond.lastSpellTerminal.targetResults.front().critical);
     NotifyPointMovementFinished(movement);
+    assert(mapObserverSecond.movementFinished == 1);
+    assert(mapObserverSecond.lastMovement.moverGuid == 9100);
+    assert(mapObserverSecond.lastMovement.mapId == 44 &&
+           mapObserverSecond.lastMovement.instanceId == 55 &&
+           mapObserverSecond.lastMovement.mapLifetimeGeneration == 66);
+    assert(mapObserverSecond.lastMovement.requestIdentity == 8001);
+    assert(mapObserverSecond.lastMovement.pointId == 17);
+    assert(mapObserverSecond.lastMovement.naturalCompletion);
+    assert(mapObserverSecond.lastMovement.finalDistance == 0.75f);
+
     PointMovementFinishedObservation interruptedMovement = movement;
     interruptedMovement.requestIdentity = 8002;
     interruptedMovement.pointId = 19;

@@ -43,16 +43,22 @@ public:
 
 protected:
     ActionExecutionResult ValidateCoreCommand(
-        DecisionContext const& context, ActionCandidate const&) const override
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
+        if (!context.bot.alive || candidate.targetGuid ||
+            !context.bot.victimGuid || context.bot.currentSpellId)
+            return Reject(ActionResult::Impossible, "stop_auto_attack_snapshot_intent_invalid");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_auto_attack_command_runtime_missing");
         return ToExecutionResult(context.coreActionRuntime->InspectStopAutoAttack(
             context.GetCoreCommandContext(), context.bot.victimGuid));
     }
     ActionExecutionResult ExecuteCoreCommand(
-        DecisionContext& context, ActionCandidate const&) override
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
+        if (!context.bot.alive || candidate.targetGuid ||
+            !context.bot.victimGuid || context.bot.currentSpellId)
+            return Reject(ActionResult::Impossible, "stop_auto_attack_snapshot_intent_invalid");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_auto_attack_command_runtime_missing");
         CoreCommandContext const commandContext = context.GetCoreCommandContext();

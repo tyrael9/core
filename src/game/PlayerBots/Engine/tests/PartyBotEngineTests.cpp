@@ -1382,6 +1382,13 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     assert(runtime.observedStopAutoAttackMapId==snapshot.mapId&&runtime.observedStopAutoAttackNowMs==context.nowMs);
     assert(runtime.startedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.startedStopAutoAttackBotGuid==bot.guid);
     assert(runtime.resolveCalls==0);
+    candidate.targetGuid=99; candidate.actionId=711;
+    std::uint32_t const inspectCallsBeforeInvalidIntent=runtime.stopAutoAttackInspectCalls;
+    ActionExecutionResult const invalidIntent=action.ExecuteDetailed(context,candidate);
+    assert(invalidIntent.result==ActionResult::Impossible);
+    assert(invalidIntent.reason=="stop_auto_attack_snapshot_intent_invalid");
+    assert(runtime.stopAutoAttackInspectCalls==inspectCallsBeforeInvalidIntent);
+    candidate.targetGuid=0;
     runtime.stopAutoAttackInspectResult=ActionResult::Useless;
     runtime.stopAutoAttackInspectReason="stop_auto_attack_melee_already_stopped"; candidate.actionId=708;
     ActionExecutionResult const useless=action.ExecuteDetailed(context,candidate);

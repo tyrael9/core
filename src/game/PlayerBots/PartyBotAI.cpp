@@ -2949,7 +2949,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
         return failed;
     }
 
-    ActionId const expectedActionId = context.bot.currentSpellActionId;
+    PartyBotEngine::ActionId const expectedActionId = context.bot.currentSpellActionId;
     // Use Core's canonical interruption path. It owns Spell slot references,
     // delayed-event cleanup and re-entrant cancellation behavior.
     actor->InterruptSpell(spellType, true);

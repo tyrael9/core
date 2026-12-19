@@ -1768,6 +1768,103 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 
 void TestMovePointActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 57;
+    snapshot.mapId = 39;
+    snapshot.instanceId = 107;
+    snapshot.epoch = 15;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 17;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.inCombat = false;
+    bot.victimGuid = 0;
+    bot.currentSpellId = 0;
+    bot.x = 0.0f;
+    bot.y = 6.0f;
+    bot.z = 4.0f;
+    snapshot.members.push_back(bot);
+
+    PartyMemberSnapshot combatMember;
+    combatMember.guid = 18;
+    combatMember.mapId = snapshot.mapId;
+    combatMember.instanceId = snapshot.instanceId;
+    combatMember.online = true;
+    combatMember.alive = true;
+    combatMember.inCombat = true;
+    snapshot.members.push_back(combatMember);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    MovePointAction action(1.75f, 6.5f, 1.25f);
+    ActionCandidate candidate;
+    candidate.actionId = 0x10000002aULL;
+    candidate.targetGuid = 0;
+    candidate.hasDestination = true;
+    candidate.destinationX = 12.0f;
+    candidate.destinationY = 6.0f;
+    candidate.destinationZ = 4.0f;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "move_point_core_request_accepted");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.movePointInspectCalls == 3);
+    assert(runtime.movePointStartCalls == 1);
+    assert(runtime.observedMovePointActionId == candidate.actionId);
+    assert(runtime.observedMovePointPointId == 42u);
+    assert(runtime.observedMovePointBotGuid == bot.guid);
+    assert(runtime.observedMovePointMapId == snapshot.mapId);
+    assert(runtime.observedMovePointNowMs == context.nowMs);
+    assert(std::fabs(runtime.observedMovePointX - 12.0f) < 0.0001f);
+    assert(std::fabs(runtime.observedMovePointY - 6.0f) < 0.0001f);
+    assert(std::fabs(runtime.observedMovePointZ - 4.0f) < 0.0001f);
+    assert(std::fabs(runtime.observedMovePointArrivalTolerance - 1.75f) < 0.0001f);
+    assert(std::fabs(runtime.observedMovePointSpeed - 6.5f) < 0.0001f);
+    assert(std::fabs(runtime.observedMovePointFinalOrientation - 1.25f) < 0.0001f);
+    assert(runtime.startedMovePointActionId == candidate.actionId);
+    assert(runtime.startedMovePointPointId == 42u);
+    assert(runtime.startedMovePointBotGuid == bot.guid);
+    assert(std::fabs(runtime.startedMovePointX - 12.0f) < 0.0001f);
+    assert(std::fabs(runtime.startedMovePointArrivalTolerance - 1.75f) < 0.0001f);
+    assert(std::fabs(runtime.startedMovePointSpeed - 6.5f) < 0.0001f);
+    assert(std::fabs(runtime.startedMovePointFinalOrientation - 1.25f) < 0.0001f);
+
+    runtime.movePointInspectResult = ActionResult::Useless;
+    runtime.movePointInspectReason = "move_point_actor_would_replace_unrelated_movement";
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Useless);
+    assert(vetoed.reason == "move_point_actor_would_replace_unrelated_movement");
+    assert(runtime.movePointStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.actionId = 0;
+    ActionExecutionResult const missingId = action.ExecuteDetailed(context, candidate);
+    assert(missingId.result == ActionResult::Impossible);
+    assert(runtime.movePointStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    MovePointAction invalidTolerance(0.0f, 0.0f, -10.0f);
+    MovePointAction invalidSpeed(1.5f, -1.0f, -10.0f);
+    MovePointAction invalidOrientation(1.5f, 2.0f,
+        std::numeric_limits<float>::quiet_NaN());
+    candidate.actionId = 0x10000002aULL;
+    assert(!invalidTolerance.IsPossible(context, candidate, reason));
+    assert(!invalidSpeed.IsPossible(context, candidate, reason));
+    assert(!invalidOrientation.IsPossible(context, candidate, reason));
+}
 
 void TestMoveDistanceActionUsesResolverFreeCommand()
 {

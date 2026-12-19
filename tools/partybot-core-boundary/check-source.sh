@@ -1773,6 +1773,7 @@ if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "m_activeEngineActionId != actionId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionEncounterId != encounterId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionTargetGuid != 0" <<<"$move_point_production_block" ||
+   ! grep -Fq "MaNGOS::IsValidMapCoord(destinationX, destinationY, destinationZ)" <<<"$move_point_production_block" ||
    ! grep -Fq "ownerBindingGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "mapLifetimeGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "NotifyPointMovementTerminal(event)" <<<"$move_point_terminal_block" ||

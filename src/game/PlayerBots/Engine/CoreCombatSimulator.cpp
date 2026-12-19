@@ -34849,7 +34849,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot staleSnapshot = makeSnapshot(0xF451u);
     PartyCoordinator staleCoordinator;
     DecisionContext staleContext(staleSnapshot, staleSnapshot.members[0], staleCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport staleReport = engine.Evaluate(staleContext);
     bool const staleSelected = staleReport.selectedIndices.size() == 1;
     if (staleSelected) engine.ExecuteSelected(staleContext, staleReport);
@@ -34868,7 +34868,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot pointSnapshot = makeSnapshot(0xF453u);
     PartyCoordinator pointCoordinator;
     DecisionContext pointContext(pointSnapshot, pointSnapshot.members[0], pointCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = point && stackedChase && pointReport.selectedIndices.size() == 1;
     if (pointSelected) engine.ExecuteSelected(pointContext, pointReport);
@@ -34893,7 +34893,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot raceSnapshot = makeSnapshot(0xF454u);
     PartyCoordinator raceCoordinator;
     DecisionContext raceContext(raceSnapshot, raceSnapshot.members[0], raceCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport raceReport = engine.Evaluate(raceContext);
     bool const raceSelected = raceReport.selectedIndices.size() == 1;
     bool const replacementAttack = bot->Attack(replacement.creature, true);

@@ -53,6 +53,26 @@ public:
         return result;
     }
 
+    // Cancel a native Chase only while it still targets the Bot's live victim.
+    // The host owns Chase/Follow stack inspection, movement expiry and combat-state
+    // postconditions; Engine transports only the expected victim GUID.
+    virtual CoreCommandResult InspectStopChase(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "stop_chase_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartStopChase(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "stop_chase_command_unavailable";
+        return result;
+    }
+
     // Face an already-selected hostile using Core's native orientation spline.
     // Engine supplies only the hostile GUID; the owning-Map host resolves and
     // revalidates live state before calling SetFacingToObject.

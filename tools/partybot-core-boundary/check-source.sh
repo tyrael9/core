@@ -135,6 +135,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
     "$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopPointMovementAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -1614,4 +1615,31 @@ if ! grep -Fq "InspectStopPointMovement" "$command_runtime" ||
 fi
 echo "[CoreBoundary] PASS: StopPointMovementAction is resolver-free; owning-Map host revalidates exact request/generator identity and expires only the requested movement."
  
+
+stop_chase_action="$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
+production_stop_chase_block="$(sed -n '/PartyBotAI::InspectStopChase(/,/PartyBotAI::InspectStopFollowing(/p' "$partybot_ai_source")"
+simulator_stop_chase_block="$(sed -n '/CoreCommandResult InspectStopChase(/,/CoreCommandResult InspectStopFollowing(/p' "$core_combat_simulator_source")"
+stop_chase_fixture="$(sed -n '/bool RunEngineCoreStopChaseSmokeTest(Map& map)/,/bool RunEngineCoreMoveDistanceSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+if ! grep -Fq "InspectStopChase" "$command_runtime" ||
+   ! grep -Fq "StartStopChase" "$command_runtime" ||
+   ! grep -Fq "InspectStopChase" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopChase" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopChase" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopChase" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopChase(" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "StartStopChase(" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "GetThreatManager()" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "GetAttackers()" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_stop_chase_block" ||
+   [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime, nullptr)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
+   grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime)' <<<"$stop_chase_fixture" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_chase_action"; then
+    echo "::error::StopChaseAction must be a resolver-free GUID command; owning-Map hosts own Chase/Follow stack inspection, native expiry and full combat/threat/spell state-preservation checks."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: StopChaseAction is resolver-free; production and simulator hosts preserve Chase/Follow expiry semantics and reject unrelated/stale movement."
+
 echo "[CoreBoundary] PASS: passive observer contract tests"

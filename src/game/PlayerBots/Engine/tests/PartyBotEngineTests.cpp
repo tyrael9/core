@@ -13,6 +13,7 @@
 #include "StopAutoAttackAction.h"
 #include "StopUnattackableTargetAction.h"
 #include "StopFollowingAction.h"
+#include "StopChaseAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1102,6 +1103,33 @@ public:
         result.reason = stopPointStartReason;
         return result;
     }
+    CoreCommandResult InspectStopChase(
+        CoreCommandContext const& context, Guid expectedVictimGuid) const override
+    {
+        ++stopChaseInspectCalls;
+        observedStopChaseVictimGuid = expectedVictimGuid;
+        observedStopChaseBotGuid = context.bot.guid;
+        observedStopChaseMapId = context.snapshot.mapId;
+        observedStopChaseNowMs = context.nowMs;
+        CoreCommandResult result;
+        result.result = stopChaseInspectResult;
+        result.reason = stopChaseInspectReason;
+        return result;
+    }
+    CoreCommandResult StartStopChase(
+        CoreCommandContext const& context, Guid expectedVictimGuid) override
+    {
+        ++stopChaseStartCalls;
+        startedStopChaseVictimGuid = expectedVictimGuid;
+        startedStopChaseBotGuid = context.bot.guid;
+        CoreCommandResult const current = InspectStopChase(context, expectedVictimGuid);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = stopChaseStartResult;
+        result.reason = stopChaseStartReason;
+        return result;
+    }
     CoreCommandResult InspectStopFollowing(
         CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
     {
@@ -1208,6 +1236,19 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t stopChaseInspectCalls = 0;
+    std::uint32_t stopChaseStartCalls = 0;
+    ActionResult stopChaseInspectResult = ActionResult::Success;
+    char const* stopChaseInspectReason = "stop_chase_live_preflight_passed";
+    ActionResult stopChaseStartResult = ActionResult::Success;
+    char const* stopChaseStartReason =
+        "stop_chase_expired_targeted_movement_preserving_combat";
+    mutable Guid observedStopChaseVictimGuid = 0;
+    mutable Guid observedStopChaseBotGuid = 0;
+    mutable std::uint32_t observedStopChaseMapId = 0;
+    mutable std::uint32_t observedStopChaseNowMs = 0;
+    Guid startedStopChaseVictimGuid = 0;
+    Guid startedStopChaseBotGuid = 0;
     mutable std::uint32_t stopFollowingInspectCalls = 0;
     std::uint32_t stopFollowingStartCalls = 0;
     ActionResult stopFollowingInspectResult = ActionResult::Success;
@@ -1510,6 +1551,87 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 }
 
 
+
+void TestStopChaseActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 56;
+    snapshot.mapId = 38;
+    snapshot.instanceId = 106;
+    snapshot.epoch = 14;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 16;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.victimGuid = 27;
+    bot.chaseTargetGuid = 27;
+    snapshot.members.push_back(bot);
+
+    HostileSnapshot hostile;
+    hostile.guid = 27;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    StopChaseAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 722;
+    candidate.targetGuid = hostile.guid;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const stopped = action.ExecuteDetailed(context, candidate);
+    assert(stopped.result == ActionResult::Success);
+    assert(stopped.reason ==
+           "stop_chase_expired_targeted_movement_preserving_combat");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.stopChaseInspectCalls == 3);
+    assert(runtime.stopChaseStartCalls == 1);
+    assert(runtime.observedStopChaseVictimGuid == hostile.guid);
+    assert(runtime.observedStopChaseBotGuid == bot.guid);
+    assert(runtime.observedStopChaseMapId == snapshot.mapId);
+    assert(runtime.observedStopChaseNowMs == context.nowMs);
+    assert(runtime.startedStopChaseVictimGuid == hostile.guid);
+    assert(runtime.startedStopChaseBotGuid == bot.guid);
+
+    candidate.actionId = 723;
+    candidate.targetGuid = 99;
+    std::uint32_t const beforeMalformed = runtime.stopChaseInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason == "stop_chase_snapshot_victim_or_chase_invalid");
+    assert(runtime.stopChaseInspectCalls == beforeMalformed);
+    assert(runtime.stopChaseStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = hostile.guid;
+    candidate.actionId = 724;
+    runtime.stopChaseInspectResult = ActionResult::Useless;
+    runtime.stopChaseInspectReason = "stop_chase_no_current_chase";
+    ActionExecutionResult const stale = action.ExecuteDetailed(context, candidate);
+    assert(stale.result == ActionResult::Useless);
+    assert(stale.reason == "stop_chase_no_current_chase");
+    assert(runtime.stopChaseStartCalls == 1);
+
+    runtime.stopChaseInspectResult = ActionResult::Success;
+    runtime.stopChaseStartResult = ActionResult::Failed;
+    runtime.stopChaseStartReason = "stop_chase_expiry_postcondition_failed";
+    candidate.actionId = 725;
+    ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
+    assert(failed.result == ActionResult::Failed);
+    assert(failed.reason == "stop_chase_expiry_postcondition_failed");
+    assert(runtime.resolveCalls == 0);
+}
 void TestStopPointMovementActionUsesResolverFreeCommand()
 {
     PartySnapshot snapshot;
@@ -13501,6 +13623,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestStopChaseActionUsesResolverFreeCommand();
     TestStopPointMovementActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();

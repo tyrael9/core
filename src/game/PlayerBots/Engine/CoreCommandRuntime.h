@@ -158,8 +158,9 @@ public:
     { return false; }
 
     // Revalidate and cancel only the exact Engine-owned current Spell
-    // represented by the value snapshot. SpellRuntimeId, Spell* and Player*
-    // remain inside the owning-Map host; Engine transports only spell ID.
+    // represented by the value snapshot. Opaque Core runtime identity and
+    // borrowed gameplay objects remain inside the owning-Map host; Engine
+    // transports only the scalar spell ID.
     virtual CoreCommandResult InspectCancelOwnCast(
         CoreCommandContext const&, std::uint32_t) const
     {

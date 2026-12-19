@@ -128,6 +128,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
@@ -198,6 +199,33 @@ if [[ -z "$simulator_runtime_block" ]] ||
 fi
 echo "[CoreBoundary] PASS: production and simulator hosts implement the GUID-only hostile-selection command."
 echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
+attack_target_action="$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
+if ! grep -Fq "InspectAttackTarget" "$command_runtime" ||
+   ! grep -Fq "StartAttackTarget" "$command_runtime" ||
+   ! grep -Fq "PartyBotAI::InspectAttackTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartAttackTarget" "$partybot_ai_source" ||
+   ! grep -Fq "InspectAttackTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartAttackTarget" "$partybot_ai_header" ||
+   ! grep -Fq "GetDpsMainTankAssistPreflightRejectionReason" "$partybot_ai_source" ||
+   ! grep -Fq "IsLiveCrowdControlProtected(target)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->CanAttack(target)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->Attack(target, true)" "$partybot_ai_source" ||
+   grep -nE 'GetDpsMainTankAssistPreflightRejectionReason|IsLiveCrowdControlProtected|CanAttack|Attack[[:space:]]*\(|GetVictim|GetSelectionGuid|GetTargetGuid|GetHealth|GetThreatManager|IsMounted|HasAuraType|HasUnitState' "$attack_target_action"; then
+    echo "::error::AttackTarget must send only scalar GUID intents; the owning-Map production host owns MainTank, live CC/attackability and native Attack validation."
+    exit 1
+fi
+if [[ -z "$simulator_runtime_block" ]] ||
+   ! grep -Fq "InspectAttackTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartAttackTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'GetDpsMainTankAssistPreflightRejectionReason(' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'IsLiveCrowdControlProtected(target)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->Attack(target, true)' <<<"$simulator_runtime_block"; then
+    echo "::error::SimulatorCoreActionRuntime must mirror the owning-Map AttackTarget command contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: AttackTargetAction is resolver-free and production/simulator hosts own native Attack validation."
 
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||

@@ -30,6 +30,7 @@
 #include "PlayerBots/Engine/FaceTargetAction.h"
 #include "PlayerBots/Engine/StopFollowingAction.h"
 #include "PlayerBots/Engine/AttackTargetAction.h"
+#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/DpsAssistTrigger.h"
 #include "PlayerBots/Engine/TankThreatTrigger.h"
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
@@ -2567,6 +2568,137 @@ public:
         actor->SetSelectionGuid(target->GetObjectGuid());
         return actor->GetSelectionGuid().GetRawValue() == targetGuid &&
             actor->GetTargetGuid().GetRawValue() == targetGuid;
+    }
+
+    CoreCommandResult InspectAttackTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        Guid mainTankAssistGuid) const override
+    {
+        auto reject = [](ActionResult result, char const* reason)
+        {
+            CoreCommandResult value;
+            value.result = result;
+            value.reason = reason;
+            return value;
+        };
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive ||
+            !context.bot.guid ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            !targetGuid || targetGuid == context.bot.guid)
+            return reject(ActionResult::Impossible, "attack_target_actor_context_invalid");
+
+        if (context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId)
+            return reject(ActionResult::Impossible, "attack_target_snapshot_context_invalid");
+
+        ObjectGuid const expectedTarget(targetGuid);
+        Unit* target = m_map.GetUnit(expectedTarget);
+        if (!target || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetObjectGuid() != expectedTarget ||
+            target->GetMap() != &m_map ||
+            target->GetMapId() != context.snapshot.mapId ||
+            target->GetInstanceId() != context.snapshot.instanceId)
+            return reject(ActionResult::Impossible, "attack_target_live_target_invalid");
+
+        if (context.bot.selectionGuid != targetGuid ||
+            actor->GetSelectionGuid() != expectedTarget ||
+            actor->GetTargetGuid() != expectedTarget)
+            return reject(ActionResult::Impossible, "attack_target_live_selection_mismatch");
+
+        if (mainTankAssistGuid)
+        {
+            char const* const assistRejection =
+                GetDpsMainTankAssistPreflightRejectionReason(
+                    context, mainTankAssistGuid, targetGuid);
+            if (assistRejection)
+                return reject(ActionResult::Impossible, assistRejection);
+        }
+
+        if (IsLiveCrowdControlProtected(target))
+            return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
+
+        if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+            (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+            !actor->CanAttack(target))
+            return reject(ActionResult::Impossible, "attack_target_not_attackable");
+
+        if (actor->HasUnitState(
+                UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
+            return reject(ActionResult::Useless, "attack_target_actor_cannot_attack");
+
+        if (actor->HasAuraType(SPELL_AURA_MOD_UNATTACKABLE))
+            return reject(ActionResult::Useless, "attack_target_actor_unattackable_aura");
+
+        if (actor->IsMounted())
+            return reject(ActionResult::Useless, "attack_target_actor_mounted");
+
+        if (actor->GetVictim() == target)
+            return reject(ActionResult::Useless, "attack_target_already_current_victim");
+
+        return reject(ActionResult::Success, "attack_target_live_preflight_passed");
+    }
+
+    CoreCommandResult StartAttackTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        Guid mainTankAssistGuid) override
+    {
+        CoreCommandResult const preflight =
+            InspectAttackTarget(context, targetGuid, mainTankAssistGuid);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        ObjectGuid const expectedTarget(targetGuid);
+        Unit* const target = m_map.GetUnit(expectedTarget);
+        if (!actor || !target || actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId ||
+            target->GetMap() != &m_map ||
+            target->GetObjectGuid() != expectedTarget ||
+            actor->GetSelectionGuid() != expectedTarget ||
+            actor->GetTargetGuid() != expectedTarget)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Failed;
+            failed.reason = "attack_target_live_state_lost_before_command";
+            return failed;
+        }
+
+        uint32 const targetHealthBefore = target->GetHealth();
+        Creature* const targetCreature = target->ToCreature();
+        bool const tracksThreat =
+            targetCreature && targetCreature->CanHaveThreatList();
+        float const threatBefore = tracksThreat
+            ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+
+        bool const accepted = actor->Attack(target, true);
+        float const threatAfter = tracksThreat
+            ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+        bool const noImmediateEffect =
+            target->GetHealth() == targetHealthBefore &&
+            (!tracksThreat || std::fabs(threatAfter - threatBefore) <= 0.001f);
+        bool const selectedTargetPreserved =
+            actor->GetSelectionGuid() == expectedTarget &&
+            actor->GetTargetGuid() == expectedTarget;
+        bool const started = accepted && actor->GetVictim() == target &&
+            selectedTargetPreserved && noImmediateEffect;
+
+        CoreCommandResult result;
+        result.result = started ? ActionResult::Success : ActionResult::Failed;
+        result.reason = started
+            ? "attack_target_auto_attack_request_accepted"
+            : "attack_target_core_attack_postcondition_failed";
+        return result;
     }
 
     CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override
@@ -32239,8 +32371,8 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] PASS: DismountForCombatAction used Player::Unmount only for a selected live hostile, preserved combat/selection/health/threat, rejected stale mount and target facts, and skipped taxi flight.");
 
-    // F43: execute a generic CoreAction against an already-selected hostile.
-    // The fixture observes the synchronous Core request, stale-snapshot rejection
+    // F43: execute a command-only auto-attack request against an already-selected hostile.
+    // The fixture observes the owning-Map host request, stale-snapshot rejection
     // and a live selection race. It does not use PartyBotAI::AttackStart.
     PartySnapshot attackSnapshot = snapshot;
     attackSnapshot.epoch++;
@@ -33156,7 +33288,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: StopAutoAttackAction used the snapshot victim GUID and live Core AttackStop, preserved selection/combat and unchanged health/threat, and rejected a different live victim without calling CombatStop.");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: AttackTargetAction used the CoreAction live resolver and CanAttack preflight, accepted only the selected hostile, rejected stale-friendly and selection-drift requests, and created no synchronous damage/threat or Legacy fallback.");
+             "[PartyBotSimulator] PASS: AttackTargetAction dispatched only GUIDs through the owning-Map command host, which enforced live selection/CC/CanAttack preflight, accepted only the selected hostile, rejected stale-friendly and selection-drift requests, and created no synchronous damage/threat or Legacy fallback.");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: FaceTargetAction used snapshot geometry to face a live selected hostile, skipped an already-facing target, and rejected stale-friendly and moving actors without disturbing position, movement or combat state.");
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
@@ -37421,7 +37553,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                                 staleDispatchExecution.actionResult ==
                                     ActionResult::Impossible &&
                                 staleDispatchExecution.reason ==
-                                    "core_action_target_not_found_on_actor_map";
+                                    "attack_target_live_target_invalid";
                             tankMultiTargetStaleDispatchPriorVictimsPreserved =
                                 bot->GetVictim() == thirdPeelTarget.creature &&
                                 healerPeelTarget.creature->IsAlive() &&
@@ -38840,7 +38972,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
         cleaned ? 1u : 0u);
     if (tankMultiTargetStaleDispatchPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and CoreActionRuntime re-resolution rejected the retained candidate with core_action_target_not_found_on_actor_map without attack side effects or changes to earlier Tank victims.");
+            "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and the owning-Map command host rejected the retained GUID with attack_target_live_target_invalid without attack side effects or changes to earlier Tank victims.");
     bool const tankMultiHostileIsolationPassed = tankRecoveryPassed &&
         tankSecondAddThreatSeeded && tankSecondAddSnapshotValid &&
         tankSecondAddCandidateObserved && tankSecondAddPreserved &&

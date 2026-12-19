@@ -64,6 +64,26 @@ public:
         return "dps_assist_main_tank_live_preflight_unavailable";
     }
 
+    // Start native auto-attack against the already-selected hostile. Engine
+    // passes only value IDs; the owning-Map host rechecks selection, MainTank
+    // assist ownership, live CC/attackability and Core's Attack postconditions.
+    virtual CoreCommandResult InspectAttackTarget(
+        CoreCommandContext const&, Guid, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "attack_target_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartAttackTarget(
+        CoreCommandContext const&, Guid, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "attack_target_command_unavailable";
+        return result;
+    }
+
     // Select a value-snapshot hostile through a GUID-only host command. The
     // host re-resolves and validates the live target immediately before mutation.
     virtual char const* GetSelectHostileTargetPreflightRejectionReason(

@@ -2978,6 +2978,145 @@ bool PartyBotAI::StartSelectHostileTarget(
         me->GetTargetGuid().GetRawValue() == targetGuid;
 }
 
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectAttackTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid,
+    PartyBotEngine::Guid mainTankAssistGuid) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    auto reject = [](ActionResult result, char const* reason)
+    {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+
+    Player* const actor = me;
+    if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+        !context.bot.online || !context.bot.alive ||
+        !context.bot.guid ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !targetGuid || targetGuid == context.bot.guid)
+        return reject(ActionResult::Impossible, "attack_target_actor_context_invalid");
+
+    Map* const map = actor->GetMap();
+    if (!map || context.bot.mapId != context.snapshot.mapId ||
+        context.bot.instanceId != context.snapshot.instanceId ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        map->GetId() != context.snapshot.mapId ||
+        map->GetInstanceId() != context.snapshot.instanceId)
+        return reject(ActionResult::Impossible, "attack_target_snapshot_context_invalid");
+
+    ObjectGuid const expectedTarget(targetGuid);
+    Unit* const target = map->GetUnit(expectedTarget);
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetObjectGuid() != expectedTarget ||
+        target->GetMap() != map ||
+        target->GetMapId() != context.snapshot.mapId ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+        return reject(ActionResult::Impossible, "attack_target_live_target_invalid");
+
+    if (context.bot.selectionGuid != targetGuid ||
+        actor->GetSelectionGuid() != expectedTarget ||
+        actor->GetTargetGuid() != expectedTarget)
+        return reject(ActionResult::Impossible, "attack_target_live_selection_mismatch");
+
+    if (mainTankAssistGuid)
+    {
+        char const* const assistRejection =
+            GetDpsMainTankAssistPreflightRejectionReason(
+                context, mainTankAssistGuid, targetGuid);
+        if (assistRejection)
+            return reject(ActionResult::Impossible, assistRejection);
+    }
+
+    if (IsLiveCrowdControlProtected(target))
+        return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
+
+    if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+        (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+        !actor->CanAttack(target))
+        return reject(ActionResult::Impossible, "attack_target_not_attackable");
+
+    if (actor->HasUnitState(
+            UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return reject(ActionResult::Useless, "attack_target_actor_cannot_attack");
+
+    // Unit::Attack may strip this aura implicitly. Refuse instead of silently
+    // changing the Bot's defensive state as a side effect of an attack request.
+    if (actor->HasAuraType(SPELL_AURA_MOD_UNATTACKABLE))
+        return reject(ActionResult::Useless, "attack_target_actor_unattackable_aura");
+
+    // Core Unit::Attack rejects mounted Players; report the condition explicitly.
+    if (actor->IsMounted())
+        return reject(ActionResult::Useless, "attack_target_actor_mounted");
+
+    if (actor->GetVictim() == target)
+        return reject(ActionResult::Useless, "attack_target_already_current_victim");
+
+    return reject(ActionResult::Success, "attack_target_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartAttackTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid,
+    PartyBotEngine::Guid mainTankAssistGuid)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+
+    CoreCommandResult const preflight =
+        InspectAttackTarget(context, targetGuid, mainTankAssistGuid);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    ObjectGuid const expectedTarget(targetGuid);
+    Unit* const target = map ? map->GetUnit(expectedTarget) : nullptr;
+    if (!actor || !map || !target || actor->GetMap() != map ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        target->GetMap() != map || target->GetObjectGuid() != expectedTarget ||
+        actor->GetSelectionGuid() != expectedTarget ||
+        actor->GetTargetGuid() != expectedTarget)
+    {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Failed;
+        failed.reason = "attack_target_live_state_lost_before_command";
+        return failed;
+    }
+
+    uint32 const targetHealthBefore = target->GetHealth();
+    Creature* const targetCreature = target->ToCreature();
+    bool const tracksThreat =
+        targetCreature && targetCreature->CanHaveThreatList();
+    float const threatBefore = tracksThreat
+        ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+
+    bool const accepted = actor->Attack(target, true);
+    float const threatAfter = tracksThreat
+        ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+    bool const noImmediateEffect =
+        target->GetHealth() == targetHealthBefore &&
+        (!tracksThreat || std::fabs(threatAfter - threatBefore) <= 0.001f);
+    bool const selectedTargetPreserved =
+        actor->GetSelectionGuid() == expectedTarget &&
+        actor->GetTargetGuid() == expectedTarget;
+    bool const started = accepted && actor->GetVictim() == target &&
+        selectedTargetPreserved && noImmediateEffect;
+
+    CoreCommandResult result;
+    result.result = started ? ActionResult::Success : ActionResult::Failed;
+    result.reason = started
+        ? "attack_target_auto_attack_request_accepted"
+        : "attack_target_core_attack_postcondition_failed";
+    return result;
+}
+
 char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid expectedSelectionGuid) const

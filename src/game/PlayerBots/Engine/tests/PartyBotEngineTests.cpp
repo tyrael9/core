@@ -7,6 +7,7 @@
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
 #include "CoreActionRuntime.h"
+#include "AttackTargetAction.h"
 #include "ClearIdleTargetAction.h"
 #include "SelectHostileTargetAction.h"
 #include "StopAutoAttackAction.h"
@@ -972,6 +973,54 @@ public:
             return false;
         return selectTargetStartSucceeds;
     }
+    char const* GetDpsMainTankAssistPreflightRejectionReason(
+        CoreCommandContext const& context, Guid mainTankGuid,
+        Guid targetGuid) const override {
+        ++attackTargetAssistPreflightCalls;
+        observedAttackTargetAssistGuid = mainTankGuid;
+        observedAttackTargetAssistTargetGuid = targetGuid;
+        observedAttackTargetAssistBotGuid = context.bot.guid;
+        return attackTargetAssistPreflightReason;
+    }
+    CoreCommandResult InspectAttackTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        Guid mainTankAssistGuid) const override {
+        ++attackTargetInspectCalls;
+        observedAttackTargetGuid = targetGuid;
+        observedAttackTargetMainTankAssistGuid = mainTankAssistGuid;
+        observedAttackTargetBotGuid = context.bot.guid;
+        observedAttackTargetMapId = context.snapshot.mapId;
+        observedAttackTargetNowMs = context.nowMs;
+        if (mainTankAssistGuid) {
+            char const* const rejection = GetDpsMainTankAssistPreflightRejectionReason(
+                context, mainTankAssistGuid, targetGuid);
+            if (rejection) {
+                CoreCommandResult rejected;
+                rejected.result = ActionResult::Impossible;
+                rejected.reason = rejection;
+                return rejected;
+            }
+        }
+        CoreCommandResult result;
+        result.result = attackTargetInspectResult;
+        result.reason = attackTargetInspectReason;
+        return result;
+    }
+    CoreCommandResult StartAttackTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        Guid mainTankAssistGuid) override {
+        ++attackTargetStartCalls;
+        startedAttackTargetGuid = targetGuid;
+        startedAttackTargetMainTankAssistGuid = mainTankAssistGuid;
+        CoreCommandResult const current =
+            InspectAttackTarget(context, targetGuid, mainTankAssistGuid);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = attackTargetStartResult;
+        result.reason = attackTargetStartReason;
+        return result;
+    }
     CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override {
         ++stopAutoAttackInspectCalls; observedStopAutoAttackVictimGuid=victimGuid;
         observedStopAutoAttackBotGuid=context.bot.guid; observedStopAutoAttackMapId=context.snapshot.mapId;
@@ -1026,6 +1075,24 @@ public:
     mutable std::uint32_t observedSelectTargetMapId = 0;
     mutable std::uint32_t observedSelectTargetNowMs = 0;
     Guid startedSelectTargetGuid = 0;
+    mutable std::uint32_t attackTargetInspectCalls = 0;
+    std::uint32_t attackTargetStartCalls = 0;
+    mutable std::uint32_t attackTargetAssistPreflightCalls = 0;
+    ActionResult attackTargetInspectResult = ActionResult::Success;
+    char const* attackTargetInspectReason = "attack_target_live_preflight_passed";
+    ActionResult attackTargetStartResult = ActionResult::Success;
+    char const* attackTargetStartReason = "attack_target_auto_attack_request_accepted";
+    char const* attackTargetAssistPreflightReason = nullptr;
+    mutable Guid observedAttackTargetGuid = 0;
+    mutable Guid observedAttackTargetMainTankAssistGuid = 0;
+    mutable Guid observedAttackTargetBotGuid = 0;
+    mutable Guid observedAttackTargetAssistGuid = 0;
+    mutable Guid observedAttackTargetAssistTargetGuid = 0;
+    mutable Guid observedAttackTargetAssistBotGuid = 0;
+    mutable std::uint32_t observedAttackTargetMapId = 0;
+    mutable std::uint32_t observedAttackTargetNowMs = 0;
+    Guid startedAttackTargetGuid = 0;
+    Guid startedAttackTargetMainTankAssistGuid = 0;
     mutable std::uint32_t stopAutoAttackInspectCalls=0;
     std::uint32_t stopAutoAttackStartCalls=0;
     ActionResult stopAutoAttackInspectResult=ActionResult::Success;
@@ -1362,6 +1429,101 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "select_hostile_target_not_attackable");
     assert(runtime.selectTargetStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+}
+
+void TestAttackTargetActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 54;
+    snapshot.mapId = 36;
+    snapshot.instanceId = 104;
+    snapshot.epoch = 12;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 14;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.selectionGuid = 25;
+    snapshot.members.push_back(bot);
+
+    HostileSnapshot hostile;
+    hostile.guid = 25;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    AttackTargetAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 712;
+    candidate.targetGuid = hostile.guid;
+    candidate.mainTankAssistGuid = 26;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "attack_target_auto_attack_request_accepted");
+    assert(runtime.attackTargetInspectCalls == 3);
+    assert(runtime.attackTargetStartCalls == 1);
+    assert(runtime.attackTargetAssistPreflightCalls == 3);
+    assert(runtime.observedAttackTargetGuid == hostile.guid);
+    assert(runtime.observedAttackTargetMainTankAssistGuid == candidate.mainTankAssistGuid);
+    assert(runtime.observedAttackTargetBotGuid == bot.guid);
+    assert(runtime.observedAttackTargetMapId == snapshot.mapId);
+    assert(runtime.observedAttackTargetNowMs == context.nowMs);
+    assert(runtime.observedAttackTargetAssistGuid == candidate.mainTankAssistGuid);
+    assert(runtime.observedAttackTargetAssistTargetGuid == hostile.guid);
+    assert(runtime.observedAttackTargetAssistBotGuid == bot.guid);
+    assert(runtime.startedAttackTargetGuid == hostile.guid);
+    assert(runtime.startedAttackTargetMainTankAssistGuid == candidate.mainTankAssistGuid);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.attackTargetInspectResult = ActionResult::Useless;
+    runtime.attackTargetInspectReason = "attack_target_actor_mounted";
+    candidate.actionId = 713;
+    ActionExecutionResult const useless = action.ExecuteDetailed(context, candidate);
+    assert(useless.result == ActionResult::Useless);
+    assert(useless.reason == "attack_target_actor_mounted");
+    assert(runtime.attackTargetStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.attackTargetInspectResult = ActionResult::Impossible;
+    runtime.attackTargetInspectReason = "attack_target_live_selection_mismatch";
+    candidate.actionId = 714;
+    ActionExecutionResult const stale = action.ExecuteDetailed(context, candidate);
+    assert(stale.result == ActionResult::Impossible);
+    assert(stale.reason == "attack_target_live_selection_mismatch");
+    assert(runtime.attackTargetStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.attackTargetInspectResult = ActionResult::Success;
+    runtime.attackTargetStartResult = ActionResult::Failed;
+    runtime.attackTargetStartReason = "attack_target_core_attack_postcondition_failed";
+    candidate.actionId = 715;
+    ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
+    assert(failed.result == ActionResult::Failed);
+    assert(failed.reason == "attack_target_core_attack_postcondition_failed");
+    assert(runtime.attackTargetStartCalls == 2);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.actionId = 716;
+    candidate.targetGuid = 99;
+    std::uint32_t const inspectionsBeforeMalformedIntent = runtime.attackTargetInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason == "attack_target_not_selected_live_hostile_snapshot");
+    assert(runtime.attackTargetInspectCalls == inspectionsBeforeMalformedIntent);
+    assert(runtime.attackTargetStartCalls == 2);
     assert(runtime.resolveCalls == 0);
 }
 
@@ -12988,6 +13150,7 @@ int main() {
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();
+    TestAttackTargetActionUsesResolverFreeCommand();
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();

@@ -348,3 +348,8 @@ After CBA-0 through CBA-2 close, resume the Phase 6 H3/H5 safety roadmap, then t
 
 
 The exact-victim melee-stop operation is command-only: Engine carries the observed victim GUID and snapshot intent; the owning-Map host validates live attack state and invokes native AttackStop(). The result contract preserves Useless, Impossible, Failed and Success so a stale victim cannot be confused with a completed stop.
+
+
+## AttackTargetAction command-only boundary
+
+`AttackTargetAction` is now a `CoreCommandAction`: Engine policy retains snapshot hostility, crowd-control protection, current hostile lease and selected-target checks, and sends only the target GUID plus the MainTank-assist GUID. Production `PartyBotAI` and `SimulatorCoreActionRuntime` independently re-resolve the actor and target on their owning Map, validate Bot/snapshot Map and instance identity, exact live selection/target, Group MainTank assist, live CC, GM/evade and `CanAttack`, actor lost-control/unattackable/mounted state, and current victim state. The host alone invokes native `Player::Attack(target, true)` and verifies victim/selection plus unchanged target health/threat. This is an auto-attack request only; subsequent swings and damage/threat remain owned by Core's normal combat update. The action no longer includes Core gameplay headers or accesses `CoreActionResolver`. Source integration is complete; fresh ARM64/5875 and Trusted simulator evidence is pending, and the Architecture Gate remains open.

@@ -1857,3 +1857,10 @@ Parent CI: PR-safe [#6152](https://github.com/tyrael9/core/actions/runs/50449503
 The PartyBot workflow uses actions/cache/restore@v4 before Configure and an explicit actions/cache/save@v4 immediately after the ARM64 server/realm/simulator build succeeds, before the Trusted-only Core-backed simulator starts. This is intentional: simulator/runtime failures must not prevent successful compiler outputs from being saved for the next push. The cache key and restore-key scope remain based on runner OS/architecture and github.ref, so push and PR merge refs keep their existing cache separation.
 
 The regression was visible in Trusted #6151 versus PR-safe #6152 on the same source head: Trusted restored about 538 MB and recorded 169/611 ccache hits (27.66%), while PR-safe restored about 965 MB and recorded 605/611 hits (99.02%). Trusted later failed in the simulator, so the old post-job cache save was skipped. The explicit pre-simulator save closes that failure path without skipping or weakening any tests. The first run after this change may still compile with the older branch cache; its successful build should seed the new commit key for subsequent Trusted runs.
+
+
+### AttackTargetAction command boundary
+
+The pure C++14 suite requires `AttackTargetAction` to run with `DecisionContext::coreActionResolver == nullptr`, forward only target/MainTank-assist GUIDs, preserve host Success/Useless/Impossible/Failed results, and reject malformed snapshot intent before calling the host. The source ratchet rejects Core gameplay includes, resolver references and live Unit/Player reads or mutations in the Engine action, and requires matching production and simulator owning-Map host methods.
+
+Trusted simulator F43 now exercises GUID-only native Attack dispatch, live CanAttack/CC checks, stale-friendly rejection, selection drift and no synchronous health/threat effect. F61d removes a target after candidate evaluation and requires the owning-Map host to reject the retained GUID as `attack_target_live_target_invalid`. Source integration only; fresh head ARM64/5875 and Trusted validation is pending.

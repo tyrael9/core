@@ -187,6 +187,14 @@ public:
     bool StartSelectHostileTarget(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid) final;
+    PartyBotEngine::CoreCommandResult InspectAttackTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid,
+        PartyBotEngine::Guid mainTankAssistGuid) const final;
+    PartyBotEngine::CoreCommandResult StartAttackTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid,
+        PartyBotEngine::Guid mainTankAssistGuid) final;
     char const* GetClearIdleTargetPreflightRejectionReason(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedSelectionGuid) const final;

@@ -53,6 +53,26 @@ public:
         return result;
     }
 
+    // Start native Chase movement toward the established current victim.
+    // Engine supplies the victim GUID and scalar movement geometry only.
+    // The owning-Map host owns live validation and the ordinary MoveChase call.
+    virtual CoreCommandResult InspectChaseTarget(
+        CoreCommandContext const&, Guid, float, float) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "chase_target_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartChaseTarget(
+        CoreCommandContext const&, Guid, float, float)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "chase_target_command_unavailable";
+        return result;
+    }
+
     // Cancel a native Chase only while it still targets the Bot's live victim.
     // The host owns Chase/Follow stack inspection, movement expiry and combat-state
     // postconditions; Engine transports only the expected victim GUID.

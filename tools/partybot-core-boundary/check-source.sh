@@ -137,6 +137,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/StopPointMovementAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopStaleChaseAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -1669,5 +1670,41 @@ if ! grep -Fq "InspectStopStaleChase" "$command_runtime" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: StopStaleChaseAction is resolver-free; owning-Map hosts expire only the captured stale Chase and preserve live victim/combat state."
+
+chase_target_action="$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
+engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+production_chase_target_block="$(sed -n '/PartyBotAI::InspectChaseTarget(/,/PartyBotAI::InspectStopChase(/p' "$partybot_ai_source")"
+simulator_chase_target_block="$(sed -n '/CoreCommandResult InspectChaseTarget(/,/CoreCommandResult InspectStopChase(/p' "$core_combat_simulator_source")"
+chase_target_fixture="$(sed -n '/bool RunEngineCoreChaseTargetSmokeTest(Map& map)/,/bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+chase_target_pure_test="$(sed -n '/void TestChaseTargetActionUsesResolverFreeCommand()/,/void TestStopChaseActionUsesResolverFreeCommand()/p' "$engine_tests")"
+if ! grep -Fq "InspectChaseTarget" "$command_runtime" ||
+   ! grep -Fq "StartChaseTarget" "$command_runtime" ||
+   ! grep -Fq "InspectChaseTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartChaseTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectChaseTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartChaseTarget" "$partybot_ai_source" ||
+   ! grep -Fq "InspectChaseTarget(" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "StartChaseTarget(" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "MoveChase(target, chaseDistance, chaseAngle)" <<<"$production_chase_target_block" ||
+   ! grep -Fq "MoveChase(target, chaseDistance, chaseAngle)" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "CHASE_MOTION_TYPE" <<<"$production_chase_target_block" ||
+   ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "CanReachWithMeleeAutoAttack(target)" <<<"$production_chase_target_block" ||
+   ! grep -Fq "CanReachWithMeleeAutoAttack(target)" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "chase_target_follow_target_stale" <<<"$production_chase_target_block" ||
+   ! grep -Fq "chase_target_follow_target_stale" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "UNIT_STATE_CAN_NOT_MOVE" <<<"$production_chase_target_block" ||
+   ! grep -Fq "UNIT_STATE_CAN_NOT_MOVE" <<<"$simulator_chase_target_block" ||
+   ! grep -Fq "GetCurrentSpell" <<<"$production_chase_target_block" ||
+   ! grep -Fq "GetCurrentSpell" <<<"$simulator_chase_target_block" ||
+   [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$chase_target_fixture")" -lt 7 ]] ||
+   grep -Fq '&actionRuntime, &actionRuntime);' <<<"$chase_target_fixture" ||
+   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$chase_target_pure_test" ||
+   ! grep -Fq "TestChaseTargetActionUsesResolverFreeCommand();" "$engine_tests" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MoveChase|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$chase_target_action"; then
+    echo "::error::ChaseTargetAction must be a resolver-free GUID/scalar command; production and simulator owning-Map hosts must preserve Chase/Follow, melee reach, movement and cast safety."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ChaseTargetAction is resolver-free; owning-Map hosts own live preflight and native MoveChase, with regressions for Follow, reachability, movement and cast safety."
 
 echo "[CoreBoundary] PASS: passive observer contract tests"

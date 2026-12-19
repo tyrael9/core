@@ -15,6 +15,7 @@
 #include "StopFollowingAction.h"
 #include "StopChaseAction.h"
 #include "StopStaleChaseAction.h"
+#include "ChaseTargetAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1104,6 +1105,40 @@ public:
         result.reason = stopPointStartReason;
         return result;
     }
+    CoreCommandResult InspectChaseTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        float chaseDistance, float chaseAngle) const override
+    {
+        ++chaseTargetInspectCalls;
+        observedChaseTargetGuid = targetGuid;
+        observedChaseTargetBotGuid = context.bot.guid;
+        observedChaseTargetMapId = context.snapshot.mapId;
+        observedChaseTargetNowMs = context.nowMs;
+        observedChaseTargetDistance = chaseDistance;
+        observedChaseTargetAngle = chaseAngle;
+        CoreCommandResult result;
+        result.result = chaseTargetInspectResult;
+        result.reason = chaseTargetInspectReason;
+        return result;
+    }
+    CoreCommandResult StartChaseTarget(
+        CoreCommandContext const& context, Guid targetGuid,
+        float chaseDistance, float chaseAngle) override
+    {
+        ++chaseTargetStartCalls;
+        startedChaseTargetGuid = targetGuid;
+        startedChaseTargetBotGuid = context.bot.guid;
+        startedChaseTargetDistance = chaseDistance;
+        startedChaseTargetAngle = chaseAngle;
+        CoreCommandResult const current = InspectChaseTarget(
+            context, targetGuid, chaseDistance, chaseAngle);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = chaseTargetStartResult;
+        result.reason = chaseTargetStartReason;
+        return result;
+    }
     CoreCommandResult InspectStopChase(
         CoreCommandContext const& context, Guid expectedVictimGuid) const override
     {
@@ -1278,6 +1313,23 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t chaseTargetInspectCalls = 0;
+    std::uint32_t chaseTargetStartCalls = 0;
+    ActionResult chaseTargetInspectResult = ActionResult::Success;
+    char const* chaseTargetInspectReason = "chase_target_live_preflight_passed";
+    ActionResult chaseTargetStartResult = ActionResult::Success;
+    char const* chaseTargetStartReason =
+        "chase_target_core_movement_request_accepted";
+    mutable Guid observedChaseTargetGuid = 0;
+    mutable Guid observedChaseTargetBotGuid = 0;
+    mutable std::uint32_t observedChaseTargetMapId = 0;
+    mutable std::uint32_t observedChaseTargetNowMs = 0;
+    mutable float observedChaseTargetDistance = 0.0f;
+    mutable float observedChaseTargetAngle = 0.0f;
+    Guid startedChaseTargetGuid = 0;
+    Guid startedChaseTargetBotGuid = 0;
+    float startedChaseTargetDistance = 0.0f;
+    float startedChaseTargetAngle = 0.0f;
     mutable std::uint32_t stopChaseInspectCalls = 0;
     std::uint32_t stopChaseStartCalls = 0;
     ActionResult stopChaseInspectResult = ActionResult::Success;
@@ -1593,6 +1645,84 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 }
 
 
+
+
+void TestChaseTargetActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 55;
+    snapshot.mapId = 37;
+    snapshot.instanceId = 105;
+    snapshot.epoch = 13;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 15;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.victimGuid = 26;
+    snapshot.members.push_back(bot);
+
+    HostileSnapshot hostile;
+    hostile.guid = 26;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2000);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    ChaseTargetAction action(1.75f, 0.35f);
+    ActionCandidate candidate;
+    candidate.actionId = 721;
+    candidate.targetGuid = hostile.guid;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const chased = action.ExecuteDetailed(context, candidate);
+    assert(chased.result == ActionResult::Success);
+    assert(chased.reason == "chase_target_core_movement_request_accepted");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.chaseTargetInspectCalls == 3);
+    assert(runtime.chaseTargetStartCalls == 1);
+    assert(runtime.observedChaseTargetGuid == hostile.guid);
+    assert(runtime.observedChaseTargetBotGuid == bot.guid);
+    assert(runtime.observedChaseTargetMapId == snapshot.mapId);
+    assert(runtime.observedChaseTargetNowMs == context.nowMs);
+    assert(std::fabs(runtime.observedChaseTargetDistance - 1.75f) < 0.0001f);
+    assert(std::fabs(runtime.observedChaseTargetAngle - 0.35f) < 0.0001f);
+    assert(runtime.startedChaseTargetGuid == hostile.guid);
+    assert(runtime.startedChaseTargetBotGuid == bot.guid);
+    assert(std::fabs(runtime.startedChaseTargetDistance - 1.75f) < 0.0001f);
+    assert(std::fabs(runtime.startedChaseTargetAngle - 0.35f) < 0.0001f);
+
+    candidate.actionId = 722;
+    candidate.targetGuid = 99;
+    std::uint32_t const inspectBeforeMalformed = runtime.chaseTargetInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason == "chase_target_snapshot_victim_or_configuration_invalid");
+    assert(runtime.chaseTargetInspectCalls == inspectBeforeMalformed);
+    assert(runtime.chaseTargetStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = hostile.guid;
+    runtime.chaseTargetInspectResult = ActionResult::Useless;
+    runtime.chaseTargetInspectReason = "chase_target_same_core_chase_already_active";
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Useless);
+    assert(vetoed.reason == "chase_target_same_core_chase_already_active");
+    assert(runtime.chaseTargetStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    ChaseTargetAction invalid(std::numeric_limits<float>::quiet_NaN(), 0.0f);
+    assert(!invalid.IsPossible(context, candidate, reason));
+}
 
 void TestStopChaseActionUsesResolverFreeCommand()
 {
@@ -13750,6 +13880,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestChaseTargetActionUsesResolverFreeCommand();
     TestStopChaseActionUsesResolverFreeCommand();
     TestStopStaleChaseActionUsesResolverFreeCommand();
     TestStopPointMovementActionUsesResolverFreeCommand();

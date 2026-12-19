@@ -240,6 +240,14 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
         float followDistance, float followAngle) final;
+    PartyBotEngine::CoreCommandResult InspectChaseTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid, float chaseDistance,
+        float chaseAngle) const final;
+    PartyBotEngine::CoreCommandResult StartChaseTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid, float chaseDistance,
+        float chaseAngle) final;
     PartyBotEngine::CoreCommandResult InspectStopChase(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedVictimGuid) const final;

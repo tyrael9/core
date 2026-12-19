@@ -3956,7 +3956,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopStaleChase(
                       "stop_stale_chase_actor_or_snapshot_invalid");
 
     Unit* const liveVictim = actor->GetVictim();
-    Guid const liveVictimGuid = liveVictim
+    PartyBotEngine::Guid const liveVictimGuid = liveVictim
         ? liveVictim->GetObjectGuid().GetRawValue() : 0;
     if (liveVictimGuid != context.bot.victimGuid)
         return reject(ActionResult::Impossible,

@@ -171,7 +171,7 @@ if [[ -z "$simulator_runtime_block" ]] ||
    ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason(" <<<"$simulator_runtime_block" ||
    ! grep -Fq "StartSelectHostileTarget(" <<<"$simulator_runtime_block" ||
    ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
-   ! grep -Fq 'target->CanAttack' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->SetSelectionGuid' <<<"$simulator_runtime_block"; then
     echo "::error::SimulatorCoreActionRuntime must implement live GUID resolution, attackability preflight and native target selection."
     exit 1

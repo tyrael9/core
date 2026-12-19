@@ -1,7 +1,7 @@
 #include "PartySnapshotBuilder.h"
 #include "PlayerBots/PartyBotMapObserver.h"
-#include "HealingForecast.h"
-#include "CoreHealObservation.h"
+#include "Engine/HealingForecast.h"
+#include "Engine/CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
 #include "Creature.h"
 #include "Group.h"
@@ -29,7 +29,9 @@
 #include <map>
 #include <utility>
 
-namespace PartyBotEngine {
+namespace PartyBotHost {
+
+using namespace PartyBotEngine;
 
 namespace {
 PartyRole ToPartyRole(CombatBotRoles role)
@@ -951,4 +953,4 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
     return true;
 }
 
-} // namespace PartyBotEngine
+} // namespace PartyBotHost

@@ -17,7 +17,7 @@
 #include "Engine/GroupRaidAssignmentAuthority.h"
 #include "Engine/GroupRaidCandidateProducer.h"
 #include "Engine/CoreHealObservation.h"
-#include "Engine/PartySnapshotBuilder.h"
+#include "PartySnapshotBuilder.h"
 #include "Engine/PartyCoordinator.h"
 #include <algorithm>
 #include <cmath>
@@ -365,7 +365,7 @@ public:
             // actor as a healer Bot; legacy/incomplete test rosters may omit the
             // participant kind and must not accidentally advertise Bot profiles.
             if (member.isHealerBot)
-                PartyBotEngine::CaptureCoreDirectHealSpellProfiles(
+                PartyBotHost::CaptureCoreDirectHealSpellProfiles(
                     player, member.directHealSpellProfiles);
             member.validFields |= MemberFieldHealSpellProfiles;
     
@@ -383,7 +383,7 @@ public:
             // Reuse the exact conservative HoT/absorb projection used by the
             // existing local HealerPolicy. Only guaranteed HoT lower bounds and
             // audited all-school absorb pools become Group-wide value credit.
-            PartyBotEngine::CaptureCoreIncomingHealCredits(
+            PartyBotHost::CaptureCoreIncomingHealCredits(
                 player, &map, member.periodicHealRemainingAmount,
                 member.allSchoolAbsorbRemainingAmount);
             member.validFields |= MemberFieldIncomingHealCredit;

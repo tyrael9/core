@@ -57,7 +57,7 @@
 #include "PlayerBots/Engine/CancelOwnCastAction.h"
 #include "PlayerBots/Engine/PartyBotEngine.h"
 #include "PlayerBots/Engine/ExecutionAuthority.h"
-#include "PlayerBots/Engine/PartySnapshotBuilder.h"
+#include "PlayerBots/PartySnapshotBuilder.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/DecisionContext.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
@@ -113,6 +113,8 @@
 
 namespace PartyBotEngine
 {
+using ::PartyBotHost::PartySnapshotBuilder;
+
 namespace
 {
 class SimulatorSpellLifecycleProbe

@@ -62,12 +62,11 @@ The pinned branch diff contains 30 paths under `src/game` outside `src/game/Play
 
 ### 3.2 PartyBot host files (inside the allowed subsystem, still audited)
 
-The PR also modifies `CombatBotBaseAI.cpp/.h`, `PartyBotAI.cpp/.h`, `PlayerBotAI.cpp/.h` and `PlayerBotMgr.cpp/.h`. These are the existing Bot host/integration layer, not generic Core classes. They remain in scope to ensure that the Engine does not leak policy back into Legacy helpers and that Core bridge responsibilities are narrow. The final architecture should concentrate integration under a dedicated bridge/host API rather than scattering Engine includes across unrelated Core files.
+The existing `CombatBotBaseAI.cpp/.h`, `PartyBotAI.cpp/.h`, `PlayerBotAI.cpp/.h` and `PlayerBotMgr.cpp/.h` remain the Bot host/integration layer. The Core-reading snapshot builder is now explicitly part of that layer: `src/game/PlayerBots/PartySnapshotBuilder.h/.cpp`, namespace `PartyBotHost`. It receives live `Player*`/`Map*` only on the owning Map thread, reads Group/Spell/Aura/Threat state there, and returns copied `PartyBotEngine::PartySnapshot` values. The source ratchet and CMake source-list check prevent the builder from returning to `PlayerBots/Engine`. The host remains responsible for lifecycle, live-Core validation and command execution; it must not duplicate Engine tactical policy.
 
 ### 3.3 Engine module
 
-The Engine implementation and tests live under `src/game/PlayerBots/Engine/`. Their policy ownership is directionally correct, but the complete module still needs a dependency audit: Engine code should consume value snapshots and audited Core adapters, not bypass the bridge to call unrelated Core internals or make cross-Map pointer assumptions. This audit does not invalidate previously accepted pure or Trusted test evidence; it changes the architecture gate for resuming feature work.
-
+The Engine implementation and pure tests live under `src/game/PlayerBots/Engine/`. The live snapshot reader has been extracted to `PlayerBots/PartySnapshotBuilder.*`, leaving Engine policy consuming the value snapshot. The remaining known Core pointer-bearing seam is `CoreActionRuntime::CoreActionResolution` (`Player*`, `Unit*`, `Map*`), documented as synchronous, owning-Map-thread-only and non-retainable; it remains an open audit target for a later command-only adapter reduction. Do not expand this surface or add new Core reads to policy actions. This audit does not invalidate previously accepted pure or Trusted test evidence; it changes the architecture gate for resuming feature work.
 ## 4. First-pass findings
 
 The following are already confirmed by the branch diff:

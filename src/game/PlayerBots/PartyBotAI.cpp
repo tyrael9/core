@@ -32,7 +32,7 @@
 #include "SpellMgr.h"
 #include "Chat.h"
 #include "Utilities/Random.h"
-#include "Engine/PartySnapshotBuilder.h"
+#include "PartySnapshotBuilder.h"
 #include "Engine/DecisionContext.h"
 #include "Engine/GroupRaidAssignmentAuthority.h"
 #include "Engine/GroupRaidObservationRegistry.h"
@@ -2031,7 +2031,7 @@ bool PartyBotAI::StartDirectDamage(
     Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
     context.coordinator.InvalidateSnapshot();
     uint32 const dispatchNowMs = WorldTimer::getMSTime();
-    PartySnapshot const* dispatchSnapshot = PartySnapshotBuilder::GetOrBuild(
+    PartySnapshot const* dispatchSnapshot = PartyBotHost::PartySnapshotBuilder::GetOrBuild(
         me, context.coordinator, dispatchNowMs, 0u);
     PartyMemberSnapshot const* dispatchBotSnapshot = dispatchSnapshot
         ? dispatchSnapshot->FindMember(ownerGuid) : nullptr;
@@ -4619,7 +4619,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     m_partyCoordinator->ConfigureEncounterTraceBudget(detailBudget, importantBudget);
     m_partyCoordinator->PruneExpired(nowMs);
     PartyBotEngine::PartySnapshot const* snapshot =
-        PartyBotEngine::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
+        PartyBotHost::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
     if (!snapshot)
     {
         setSimulatorStage(11u); // complete PartySnapshot unavailable

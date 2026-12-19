@@ -419,6 +419,29 @@ for relative_path in "${item_use_generic_files[@]}"; do
     fi
 done
 
+# Live Core snapshot capture belongs to the host adapter, not the policy module.
+engine_snapshot_builder_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.h"
+engine_snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
+host_snapshot_builder_header="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h"
+host_snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+if [[ -e "$engine_snapshot_builder_header" || -e "$engine_snapshot_builder_source" ||
+      ! -f "$host_snapshot_builder_header" || ! -f "$host_snapshot_builder_source" ]]; then
+    echo "::error::Core-reading PartySnapshotBuilder must live in PlayerBots host, outside Engine policy."
+    exit 1
+fi
+if ! grep -Fq 'namespace PartyBotHost' "$host_snapshot_builder_header" ||
+   ! grep -Fq 'namespace PartyBotHost' "$host_snapshot_builder_source" ||
+   ! grep -Fq 'PlayerBots/PartySnapshotBuilder.cpp' "$ROOT/src/game/CMakeLists.txt" ||
+   grep -Fq 'PlayerBots/Engine/PartySnapshotBuilder.cpp' "$ROOT/src/game/CMakeLists.txt" ||
+   grep -Fq 'Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   grep -Fq 'Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   grep -Fq 'PlayerBots/Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   ! grep -Fq 'using ::PartyBotHost::PartySnapshotBuilder;' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::PartySnapshotBuilder Core reads must be owned by the PlayerBots host adapter and built outside Engine."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core snapshot capture is isolated in the PlayerBot host adapter."
+
 # Movement correlation is a generic Core request identity and terminal value;
 # Engine Action/Encounter identity must stay in the PlayerBots bridge.
 movement_generic_files=(

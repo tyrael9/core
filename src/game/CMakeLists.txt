@@ -199,7 +199,7 @@ set (game_SRCS
     PlayerBots/Engine/PartyBotEngine.cpp
     PlayerBots/Engine/ProductionStrategies.cpp
     PlayerBots/Engine/ShadowStrategies.cpp
-    PlayerBots/Engine/PartySnapshotBuilder.cpp
+    PlayerBots/PartySnapshotBuilder.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp

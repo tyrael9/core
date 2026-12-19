@@ -1756,7 +1756,7 @@ move_point_action="$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
 move_point_production_block="$(sed -n '/PartyBotAI::InspectMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
 move_point_start_block="$(sed -n '/PartyBotAI::StartMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
 move_point_terminal_block="$(sed -n '/void PartyBotAI::OnPointMovementFinished(/,/void PartyBotAI::OnEngineActionEvent(/p' "$partybot_ai_source")"
-move_point_sim_fixture="$(sed -n '/\/\/ F43: exercise the reusable resolver-free MovePointAction/,/\/\/ F43: cancellation is bound to the exact Engine-owned point movement/p' "$core_combat_simulator_source")"
+move_point_sim_fixture="$(sed -n '/bool const movementTerminalListenerRegistered =/,/\/\/ F43: cancellation is bound to the exact Engine-owned point movement/p' "$core_combat_simulator_source")"
 move_point_pure_test="$(sed -n '/void TestMovePointActionUsesResolverFreeCommand()/,/void TestMoveDistanceActionUsesResolverFreeCommand()/p' "$engine_tests")"
 if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "StartMovePoint" "$command_runtime" ||
@@ -1782,7 +1782,7 @@ if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "movePointActionId" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_point_pure_test" ||
    ! grep -Fq "TestMovePointActionUsesResolverFreeCommand();" "$engine_tests" ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|PointMovementGenerator|MovePointWithObservation|MovePoint\(|GetMotionMaster|BindPointMovementRequest|Player\.h|Unit\.h|Map\.h|Spell\.h' "$move_point_action"; then
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|PointMovementGenerator|MovePointWithObservation|(^|[^[:alnum:]_])MovePoint[[:space:]]*\(|GetMotionMaster|BindPointMovementRequest|Player\.h|Unit\.h|Map\.h|Spell\.h' "$move_point_action"; then
     echo "::error::MovePointAction must be a resolver-free ActionId/PointId/value command; owning-Map host must bind an opaque Core request identity and preserve Action/Encounter, Map lifetime and Player binding correlation through its delayed typed terminal."
     exit 1
 fi

@@ -42771,7 +42771,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
     sLog.Out(LOG_BASIC, movePointFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] MovePointAction: registered=%u actorOnly=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsRejected=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
+        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsRejected=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
         movePointRegistered ? 1u : 0u, movePointResolverFree ? 1u : 0u,
         movePointSnapshotEligible ? 1u : 0u, alreadyThereNoOp ? 1u : 0u,
         outOfBoundsDestinationRejected ? 1u : 0u,

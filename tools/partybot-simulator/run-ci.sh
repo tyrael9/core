@@ -1747,7 +1747,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: StopPointMovementAction rejected a stal
     echo "[PartyBotSimulator] The StopPointMovementAction Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi
-if ! grep -Fq "[PartyBotSimulator] PASS: MovePointAction used an actor-only Core resolver, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: MovePointAction used only GUID/value commands with no CoreActionResolver, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The MovePointAction Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

@@ -14,6 +14,7 @@
 #include "SpellEntry.h"
 #include "ThreatManager.h"
 #include "Movement/MotionMaster.h"
+#include "Movement/PointMovementGenerator.h"
 #include "Movement/MovementGenerator.h"
 #include "Movement/TargetedMovementGenerator.h"
 #include "Movement/MovementGenerator.h"

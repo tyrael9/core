@@ -2852,6 +2852,65 @@ public:
         return result;
     }
 
+    CoreCommandResult InspectStopFollowing(
+        CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
+    {
+        auto reject=[](ActionResult result,char const* reason){CoreCommandResult value;value.result=result;value.reason=reason;return value;};
+        Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor=actorUnit?actorUnit->ToPlayer():nullptr;
+        MotionMaster* motion=actor?actor->GetMotionMaster():nullptr;
+        if(!actor||!motion||!actor->IsInWorld()||!actor->IsAlive()||
+           !context.bot.online||!context.bot.alive||!context.bot.guid||
+           context.bot.guid!=actor->GetObjectGuid().GetRawValue()||
+           !expectedFollowTargetGuid||expectedFollowTargetGuid!=context.bot.followTargetGuid||
+           expectedFollowTargetGuid==context.bot.guid)
+            return reject(ActionResult::Impossible,"stop_following_actor_or_snapshot_invalid");
+        if(context.bot.mapId!=context.snapshot.mapId||context.bot.instanceId!=context.snapshot.instanceId||
+           context.snapshot.mapId!=m_map.GetId()||context.snapshot.instanceId!=m_map.GetInstanceId()||
+           actor->GetMap()!=&m_map||actor->GetMapId()!=context.snapshot.mapId||
+           actor->GetInstanceId()!=context.snapshot.instanceId)
+            return reject(ActionResult::Impossible,"stop_following_snapshot_map_context_invalid");
+        MovementGenerator const* current=motion->empty()?nullptr:motion->GetCurrent();
+        FollowMovementGenerator<Player> const* follow=current&&current->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE
+            ?static_cast<FollowMovementGenerator<Player> const*>(current):nullptr;
+        if(!follow)return reject(ActionResult::Useless,"stop_following_not_currently_following");
+        Unit* target=follow->GetTarget();
+        if(!target||!target->IsInWorld()||target->GetMap()!=&m_map||
+           target->GetMapId()!=context.snapshot.mapId||target->GetInstanceId()!=context.snapshot.instanceId)
+            return reject(ActionResult::Impossible,"stop_following_live_target_unavailable");
+        if(target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid)
+            return reject(ActionResult::Impossible,"stop_following_live_target_mismatch");
+        return reject(ActionResult::Success,"stop_following_live_preflight_passed");
+    }
+
+    CoreCommandResult StartStopFollowing(
+        CoreCommandContext const& context, Guid expectedFollowTargetGuid) override
+    {
+        CoreCommandResult const preflight=InspectStopFollowing(context,expectedFollowTargetGuid);
+        if(preflight.result!=ActionResult::Success)return preflight;
+        Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor=actorUnit?actorUnit->ToPlayer():nullptr;
+        MotionMaster* motion=actor?actor->GetMotionMaster():nullptr;
+        MovementGenerator const* current=motion&&!motion->empty()?motion->GetCurrent():nullptr;
+        FollowMovementGenerator<Player> const* follow=current&&current->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE
+            ?static_cast<FollowMovementGenerator<Player> const*>(current):nullptr;
+        Unit* target=follow?follow->GetTarget():nullptr;
+        if(!actor||!motion||!follow||!target||!target->IsInWorld()||target->GetMap()!=&m_map||
+           target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid){
+            CoreCommandResult failed;failed.result=ActionResult::Failed;
+            failed.reason="stop_following_live_target_lost_before_command";return failed;
+        }
+        motion->MovementExpired(false);
+        bool followGeneratorRemains=false;
+        for(MotionMaster::const_iterator it=motion->begin();it!=motion->end();++it)
+            if((*it)->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE){followGeneratorRemains=true;break;}
+        bool const followStateCleared=!actor->HasUnitState(UNIT_STATE_FOLLOW|UNIT_STATE_FOLLOW_MOVE);
+        bool const stopped=!followGeneratorRemains&&followStateCleared;
+        CoreCommandResult result;result.result=stopped?ActionResult::Success:ActionResult::Failed;
+        result.reason=stopped?"stop_following_stopped":"stop_following_postcondition_failed";
+        return result;
+    }
+
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         CoreCommandContext const& context, Guid mainTankGuid,
         Guid targetGuid) const override

@@ -131,6 +131,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -200,6 +201,28 @@ if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
     echo "::error::StopUnattackableTarget must use a GUID-only Engine command and matching owning-Map live preflight/AttackStop hosts."
     exit 1
 fi
+stop_following_action="$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
+production_stop_following_block="$(sed -n '/PartyBotAI::InspectStopFollowing(/,/PartyBotAI::CopyFollowMovementObservation(/p' "$partybot_ai_source")"
+simulator_stop_following_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$core_combat_simulator_source")"
+if ! grep -Fq "InspectStopFollowing" "$command_runtime" ||
+   ! grep -Fq "StartStopFollowing" "$command_runtime" ||
+   ! grep -Fq "InspectStopFollowing" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopFollowing" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopFollowing" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopFollowing" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopFollowing(" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "StartStopFollowing(" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "GetCurrentPartyBotFollow(actor)" <<<"$production_stop_following_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$production_stop_following_block" ||
+   ! grep -Fq "FOLLOW_MOTION_TYPE" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$simulator_stop_following_block" ||
+   grep -nE "CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|HasUnitState|GetTarget|GetMap" "$stop_following_action" ||
+   grep -nE '#include "[^"]*(Player|Unit|Map)[^"]*"' "$stop_following_action"; then
+    echo "::error::StopFollowingAction must be a resolver-free GUID command with matching owning-Map production/simulator movement hosts."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: StopFollowingAction is resolver-free; production and simulator hosts revalidate exact follow identity and preserve other movement."
+
 # The Core-backed simulator host must implement the same GUID-only target
 # selection capability as PartyBotAI; the default fail-closed runtime methods
 # would otherwise make F64b and the MainTank handoff fixtures fail after the

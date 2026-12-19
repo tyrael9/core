@@ -12,6 +12,7 @@
 #include "SelectHostileTargetAction.h"
 #include "StopAutoAttackAction.h"
 #include "StopUnattackableTargetAction.h"
+#include "StopFollowingAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -1057,6 +1058,30 @@ public:
         result.reason = stopUnattackableStartReason;
         return result;
     }
+    CoreCommandResult InspectStopFollowing(
+        CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
+    {
+        ++stopFollowingInspectCalls;
+        observedStopFollowingTargetGuid=expectedFollowTargetGuid;
+        observedStopFollowingBotGuid=context.bot.guid;
+        observedStopFollowingMapId=context.snapshot.mapId;
+        observedStopFollowingNowMs=context.nowMs;
+        CoreCommandResult result;
+        result.result=stopFollowingInspectResult;
+        result.reason=stopFollowingInspectReason;
+        return result;
+    }
+    CoreCommandResult StartStopFollowing(
+        CoreCommandContext const& context, Guid expectedFollowTargetGuid) override
+    {
+        ++stopFollowingStartCalls;
+        startedStopFollowingTargetGuid=expectedFollowTargetGuid;
+        startedStopFollowingBotGuid=context.bot.guid;
+        CoreCommandResult result;
+        result.result=stopFollowingStartResult;
+        result.reason=stopFollowingStartReason;
+        return result;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -1139,6 +1164,18 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t stopFollowingInspectCalls = 0;
+    std::uint32_t stopFollowingStartCalls = 0;
+    ActionResult stopFollowingInspectResult = ActionResult::Success;
+    char const* stopFollowingInspectReason = "stop_following_live_preflight_passed";
+    ActionResult stopFollowingStartResult = ActionResult::Success;
+    char const* stopFollowingStartReason = "stop_following_stopped";
+    mutable Guid observedStopFollowingTargetGuid = 0;
+    mutable Guid observedStopFollowingBotGuid = 0;
+    mutable std::uint32_t observedStopFollowingMapId = 0;
+    mutable std::uint32_t observedStopFollowingNowMs = 0;
+    Guid startedStopFollowingTargetGuid = 0;
+    Guid startedStopFollowingBotGuid = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1604,6 +1641,70 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed&&failed.reason=="stop_auto_attack_postcondition_failed");
     assert(runtime.stopAutoAttackStartCalls==2&&runtime.resolveCalls==0);
+}
+
+void TestStopFollowingActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId=55;snapshot.mapId=37;snapshot.instanceId=105;snapshot.epoch=13;
+    PartyMemberSnapshot bot;
+    bot.guid=15;bot.mapId=snapshot.mapId;bot.instanceId=snapshot.instanceId;
+    bot.online=true;bot.alive=true;bot.isPlayerBot=true;bot.followTargetGuid=26;
+    snapshot.members.push_back(bot);
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot,snapshot.members.front(),coordinator,2000);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime=&runtime;
+    assert(context.coreActionResolver==nullptr);
+    StopFollowingAction action;
+    ActionCandidate candidate;candidate.actionId=717;
+    std::string reason;
+    assert(action.IsPossible(context,candidate,reason));
+    assert(action.IsUseful(context,candidate,reason));
+    ActionExecutionResult const stopped=action.ExecuteDetailed(context,candidate);
+    assert(stopped.result==ActionResult::Success);
+    assert(stopped.reason=="stop_following_stopped");
+    assert(runtime.stopFollowingInspectCalls==2&&runtime.stopFollowingStartCalls==1);
+    assert(runtime.observedStopFollowingTargetGuid==bot.followTargetGuid);
+    assert(runtime.observedStopFollowingBotGuid==bot.guid);
+    assert(runtime.observedStopFollowingMapId==snapshot.mapId);
+    assert(runtime.observedStopFollowingNowMs==context.nowMs);
+    assert(runtime.startedStopFollowingTargetGuid==bot.followTargetGuid);
+    assert(runtime.startedStopFollowingBotGuid==bot.guid);
+    assert(runtime.resolveCalls==0);
+
+    candidate.targetGuid=99;candidate.actionId=718;
+    std::uint32_t const inspectionsBeforeMalformed=runtime.stopFollowingInspectCalls;
+    ActionExecutionResult const malformed=action.ExecuteDetailed(context,candidate);
+    assert(malformed.result==ActionResult::Impossible);
+    assert(malformed.reason=="stop_following_snapshot_intent_invalid");
+    assert(runtime.stopFollowingInspectCalls==inspectionsBeforeMalformed);
+    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
+
+    candidate.targetGuid=0;
+    runtime.stopFollowingInspectResult=ActionResult::Impossible;
+    runtime.stopFollowingInspectReason="stop_following_live_target_mismatch";
+    candidate.actionId=719;
+    ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
+    assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_following_live_target_mismatch");
+    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
+
+    runtime.stopFollowingInspectResult=ActionResult::Useless;
+    runtime.stopFollowingInspectReason="stop_following_not_currently_following";
+    candidate.actionId=720;
+    ActionExecutionResult const noLongerFollowing=action.ExecuteDetailed(context,candidate);
+    assert(noLongerFollowing.result==ActionResult::Useless);
+    assert(noLongerFollowing.reason=="stop_following_not_currently_following");
+    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
+
+    runtime.stopFollowingInspectResult=ActionResult::Success;
+    runtime.stopFollowingStartResult=ActionResult::Failed;
+    runtime.stopFollowingStartReason="stop_following_postcondition_failed";
+    candidate.actionId=721;
+    ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
+    assert(failed.result==ActionResult::Failed);
+    assert(failed.reason=="stop_following_postcondition_failed");
+    assert(runtime.stopFollowingStartCalls==2&&runtime.resolveCalls==0);
 }
 
 void TestStopUnattackableTargetActionUsesResolverFreeCommand()
@@ -13271,6 +13372,7 @@ int main() {
     TestAttackTargetActionUsesResolverFreeCommand();
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
+    TestStopFollowingActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

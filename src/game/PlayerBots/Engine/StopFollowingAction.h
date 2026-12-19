@@ -1,26 +1,15 @@
 #ifndef MANGOS_PARTYBOT_STOP_FOLLOWING_ACTION_H
 #define MANGOS_PARTYBOT_STOP_FOLLOWING_ACTION_H
-
-#include "CoreAction.h"
-
-#include "Movement/MotionMaster.h"
-#include "Movement/MovementGenerator.h"
-#include "Movement/TargetedMovementGenerator.h"
-#include "Player.h"
-#include "Unit.h"
-
+#include "CoreCommandAction.h"
 namespace PartyBotEngine
 {
-// Stop a live native Player FollowMovementGenerator only when its target GUID
-// still matches the value snapshot. MovementExpired(false) follows Core's
-// immediate/deferred lifetime rules and preserves non-targeted movement.
-class StopFollowingAction final : public CoreAction
+// Engine keeps only the captured target identity. The owning-Map host verifies
+// the active follow and performs the native movement command.
+class StopFollowingAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
-
-    ThreatImpactEstimate EstimateThreatImpact(
-        DecisionContext const& context, ActionCandidate const&) const override
+    ThreatImpactEstimate EstimateThreatImpact(DecisionContext const& context, ActionCandidate const&) const override
     {
         ThreatImpactEstimate estimate;
         estimate.completeness = ThreatImpactCompleteness::NoThreat;
@@ -28,140 +17,59 @@ public:
         estimate.reason = "stop_following_removes_movement_only";
         return estimate;
     }
-
-    bool IsPossible(DecisionContext const& context,
-                    ActionCandidate const& candidate,
-                    std::string& reason) const override
+    bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate, std::string& reason) const override
     {
-        if (!context.bot.alive || candidate.targetGuid ||
-            !context.bot.followTargetGuid)
-        {
-            reason = "stop_following_missing_live_follow_snapshot";
-            return false;
-        }
+        if (!context.bot.alive || candidate.targetGuid || !context.bot.followTargetGuid)
+        { reason = "stop_following_missing_live_follow_snapshot"; return false; }
         return true;
     }
-
-    bool IsUseful(DecisionContext const& context,
-                  ActionCandidate const& candidate,
-                  std::string& reason) const override
+    bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate, std::string& reason) const override
     {
         if (candidate.targetGuid || !context.bot.followTargetGuid)
-        {
-            reason = "stop_following_already_not_following";
-            return false;
-        }
+        { reason = "stop_following_already_not_following"; return false; }
         return true;
     }
-
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(DecisionContext const& context, ActionCandidate const& candidate) const override
     {
-        return CheckLiveState(context, candidate, resolved);
+        if (!context.bot.alive || candidate.targetGuid || !context.bot.followTargetGuid)
+            return Reject(ActionResult::Impossible, "stop_following_snapshot_intent_invalid");
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible, "stop_following_command_runtime_missing");
+        return ToExecutionResult(context.coreActionRuntime->InspectStopFollowing(
+            context.GetCoreCommandContext(), context.bot.followTargetGuid));
     }
-
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteCoreCommand(DecisionContext& context, ActionCandidate const& candidate) override
     {
-        ActionExecutionResult result =
-            CheckLiveState(context, candidate, resolved);
-        if (result.result != ActionResult::Success)
-            return result;
-
-        Player* actor = resolved.actor;
-        MotionMaster* motion = actor->GetMotionMaster();
-        // Handles both direct expiration and safe deferred deletion while the
-        // MotionMaster is inside UpdateMotion; false avoids resetting the base.
-        motion->MovementExpired(false);
-
-        bool followGeneratorRemains = false;
-        for (MotionMaster::const_iterator it = motion->begin();
-             it != motion->end(); ++it)
-        {
-            if ((*it)->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-            {
-                followGeneratorRemains = true;
-                break;
-            }
-        }
-
-        bool const followStateCleared =
-            !actor->HasUnitState(UNIT_STATE_FOLLOW | UNIT_STATE_FOLLOW_MOVE);
-        bool const stopped = !followGeneratorRemains && followStateCleared;
-        result.result = stopped ? ActionResult::Success : ActionResult::Failed;
-        result.reason = stopped
-            ? "stop_following_stopped"
-            : "stop_following_postcondition_failed";
-        return result;
+        if (!context.bot.alive || candidate.targetGuid || !context.bot.followTargetGuid)
+            return Reject(ActionResult::Impossible, "stop_following_snapshot_intent_invalid");
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible, "stop_following_command_runtime_missing");
+        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        Guid const expectedTargetGuid = context.bot.followTargetGuid;
+        ActionExecutionResult const current = ToExecutionResult(
+            context.coreActionRuntime->InspectStopFollowing(commandContext, expectedTargetGuid));
+        if (current.result != ActionResult::Success)
+            return current;
+        return ToExecutionResult(context.coreActionRuntime->StartStopFollowing(
+            commandContext, expectedTargetGuid));
     }
-
 private:
-    static FollowMovementGenerator<Player> const* GetCurrentFollow(Player* actor)
-    {
-        if (!actor || !actor->GetMotionMaster() ||
-            actor->GetMotionMaster()->empty())
-            return nullptr;
-
-        MovementGenerator const* current =
-            actor->GetMotionMaster()->GetCurrent();
-        if (!current || current->GetMovementGeneratorType() != FOLLOW_MOTION_TYPE)
-            return nullptr;
-
-        return static_cast<FollowMovementGenerator<Player> const*>(current);
-    }
-
-    static ActionExecutionResult CheckLiveState(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved)
+    static ActionExecutionResult ToExecutionResult(CoreCommandResult const& command)
     {
         ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        if (!actor || !resolved.map || resolved.target || candidate.targetGuid ||
-            !context.bot.followTargetGuid || !actor->IsInWorld() ||
-            !actor->IsAlive() || actor->GetMap() != resolved.map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_following_actor_or_snapshot_invalid";
-            return result;
-        }
-
-        FollowMovementGenerator<Player> const* follow = GetCurrentFollow(actor);
-        if (!follow)
-        {
-            result.result = ActionResult::Useless;
-            result.reason = "stop_following_not_currently_following";
-            return result;
-        }
-
-        Unit* target = follow->GetTarget();
-        if (!target || !target->IsInWorld() || target->GetMap() != resolved.map ||
-            target->GetMapId() != context.snapshot.mapId ||
-            target->GetInstanceId() != context.snapshot.instanceId)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_following_live_target_unavailable";
-            return result;
-        }
-
-        if (target->GetObjectGuid().GetRawValue() != context.bot.followTargetGuid)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_following_live_target_mismatch";
-            return result;
-        }
-
-        result.result = ActionResult::Success;
-        result.reason = "stop_following_live_preflight_passed";
+        result.result = command.result;
+        result.reason = command.reason ? command.reason : "stop_following_command_failed";
         return result;
     }
-
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
+    }
     std::string m_name = "core_stop_following";
 };
-} // namespace PartyBotEngine
-
+}
 #endif

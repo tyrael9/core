@@ -3458,6 +3458,71 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
     return failed;
 }
 
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedFollowTargetGuid) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    auto reject = [](ActionResult result, char const* reason) { CoreCommandResult value; value.result=result; value.reason=reason; return value; };
+    Player* const actor=me;
+    MotionMaster* const motion=actor?actor->GetMotionMaster():nullptr;
+    Map* const map=actor?actor->GetMap():nullptr;
+    if(!actor||!motion||!map||!actor->IsInWorld()||!actor->IsAlive()||
+       !context.bot.online||!context.bot.alive||!context.bot.guid||
+       context.bot.guid!=actor->GetObjectGuid().GetRawValue()||
+       !expectedFollowTargetGuid||expectedFollowTargetGuid!=context.bot.followTargetGuid||
+       expectedFollowTargetGuid==context.bot.guid)
+        return reject(ActionResult::Impossible,"stop_following_actor_or_snapshot_invalid");
+    if(context.bot.mapId!=context.snapshot.mapId||
+       context.bot.instanceId!=context.snapshot.instanceId||
+       actor->GetMapId()!=context.snapshot.mapId||
+       actor->GetInstanceId()!=context.snapshot.instanceId||
+       map->GetId()!=context.snapshot.mapId||
+       map->GetInstanceId()!=context.snapshot.instanceId)
+        return reject(ActionResult::Impossible,"stop_following_snapshot_map_context_invalid");
+    FollowMovementGenerator<Player> const* follow=GetCurrentPartyBotFollow(actor);
+    if(!follow)
+        return reject(ActionResult::Useless,"stop_following_not_currently_following");
+    Unit* const target=follow->GetTarget();
+    if(!target||!target->IsInWorld()||target->GetMap()!=map||
+       target->GetMapId()!=context.snapshot.mapId||
+       target->GetInstanceId()!=context.snapshot.instanceId)
+        return reject(ActionResult::Impossible,"stop_following_live_target_unavailable");
+    if(target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid)
+        return reject(ActionResult::Impossible,"stop_following_live_target_mismatch");
+    return reject(ActionResult::Success,"stop_following_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartStopFollowing(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedFollowTargetGuid)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    CoreCommandResult const preflight=InspectStopFollowing(context,expectedFollowTargetGuid);
+    if(preflight.result!=ActionResult::Success)return preflight;
+    Player* const actor=me;
+    MotionMaster* const motion=actor?actor->GetMotionMaster():nullptr;
+    FollowMovementGenerator<Player> const* follow=GetCurrentPartyBotFollow(actor);
+    Unit* const target=follow?follow->GetTarget():nullptr;
+    if(!actor||!motion||!follow||!target||!target->IsInWorld()||
+       target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid){
+        CoreCommandResult failed;failed.result=ActionResult::Failed;
+        failed.reason="stop_following_live_target_lost_before_command";return failed;
+    }
+    motion->MovementExpired(false);
+    bool followGeneratorRemains=false;
+    for(MotionMaster::const_iterator it=motion->begin();it!=motion->end();++it)
+        if((*it)->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE){followGeneratorRemains=true;break;}
+    bool const followStateCleared=!actor->HasUnitState(UNIT_STATE_FOLLOW|UNIT_STATE_FOLLOW_MOVE);
+    bool const stopped=!followGeneratorRemains&&followStateCleared;
+    if(stopped){m_currentFollowTargetGuid=0;m_currentFollowFormationSlot=0xff;}
+    CoreCommandResult result;result.result=stopped?ActionResult::Success:ActionResult::Failed;
+    result.reason=stopped?"stop_following_stopped":"stop_following_postcondition_failed";
+    return result;
+}
+
 bool PartyBotAI::CopyFollowMovementObservation(
     PartyBotEngine::Guid& targetGuid, std::uint8_t& formationSlot)
 {

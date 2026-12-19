@@ -73,6 +73,25 @@ public:
         return result;
     }
 
+    // Expire a native Chase only when it still targets the captured stale GUID,
+    // distinct from the Bot's live victim. Engine transports only that GUID.
+    virtual CoreCommandResult InspectStopStaleChase(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "stop_stale_chase_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartStopStaleChase(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "stop_stale_chase_command_unavailable";
+        return result;
+    }
+
     // Face an already-selected hostile using Core's native orientation spline.
     // Engine supplies only the hostile GUID; the owning-Map host resolves and
     // revalidates live state before calling SetFacingToObject.

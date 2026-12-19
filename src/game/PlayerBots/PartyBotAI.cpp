@@ -3919,6 +3919,191 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopChase(
     return result;
 }
 
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopStaleChase(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedStaleChaseGuid) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    auto reject = [](ActionResult result, char const* reason)
+    {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+    ObjectGuid const expected(expectedStaleChaseGuid);
+    if (!actor || !map || !motion || !expected.IsUnit())
+        return reject(ActionResult::Impossible,
+                      "stop_stale_chase_actor_or_snapshot_invalid");
+    if (!actor->IsInWorld() || !actor->IsAlive() ||
+        !context.bot.online || !context.bot.alive ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        context.bot.mapId != context.snapshot.mapId ||
+        context.bot.instanceId != context.snapshot.instanceId ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        map->GetId() != context.snapshot.mapId ||
+        map->GetInstanceId() != context.snapshot.instanceId ||
+        !expectedStaleChaseGuid || expectedStaleChaseGuid == context.bot.guid ||
+        expectedStaleChaseGuid != context.bot.chaseTargetGuid ||
+        expectedStaleChaseGuid == context.bot.victimGuid)
+        return reject(ActionResult::Impossible,
+                      "stop_stale_chase_actor_or_snapshot_invalid");
+
+    Unit* const liveVictim = actor->GetVictim();
+    Guid const liveVictimGuid = liveVictim
+        ? liveVictim->GetObjectGuid().GetRawValue() : 0;
+    if (liveVictimGuid != context.bot.victimGuid)
+        return reject(ActionResult::Impossible,
+                      "stop_stale_chase_live_victim_snapshot_mismatch");
+    if (liveVictimGuid == expectedStaleChaseGuid)
+        return reject(ActionResult::Useless,
+                      "stop_stale_chase_target_is_current_victim");
+
+    MovementGenerator const* current =
+        motion->empty() ? nullptr : motion->GetCurrent();
+    ChaseMovementGenerator<Player> const* chase =
+        current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
+            ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
+    if (!chase)
+        return reject(ActionResult::Useless, "stop_stale_chase_no_current_chase");
+
+    Unit* const chaseTarget = chase->GetTarget();
+    if (!chaseTarget || !chaseTarget->IsInWorld() ||
+        chaseTarget->GetMap() != map ||
+        chaseTarget->GetMapId() != context.snapshot.mapId ||
+        chaseTarget->GetInstanceId() != context.snapshot.instanceId)
+        return reject(ActionResult::Impossible,
+                      "stop_stale_chase_live_target_unavailable");
+    if (chaseTarget->GetObjectGuid() != expected)
+        return reject(ActionResult::Impossible,
+                      "stop_stale_chase_live_generator_mismatch");
+
+    for (MotionMaster::const_iterator it = motion->begin(); it != motion->end(); ++it)
+    {
+        if (*it == motion->GetCurrent())
+            continue;
+        MovementGeneratorType const type = (*it)->GetMovementGeneratorType();
+        if (type != CHASE_MOTION_TYPE && type != FOLLOW_MOTION_TYPE &&
+            type != IDLE_MOTION_TYPE)
+            return reject(ActionResult::Useless,
+                          "stop_stale_chase_unrelated_movement_stacked");
+    }
+
+    return reject(ActionResult::Success, "stop_stale_chase_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartStopStaleChase(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedStaleChaseGuid)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    CoreCommandResult const preflight =
+        InspectStopStaleChase(context, expectedStaleChaseGuid);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    ObjectGuid const expected(expectedStaleChaseGuid);
+    MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+    MovementGenerator const* current = motion && !motion->empty()
+        ? motion->GetCurrent() : nullptr;
+    ChaseMovementGenerator<Player> const* chase =
+        current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
+            ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
+    Unit* const staleTarget = chase ? chase->GetTarget() : nullptr;
+    if (!actor || !map || !motion || !chase || !staleTarget ||
+        actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
+        actor->GetMap() != map || staleTarget->GetMap() != map ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        staleTarget->GetObjectGuid() != expected ||
+        chase->GetTarget() != staleTarget)
+    {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Impossible;
+        failed.reason = "stop_stale_chase_live_generator_mismatch";
+        return failed;
+    }
+
+    Unit* const victimBefore = actor->GetVictim();
+    ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+    ObjectGuid const targetGuidBefore = actor->GetTargetGuid();
+    bool const combatBefore = actor->IsInCombat();
+    bool const meleeBefore = actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+    uint32 const healthBefore = actor->GetHealth();
+    Powers const powerType = actor->GetPowerType();
+    uint32 const powerBefore = actor->GetPower(powerType);
+    uint32 const staleHealthBefore = staleTarget->GetHealth();
+    float const staleThreatBefore = staleTarget->GetThreatManager().getThreat(actor);
+    bool const staleAttackerBefore =
+        std::find(staleTarget->GetAttackers().begin(), staleTarget->GetAttackers().end(), actor) !=
+        staleTarget->GetAttackers().end();
+    uint32 const victimHealthBefore = victimBefore ? victimBefore->GetHealth() : 0;
+    float const victimThreatBefore = victimBefore
+        ? victimBefore->GetThreatManager().getThreat(actor) : 0.0f;
+    bool const victimAttackerBefore = victimBefore &&
+        std::find(victimBefore->GetAttackers().begin(), victimBefore->GetAttackers().end(), actor) !=
+        victimBefore->GetAttackers().end();
+    Spell* spellsBefore[CURRENT_MAX_SPELL] = {};
+    for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        spellsBefore[spellIndex] = actor->GetCurrentSpell(CurrentSpellTypes(spellIndex));
+
+    // Movement-only cleanup: preserve the live victim and all combat state.
+    motion->MovementExpired(false);
+
+    bool staleChaseRemains = false;
+    bool targetedMovementRemains = false;
+    for (MotionMaster::const_iterator it = motion->begin(); it != motion->end(); ++it)
+    {
+        if (*it == current)
+            staleChaseRemains = true;
+        MovementGeneratorType const type = (*it)->GetMovementGeneratorType();
+        targetedMovementRemains |= type == CHASE_MOTION_TYPE || type == FOLLOW_MOTION_TYPE;
+    }
+    bool spellsPreserved = true;
+    for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        spellsPreserved = spellsPreserved &&
+            actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)) == spellsBefore[spellIndex];
+    bool const staleAttackerAfter =
+        std::find(staleTarget->GetAttackers().begin(), staleTarget->GetAttackers().end(), actor) !=
+        staleTarget->GetAttackers().end();
+    bool const victimStatePreserved = !victimBefore ||
+        (victimBefore->GetHealth() == victimHealthBefore &&
+         std::fabs(victimBefore->GetThreatManager().getThreat(actor) - victimThreatBefore) <= 0.001f &&
+         (std::find(victimBefore->GetAttackers().begin(), victimBefore->GetAttackers().end(), actor) !=
+          victimBefore->GetAttackers().end()) == victimAttackerBefore);
+    bool const statePreserved =
+        actor->GetVictim() == victimBefore &&
+        actor->GetSelectionGuid() == selectionBefore &&
+        actor->GetTargetGuid() == targetGuidBefore &&
+        actor->IsInCombat() == combatBefore &&
+        actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING) == meleeBefore &&
+        actor->GetHealth() == healthBefore &&
+        actor->GetPower(powerType) == powerBefore &&
+        staleTarget->GetHealth() == staleHealthBefore &&
+        std::fabs(staleTarget->GetThreatManager().getThreat(actor) - staleThreatBefore) <= 0.001f &&
+        staleAttackerAfter == staleAttackerBefore && victimStatePreserved && spellsPreserved;
+    bool const movementStopped = !staleChaseRemains && !targetedMovementRemains &&
+        motion->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE &&
+        !actor->HasUnitState(UNIT_STATE_CHASE | UNIT_STATE_CHASE_MOVE |
+                             UNIT_STATE_FOLLOW | UNIT_STATE_FOLLOW_MOVE);
+    bool const stopped = movementStopped && statePreserved;
+    CoreCommandResult result;
+    result.result = stopped ? ActionResult::Success : ActionResult::Failed;
+    result.reason = stopped
+        ? "stop_stale_chase_expired_targeted_generators_preserving_combat"
+        : "stop_stale_chase_expiry_postcondition_failed";
+    return result;
+}
+
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid expectedFollowTargetGuid) const

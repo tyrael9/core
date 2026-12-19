@@ -14,6 +14,7 @@
 #include "StopUnattackableTargetAction.h"
 #include "StopFollowingAction.h"
 #include "StopChaseAction.h"
+#include "StopStaleChaseAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1130,6 +1131,47 @@ public:
         result.reason = stopChaseStartReason;
         return result;
     }
+    CoreCommandResult InspectStopStaleChase(
+        CoreCommandContext const& context, Guid expectedStaleChaseGuid) const override
+    {
+        ++stopStaleChaseInspectCalls;
+        observedStopStaleChaseGuid = expectedStaleChaseGuid;
+        observedStopStaleChaseBotGuid = context.bot.guid;
+        observedStopStaleChaseMapId = context.snapshot.mapId;
+        observedStopStaleChaseNowMs = context.nowMs;
+        CoreCommandResult result;
+        result.result = stopStaleChaseInspectResult;
+        result.reason = stopStaleChaseInspectReason;
+        return result;
+    }
+    CoreCommandResult StartStopStaleChase(
+        CoreCommandContext const& context, Guid expectedStaleChaseGuid) override
+    {
+        ++stopStaleChaseStartCalls;
+        startedStopStaleChaseGuid = expectedStaleChaseGuid;
+        startedStopStaleChaseBotGuid = context.bot.guid;
+        CoreCommandResult const current = InspectStopStaleChase(
+            context, expectedStaleChaseGuid);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = stopStaleChaseStartResult;
+        result.reason = stopStaleChaseStartReason;
+        return result;
+    }
+    mutable std::uint32_t stopStaleChaseInspectCalls = 0;
+    std::uint32_t stopStaleChaseStartCalls = 0;
+    mutable Guid observedStopStaleChaseGuid = 0;
+    mutable Guid observedStopStaleChaseBotGuid = 0;
+    mutable std::uint32_t observedStopStaleChaseMapId = 0;
+    mutable std::uint32_t observedStopStaleChaseNowMs = 0;
+    Guid startedStopStaleChaseGuid = 0;
+    Guid startedStopStaleChaseBotGuid = 0;
+    ActionResult stopStaleChaseInspectResult = ActionResult::Success;
+    char const* stopStaleChaseInspectReason = "stop_stale_chase_live_preflight_passed";
+    ActionResult stopStaleChaseStartResult = ActionResult::Success;
+    char const* stopStaleChaseStartReason =
+        "stop_stale_chase_expired_targeted_generators_preserving_combat";
     CoreCommandResult InspectStopFollowing(
         CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
     {
@@ -1632,6 +1674,91 @@ void TestStopChaseActionUsesResolverFreeCommand()
     assert(failed.reason == "stop_chase_expiry_postcondition_failed");
     assert(runtime.resolveCalls == 0);
 }
+void TestStopStaleChaseActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 57;
+    snapshot.mapId = 39;
+    snapshot.instanceId = 107;
+    snapshot.epoch = 15;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 17;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.victimGuid = 28;
+    bot.chaseTargetGuid = 29;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    StopStaleChaseAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 726;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const stopped = action.ExecuteDetailed(context, candidate);
+    assert(stopped.result == ActionResult::Success);
+    assert(stopped.reason ==
+           "stop_stale_chase_expired_targeted_generators_preserving_combat");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.stopStaleChaseInspectCalls == 3);
+    assert(runtime.stopStaleChaseStartCalls == 1);
+    assert(runtime.observedStopStaleChaseGuid == bot.chaseTargetGuid);
+    assert(runtime.observedStopStaleChaseBotGuid == bot.guid);
+    assert(runtime.observedStopStaleChaseMapId == snapshot.mapId);
+    assert(runtime.observedStopStaleChaseNowMs == context.nowMs);
+    assert(runtime.startedStopStaleChaseGuid == bot.chaseTargetGuid);
+    assert(runtime.startedStopStaleChaseBotGuid == bot.guid);
+
+    candidate.actionId = 727;
+    candidate.targetGuid = 98;
+    std::uint32_t const beforeMalformed = runtime.stopStaleChaseInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason == "stop_stale_chase_snapshot_stale_or_invalid");
+    assert(runtime.stopStaleChaseInspectCalls == beforeMalformed);
+    assert(runtime.stopStaleChaseStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = 0;
+    candidate.actionId = 728;
+    runtime.stopStaleChaseInspectResult = ActionResult::Impossible;
+    runtime.stopStaleChaseInspectReason = "stop_stale_chase_live_generator_mismatch";
+    ActionExecutionResult const stale = action.ExecuteDetailed(context, candidate);
+    assert(stale.result == ActionResult::Impossible);
+    assert(stale.reason == "stop_stale_chase_live_generator_mismatch");
+    assert(runtime.stopStaleChaseStartCalls == 1);
+
+    runtime.stopStaleChaseInspectResult = ActionResult::Success;
+    runtime.stopStaleChaseStartResult = ActionResult::Failed;
+    runtime.stopStaleChaseStartReason = "stop_stale_chase_expiry_postcondition_failed";
+    candidate.actionId = 729;
+    ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
+    assert(failed.result == ActionResult::Failed);
+    assert(failed.reason == "stop_stale_chase_expiry_postcondition_failed");
+    assert(runtime.resolveCalls == 0);
+
+    PartySnapshot currentVictimSnapshot = snapshot;
+    currentVictimSnapshot.members[0].chaseTargetGuid =
+        currentVictimSnapshot.members[0].victimGuid;
+    PartyCoordinator currentVictimCoordinator;
+    DecisionContext currentVictimContext(
+        currentVictimSnapshot, currentVictimSnapshot.members.front(),
+        currentVictimCoordinator, 2300);
+    assert(!action.IsPossible(currentVictimContext, ActionCandidate(), reason));
+    assert(reason == "stop_stale_chase_missing_stale_chase_snapshot");
+}
+
 void TestStopPointMovementActionUsesResolverFreeCommand()
 {
     PartySnapshot snapshot;
@@ -13624,6 +13751,7 @@ int main() {
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
     TestStopChaseActionUsesResolverFreeCommand();
+    TestStopStaleChaseActionUsesResolverFreeCommand();
     TestStopPointMovementActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();

@@ -246,6 +246,12 @@ public:
     PartyBotEngine::CoreCommandResult StartStopChase(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedVictimGuid) final;
+    PartyBotEngine::CoreCommandResult InspectStopStaleChase(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedStaleChaseGuid) const final;
+    PartyBotEngine::CoreCommandResult StartStopStaleChase(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedStaleChaseGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopFollowing(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedFollowTargetGuid) const final;

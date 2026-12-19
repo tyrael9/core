@@ -774,7 +774,7 @@ if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space
     echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
     exit 1
 fi
-if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ||
+if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
    ! grep -q 'GetLifetimeGeneration' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
     echo "::error::Spell correlation host adapter is missing its typed value contract or current Map/lifetime validation."
@@ -1236,7 +1236,7 @@ if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space
     echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
     exit 1
 fi
-if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ||
+if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
    ! grep -q 'GetLifetimeGeneration' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
     echo "::error::Spell correlation host adapter is missing its typed value contract or current Map/lifetime validation."

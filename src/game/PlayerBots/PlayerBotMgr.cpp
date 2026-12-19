@@ -1,6 +1,8 @@
 #include "Common.h"
 #include "Policies/SingletonImp.h"
 #include "PlayerBotMgr.h"
+#include "PartyBotDamageObserver.h"
+#include "PartyBotMapObserver.h"
 #include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
@@ -19,6 +21,30 @@
 #include "Utilities/Random.h"
 #include "Spell.h"
 
+namespace
+{
+uint32 LoadPlayerBotAutoEquipMode(char const* fieldName)
+{
+    uint32 value = sConfig.GetIntDefault(fieldName, PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR);
+    uint32 const minValue = PLAYER_BOT_AUTO_EQUIP_STARTING_GEAR;
+    uint32 const maxValue = PLAYER_BOT_AUTO_EQUIP_PREMADE_GEAR;
+
+    if (value < minValue)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s (%u) must be in range %u...%u. Using %u instead.",
+                 fieldName, value, minValue, maxValue, minValue);
+        value = minValue;
+    }
+    else if (value > maxValue)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s (%u) must be in range %u...%u. Using %u instead.",
+                 fieldName, value, minValue, maxValue, maxValue);
+        value = maxValue;
+    }
+    return value;
+}
+}
+
 INSTANTIATE_SINGLETON_1(PlayerBotMgr);
 
 
@@ -35,6 +61,12 @@ PlayerBotMgr::PlayerBotMgr()
     m_confEnableRandomBots      = false;
     m_confDebug                 = false;
     m_confBattleBotAutoJoin     = false;
+    m_confShowInWhoList         = false;
+    m_confMaxPartyBots          = 0;
+    m_confSkipPartyBotChecks    = false;
+    m_confPartyBotAutoEquip     = PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR;
+    m_confBattleBotAutoEquip    = PLAYER_BOT_AUTO_EQUIP_RANDOM_GEAR;
+    m_confRandomGearLevelDifference = 10;
 
     // Time
     m_elapsedTime = 0;
@@ -63,8 +95,43 @@ void PlayerBotMgr::LoadConfig()
         m_tempBots.clear();
 }
 
+void PlayerBotMgr::LoadHostConfig()
+{
+    m_confShowInWhoList = sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false);
+    m_confMaxPartyBots = sConfig.GetIntDefault("PartyBot.MaxBots", 0);
+    m_confSkipPartyBotChecks = sConfig.GetBoolDefault("PartyBot.SkipChecks", false);
+    m_confPartyBotAutoEquip = LoadPlayerBotAutoEquipMode("PartyBot.AutoEquip");
+    m_confBattleBotAutoEquip = LoadPlayerBotAutoEquipMode("BattleBot.AutoEquip");
+    m_confRandomGearLevelDifference = sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10);
+}
+
+void PlayerBotMgr::OnWorldConfigLoaded()
+{
+    // Preserve config load order without passing World into Bot host policy.
+    LoadConfig();
+    LoadHostConfig();
+}
+
+void PlayerBotMgr::OnWorldDataLoaded()
+{
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading PlayerBot ...");
+    Load();
+}
+
+void PlayerBotMgr::OnWorldUpdate(uint32 diff)
+{
+    Update(diff);
+}
+
+void PlayerBotMgr::OnWorldShutdown()
+{
+    Shutdown();
+}
+
 void PlayerBotMgr::Load()
 {
+    RegisterPartyBotDamageObserver();
+    RegisterPartyBotMapObserver();
     // 1- Clean
     DeleteAll();
     m_bots.clear();
@@ -145,6 +212,29 @@ void PlayerBotMgr::Load()
     }
 }
 
+void PlayerBotMgr::FlushEncounterTracesForShutdown()
+{
+    // World::Shutdown calls this after the world update loop has stopped but
+    // before KickAll tears down online Player objects. Only online entries have
+    // a live Player pointer in their retained AI instance.
+    for (auto const& entry : m_bots)
+    {
+        if (entry.second && entry.second->state == PB_STATE_ONLINE && entry.second->ai)
+            entry.second->ai->OnServerShutdown();
+    }
+}
+
+void PlayerBotMgr::Shutdown()
+{
+    // Preserve the established teardown order: finish encounter traces while
+    // Bot AIs are alive, retire Bot actors, then detach passive Map observers
+    // before World::KickAll begins ordinary Player teardown.
+    FlushEncounterTracesForShutdown();
+    DeleteAll();
+    UnregisterPartyBotDamageObserver();
+    UnregisterPartyBotMapObserver();
+}
+
 void PlayerBotMgr::DeleteAll()
 {
     m_stats.onlineCount = 0;
@@ -175,16 +265,6 @@ void PlayerBotMgr::OnBotLogout(PlayerBotEntry *e)
     e->state = PB_STATE_OFFLINE;
     if (m_confDebug)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "[PlayerBot][Logout] '%s' GUID:%u Acc:%u", e->name.c_str(), e->playerGUID, e->accountId);
-}
-
-void PlayerBotMgr::OnPlayerInWorld(Player* player)
-{
-    if (PlayerBotEntry* e = player->GetSession()->GetBot())
-    {
-        player->SetAI(e->ai.get());
-        e->ai->SetPlayer(player);
-        e->ai->OnPlayerLogin();
-    }
 }
 
 void PlayerBotMgr::Update(uint32 diff)
@@ -462,7 +542,7 @@ bool PlayerBotMgr::AddBot(uint32 playerGUID, bool chatBot, PlayerBotAI* pAI)
     e->ai->botEntry = e.get();
     e->state = PB_STATE_LOADING;
     WorldSession* session = new WorldSession(accountId, nullptr, sAccountMgr.GetSecurity(accountId), 0, LOCALE_enUS);
-    session->SetBot(e);
+    session->SetSessionOwnedContext(e);
     sWorld.AddSession(session);
     m_stats.loadingCount++;
     if (chatBot)
@@ -633,13 +713,31 @@ void PlayerBotMgr::DeleteBattleBots()
     m_confBattleBotAutoJoin = false;
 }
 
-bool PlayerBotMgr::ForceAccountConnection(WorldSession* sess)
+bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const
 {
-    if (sess->GetBot())
-        return sess->GetBot()->state != PB_STATE_OFFLINE;
+    return !hasSessionOwnedContext || m_confAllowSaving;
+}
 
-    // Temporary bots.
-    return m_tempBots.find(sess->GetAccountId()) != m_tempBots.end();
+bool PlayerBotMgr::ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
+                                          bool sessionOwnedContextOffline) const
+{
+    return ForceAccountConnection(accountId, hasSessionOwnedContext,
+                                  sessionOwnedContextOffline);
+}
+
+bool PlayerBotMgr::CanProcessPacketsWithoutSocket(uint32 playerGuid) const
+{
+    return IsChatBot(playerGuid);
+}
+
+bool PlayerBotMgr::ForceAccountConnection(uint32 accountId, bool hasSessionOwnedContext,
+                                          bool sessionOwnedContextOffline) const
+{
+    if (hasSessionOwnedContext)
+        return !sessionOwnedContextOffline;
+
+    // Temporary bots without an AI context remain pinned by their account lease.
+    return m_tempBots.find(accountId) != m_tempBots.end();
 }
 
 bool PlayerBotMgr::IsPermanentBot(uint32 playerGUID)
@@ -648,7 +746,7 @@ bool PlayerBotMgr::IsPermanentBot(uint32 playerGUID)
     return iter != m_bots.end();
 }
 
-bool PlayerBotMgr::IsChatBot(uint32 playerGuid)
+bool PlayerBotMgr::IsChatBot(uint32 playerGuid) const
 {
     auto iter = m_bots.find(playerGuid);
     return iter != m_bots.end() && iter->second->isChatBot;
@@ -774,6 +872,9 @@ bool ChatHandler::HandleBotStartCommand(char * args)
 
 bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player const* pTarget)
 {
+    uint32 const maxPartyBots = sPlayerBotMgr.GetMaxPartyBots();
+    bool const skipPartyBotChecks = sPlayerBotMgr.SkipPartyBotChecks();
+
     if (pPlayer->IsTaxiFlying())
     {
         SendSysMessage("Cannot add bots while flying.");
@@ -787,8 +888,8 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
         return false;
     }
 
-    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || sWorld.getConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS) &&
-        (pPlayer->GetGroup()->GetMembersCount() - 1 >= sWorld.getConfig(CONFIG_UINT32_PARTY_BOT_MAX_BOTS))))
+    if (pPlayer->GetGroup() && (pPlayer->GetGroup()->IsFull() || maxPartyBots &&
+        (pPlayer->GetGroup()->GetMembersCount() - 1 >= maxPartyBots)))
     {
         SendSysMessage("Cannot add more bots. Group is full.");
         return false;
@@ -811,7 +912,7 @@ bool ChatHandler::PartyBotAddRequirementCheck(Player const* pPlayer, Player cons
     }
 
     // Restrictions when the command is made public to avoid abuse.
-    if (GetSession()->GetSecurity() <= SEC_PLAYER && !sWorld.getConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS))
+    if (GetSession()->GetSecurity() <= SEC_PLAYER && !skipPartyBotChecks)
     {
         if (pPlayer->IsDead())
         {
@@ -862,6 +963,8 @@ bool ChatHandler::HandlePartyBotAddCommand(char* args)
     Player* pPlayer = m_session->GetPlayer();
     if (!pPlayer)
         return false;
+
+    bool const skipPartyBotChecks = sPlayerBotMgr.SkipPartyBotChecks();
 
     if (!PartyBotAddRequirementCheck(pPlayer, nullptr))
     {
@@ -923,7 +1026,7 @@ bool ChatHandler::HandlePartyBotAddCommand(char* args)
         }
 
         // Prevent setting a custom level for bots unless the account is a GM or skipping checks is enabled.
-        if (GetSession()->GetSecurity() > SEC_PLAYER || sWorld.getConfig(CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS))
+        if (GetSession()->GetSecurity() > SEC_PLAYER || skipPartyBotChecks)
             ExtractUInt32(&args, botLevel);
     }
 

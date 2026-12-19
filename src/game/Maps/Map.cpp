@@ -20,8 +20,11 @@
  */
 
 #include "Map.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "MapManager.h"
 #include "Player.h"
+#include "AI/PlayerAI.h"
+
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "GridStates.h"
@@ -57,9 +60,24 @@
 #include "CreatureGroups.h"
 #include "Geometry.h"
 
+
+
+
+#include "Spell.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <cstdint>
+#include <map>
+#include <utility>
+#include <vector>
+
+
 Map::~Map()
 {
     UnloadAll(true);
+    NotifyMapDestroying(*this);
 
     if (!m_scriptSchedule.empty())
         sScriptMgr.DecreaseScheduledScriptCount(m_scriptSchedule.size());
@@ -121,7 +139,8 @@ void Map::LoadMapAndVMap(int gx, int gy)
 
 Map::Map(uint32 id, time_t expiry, uint32 InstanceId)
     : m_mapEntry(sMapStorage.LookupEntry<MapEntry>(id)),
-      m_id(id), m_instanceId(InstanceId), m_unloadTimer(0),
+      m_id(id), m_instanceId(InstanceId),
+      m_runtimeLifetimeGeneration(NextCoreRuntimeIdentityGeneration()), m_unloadTimer(0),
       m_visibilityDistance(DEFAULT_VISIBILITY_DISTANCE), m_persistentState(nullptr),
       m_activeNonPlayersIter(m_activeNonPlayers.end()), m_transportsUpdateIter(m_transports.end()),
       m_createTime(time(nullptr)), m_gridExpiry(expiry), m_terrainData(sTerrainMgr.LoadTerrain(id)),
@@ -415,6 +434,9 @@ void Map::LoadGrid(Cell const& cell, bool no_unload)
 
 bool Map::Add(Player* player)
 {
+    // A Player's Map-local binding changes on login/reconnect and on every
+    // Map transfer, even when the character GUID remains unchanged.
+    player->SetMapBindingGeneration(NextCoreRuntimeIdentityGeneration());
     player->GetMapRef().link(this, player);
     player->SetMap(this);
 
@@ -1080,6 +1102,7 @@ void Map::Update(uint32 t_diff)
                 m_visibilityDistance = World::GetMaxVisibleDistanceOnContinents();
         }
     }
+    NotifyMapUpdateFinished(*this);
     m_updateFinished = true;
 }
 
@@ -1215,6 +1238,13 @@ void ScriptedEvent::SendEventToAllTargets(uint32 uiData)
 
 void Map::Remove(Player* player, bool remove)
 {
+    NotifyPlayerRemovingFromMap(*this, *player);
+    player->SetMapBindingGeneration(0);
+
+    // Map removal/transfer is executed by this Map's owner thread.
+    if (player->AI())
+        player->AI()->OnMapLeave(GetId(), GetInstanceId());
+
     if (m_data)
         m_data->OnPlayerLeave(player);
 

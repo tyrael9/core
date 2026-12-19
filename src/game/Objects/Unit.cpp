@@ -23,6 +23,7 @@
 #include "Pet.h"
 #include "Totem.h"
 #include "Player.h"
+#include "AI/PlayerAI.h"
 #include "Log.h"
 #include "Opcodes.h"
 #include "WorldPacket.h"
@@ -50,6 +51,8 @@
 #include "Transport.h"
 #include "CreatureGroups.h"
 #include "ScriptMgr.h"
+#include "Spells/AuraProcResultContract.h"
+#include "AI/PlayerDamageObserver.h"
 #include "ZoneScript.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
@@ -760,6 +763,62 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
 #endif
 
     uint32 health = pVictim->GetHealth();
+    auto NotifyPlayerDamageTaken = [&](uint32 healthBefore, uint32 healthAfter)
+    {
+        if (healthBefore <= healthAfter)
+            return;
+        Player* victimPlayer = pVictim->ToPlayer();
+        if (!victimPlayer)
+            return;
+
+        Group* group = victimPlayer->GetGroup();
+        PlayerDamageObservation event;
+        event.victimGuid = victimPlayer->GetObjectGuid().GetRawValue();
+        event.attackerGuid = GetObjectGuid().GetRawValue();
+        event.groupId = group && !group->isBGGroup() ? group->GetId() : 0;
+        event.mapId = victimPlayer->GetMapId();
+        event.instanceId = victimPlayer->GetInstanceId();
+        event.damageAmount = healthBefore - healthAfter;
+        event.healthBefore = healthBefore;
+        event.healthAfter = healthAfter;
+        event.spellId = spellProto ? spellProto->Id : 0;
+        event.damageType = static_cast<uint8>(damagetype);
+        event.occurredAtMs = WorldTimer::getMSTime();
+
+        if (damagetype == DIRECT_DAMAGE && cleanDamage && cleanDamage->resist >= 0)
+        {
+            event.physicalMitigationAmount = cleanDamage->damage;
+            event.absorbedAmount = cleanDamage->absorb;
+            event.resistedAmount = cleanDamage->resist;
+            event.mitigationDetailsKnown = true;
+        }
+        else if (damagetype == SPELL_DIRECT_DAMAGE && cleanDamage &&
+                 cleanDamage->resist >= 0 && spellProto)
+        {
+            // SpellCaster::DealSpellDamage supplies CleanDamage(0, ..., absorb, resist).
+            // Keep this evidence separate from physical melee mitigation.
+            event.spellAbsorbedAmount = cleanDamage->absorb;
+            event.spellResistedAmount = cleanDamage->resist;
+            event.spellMitigationDetailsKnown = true;
+        }
+        else if (damagetype == DOT && cleanDamage &&
+                 cleanDamage->resist >= 0 && spellProto)
+        {
+            // Aura::PeriodicTick passes post-school-absorb CleanDamage.
+            // Keep it separate from spell-direct and physical-melee fields.
+            event.periodicAbsorbedAmount = cleanDamage->absorb;
+            event.periodicResistedAmount = cleanDamage->resist;
+            event.periodicMitigationDetailsKnown = true;
+        }
+
+        NotifyPlayerDamageObservers(event);
+
+        // Per-actor callback is generic; Group-wide observation uses the value event.
+        if (PlayerAI* observer = victimPlayer->AI())
+            observer->OnDamageTaken(
+                event.attackerGuid, event.damageAmount, healthBefore, healthAfter,
+                event.spellId, event.damageType);
+    };
     // duel ends when player has 1 or less hp
     bool duel_hasEnded = false;
     if (pVictim->IsPlayer() && ((Player*)pVictim)->m_duel && (damage + 1) >= health)
@@ -826,6 +885,7 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
     {
         DEBUG_FILTER_LOG(LOG_FILTER_DAMAGE, "DealDamage: victim just died");
         Kill(pVictim, spellProto, durabilityLoss);
+        NotifyPlayerDamageTaken(health, pVictim->GetHealth());
 
         // last damage from non duel opponent or opponent controlled creature
         if (duel_hasEnded)
@@ -847,6 +907,7 @@ uint32 Unit::DealDamage(Unit* pVictim, uint32 damage, CleanDamage const* cleanDa
         {
             uint32 dmg = std::min<uint32>(health - pVictim->GetInvincibilityHpThreshold(), damage);
             pVictim->ModifyHealth(-(int32)dmg);
+            NotifyPlayerDamageTaken(health, pVictim->GetHealth());
         }
 
         if (damagetype != DOT && damagetype != SELF_DAMAGE)
@@ -4311,21 +4372,20 @@ void Unit::HandleTriggers(Unit* pVictim, uint32 procExtra, uint32 amount, uint32
             if (!procResult.has_value())
                 procResult = (*caster.*AuraProcHandler[auraModifier->m_auraname])(itr.target, amount, originalAmount, triggeredByAura, procSpell, itr.procFlag, procExtra, cooldown);
 
-            switch (procResult.value())
-            {
-                case SPELL_AURA_PROC_CANT_TRIGGER:
-                    continue;
-                case SPELL_AURA_PROC_FAILED:
-                    if (useCharges)
-                        useCharges = triggeredByHolder->GetSpellProto()->HasAttribute(SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE);
-                    break;
-                case SPELL_AURA_PROC_OK:
-                    if (useCharges)
-                        useCharges = !triggeredByHolder->GetSpellProto()->HasAttribute(SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE);
-                    break;
-            }
-
-            anyAuraProc = true;
+            AuraProcResultContract::Resolution const procResolution =
+                AuraProcResultContract::ResolveOnProcResult(
+                    procResult.value(),
+                    SPELL_AURA_PROC_CANT_TRIGGER,
+                    SPELL_AURA_PROC_FAILED,
+                    useCharges,
+                    triggeredByHolder->GetSpellProto()->HasAttribute(
+                        SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE));
+            if (procResolution.skipCurrentAura)
+                continue;
+            if (procResolution.updateChargeUsage)
+                useCharges = procResolution.consumeCharge;
+            if (procResolution.markAnyAuraProc)
+                anyAuraProc = true;
         }
         // Remove charge (aura can be removed by triggers)
         if (useCharges && anyAuraProc && !triggeredByHolder->IsDeleted())

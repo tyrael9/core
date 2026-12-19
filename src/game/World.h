@@ -53,6 +53,8 @@ class Player;
 class SqlResultQueue;
 class QueryResult;
 class World;
+class WorldLifecycleService;
+class WorldSessionPolicy;
 class MovementBroadcaster;
 struct PlayerTransactionData;
 
@@ -354,10 +356,6 @@ enum eConfigUInt32Values
     CONFIG_UINT32_AC_WARDEN_DEFAULT_PENALTY,
     CONFIG_UINT32_AC_WARDEN_CLIENT_BAN_DURATION,
     CONFIG_UINT32_AUTOBROADCAST_INTERVAL,
-    CONFIG_UINT32_PARTY_BOT_MAX_BOTS,
-    CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP,
-    CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP,
-    CONFIG_UINT32_PARTY_BOT_RANDOM_GEAR_LEVEL_DIFFERENCE,
     CONFIG_UINT32_PVP_POOL_SIZE_PER_FACTION,
     CONFIG_UINT32_LFG_MATCHMAKING_TIMER,
     CONFIG_UINT32_REUSABLE_GUID_POOL_SIZE,
@@ -612,8 +610,6 @@ enum eConfigBoolValues
     CONFIG_BOOL_AC_WARDEN_OSX_ENABLED,
     CONFIG_BOOL_AC_WARDEN_WIN_ENABLED,
     CONFIG_BOOL_VISIBILITY_FORCE_ACTIVE_OBJECTS,
-    CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST,
-    CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS,
     CONFIG_BOOL_WORLD_AVAILABLE,
     CONFIG_BOOL_GM_CHEAT_GOD,
     CONFIG_BOOL_LFG_MATCHMAKING,
@@ -747,6 +743,9 @@ class World
             return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl*5;
         }
 
+        // The host installs process-lifetime services before initial configuration.
+        void SetLifecycleService(WorldLifecycleService* service) { m_lifecycleService = service; }
+        void SetSessionPolicyProvider(WorldSessionPolicy const* policy) { m_sessionPolicyProvider = policy; }
         void SetInitialWorldSettings();
         void LoadConfigSettings(bool reload = false);
 
@@ -797,6 +796,10 @@ class World
         void setConfig(eConfigBoolValues index, bool value) { m_configBoolValues[index]=value; }
         // Get a server configuration element (see #eConfigBoolValues)
         bool getConfig(eConfigBoolValues index) const { return m_configBoolValues[index]; }
+
+        // Shared typed helper used by optional World lifecycle providers.
+        void setConfigMinMax(eConfigUInt32Values index, char const* fieldname,
+                             uint32 defvalue, uint32 minvalue, uint32 maxvalue);
 
         // Are we on a "Player versus Player" server?
         bool IsPvPRealm() const { return (getConfig(CONFIG_UINT32_GAME_TYPE) == REALM_TYPE_PVP || getConfig(CONFIG_UINT32_GAME_TYPE) == REALM_TYPE_RPPVP || getConfig(CONFIG_UINT32_GAME_TYPE) == REALM_TYPE_FFA_PVP); }
@@ -910,7 +913,6 @@ class World
         void setConfigMin(eConfigUInt32Values index, char const* fieldname, uint32 defvalue, uint32 minvalue);
         void setConfigMin(eConfigInt32Values index, char const* fieldname, int32 defvalue, int32 minvalue);
         void setConfigMin(eConfigFloatValues index, char const* fieldname, float defvalue, float minvalue);
-        void setConfigMinMax(eConfigUInt32Values index, char const* fieldname, uint32 defvalue, uint32 minvalue, uint32 maxvalue);
         void setConfigMinMax(eConfigInt32Values index, char const* fieldname, int32 defvalue, int32 minvalue, int32 maxvalue);
         void setConfigMinMax(eConfigFloatValues index, char const* fieldname, float defvalue, float minvalue, float maxvalue);
         bool configNoReload(bool reload, eConfigUInt32Values index, char const* fieldname, uint32 defvalue);
@@ -922,6 +924,9 @@ class World
         static uint8 m_ExitCode;
         uint32 m_ShutdownTimer = 0;
         uint32 m_ShutdownMask = 0;
+        // Non-owning host service; injected before SetInitialWorldSettings().
+        WorldLifecycleService* m_lifecycleService = nullptr;
+        WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;
 
         uint32 m_MaintenanceTimeChecker = 0;
 

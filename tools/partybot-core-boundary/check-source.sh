@@ -1,0 +1,1645 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+
+# Simulator fixtures must live outside the generic game library.
+game_cmake="$ROOT/src/game/CMakeLists.txt"
+mangosd_cmake="$ROOT/src/mangosd/CMakeLists.txt"
+master_source="$ROOT/src/mangosd/Master.cpp"
+script_mgr_header="$ROOT/src/game/ScriptMgr.h"
+script_mgr_source="$ROOT/src/game/ScriptMgr.cpp"
+simulator_access_header="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.h"
+simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp"
+simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
+targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
+follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+core_action_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
+partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
+simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
+if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then
+    echo "::error::CMake, workflow and tooling changes must be classified as code and trigger ARM64 validation."
+    exit 1
+fi
+
+if ! grep -Fq "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" ||
+   ! grep -A1 -F "option(BUILD_PARTYBOT_CORE_SIMULATOR" "$game_cmake" | grep -Fq "OFF"; then
+    echo "::error::Core simulator build option must default OFF for production builds."
+    exit 1
+fi
+game_source_block="$(sed -n '/^set (game_SRCS/,/^)/p' "$game_cmake")"
+simulator_source_block="$(sed -n '/^  add_library(partybot_simulator STATIC/,/^  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")/p' "$game_cmake")"
+for simulator_source in \
+    CoreCombatSimulator.cpp \
+    AuraScriptProcSimulator.cpp \
+    NaturalMeleeDamageSimulator.cpp \
+    NaturalSpellDamageSimulator.cpp \
+    NaturalPeriodicDamageSimulator.cpp \
+    ScriptMgrSimulatorAccess.cpp; do
+    source_path="PlayerBots/Engine/$simulator_source"
+    source_count="$(grep -Fc "$source_path" "$game_cmake" || true)"
+    if [[ "$source_count" != "1" ]] ||
+       ! grep -Fq "$source_path" <<<"$simulator_source_block" ||
+       grep -Fq "$source_path" <<<"$game_source_block"; then
+        echo "::error::$source_path must belong only to the opt-in partybot_simulator target, never game_SRCS."
+        exit 1
+    fi
+done
+if ! grep -Fq "add_library(partybot_simulator STATIC" <<<"$simulator_source_block" ||
+   ! grep -Fq "target_link_libraries(partybot_simulator PUBLIC game)" <<<"$simulator_source_block" ||
+   grep -Fq "target_compile_definitions(game" "$game_cmake"; then
+    echo "::error::Simulator fixtures must be a separate support library; the production game target must remain simulator-free."
+    exit 1
+fi
+simulator_support_link_line="$(grep -nF 'target_link_libraries(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} partybot_simulator)' "$mangosd_cmake" | cut -d: -f1 || true)"
+simulator_game_link_line="$(grep -nF 'configure_mangosd_target(${PARTYBOT_SIMULATOR_EXECUTABLE_NAME} game)' "$mangosd_cmake" | cut -d: -f1 || true)"
+if ! grep -Fq "set(PARTYBOT_SIMULATOR_EXECUTABLE_NAME mangosd-simulator)" "$mangosd_cmake" ||
+   [[ -z "$simulator_support_link_line" || -z "$simulator_game_link_line" ]] ||
+   (( simulator_support_link_line >= simulator_game_link_line )) ||
+   ! grep -Fq "PRIVATE PARTYBOT_CORE_SIMULATOR=1" "$mangosd_cmake"; then
+    echo "::error::mangosd-simulator must link partybot_simulator before the ordinary game/scripts/shared/framework chain and own the simulator compile definition."
+    exit 1
+fi
+production_mangosd_block="$(sed -n '/# The installed production daemon/,/# Trusted CI opts/p' "$mangosd_cmake")"
+if grep -q "PARTYBOT_CORE_SIMULATOR" <<<"$production_mangosd_block"; then
+    echo "::error::The installed production mangosd target must not receive simulator compile definitions."
+    exit 1
+fi
+if grep -q "ExchangeScript" "$script_mgr_header" "$script_mgr_source" ||
+   ! grep -Fq "ExchangeScriptForSimulator(uint32 scriptId, Script* replacement)" "$simulator_access_header" ||
+   ! grep -Fq "Script* ExchangeScriptForSimulator(uint32 scriptId, Script* replacement)" "$simulator_access_source" ||
+   ! grep -Fq "ExchangeScriptForSimulator(" "$ROOT/src/game/PlayerBots/Engine/AuraScriptProcSimulator.cpp" ||
+   ! grep -Fq "ScriptMgrSimulatorAccess.cpp" <<<"$simulator_source_block"; then
+    echo "::error::ScriptMgr slot mutation must be implemented only by simulator-owned support code, not the generic ScriptMgr API."
+    exit 1
+fi
+if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$core_combat_simulator_source" ||
+   grep -Eq "FollowMovementGenerator|MotionMaster|TargetedMovementGenerator|MoveFollow" "$follow_action_header" ||
+   grep -Eq "GetFollowFormationOffset|Engine/Formation.h" "$partybot_ai_header" "$partybot_ai_source" ||
+   ! grep -Fq "InspectFollowPartyMember" "$follow_action_header" ||
+   ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||
+   ! grep -Fq "GetFollowFormationOffset(candidate.formationSlot)" "$follow_action_header" ||
+   ! grep -Fq "offset.distance, offset.angle" "$follow_action_header" ||
+   ! grep -Fq "std::uint8_t, float, float" "$core_action_runtime_header" ||
+   ! grep -Fq "MoveFollow(target, followDistance, followAngle)" "$partybot_ai_source" ||
+   ! grep -Fq "CopyPartyBotFollowMovementObservation" "$snapshot_builder_source" ||
+   ! grep -Fq "CopyFollowMovementObservation" "$partybot_map_observer_source" ||
+   grep -Fq '"PlayerBots/PartyBotAI.h"' "$snapshot_builder_source"; then
+    echo "::error::Follow policy geometry must stay in Engine; the PartyBot host may only validate live state, forward scalar MoveFollow parameters, and publish value-only observations."
+    exit 1
+fi
+# Scalar command actions must not acquire the borrowed Core object resolver.
+command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
+command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
+decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
+required_command_context_fields=(
+    "PartySnapshot const& snapshot"
+    "PartyMemberSnapshot const& bot"
+    "PartyCoordinator& coordinator"
+    "std::uint32_t nowMs"
+)
+if [[ -z "$core_command_context_block" ]] ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|Player|Unit|Map|Creature|Spell|[*]' <<<"$core_command_context_block"; then
+    echo "::error::CoreCommandContext must not expose Core objects or the borrowed resolver."
+    exit 1
+fi
+for field in "${required_command_context_fields[@]}"; do
+    if ! grep -Fq "$field" <<<"$core_command_context_block"; then
+        echo "::error::CoreCommandContext is missing required field: $field"
+        exit 1
+    fi
+done
+command_action_files=(
+    "$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankTauntAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankLastStandAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldBlockAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ClearStaleTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopPointMovementAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
+)
+if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
+   grep -n 'DecisionContext' "$command_runtime" ||
+   grep -n 'CoreActionResolver' "$command_runtime" ||
+   grep -n 'CoreActionResolver\|CoreActionResolution' <(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context") ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$command_action" ||
+   grep -Fq '#include "CoreActionRuntime.h"' "$decision_context" ||
+   ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||
+   ! grep -Fq 'CoreActionResolver* coreActionResolver' "$decision_context" ||
+   ! grep -Fq 'CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h"; then
+    echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
+    exit 1
+fi
+for action_file in "${command_action_files[@]}"; do
+    if ! grep -Fq '#include "CoreCommandAction.h"' "$action_file" ||
+       ! grep -Fq 'public CoreCommandAction' "$action_file" ||
+       grep -nE 'CoreActionResolution|CoreActionResolver|resolved[.]|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$action_file"; then
+        echo "::error::Command-only Engine action leaked Core object resolution or Core gameplay headers: $action_file"
+        exit 1
+    fi
+done
+select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
+if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime" ||
+   ! grep -Fq "StartSelectHostileTarget" "$command_runtime" ||
+   ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$partybot_ai_source" ||
+   ! grep -Fq "StartSelectHostileTarget" "$partybot_ai_source"; then
+    echo "::error::SelectHostileTarget must use a GUID-only host preflight/command implementation."
+    exit 1
+fi
+if grep -nE 'IsLiveCrowdControlProtected|CanAttack|SetSelectionGuid|GetSelectionGuid|GetTargetGuid' "$select_target_action"; then
+    echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
+    exit 1
+fi
+stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
+if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
+   ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||
+   ! grep -Fq "InspectStopAutoAttack" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopAutoAttack" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopAutoAttack" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopAutoAttack" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopAutoAttack" "$core_combat_simulator_source" ||
+   ! grep -Fq "StartStopAutoAttack" "$core_combat_simulator_source" ||
+   ! grep -Fq "AttackStop()" "$partybot_ai_source" ||
+   ! grep -Fq "AttackStop()" "$core_combat_simulator_source" ||
+   ! grep -Fq "CURRENT_FIRST_NON_MELEE_SPELL" "$partybot_ai_source" ||
+   ! grep -Fq "CURRENT_FIRST_NON_MELEE_SPELL" "$core_combat_simulator_source" ||
+   ! grep -Fq "GetAttackers()" "$partybot_ai_source" ||
+   ! grep -Fq "GetAttackers()" "$core_combat_simulator_source" ||
+   grep -nE "AttackStop|GetVictim|GetAttackers|HasUnitState|GetCurrentSpell|GetThreatManager" "$stop_auto_attack_action"; then
+    echo "::error::StopAutoAttack must use a GUID-only Engine command and matching owning-Map host implementations."
+    exit 1
+fi
+stop_unattackable_action="$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$command_runtime" ||
+   ! grep -Fq "InspectStopUnattackableTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopUnattackableTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopUnattackableTarget" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopUnattackableTarget" "$core_combat_simulator_source" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$core_combat_simulator_source" ||
+   ! grep -Fq "AttackStop()" "$partybot_ai_source" ||
+   ! grep -Fq "AttackStop()" "$core_combat_simulator_source" ||
+   ! grep -Fq "actor->CanAttack(victim)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->CanAttack(victim)" "$core_combat_simulator_source" ||
+   grep -nE "AttackStop|GetVictim|GetAttackers|CanAttack|IsInEvadeMode|IsGameMaster" "$stop_unattackable_action"; then
+    echo "::error::StopUnattackableTarget must use a GUID-only Engine command and matching owning-Map live preflight/AttackStop hosts."
+    exit 1
+fi
+stop_following_action="$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
+production_stop_following_block="$(sed -n '/PartyBotAI::InspectStopFollowing(/,/PartyBotAI::CopyFollowMovementObservation(/p' "$partybot_ai_source")"
+simulator_stop_following_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$core_combat_simulator_source")"
+if ! grep -Fq "InspectStopFollowing" "$command_runtime" ||
+   ! grep -Fq "StartStopFollowing" "$command_runtime" ||
+   ! grep -Fq "InspectStopFollowing" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopFollowing" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopFollowing" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopFollowing" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopFollowing(" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "StartStopFollowing(" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "GetCurrentPartyBotFollow(actor)" <<<"$production_stop_following_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$production_stop_following_block" ||
+   ! grep -Fq "FOLLOW_MOTION_TYPE" <<<"$simulator_stop_following_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$simulator_stop_following_block" ||
+   grep -nE "CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|HasUnitState|GetTarget|GetMap" "$stop_following_action" ||
+   grep -nE '#include "[^"]*(Player|Unit|Map)[^"]*"' "$stop_following_action"; then
+    echo "::error::StopFollowingAction must be a resolver-free GUID command with matching owning-Map production/simulator movement hosts."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: StopFollowingAction is resolver-free; production and simulator hosts revalidate exact follow identity and preserve other movement."
+
+# The Core-backed simulator host must implement the same GUID-only target
+# selection capability as PartyBotAI; the default fail-closed runtime methods
+# would otherwise make F64b and the MainTank handoff fixtures fail after the
+# Engine action was migrated off CoreActionResolver.
+simulator_runtime_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+simulator_runtime_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$simulator_runtime_source")"
+if [[ -z "$simulator_runtime_block" ]] ||
+   ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartSelectHostileTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->SetSelectionGuid' <<<"$simulator_runtime_block"; then
+    echo "::error::SimulatorCoreActionRuntime must implement live GUID resolution, attackability preflight and native target selection."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production and simulator hosts implement the GUID-only hostile-selection command."
+echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
+attack_target_action="$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
+if ! grep -Fq "InspectAttackTarget" "$command_runtime" ||
+   ! grep -Fq "StartAttackTarget" "$command_runtime" ||
+   ! grep -Fq "PartyBotAI::InspectAttackTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartAttackTarget" "$partybot_ai_source" ||
+   ! grep -Fq "InspectAttackTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartAttackTarget" "$partybot_ai_header" ||
+   ! grep -Fq "GetDpsMainTankAssistPreflightRejectionReason" "$partybot_ai_source" ||
+   ! grep -Fq "IsLiveCrowdControlProtected(target)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->CanAttack(target)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->Attack(target, true)" "$partybot_ai_source" ||
+   grep -nE 'GetDpsMainTankAssistPreflightRejectionReason|IsLiveCrowdControlProtected|CanAttack|Attack[[:space:]]*\(|GetVictim|GetSelectionGuid|GetTargetGuid|GetHealth|GetThreatManager|IsMounted|HasAuraType|HasUnitState' "$attack_target_action"; then
+    echo "::error::AttackTarget must send only scalar GUID intents; the owning-Map production host owns MainTank, live CC/attackability and native Attack validation."
+    exit 1
+fi
+if [[ -z "$simulator_runtime_block" ]] ||
+   ! grep -Fq "InspectAttackTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartAttackTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'GetDpsMainTankAssistPreflightRejectionReason(' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'IsLiveCrowdControlProtected(target)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->Attack(target, true)' <<<"$simulator_runtime_block"; then
+    echo "::error::SimulatorCoreActionRuntime must mirror the owning-Map AttackTarget command contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: AttackTargetAction is resolver-free and production/simulator hosts own native Attack validation."
+
+face_target_action="$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
+production_face_target_block="$(sed -n '/PartyBotAI::InspectFaceTarget(/,/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/p' "$partybot_ai_source")"
+face_fixture_contexts="$(
+    sed -n '/DecisionContext faceContext(/,/PartyBotEngine faceEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext faceFriendlyContext(/,/PartyBotEngine faceFriendlyEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext faceMovingContext(/,/DecisionReport faceMovingReport/p' "$core_combat_simulator_source"
+)"
+if ! grep -Fq "InspectFaceTarget" "$command_runtime" ||
+   ! grep -Fq "StartFaceTarget" "$command_runtime" ||
+   ! grep -Fq "InspectFaceTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartFaceTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectFaceTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartFaceTarget" "$partybot_ai_source" ||
+   ! grep -Fq "actor->SetFacingToObject(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "actor->CanAttack(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "actor->IsFacingTarget(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "InspectFaceTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartFaceTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->SetFacingToObject(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->CanAttack(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->IsFacingTarget(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "&actionRuntime, nullptr);" <<<"$face_fixture_contexts" ||
+   grep -Fq "&actionRuntime, &actionRuntime);" <<<"$face_fixture_contexts" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|SetFacingToObject|IsFacingTarget|CanAttack|GetMap|GetMotionMaster|SetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$face_target_action"; then
+    echo "::error::FaceTargetAction must be a resolver-free GUID command; live Core facing validation belongs to both owning-Map hosts, and simulator fixtures must omit the object resolver."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: FaceTargetAction is resolver-free; production/simulator hosts own live target checks and native facing, with no object resolver in its fixtures."
+
+
+clear_stale_target_action="$ROOT/src/game/PlayerBots/Engine/ClearStaleTargetAction.h"
+production_clear_stale_target_block="$(sed -n '/PartyBotAI::InspectClearStaleTarget(/,/PartyBotAI::InspectStopAutoAttack(/p' "$partybot_ai_source")"
+clear_stale_fixture_contexts="$(
+    sed -n '/DecisionContext clearStaleContext(/,/PartyBotEngine clearStaleEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext clearStaleAcceptedContext(/,/DecisionReport clearStaleAcceptedReport/p' "$core_combat_simulator_source"
+)"
+if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
+   ! grep -Fq "StartClearStaleTarget" "$command_runtime" ||
+   ! grep -Fq "InspectClearStaleTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartClearStaleTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectClearStaleTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartClearStaleTarget" "$partybot_ai_source" ||
+   ! grep -Fq "expectedSelection.IsUnit()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "map->GetUnit(expectedSelection)" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->SetSelectionGuid(ObjectGuid())" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetCurrentSpell" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetVictim()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->IsInCombat()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "InspectClearStaleTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartClearStaleTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(expectedSelection)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->SetSelectionGuid(ObjectGuid())' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->GetCurrentSpell' <<<"$simulator_runtime_block" ||
+   ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$simulator_runtime_block" ||
+   ! grep -Fq '&actionRuntime, nullptr, &actionRuntime, nullptr);' <<<"$clear_stale_fixture_contexts" ||
+   grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime);' <<<"$clear_stale_fixture_contexts" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ObjectGuid|SetSelectionGuid|GetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|GetMap|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$clear_stale_target_action"; then
+    echo "::error::ClearStaleTargetAction must be a resolver-free GUID command; owning-Map host owns unit validation/selection mutation and simulator fixtures must omit the object resolver."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ClearStaleTargetAction is resolver-free; owning-Map host owns live stale-selection checks and preserves victim/combat/attacker/threat state."
+
+
+if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
+   ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||
+   ! grep -Fq "build/src/mangosd/mangosd-simulator" "$simulator_runner" ||
+   ! grep -Fq "BUILD_PARTYBOT_CORE_SIMULATOR=ON" "$simulator_workflow"; then
+    echo "::error::Master simulator startup, Trusted runner and workflow must agree on the isolated simulator host."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: fixture sources are in a dedicated simulator support library; game, ScriptMgr API and installed mangosd remain simulator-free."
+
+# Ratchet only the Core seams already migrated behind generic observers.
+# Intentionally excluded until their own refactors are complete:
+# Spell, PlayerAI, Group, World, ScriptMgr and Master.
+generic_core_files=(
+    "src/game/Maps/Map.cpp"
+    "src/game/Maps/Map.h"
+    "src/game/Maps/MapManager.cpp"
+    "src/game/Maps/MapRuntimeObserver.h"
+    "src/game/Maps/MapRuntimeObserver.cpp"
+    "src/game/Objects/Unit.cpp"
+    "src/game/Objects/Player.cpp"
+    "src/game/AI/PlayerDamageObserver.h"
+    "src/game/AI/PlayerDamageObserver.cpp"
+    "src/game/Objects/SpellCaster.cpp"
+    "src/game/Movement/MotionMaster.h"
+    "src/game/Movement/MotionMaster.cpp"
+    "src/game/Movement/PointMovementGenerator.h"
+    "src/game/Movement/PointMovementGenerator.cpp"
+)
+
+for relative_path in "${generic_core_files[@]}"; do
+    source_file="$ROOT/$relative_path"
+    if [[ ! -f "$source_file" ]]; then
+        echo "::error::Missing audited Core boundary file: $relative_path"
+        exit 1
+    fi
+
+    if grep -nE '(^|[^[:alnum:]_])PartyBot([[:alnum:]_]|$)|partybot|PartyCoordinator|m_partyBot|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"][^">]*(PlayerBots|Engine)/' "$source_file"; then
+        echo "::error::PartyBot/Engine coupling found in migrated generic Core file: $relative_path"
+        exit 1
+    fi
+done
+
+player_source="$ROOT/src/game/Objects/Player.cpp"
+creature_source="$ROOT/src/game/Objects/Creature.cpp"
+player_header="$ROOT/src/game/Objects/Player.h"
+session_header="$ROOT/src/game/Server/WorldSession.h"
+session_source="$ROOT/src/game/Server/WorldSession.cpp"
+player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
+bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
+session_context_header="$ROOT/src/game/Server/SessionOwnedAIContext.h"
+bot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
+character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
+if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
+    echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
+    exit 1
+fi
+if ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
+   ! grep -Fq "bool IsBot() const { return m_session->IsBot(); }" "$player_header" ||
+   ! grep -Fq "PlayerAI* GetSessionOwnedAI() const;" "$session_header" ||
+   ! grep -Fq "bool IsBot() const;" "$session_header" ||
+   ! grep -Fq "bool HasSessionOwnedContext() const" "$session_header" ||
+   ! grep -Fq "std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;" "$session_header" ||
+   ! grep -Fq "PlayerAI* WorldSession::GetSessionOwnedAI() const" "$session_source" ||
+   ! grep -Fq "virtual void BeforeAddToMap(Player* /*player*/) {}" "$player_ai_header" ||
+   ! grep -Fq "virtual void OnPlayerLogin() {}" "$player_ai_header"; then
+    echo "::error::Player lifecycle must use the generic Session-owned PlayerAI interface."
+    exit 1
+fi
+
+# Socketless packet delivery is a generic PlayerAI callback, not a concrete Bot cast.
+if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
+   ! grep -Fq '#include "PlayerAI.h"' "$session_source" ||
+   ! grep -Fq 'class WorldPacket;' "$player_ai_header" ||
+   ! grep -Fq 'virtual void OnPacketReceived(WorldPacket const* /*packet*/) {}' "$player_ai_header" ||
+   ! grep -Fq 'void OnPacketReceived(WorldPacket const* /*packet*/) override {}' "$bot_ai_header"; then
+    echo "::error::WorldSession packet forwarding must use the generic PlayerAI callback; Bot AI may only override it."
+    exit 1
+fi
+
+# Character login must use the generic Session save capability, not Bot manager policy.
+if grep -nE "PlayerBotMgr|sPlayerBotMgr|IsSavingAllowed|GetBot\\(|SetBot\\(" "$character_handler_source" ||
+   ! grep -Fq "if (!CanSavePlayerData())" "$character_handler_source" ||
+   ! grep -Fq "bool CanSavePlayerData() const;" "$session_header"; then
+    echo "::error::Character login save policy must use WorldSession::CanSavePlayerData and must not depend on PlayerBotMgr."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Character login uses the generic WorldSession save-capability contract."
+
+# WorldSession delegates session-host policy through an optional value-only provider.
+world_session_policy_header="$ROOT/src/game/Server/WorldSessionPolicy.h"
+session_policy_world_header="$ROOT/src/game/World.h"
+session_policy_world_source="$ROOT/src/game/World.cpp"
+session_policy_bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|IsChatBot" "$session_source" ||
+   grep -nF 'PlayerBotMgr.h' "$session_source" ||
+   ! grep -Fq '#include "WorldSessionPolicy.h"' "$session_source" ||
+   ! grep -Fq "WorldSessionPolicy const* m_sessionPolicy;" "$session_header" ||
+   ! grep -Fq "void SetSessionPolicy(WorldSessionPolicy const* policy);" "$session_header" ||
+   ! grep -Fq "virtual bool CanSavePlayerData(bool hasSessionOwnedContext) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "bool WorldSession::CanSavePlayerData() const" "$session_source" ||
+   ! grep -Fq "m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())" "$session_source" ||
+   ! grep -Fq "bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
+   ! grep -Fq "virtual bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext," "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "class PlayerBotMgr : public WorldSessionPolicy" "$bot_mgr_header" ||
+   ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
+   ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$session_policy_world_header" ||
+   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$session_policy_world_header" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$session_policy_world_source" ||
+   grep -Fq 'session->SetSessionPolicy(this);' "$session_policy_bot_mgr_source"; then
+    echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: WorldSession delegates save/keep-alive/socketless-packet policy through the optional scalar WorldSessionPolicy seam."
+
+# The generic WorldSession owns only a neutral context, not PlayerBotEntry state.
+if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$session_header" "$session_source" ||
+   ! grep -Fq 'class SessionOwnedAIContext;' "$session_header" ||
+   ! grep -Fq 'std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;' "$session_header" ||
+   ! grep -Fq 'virtual PlayerAI* GetPlayerAI() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual bool IsBotSession() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual bool IsOffline() const = 0;' "$session_context_header" ||
+   ! grep -Fq 'virtual void RequestRemoval() = 0;' "$session_context_header" ||
+   ! grep -Fq 'struct PlayerBotEntry : public SessionOwnedAIContext' "$bot_mgr_header" ||
+   ! grep -Fq 'bool IsOffline() const override { return state == PB_STATE_OFFLINE; }' "$bot_mgr_header" ||
+   ! grep -Fq 'void RequestRemoval() override { requestRemoval = true; }' "$bot_mgr_header"; then
+    echo "::error::WorldSession must access Bot lifecycle only through SessionOwnedAIContext; concrete Bot entry state belongs to the PlayerBot host."
+    exit 1
+fi
+
+# The simulator must use the generic session context contract as production does.
+if grep -nE "GetBot\\(|SetBot\\(" "$core_combat_simulator_source"; then
+    echo "::error::CoreCombatSimulator must not call retired WorldSession Bot-entry accessors."
+    exit 1
+fi
+if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
+   ! grep -Fq "GetSessionOwnedAI()" "$core_combat_simulator_source" ||
+   ! grep -Fq "IsBot()" "$core_combat_simulator_source"; then
+    echo "::error::CoreCombatSimulator must exercise the generic SessionOwnedAIContext identity and AI contract."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic SessionOwnedAIContext API."
+
+# Forced socket-loss cleanup must follow the neutral session-owned AI lifecycle,
+# not branch on whether the attached AI happens to identify as a Bot.
+forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^}/p' "$session_source")"
+if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
+   grep -Fq 'if (IsBot())' <<<"$forced_logout_block"; then
+    echo "::error::Forced logout cleanup must use generic SessionOwnedAIContext presence, not Bot identity."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: forced logout cleanup is keyed by the generic SessionOwnedAIContext."
+
+# World delegates host lifecycle to a neutral, injected service. Bot-specific
+# config registration and manager access belong to the composition root/host.
+world_source="$ROOT/src/game/World.cpp"
+world_header="$ROOT/src/game/World.h"
+world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
+master_source="$ROOT/src/mangosd/Master.cpp"
+bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+misc_handler_source="$ROOT/src/game/Handlers/MiscHandler.cpp"
+bot_config_identifiers=(
+    CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
+    CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
+    CONFIG_UINT32_PARTY_BOT_MAX_BOTS
+    CONFIG_UINT32_PARTY_BOT_AUTO_EQUIP
+    CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP
+    CONFIG_UINT32_PARTY_BOT_RANDOM_GEAR_LEVEL_DIFFERENCE
+)
+for config_key in "${bot_config_identifiers[@]}"; do
+    if grep -nF "$config_key" "$world_header" "$world_source" "$world_lifecycle_header"; then
+        echo "::error::Bot-only config key $config_key leaked into generic World/lifecycle code."
+        exit 1
+    fi
+    if grep -R -nF --include='*.cpp' --include='*.h' "$config_key" "$ROOT/src/game/PlayerBots"; then
+        echo "::error::Retired World config enum $config_key remains in Bot C++ sources; use PlayerBotMgr-owned settings."
+        exit 1
+    fi
+done
+if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoList|PartyBot.MaxBots|PartyBot.SkipChecks|PartyBot.AutoEquip|BattleBot.AutoEquip|PartyBot.RandomGearLevelDifference' "$world_source" ||
+   ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
+   ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
+   ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded() = 0;' "$world_lifecycle_header" ||
+   grep -Fq 'OnWorldConfigLoaded(World& world)' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
+   grep -nE 'PlayerBot|PartyBot|BattleBot|Engine|class World;' "$world_lifecycle_header"; then
+    echo "::error::World lifecycle must remain a neutral no-argument config notification with no Bot policy in generic World."
+    exit 1
+fi
+if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
+   grep -Fq 'OnWorldConfigLoaded(*this)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
+    echo "::error::World is missing a required neutral lifecycle callback."
+    exit 1
+fi
+if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
+   ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
+   ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
+   ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldConfigLoaded()' "$bot_mgr_source" ||
+   ! grep -Fq 'LoadHostConfig();' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldDataLoaded()' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldUpdate(uint32 diff)' "$bot_mgr_source" ||
+   ! grep -Fq 'void PlayerBotMgr::OnWorldShutdown()' "$bot_mgr_source"; then
+    echo "::error::The composition root must inject generic lifecycle and session-policy providers; the Bot host must implement their neutral contracts."
+    exit 1
+fi
+if ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$world_header" ||
+   ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$world_header" ||
+   ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$world_source" ||
+   ! grep -Fq 'ShouldIncludeSessionOwnedPlayersInWhoList() const { return false; }' "$ROOT/src/game/Server/WorldSessionPolicy.h" ||
+   ! grep -Fq 'bool WorldSession::ShouldIncludeSessionOwnedPlayersInWhoList() const' "$ROOT/src/game/Server/WorldSession.cpp" ||
+   ! grep -Fq 'ShouldIncludeSessionOwnedPlayersInWhoList() const override { return m_confShowInWhoList; }' "$bot_mgr_header" ||
+   ! grep -Fq 'task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();' "$misc_handler_source" ||
+   ! grep -Fq 'pPlayer->GetSession()->HasSessionOwnedContext()' "$misc_handler_source" ||
+   grep -nE 'CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST|showBotsInWhoList|pPlayer->IsBot\(\)' "$misc_handler_source"; then
+    echo "::error::Who List visibility must consume a copied neutral session-policy capability, not World Bot config or Bot identity."
+    exit 1
+fi
+for setting in 'm_confShowInWhoList = sConfig.GetBoolDefault("PlayerBot.ShowInWhoList", false)' 'm_confMaxPartyBots = sConfig.GetIntDefault("PartyBot.MaxBots", 0)' 'm_confSkipPartyBotChecks = sConfig.GetBoolDefault("PartyBot.SkipChecks", false)' 'm_confPartyBotAutoEquip = LoadPlayerBotAutoEquipMode("PartyBot.AutoEquip")' 'm_confBattleBotAutoEquip = LoadPlayerBotAutoEquipMode("BattleBot.AutoEquip")' 'm_confRandomGearLevelDifference = sConfig.GetIntDefault("PartyBot.RandomGearLevelDifference", 10)'; do
+    if ! grep -Fq "$setting" "$bot_mgr_source"; then
+        echo "::error::PlayerBotMgr does not own/load its Bot setting: $setting"
+        exit 1
+    fi
+done
+if ! grep -Fq 'GetPartyBotAutoEquipMode()' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -Fq 'GetBattleBotAutoEquipMode()' "$ROOT/src/game/PlayerBots/BattleBotAI.cpp" ||
+   ! grep -Fq 'GetRandomGearLevelDifference()' "$ROOT/src/game/PlayerBots/CombatBotBaseAI.cpp" ||
+   ! grep -Fq 'm_confMaxPartyBots' "$bot_mgr_source" ||
+   ! grep -Fq 'm_confSkipPartyBotChecks' "$bot_mgr_source"; then
+    echo "::error::Bot execution paths must read settings from the Bot host, not World's generic config array."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Bot configuration is PlayerBotMgr-owned and World lifecycle config is a neutral notification."
+# ChatHandler command helpers are outside PlayerBotMgr and must use its public host getters.
+partybot_add_requirement_block="$(sed -n '/^bool ChatHandler::PartyBotAddRequirementCheck/,/^}/p' "$bot_mgr_source")"
+partybot_add_command_block="$(sed -n '/^bool ChatHandler::HandlePartyBotAddCommand/,/^}/p' "$bot_mgr_source")"
+if ! grep -Fq "sPlayerBotMgr.GetMaxPartyBots()" <<<"$partybot_add_requirement_block" ||
+   ! grep -Fq "sPlayerBotMgr.SkipPartyBotChecks()" <<<"$partybot_add_requirement_block" ||
+   ! grep -Fq "maxPartyBots &&" <<<"$partybot_add_requirement_block" ||
+   ! grep -Fq "!skipPartyBotChecks" <<<"$partybot_add_requirement_block" ||
+   ! grep -Fq "sPlayerBotMgr.SkipPartyBotChecks()" <<<"$partybot_add_command_block" ||
+   ! grep -Fq "|| skipPartyBotChecks" <<<"$partybot_add_command_block" ||
+   grep -nE "m_confMaxPartyBots|m_confSkipPartyBotChecks" <<<"$partybot_add_requirement_block" ||
+   grep -nE "m_confMaxPartyBots|m_confSkipPartyBotChecks" <<<"$partybot_add_command_block"; then
+    echo "::error::ChatHandler PartyBot commands must read Bot settings through PlayerBotMgr public getters, not manager-owned fields."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ChatHandler PartyBot commands consume PlayerBotMgr settings through public host getters."
+# Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
+# default TimePoint, so the shared helper falls back to World time and finally Clock::now.
+spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
+spell_cooldown_helper="$(sed -n '/^TimePoint SpellCaster::GetCooldownClockTime() const/,/^}/p' "$spell_caster_source")"
+spell_gcd_block="$(sed -n '/^void SpellCaster::AddGCD(/,/^}/p' "$spell_caster_source")"
+spell_cooldown_block="$(sed -n '/^void SpellCaster::AddCooldown(/,/^}/p' "$spell_caster_source")"
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$spell_cooldown_helper" ]] ||
+   ! grep -Fq "Map const* const map = GetMap();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "if (mapNow != TimePoint())" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "TimePoint const worldNow = sWorld.GetCurrentClockTime();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "Clock::now()" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_gcd_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_permanent_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_lockout_block" ||
+   ! grep -Fq "GetCatCDExpireTime(catExpireTime)" <<<"$spell_expire_block"; then
+    echo "::error::SpellCaster cooldown/GCD/permanent/lockout paths must use the shared initialized-Map clock helper."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: SpellCaster cooldown/GCD/permanent/lockout paths use the shared initialized-Map clock helper."
+
+# Player overrides SpellCaster::AddCooldown. It must share the same clock
+# for existing-entry checks, permanent/ordinary inserts and cooldown-category GCD.
+player_cooldown_block="$(sed -n '/^void Player::AddCooldown(/,/^void Player::RemoveSpellCooldown(/p' "$player_source")"
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$player_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsSpellCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsCatCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$player_cooldown_block" ||
+   ! grep -Fq "std::chrono::milliseconds(recTime) + now" <<<"$player_cooldown_block"; then
+    echo "::error::Player cooldown insertion/expiry checks and SpellCaster permanent/lockout readers must share the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Player and SpellCaster cooldown/lockout paths share the owning Map clock."
+
+# Creature overrides SpellCaster::AddCooldown as well; keep it in the same clock domain.
+creature_cooldown_block="$(sed -n '/^void Creature::AddCooldown(/,/^time_t Creature::GetRespawnTimeEx(/p' "$creature_source")"
+if [[ -z "$creature_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$creature_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$creature_cooldown_block"; then
+    echo "::error::Creature cooldown insertion must use the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Creature cooldown insertion uses the owning Map clock."
+
+# Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
+# Bot correlation helpers out of generic Spell and PlayerAI APIs even while
+# their separate deferred-spell/admission work remains under audit.
+item_use_generic_files=(
+    "src/game/Spells/Spell.h"
+    "src/game/Spells/Spell.cpp"
+    "src/game/AI/PlayerAI.h"
+    "src/game/AI/PlayerAI.cpp"
+)
+for relative_path in "${item_use_generic_files[@]}"; do
+    source_file="$ROOT/$relative_path"
+    if grep -nE 'PartyBotItemUse|HasPartyBotItemUseCorrelation|GetPartyBotItemUse|OnItemUse(Preparing|ChildPreparing|SlotSkipped|DispatchComplete|ChildFinished|Mutation)' "$source_file"; then
+        echo "::error::Bot-specific item-use correlation found in generic Core API: $relative_path"
+        exit 1
+    fi
+done
+
+# Live Core snapshot capture belongs to the host adapter, not the policy module.
+engine_snapshot_builder_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.h"
+engine_snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"
+host_snapshot_builder_header="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h"
+host_snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+if [[ -e "$engine_snapshot_builder_header" || -e "$engine_snapshot_builder_source" ||
+      ! -f "$host_snapshot_builder_header" || ! -f "$host_snapshot_builder_source" ]]; then
+    echo "::error::Core-reading PartySnapshotBuilder must live in PlayerBots host, outside Engine policy."
+    exit 1
+fi
+if ! grep -Fq 'namespace PartyBotHost' "$host_snapshot_builder_header" ||
+   ! grep -Fq 'namespace PartyBotHost' "$host_snapshot_builder_source" ||
+   ! grep -Fq 'PlayerBots/PartySnapshotBuilder.cpp' "$ROOT/src/game/CMakeLists.txt" ||
+   grep -Fq 'PlayerBots/Engine/PartySnapshotBuilder.cpp' "$ROOT/src/game/CMakeLists.txt" ||
+   grep -Fq 'Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   grep -Fq 'Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   grep -Fq 'PlayerBots/Engine/PartySnapshotBuilder.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   ! grep -Fq 'using ::PartyBotHost::PartySnapshotBuilder;' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::PartySnapshotBuilder Core reads must be owned by the PlayerBots host adapter and built outside Engine."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core snapshot capture is isolated in the PlayerBot host adapter."
+
+# Movement correlation is a generic Core request identity and terminal value;
+# Engine Action/Encounter identity must stay in the PlayerBots bridge.
+movement_generic_files=(
+    "$ROOT/src/game/Movement/MotionMaster.h"
+    "$ROOT/src/game/Movement/MotionMaster.cpp"
+    "$ROOT/src/game/Movement/PointMovementGenerator.h"
+    "$ROOT/src/game/Movement/PointMovementGenerator.cpp"
+    "$ROOT/src/game/AI/PlayerAI.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovementResult|PlayerPointMovementResult|m_engineActionId|m_engineEncounterId|engineArrivalTolerance' "${movement_generic_files[@]}"; then
+    echo "::error::Engine-specific movement correlation found in generic Core movement/AI APIs."
+    exit 1
+fi
+if grep -nE '\b(PartyBot|PlayerBots|PartyCoordinator|PartyBotEngine|ActionId|EncounterId)\b' "${movement_generic_files[@]}"; then
+    echo "::error::PartyBot policy/identity leaked into generic movement or observer APIs."
+    exit 1
+fi
+
+# Movement completion crosses the passive Core observer boundary as copied
+# scalar identity/state, never as a borrowed Unit pointer. The PartyBot bridge
+# resolves the mover GUID on the owning thread and fences the original Map lifetime.
+movement_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPointMovementFinished[[:space:]]*\([[:space:]]*Unit[[:space:]]*\*|NotifyPointMovementFinished[[:space:]]*\([[:space:]]*Unit[[:space:]]*\*|Unit[[:space:]]*\* mover' "${movement_observer_files[@]}"; then
+    echo "::error::Point-movement observer must not transport a borrowed Unit pointer."
+    exit 1
+fi
+movement_observation_block="$(sed -n '/^struct PointMovementFinishedObservation$/,/^};/p' "$ROOT/src/game/Maps/MapRuntimeObserver.h")"
+required_movement_fields=(
+    "std::uint64_t moverGuid"
+    "std::uint32_t mapId"
+    "std::uint32_t instanceId"
+    "std::uint64_t mapLifetimeGeneration"
+    "std::uint64_t requestIdentity"
+    "std::uint32_t pointId"
+    "bool naturalCompletion"
+    "float finalDistance"
+)
+if [[ -z "$movement_observation_block" ]] ||
+   grep -nE '[*&]|CoreRuntime::|PartyBot|PlayerBots' <<<"$movement_observation_block"; then
+    echo "::error::PointMovementFinishedObservation must remain a pointer-free scalar value type."
+    exit 1
+fi
+for field in "${required_movement_fields[@]}"; do
+    if ! grep -Fq "$field" <<<"$movement_observation_block"; then
+        echo "::error::PointMovementFinishedObservation is missing required field: $field"
+        exit 1
+    fi
+done
+if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
+   ! grep -Fq 'NotifyPointMovementFinished(observation)' "$ROOT/src/game/Movement/PointMovementGenerator.cpp"; then
+    echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: point-movement payload is pointer-free and the bridge revalidates mover GUID/Map lifetime."
+
+# Item-use observation carries actor GUIDs and strong Core identities; the
+# bridge resolves the actor on the owning Map thread and revalidates its binding.
+item_use_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE '(OnPlayerItemUse|NotifyPlayerItemUse)[A-Za-z]*[[:space:]]*\([[:space:]]*Player[[:space:]]*\*' "${item_use_observer_files[@]}"; then
+    echo "::error::Item-use observer APIs must carry actor GUIDs, not borrowed Player pointers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: item-use observer contracts carry actor GUIDs and Core identities."
+if ! grep -q 'value.mapBindingGeneration=mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -q 'child.mapBindingGeneration=dispatch.mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -q 'player->GetMapBindingGeneration()==value.mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::Item-use correlation must capture, propagate and revalidate the Player Map binding generation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: item-use correlation revalidates Player Map binding generation."
+
+
+# Spell terminal reporting is value-only: the callback and notifier may not
+# borrow Player/Spell objects or expose Engine action identity.
+spell_terminal_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]|NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${spell_terminal_files[@]}"; then
+    echo "::error::Spell terminal observer must carry value-only facts, not borrowed Core objects."
+    exit 1
+fi
+if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*\*' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Spell finish must not pass live Core object references to observers."
+    exit 1
+fi
+
+# Action correlation must live in the bridge/simulator registry, never on Core Spell.
+spell_trace_coupling_refs="$(grep -RIlE 'm_partyBotTrace|GetPartyBotTrace|IsPartyBotTrace|SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator|NotifyPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$spell_trace_coupling_refs" ]]; then
+    echo "::error::Bot trace identity or borrowed prepare callback escaped Core Spell."
+    printf '%s\n' "$spell_trace_coupling_refs"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core Spell has no Bot trace identity and no borrowed prepare callback."
+
+
+# The observer contracts must stay passive: no action admission, authorization,
+# pre-impact policy or Engine action identity is allowed in these generic APIs.
+observer_headers=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/AI/PlayerDamageObserver.h"
+)
+if grep -nE 'PartyBot|partybot|PartyCoordinator|ActionId|EncounterId|EngineAction|Admission|Authorize|PreImpact' "${observer_headers[@]}"; then
+    echo "::error::A generic Core observer contract contains Bot/Engine policy or identity."
+    exit 1
+fi
+
+echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
+echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
+echo "[CoreBoundary] PASS: movement correlation uses generic Core identities and passive terminal observations."
+# The owning-Map snapshot bridge must read Bot spell action identity only
+# from its SpellRuntimeId-keyed correlation registry, never from Core Spell fields.
+if grep -nE 'GetPartyBotTrace(ActionId|EncounterId|TargetGuid)|IsPartyBotTraceEngineAction' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::PartyBotMapObserver must source Spell action metadata from its bridge-owned correlation registry."
+    exit 1
+fi
+
+echo "[CoreBoundary] PASS: Spell terminal observations contain values only and are not Bot-trace gated."
+echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge-owned SpellRuntimeId correlation."
+# The old Heal-only admission interface and deferred Core Spell transaction
+# have been removed. Keep this boundary closed: policy stays in owning-Map Bot
+# preflight, while ordinary Core owns cast/impact/GCD/resource/threat semantics.
+retired_spell_policy_pattern='PlayerSpellCastAdmission|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|m_partyBotDeferred|SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission|PartyBotSpellAdmission|CapturePartyBotDeferred|IsPartyBotDeferred|CommitPartyBotDeferred|RejectPartyBotDeferred'
+retired_spell_policy_refs="$(grep -RIlE "$retired_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$retired_spell_policy_refs" ]]; then
+    echo "::error::Retired spell-admission/deferred transaction symbols returned to game source."
+    printf '%s\n' "$retired_spell_policy_refs"
+    grep -RInE "$retired_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' || true
+    exit 1
+fi
+if [[ -e "$ROOT/src/game/AI/PlayerSpellCastAdmission.h" ]]; then
+    echo "::error::The retired PlayerSpellCastAdmission capability header must remain deleted."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: no PlayerSpellCastAdmission API or deferred spell transaction remains in PlayerAI, Spell or PlayerBots."
+
+spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sort || true)"
+spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sort || true)"
+if [[ -n "$spell_cpp_engine_includes" || -n "$spell_h_engine_includes" ]] ||
+   grep -nE 'PartyBotEngine::|PlayerBots/Engine' "$ROOT/src/game/Spells/Spell.cpp" "$ROOT/src/game/Spells/Spell.h" ||
+   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h" ||
+   grep -nF '#include "PlayerAI.h"' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Generic Spell must not depend on PlayerAI or PartyBot Engine contracts."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generic Spell and PlayerAI are independent of PartyBot Engine headers/contracts."
+
+# Crowd Control no longer has a generic Spell deferred-admission or pre-impact
+# authorization path. Its exact live target and reservation checks run in the
+# owning Bot's CanCast/Start preflight before ordinary Core DoCastSpell.
+cc_deferred_symbols='DeferCrowdControlEffectsUntilImpact|OnCrowdControlSpellCastPreImpactAuthorize|crowdControlEffectsRequested|CapturePartyBotDeferredCrowdControl|IsPartyBotDeferredCrowdControl|IsSafePartyBotDeferredCrowdControl'
+if grep -nE "$cc_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
+    echo "::error::Crowd Control must stay outside the generic Core deferred Spell transaction."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Crowd Control uses ordinary Core casts with owning-Map preflight."
+
+# The owning-Map CC preflight must retain the exact static Polymorph profile;
+# the old generic Spell shape gate was moved here rather than weakened.
+cc_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+for cc_profile_fact in \
+    'spell->Effect[1] != SPELL_EFFECT_APPLY_AURA' \
+    'spell->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM' \
+    'spell->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC' \
+    'spell->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY' \
+    'spell->EffectRadiusIndex[2] != 0' \
+    'spell->EffectChainTarget[2] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$cc_profile_fact" "$cc_preflight"; then
+        echo "::error::PartyBotAI CC preflight lost a required static Polymorph profile constraint: $cc_profile_fact"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: owning-Map CC preflight enforces the exact reagent-free Polymorph profile."
+if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::CoreCombatSimulator must validate deferred Spell behavior through runtime outcomes, not private Spell storage."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell state."
+
+# Direct-damage DBC policy belongs to the owning-Map PartyBot preflight.
+# Spell's remaining helper is limited to cast-instance and resolved-target facts.
+direct_damage_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+if ! grep -qF 'IsSupportedPartyBotDirectDamageSpellProfile(spell)' "$direct_damage_preflight"; then
+    echo "::error::Direct-damage DBC profile must be checked by PartyBotAI before ordinary Core dispatch."
+    exit 1
+fi
+for direct_damage_profile_fact in \
+    'spell->ScriptId != 0' \
+    'spell->speed != 0.0f' \
+    '!spell->IsDirectDamageSpell()' \
+    'spell->IsReflectableSpell()' \
+    'spell->IsAreaOfEffectSpell()' \
+    'spell->CanTriggerWeaponProcs()' \
+    'spell->HasDirectThreatIncreaseEffect()' \
+    'spell->EquippedItemClass != -1' \
+    'spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE' \
+    'spell->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY' \
+    'spell->EffectChainTarget[0] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$direct_damage_profile_fact" "$direct_damage_preflight"; then
+        echo "::error::PartyBotAI direct-damage profile lost a static SpellEntry constraint: $direct_damage_profile_fact"
+        exit 1
+    fi
+done
+# Direct-damage DBC/profile and tactical races belong exclusively to the owning-Map
+# PartyBot dispatch preflight. Generic PlayerAI/Spell must not retain a second
+# direct-damage admission, target-shape, context-capture or pre-impact path.
+direct_damage_deferred_symbols='DeferDirectDamageEffectsUntilImpact|OnDirectDamageSpellCastPreImpactAuthorize|directDamageEffectsRequested|CapturePartyBotDeferredDirectDamageImpactContext|IsPartyBotDeferredDirectDamageImpactContextCurrent|IsSafePartyBotDeferredDirectDamageShape|PartyBotDeferredDirectDamage'
+if grep -nE "$direct_damage_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::Direct damage must use ordinary Core casts after owning-Map Engine preflight; legacy deferred hooks are forbidden."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
+
+# Engine evaluation can age between selection and execution. Direct-damage
+# dispatch must rebuild a fresh owning-Map snapshot and use it for every
+# snapshot/time-dependent decision before ordinary Core DoCastSpell.
+start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
+if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
+   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
+   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
+   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
+   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
+    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+    exit 1
+fi
+if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
+    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+
+# No alternate Spell transaction state or opaque handles may remain.
+deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$deferred_state_refs" ]]; then
+    echo "::error::Deferred Spell state must be completely absent from generic Core and simulator source."
+    printf '%s\n' "$deferred_state_refs"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: no deferred Spell state/handle remains in the Core source tree."
+echo "[CoreBoundary] PASS: Spell public header and implementation contain no Engine contract imports."
+
+# Engine actions consume spell correlation through the host contract, not the concrete
+# PartyBot Map observer implementation. The host performs actor/current-Map/lifetime
+# validation before consulting its private SpellRuntimeId registry.
+cancel_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
+if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]Map\.h[">]' "$cancel_action"; then
+    echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
+    exit 1
+fi
+if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
+   ! grep -q 'CopyPartyBotSpellActionCorrelation' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -q 'GetLifetimeGeneration' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
+    echo "::error::Spell correlation host adapter is missing its typed value contract or current Map/lifetime validation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
+
+# The simulator host is also a CoreActionRuntime implementation. Keep it on
+# the same typed, current-Map correlation contract instead of silently falling
+# back to CoreActionRuntime's fail-closed default.
+simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime" ||
+   ! grep -Fq 'CoreCommandContext const& context, Guid mainTankGuid' "$simulator_runtime"; then
+    echo "::error::SimulatorCoreActionRuntime must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."
+
+# Shaman timed-Heal fixtures must exercise ordinary Core lifecycle.
+# Keep their PlayerAI probes passive; no legacy deferred-admission adapter may
+# return to the F57b/F57d rank fixtures.
+simulator_spell_fixtures="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+f57b_fixture="$(sed -n '/F57b ordinary Core lifecycle:/,/F57c:/p' "$simulator_spell_fixtures")"
+f57d_fixture="$(sed -n '/F57d ordinary Core lifecycle:/,/F56ak:/p' "$simulator_spell_fixtures")"
+for fixture_name in F57b F57d; do
+    fixture_body="$f57b_fixture"
+    if [[ "$fixture_name" == "F57d" ]]; then
+        fixture_body="$f57d_fixture"
+    fi
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must prove ordinary Core cast/interrupt lifecycle without the deferred-admission transaction."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
+
+# The deleted-target projectile fixture needs a deterministic live-target control.
+f54g_deleted_fixture="$(sed -n '/F54g deleted-target boundary:/,/F54n:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54g_deleted_fixture" ]] ||
+   ! grep -q 'SPELL_ATTR_EX3_ALWAYS_HIT' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedAlwaysHitApplied' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedSavedRootAttributesEx3' <<< "$f54g_deleted_fixture"; then
+    echo "::error::F54g deleted-target fixture must force the live control projectile to hit and restore the shared SpellEntry flags."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54g delayed-projectile control hit is deterministic and restores the DBC SpellEntry."
+
+f54q_fixture="$(sed -n '/F54q: exercise ordinary Core timed-cast interruption/,/F54r:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54q_fixture" ]] ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls' <<< "$f54q_fixture" ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54q_fixture" ||
+   ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdCommittedAtPrepare' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdResetOnInterrupt' <<< "$f54q_fixture"; then
+    echo "::error::F54q must use a passive lifecycle probe and ordinary Core timed-cast interruption, not deferred admission."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54q interruption uses ordinary Core timed-cast lifecycle without admission policy."
+
+# Direct-Heal target relation belongs to the owning-Map Bot preflight.
+# For a caster-target spell, a different injured member of the same Group must
+# be rejected before an ordinary Core Spell is dispatched.
+f54n_fixture="$(sed -n '/F54n: the first whole-action Complete case is Desperate Prayer/,/F54o:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54n_fixture" ]] ||
+   ! grep -q 'f54nWrongRecipientRejected' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nOtherGroupRecipientGuid' <<< "$f54n_fixture" ||
+   ! grep -q 'tank->GetGroup() == group.get()' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nSnapshot->FindMember(f54nOtherGroupRecipientGuid)' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nHealerAI->CanCastDirectHeal(' <<< "$f54n_fixture"; then
+    echo "::error::F54n must prove the owning-Map Bot preflight rejects a non-caster same-Group target before Core dispatch."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by owning-Map Bot preflight before Core dispatch."
+
+# F56an recipient policy must run in the owning-Map Bot preflight, before Core dispatch.
+# Anchor both markers to their standalone comments; the diagnostic log line
+# repeats the start text and must not open a second sed range through the file tail.
+f56an_fixture="$(sed -n '/^[[:space:]]*\/\/ F56an owning-Map Priest Bot direct-Heal preflight:$/,/^[[:space:]]*\/\/ F56ao:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f56an_fixture" ]] ||
+   ! grep -q 'PartyBotAI' <<< "$f56an_fixture" ||
+   ! grep -q 'CanCastDirectHeal' <<< "$f56an_fixture" ||
+   ! grep -q 'EstimateSupportedInstantDirectHealThreat' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anCastTimeEstimateUnknown' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anNoCoreDispatch' <<< "$f56an_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|->CastSpell[[:space:]]*\(|DoCastSpell[[:space:]]*\(|StartDirectHeal[[:space:]]*\(' <<< "$f56an_fixture"; then
+    echo "::error::F56an must use owning-Map PartyBotAI preflight, keep cast-time Heal estimation Unknown and dispatch no Core spell."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F56an Group-recipient policy is checked by PartyBotAI before any Core spell dispatch."
+
+# F54u cross-Map recipient lifecycle must use ordinary Core cast semantics.
+# Preserve the real Map transfer and same-Group membership while forbidding
+# the old admission adapter and its pre-impact policy callbacks.
+f54u_fixture="$(sed -n '/F54u: an ordinary Core cast must lose an explicit recipient/,/^[[:space:]]*f54uPassed =/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54u_fixture" ]] ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNoAdmissionCapability' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNativeFailed' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uGcdRetainedAfterFailure' <<< "$f54u_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|destinationAdapter|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|f54uAdapter' <<< "$f54u_fixture"; then
+    echo "::error::F54u must exercise ordinary Core cross-Map target-loss lifecycle with no deferred-admission adapter."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54u cross-Map target-loss fixture uses passive ordinary-Core lifecycle observation, not admission policy."
+
+# F55b–F55d now use ordinary Core Spell semantics with passive value observers.
+# The old Group/hostile-snapshot denial adapter must not return to these fixtures.
+f55b_fixture="$(sed -n '/^[[:space:]]*\/\/ F55b: remove the caster from its real five-member Group/,/^[[:space:]]*\/\/ F55c: add a third live hostile reference/p' "$simulator_spell_fixtures")"
+f55c_fixture="$(sed -n '/^[[:space:]]*\/\/ F55c: add a third live hostile reference/,/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/p' "$simulator_spell_fixtures")"
+f55d_fixture="$(sed -n '/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/,/^[[:space:]]*\/\/ F54q: exercise ordinary Core timed-cast interruption/p' "$simulator_spell_fixtures")"
+for fixture_name in F55b F55c F55d; do
+    fixture_body="$f55b_fixture"
+    case "$fixture_name" in
+        F55c) fixture_body="$f55c_fixture" ;;
+        F55d) fixture_body="$f55d_fixture" ;;
+    esac
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmission|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|authorizeSkipped|terminalFailed|noEffects' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'CastSpell(healer, f54nDesperatePrayer, false)' <<< "$fixture_body" ||
+       ! grep -q 'countPendingSpellEvent' <<< "$fixture_body" ||
+       ! grep -qE 'terminalSucceeded|terminalSuccess' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must use ordinary Core Player::CastSpell and passive lifecycle observation; deferred admission/rejection assertions are forbidden."
+        exit 1
+    fi
+done
+if ! grep -q 'RemoveMember(f55bCasterGuid, GROUP_LEAVE)' <<< "$f55b_fixture" ||
+   ! grep -q 'f55cLateReferenceAdded' <<< "$f55c_fixture" ||
+   ! grep -q 'f55cThreatFanoutMatches' <<< "$f55c_fixture" ||
+   ! grep -q 'f55dMutationApplied' <<< "$f55d_fixture" ||
+   ! grep -q 'f55dThreatFanoutMatches' <<< "$f55d_fixture" ||
+   ! grep -q 'f55eStableSnapshotAccepted' <<< "$f55d_fixture"; then
+    echo "::error::F55b–F55d ordinary-Core Group/hostile-reference mutation and impact assertions are incomplete."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F55b–F55d use passive ordinary-Core Heal lifecycle and no deferred admission adapter."
+
+# The simulator must use the same passive ordinary-Core lifecycle as production.
+if grep -nE 'dynamic_cast<.*Admission|std::is_base_of<.*Admission' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::Simulator fixtures must not probe the retired admission capability."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator spell lifecycle probes are passive and use ordinary Core commands."
+
+echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
+
+
+# Compile and execute passive MapRuntimeObserver contract tests.
+observer_test_dir="$(mktemp -d)"
+trap 'rm -rf "$observer_test_dir"' EXIT
+"${CXX:-c++}" -std=c++14 -pthread -I"$ROOT/src/game" \
+    "$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp" \
+    "$ROOT/src/game/AI/PlayerDamageObserver.cpp" \
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp" \
+    -o "$observer_test_dir/player-observer-contract-tests"
+"$observer_test_dir/player-observer-contract-tests"
+echo "[CoreBoundary] PASS: passive observer contract tests"
+
+echo "[CoreBoundary] PASS: ChatHandler PartyBot commands consume PlayerBotMgr settings through public host getters."
+
+# Cooldown expiry is compared on the owning Map clock. A not-yet-updated Map has a
+# default TimePoint, so the shared helper falls back to World time and finally Clock::now.
+spell_caster_source="$ROOT/src/game/Objects/SpellCaster.cpp"
+spell_cooldown_helper="$(sed -n '/^TimePoint SpellCaster::GetCooldownClockTime() const/,/^}/p' "$spell_caster_source")"
+spell_gcd_block="$(sed -n '/^void SpellCaster::AddGCD(/,/^}/p' "$spell_caster_source")"
+spell_cooldown_block="$(sed -n '/^void SpellCaster::AddCooldown(/,/^}/p' "$spell_caster_source")"
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$spell_cooldown_helper" ]] ||
+   ! grep -Fq "Map const* const map = GetMap();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "if (mapNow != TimePoint())" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "TimePoint const worldNow = sWorld.GetCurrentClockTime();" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "Clock::now()" <<<"$spell_cooldown_helper" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_gcd_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_permanent_cooldown_block" ||
+   ! grep -Fq "GetCooldownClockTime()" <<<"$spell_lockout_block" ||
+   ! grep -Fq "GetCatCDExpireTime(catExpireTime)" <<<"$spell_expire_block"; then
+    echo "::error::SpellCaster cooldown/GCD/permanent/lockout paths must use the shared initialized-Map clock helper."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: SpellCaster cooldown/GCD/permanent/lockout paths use the shared initialized-Map clock helper."
+
+# Player overrides SpellCaster::AddCooldown. It must share the same clock
+# for existing-entry checks, permanent/ordinary inserts and cooldown-category GCD.
+player_cooldown_block="$(sed -n '/^void Player::AddCooldown(/,/^void Player::RemoveSpellCooldown(/p' "$player_source")"
+spell_permanent_cooldown_block="$(sed -n '/^bool SpellCaster::IsSpellOnPermanentCooldown(/,/^}/p' "$spell_caster_source")"
+spell_lockout_block="$(sed -n '/^void SpellCaster::LockOutSpells(/,/^}/p' "$spell_caster_source")"
+spell_expire_block="$(sed -n '/^bool SpellCaster::GetExpireTime(/,/^}/p' "$spell_caster_source")"
+if [[ -z "$player_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsSpellCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "cdData->IsCatCDExpired(now)" <<<"$player_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$player_cooldown_block" ||
+   ! grep -Fq "std::chrono::milliseconds(recTime) + now" <<<"$player_cooldown_block"; then
+    echo "::error::Player cooldown insertion/expiry checks and SpellCaster permanent/lockout readers must share the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Player and SpellCaster cooldown/lockout paths share the owning Map clock."
+
+# Creature overrides SpellCaster::AddCooldown as well; keep it in the same clock domain.
+creature_cooldown_block="$(sed -n '/^void Creature::AddCooldown(/,/^time_t Creature::GetRespawnTimeEx(/p' "$creature_source")"
+if [[ -z "$creature_cooldown_block" ]] ||
+   ! grep -Fq "TimePoint const now = GetCooldownClockTime();" <<<"$creature_cooldown_block" ||
+   ! grep -Fq "m_cooldownMap.AddCooldown(now," <<<"$creature_cooldown_block"; then
+    echo "::error::Creature cooldown insertion must use the owning Map clock, with World fallback only off-Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Creature cooldown insertion uses the owning Map clock."
+
+# Item-use ownership was moved behind passive MapRuntimeObserver events. Keep
+# Bot correlation helpers out of generic Spell and PlayerAI APIs even while
+# their separate deferred-spell/admission work remains under audit.
+item_use_generic_files=(
+    "src/game/Spells/Spell.h"
+    "src/game/Spells/Spell.cpp"
+    "src/game/AI/PlayerAI.h"
+    "src/game/AI/PlayerAI.cpp"
+)
+for relative_path in "${item_use_generic_files[@]}"; do
+    source_file="$ROOT/$relative_path"
+    if grep -nE 'PartyBotItemUse|HasPartyBotItemUseCorrelation|GetPartyBotItemUse|OnItemUse(Preparing|ChildPreparing|SlotSkipped|DispatchComplete|ChildFinished|Mutation)' "$source_file"; then
+        echo "::error::Bot-specific item-use correlation found in generic Core API: $relative_path"
+        exit 1
+    fi
+done
+
+# Movement correlation is a generic Core request identity and terminal value;
+# Engine Action/Encounter identity must stay in the PlayerBots bridge.
+movement_generic_files=(
+    "$ROOT/src/game/Movement/MotionMaster.h"
+    "$ROOT/src/game/Movement/MotionMaster.cpp"
+    "$ROOT/src/game/Movement/PointMovementGenerator.h"
+    "$ROOT/src/game/Movement/PointMovementGenerator.cpp"
+    "$ROOT/src/game/AI/PlayerAI.h"
+)
+if grep -nE 'MovePointForEngine|EngineActionId|engineEncounterId|OnPointMovementResult|PlayerPointMovementResult|m_engineActionId|m_engineEncounterId|engineArrivalTolerance' "${movement_generic_files[@]}"; then
+    echo "::error::Engine-specific movement correlation found in generic Core movement/AI APIs."
+    exit 1
+fi
+
+# Item-use observation carries actor GUIDs and strong Core identities; the
+# bridge resolves the actor on the owning Map thread and revalidates its binding.
+item_use_observer_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE '(OnPlayerItemUse|NotifyPlayerItemUse)[A-Za-z]*[[:space:]]*\([[:space:]]*Player[[:space:]]*\*' "${item_use_observer_files[@]}"; then
+    echo "::error::Item-use observer APIs must carry actor GUIDs, not borrowed Player pointers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: item-use observer contracts carry actor GUIDs and Core identities."
+if ! grep -q 'value.mapBindingGeneration=mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -q 'child.mapBindingGeneration=dispatch.mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -q 'player->GetMapBindingGeneration()==value.mapBindingGeneration' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::Item-use correlation must capture, propagate and revalidate the Player Map binding generation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: item-use correlation revalidates Player Map binding generation."
+
+
+# Spell terminal reporting is value-only: the callback and notifier may not
+# borrow Player/Spell objects or expose Engine action identity.
+spell_terminal_files=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+)
+if grep -nE 'OnPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]|NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*(Player|Spell)[[:space:]]*[*&]' "${spell_terminal_files[@]}"; then
+    echo "::error::Spell terminal observer must carry value-only facts, not borrowed Core objects."
+    exit 1
+fi
+if grep -nE 'NotifyPlayerSpellFinished[[:space:]]*\([[:space:]]*\*' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Spell finish must not pass live Core object references to observers."
+    exit 1
+fi
+
+# Action correlation must live in the bridge/simulator registry, never on Core Spell.
+spell_trace_coupling_refs="$(grep -RIlE 'm_partyBotTrace|GetPartyBotTrace|IsPartyBotTrace|SetPartyBotTraceCorrelation|OnPlayerSpellPreparingLegacySimulator|NotifyPlayerSpellPreparingLegacySimulator' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$spell_trace_coupling_refs" ]]; then
+    echo "::error::Bot trace identity or borrowed prepare callback escaped Core Spell."
+    printf '%s\n' "$spell_trace_coupling_refs"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core Spell has no Bot trace identity and no borrowed prepare callback."
+
+
+# The observer contracts must stay passive: no action admission, authorization,
+# pre-impact policy or Engine action identity is allowed in these generic APIs.
+observer_headers=(
+    "$ROOT/src/game/Maps/MapRuntimeObserver.h"
+    "$ROOT/src/game/AI/PlayerDamageObserver.h"
+)
+if grep -nE 'PartyBot|partybot|PartyCoordinator|ActionId|EncounterId|EngineAction|Admission|Authorize|PreImpact' "${observer_headers[@]}"; then
+    echo "::error::A generic Core observer contract contains Bot/Engine policy or identity."
+    exit 1
+fi
+
+echo "[CoreBoundary] PASS: migrated generic Map/Player/Unit/observer/SpellCaster seams contain no PartyBot policy dependency."
+echo "[CoreBoundary] PASS: item-use correlation remains outside generic Spell/PlayerAI APIs."
+echo "[CoreBoundary] PASS: movement correlation uses generic Core identities and passive terminal observations."
+# The owning-Map snapshot bridge must read Bot spell action identity only
+# from its SpellRuntimeId-keyed correlation registry, never from Core Spell fields.
+if grep -nE 'GetPartyBotTrace(ActionId|EncounterId|TargetGuid)|IsPartyBotTraceEngineAction' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::PartyBotMapObserver must source Spell action metadata from its bridge-owned correlation registry."
+    exit 1
+fi
+
+echo "[CoreBoundary] PASS: Spell terminal observations contain values only and are not Bot-trace gated."
+echo "[CoreBoundary] PASS: in-flight Heal action metadata is sourced from bridge-owned SpellRuntimeId correlation."
+# The old Heal-only admission interface and deferred Core Spell transaction
+# have been removed. Keep this boundary closed: policy stays in owning-Map Bot
+# preflight, while ordinary Core owns cast/impact/GCD/resource/threat semantics.
+retired_spell_policy_pattern='PlayerSpellCastAdmission|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|OnDirectDamageSpellCastPreImpactAuthorize|m_partyBotDeferred|SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission|PartyBotSpellAdmission|CapturePartyBotDeferred|IsPartyBotDeferred|CommitPartyBotDeferred|RejectPartyBotDeferred'
+retired_spell_policy_refs="$(grep -RIlE "$retired_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$retired_spell_policy_refs" ]]; then
+    echo "::error::Retired spell-admission/deferred transaction symbols returned to game source."
+    printf '%s\n' "$retired_spell_policy_refs"
+    grep -RInE "$retired_spell_policy_pattern" "$ROOT/src/game/AI" "$ROOT/src/game/Spells" "$ROOT/src/game/PlayerBots" --include='*.h' --include='*.cpp' || true
+    exit 1
+fi
+if [[ -e "$ROOT/src/game/AI/PlayerSpellCastAdmission.h" ]]; then
+    echo "::error::The retired PlayerSpellCastAdmission capability header must remain deleted."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: no PlayerSpellCastAdmission API or deferred spell transaction remains in PlayerAI, Spell or PlayerBots."
+
+spell_cpp_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.cpp" | sort || true)"
+spell_h_engine_includes="$(grep -oE '"PlayerBots/Engine/[^"]+"' "$ROOT/src/game/Spells/Spell.h" | sort || true)"
+if [[ -n "$spell_cpp_engine_includes" || -n "$spell_h_engine_includes" ]] ||
+   grep -nE 'PartyBotEngine::|PlayerBots/Engine' "$ROOT/src/game/Spells/Spell.cpp" "$ROOT/src/game/Spells/Spell.h" ||
+   grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]([^">]*/)?PlayerBots/Engine/' "$ROOT/src/game/AI/PlayerAI.h" ||
+   grep -nF '#include "PlayerAI.h"' "$ROOT/src/game/Spells/Spell.cpp"; then
+    echo "::error::Generic Spell must not depend on PlayerAI or PartyBot Engine contracts."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generic Spell and PlayerAI are independent of PartyBot Engine headers/contracts."
+
+# Crowd Control no longer has a generic Spell deferred-admission or pre-impact
+# authorization path. Its exact live target and reservation checks run in the
+# owning Bot's CanCast/Start preflight before ordinary Core DoCastSpell.
+cc_deferred_symbols='DeferCrowdControlEffectsUntilImpact|OnCrowdControlSpellCastPreImpactAuthorize|crowdControlEffectsRequested|CapturePartyBotDeferredCrowdControl|IsPartyBotDeferredCrowdControl|IsSafePartyBotDeferredCrowdControl'
+if grep -nE "$cc_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
+    echo "::error::Crowd Control must stay outside the generic Core deferred Spell transaction."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Crowd Control uses ordinary Core casts with owning-Map preflight."
+
+# The owning-Map CC preflight must retain the exact static Polymorph profile;
+# the old generic Spell shape gate was moved here rather than weakened.
+cc_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+for cc_profile_fact in \
+    'spell->Effect[1] != SPELL_EFFECT_APPLY_AURA' \
+    'spell->EffectApplyAuraName[1] != SPELL_AURA_TRANSFORM' \
+    'spell->Effect[2] != SPELL_EFFECT_DISPEL_MECHANIC' \
+    'spell->EffectImplicitTargetA[2] != TARGET_UNIT_ENEMY' \
+    'spell->EffectRadiusIndex[2] != 0' \
+    'spell->EffectChainTarget[2] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$cc_profile_fact" "$cc_preflight"; then
+        echo "::error::PartyBotAI CC preflight lost a required static Polymorph profile constraint: $cc_profile_fact"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: owning-Map CC preflight enforces the exact reagent-free Polymorph profile."
+if grep -nE 'm_partyBotDeferred|m_deferredCastState' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::CoreCombatSimulator must validate deferred Spell behavior through runtime outcomes, not private Spell storage."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator does not inspect private deferred Spell state."
+
+# Direct-damage DBC policy belongs to the owning-Map PartyBot preflight.
+# Spell's remaining helper is limited to cast-instance and resolved-target facts.
+direct_damage_preflight="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+if ! grep -qF 'IsSupportedPartyBotDirectDamageSpellProfile(spell)' "$direct_damage_preflight"; then
+    echo "::error::Direct-damage DBC profile must be checked by PartyBotAI before ordinary Core dispatch."
+    exit 1
+fi
+for direct_damage_profile_fact in \
+    'spell->ScriptId != 0' \
+    'spell->speed != 0.0f' \
+    '!spell->IsDirectDamageSpell()' \
+    'spell->IsReflectableSpell()' \
+    'spell->IsAreaOfEffectSpell()' \
+    'spell->CanTriggerWeaponProcs()' \
+    'spell->HasDirectThreatIncreaseEffect()' \
+    'spell->EquippedItemClass != -1' \
+    'spell->Effect[0] != SPELL_EFFECT_SCHOOL_DAMAGE' \
+    'spell->EffectImplicitTargetA[0] != TARGET_UNIT_ENEMY' \
+    'spell->EffectChainTarget[0] > 1' \
+    'spell->EffectTriggerSpell[2] != 0' \
+    'spell->ReagentCount[index]'; do
+    if ! grep -qF "$direct_damage_profile_fact" "$direct_damage_preflight"; then
+        echo "::error::PartyBotAI direct-damage profile lost a static SpellEntry constraint: $direct_damage_profile_fact"
+        exit 1
+    fi
+done
+# Direct-damage DBC/profile and tactical races belong exclusively to the owning-Map
+# PartyBot dispatch preflight. Generic PlayerAI/Spell must not retain a second
+# direct-damage admission, target-shape, context-capture or pre-impact path.
+direct_damage_deferred_symbols='DeferDirectDamageEffectsUntilImpact|OnDirectDamageSpellCastPreImpactAuthorize|directDamageEffectsRequested|CapturePartyBotDeferredDirectDamageImpactContext|IsPartyBotDeferredDirectDamageImpactContextCurrent|IsSafePartyBotDeferredDirectDamageShape|PartyBotDeferredDirectDamage'
+if grep -nE "$direct_damage_deferred_symbols" \
+    "$ROOT/src/game/AI/PlayerAI.h" \
+    "$ROOT/src/game/Spells/Spell.h" \
+    "$ROOT/src/game/Spells/Spell.cpp" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.h" \
+    "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" \
+    "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::Direct damage must use ordinary Core casts after owning-Map Engine preflight; legacy deferred hooks are forbidden."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
+
+# Engine evaluation can age between selection and execution. Direct-damage
+# dispatch must rebuild a fresh owning-Map snapshot and use it for every
+# snapshot/time-dependent decision before ordinary Core DoCastSpell.
+start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
+if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
+   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
+   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
+   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
+   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
+   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
+    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+    exit 1
+fi
+if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
+    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+
+# No alternate Spell transaction state or opaque handles may remain.
+deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
+if [[ -n "$deferred_state_refs" ]]; then
+    echo "::error::Deferred Spell state must be completely absent from generic Core and simulator source."
+    printf '%s\n' "$deferred_state_refs"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: no deferred Spell state/handle remains in the Core source tree."
+echo "[CoreBoundary] PASS: Spell public header and implementation contain no Engine contract imports."
+
+# Engine actions consume spell correlation through the host contract, not the concrete
+# PartyBot Map observer implementation. The host performs actor/current-Map/lifetime
+# validation before consulting its private SpellRuntimeId registry.
+cancel_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
+if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]Map\.h[">]' "$cancel_action"; then
+    echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
+    exit 1
+fi
+if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
+   ! grep -q 'CopyPartyBotSpellActionCorrelation' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -q 'GetLifetimeGeneration' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp"; then
+    echo "::error::Spell correlation host adapter is missing its typed value contract or current Map/lifetime validation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
+
+# The simulator host is also a CoreActionRuntime implementation. Keep it on
+# the same typed, current-Map correlation contract instead of silently falling
+# back to CoreActionRuntime's fail-closed default.
+simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
+   ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime"; then
+    echo "::error::SimulatorCoreActionRuntime must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."
+
+# Shaman timed-Heal fixtures must exercise ordinary Core lifecycle.
+# Keep their PlayerAI probes passive; no legacy deferred-admission adapter may
+# return to the F57b/F57d rank fixtures.
+simulator_spell_fixtures="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+f57b_fixture="$(sed -n '/F57b ordinary Core lifecycle:/,/F57c:/p' "$simulator_spell_fixtures")"
+f57d_fixture="$(sed -n '/F57d ordinary Core lifecycle:/,/F56ak:/p' "$simulator_spell_fixtures")"
+for fixture_name in F57b F57d; do
+    fixture_body="$f57b_fixture"
+    if [[ "$fixture_name" == "F57d" ]]; then
+        fixture_body="$f57d_fixture"
+    fi
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmissionPolicy|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must prove ordinary Core cast/interrupt lifecycle without the deferred-admission transaction."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Shaman LHW rank fixtures use passive Core lifecycle observation, not deferred admission."
+
+# The deleted-target projectile fixture needs a deterministic live-target control.
+f54g_deleted_fixture="$(sed -n '/F54g deleted-target boundary:/,/F54n:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54g_deleted_fixture" ]] ||
+   ! grep -q 'SPELL_ATTR_EX3_ALWAYS_HIT' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedAlwaysHitApplied' <<< "$f54g_deleted_fixture" ||
+   ! grep -q 'f54gDeletedSavedRootAttributesEx3' <<< "$f54g_deleted_fixture"; then
+    echo "::error::F54g deleted-target fixture must force the live control projectile to hit and restore the shared SpellEntry flags."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54g delayed-projectile control hit is deterministic and restores the DBC SpellEntry."
+
+f54q_fixture="$(sed -n '/F54q: exercise ordinary Core timed-cast interruption/,/F54r:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54q_fixture" ]] ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls' <<< "$f54q_fixture" ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54q_fixture" ||
+   ! grep -q 'InterruptSpell(CURRENT_GENERIC_SPELL, true)' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdCommittedAtPrepare' <<< "$f54q_fixture" ||
+   ! grep -q 'gcdResetOnInterrupt' <<< "$f54q_fixture"; then
+    echo "::error::F54q must use a passive lifecycle probe and ordinary Core timed-cast interruption, not deferred admission."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54q interruption uses ordinary Core timed-cast lifecycle without admission policy."
+
+# Direct-Heal target relation belongs to the owning-Map Bot preflight.
+# For a caster-target spell, a different injured member of the same Group must
+# be rejected before an ordinary Core Spell is dispatched.
+f54n_fixture="$(sed -n '/F54n: the first whole-action Complete case is Desperate Prayer/,/F54o:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54n_fixture" ]] ||
+   ! grep -q 'f54nWrongRecipientRejected' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nOtherGroupRecipientGuid' <<< "$f54n_fixture" ||
+   ! grep -q 'tank->GetGroup() == group.get()' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nSnapshot->FindMember(f54nOtherGroupRecipientGuid)' <<< "$f54n_fixture" ||
+   ! grep -q 'f54nHealerAI->CanCastDirectHeal(' <<< "$f54n_fixture"; then
+    echo "::error::F54n must prove the owning-Map Bot preflight rejects a non-caster same-Group target before Core dispatch."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: caster-target Heal recipient policy is enforced by owning-Map Bot preflight before Core dispatch."
+
+# F56an recipient policy must run in the owning-Map Bot preflight, before Core dispatch.
+# Anchor both markers to their standalone comments; the diagnostic log line
+# repeats the start text and must not open a second sed range through the file tail.
+f56an_fixture="$(sed -n '/^[[:space:]]*\/\/ F56an owning-Map Priest Bot direct-Heal preflight:$/,/^[[:space:]]*\/\/ F56ao:/p' "$simulator_spell_fixtures")"
+if [[ -z "$f56an_fixture" ]] ||
+   ! grep -q 'PartyBotAI' <<< "$f56an_fixture" ||
+   ! grep -q 'CanCastDirectHeal' <<< "$f56an_fixture" ||
+   ! grep -q 'EstimateSupportedInstantDirectHealThreat' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anCastTimeEstimateUnknown' <<< "$f56an_fixture" ||
+   ! grep -q 'f56anNoCoreDispatch' <<< "$f56an_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|->CastSpell[[:space:]]*\(|DoCastSpell[[:space:]]*\(|StartDirectHeal[[:space:]]*\(' <<< "$f56an_fixture"; then
+    echo "::error::F56an must use owning-Map PartyBotAI preflight, keep cast-time Heal estimation Unknown and dispatch no Core spell."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F56an Group-recipient policy is checked by PartyBotAI before any Core spell dispatch."
+
+# F54u cross-Map recipient lifecycle must use ordinary Core cast semantics.
+# Preserve the real Map transfer and same-Group membership while forbidding
+# the old admission adapter and its pre-impact policy callbacks.
+f54u_fixture="$(sed -n '/F54u: an ordinary Core cast must lose an explicit recipient/,/^[[:space:]]*f54uPassed =/p' "$simulator_spell_fixtures")"
+if [[ -z "$f54u_fixture" ]] ||
+   ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNoAdmissionCapability' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uNativeFailed' <<< "$f54u_fixture" ||
+   ! grep -q 'f54uGcdRetainedAfterFailure' <<< "$f54u_fixture" ||
+   grep -nE 'SimulatorDeferredSpellAdmissionAI|destinationAdapter|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|f54uAdapter' <<< "$f54u_fixture"; then
+    echo "::error::F54u must exercise ordinary Core cross-Map target-loss lifecycle with no deferred-admission adapter."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F54u cross-Map target-loss fixture uses passive ordinary-Core lifecycle observation, not admission policy."
+
+# F55b–F55d now use ordinary Core Spell semantics with passive value observers.
+# The old Group/hostile-snapshot denial adapter must not return to these fixtures.
+f55b_fixture="$(sed -n '/^[[:space:]]*\/\/ F55b: remove the caster from its real five-member Group/,/^[[:space:]]*\/\/ F55c: add a third live hostile reference/p' "$simulator_spell_fixtures")"
+f55c_fixture="$(sed -n '/^[[:space:]]*\/\/ F55c: add a third live hostile reference/,/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/p' "$simulator_spell_fixtures")"
+f55d_fixture="$(sed -n '/^[[:space:]]*\/\/ F55d: keep the same two hostile GUIDs/,/^[[:space:]]*\/\/ F54q: exercise ordinary Core timed-cast interruption/p' "$simulator_spell_fixtures")"
+for fixture_name in F55b F55c F55d; do
+    fixture_body="$f55b_fixture"
+    case "$fixture_name" in
+        F55c) fixture_body="$f55c_fixture" ;;
+        F55d) fixture_body="$f55d_fixture" ;;
+    esac
+    if [[ -z "$fixture_body" ]] ||
+       grep -nE 'SimulatorDeferredSpellAdmissionAI|PlayerSpellCastAdmission|OnSpellCastAdmissionIntent|OnSpellCastPreImpactAuthorize|intentCalls|authorizeCalls|authorizeSkipped|terminalFailed|noEffects' <<< "$fixture_body" ||
+       ! grep -q 'SimulatorSpellLifecycleProbeAI' <<< "$fixture_body" ||
+       ! grep -q 'CastSpell(healer, f54nDesperatePrayer, false)' <<< "$fixture_body" ||
+       ! grep -q 'countPendingSpellEvent' <<< "$fixture_body" ||
+       ! grep -qE 'terminalSucceeded|terminalSuccess' <<< "$fixture_body"; then
+        echo "::error::$fixture_name must use ordinary Core Player::CastSpell and passive lifecycle observation; deferred admission/rejection assertions are forbidden."
+        exit 1
+    fi
+done
+if ! grep -q 'RemoveMember(f55bCasterGuid, GROUP_LEAVE)' <<< "$f55b_fixture" ||
+   ! grep -q 'f55cLateReferenceAdded' <<< "$f55c_fixture" ||
+   ! grep -q 'f55cThreatFanoutMatches' <<< "$f55c_fixture" ||
+   ! grep -q 'f55dMutationApplied' <<< "$f55d_fixture" ||
+   ! grep -q 'f55dThreatFanoutMatches' <<< "$f55d_fixture" ||
+   ! grep -q 'f55eStableSnapshotAccepted' <<< "$f55d_fixture"; then
+    echo "::error::F55b–F55d ordinary-Core Group/hostile-reference mutation and impact assertions are incomplete."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F55b–F55d use passive ordinary-Core Heal lifecycle and no deferred admission adapter."
+
+# The simulator must use the same passive ordinary-Core lifecycle as production.
+if grep -nE 'dynamic_cast<.*Admission|std::is_base_of<.*Admission' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"; then
+    echo "::error::Simulator fixtures must not probe the retired admission capability."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator spell lifecycle probes are passive and use ordinary Core commands."
+
+echo "[CoreBoundary] Scope is intentionally partial; remaining generic Core touchpoints stay gated by CORE-BOUNDARY-AUDIT.md."
+
+
+# Compile and execute passive MapRuntimeObserver contract tests.
+observer_test_dir="$(mktemp -d)"
+trap 'rm -rf "$observer_test_dir"' EXIT
+"${CXX:-c++}" -std=c++14 -pthread -I"$ROOT/src/game" \
+    "$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp" \
+    "$ROOT/src/game/AI/PlayerDamageObserver.cpp" \
+    "$ROOT/src/game/Maps/MapRuntimeObserver.cpp" \
+    -o "$observer_test_dir/player-observer-contract-tests"
+"$observer_test_dir/player-observer-contract-tests"
+
+stop_point_action="$ROOT/src/game/PlayerBots/Engine/StopPointMovementAction.h"
+production_stop_point_block="$(sed -n '/PartyBotAI::InspectStopPointMovement(/,/PartyBotAI::OnPointMovementFinished(/p' "$partybot_ai_source")"
+stop_point_fixture_contexts="$(
+    sed -n '/DecisionContext stopPointBridgeContext(/,/ActionId const moveToStopActionA/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext stopPointContextA(/,/DecisionReport stopPointReportA/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext legacyPointContext(/,/DecisionReport legacyPointReport/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext stopPointContextC(/,/DecisionReport stopPointReportC/p' "$core_combat_simulator_source"
+)"
+if ! grep -Fq "InspectStopPointMovement" "$command_runtime" ||
+   ! grep -Fq "StartStopPointMovement" "$command_runtime" ||
+   ! grep -Fq "InspectStopPointMovement" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopPointMovement" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopPointMovement" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopPointMovement" "$partybot_ai_source" ||
+   ! grep -Fq "OwnsPointMovementRequest" <<<"$production_stop_point_block" ||
+   ! grep -Fq "GetMotionMaster()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$production_stop_point_block" ||
+   ! grep -Fq "GetRuntimeRequestIdentity()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "GetPointId()" <<<"$production_stop_point_block" ||
+   [[ "$(grep -Fc '&engineActionAI, nullptr);' <<<"$stop_point_fixture_contexts")" -ne 4 ]] ||
+   grep -Fq '&engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|PointMovementGenerator|MovementExpired|GetMotionMaster|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_point_action"; then
+    echo "::error::StopPointMovementAction must be a resolver-free GUID/request command; owning-Map host owns exact generator validation/expiry, and Core fixtures must omit the object resolver."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: StopPointMovementAction is resolver-free; owning-Map host revalidates exact request/generator identity and expires only the requested movement."
+ 
+
+stop_chase_action="$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
+production_stop_chase_block="$(sed -n '/PartyBotAI::InspectStopChase(/,/PartyBotAI::InspectStopFollowing(/p' "$partybot_ai_source")"
+simulator_stop_chase_block="$(sed -n '/CoreCommandResult InspectStopChase(/,/CoreCommandResult InspectStopFollowing(/p' "$core_combat_simulator_source")"
+stop_chase_fixture="$(sed -n '/bool RunEngineCoreStopChaseSmokeTest(Map& map)/,/bool RunEngineCoreMoveDistanceSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+if ! grep -Fq "InspectStopChase" "$command_runtime" ||
+   ! grep -Fq "StartStopChase" "$command_runtime" ||
+   ! grep -Fq "InspectStopChase" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopChase" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopChase" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopChase" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopChase(" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "StartStopChase(" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "MovementExpired(false)" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "GetThreatManager()" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "GetAttackers()" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_stop_chase_block" ||
+   [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime, nullptr)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
+   grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime)' <<<"$stop_chase_fixture" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_chase_action"; then
+    echo "::error::StopChaseAction must be a resolver-free GUID command; owning-Map hosts own Chase/Follow stack inspection, native expiry and full combat/threat/spell state-preservation checks."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: StopChaseAction is resolver-free; production and simulator hosts preserve Chase/Follow expiry semantics and reject unrelated/stale movement."
+
+echo "[CoreBoundary] PASS: passive observer contract tests"

@@ -59,6 +59,7 @@ set (game_SRCS
     AI/PetAI.cpp
     AI/PetEventAI.cpp
     AI/PlayerAI.cpp
+    AI/PlayerDamageObserver.cpp
     AI/ScriptedAI.cpp
     AI/ScriptedEscortAI.cpp
     AI/ScriptedFollowerAI.cpp
@@ -136,6 +137,7 @@ set (game_SRCS
     Maps/GridStates.cpp
     Maps/InstanceData.cpp
     Maps/Map.cpp
+    Maps/MapRuntimeObserver.cpp
     Maps/MapManager.cpp
     Maps/MapPersistentStateMgr.cpp
     Maps/MapReference.cpp
@@ -190,6 +192,14 @@ set (game_SRCS
     PacketBroadcast/MovementBroadcaster.cpp
     PacketBroadcast/PlayerBroadcaster.cpp
     PlayerBots/PartyBotAI.cpp
+    PlayerBots/PartyBotDamageObserver.cpp
+    PlayerBots/PartyBotMapObserver.cpp
+    PlayerBots/Engine/DecisionTrace.cpp
+    PlayerBots/Engine/PartyCoordinator.cpp
+    PlayerBots/Engine/PartyBotEngine.cpp
+    PlayerBots/Engine/ProductionStrategies.cpp
+    PlayerBots/Engine/ShadowStrategies.cpp
+    PlayerBots/PartySnapshotBuilder.cpp
     PlayerBots/CombatBotBaseAI.cpp
     PlayerBots/BattleBotAI.cpp
     PlayerBots/BattleBotWaypoints.cpp
@@ -444,6 +454,8 @@ set (game_SRCS
     PacketBroadcast/PlayerBroadcaster.h
     PlayerBots/CombatBotBaseAI.h
     PlayerBots/PartyBotAI.h
+    PlayerBots/Engine/DecisionTrace.h
+    PlayerBots/Engine/PeriodicDamageObservationPolicy.h
     PlayerBots/BattleBotAI.h
     PlayerBots/BattleBotWaypoints.h
     PlayerBots/PlayerBotAI.h
@@ -620,6 +632,10 @@ source_group("Anticheat"
   REGULAR_EXPRESSION Anticheat
 )
 
+option(BUILD_PARTYBOT_CORE_SIMULATOR
+  "Build the opt-in Core-backed PartyBot simulator executable and fixtures" OFF
+)
+
 add_library(game STATIC
   ${game_SRCS}
 )
@@ -635,6 +651,29 @@ target_link_libraries(game
   Detour
   g3dlite
 )
+
+# All Core-backed simulator fixtures live in a separate opt-in support library.
+# The production game library never compiles simulator code, even when Trusted
+# CI builds both the production daemon and its dedicated simulator host.
+if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  add_library(partybot_simulator STATIC
+    PlayerBots/Engine/CoreCombatSimulator.cpp
+    PlayerBots/Engine/AuraScriptProcSimulator.cpp
+    PlayerBots/Engine/NaturalMeleeDamageSimulator.cpp
+    PlayerBots/Engine/NaturalSpellDamageSimulator.cpp
+    PlayerBots/Engine/NaturalPeriodicDamageSimulator.cpp
+    PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp
+  )
+  mangos_target_flags(partybot_simulator)
+  if(GAME_EXTRA_CXX_FLAGS)
+    target_compile_options(partybot_simulator PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
+  endif()
+  target_link_libraries(partybot_simulator PUBLIC game)
+  source_group("PartyBot Simulator"
+    REGULAR_EXPRESSION "PlayerBots/Engine/(CoreCombatSimulator|AuraScriptProcSimulator|NaturalMeleeDamageSimulator|NaturalSpellDamageSimulator|NaturalPeriodicDamageSimulator|ScriptMgrSimulatorAccess)\\.cpp"
+  )
+  set_target_properties(partybot_simulator PROPERTIES FOLDER "Test Hosts")
+endif()
 
 #add_dependencies(game revision.h)
 

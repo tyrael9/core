@@ -23,6 +23,7 @@
 #define _PLAYER_H
 
 #include "Common.h"
+#include "Runtime/CoreRuntimeIdentity.h"
 #include "Unit.h"
 #include "Database/DatabaseEnv.h"
 #include "GroupReference.h"
@@ -1348,7 +1349,12 @@ class Player final: public Unit
         void SendChannelUpdate(uint32 time) const;
         void UpdateChannelStartPosition();
         void CastItemCombatSpell(Unit* Target, WeaponAttackType attType);
-        void CastItemUseSpell(Item* item, SpellCastTargets const& targets);
+        // Returns an opaque Core dispatch identity for passive runtime observers. This is
+        // deliberately distinct from PartyBotEngine::ItemUseId, allocated by the
+        // adapter's aggregate tracker after it observes the dispatch.
+        CoreRuntime::ItemUseDispatchId CastItemUseSpell(Item* item, SpellCastTargets const& targets,
+                              uint8 bagIndex = 0xff, uint8 itemSlot = 0xff,
+                              uint8 requestedSpellSlot = 0xff);
 
         ItemSetEffect* GetItemSetEffect(uint32 setId);
         ItemSetEffect* AddItemSetEffect(uint32 setId);
@@ -1963,7 +1969,7 @@ class Player final: public Unit
         void SetAI(PlayerAI* otherAI) { m_AI = otherAI; }
         void SetControlledBy(Unit* pWho);
         void RemoveAI();
-        void RemoveTemporaryAI(); // will restore player bot AI if needed
+        void RemoveTemporaryAI(); // restores the session-owned AI after temporary control
         void ModPossessPet(Pet* pPet, bool apply, AuraRemoveMode m_removeMode = AURA_REMOVE_BY_DEFAULT);
 
         void SetDeathState(DeathState s) override;                   // overwrite Unit::SetDeathState
@@ -1982,7 +1988,7 @@ class Player final: public Unit
     public:
         WorldSession* GetSession() const { return m_session; }
         void SetSession(WorldSession* s);
-        bool IsBot() const { return m_session->GetBot() != nullptr; }
+        bool IsBot() const { return m_session->IsBot(); }
 
         void BuildCreateUpdateBlockForPlayer(UpdateData& data, Player* target) const override;
         void DestroyForPlayer(Player const* target) const override;
@@ -2425,6 +2431,9 @@ class Player final: public Unit
         /*********************************************************/
 
     private:
+        // Nonzero only while attached to a Map. Reassigned at every Map::Add
+        // so transfers and reconnect-created Player objects cannot reuse rows.
+        uint64 m_mapBindingGeneration = 0;
         GroupReference m_group;
         GroupReference m_originalGroup;
         Group* m_groupInvite;
@@ -2434,6 +2443,8 @@ class Player final: public Unit
     public:
         Group* GetGroupInvite() const { return m_groupInvite; }
         void SetGroupInvite(Group* group) { m_groupInvite = group; }
+        uint64 GetMapBindingGeneration() const { return m_mapBindingGeneration; }
+        void SetMapBindingGeneration(uint64 generation) { m_mapBindingGeneration = generation; }
         Group* GetGroup() { return m_group.getTarget(); }
         Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
         GroupReference& GetGroupRef() { return m_group; }

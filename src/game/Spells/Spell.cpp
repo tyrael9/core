@@ -20,6 +20,7 @@
  */
 
 #include "Spell.h"
+#include <algorithm>
 #include "Log.h"
 #include "Opcodes.h"
 #include "CharacterDatabaseCache.h"
@@ -34,7 +35,10 @@
 #include "Pet.h"
 #include "DynamicObject.h"
 #include "Group.h"
+#include "HostileRefManager.h"
 #include "MapManager.h"
+#include "Map.h"
+#include "MapRuntimeObserver.h"
 #include "ScriptMgr.h"
 #include "ObjectAccessor.h"
 #include "SharedDefines.h"
@@ -60,6 +64,7 @@ Spell::Spell(Unit* caster, SpellEntry const* info, bool triggered, ObjectGuid or
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
+    m_runtimeIdentityGeneration = CoreRuntime::SpellRuntimeId(NextCoreRuntimeIdentityGeneration());
 
     // Get data for type of attack
     m_attackType = m_spellInfo->GetWeaponAttackType();
@@ -103,6 +108,7 @@ Spell::Spell(GameObject* caster, SpellEntry const* info, bool triggered, ObjectG
 {
     MANGOS_ASSERT(caster != nullptr && info != nullptr);
     MANGOS_ASSERT(info == sSpellMgr.GetSpellEntry(info->Id) && "`info` must be pointer to a sSpellMgr element");
+    m_runtimeIdentityGeneration = CoreRuntime::SpellRuntimeId(NextCoreRuntimeIdentityGeneration());
 
     // Get data for type of attack
     m_attackType = m_spellInfo->GetWeaponAttackType();
@@ -1220,6 +1226,17 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
             isReflected = true;
             DoSpellHitOnUnit(m_casterUnit, effectMask);
             unitTarget = m_casterUnit;
+            // Keep the simulator's Smite reflection trace at the point where
+            // Core has redirected the effect, before damage calculation or
+            // mitigation can hide which stage rejected the impact.
+            if (m_spellInfo->Id == 585u)
+            {
+                sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                    "[PartyBotSimulator] F66d reflected Smite redirect: effectMask=%u effectDamage=%.3f targetIsCaster=%u targetAlive=%u casterAlive=%u.",
+                    effectMask, m_damage, unitTarget == m_casterUnit ? 1u : 0u,
+                    unitTarget && unitTarget->IsAlive() ? 1u : 0u,
+                    m_casterUnit && m_casterUnit->IsAlive() ? 1u : 0u);
+            }
         }
     }
     else if (missInfo == SPELL_MISS_MISS || missInfo == SPELL_MISS_RESIST || missInfo == SPELL_MISS_DODGE ||
@@ -1398,6 +1415,18 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
             pCaster->CalculateSpellDamage(&damageInfo, m_damage, m_spellInfo, damageEffectIndex, m_attackType, this, target->isCrit);
         }
 
+        uint32 reflectedHealthBefore = 0u;
+        float reflectedEffectDamage = 0.0f;
+        uint32 reflectedCalculatedDamage = 0u;
+        uint32 reflectedMitigatedDamage = 0u;
+        uint32 reflectedDispatchedDamage = 0u;
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            reflectedHealthBefore = unitTarget->GetHealth();
+            reflectedEffectDamage = m_damage;
+            reflectedCalculatedDamage = damageInfo.damage;
+        }
+
         // Next Melee spells roll on the melee hit table, so they can glance or crush.
         // Only they can produce these outcomes, no extra spell check is needed here.
         // It is unknown if damage should actually be affected, because damage is hidden
@@ -1416,6 +1445,12 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
         m_absorbed = damageInfo.absorb;
 
         pCaster->DealDamageMods(damageInfo.target, damageInfo.damage, &damageInfo.absorb);
+
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            reflectedMitigatedDamage = damageInfo.damage;
+            reflectedDispatchedDamage = damageInfo.damage;
+        }
 
         m_damage = damageInfo.damage; // update value so that script handler has access
         if (m_spellScript)
@@ -1454,6 +1489,15 @@ void Spell::DoAllEffectOnTarget(TargetInfo *target)
 
         // Damage is done after procs so it can trigger auras on the victim that affect the caster in case of killing blow.
         pCaster->DealSpellDamage(&damageInfo, true);
+        if (isReflected && m_spellInfo->Id == 585u)
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F66d reflected Smite damage: effectMask=%u effectDamage=%.3f calculated=%u absorb=%u resist=%d mitigated=%u dispatched=%u targetIsCaster=%u health=%u>%u.",
+                effectMask, reflectedEffectDamage, reflectedCalculatedDamage,
+                damageInfo.absorb, damageInfo.resist, reflectedMitigatedDamage,
+                reflectedDispatchedDamage, damageInfo.target == m_casterUnit ? 1u : 0u,
+                reflectedHealthBefore, unitTarget->GetHealth());
+        }
     }
     else if (m_canTrigger && (procAttacker || procVictim))
     {
@@ -3358,6 +3402,27 @@ SpellCastResult Spell::prepare(SpellCastTargets targets, Aura* triggeredByAura, 
 SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
 {
     m_spellState = SPELL_STATE_PREPARING;
+
+    // Publish only copied facts. Production observers never receive this
+    // Spell or Player object and cannot mutate Core cast policy or state.
+    if (!m_CastItem && m_casterUnit && m_casterUnit->IsPlayer())
+        if (Player* player = m_casterUnit->ToPlayer())
+        {
+            if (Map* const map = player->GetMap())
+            {
+                PlayerSpellPreparingObservation observation;
+                observation.spellRuntimeId = GetRuntimeIdentityGeneration();
+                observation.actorGuid = player->GetObjectGuid().GetRawValue();
+                observation.mapId = map->GetId();
+                observation.instanceId = map->GetInstanceId();
+                observation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+                observation.spellId = m_spellInfo ? m_spellInfo->Id : 0u;
+                observation.targetGuid = m_targets.getUnitTargetGuid().GetRawValue();
+                NotifyPlayerSpellPreparing(observation);
+            }
+
+        }
+
     m_delayed = m_spellInfo->speed > 0.0f || CanDelaySpellDueToBatching();
 
     UpdateCastStartPosition();
@@ -3440,6 +3505,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         // set timer base at cast time
         ReSetTimer();
 
+
         if (!m_IsTriggeredSpell && m_casterUnit)
         {
             uint32 interruptFlags = AURA_INTERRUPT_ACTION_CANCELS;
@@ -3452,7 +3518,10 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
             if (m_targets.getGOTarget())
                 interruptFlags |= AURA_INTERRUPT_LOOTING_CANCELS;
 
-            m_casterUnit->RemoveAurasWithInterruptFlags(interruptFlags, m_spellInfo->Id, false, !ShouldRemoveStealthAuras(), m_spellInfo->HasAttribute(SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE));
+            m_casterUnit->RemoveAurasWithInterruptFlags(
+                interruptFlags, m_spellInfo->Id, false,
+                !ShouldRemoveStealthAuras(),
+                m_spellInfo->HasAttribute(SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE));
         }
 
         OnSpellLaunch();
@@ -3488,7 +3557,7 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         {
             // will show cast bar
             SendSpellStart();
-            // add gcd server side (client side is handled by client itself)
+            // add gcd server side (client side is handled by client itself).
             if (!m_caster->IsPlayer() || !static_cast<Player*>(m_caster)->HasCheatOption(PLAYER_CHEAT_NO_COOLDOWN))
                 m_caster->AddGCD(m_spellInfo);
         }
@@ -3521,6 +3590,9 @@ void Spell::cancel()
 {
     if (m_spellState == SPELL_STATE_FINISHED)
         return;
+
+    m_wasInterrupted = true;
+
 
     // channeled spells don't display interrupted message even if they are interrupted, possible other cases with no "Interrupted" message
     bool sendInterrupt = !(m_channeled && m_spellState != SPELL_STATE_PREPARING);
@@ -3596,6 +3668,8 @@ void Spell::cancel()
     if (m_casterUnit)
         m_casterUnit->RemoveGameObject(m_spellInfo->Id, true);
 }
+
+
 
 void Spell::cast(bool skipCheck)
 {
@@ -3714,7 +3788,7 @@ void Spell::cast(bool skipCheck)
     }
 
     TakePower();
-    TakeReagents();                                         // we must remove reagents before HandleEffects to allow place crafted item in same slot
+    TakeReagents();                                     // we must remove reagents before HandleEffects to allow place crafted item in same slot
     TakeAmmo();
 
     SendCastResult(castResult);
@@ -4328,6 +4402,44 @@ void Spell::finish(bool ok)
         return;
 
     m_spellState = SPELL_STATE_FINISHED;
+
+
+    if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
+        NotifyPlayerItemUseChildFinished(player->GetObjectGuid().GetRawValue(), m_runtimeIdentityGeneration,
+            m_spellInfo ? m_spellInfo->Id : 0u, ok, m_wasInterrupted);
+
+    if (Player* player = m_casterUnit ? m_casterUnit->ToPlayer() : nullptr)
+    {
+        // Item-use child casts have their own generic child-terminal event.
+        // Ordinary Player spells always publish passive value observations;
+        // Bot correlation is resolved by the bridge using SpellRuntimeId.
+        if (!m_CastItem)
+        {
+            PlayerSpellTerminalObservation observation;
+            observation.spellRuntimeId = m_runtimeIdentityGeneration;
+            observation.actorGuid = player->GetObjectGuid().GetRawValue();
+            observation.spellId = m_spellInfo ? m_spellInfo->Id : 0u;
+            observation.castTimeMs = GetCastTime();
+            observation.remainingCastTimeMs = GetCastedTime();
+            observation.success = ok;
+            observation.interrupted = m_wasInterrupted;
+            observation.targetResults.reserve(m_UniqueTargetInfo.size());
+            for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+            {
+                PlayerSpellTargetResultObservation targetResult;
+                targetResult.targetGuid = targetInfo.targetGUID.GetRawValue();
+                targetResult.processed = targetInfo.processed;
+                targetResult.deleted = targetInfo.deleted;
+                targetResult.missCondition = static_cast<std::uint8_t>(
+                    targetInfo.missCondition);
+                targetResult.reflectResult = static_cast<std::uint8_t>(
+                    targetInfo.reflectResult);
+                targetResult.critical = targetInfo.isCrit;
+                observation.targetResults.push_back(targetResult);
+            }
+            NotifyPlayerSpellFinished(observation);
+        }
+    }
 
     // Clear the creature's casting target so it faces victim
     if (m_setCreatureTarget)
@@ -5007,6 +5119,23 @@ void Spell::TakeCastItem()
         return;
     }
 
+    Player* player = (Player*)m_caster;
+    PlayerItemUseMutationPhase const mutationPhase = m_delayed
+        ? PlayerItemUseMutationPhase::BeforeEffects : PlayerItemUseMutationPhase::AfterEffects;
+    auto recordMutation = [&](PlayerItemUseMutationKind kind, std::uint8_t slotIndex,
+        std::uint32_t beforeCount, std::uint32_t afterCount,
+        std::int32_t beforeCharges, std::int32_t afterCharges,
+        bool itemExistsAfter, std::uint64_t itemGuid, std::uint32_t itemEntry)
+    {
+        PlayerItemUseMutationObservation event;
+        event.itemGuid=itemGuid; event.itemEntry=itemEntry; event.kind=kind;
+        event.phase=mutationPhase; event.slotIndex=slotIndex;
+        event.beforeCount=beforeCount; event.afterCount=afterCount;
+        event.beforeCharges=beforeCharges; event.afterCharges=afterCharges;
+        event.itemExistsAfter=itemExistsAfter;
+        NotifyPlayerItemUseMutation(player->GetObjectGuid().GetRawValue(),m_runtimeIdentityGeneration,event);
+    };
+
     bool expendable = false;
     bool withoutCharges = false;
 
@@ -5014,24 +5143,31 @@ void Spell::TakeCastItem()
     {
         if (proto->Spells[i].SpellId)
         {
-            // item has limited charges
             if (proto->Spells[i].SpellCharges)
             {
                 if (proto->Spells[i].SpellCharges < 0)
                     expendable = true;
 
-                int32 charges = m_CastItem->GetSpellCharges(i);
+                int32 const beforeCharges = m_CastItem->GetSpellCharges(i);
+                int32 charges = beforeCharges;
 
-                // item has charges left
                 if (charges)
                 {
-                    (charges > 0) ? --charges : ++charges;  // abs(charges) less at 1 after use
+                    (charges > 0) ? --charges : ++charges;
                     if (proto->Stackable < 2)
+                    {
                         m_CastItem->SetSpellCharges(i, charges);
-                    m_CastItem->SetState(ITEM_CHANGED, (Player*)m_caster);
+                        m_CastItem->SetState(ITEM_CHANGED, player);
+                        if (beforeCharges != charges)
+                            recordMutation(PlayerItemUseMutationKind::SpellCharge, static_cast<std::uint8_t>(i),
+                                m_CastItem->GetCount(), m_CastItem->GetCount(),
+                                beforeCharges, charges, true,
+                                m_CastItem->GetObjectGuid().GetRawValue(), proto->ItemId);
+                    }
+                    else
+                        m_CastItem->SetState(ITEM_CHANGED, player);
                 }
 
-                // all charges used
                 withoutCharges = (charges == 0);
             }
         }
@@ -5039,12 +5175,22 @@ void Spell::TakeCastItem()
 
     if (expendable && withoutCharges)
     {
-        uint32 count = 1;
+        uint32 const countBefore = m_CastItem->GetCount();
+        std::uint64_t const itemGuid = m_CastItem->GetObjectGuid().GetRawValue();
+        std::uint32_t const itemEntry = proto->ItemId;
         Item* castItem = m_CastItem;
-        // prevent crash at access to deleted m_targets.getItemTarget
+        uint32 countToDestroy = 1;
         ClearCastItem();
-        // Destroying the item involved in a spell interrupts the spell. So delete the item once we cleared the spell cast item.
-        ((Player*)m_caster)->DestroyItemCount(castItem, count, true);
+        player->DestroyItemCount(castItem, countToDestroy, true);
+
+        // A surviving stack is still valid after DestroyItemCount; a depleted
+        // single item is reported from saved scalar identity only.
+        bool const itemExistsAfter = countBefore > 1;
+        std::uint32_t const countAfter = itemExistsAfter ? castItem->GetCount() : 0;
+        recordMutation(itemExistsAfter
+                ? PlayerItemUseMutationKind::StackCountChanged
+                : PlayerItemUseMutationKind::ItemDestroyed, 0xff,
+            countBefore, countAfter, 0, 0, itemExistsAfter, itemGuid, itemEntry);
     }
 }
 
@@ -5122,7 +5268,18 @@ void Spell::TakeReagents()
         if (m_targets.getItemTargetEntry() == itemid)
             m_targets.setItemTarget(nullptr);
 
+        uint32 const countBefore = p_caster->GetItemCount(itemid);
         p_caster->DestroyItemCount(itemid, itemcount, true);
+        uint32 const countAfter = p_caster->GetItemCount(itemid);
+        if (countAfter < countBefore)
+        {
+            PlayerItemUseMutationObservation event;
+            event.itemEntry=itemid; event.kind=PlayerItemUseMutationKind::ReagentConsumed;
+            event.phase=PlayerItemUseMutationPhase::BeforeEffects; event.slotIndex=0xff;
+            event.beforeCount=countBefore; event.afterCount=countAfter;
+            event.itemExistsAfter=countAfter!=0;
+            NotifyPlayerItemUseMutation(p_caster->GetObjectGuid().GetRawValue(),m_runtimeIdentityGeneration,event);
+        }
     }
 }
 

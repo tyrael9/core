@@ -133,6 +133,14 @@ class MotionMaster : std::stack<MovementGenerator *>
         void MoveFleeing(Unit* enemy, uint32 time = 0);
         void MoveFeared(Unit* enemy, uint32 time = 0);
         void MovePoint(uint32 id, float x, float y, float z, uint32 options = MOVE_NONE, float speed = 0.0f, float finalOrientation = -10);
+        // Optional generic terminal observation for consumers that need to
+        // correlate an asynchronous point-movement request. Gameplay semantics
+        // are identical to MovePoint; the opaque Core identity carries no policy.
+        static uint64 GenerateMovementRequestIdentity();
+        bool MovePointWithObservation(uint32 id, float x, float y, float z,
+                                      uint32 options, uint64 requestIdentity,
+                                      float speed = 0.0f,
+                                      float finalOrientation = -10);
         void MoveSeekAssistance(float x,float y,float z);
         void MoveSeekAssistanceDistract(uint32 timer);
         void MoveWaypoint(uint32 startPoint = 0, uint32 source = 0, uint32 initialDelay = 0, uint32 overwriteGuid = 0, uint32 overwriteEntry = 0, bool repeat = true);

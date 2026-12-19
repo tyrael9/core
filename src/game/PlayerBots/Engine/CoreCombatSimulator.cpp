@@ -2675,7 +2675,7 @@ public:
                           "clear_stale_target_actor_or_selection_mismatch");
 
         Unit* const liveVictim = actor->GetVictim();
-        PartyBotEngine::Guid const liveVictimGuid = liveVictim
+        Guid const liveVictimGuid = liveVictim
             ? liveVictim->GetObjectGuid().GetRawValue() : 0;
         if (liveVictimGuid != context.bot.victimGuid ||
             actor->IsInCombat() != context.bot.inCombat)

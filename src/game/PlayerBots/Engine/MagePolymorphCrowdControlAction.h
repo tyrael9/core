@@ -1,14 +1,14 @@
 #ifndef MANGOS_PARTYBOT_MAGE_POLYMORPH_CROWD_CONTROL_ACTION_H
 #define MANGOS_PARTYBOT_MAGE_POLYMORPH_CROWD_CONTROL_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 
 namespace PartyBotEngine
 {
 // F66m is a deliberately narrow vertical slice: Mage Polymorph rank 1 only.
 // This action is registered by the Core simulator fixture, never by production
 // strategy registration.
-class MagePolymorphCrowdControlAction final : public CoreAction
+class MagePolymorphCrowdControlAction final : public CoreCommandAction
 {
 public:
     static std::uint32_t const SpellId = 118u;
@@ -70,9 +70,8 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastCrowdControl(
@@ -81,9 +80,8 @@ protected:
         return Success("mage_polymorph_live_preflight_passed");
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime || !candidate.actionId ||
             !context.coreActionRuntime->StartCrowdControl(

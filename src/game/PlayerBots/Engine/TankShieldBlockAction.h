@@ -1,10 +1,10 @@
 #ifndef MANGOS_PARTYBOT_TANK_SHIELD_BLOCK_ACTION_H
 #define MANGOS_PARTYBOT_TANK_SHIELD_BLOCK_ACTION_H
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 #include "TankShieldBlockPolicy.h"
 namespace PartyBotEngine
 {
-class TankShieldBlockAction final : public CoreAction
+class TankShieldBlockAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -29,16 +29,14 @@ public:
     ThreatImpactEstimate EstimateThreatImpact(DecisionContext const& context, ActionCandidate const& candidate) const override
     { return EstimateWarriorShieldBlockThreatImpact(context.snapshot, context.bot, candidate.spellId); }
 protected:
-    ActionExecutionResult ValidateCoreAction(DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime) return Reject("warrior_shield_block_live_preflight_unavailable");
         char const* rejection = context.coreActionRuntime->GetWarriorShieldBlockPreflightRejectionReason(
             context, candidate.targetGuid, candidate.spellId);
         return rejection ? Reject(rejection) : Success("warrior_shield_block_live_preflight_passed");
     }
-    ActionExecutionResult ExecuteCore(DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime || !context.coreActionRuntime->StartWarriorShieldBlock(
                 context, candidate.targetGuid, candidate.spellId))

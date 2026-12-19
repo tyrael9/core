@@ -1460,7 +1460,7 @@ std::uint32_t PartyBotAI::GetResurrectionSpellId() const
 }
 
 bool PartyBotAI::CanResurrectGroupMember(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     if (!me || !me->IsInWorld() || !me->IsAlive() || !targetGuid ||
@@ -1500,7 +1500,7 @@ bool PartyBotAI::CanResurrectGroupMember(
 }
 
 bool PartyBotAI::StartGroupResurrection(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
     if (!CanResurrectGroupMember(context, targetGuid, spellId))
@@ -1535,7 +1535,7 @@ bool PartyBotAI::StartGroupResurrection(
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -1562,7 +1562,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
 }
 
 bool PartyBotAI::CanCastDirectHeal(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -1697,7 +1697,7 @@ bool PartyBotAI::CanCastDirectHeal(
 }
 
 bool PartyBotAI::StartDirectHeal(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
     PartyBotEngine::ActionId actionId)
 {
@@ -1861,7 +1861,7 @@ bool PartyBotAI::StartDirectHeal(
 }
 
 char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
@@ -1970,7 +1970,7 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
 }
 
 bool PartyBotAI::CanCastDirectDamage(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
@@ -1979,7 +1979,7 @@ bool PartyBotAI::CanCastDirectDamage(
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpact(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
@@ -2010,7 +2010,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpac
 }
 
 bool PartyBotAI::StartDirectDamage(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
     PartyBotEngine::ActionId actionId,
@@ -2301,7 +2301,7 @@ void PartyBotAI::ClearPendingCrowdControlAction()
 }
 
 bool PartyBotAI::CanCastCrowdControl(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -2393,7 +2393,7 @@ bool PartyBotAI::CanCastCrowdControl(
 }
 
 bool PartyBotAI::StartCrowdControl(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
     PartyBotEngine::ActionId actionId)
 {
@@ -2460,14 +2460,14 @@ bool PartyBotAI::StartCrowdControl(
 }
 
 bool PartyBotAI::CanCastWarriorTaunt(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     return GetWarriorTauntPreflightRejectionReason(context, targetGuid, spellId) == nullptr;
 }
 
 char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -2595,7 +2595,7 @@ char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartWarriorTaunt(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
     if (!CanCastWarriorTaunt(context, targetGuid, spellId))
@@ -2611,7 +2611,7 @@ bool PartyBotAI::StartWarriorTaunt(
 }
 
 char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -2671,7 +2671,7 @@ char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartWarriorLastStand(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
     if (GetWarriorLastStandPreflightRejectionReason(
@@ -2687,7 +2687,7 @@ bool PartyBotAI::StartWarriorLastStand(
 }
 
 char const* PartyBotAI::GetWarriorShieldBlockPreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
     if (!me || !me->IsInWorld() || !me->IsAlive() || me->GetClass() != CLASS_WARRIOR ||
@@ -2720,7 +2720,7 @@ char const* PartyBotAI::GetWarriorShieldBlockPreflightRejectionReason(
     return nullptr;
 }
 bool PartyBotAI::StartWarriorShieldBlock(
-    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
     if (GetWarriorShieldBlockPreflightRejectionReason(context, targetGuid, spellId)) return false;
     SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
@@ -2730,7 +2730,7 @@ bool PartyBotAI::StartWarriorShieldBlock(
 }
 
 char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid,
+    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid,
     std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -2780,7 +2780,7 @@ char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartWarriorShieldWall(
-    PartyBotEngine::DecisionContext const& context, PartyBotEngine::Guid targetGuid,
+    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid,
     std::uint32_t spellId)
 {
     if (GetWarriorShieldWallPreflightRejectionReason(context, targetGuid, spellId))
@@ -2915,7 +2915,7 @@ PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
 }
 
 PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const
 {
     using PartyBotEngine::CoreFollowActionResult;
@@ -2997,7 +2997,7 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
 }
 
 PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
     float followDistance, float followAngle)
 {
@@ -3082,7 +3082,7 @@ bool PartyBotAI::CopyFollowMovementObservation(
 }
 
 char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid) const
 {
@@ -3211,7 +3211,7 @@ void PartyBotAI::OnItemUseMutation(
 }
 
 bool PartyBotAI::BindPointMovementRequest(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
     std::uint64_t encounterId, std::uint64_t requestIdentity,
     std::uint32_t pointId, float arrivalTolerance)
@@ -3257,14 +3257,14 @@ void PartyBotAI::ClearPendingPointMovementRequest()
 }
 
 void PartyBotAI::CancelPointMovementRequest(
-    PartyBotEngine::DecisionContext const&, std::uint64_t requestIdentity)
+    PartyBotEngine::CoreCommandContext const&, std::uint64_t requestIdentity)
 {
     if (requestIdentity)
         m_pendingPointMovementRequests.erase(requestIdentity);
 }
 
 bool PartyBotAI::OwnsPointMovementRequest(
-    PartyBotEngine::DecisionContext const& context,
+    PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
     std::uint32_t pointId) const
 {
@@ -4707,7 +4707,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     PartyBotEngine::DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
                                                nowMs, &m_decisionTrace, nullptr, this,
-                                               &m_partyBotEngine, this,
+                                               &m_partyBotEngine, this, this,
                                                behaviorState.state, behaviorState.elapsedMs);
     PartyBotEngine::DecisionReport report = m_partyBotEngine.Evaluate(context);
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)

@@ -1,10 +1,10 @@
 #ifndef MANGOS_PARTYBOT_TANK_SHIELD_WALL_ACTION_H
 #define MANGOS_PARTYBOT_TANK_SHIELD_WALL_ACTION_H
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 #include "TankShieldWallPolicy.h"
 namespace PartyBotEngine
 {
-class TankShieldWallAction final : public CoreAction
+class TankShieldWallAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -29,16 +29,14 @@ public:
     ThreatImpactEstimate EstimateThreatImpact(DecisionContext const& context, ActionCandidate const& candidate) const override
     { return EstimateWarriorShieldWallThreatImpact(context.snapshot, context.bot, candidate.spellId); }
 protected:
-    ActionExecutionResult ValidateCoreAction(DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime) return Reject("warrior_shield_wall_live_preflight_unavailable");
         char const* rejection = context.coreActionRuntime->GetWarriorShieldWallPreflightRejectionReason(
             context, candidate.targetGuid, candidate.spellId);
         return rejection ? Reject(rejection) : Success("warrior_shield_wall_live_preflight_passed");
     }
-    ActionExecutionResult ExecuteCore(DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->StartWarriorShieldWall(context, candidate.targetGuid, candidate.spellId))

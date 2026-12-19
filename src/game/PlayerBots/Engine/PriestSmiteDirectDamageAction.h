@@ -1,14 +1,14 @@
 #ifndef MANGOS_PARTYBOT_PRIEST_SMITE_DIRECT_DAMAGE_ACTION_H
 #define MANGOS_PARTYBOT_PRIEST_SMITE_DIRECT_DAMAGE_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 
 namespace PartyBotEngine
 {
 // F66j's first real direct-damage adapter is intentionally diagnostic-only:
 // Priest Smite rank 1, one live hostile, and the exact Main Tank assist target.
 // It is not registered by ProductionStrategies.
-class PriestSmiteDirectDamageAction final : public CoreAction
+class PriestSmiteDirectDamageAction final : public CoreCommandAction
 {
 public:
     static constexpr std::uint8_t PriestClassId = 5;
@@ -112,10 +112,9 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
+    ActionExecutionResult ValidateCoreCommand(
         DecisionContext const& context,
-        ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+        ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastDirectDamage(
@@ -125,10 +124,9 @@ protected:
         return Success("priest_smite_direct_damage_live_preflight_passed");
     }
 
-    ActionExecutionResult ExecuteCore(
+    ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context,
-        ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+        ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime || !candidate.actionId ||
             candidate.threatActionId != candidate.actionId ||

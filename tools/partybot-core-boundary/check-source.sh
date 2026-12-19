@@ -94,6 +94,60 @@ if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$cor
     echo "::error::Follow policy geometry must stay in Engine; the PartyBot host may only validate live state, forward scalar MoveFollow parameters, and publish value-only observations."
     exit 1
 fi
+# Scalar command actions must not acquire the borrowed Core object resolver.
+command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
+command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
+decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
+required_command_context_fields=(
+    "PartySnapshot const& snapshot"
+    "PartyMemberSnapshot const& bot"
+    "PartyCoordinator& coordinator"
+    "std::uint32_t nowMs"
+)
+if [[ -z "$core_command_context_block" ]] ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|Player|Unit|Map|Creature|Spell|[*]' <<<"$core_command_context_block"; then
+    echo "::error::CoreCommandContext must not expose Core objects or the borrowed resolver."
+    exit 1
+fi
+for field in "${required_command_context_fields[@]}"; do
+    if ! grep -Fq "$field" <<<"$core_command_context_block"; then
+        echo "::error::CoreCommandContext is missing required field: $field"
+        exit 1
+    fi
+done
+command_action_files=(
+    "$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankTauntAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankLastStandAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldBlockAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"
+)
+if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
+   grep -n 'DecisionContext' "$command_runtime" ||
+   grep -n 'CoreActionResolver' "$command_runtime" ||
+   grep -n 'CoreActionResolver\|CoreActionResolution' <(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context") ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$command_action" ||
+   grep -Fq '#include "CoreActionRuntime.h"' "$decision_context" ||
+   ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||
+   ! grep -Fq 'CoreActionResolver* coreActionResolver' "$decision_context" ||
+   ! grep -Fq 'CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h"; then
+    echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
+    exit 1
+fi
+for action_file in "${command_action_files[@]}"; do
+    if ! grep -Fq '#include "CoreCommandAction.h"' "$action_file" ||
+       ! grep -Fq 'public CoreCommandAction' "$action_file" ||
+       grep -nE 'CoreActionResolution|CoreActionResolver|resolved[.]|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$action_file"; then
+        echo "::error::Command-only Engine action leaked Core object resolution or Core gameplay headers: $action_file"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
+
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||
    ! grep -Fq "build/src/mangosd/mangosd-simulator" "$simulator_runner" ||

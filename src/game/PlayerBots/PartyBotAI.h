@@ -83,15 +83,15 @@ public:
         uint32 beforeCount, uint32 afterCount, int32 beforeCharges,
         int32 afterCharges, bool itemExistsAfter);
     bool BindPointMovementRequest(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
         std::uint64_t encounterId, std::uint64_t requestIdentity,
         std::uint32_t pointId, float arrivalTolerance) final;
     void CancelPointMovementRequest(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         std::uint64_t requestIdentity) final;
     bool OwnsPointMovementRequest(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
         std::uint32_t pointId) const final;
     void OnPointMovementFinished(std::uint64_t requestIdentity,
@@ -112,80 +112,80 @@ public:
         PartyBotEngine::Guid actorGuid,
         PartyBotEngine::SpellActionCorrelation& correlation) const final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid,
         PartyBotEngine::Guid targetGuid) const final;
     std::uint32_t GetResurrectionSpellId() const final;
     bool CanResurrectGroupMember(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartGroupResurrection(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectHealThreatImpact(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool CanCastDirectHeal(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartDirectHeal(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
         PartyBotEngine::ActionId actionId) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectDamageThreatImpact(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId) const final;
     char const* GetDirectDamagePreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId) const;
     bool CanCastDirectDamage(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId) const final;
     bool StartDirectDamage(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId, PartyBotEngine::ActionId actionId,
         PartyBotEngine::ThreatActionId threatActionId) final;
     bool CanCastCrowdControl(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartCrowdControl(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
         PartyBotEngine::ActionId actionId) final;
     bool CanCastWarriorTaunt(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     char const* GetWarriorTauntPreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorTaunt(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorLastStandPreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorLastStand(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorShieldBlockPreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
-    bool StartWarriorShieldBlock(PartyBotEngine::DecisionContext const& context,
+    bool StartWarriorShieldBlock(PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorShieldWallPreflightRejectionReason(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
-    bool StartWarriorShieldWall(PartyBotEngine::DecisionContext const& context,
+    bool StartWarriorShieldWall(PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;
     PartyBotEngine::CoreFollowActionResult StartFollowPartyMember(
-        PartyBotEngine::DecisionContext const& context,
+        PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
         float followDistance, float followAngle) final;
     bool CopyFollowMovementObservation(

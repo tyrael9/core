@@ -1,12 +1,12 @@
 #ifndef MANGOS_PARTYBOT_TANK_TAUNT_ACTION_H
 #define MANGOS_PARTYBOT_TANK_TAUNT_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 #include "TankTauntPolicy.h"
 
 namespace PartyBotEngine
 {
-class TankTauntAction final : public CoreAction
+class TankTauntAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -48,9 +48,8 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastWarriorTaunt(
@@ -59,9 +58,8 @@ protected:
         return Success("warrior_taunt_live_preflight_passed");
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime || !candidate.actionId ||
             !context.coreActionRuntime->StartWarriorTaunt(

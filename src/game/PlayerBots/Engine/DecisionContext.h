@@ -3,8 +3,10 @@
 #include "PartyCoordinator.h"
 #include "PartySnapshot.h"
 #include "BotBehaviorState.h"
-#include "CoreActionRuntime.h"
+
 namespace PartyBotEngine {
+class CoreCommandRuntime;
+class CoreActionResolver;
 struct DecisionContext;
 class ActionContinuationSink;
 class ValueCache;
@@ -71,6 +73,18 @@ public:
                                          EngineActionTraceEvent const&) {}
 };
 
+// Resolver-free host view of the current policy state. It deliberately omits
+// EngineActionObserver, continuation/cache internals and CoreActionResolver.
+// References are valid only for the synchronous command call; host code must
+// not retain this view or use it as a cross-Map object handle.
+struct CoreCommandContext
+{
+    PartySnapshot const& snapshot;
+    PartyMemberSnapshot const& bot;
+    PartyCoordinator& coordinator;
+    std::uint32_t nowMs;
+};
+
 struct DecisionContext {
     DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
                     PartyCoordinator& partyCoordinator, std::uint32_t timeMs,
@@ -78,13 +92,14 @@ struct DecisionContext {
                     ValueCache* decisionValueCache = nullptr,
                     EngineActionObserver* actionObserver = nullptr,
                     ActionContinuationSink const* continuationSink = nullptr,
-                    CoreActionRuntime* actionRuntime = nullptr,
+                    CoreCommandRuntime* actionRuntime = nullptr,
+                    CoreActionResolver* objectResolver = nullptr,
                     BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
                     std::uint32_t resolvedBehaviorStateElapsedMs = 0)
         : snapshot(partySnapshot), bot(botSnapshot), coordinator(partyCoordinator),
           nowMs(timeMs), reservationTrace(traceSink), valueCache(decisionValueCache),
           engineActionObserver(actionObserver), continuationSink(continuationSink),
-          coreActionRuntime(actionRuntime),
+          coreActionRuntime(actionRuntime), coreActionResolver(objectResolver),
           botBehaviorState(resolvedBehaviorState == BotBehaviorState::Unknown
               ? ResolveBotBehaviorState(partySnapshot, botSnapshot) : resolvedBehaviorState),
           botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
@@ -105,8 +120,18 @@ struct DecisionContext {
     ValueCache* valueCache;
     EngineActionObserver* engineActionObserver;
     ActionContinuationSink const* continuationSink;
-    // Map-thread host resolver. Core object pointers are never stored in snapshots/queues.
-    CoreActionRuntime* coreActionRuntime;
+    // Scalar command bridge. It never transports Core object pointers.
+    CoreCommandRuntime* coreActionRuntime;
+    // Separate synchronous object resolver for the remaining object-dependent
+    // actions. Its borrowed result is scoped to Execute on the owning Map thread.
+    CoreActionResolver* coreActionResolver;
+    CoreCommandContext GetCoreCommandContext() const
+    {
+        return CoreCommandContext{snapshot, bot, coordinator, nowMs};
+    }
+    // Convenience conversion for host calls; the resulting view never carries
+    // the object resolver or any other Engine execution plumbing.
+    operator CoreCommandContext() const { return GetCoreCommandContext(); }
     BotBehaviorState botBehaviorState;
     std::uint32_t botBehaviorStateElapsedMs;
 };

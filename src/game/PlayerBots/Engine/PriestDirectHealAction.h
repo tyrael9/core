@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PRIEST_DIRECT_HEAL_ACTION_H
 #define MANGOS_PARTYBOT_PRIEST_DIRECT_HEAL_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 #include "PriestHealingPolicy.h"
 #include <algorithm>
 
@@ -11,7 +11,7 @@ namespace PartyBotEngine
 // Its threat envelope intentionally remains Unknown until all relevant
 // heal-triggered proc/secondary effects can be bounded; it is not registered
 // by ProductionStrategies and therefore cannot cast through live NewEngine.
-class PriestDirectHealAction final : public CoreAction
+class PriestDirectHealAction final : public CoreCommandAction
 {
 public:
     // Vanilla player class IDs are stable protocol values; the policy layer
@@ -104,9 +104,8 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastDirectHeal(
@@ -116,9 +115,8 @@ protected:
         return Success("priest_direct_heal_live_preflight_passed");
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime || !candidate.actionId || !candidate.targetGuid)
             return Reject("priest_direct_heal_runtime_or_correlation_missing");

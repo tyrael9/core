@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_FOLLOW_PARTY_MEMBER_ACTION_H
 #define MANGOS_PARTYBOT_FOLLOW_PARTY_MEMBER_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
 #include "PartySnapshot.h"
 #include "Formation.h"
 
@@ -9,7 +9,7 @@ namespace PartyBotEngine
 {
 // Engine policy uses snapshot values and formation slots only.
 // Native movement inspection and command dispatch belong to the host adapter.
-class FollowPartyMemberAction final : public CoreAction
+class FollowPartyMemberAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -63,9 +63,8 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "follow_party_member_host_runtime_missing");
@@ -77,9 +76,8 @@ protected:
         return ConvertHostResult(result);
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const&) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "follow_party_member_host_runtime_missing");

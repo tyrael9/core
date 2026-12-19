@@ -6,6 +6,7 @@
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
+#include "CoreActionRuntime.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -248,12 +249,12 @@ public:
         result.reason = "mock_resolved";
         return result;
     }
-    bool CanCastDirectHeal(DecisionContext const&, Guid, std::uint32_t) const override
+    bool CanCastDirectHeal(CoreCommandContext const&, Guid, std::uint32_t) const override
     {
         return canCast;
     }
     bool StartDirectHeal(
-        DecisionContext const& context, Guid targetGuid, std::uint32_t,
+        CoreCommandContext const& context, Guid targetGuid, std::uint32_t,
         ActionId actionId) override
     {
         observedActionId = actionId;
@@ -288,7 +289,7 @@ public:
     }
 
     ThreatImpactEstimate EstimateDirectDamageThreatImpact(
-        DecisionContext const& context, Guid, Guid targetGuid,
+        CoreCommandContext const& context, Guid, Guid targetGuid,
         std::uint32_t spellId) const override
     {
         ++estimateCount;
@@ -309,14 +310,14 @@ public:
     }
 
     bool CanCastDirectDamage(
-        DecisionContext const&, Guid, Guid, std::uint32_t) const override
+        CoreCommandContext const&, Guid, Guid, std::uint32_t) const override
     {
         ++preflightCount;
         return canCast;
     }
 
     bool StartDirectDamage(
-        DecisionContext const&, Guid mainTankGuid, Guid targetGuid,
+        CoreCommandContext const&, Guid mainTankGuid, Guid targetGuid,
         std::uint32_t spellId, ActionId actionId,
         ThreatActionId threatActionId) override
     {
@@ -361,14 +362,14 @@ public:
     }
 
     bool CanCastWarriorTaunt(
-        DecisionContext const&, Guid, std::uint32_t) const override
+        CoreCommandContext const&, Guid, std::uint32_t) const override
     {
         ++preflightCount;
         return canCast;
     }
 
     char const* GetWarriorTauntPreflightRejectionReason(
-        DecisionContext const&, Guid, std::uint32_t) const override
+        CoreCommandContext const&, Guid, std::uint32_t) const override
     {
         ++diagnosticPreflightCount;
         if (!preflightRejectionReason.empty())
@@ -377,7 +378,7 @@ public:
     }
 
     bool StartWarriorTaunt(
-        DecisionContext const&, Guid, std::uint32_t) override
+        CoreCommandContext const&, Guid, std::uint32_t) override
     {
         ++startCount;
         return startSucceeds;
@@ -411,7 +412,7 @@ public:
     }
 
     char const* GetWarriorLastStandPreflightRejectionReason(
-        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
         if (!targetGuid || spellId != WarriorLastStandSpellId)
@@ -420,7 +421,7 @@ public:
     }
 
     bool StartWarriorLastStand(
-        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) override
+        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
     {
         ++startCount;
         return targetGuid && spellId == WarriorLastStandSpellId && startSucceeds;
@@ -444,13 +445,13 @@ public:
         result.reason = "mock_warrior_shield_block_resolved"; return result;
     }
     char const* GetWarriorShieldBlockPreflightRejectionReason(
-        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
         if (!targetGuid || spellId != WarriorShieldBlockSpellId) return "warrior_shield_block_identity_invalid";
         return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
     }
-    bool StartWarriorShieldBlock(DecisionContext const&, Guid targetGuid, std::uint32_t spellId) override
+    bool StartWarriorShieldBlock(CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
     { ++startCount; return targetGuid && spellId == WarriorShieldBlockSpellId && startSucceeds; }
     std::string rejectionReason; bool startSucceeds = true;
     mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
@@ -468,14 +469,14 @@ public:
         result.reason = "mock_warrior_shield_wall_resolved"; return result;
     }
     char const* GetWarriorShieldWallPreflightRejectionReason(
-        DecisionContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
         if (!targetGuid || spellId != WarriorShieldWallSpellId)
             return "warrior_shield_wall_identity_invalid";
         return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
     }
-    bool StartWarriorShieldWall(DecisionContext const&, Guid targetGuid, std::uint32_t spellId) override
+    bool StartWarriorShieldWall(CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
     { ++startCount; return targetGuid && spellId == WarriorShieldWallSpellId && startSucceeds; }
     std::string rejectionReason; bool startSucceeds = true;
     mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
@@ -888,17 +889,20 @@ public:
         return result;
     }
     CoreFollowActionResult InspectFollowPartyMember(
-        DecisionContext const&, Guid targetGuid, std::uint8_t formationSlot) const override {
+        CoreCommandContext const& context, Guid targetGuid, std::uint8_t formationSlot) const override {
         ++followInspectCalls;
         inspectedFollowTargetGuid = targetGuid;
         inspectedFollowSlot = formationSlot;
+        inspectedSnapshotGroupId = context.snapshot.groupId;
+        inspectedBotGuid = context.bot.guid;
+        inspectedNowMs = context.nowMs;
         CoreFollowActionResult result;
         result.status = CoreFollowActionStatus::Ready;
         result.reason = "test_follow_preflight_ready";
         return result;
     }
     CoreFollowActionResult StartFollowPartyMember(
-        DecisionContext const&, Guid targetGuid, std::uint8_t formationSlot,
+        CoreCommandContext const&, Guid targetGuid, std::uint8_t formationSlot,
         float followDistance, float followAngle) override {
         ++followStartCalls;
         startedFollowTargetGuid = targetGuid;
@@ -916,6 +920,9 @@ public:
     mutable Guid inspectedFollowTargetGuid = 0;
     Guid startedFollowTargetGuid = 0;
     mutable std::uint8_t inspectedFollowSlot = InvalidFormationSlot;
+    mutable Guid inspectedBotGuid = 0;
+    mutable std::uint32_t inspectedSnapshotGroupId = 0;
+    mutable std::uint32_t inspectedNowMs = 0;
     std::uint8_t startedFollowSlot = InvalidFormationSlot;
     float startedFollowDistance = 0.0f;
     float startedFollowAngle = 0.0f;
@@ -1019,9 +1026,13 @@ void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
     assert(runtime.inspectedFollowTargetGuid == candidate.targetGuid);
     assert(runtime.startedFollowTargetGuid == candidate.targetGuid);
     assert(runtime.inspectedFollowSlot == candidate.formationSlot);
+    assert(runtime.inspectedSnapshotGroupId == snapshot.groupId);
+    assert(runtime.inspectedBotGuid == bot.guid);
+    assert(runtime.inspectedNowMs == 1000);
     assert(runtime.startedFollowSlot == candidate.formationSlot);
     assert(runtime.startedFollowDistance == expected.distance);
     assert(runtime.startedFollowAngle == expected.angle);
+    assert(runtime.resolveCalls == 0); // command action never requests borrowed Core objects
 }
 
 void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
@@ -1082,6 +1093,7 @@ void TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts()
     Fixture f;
     TestCoreActionRuntime runtime;
     f.context.coreActionRuntime = &runtime;
+    f.context.coreActionResolver = &runtime;
 
     // Evaluate() and ExecuteSelected() each make an internal context copy.
     PartyBotEngine::PartyBotEngine immediateEngine;

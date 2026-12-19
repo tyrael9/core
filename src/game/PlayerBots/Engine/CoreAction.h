@@ -2,7 +2,8 @@
 #define MANGOS_PARTYBOT_CORE_ACTION_H
 
 #include "Action.h"
-#include "CoreActionRuntime.h"
+#include "CoreCommandRuntime.h"
+#include "CoreActionResolver.h"
 
 namespace PartyBotEngine
 {
@@ -24,11 +25,11 @@ public:
     {
         if (!candidate.actionId)
             return Reject(ActionResult::Impossible, "core_action_missing_action_id");
-        if (!context.coreActionRuntime)
-            return Reject(ActionResult::Impossible, "core_action_runtime_missing");
+        if (!context.coreActionResolver)
+            return Reject(ActionResult::Impossible, "core_action_resolver_missing");
 
         CoreActionResolution const resolved =
-            context.coreActionRuntime->ResolveUnitContext(context, candidate.targetGuid);
+            context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid);
         if (!resolved.IsResolved() || !resolved.actor || !resolved.map ||
             (candidate.targetGuid && !resolved.target)) {
             char const* reason = resolved.reason

@@ -2532,7 +2532,7 @@ public:
             return reject(ActionResult::Impossible, "face_target_snapshot_map_context_invalid");
 
         Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
-        PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
+        ::PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
         if (!target || !target->IsInWorld() || !target->IsAlive() ||
             target->GetObjectGuid().GetRawValue() != targetGuid ||
             target->GetMap() != &m_map ||

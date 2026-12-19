@@ -9,6 +9,7 @@
 #include "DBCStores.h"
 #include "Log.h"
 #include "Map.h"
+#include "Maps/GridDefines.h"
 #include "Maps/MapRuntimeObserver.h"
 #include "MapManager.h"
 #include "SpellEntry.h"
@@ -3133,6 +3134,197 @@ public:
     }
 
 
+
+
+    CoreCommandResult InspectMoveDistance(
+        CoreCommandContext const& context, Guid targetGuid, float distance) const override
+    {
+        auto reject = [](ActionResult result, char const* reason)
+        {
+            CoreCommandResult value;
+            value.result = result;
+            value.reason = reason;
+            return value;
+        };
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        ObjectGuid const expected(targetGuid);
+        MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+        if (!actor || !motion || !expected.IsUnit() ||
+            !std::isfinite(distance) || distance <= 0.0f || distance > 40.0f)
+            return reject(ActionResult::Impossible, "move_distance_actor_or_command_invalid");
+        if (!actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId ||
+            !targetGuid || targetGuid == context.bot.guid ||
+            targetGuid != context.bot.victimGuid)
+            return reject(ActionResult::Impossible,
+                          "move_distance_actor_target_or_snapshot_invalid");
+
+        HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
+        Unit* const target = m_map.GetUnit(expected);
+        if (!hostile || !hostile->alive || !hostile->positionValid ||
+            !target || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetObjectGuid() != expected || target->GetMap() != &m_map ||
+            target->GetMapId() != context.snapshot.mapId ||
+            target->GetInstanceId() != context.snapshot.instanceId)
+            return reject(ActionResult::Impossible,
+                          "move_distance_actor_target_or_snapshot_invalid");
+        if (actor->GetVictim() != target || actor->GetTargetGuid() != expected)
+            return reject(ActionResult::Impossible, "move_distance_live_victim_mismatch");
+        if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+            (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+            !actor->CanAttack(target))
+            return reject(ActionResult::Impossible,
+                          "move_distance_current_victim_not_attackable");
+        if (actor->GetTransport() || actor->IsMounted() || actor->IsTaxiFlying())
+            return reject(ActionResult::Useless,
+                          "move_distance_actor_transported_or_mounted");
+        if (actor->HasUnitState(
+                UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_MOVE |
+                UNIT_STATE_POSSESSED | UNIT_STATE_CAN_NOT_REACT))
+            return reject(ActionResult::Useless,
+                          "move_distance_actor_cannot_move_or_react");
+        for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+             spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+                return reject(ActionResult::Useless,
+                              "move_distance_non_melee_spell_in_progress");
+
+        if (motion->empty())
+            return reject(ActionResult::Impossible,
+                          "move_distance_motion_master_missing");
+        MovementGeneratorType const currentType = motion->GetCurrentMovementGeneratorType();
+        if (currentType == CHASE_MOTION_TYPE)
+        {
+            MovementGenerator const* current = motion->GetCurrent();
+            ChaseMovementGenerator<Player> const* chase =
+                current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
+                    ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
+            if (!chase || chase->GetTarget() != target ||
+                context.bot.chaseTargetGuid != targetGuid)
+                return reject(ActionResult::Useless,
+                              "move_distance_chase_does_not_match_current_victim");
+        }
+        else if (currentType == FOLLOW_MOTION_TYPE)
+        {
+            MovementGenerator const* current = motion->GetCurrent();
+            FollowMovementGenerator<Player> const* follow =
+                current && current->GetMovementGeneratorType() == FOLLOW_MOTION_TYPE
+                    ? static_cast<FollowMovementGenerator<Player> const*>(current) : nullptr;
+            Unit* followUnit = follow ? follow->GetTarget() : nullptr;
+            Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
+            Guid const followGuid = followPlayer
+                ? followPlayer->GetObjectGuid().GetRawValue() : 0;
+            PartyMemberSnapshot const* followMember =
+                followGuid ? context.snapshot.FindMember(followGuid) : nullptr;
+            if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
+                followPlayer->GetMap() != &m_map ||
+                followPlayer->GetMapId() != context.snapshot.mapId ||
+                followPlayer->GetInstanceId() != context.snapshot.instanceId ||
+                context.bot.followTargetGuid != followGuid ||
+                !followMember || !followMember->online || !followMember->alive ||
+                followMember->mapId != context.snapshot.mapId ||
+                followMember->instanceId != context.snapshot.instanceId)
+                return reject(ActionResult::Useless, "move_distance_follow_target_stale");
+        }
+        else if (currentType != IDLE_MOTION_TYPE || !motion->IsUsingIdleOrDefaultMovement())
+            return reject(ActionResult::Useless,
+                          "move_distance_unrelated_movement_active");
+
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        target->GetNearPoint(actor, x, y, z, 0.0f, distance, target->GetAngle(actor));
+        if (!MaNGOS::IsValidMapCoord(x, y, z))
+            return reject(ActionResult::Impossible, "move_distance_destination_invalid");
+        float const cx = actor->GetPositionX() - target->GetPositionX();
+        float const cy = actor->GetPositionY() - target->GetPositionY();
+        float const cz = actor->GetPositionZ() - target->GetPositionZ();
+        float const dx = x - target->GetPositionX();
+        float const dy = y - target->GetPositionY();
+        float const dz = z - target->GetPositionZ();
+        float const currentDistanceSquared = cx * cx + cy * cy + cz * cz;
+        float const destinationDistanceSquared = dx * dx + dy * dy + dz * dz;
+        if (actor->GetDistanceSqr(x, y, z) <= 0.01f ||
+            currentDistanceSquared >= destinationDistanceSquared - 0.01f)
+            return reject(ActionResult::Useless,
+                          "move_distance_already_at_or_beyond_requested_separation");
+        return reject(ActionResult::Success, "move_distance_live_preflight_passed");
+    }
+
+    CoreCommandResult StartMoveDistance(
+        CoreCommandContext const& context, Guid targetGuid, float distance) override
+    {
+        CoreCommandResult const preflight = InspectMoveDistance(context, targetGuid, distance);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+        ObjectGuid const expected(targetGuid);
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        Unit* const target = m_map.GetUnit(expected);
+        MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+        MovementGenerator const* const preservedMovement =
+            motion && !motion->empty() ? motion->GetCurrent() : nullptr;
+        if (!actor || !target || !motion || !preservedMovement ||
+            actor->GetMap() != &m_map || target->GetMap() != &m_map ||
+            actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId ||
+            target->GetObjectGuid() != expected || actor->GetVictim() != target ||
+            actor->GetTargetGuid() != expected || targetGuid != context.bot.victimGuid)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Impossible;
+            failed.reason = "move_distance_live_victim_mismatch";
+            return failed;
+        }
+        ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+        ObjectGuid const targetGuidBefore = actor->GetTargetGuid();
+        Unit* const victimBefore = actor->GetVictim();
+        bool const combatBefore = actor->IsInCombat();
+        bool const meleeBefore = actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+        std::uint32_t const healthBefore = actor->GetHealth();
+        Powers const powerType = actor->GetPowerType();
+        std::uint32_t const powerBefore = actor->GetPower(powerType);
+        std::uint32_t const targetHealthBefore = target->GetHealth();
+        Creature* const targetCreature = target->ToCreature();
+        bool const tracksThreat = targetCreature && targetCreature->CanHaveThreatList();
+        float const threatBefore = tracksThreat
+            ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+        bool const accepted = motion->MoveDistance(target, distance);
+        bool preservedMovementRemains = false;
+        for (MotionMaster::const_iterator it = motion->begin(); it != motion->end(); ++it)
+            preservedMovementRemains |= *it == preservedMovement;
+        float const threatAfter = tracksThreat
+            ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+        bool const statePreserved =
+            actor->GetVictim() == victimBefore && victimBefore == target &&
+            actor->GetSelectionGuid() == selectionBefore &&
+            actor->GetTargetGuid() == targetGuidBefore &&
+            actor->IsInCombat() == combatBefore &&
+            actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING) == meleeBefore &&
+            actor->GetHealth() == healthBefore &&
+            actor->GetPower(powerType) == powerBefore &&
+            target->GetHealth() == targetHealthBefore &&
+            (!tracksThreat || std::fabs(threatAfter - threatBefore) <= 0.001f);
+        bool const distancingStarted = accepted &&
+            motion->GetCurrent() != preservedMovement &&
+            motion->GetCurrentMovementGeneratorType() == DISTANCING_MOTION_TYPE &&
+            preservedMovementRemains;
+        CoreCommandResult result;
+        result.result = distancingStarted && statePreserved
+            ? ActionResult::Success : ActionResult::Failed;
+        result.reason = result.result == ActionResult::Success
+            ? "move_distance_core_request_accepted_over_preserved_targeted_movement"
+            : "move_distance_core_request_or_postcondition_failed";
+        return result;
+    }
 
     CoreCommandResult InspectChaseTarget(
         CoreCommandContext const& context, Guid targetGuid,

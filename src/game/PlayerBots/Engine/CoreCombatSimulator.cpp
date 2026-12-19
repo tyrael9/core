@@ -3168,7 +3168,12 @@ public:
             return reject(ActionResult::Impossible,
                           "move_distance_actor_target_or_snapshot_invalid");
 
-        HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
+        if (!MaNGOS::IsValidMapCoord(
+            actor->GetPositionX(), actor->GetPositionY(), actor->GetPositionZ()))
+        return reject(ActionResult::Impossible,
+                      "move_distance_actor_position_invalid");
+
+    HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
         Unit* const target = m_map.GetUnit(expected);
         if (!hostile || !hostile->alive || !hostile->positionValid ||
             !target || !target->IsInWorld() || !target->IsAlive() ||

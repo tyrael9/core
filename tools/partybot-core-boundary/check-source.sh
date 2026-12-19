@@ -1736,6 +1736,10 @@ if ! grep -Fq "InspectMoveDistance" "$command_runtime" ||
    ! grep -Fq "move_distance_chase_does_not_match_current_victim" <<<"$move_distance_simulator_block" ||
    ! grep -Fq "GetCurrentSpell" <<<"$move_distance_production_block" ||
    ! grep -Fq "GetCurrentSpell" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "move_distance_actor_position_invalid" <<<"$move_distance_production_block" ||
+   ! grep -Fq "move_distance_actor_position_invalid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "MaNGOS::IsValidMapCoord" <<<"$move_distance_production_block" ||
+   ! grep -Fq "MaNGOS::IsValidMapCoord" <<<"$move_distance_simulator_block" ||
    [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$move_distance_fixture")" -ne 4 ]] ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$move_distance_fixture" ||
    ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_distance_pure_test" ||

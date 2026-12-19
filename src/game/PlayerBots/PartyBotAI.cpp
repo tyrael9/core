@@ -3788,6 +3788,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
         return reject(ActionResult::Impossible,
                       "move_distance_actor_target_or_snapshot_invalid");
 
+    if (!MaNGOS::IsValidMapCoord(
+            actor->GetPositionX(), actor->GetPositionY(), actor->GetPositionZ()))
+        return reject(ActionResult::Impossible,
+                      "move_distance_actor_position_invalid");
+
     HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
     Unit* const target = map->GetUnit(expected);
     if (!hostile || !hostile->alive || !hostile->positionValid ||

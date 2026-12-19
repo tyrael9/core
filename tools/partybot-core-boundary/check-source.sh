@@ -157,7 +157,7 @@ if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime
     echo "::error::SelectHostileTarget must use a GUID-only host preflight/command implementation."
     exit 1
 fi
-if grep -nE 'IsLiveCrowdControlProtected|CanAttack\\(|SetSelectionGuid|GetSelectionGuid|GetTargetGuid' "$select_target_action"; then
+if grep -nE 'IsLiveCrowdControlProtected|CanAttack|SetSelectionGuid|GetSelectionGuid|GetTargetGuid' "$select_target_action"; then
     echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
     exit 1
 fi

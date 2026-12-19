@@ -1152,6 +1152,7 @@ void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
     Fixture f;
     TestCoreActionRuntime runtime;
     f.context.coreActionRuntime = &runtime;
+    f.context.coreActionResolver = &runtime;
 
     PartyBotEngine::PartyBotEngine engine;
     auto action = std::make_shared<TestCoreAction>("core_preflight_veto");

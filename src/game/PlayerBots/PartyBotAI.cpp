@@ -3835,7 +3835,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectChaseTarget(
             Unit* const followTargetUnit = currentFollow->GetTarget();
             Player* const followTarget = followTargetUnit
                 ? followTargetUnit->ToPlayer() : nullptr;
-            Guid const followGuid = followTarget
+            PartyBotEngine::Guid const followGuid = followTarget
                 ? followTarget->GetObjectGuid().GetRawValue() : 0;
             PartyBotEngine::PartyMemberSnapshot const* followMember =
                 followGuid ? context.snapshot.FindMember(followGuid) : nullptr;

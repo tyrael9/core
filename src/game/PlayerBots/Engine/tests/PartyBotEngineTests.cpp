@@ -17,6 +17,7 @@
 #include "StopStaleChaseAction.h"
 #include "ChaseTargetAction.h"
 #include "MoveDistanceAction.h"
+#include "MovePointAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1106,6 +1107,53 @@ public:
         result.reason = stopPointStartReason;
         return result;
     }
+    CoreCommandResult InspectMovePoint(
+        CoreCommandContext const& context, ActionId actionId,
+        std::uint32_t pointId, float x, float y, float z,
+        float arrivalTolerance, float speed, float finalOrientation) const override
+    {
+        ++movePointInspectCalls;
+        observedMovePointActionId = actionId;
+        observedMovePointPointId = pointId;
+        observedMovePointBotGuid = context.bot.guid;
+        observedMovePointMapId = context.snapshot.mapId;
+        observedMovePointNowMs = context.nowMs;
+        observedMovePointX = x;
+        observedMovePointY = y;
+        observedMovePointZ = z;
+        observedMovePointArrivalTolerance = arrivalTolerance;
+        observedMovePointSpeed = speed;
+        observedMovePointFinalOrientation = finalOrientation;
+        CoreCommandResult result;
+        result.result = movePointInspectResult;
+        result.reason = movePointInspectReason;
+        return result;
+    }
+    CoreCommandResult StartMovePoint(
+        CoreCommandContext const& context, ActionId actionId,
+        std::uint32_t pointId, float x, float y, float z,
+        float arrivalTolerance, float speed, float finalOrientation) override
+    {
+        ++movePointStartCalls;
+        startedMovePointActionId = actionId;
+        startedMovePointPointId = pointId;
+        startedMovePointBotGuid = context.bot.guid;
+        startedMovePointX = x;
+        startedMovePointY = y;
+        startedMovePointZ = z;
+        startedMovePointArrivalTolerance = arrivalTolerance;
+        startedMovePointSpeed = speed;
+        startedMovePointFinalOrientation = finalOrientation;
+        CoreCommandResult const current = InspectMovePoint(
+            context, actionId, pointId, x, y, z,
+            arrivalTolerance, speed, finalOrientation);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = movePointStartResult;
+        result.reason = movePointStartReason;
+        return result;
+    }
     CoreCommandResult InspectMoveDistance(
         CoreCommandContext const& context, Guid targetGuid, float distance) const override
     {
@@ -1343,6 +1391,32 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t movePointInspectCalls = 0;
+    std::uint32_t movePointStartCalls = 0;
+    ActionResult movePointInspectResult = ActionResult::Success;
+    char const* movePointInspectReason = "move_point_live_preflight_passed";
+    ActionResult movePointStartResult = ActionResult::Success;
+    char const* movePointStartReason = "move_point_core_request_accepted";
+    mutable ActionId observedMovePointActionId = 0;
+    mutable std::uint32_t observedMovePointPointId = 0;
+    mutable Guid observedMovePointBotGuid = 0;
+    mutable std::uint32_t observedMovePointMapId = 0;
+    mutable std::uint32_t observedMovePointNowMs = 0;
+    mutable float observedMovePointX = 0.0f;
+    mutable float observedMovePointY = 0.0f;
+    mutable float observedMovePointZ = 0.0f;
+    mutable float observedMovePointArrivalTolerance = 0.0f;
+    mutable float observedMovePointSpeed = 0.0f;
+    mutable float observedMovePointFinalOrientation = 0.0f;
+    ActionId startedMovePointActionId = 0;
+    std::uint32_t startedMovePointPointId = 0;
+    Guid startedMovePointBotGuid = 0;
+    float startedMovePointX = 0.0f;
+    float startedMovePointY = 0.0f;
+    float startedMovePointZ = 0.0f;
+    float startedMovePointArrivalTolerance = 0.0f;
+    float startedMovePointSpeed = 0.0f;
+    float startedMovePointFinalOrientation = 0.0f;
     mutable std::uint32_t moveDistanceInspectCalls = 0;
     std::uint32_t moveDistanceStartCalls = 0;
     ActionResult moveDistanceInspectResult = ActionResult::Success;
@@ -1692,6 +1766,8 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 
 
+
+void TestMovePointActionUsesResolverFreeCommand()
 
 void TestMoveDistanceActionUsesResolverFreeCommand()
 {
@@ -14009,6 +14085,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestMovePointActionUsesResolverFreeCommand();
     TestMoveDistanceActionUsesResolverFreeCommand();
     TestChaseTargetActionUsesResolverFreeCommand();
     TestStopChaseActionUsesResolverFreeCommand();

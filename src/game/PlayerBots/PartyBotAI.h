@@ -207,6 +207,12 @@ public:
     bool StartClearIdleTarget(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedSelectionGuid) final;
+    PartyBotEngine::CoreCommandResult InspectClearStaleTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedSelectionGuid) const final;
+    PartyBotEngine::CoreCommandResult StartClearStaleTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedSelectionGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopAutoAttack(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedVictimGuid) const final;

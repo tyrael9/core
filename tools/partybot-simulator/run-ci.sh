@@ -669,7 +669,7 @@ for expected in "snapshotValid=1" "candidateSelected=1" "candidatePriority=320.0
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and CoreActionRuntime re-resolution rejected the retained candidate with core_action_target_not_found_on_actor_map without attack side effects or changes to earlier Tank victims." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: F61d evaluated a live core_attack_target candidate, removed its target from the real Core Map before ExecuteSelected, and the owning-Map command host rejected the retained GUID with attack_target_live_target_invalid without attack side effects or changes to earlier Tank victims." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F61d stale-dispatch PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

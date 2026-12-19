@@ -140,6 +140,25 @@ public:
     virtual bool StartClearIdleTarget(CoreCommandContext const&, Guid)
     { return false; }
 
+    // Clear a stale selection while another encounter victim remains active.
+    // Only the selected GUID crosses this boundary; the host preserves victim,
+    // melee/combat state, attacker references and threat.
+    virtual CoreCommandResult InspectClearStaleTarget(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "clear_stale_target_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartClearStaleTarget(CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "clear_stale_target_command_unavailable";
+        return result;
+    }
+
     // Exact-victim melee stop: retain live Useless/Impossible/Failed distinctions.
     virtual CoreCommandResult InspectStopAutoAttack(
         CoreCommandContext const&, Guid) const

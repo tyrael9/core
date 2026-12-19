@@ -33458,7 +33458,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext clearStaleContext(
         clearStaleSnapshot, clearStaleSnapshot.members[0],
         clearStaleCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
     PartyBotEngine clearStaleEngine;
     std::shared_ptr<ClearStaleTargetAction> clearStaleAction(
         new ClearStaleTargetAction());
@@ -33502,7 +33502,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext clearStaleAcceptedContext(
         clearStaleSnapshot, clearStaleSnapshot.members[0],
         clearStaleAcceptedCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport clearStaleAcceptedReport =
         clearStaleEngine.Evaluate(clearStaleAcceptedContext);
     bool const clearStaleAcceptedSelected =

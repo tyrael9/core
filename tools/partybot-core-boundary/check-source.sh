@@ -127,6 +127,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/ClearStaleTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
@@ -298,6 +299,35 @@ if ! grep -Fq "InspectFaceTarget" "$command_runtime" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: FaceTargetAction is resolver-free; production/simulator hosts own live target checks and native facing, with no object resolver in its fixtures."
+
+
+clear_stale_target_action="$ROOT/src/game/PlayerBots/Engine/ClearStaleTargetAction.h"
+production_clear_stale_target_block="$(sed -n '/PartyBotAI::InspectClearStaleTarget(/,/PartyBotAI::InspectStopAutoAttack(/p' "$partybot_ai_source")"
+clear_stale_fixture_contexts="$(
+    sed -n '/DecisionContext clearStaleContext(/,/PartyBotEngine clearStaleEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext clearStaleAcceptedContext(/,/DecisionReport clearStaleAcceptedReport/p' "$core_combat_simulator_source"
+)"
+if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
+   ! grep -Fq "StartClearStaleTarget" "$command_runtime" ||
+   ! grep -Fq "InspectClearStaleTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartClearStaleTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectClearStaleTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartClearStaleTarget" "$partybot_ai_source" ||
+   ! grep -Fq "expectedSelection.IsUnit()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "map->GetUnit(expectedSelection)" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->SetSelectionGuid(ObjectGuid())" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetCurrentSpell" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetVictim()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->IsInCombat()" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq '&actionRuntime, nullptr, &actionRuntime, nullptr);' <<<"$clear_stale_fixture_contexts" ||
+   grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime);' <<<"$clear_stale_fixture_contexts" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ObjectGuid|SetSelectionGuid|GetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|GetMap|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$clear_stale_target_action"; then
+    echo "::error::ClearStaleTargetAction must be a resolver-free GUID command; owning-Map host owns unit validation/selection mutation and simulator fixtures must omit the object resolver."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ClearStaleTargetAction is resolver-free; owning-Map host owns live stale-selection checks and preserves victim/combat/attacker/threat state."
+
 
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||

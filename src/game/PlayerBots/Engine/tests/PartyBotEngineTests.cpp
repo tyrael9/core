@@ -8,6 +8,7 @@
 #include "CoreAction.h"
 #include "CoreActionRuntime.h"
 #include "ClearIdleTargetAction.h"
+#include "SelectHostileTargetAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -953,6 +954,23 @@ public:
             return false;
         return clearIdleStartSucceeds;
     }
+    char const* GetSelectHostileTargetPreflightRejectionReason(
+        CoreCommandContext const& context, Guid targetGuid) const override {
+        ++selectTargetPreflightCalls;
+        observedSelectTargetGuid = targetGuid;
+        observedSelectTargetBotGuid = context.bot.guid;
+        observedSelectTargetMapId = context.snapshot.mapId;
+        observedSelectTargetNowMs = context.nowMs;
+        return selectTargetPreflightReason;
+    }
+    bool StartSelectHostileTarget(
+        CoreCommandContext const& context, Guid targetGuid) override {
+        ++selectTargetStartCalls;
+        startedSelectTargetGuid = targetGuid;
+        if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+            return false;
+        return selectTargetStartSucceeds;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -987,6 +1005,15 @@ public:
     mutable Guid observedClearIdleBotGuid = 0;
     mutable std::uint32_t observedClearIdleMapId = 0;
     mutable std::uint32_t observedClearIdleNowMs = 0;
+    mutable std::uint32_t selectTargetPreflightCalls = 0;
+    std::uint32_t selectTargetStartCalls = 0;
+    char const* selectTargetPreflightReason = nullptr;
+    bool selectTargetStartSucceeds = true;
+    mutable Guid observedSelectTargetGuid = 0;
+    mutable Guid observedSelectTargetBotGuid = 0;
+    mutable std::uint32_t observedSelectTargetMapId = 0;
+    mutable std::uint32_t observedSelectTargetNowMs = 0;
+    Guid startedSelectTargetGuid = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1256,6 +1283,64 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "clear_idle_target_spell_in_progress");
     assert(runtime.clearIdleStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+}
+
+void TestSelectHostileTargetActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 52;
+    snapshot.mapId = 34;
+    snapshot.instanceId = 102;
+    snapshot.epoch = 10;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 12;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.selectionGuid = 21;
+    snapshot.members.push_back(bot);
+
+    HostileSnapshot hostile;
+    hostile.guid = 23;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1700);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    SelectHostileTargetAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 705;
+    candidate.targetGuid = hostile.guid;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "select_hostile_target_selected");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.selectTargetPreflightCalls == 3);
+    assert(runtime.selectTargetStartCalls == 1);
+    assert(runtime.observedSelectTargetGuid == hostile.guid);
+    assert(runtime.observedSelectTargetBotGuid == bot.guid);
+    assert(runtime.observedSelectTargetMapId == snapshot.mapId);
+    assert(runtime.observedSelectTargetNowMs == context.nowMs);
+    assert(runtime.startedSelectTargetGuid == hostile.guid);
+
+    runtime.selectTargetPreflightReason = "select_hostile_target_not_attackable";
+    candidate.actionId = 706;
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Impossible);
+    assert(vetoed.reason == "select_hostile_target_not_attackable");
+    assert(runtime.selectTargetStartCalls == 1);
     assert(runtime.resolveCalls == 0);
 }
 
@@ -12839,6 +12924,7 @@ int main() {
     TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
+    TestSelectHostileTargetActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

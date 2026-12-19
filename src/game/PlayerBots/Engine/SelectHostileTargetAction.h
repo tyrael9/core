@@ -1,20 +1,14 @@
 #ifndef MANGOS_PARTYBOT_SELECT_HOSTILE_TARGET_ACTION_H
 #define MANGOS_PARTYBOT_SELECT_HOSTILE_TARGET_ACTION_H
 
-#include "CoreAction.h"
-#include "CrowdControlPolicy.h"
+#include "CoreCommandAction.h"
 #include "PartySnapshot.h"
-
-#include "Creature.h"
-#include "Player.h"
-#include "Unit.h"
 
 namespace PartyBotEngine
 {
-// Select a currently attackable hostile for follow-up actions. This action
-// changes only Player selection/target GUID fields; it does not initiate combat,
-// move, cast, damage, or generate threat. The caller should use Targeting channel.
-class SelectHostileTargetAction final : public CoreAction
+// Select an eligible hostile using only a value snapshot and a GUID command.
+// The owning-Map host owns live Core resolution and the selection mutation.
+class SelectHostileTargetAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -72,128 +66,87 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
-        ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        Unit* target = resolved.target;
+        return CheckLiveState(context, candidate);
+    }
+
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
+    {
+        ActionExecutionResult result = CheckLiveState(context, candidate);
+        if (result.result != ActionResult::Success)
+            return result;
+
+        if (!context.coreActionRuntime->StartSelectHostileTarget(
+                context.GetCoreCommandContext(), candidate.targetGuid))
+            return Reject(ActionResult::Failed,
+                          "select_hostile_target_selection_update_failed");
+
+        // Selection is shared PartySnapshot state. Invalidate immediately so
+        // the next bot can observe the target and advance to Core auto-attack.
+        context.coordinator.InvalidateSnapshot();
+        result.result = ActionResult::Success;
+        result.reason = "select_hostile_target_selected";
+        return result;
+    }
+
+private:
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
+    }
+
+    static ActionExecutionResult CheckLiveState(
+        DecisionContext const& context, ActionCandidate const& candidate)
+    {
+        if (!context.coreActionRuntime || !candidate.targetGuid ||
+            candidate.targetGuid == context.bot.guid)
+            return Reject(ActionResult::Impossible,
+                          "select_hostile_target_command_context_invalid");
+
         HostileSnapshot const* hostile =
             context.snapshot.FindHostile(candidate.targetGuid);
-
-        if (!actor || !target || !candidate.targetGuid ||
-            target->GetObjectGuid().GetRawValue() != candidate.targetGuid ||
-            !hostile || !hostile->alive ||
-            !actor->IsAlive() || !target->IsAlive())
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_live_context_invalid";
-            return result;
-        }
+        if (!hostile || !hostile->alive)
+            return Reject(ActionResult::Impossible,
+                          "select_hostile_target_missing_or_not_in_hostile_snapshot");
+        if (hostile->crowdControlProtected)
+            return Reject(ActionResult::Impossible,
+                          "select_hostile_target_snapshot_crowd_control_protected");
 
         if (candidate.hostileLeaseId &&
             !context.coordinator.IsHostileAssignmentCurrent(
                 candidate.targetGuid, context.bot.guid,
                 candidate.hostileLeaseId, context.snapshot, context.nowMs))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_hostile_lease_not_current";
-            return result;
-        }
+            return Reject(ActionResult::Impossible,
+                          "select_hostile_target_hostile_lease_not_current");
 
         if (candidate.mainTankAssistGuid)
         {
             char const* const assistRejection =
-                context.coreActionRuntime
-                    ? context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
-                        context, candidate.mainTankAssistGuid, candidate.targetGuid)
-                    : "dps_assist_main_tank_runtime_missing";
+                context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
+                    context.GetCoreCommandContext(), candidate.mainTankAssistGuid,
+                    candidate.targetGuid);
             if (assistRejection)
-            {
-                result.result = ActionResult::Impossible;
-                result.reason = assistRejection;
-                return result;
-            }
+                return Reject(ActionResult::Impossible, assistRejection);
         }
 
-        if (hostile->crowdControlProtected ||
-            IsLiveCrowdControlProtected(target))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_crowd_control_protected";
-            return result;
-        }
+        char const* const rejection =
+            context.coreActionRuntime->GetSelectHostileTargetPreflightRejectionReason(
+                context.GetCoreCommandContext(), candidate.targetGuid);
+        if (rejection)
+            return Reject(ActionResult::Impossible, rejection);
 
-        if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
-            (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
-            !actor->CanAttack(target))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_not_attackable";
-            return result;
-        }
-
+        ActionExecutionResult result;
         result.result = ActionResult::Success;
         result.reason = "select_hostile_target_live_preflight_passed";
         return result;
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
-    {
-        ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        Unit* target = resolved.target;
-        if (!actor || !target ||
-            target->GetObjectGuid().GetRawValue() != candidate.targetGuid)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_context_lost_before_dispatch";
-            return result;
-        }
-        if (candidate.hostileLeaseId &&
-            !context.coordinator.IsHostileAssignmentCurrent(
-                candidate.targetGuid, context.bot.guid,
-                candidate.hostileLeaseId, context.snapshot, context.nowMs))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "select_hostile_target_hostile_lease_not_current";
-            return result;
-        }
-
-        if (candidate.mainTankAssistGuid)
-        {
-            char const* const assistRejection =
-                context.coreActionRuntime
-                    ? context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
-                        context, candidate.mainTankAssistGuid, candidate.targetGuid)
-                    : "dps_assist_main_tank_runtime_missing";
-            if (assistRejection)
-            {
-                result.result = ActionResult::Impossible;
-                result.reason = assistRejection;
-                return result;
-            }
-        }
-
-        actor->SetSelectionGuid(target->GetObjectGuid());
-        bool const selected =
-            actor->GetSelectionGuid() == target->GetObjectGuid() &&
-            actor->GetTargetGuid() == target->GetObjectGuid();
-        result.result = selected ? ActionResult::Success : ActionResult::Failed;
-        result.reason = selected
-            ? "select_hostile_target_selected"
-            : "select_hostile_target_selection_update_failed";
-        // Selection is shared PartySnapshot state. Invalidate immediately so
-        // the next bot can observe the target and advance to Core auto-attack.
-        if (selected)
-            context.coordinator.InvalidateSnapshot();
-        return result;
-    }
-
-private:
     std::string m_name = "core_select_hostile_target";
 };
 } // namespace PartyBotEngine

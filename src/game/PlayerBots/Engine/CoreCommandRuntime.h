@@ -58,6 +58,16 @@ public:
         return "dps_assist_main_tank_live_preflight_unavailable";
     }
 
+    // Select a value-snapshot hostile through a GUID-only host command. The
+    // host re-resolves and validates the live target immediately before mutation.
+    virtual char const* GetSelectHostileTargetPreflightRejectionReason(
+        CoreCommandContext const&, Guid) const
+    {
+        return "select_hostile_target_live_preflight_unavailable";
+    }
+    virtual bool StartSelectHostileTarget(CoreCommandContext const&, Guid)
+    { return false; }
+
     // Clear an idle Bot's stale selection without exposing Player/Unit objects.
     // The host repeats the complete live preflight immediately before mutation.
     virtual char const* GetClearIdleTargetPreflightRejectionReason(

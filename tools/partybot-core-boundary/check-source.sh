@@ -127,6 +127,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -148,6 +149,18 @@ for action_file in "${command_action_files[@]}"; do
         exit 1
     fi
 done
+select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
+if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime" ||
+   ! grep -Fq "StartSelectHostileTarget" "$command_runtime" ||
+   ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$partybot_ai_source" ||
+   ! grep -Fq "StartSelectHostileTarget" "$partybot_ai_source"; then
+    echo "::error::SelectHostileTarget must use a GUID-only host preflight/command implementation."
+    exit 1
+fi
+if grep -nE 'IsLiveCrowdControlProtected|CanAttack\\(|SetSelectionGuid|GetSelectionGuid|GetTargetGuid' "$select_target_action"; then
+    echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
+    exit 1
+fi
 echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
 
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||

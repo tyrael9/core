@@ -2914,6 +2914,68 @@ PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
     return result;
 }
 
+char const* PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid) const
+{
+    if (!me || !me->IsInWorld() || !me->IsAlive() || !targetGuid ||
+        targetGuid == context.bot.guid || !context.bot.online ||
+        !context.bot.alive ||
+        context.bot.guid != me->GetObjectGuid().GetRawValue())
+        return "select_hostile_target_actor_context_invalid";
+
+    Map* const map = me->GetMap();
+    if (!map || context.snapshot.mapId != me->GetMapId() ||
+        context.snapshot.instanceId != me->GetInstanceId() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId())
+        return "select_hostile_target_snapshot_context_invalid";
+
+    Unit* const target = map->GetUnit(ObjectGuid(targetGuid));
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetObjectGuid().GetRawValue() != targetGuid ||
+        target->GetMap() != map ||
+        target->GetMapId() != context.snapshot.mapId ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+        return "select_hostile_target_live_target_invalid";
+
+    if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+        (target->ToCreature() && target->ToCreature()->IsInEvadeMode()))
+        return "select_hostile_target_not_attackable";
+
+    if (target->HasBreakableByDamageCrowdControlAura() ||
+        target->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
+        target->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+        target->HasAuraType(SPELL_AURA_MOD_STUN) ||
+        target->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+        target->IsPolymorphed())
+        return "select_hostile_target_crowd_control_protected";
+
+    if (!me->CanAttack(target))
+        return "select_hostile_target_not_attackable";
+
+    return nullptr;
+}
+
+bool PartyBotAI::StartSelectHostileTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid)
+{
+    if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+        return false;
+
+    Map* const map = me->GetMap();
+    Unit* const target = map
+        ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
+    if (!target || target->GetMap() != map ||
+        target->GetObjectGuid().GetRawValue() != targetGuid)
+        return false;
+
+    me->SetSelectionGuid(target->GetObjectGuid());
+    return me->GetSelectionGuid().GetRawValue() == targetGuid &&
+        me->GetTargetGuid().GetRawValue() == targetGuid;
+}
+
 char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid expectedSelectionGuid) const

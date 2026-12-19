@@ -181,6 +181,12 @@ public:
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorShieldWall(PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+    char const* GetSelectHostileTargetPreflightRejectionReason(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid) const final;
+    bool StartSelectHostileTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid) final;
     char const* GetClearIdleTargetPreflightRejectionReason(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedSelectionGuid) const final;

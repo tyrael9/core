@@ -2503,7 +2503,7 @@ public:
     }
 
     char const* GetDpsMainTankAssistPreflightRejectionReason(
-        DecisionContext const& context, Guid mainTankGuid,
+        CoreCommandContext const& context, Guid mainTankGuid,
         Guid targetGuid) const override
     {
         Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));

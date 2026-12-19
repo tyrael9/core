@@ -1,18 +1,18 @@
 #ifndef MANGOS_PARTYBOT_CANCEL_OWN_CAST_ACTION_H
 #define MANGOS_PARTYBOT_CANCEL_OWN_CAST_ACTION_H
 
-#include "CoreAction.h"
+#include "CoreCommandAction.h"
+#include "SpellSnapshotTypes.h"
 
-#include "Player.h"
-#include "Spell.h"
+#include <string>
 
 namespace PartyBotEngine
 {
 // Cancel only the exact in-flight root Spell previously started by this
-// PartyBotEngine bot. The snapshot carries action/encounter/target identity;
-// execution resolves the current Player and Spell slot again on the map thread.
-// No Spell* is retained in a snapshot, candidate, queue or continuation.
-class CancelOwnCastAction final : public CoreAction
+// Engine bot. Snapshot and command payloads contain scalar spell identity only;
+// the owning-Map host re-resolves the current slot and correlation before it
+// invokes Core's canonical interruption path.
+class CancelOwnCastAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -27,7 +27,8 @@ public:
         // audited rather than being treated as a free action.
         ThreatImpactEstimate estimate;
         estimate.snapshotEpoch = context.snapshot.epoch;
-        if (context.bot.currentSpellState != SPELL_STATE_PREPARING)
+        if (context.bot.currentSpellState !=
+            static_cast<std::uint32_t>(SpellSnapshotState::Preparing))
         {
             estimate.completeness = ThreatImpactCompleteness::Unknown;
             estimate.reason = "cancel_own_cast_state_cleanup_threat_not_fully_audited";
@@ -49,7 +50,7 @@ public:
             !candidate.spellId ||
             candidate.spellId != context.bot.currentSpellId ||
             candidate.targetGuid ||
-            !IsSupportedContainer(context.bot.currentSpellType))
+            !IsSupportedSpellSnapshotSlot(context.bot.currentSpellType))
         {
             reason = "cancel_own_cast_missing_engine_owned_spell_snapshot";
             return false;
@@ -65,8 +66,8 @@ public:
             candidate.spellId != context.bot.currentSpellId ||
             !context.bot.currentSpellEngineAction ||
             !context.bot.currentSpellActionId ||
-            !IsSupportedContainer(context.bot.currentSpellType) ||
-            !IsCancellableState(context.bot.currentSpellState))
+            !IsSupportedSpellSnapshotSlot(context.bot.currentSpellType) ||
+            !IsCancellableSpellSnapshotState(context.bot.currentSpellState))
         {
             reason = "cancel_own_cast_spell_not_cancellable";
             return false;
@@ -75,139 +76,51 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
-        return CheckLiveState(context, candidate, resolved);
+        std::string reason;
+        if (!IsPossible(context, candidate, reason))
+            return Reject(ActionResult::Impossible,
+                          "cancel_own_cast_missing_engine_owned_spell_snapshot");
+        if (!IsUseful(context, candidate, reason))
+            return Reject(ActionResult::Useless,
+                          "cancel_own_cast_spell_not_cancellable");
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible,
+                          "cancel_own_cast_command_runtime_missing");
+
+        return Convert(context.coreActionRuntime->InspectCancelOwnCast(
+            context.GetCoreCommandContext(), candidate.spellId));
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
-        ActionExecutionResult result =
-            CheckLiveState(context, candidate, resolved);
-        if (result.result != ActionResult::Success)
-            return result;
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible,
+                          "cancel_own_cast_command_runtime_missing");
 
-        Player* actor = resolved.actor;
-        CurrentSpellTypes const spellType =
-            static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
-        ActionId const expectedActionId = context.bot.currentSpellActionId;
-
-        // Use Core's canonical interrupt path. It handles re-entrant
-        // cancellation and current-slot reference ownership. Never call
-        // Spell::cancel directly or retain the Spell pointer across the call.
-        actor->InterruptSpell(spellType, true);
-
-        // A re-entrant replacement is safe: only the captured action ID counts
-        // as the original. A different spell/action in the same slot is not it.
-        Spell* remaining = actor->GetCurrentSpell(spellType);
-        SpellActionCorrelation remainingCorrelation;
-        bool const originalStillCurrent = remaining && context.coreActionRuntime &&
-            context.coreActionRuntime->CopySpellActionCorrelation(
-                remaining->GetRuntimeIdentityGeneration(),
-                actor->GetObjectGuid().GetRawValue(), remainingCorrelation) &&
-            remainingCorrelation.engineAction &&
-            remainingCorrelation.actionId == expectedActionId;
-
-        result.result = originalStillCurrent
-            ? ActionResult::Failed : ActionResult::Success;
-        result.reason = originalStillCurrent
-            ? "cancel_own_cast_core_left_original_spell_current"
-            : "cancel_own_cast_core_interrupted_exact_spell";
-        return result;
+        return Convert(context.coreActionRuntime->StartCancelOwnCast(
+            context.GetCoreCommandContext(), candidate.spellId));
     }
 
 private:
-    static bool IsSupportedContainer(std::uint8_t spellType)
+    static ActionExecutionResult Convert(CoreCommandResult const& command)
     {
-        return spellType == CURRENT_GENERIC_SPELL ||
-            spellType == CURRENT_CHANNELED_SPELL;
-    }
-
-    static bool IsCancellableState(std::uint32_t state)
-    {
-        return state == SPELL_STATE_PREPARING ||
-            state == SPELL_STATE_CASTING ||
-            state == SPELL_STATE_DELAYED;
+        ActionExecutionResult result;
+        result.result = command.result;
+        result.reason = command.reason
+            ? command.reason : "cancel_own_cast_command_failed";
+        return result;
     }
 
     static ActionExecutionResult Reject(ActionResult result, char const* reason)
     {
         ActionExecutionResult rejected;
         rejected.result = result;
-        rejected.reason = reason;
+        rejected.reason = reason ? reason : "cancel_own_cast_command_rejected";
         return rejected;
-    }
-
-    static ActionExecutionResult CheckLiveState(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved)
-    {
-        if (!resolved.actor || !resolved.map || resolved.target ||
-            candidate.targetGuid || !candidate.spellId || !context.bot.guid ||
-            context.bot.guid != resolved.actor->GetObjectGuid().GetRawValue() ||
-            !context.bot.online || !context.bot.alive ||
-            !resolved.actor->IsInWorld() || !resolved.actor->IsAlive() ||
-            resolved.actor->GetMap() != resolved.map ||
-            resolved.actor->GetMapId() != context.snapshot.mapId ||
-            resolved.actor->GetInstanceId() != context.snapshot.instanceId ||
-            !context.bot.currentSpellEngineAction ||
-            !context.bot.currentSpellActionId ||
-            candidate.spellId != context.bot.currentSpellId ||
-            !IsSupportedContainer(context.bot.currentSpellType))
-        {
-            return Reject(
-                ActionResult::Impossible,
-                "cancel_own_cast_live_actor_or_snapshot_invalid");
-        }
-
-        CurrentSpellTypes const spellType =
-            static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
-        Spell* spell = resolved.actor->GetCurrentSpell(spellType);
-        if (!spell || !spell->m_spellInfo ||
-            spell->GetCaster() != resolved.actor ||
-            spell->m_spellInfo->Id != candidate.spellId)
-        {
-            return Reject(
-                ActionResult::Impossible,
-                "cancel_own_cast_live_spell_identity_mismatch");
-        }
-
-        // A state change can alter the action's threat aftermath after its
-        // estimate was produced. Never execute with a stale PREPARING estimate
-        // against a now-DELAYED or now-CASTING Spell.
-        if (spell->getState() != context.bot.currentSpellState)
-        {
-            return Reject(
-                ActionResult::Impossible,
-                "cancel_own_cast_live_spell_state_changed");
-        }
-
-        SpellActionCorrelation correlation;
-        if (!IsCancellableState(spell->getState()) ||
-            !context.coreActionRuntime ||
-            !context.coreActionRuntime->CopySpellActionCorrelation(
-                spell->GetRuntimeIdentityGeneration(),
-                resolved.actor->GetObjectGuid().GetRawValue(), correlation) ||
-            !correlation.engineAction ||
-            correlation.actionId != context.bot.currentSpellActionId ||
-            correlation.encounterId != context.bot.currentSpellEncounterId ||
-            correlation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
-            correlation.spellId != spell->m_spellInfo->Id ||
-            spell->m_targets.getUnitTargetGuid().GetRawValue() !=
-                context.bot.currentSpellTargetGuid)
-        {
-            return Reject(
-                ActionResult::Impossible,
-                "cancel_own_cast_live_spell_identity_mismatch");
-        }
-
-        return Reject(
-            ActionResult::Success,
-            "cancel_own_cast_live_spell_identity_verified");
     }
 
     std::string m_name = "core_cancel_own_cast";

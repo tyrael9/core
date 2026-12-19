@@ -59,6 +59,7 @@
 #include "PlayerBots/Engine/StopChaseAction.h"
 #include "PlayerBots/Engine/MoveDistanceAction.h"
 #include "PlayerBots/Engine/CancelOwnCastAction.h"
+#include "PlayerBots/Engine/SpellSnapshotTypes.h"
 #include "PlayerBots/Engine/PartyBotEngine.h"
 #include "PlayerBots/Engine/ExecutionAuthority.h"
 #include "PlayerBots/PartySnapshotBuilder.h"
@@ -2505,6 +2506,141 @@ public:
             correlation);
     }
 
+    CoreCommandResult InspectCancelOwnCast(
+        CoreCommandContext const& context, std::uint32_t spellId) const override
+    {
+        auto reject = [](ActionResult result, char const* reason)
+        {
+            CoreCommandResult value;
+            value.result = result;
+            value.reason = reason;
+            return value;
+        };
+
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive || !context.bot.guid ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            actor->GetMap() != &m_map ||
+            context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId())
+            return reject(ActionResult::Impossible,
+                          "cancel_own_cast_live_actor_or_snapshot_invalid");
+
+        if (!spellId || spellId != context.bot.currentSpellId ||
+            !context.bot.currentSpellEngineAction ||
+            !context.bot.currentSpellActionId ||
+            !IsSupportedSpellSnapshotSlot(context.bot.currentSpellType))
+            return reject(ActionResult::Impossible,
+                          "cancel_own_cast_missing_engine_owned_spell_snapshot");
+
+        CurrentSpellTypes const spellType =
+            static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
+        Spell* const spell = actor->GetCurrentSpell(spellType);
+        if (!spell || !spell->m_spellInfo || spell->GetCaster() != actor ||
+            spell->m_spellInfo->Id != spellId)
+            return reject(ActionResult::Impossible,
+                          "cancel_own_cast_live_spell_identity_mismatch");
+
+        if (spell->getState() != context.bot.currentSpellState)
+            return reject(ActionResult::Impossible,
+                          "cancel_own_cast_live_spell_state_changed");
+
+        SpellActionCorrelation correlation;
+        if (!IsCancellableSpellSnapshotState(context.bot.currentSpellState) ||
+            !CopySpellActionCorrelation(
+                spell->GetRuntimeIdentityGeneration(),
+                context.bot.guid, correlation) ||
+            !correlation.engineAction ||
+            correlation.actorGuid != context.bot.guid ||
+            correlation.actionId != context.bot.currentSpellActionId ||
+            correlation.encounterId != context.bot.currentSpellEncounterId ||
+            correlation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
+            correlation.spellId != spell->m_spellInfo->Id ||
+            correlation.mapId != m_map.GetId() ||
+            correlation.instanceId != m_map.GetInstanceId() ||
+            correlation.mapLifetimeGeneration != m_map.GetLifetimeGeneration() ||
+            spell->m_targets.getUnitTargetGuid().GetRawValue() !=
+                context.bot.currentSpellTargetGuid)
+            return reject(ActionResult::Impossible,
+                          "cancel_own_cast_live_spell_identity_mismatch");
+
+        return reject(ActionResult::Success,
+                      "cancel_own_cast_live_spell_identity_verified");
+    }
+
+    CoreCommandResult StartCancelOwnCast(
+        CoreCommandContext const& context, std::uint32_t spellId) override
+    {
+        CoreCommandResult const preflight = InspectCancelOwnCast(context, spellId);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            actor->GetMap() != &m_map ||
+            actor->GetObjectGuid().GetRawValue() != context.bot.guid)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Impossible;
+            failed.reason = "cancel_own_cast_live_context_lost_before_command";
+            return failed;
+        }
+
+        CurrentSpellTypes const spellType =
+            static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
+        Spell* const current = actor->GetCurrentSpell(spellType);
+        if (!current || !current->m_spellInfo ||
+            current->m_spellInfo->Id != spellId ||
+            current->getState() != context.bot.currentSpellState)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Impossible;
+            failed.reason = "cancel_own_cast_live_spell_identity_mismatch";
+            return failed;
+        }
+
+        SpellActionCorrelation beforeCorrelation;
+        if (!CopySpellActionCorrelation(
+                current->GetRuntimeIdentityGeneration(),
+                context.bot.guid, beforeCorrelation) ||
+            !beforeCorrelation.engineAction ||
+            beforeCorrelation.actionId != context.bot.currentSpellActionId ||
+            beforeCorrelation.encounterId != context.bot.currentSpellEncounterId ||
+            beforeCorrelation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
+            beforeCorrelation.spellId != spellId)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Impossible;
+            failed.reason = "cancel_own_cast_live_spell_identity_mismatch";
+            return failed;
+        }
+
+        ActionId const expectedActionId = context.bot.currentSpellActionId;
+        actor->InterruptSpell(spellType, true);
+
+        Spell* const remaining = actor->GetCurrentSpell(spellType);
+        SpellActionCorrelation remainingCorrelation;
+        bool const originalStillCurrent = remaining && remaining->m_spellInfo &&
+            CopySpellActionCorrelation(
+                remaining->GetRuntimeIdentityGeneration(),
+                actor->GetObjectGuid().GetRawValue(), remainingCorrelation) &&
+            remainingCorrelation.engineAction &&
+            remainingCorrelation.actionId == expectedActionId;
+
+        CoreCommandResult result;
+        result.result = originalStillCurrent
+            ? ActionResult::Failed : ActionResult::Success;
+        result.reason = originalStillCurrent
+            ? "cancel_own_cast_core_left_original_spell_current"
+            : "cancel_own_cast_core_interrupted_exact_spell";
+        return result;
+    }
+
     CoreCommandResult InspectFaceTarget(
         CoreCommandContext const& context, Guid targetGuid) const override
     {
@@ -4142,10 +4278,13 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     ActionCandidate estimateCandidate;
     PartyMemberSnapshot delayedEstimateMember = *replacementBot;
     delayedEstimateMember.currentSpellState = SPELL_STATE_DELAYED;
+    bool cancelResolverFree = true;
+
     DecisionContext delayedEstimateContext(
         replacementSnapshot, delayedEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && delayedEstimateContext.coreActionResolver == nullptr;
     DecisionReport delayedEstimateReport = engine.Evaluate(delayedEstimateContext);
     bool const delayedFailsClosed =
         delayedEstimateReport.selectedIndices.empty() &&
@@ -4170,7 +4309,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     DecisionContext castingEstimateContext(
         replacementSnapshot, castingEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && castingEstimateContext.coreActionResolver == nullptr;
     DecisionReport castingEstimateReport = engine.Evaluate(castingEstimateContext);
     bool const castingFailsClosed =
         castingEstimateReport.selectedIndices.empty() &&
@@ -4191,7 +4331,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     DecisionContext preparingEstimateContext(
         replacementSnapshot, preparingEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && preparingEstimateContext.coreActionResolver == nullptr;
     ThreatImpactEstimate const preparingEstimate =
         cancelAction->EstimateThreatImpact(preparingEstimateContext, estimateCandidate);
     bool const preparingNoThreat =
@@ -4206,7 +4347,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     {
         DecisionContext staleContext(
             firstCastSnapshot, *firstBot, coordinator, WorldTimer::getMSTime(),
-            nullptr, nullptr, nullptr, nullptr, &actionRuntime, &actionRuntime);
+            nullptr, nullptr, nullptr, nullptr, &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && staleContext.coreActionResolver == nullptr;
         DecisionReport staleReport = engine.Evaluate(staleContext);
         bool const staleSelected = staleReport.selectedIndices.size() == 1 &&
             staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
@@ -4237,7 +4379,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         DecisionContext currentContext(
             replacementSnapshot, *replacementBot, coordinator,
             WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-            &actionRuntime, &actionRuntime);
+            &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && currentContext.coreActionResolver == nullptr;
         DecisionReport currentReport = engine.Evaluate(currentContext);
         currentSelected = currentReport.selectedIndices.size() == 1 &&
             currentReport.candidates[currentReport.selectedIndices[0]].candidate.actionName ==
@@ -4339,7 +4482,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             DecisionContext fireballContext(
                 fireballSnapshot, *fireballMember, coordinator,
                 WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-                &actionRuntime, &actionRuntime);
+                &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && fireballContext.coreActionResolver == nullptr;
             DecisionReport fireballReport = engine.Evaluate(fireballContext);
             fireballThreatRejected =
                 fireballReport.selectedIndices.empty() &&
@@ -4474,7 +4618,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             DecisionContext mindFlayContext(
                 mindFlaySnapshot, *mindFlayMember, coordinator,
                 WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-                &actionRuntime, &actionRuntime);
+                &actionRuntime, nullptr);
+    cancelResolverFree = cancelResolverFree && mindFlayContext.coreActionResolver == nullptr;
             DecisionReport mindFlayReport = engine.Evaluate(mindFlayContext);
             mindFlayThreatRejected =
                 mindFlayReport.selectedIndices.empty() &&
@@ -4560,7 +4705,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         mindFlaySpellRowRestored ? 1u : 0u);
 
     bool const beforeCleanup =
-        firstCastCaptured && firstTerminalCaptured && replacementCaptured &&
+        cancelResolverFree && firstCastCaptured && firstTerminalCaptured && replacementCaptured &&
         registered && preparingNoThreat && delayedFailsClosed &&
         castingFailsClosed && delayedStateDriftRejected &&
         castingStateDriftRejected && staleSnapshotRejected && replacementPreserved &&
@@ -4573,7 +4718,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     bool const cleaned = cleanup();
 
     sLog.Out(LOG_BASIC, beforeCleanup && cleaned ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u alwaysHit=%u spellRowRestored=%u cleanup=%u.",
+        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u alwaysHit=%u spellRowRestored=%u resolverFree=%u cleanup=%u.",
         firstCastCaptured ? 1u : 0u, firstTerminalCaptured ? 1u : 0u,
         replacementCaptured ? 1u : 0u, preparingNoThreat ? 1u : 0u,
         delayedFailsClosed ? 1u : 0u, castingFailsClosed ? 1u : 0u,
@@ -4588,6 +4733,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         mindFlayNoFurtherTicks ? 1u : 0u,
         mindFlayAlwaysHitApplied ? 1u : 0u,
         mindFlaySpellRowRestored ? 1u : 0u,
+        cancelResolverFree ? 1u : 0u,
         cleaned ? 1u : 0u);
 
     if (!beforeCleanup || !cleaned)

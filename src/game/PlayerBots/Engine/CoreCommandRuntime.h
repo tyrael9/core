@@ -157,6 +157,26 @@ public:
         CoreRuntime::SpellRuntimeId, Guid, SpellActionCorrelation&) const
     { return false; }
 
+    // Revalidate and cancel only the exact Engine-owned current Spell
+    // represented by the value snapshot. SpellRuntimeId, Spell* and Player*
+    // remain inside the owning-Map host; Engine transports only spell ID.
+    virtual CoreCommandResult InspectCancelOwnCast(
+        CoreCommandContext const&, std::uint32_t) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "cancel_own_cast_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartCancelOwnCast(
+        CoreCommandContext const&, std::uint32_t)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "cancel_own_cast_command_unavailable";
+        return result;
+    }
+
     // Bridge-owned correlation for a generic Core movement request. The Core
     // receives only its opaque request identity, never Engine Action/Encounter IDs.
     virtual bool BindPointMovementRequest(

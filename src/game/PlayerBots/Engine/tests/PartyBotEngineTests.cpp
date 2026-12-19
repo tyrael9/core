@@ -19,6 +19,8 @@
 #include "MoveDistanceAction.h"
 #include "MovePointAction.h"
 #include "DismountForCombatAction.h"
+#include "CancelOwnCastAction.h"
+#include "SpellSnapshotTypes.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1136,6 +1138,38 @@ public:
         result.reason = dismountStartReason;
         return result;
     }
+    CoreCommandResult InspectCancelOwnCast(
+        CoreCommandContext const& context, std::uint32_t spellId) const override
+    {
+        ++cancelOwnCastInspectCalls;
+        observedCancelOwnCastSpellId = spellId;
+        observedCancelOwnCastBotGuid = context.bot.guid;
+        observedCancelOwnCastMapId = context.snapshot.mapId;
+        observedCancelOwnCastActionId = context.bot.currentSpellActionId;
+        observedCancelOwnCastEncounterId = context.bot.currentSpellEncounterId;
+        observedCancelOwnCastTargetGuid = context.bot.currentSpellTargetGuid;
+        observedCancelOwnCastTraceTargetGuid = context.bot.currentSpellTraceTargetGuid;
+        observedCancelOwnCastSpellType = context.bot.currentSpellType;
+        observedCancelOwnCastSpellState = context.bot.currentSpellState;
+        CoreCommandResult result;
+        result.result = cancelOwnCastInspectResult;
+        result.reason = cancelOwnCastInspectReason;
+        return result;
+    }
+    CoreCommandResult StartCancelOwnCast(
+        CoreCommandContext const& context, std::uint32_t spellId) override
+    {
+        ++cancelOwnCastStartCalls;
+        startedCancelOwnCastSpellId = spellId;
+        startedCancelOwnCastBotGuid = context.bot.guid;
+        CoreCommandResult const current = InspectCancelOwnCast(context, spellId);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = cancelOwnCastStartResult;
+        result.reason = cancelOwnCastStartReason;
+        return result;
+    }
     CoreCommandResult InspectMovePoint(
         CoreCommandContext const& context, ActionId actionId,
         std::uint32_t pointId, float x, float y, float z,
@@ -1434,6 +1468,25 @@ public:
     mutable std::uint32_t observedDismountNowMs = 0;
     Guid startedDismountTargetGuid = 0;
     Guid startedDismountBotGuid = 0;
+    mutable std::uint32_t cancelOwnCastInspectCalls = 0;
+    std::uint32_t cancelOwnCastStartCalls = 0;
+    ActionResult cancelOwnCastInspectResult = ActionResult::Success;
+    char const* cancelOwnCastInspectReason =
+        "cancel_own_cast_live_spell_identity_verified";
+    ActionResult cancelOwnCastStartResult = ActionResult::Success;
+    char const* cancelOwnCastStartReason =
+        "cancel_own_cast_core_interrupted_exact_spell";
+    mutable std::uint32_t observedCancelOwnCastSpellId = 0;
+    mutable Guid observedCancelOwnCastBotGuid = 0;
+    mutable std::uint32_t observedCancelOwnCastMapId = 0;
+    mutable ActionId observedCancelOwnCastActionId = 0;
+    mutable std::uint64_t observedCancelOwnCastEncounterId = 0;
+    mutable Guid observedCancelOwnCastTargetGuid = 0;
+    mutable Guid observedCancelOwnCastTraceTargetGuid = 0;
+    mutable std::uint8_t observedCancelOwnCastSpellType = 0xff;
+    mutable std::uint32_t observedCancelOwnCastSpellState = 0;
+    std::uint32_t startedCancelOwnCastSpellId = 0;
+    Guid startedCancelOwnCastBotGuid = 0;
     mutable std::uint32_t movePointInspectCalls = 0;
     std::uint32_t movePointStartCalls = 0;
     ActionResult movePointInspectResult = ActionResult::Success;
@@ -1809,6 +1862,120 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 
 
+
+void TestCancelOwnCastActionUsesResolverFreeCommand()
+{
+    static_assert(static_cast<std::uint8_t>(SpellSnapshotSlot::Generic) == 1,
+                  "Generic spell-slot snapshot value must match Core");
+    static_assert(static_cast<std::uint8_t>(SpellSnapshotSlot::Channeled) == 3,
+                  "Channeled spell-slot snapshot value must match Core");
+    static_assert(static_cast<std::uint32_t>(SpellSnapshotState::Preparing) == 1,
+                  "Preparing spell-state snapshot value must match Core");
+    static_assert(static_cast<std::uint32_t>(SpellSnapshotState::Casting) == 2,
+                  "Casting spell-state snapshot value must match Core");
+    static_assert(static_cast<std::uint32_t>(SpellSnapshotState::Delayed) == 5,
+                  "Delayed spell-state snapshot value must match Core");
+
+    PartySnapshot snapshot;
+    snapshot.groupId = 59;
+    snapshot.mapId = 41;
+    snapshot.instanceId = 109;
+    snapshot.epoch = 17;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 20;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.currentSpellId = 2050;
+    bot.currentSpellState =
+        static_cast<std::uint32_t>(SpellSnapshotState::Preparing);
+    bot.currentSpellType =
+        static_cast<std::uint8_t>(SpellSnapshotSlot::Generic);
+    bot.currentSpellTargetGuid = 30;
+    bot.currentSpellActionId = 901;
+    bot.currentSpellEncounterId = 902;
+    bot.currentSpellTraceTargetGuid = 30;
+    bot.currentSpellEngineAction = true;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2400);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    CancelOwnCastAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 0xcace2001ull;
+    candidate.spellId = bot.currentSpellId;
+    candidate.targetGuid = 0;
+
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ThreatImpactEstimate const preparingEstimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(preparingEstimate.completeness == ThreatImpactCompleteness::NoThreat);
+    assert(preparingEstimate.reason ==
+        "cancel_own_preparing_cast_has_no_applied_spell_effect");
+
+    ActionExecutionResult const cancelled = action.ExecuteDetailed(context, candidate);
+    assert(cancelled.result == ActionResult::Success);
+    assert(cancelled.reason == "cancel_own_cast_core_interrupted_exact_spell");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.cancelOwnCastInspectCalls == 2);
+    assert(runtime.cancelOwnCastStartCalls == 1);
+    assert(runtime.observedCancelOwnCastSpellId == bot.currentSpellId);
+    assert(runtime.observedCancelOwnCastBotGuid == bot.guid);
+    assert(runtime.observedCancelOwnCastMapId == snapshot.mapId);
+    assert(runtime.observedCancelOwnCastActionId == bot.currentSpellActionId);
+    assert(runtime.observedCancelOwnCastEncounterId == bot.currentSpellEncounterId);
+    assert(runtime.observedCancelOwnCastTargetGuid == bot.currentSpellTargetGuid);
+    assert(runtime.observedCancelOwnCastTraceTargetGuid ==
+        bot.currentSpellTraceTargetGuid);
+    assert(runtime.observedCancelOwnCastSpellType == bot.currentSpellType);
+    assert(runtime.observedCancelOwnCastSpellState == bot.currentSpellState);
+    assert(runtime.startedCancelOwnCastSpellId == bot.currentSpellId);
+    assert(runtime.startedCancelOwnCastBotGuid == bot.guid);
+
+    runtime.cancelOwnCastInspectResult = ActionResult::Impossible;
+    runtime.cancelOwnCastInspectReason =
+        "cancel_own_cast_live_spell_identity_mismatch";
+    candidate.actionId = 0xcace2002ull;
+    ActionExecutionResult const staleRejected =
+        action.ExecuteDetailed(context, candidate);
+    assert(staleRejected.result == ActionResult::Impossible);
+    assert(staleRejected.reason ==
+        "cancel_own_cast_live_spell_identity_mismatch");
+    assert(runtime.cancelOwnCastStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    snapshot.members.front().currentSpellState =
+        static_cast<std::uint32_t>(SpellSnapshotState::Casting);
+    ThreatImpactEstimate const castingEstimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(castingEstimate.completeness == ThreatImpactCompleteness::Unknown);
+    assert(castingEstimate.reason ==
+        "cancel_own_cast_state_cleanup_threat_not_fully_audited");
+
+    snapshot.members.front().currentSpellState =
+        static_cast<std::uint32_t>(SpellSnapshotState::Delayed);
+    ThreatImpactEstimate const delayedEstimate =
+        action.EstimateThreatImpact(context, candidate);
+    assert(delayedEstimate.completeness == ThreatImpactCompleteness::Unknown);
+
+    candidate.targetGuid = 31;
+    assert(!action.IsPossible(context, candidate, reason));
+    candidate.targetGuid = 0;
+    candidate.spellId++;
+    assert(!action.IsPossible(context, candidate, reason));
+    candidate.spellId = bot.currentSpellId;
+    snapshot.members.front().currentSpellType = 0;
+    assert(!action.IsPossible(context, candidate, reason));
+    assert(runtime.resolveCalls == 0);
+}
 
 void TestDismountForCombatActionUsesResolverFreeCommand()
 {
@@ -14305,6 +14472,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestCancelOwnCastActionUsesResolverFreeCommand();
     TestDismountForCombatActionUsesResolverFreeCommand();
     TestMovePointActionUsesResolverFreeCommand();
     TestMoveDistanceActionUsesResolverFreeCommand();

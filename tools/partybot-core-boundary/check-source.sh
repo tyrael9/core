@@ -141,6 +141,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
     "$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
     "$ROOT/src/game/PlayerBots/Engine/DismountForCombatAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -180,6 +181,43 @@ if ! grep -Fq "InspectDismountForCombat" "$command_runtime" ||
    ! grep -Fq "TestDismountForCombatActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    grep -nE 'ObjectGuid|Unmount|CanAttack|GetSelectionGuid|GetTargetGuid|GetCurrentSpell|GetThreatManager|CoreActionResolver|CoreActionResolution' "$dismount_action"; then
     echo "::error::DismountForCombat must be a resolver-free GUID command with owning-Map live preflight and native Unmount/postcondition checks."
+    exit 1
+fi
+cancel_own_cast_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
+spell_snapshot_types="$ROOT/src/game/PlayerBots/Engine/SpellSnapshotTypes.h"
+spell_caster_header="$ROOT/src/game/Objects/SpellCaster.h"
+spell_header="$ROOT/src/game/Spells/Spell.h"
+if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
+   ! grep -Fq "StartCancelOwnCast" "$command_runtime" ||
+   ! grep -Fq "InspectCancelOwnCast" "$partybot_ai_header" ||
+   ! grep -Fq "StartCancelOwnCast" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectCancelOwnCast" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartCancelOwnCast" "$partybot_ai_source" ||
+   ! grep -Fq "InspectCancelOwnCast" "$core_combat_simulator_source" ||
+   ! grep -Fq "StartCancelOwnCast" "$core_combat_simulator_source" ||
+   ! grep -Fq "actor->InterruptSpell(spellType, true)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->InterruptSpell(spellType, true)" "$core_combat_simulator_source" ||
+   ! grep -Fq 'Generic = 1' "$spell_snapshot_types" ||
+   ! grep -Fq 'Channeled = 3' "$spell_snapshot_types" ||
+   ! grep -Fq 'Preparing = 1' "$spell_snapshot_types" ||
+   ! grep -Fq 'Casting = 2' "$spell_snapshot_types" ||
+   ! grep -Fq 'Delayed = 5' "$spell_snapshot_types" ||
+   ! grep -Eq 'CURRENT_GENERIC_SPELL[[:space:]]*=[[:space:]]*1' "$spell_caster_header" ||
+   ! grep -Eq 'CURRENT_CHANNELED_SPELL[[:space:]]*=[[:space:]]*3' "$spell_caster_header" ||
+   ! grep -Eq 'SPELL_STATE_PREPARING[[:space:]]*=[[:space:]]*1' "$spell_header" ||
+   ! grep -Eq 'SPELL_STATE_CASTING[[:space:]]*=[[:space:]]*2' "$spell_header" ||
+   ! grep -Eq 'SPELL_STATE_DELAYED[[:space:]]*=[[:space:]]*5' "$spell_header" ||
+   ! grep -Fq "TestCancelOwnCastActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   ! grep -Fq "cancelResolverFree" "$core_combat_simulator_source" ||
+   ! grep -Fq "delayedEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "castingEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "preparingEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "staleContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "currentContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "fireballContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "mindFlayContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|SpellRuntimeId|GetCurrentSpell|InterruptSpell|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$cancel_own_cast_action"; then
+    echo "::error::CancelOwnCast must be a spell-ID-only command; Core owns live Spell identity, canonical interruption and exact correlation checks."
     exit 1
 fi
 select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"

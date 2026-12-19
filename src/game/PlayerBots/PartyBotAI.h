@@ -136,6 +136,12 @@ public:
         CoreRuntime::SpellRuntimeId spellRuntimeId,
         PartyBotEngine::Guid actorGuid,
         PartyBotEngine::SpellActionCorrelation& correlation) const final;
+    PartyBotEngine::CoreCommandResult InspectCancelOwnCast(
+        PartyBotEngine::CoreCommandContext const& context,
+        std::uint32_t spellId) const final;
+    PartyBotEngine::CoreCommandResult StartCancelOwnCast(
+        PartyBotEngine::CoreCommandContext const& context,
+        std::uint32_t spellId) final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid,

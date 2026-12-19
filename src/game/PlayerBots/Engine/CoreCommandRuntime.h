@@ -168,6 +168,26 @@ public:
         CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
     { return false; }
 
+    // Dismount only for the exact selected hostile captured by Engine policy.
+    // The owning-Map host re-resolves the GUID, repeats all live mount/target/
+    // attackability/control/cast checks, and alone calls Player::Unmount().
+    virtual CoreCommandResult InspectDismountForCombat(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "dismount_for_combat_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartDismountForCombat(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "dismount_for_combat_command_unavailable";
+        return result;
+    }
+
     // Start native Core Point movement from a value-only request. The Bot host
     // owns Action/Encounter/request correlation and binds the opaque Core request
     // identity before invoking MovePointWithObservation.

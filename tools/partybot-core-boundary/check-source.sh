@@ -140,6 +140,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
     "$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/DismountForCombatAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -161,6 +162,26 @@ for action_file in "${command_action_files[@]}"; do
         exit 1
     fi
 done
+dismount_action="$ROOT/src/game/PlayerBots/Engine/DismountForCombatAction.h"
+if ! grep -Fq "InspectDismountForCombat" "$command_runtime" ||
+   ! grep -Fq "StartDismountForCombat" "$command_runtime" ||
+   ! grep -Fq "InspectDismountForCombat" "$partybot_ai_header" ||
+   ! grep -Fq "StartDismountForCombat" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectDismountForCombat" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartDismountForCombat" "$partybot_ai_source" ||
+   ! grep -Fq "DismountForCombatAction" "$core_combat_simulator_source" ||
+   ! grep -Fq "UnitDismountResult const dismountResult = actor->Unmount()" "$partybot_ai_source" ||
+   ! grep -Fq "dismountContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "dismountRaceContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "taxiDismountContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "dismountResolverFree" "$core_combat_simulator_source" ||
+   ! grep -Fq "dismountRaceResolverFree" "$core_combat_simulator_source" ||
+   ! grep -Fq "taxiDismountResolverFree" "$core_combat_simulator_source" ||
+   ! grep -Fq "TestDismountForCombatActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   grep -nE 'ObjectGuid|Unmount|CanAttack|GetSelectionGuid|GetTargetGuid|GetCurrentSpell|GetThreatManager|CoreActionResolver|CoreActionResolution' "$dismount_action"; then
+    echo "::error::DismountForCombat must be a resolver-free GUID command with owning-Map live preflight and native Unmount/postcondition checks."
+    exit 1
+fi
 select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
 if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime" ||
    ! grep -Fq "StartSelectHostileTarget" "$command_runtime" ||

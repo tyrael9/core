@@ -3754,6 +3754,165 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
 
 
 
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectDismountForCombat(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    using PartyBotEngine::HostileSnapshot;
+    auto reject = [](ActionResult result, char const* reason)
+    {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    ObjectGuid const expectedTargetGuid(targetGuid);
+    Unit* const target = map && targetGuid
+        ? map->GetUnit(expectedTargetGuid) : nullptr;
+    HostileSnapshot const* const hostile =
+        context.snapshot.FindHostile(targetGuid);
+    if (!actor || !map || !expectedTargetGuid.IsUnit() ||
+        !targetGuid || targetGuid == context.bot.guid ||
+        !target || !hostile || !hostile->alive ||
+        !context.bot.online || !context.bot.alive ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        actor->GetMap() != map ||
+        context.bot.mapId != context.snapshot.mapId ||
+        context.bot.instanceId != context.snapshot.instanceId ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        map->GetId() != context.snapshot.mapId ||
+        map->GetInstanceId() != context.snapshot.instanceId ||
+        !target->IsInWorld() || !target->IsAlive() ||
+        target->GetObjectGuid() != expectedTargetGuid ||
+        target->GetMap() != map ||
+        target->GetMapId() != context.snapshot.mapId ||
+        target->GetInstanceId() != context.snapshot.instanceId)
+        return reject(ActionResult::Impossible,
+                      "dismount_for_combat_live_context_invalid");
+
+    if (!context.bot.mounted || context.bot.taxiFlying ||
+        !actor->IsMounted() || actor->IsTaxiFlying())
+        return reject(ActionResult::Useless,
+                      "dismount_for_combat_actor_not_mounted_or_on_taxi");
+
+    if (actor->GetSelectionGuid() != expectedTargetGuid ||
+        actor->GetTargetGuid() != expectedTargetGuid)
+        return reject(ActionResult::Impossible,
+                      "dismount_for_combat_live_selection_mismatch");
+
+    if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+        (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+        !actor->CanAttack(target))
+        return reject(ActionResult::Impossible,
+                      "dismount_for_combat_target_not_attackable");
+
+    if (actor->HasUnitState(
+            UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
+        return reject(ActionResult::Useless,
+                      "dismount_for_combat_actor_cannot_act");
+
+    for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+            return reject(ActionResult::Useless,
+                          "dismount_for_combat_non_melee_spell_in_progress");
+
+    return reject(ActionResult::Success,
+                  "dismount_for_combat_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartDismountForCombat(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid targetGuid)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    CoreCommandResult const preflight =
+        InspectDismountForCombat(context, targetGuid);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    ObjectGuid const expectedTargetGuid(targetGuid);
+    Unit* const target = map && targetGuid
+        ? map->GetUnit(expectedTargetGuid) : nullptr;
+    if (!actor || !map || !target || actor->GetMap() != map ||
+        target->GetMap() != map ||
+        target->GetObjectGuid() != expectedTargetGuid ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        !target->IsInWorld() || !target->IsAlive())
+    {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Impossible;
+        failed.reason = "dismount_for_combat_live_context_lost_before_command";
+        return failed;
+    }
+
+    ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+    ObjectGuid const targetGuidBefore = actor->GetTargetGuid();
+    Unit* const victimBefore = actor->GetVictim();
+    bool const combatBefore = actor->IsInCombat();
+    std::uint32_t const healthBefore = actor->GetHealth();
+    Powers const powerType = actor->GetPowerType();
+    std::uint32_t const powerBefore = actor->GetPower(powerType);
+    std::uint32_t const mountDisplayBefore = actor->GetMountID();
+    std::uint32_t const targetHealthBefore = target->GetHealth();
+
+    Creature* const targetCreature = target->ToCreature();
+    bool const tracksThreat = targetCreature &&
+        targetCreature->CanHaveThreatList();
+    float const threatBefore = tracksThreat
+        ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+
+    UnitDismountResult const dismountResult = actor->Unmount();
+
+    float const threatAfter = tracksThreat
+        ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
+    bool const noThreatOrTargetMutation =
+        target->GetHealth() == targetHealthBefore &&
+        (!tracksThreat || std::fabs(threatAfter - threatBefore) <= 0.001f);
+
+    bool noNonMeleeSpell = true;
+    for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+        {
+            noNonMeleeSpell = false;
+            break;
+        }
+
+    bool const actorStatePreserved =
+        actor->GetSelectionGuid() == selectionBefore &&
+        actor->GetTargetGuid() == targetGuidBefore &&
+        actor->GetVictim() == victimBefore &&
+        actor->IsInCombat() == combatBefore &&
+        actor->GetHealth() == healthBefore &&
+        actor->GetPower(powerType) == powerBefore &&
+        noNonMeleeSpell;
+
+    bool const dismounted =
+        dismountResult == DISMOUNTRESULT_OK &&
+        mountDisplayBefore != 0 &&
+        !actor->IsMounted() && actor->GetMountID() == 0;
+    bool const passed = dismounted && actorStatePreserved &&
+        noThreatOrTargetMutation;
+
+    CoreCommandResult result;
+    result.result = passed ? ActionResult::Success : ActionResult::Failed;
+    result.reason = passed
+        ? "dismount_for_combat_unmounted_without_combat_side_effects"
+        : "dismount_for_combat_postcondition_failed";
+    return result;
+}
+
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::ActionId actionId, std::uint32_t pointId,

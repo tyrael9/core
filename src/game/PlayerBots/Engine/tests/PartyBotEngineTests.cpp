@@ -18,6 +18,7 @@
 #include "ChaseTargetAction.h"
 #include "MoveDistanceAction.h"
 #include "MovePointAction.h"
+#include "DismountForCombatAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1107,6 +1108,34 @@ public:
         result.reason = stopPointStartReason;
         return result;
     }
+    CoreCommandResult InspectDismountForCombat(
+        CoreCommandContext const& context, Guid targetGuid) const override
+    {
+        ++dismountInspectCalls;
+        observedDismountTargetGuid = targetGuid;
+        observedDismountBotGuid = context.bot.guid;
+        observedDismountMapId = context.snapshot.mapId;
+        observedDismountNowMs = context.nowMs;
+        CoreCommandResult result;
+        result.result = dismountInspectResult;
+        result.reason = dismountInspectReason;
+        return result;
+    }
+    CoreCommandResult StartDismountForCombat(
+        CoreCommandContext const& context, Guid targetGuid) override
+    {
+        ++dismountStartCalls;
+        startedDismountTargetGuid = targetGuid;
+        startedDismountBotGuid = context.bot.guid;
+        CoreCommandResult const current =
+            InspectDismountForCombat(context, targetGuid);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = dismountStartResult;
+        result.reason = dismountStartReason;
+        return result;
+    }
     CoreCommandResult InspectMovePoint(
         CoreCommandContext const& context, ActionId actionId,
         std::uint32_t pointId, float x, float y, float z,
@@ -1391,6 +1420,20 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t dismountInspectCalls = 0;
+    std::uint32_t dismountStartCalls = 0;
+    ActionResult dismountInspectResult = ActionResult::Success;
+    char const* dismountInspectReason =
+        "dismount_for_combat_live_preflight_passed";
+    ActionResult dismountStartResult = ActionResult::Success;
+    char const* dismountStartReason =
+        "dismount_for_combat_unmounted_without_combat_side_effects";
+    mutable Guid observedDismountTargetGuid = 0;
+    mutable Guid observedDismountBotGuid = 0;
+    mutable std::uint32_t observedDismountMapId = 0;
+    mutable std::uint32_t observedDismountNowMs = 0;
+    Guid startedDismountTargetGuid = 0;
+    Guid startedDismountBotGuid = 0;
     mutable std::uint32_t movePointInspectCalls = 0;
     std::uint32_t movePointStartCalls = 0;
     ActionResult movePointInspectResult = ActionResult::Success;
@@ -1766,6 +1809,81 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 
 
+
+void TestDismountForCombatActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 58;
+    snapshot.mapId = 40;
+    snapshot.instanceId = 108;
+    snapshot.epoch = 16;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 19;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.mounted = true;
+    bot.taxiFlying = false;
+    bot.selectionGuid = 29;
+    snapshot.members.push_back(bot);
+
+    HostileSnapshot hostile;
+    hostile.guid = 29;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2300);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    DismountForCombatAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 724;
+    candidate.targetGuid = hostile.guid;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const dismounted = action.ExecuteDetailed(context, candidate);
+    assert(dismounted.result == ActionResult::Success);
+    assert(dismounted.reason ==
+        "dismount_for_combat_unmounted_without_combat_side_effects");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.dismountInspectCalls == 2);
+    assert(runtime.dismountStartCalls == 1);
+    assert(runtime.observedDismountTargetGuid == hostile.guid);
+    assert(runtime.observedDismountBotGuid == bot.guid);
+    assert(runtime.observedDismountMapId == snapshot.mapId);
+    assert(runtime.observedDismountNowMs == context.nowMs);
+    assert(runtime.startedDismountTargetGuid == hostile.guid);
+    assert(runtime.startedDismountBotGuid == bot.guid);
+
+    runtime.dismountInspectResult = ActionResult::Useless;
+    runtime.dismountInspectReason =
+        "dismount_for_combat_actor_not_mounted_or_on_taxi";
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Useless);
+    assert(vetoed.reason ==
+        "dismount_for_combat_actor_not_mounted_or_on_taxi");
+    assert(runtime.dismountStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.actionId = 0;
+    ActionExecutionResult const missingActionId =
+        action.ExecuteDetailed(context, candidate);
+    assert(missingActionId.result == ActionResult::Impossible);
+    assert(missingActionId.reason == "core_action_missing_action_id");
+    assert(runtime.resolveCalls == 0);
+
+    candidate.actionId = 725;
+    snapshot.members.front().selectionGuid = 99;
+    assert(!action.IsPossible(context, candidate, reason));
+    assert(runtime.resolveCalls == 0);
+}
 
 void TestMovePointActionUsesResolverFreeCommand()
 {
@@ -14182,6 +14300,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestDismountForCombatActionUsesResolverFreeCommand();
     TestMovePointActionUsesResolverFreeCommand();
     TestMoveDistanceActionUsesResolverFreeCommand();
     TestChaseTargetActionUsesResolverFreeCommand();

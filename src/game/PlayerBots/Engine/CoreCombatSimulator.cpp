@@ -33406,10 +33406,12 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext dismountContext(
         dismountSnapshot, dismountSnapshot.members[0], dismountCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine dismountEngine;
     std::shared_ptr<DismountForCombatAction> dismountAction(
         new DismountForCombatAction());
+    bool const dismountResolverFree =
+        dismountContext.coreActionResolver == nullptr;
     bool const dismountRegistered =
         dismountEngine.RegisterAction(dismountAction);
     std::shared_ptr<Strategy> dismountStrategy(
@@ -33483,7 +33485,9 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext dismountRaceContext(
         dismountRaceSnapshot, dismountRaceSnapshot.members[0],
         dismountRaceCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
+    bool const dismountRaceResolverFree =
+        dismountRaceContext.coreActionResolver == nullptr;
     DecisionReport dismountRaceReport =
         dismountEngine.Evaluate(dismountRaceContext);
     bool const dismountRaceSelected = dismountRaceMountStarted &&
@@ -33516,7 +33520,9 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext taxiDismountContext(
         taxiDismountSnapshot, taxiDismountSnapshot.members[0],
         taxiDismountCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
+    bool const taxiDismountResolverFree =
+        taxiDismountContext.coreActionResolver == nullptr;
     PartyBotEngine taxiDismountEngine;
     std::shared_ptr<DismountForCombatAction> taxiDismountAction(
         new DismountForCombatAction());
@@ -33534,13 +33540,18 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
         taxiDismountReport.candidates.empty() && !bot->IsMounted();
 
     bool const dismountFixturePassed =
-        dismountMountStarted && dismountRegistered && dismountSelected &&
+        dismountMountStarted && dismountResolverFree &&
+        dismountRaceResolverFree && taxiDismountResolverFree &&
+        dismountRegistered && dismountSelected &&
         dismountAccepted && alreadyDismountedRejected &&
         dismountRaceSelected && dismountSelectionDriftRejected &&
         dismountRaceCleanup && taxiDismountNotProposed;
     sLog.Out(LOG_BASIC, dismountFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DismountForCombatAction: display=%u mountStarted=%u registered=%u selected=%u accepted=%u alreadyDismountedRejected=%u selectionDriftRejected=%u raceCleanup=%u taxiNotProposed=%u.",
+        "[PartyBotSimulator] DismountForCombatAction: display=%u mountStarted=%u resolverFree=%u raceResolverFree=%u taxiResolverFree=%u registered=%u selected=%u accepted=%u alreadyDismountedRejected=%u selectionDriftRejected=%u raceCleanup=%u taxiNotProposed=%u.",
         mountDisplayId, dismountMountStarted ? 1u : 0u,
+        dismountResolverFree ? 1u : 0u,
+        dismountRaceResolverFree ? 1u : 0u,
+        taxiDismountResolverFree ? 1u : 0u,
         dismountRegistered ? 1u : 0u, dismountSelected ? 1u : 0u,
         dismountAccepted ? 1u : 0u, alreadyDismountedRejected ? 1u : 0u,
         dismountSelectionDriftRejected ? 1u : 0u,

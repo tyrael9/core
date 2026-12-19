@@ -8,6 +8,7 @@
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
 #include "PlayerBots/Engine/CoreHealObservation.h"
 #include "PlayerBots/Engine/ThreatImpact.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "ThreatManager.h"
 #include "Unit.h"

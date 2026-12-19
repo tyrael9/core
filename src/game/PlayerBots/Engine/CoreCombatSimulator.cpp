@@ -2623,7 +2623,7 @@ public:
                 return reject(ActionResult::Impossible, assistRejection);
         }
 
-        if (PartyBotEngine::IsLiveCrowdControlProtected(target))
+        if (IsLiveCrowdControlProtected(target))
             return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
 
         if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||

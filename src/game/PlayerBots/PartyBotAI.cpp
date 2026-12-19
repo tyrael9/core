@@ -3233,6 +3233,100 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopAutoAttack(
     return result;
 }
 
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopUnattackableTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedVictimGuid) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    auto reject = [](ActionResult result, char const* reason)
+    {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+    Player* const actor = me;
+    if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+        !context.bot.online || !context.bot.alive || !context.bot.guid ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !expectedVictimGuid || expectedVictimGuid != context.bot.victimGuid ||
+        expectedVictimGuid == context.bot.guid || context.bot.victimAttackable)
+        return reject(ActionResult::Impossible,
+                      "stop_unattackable_target_actor_or_snapshot_invalid");
+    ObjectGuid const expectedVictim(expectedVictimGuid);
+    if (!expectedVictim.IsUnit())
+        return reject(ActionResult::Impossible,
+                      "stop_unattackable_target_snapshot_victim_not_unit");
+    Map* const map = actor->GetMap();
+    if (!map || context.bot.mapId != context.snapshot.mapId ||
+        context.bot.instanceId != context.snapshot.instanceId ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        map->GetId() != context.snapshot.mapId ||
+        map->GetInstanceId() != context.snapshot.instanceId)
+        return reject(ActionResult::Impossible,
+                      "stop_unattackable_target_snapshot_map_context_invalid");
+    Unit* const victim = map->GetUnit(expectedVictim);
+    if (!victim || !victim->IsInWorld() ||
+        victim->GetObjectGuid() != expectedVictim || victim->GetMap() != map ||
+        victim->GetMapId() != context.snapshot.mapId ||
+        victim->GetInstanceId() != context.snapshot.instanceId ||
+        actor->GetVictim() != victim)
+        return reject(ActionResult::Impossible,
+                      "stop_unattackable_target_live_victim_mismatch");
+    bool const liveAttackable = victim->IsAlive() &&
+        !(victim->IsPlayer() && victim->ToPlayer()->IsGameMaster()) &&
+        !(victim->ToCreature() && victim->ToCreature()->IsInEvadeMode()) &&
+        actor->CanAttack(victim);
+    if (liveAttackable)
+        return reject(ActionResult::Useless,
+                      "stop_unattackable_target_live_victim_still_attackable");
+    return reject(ActionResult::Success,
+                  "stop_unattackable_target_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartStopUnattackableTarget(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid expectedVictimGuid)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    CoreCommandResult const preflight =
+        InspectStopUnattackableTarget(context, expectedVictimGuid);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+    ObjectGuid const expectedVictim(expectedVictimGuid);
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    Unit* const victim = map ? map->GetUnit(expectedVictim) : nullptr;
+    if (!actor || !map || !victim || actor->GetMap() != map ||
+        victim->GetMap() != map || actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        victim->GetObjectGuid() != expectedVictim || actor->GetVictim() != victim)
+    {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Failed;
+        failed.reason = "stop_unattackable_target_live_victim_lost_before_command";
+        return failed;
+    }
+    bool const combatBefore = actor->IsInCombat();
+    bool const accepted = actor->AttackStop();
+    bool const attackerDetached =
+        std::find(victim->GetAttackers().begin(), victim->GetAttackers().end(), actor) ==
+        victim->GetAttackers().end();
+    bool const stopped = accepted && actor->GetVictim() == nullptr &&
+        actor->GetTargetGuid().IsEmpty() &&
+        !actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&
+        attackerDetached && actor->IsInCombat() == combatBefore;
+    CoreCommandResult result;
+    result.result = stopped ? ActionResult::Success : ActionResult::Failed;
+    result.reason = stopped
+        ? "stop_unattackable_target_stopped"
+        : "stop_unattackable_target_postcondition_failed";
+    return result;
+}
+
 PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const

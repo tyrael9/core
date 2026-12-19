@@ -207,6 +207,12 @@ public:
     PartyBotEngine::CoreCommandResult StartStopAutoAttack(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedVictimGuid) final;
+    PartyBotEngine::CoreCommandResult InspectStopUnattackableTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedVictimGuid) const final;
+    PartyBotEngine::CoreCommandResult StartStopUnattackableTarget(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;

@@ -11,6 +11,7 @@
 #include "ClearIdleTargetAction.h"
 #include "SelectHostileTargetAction.h"
 #include "StopAutoAttackAction.h"
+#include "StopUnattackableTargetAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -1032,6 +1033,30 @@ public:
         startedStopAutoAttackBotGuid=context.bot.guid;
         CoreCommandResult x; x.result=stopAutoAttackStartResult; x.reason=stopAutoAttackStartReason; return x;
     }
+    CoreCommandResult InspectStopUnattackableTarget(
+        CoreCommandContext const& context, Guid victimGuid) const override
+    {
+        ++stopUnattackableInspectCalls;
+        observedStopUnattackableVictimGuid = victimGuid;
+        observedStopUnattackableBotGuid = context.bot.guid;
+        observedStopUnattackableMapId = context.snapshot.mapId;
+        observedStopUnattackableNowMs = context.nowMs;
+        CoreCommandResult result;
+        result.result = stopUnattackableInspectResult;
+        result.reason = stopUnattackableInspectReason;
+        return result;
+    }
+    CoreCommandResult StartStopUnattackableTarget(
+        CoreCommandContext const& context, Guid victimGuid) override
+    {
+        ++stopUnattackableStartCalls;
+        startedStopUnattackableVictimGuid = victimGuid;
+        startedStopUnattackableBotGuid = context.bot.guid;
+        CoreCommandResult result;
+        result.result = stopUnattackableStartResult;
+        result.reason = stopUnattackableStartReason;
+        return result;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -1102,6 +1127,18 @@ public:
     mutable Guid observedStopAutoAttackVictimGuid=0, observedStopAutoAttackBotGuid=0;
     mutable std::uint32_t observedStopAutoAttackMapId=0, observedStopAutoAttackNowMs=0;
     Guid startedStopAutoAttackVictimGuid=0, startedStopAutoAttackBotGuid=0;
+    mutable std::uint32_t stopUnattackableInspectCalls = 0;
+    std::uint32_t stopUnattackableStartCalls = 0;
+    ActionResult stopUnattackableInspectResult = ActionResult::Success;
+    char const* stopUnattackableInspectReason = "stop_unattackable_target_live_preflight_passed";
+    ActionResult stopUnattackableStartResult = ActionResult::Success;
+    char const* stopUnattackableStartReason = "stop_unattackable_target_stopped";
+    mutable Guid observedStopUnattackableVictimGuid = 0;
+    mutable Guid observedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t observedStopUnattackableMapId = 0;
+    mutable std::uint32_t observedStopUnattackableNowMs = 0;
+    Guid startedStopUnattackableVictimGuid = 0;
+    Guid startedStopUnattackableBotGuid = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1567,6 +1604,87 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed&&failed.reason=="stop_auto_attack_postcondition_failed");
     assert(runtime.stopAutoAttackStartCalls==2&&runtime.resolveCalls==0);
+}
+
+void TestStopUnattackableTargetActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 54;
+    snapshot.mapId = 36;
+    snapshot.instanceId = 104;
+    snapshot.epoch = 12;
+    PartyMemberSnapshot bot;
+    bot.guid = 14;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.victimGuid = 25;
+    bot.victimAttackable = false;
+    snapshot.members.push_back(bot);
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+    StopUnattackableTargetAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 712;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ActionExecutionResult const stopped = action.ExecuteDetailed(context, candidate);
+    assert(stopped.result == ActionResult::Success);
+    assert(stopped.reason == "stop_unattackable_target_stopped");
+    assert(runtime.stopUnattackableInspectCalls == 2);
+    assert(runtime.stopUnattackableStartCalls == 1);
+    assert(runtime.observedStopUnattackableVictimGuid == bot.victimGuid);
+    assert(runtime.observedStopUnattackableBotGuid == bot.guid);
+    assert(runtime.observedStopUnattackableMapId == snapshot.mapId);
+    assert(runtime.observedStopUnattackableNowMs == context.nowMs);
+    assert(runtime.startedStopUnattackableVictimGuid == bot.victimGuid);
+    assert(runtime.startedStopUnattackableBotGuid == bot.guid);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = 99;
+    candidate.actionId = 713;
+    std::uint32_t const inspectionsBeforeMalformed = runtime.stopUnattackableInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason == "stop_unattackable_target_snapshot_intent_invalid");
+    assert(runtime.stopUnattackableInspectCalls == inspectionsBeforeMalformed);
+    assert(runtime.stopUnattackableStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = 0;
+    runtime.stopUnattackableInspectResult = ActionResult::Useless;
+    runtime.stopUnattackableInspectReason = "stop_unattackable_target_live_victim_still_attackable";
+    candidate.actionId = 714;
+    ActionExecutionResult const staleNegativeSnapshot = action.ExecuteDetailed(context, candidate);
+    assert(staleNegativeSnapshot.result == ActionResult::Useless);
+    assert(staleNegativeSnapshot.reason == "stop_unattackable_target_live_victim_still_attackable");
+    assert(runtime.stopUnattackableStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.stopUnattackableInspectResult = ActionResult::Impossible;
+    runtime.stopUnattackableInspectReason = "stop_unattackable_target_live_victim_mismatch";
+    candidate.actionId = 715;
+    ActionExecutionResult const staleVictim = action.ExecuteDetailed(context, candidate);
+    assert(staleVictim.result == ActionResult::Impossible);
+    assert(staleVictim.reason == "stop_unattackable_target_live_victim_mismatch");
+    assert(runtime.stopUnattackableStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.stopUnattackableInspectResult = ActionResult::Success;
+    runtime.stopUnattackableStartResult = ActionResult::Failed;
+    runtime.stopUnattackableStartReason = "stop_unattackable_target_postcondition_failed";
+    candidate.actionId = 716;
+    ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
+    assert(failed.result == ActionResult::Failed);
+    assert(failed.reason == "stop_unattackable_target_postcondition_failed");
+    assert(runtime.stopUnattackableStartCalls == 2);
+    assert(runtime.resolveCalls == 0);
 }
 
 void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
@@ -13152,6 +13270,7 @@ int main() {
     TestSelectHostileTargetActionUsesResolverFreeCommand();
     TestAttackTargetActionUsesResolverFreeCommand();
     TestStopAutoAttackActionUsesResolverFreeCommand();
+    TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

@@ -130,6 +130,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -180,6 +181,23 @@ if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
    ! grep -Fq "GetAttackers()" "$core_combat_simulator_source" ||
    grep -nE "AttackStop|GetVictim|GetAttackers|HasUnitState|GetCurrentSpell|GetThreatManager" "$stop_auto_attack_action"; then
     echo "::error::StopAutoAttack must use a GUID-only Engine command and matching owning-Map host implementations."
+    exit 1
+fi
+stop_unattackable_action="$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$command_runtime" ||
+   ! grep -Fq "InspectStopUnattackableTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopUnattackableTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopUnattackableTarget" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopUnattackableTarget" "$core_combat_simulator_source" ||
+   ! grep -Fq "StartStopUnattackableTarget" "$core_combat_simulator_source" ||
+   ! grep -Fq "AttackStop()" "$partybot_ai_source" ||
+   ! grep -Fq "AttackStop()" "$core_combat_simulator_source" ||
+   ! grep -Fq "actor->CanAttack(victim)" "$partybot_ai_source" ||
+   ! grep -Fq "actor->CanAttack(victim)" "$core_combat_simulator_source" ||
+   grep -nE "AttackStop|GetVictim|GetAttackers|CanAttack|IsInEvadeMode|IsGameMaster" "$stop_unattackable_action"; then
+    echo "::error::StopUnattackableTarget must use a GUID-only Engine command and matching owning-Map live preflight/AttackStop hosts."
     exit 1
 fi
 # The Core-backed simulator host must implement the same GUID-only target

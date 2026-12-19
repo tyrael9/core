@@ -122,6 +122,26 @@ public:
         return result;
     }
 
+    // Detach only the exact current victim after live owning-Map validation.
+    // Engine sends the expected victim GUID; the host repeats the attackability
+    // check and invokes ordinary AttackStop without ending combat.
+    virtual CoreCommandResult InspectStopUnattackableTarget(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "stop_unattackable_target_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartStopUnattackableTarget(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "stop_unattackable_target_command_unavailable";
+        return result;
+    }
+
     // Optional host capability used by the Engine's generic group-resurrection
     // action. Core/PartyBotAI owns spellbook and class-specific cast checks.
     virtual std::uint32_t GetResurrectionSpellId() const { return 0; }

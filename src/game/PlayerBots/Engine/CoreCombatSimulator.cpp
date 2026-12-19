@@ -2569,6 +2569,65 @@ public:
             actor->GetTargetGuid().GetRawValue() == targetGuid;
     }
 
+    CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override
+    {
+        auto reject=[](ActionResult result,char const* reason){CoreCommandResult x;x.result=result;x.reason=reason;return x;};
+        Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid)); Player* actor=actorUnit?actorUnit->ToPlayer():nullptr;
+        if(!actor||!actor->IsInWorld()||!actor->IsAlive()||!context.bot.online||!context.bot.alive||
+            !context.bot.guid||context.bot.guid!=actor->GetObjectGuid().GetRawValue()||!victimGuid||
+            victimGuid!=context.bot.victimGuid||victimGuid==context.bot.guid)
+            return reject(ActionResult::Impossible,"stop_auto_attack_actor_or_snapshot_invalid");
+        ObjectGuid const expected(victimGuid);
+        if(!expected.IsUnit())return reject(ActionResult::Impossible,"stop_auto_attack_snapshot_victim_not_unit");
+        if(context.bot.mapId!=context.snapshot.mapId||context.bot.instanceId!=context.snapshot.instanceId||
+            context.snapshot.mapId!=m_map.GetId()||context.snapshot.instanceId!=m_map.GetInstanceId()||
+            actor->GetMap()!=&m_map||actor->GetMapId()!=context.snapshot.mapId||
+            actor->GetInstanceId()!=context.snapshot.instanceId)
+            return reject(ActionResult::Impossible,"stop_auto_attack_snapshot_map_context_invalid");
+        Unit* victim=m_map.GetUnit(expected);
+        if(!victim||!victim->IsInWorld()||victim->GetMap()!=&m_map||victim->GetMapId()!=context.snapshot.mapId||
+            victim->GetInstanceId()!=context.snapshot.instanceId||victim->GetObjectGuid()!=expected||
+            actor->GetVictim()!=victim||actor->GetTargetGuid()!=expected)
+            return reject(ActionResult::Impossible,"stop_auto_attack_live_victim_mismatch");
+        if(!actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+            return reject(ActionResult::Useless,"stop_auto_attack_melee_already_stopped");
+        for(uint32 i=CURRENT_FIRST_NON_MELEE_SPELL;i<CURRENT_MAX_SPELL;++i)
+            if(actor->GetCurrentSpell(CurrentSpellTypes(i)))
+                return reject(ActionResult::Useless,"stop_auto_attack_non_melee_spell_in_progress");
+        bool const hasReference=std::find(victim->GetAttackers().begin(),victim->GetAttackers().end(),actor)!=victim->GetAttackers().end();
+        if(!hasReference)return reject(ActionResult::Impossible,"stop_auto_attack_attacker_reference_missing");
+        return reject(ActionResult::Success,"stop_auto_attack_live_preflight_passed");
+    }
+    CoreCommandResult StartStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) override
+    {
+        CoreCommandResult const preflight=InspectStopAutoAttack(context,victimGuid);
+        if(preflight.result!=ActionResult::Success)return preflight;
+        ObjectGuid const expected(victimGuid); Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor=actorUnit?actorUnit->ToPlayer():nullptr; Unit* const victim=m_map.GetUnit(expected);
+        if(!actor||!victim||actor->GetMap()!=&m_map||victim->GetMap()!=&m_map||
+            actor->GetVictim()!=victim||actor->GetTargetGuid()!=expected){
+            CoreCommandResult failed;failed.result=ActionResult::Failed;
+            failed.reason="stop_auto_attack_live_victim_lost_before_command";return failed;
+        }
+        ObjectGuid const selectionBefore=actor->GetSelectionGuid(); bool const combatBefore=actor->IsInCombat();
+        uint32 const healthBefore=victim->GetHealth(); Creature* const creature=victim->ToCreature();
+        bool const tracksThreat=creature&&creature->CanHaveThreatList();
+        float const threatBefore=tracksThreat?creature->GetThreatManager().getThreat(actor):0.0f;
+        bool const accepted=actor->AttackStop();
+        float const threatAfter=tracksThreat?creature->GetThreatManager().getThreat(actor):0.0f;
+        bool const detached=std::find(victim->GetAttackers().begin(),victim->GetAttackers().end(),actor)==victim->GetAttackers().end();
+        bool noNonMeleeSpell=true;
+        for(uint32 i=CURRENT_FIRST_NON_MELEE_SPELL;i<CURRENT_MAX_SPELL;++i)
+            if(actor->GetCurrentSpell(CurrentSpellTypes(i))){noNonMeleeSpell=false;break;}
+        bool const noMutation=victim->GetHealth()==healthBefore&&(!tracksThreat||std::fabs(threatAfter-threatBefore)<=0.001f);
+        bool const stopped=accepted&&actor->GetVictim()==nullptr&&actor->GetTargetGuid().IsEmpty()&&
+            !actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING)&&actor->GetSelectionGuid()==selectionBefore&&
+            actor->IsInCombat()==combatBefore&&detached&&noNonMeleeSpell&&noMutation;
+        CoreCommandResult result;result.result=stopped?ActionResult::Success:ActionResult::Failed;
+        result.reason=stopped?"stop_auto_attack_stopped_expected_victim":"stop_auto_attack_postcondition_failed";
+        return result;
+    }
+
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         CoreCommandContext const& context, Guid mainTankGuid,
         Guid targetGuid) const override
@@ -32339,7 +32398,8 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext stopAutoAttackContext(
         stopAutoAttackSnapshot, stopAutoAttackSnapshot.members[0],
         stopAutoAttackCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
+    assert(stopAutoAttackContext.coreActionResolver == nullptr);
     PartyBotEngine stopAutoAttackEngine;
     std::shared_ptr<StopAutoAttackAction> stopAutoAttackAction(
         new StopAutoAttackAction());
@@ -32403,7 +32463,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext idleStopContext(
         idleStopSnapshot, idleStopSnapshot.members[0], idleStopCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine idleStopEngine;
     bool const idleStopRegistered =
         idleStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(
@@ -32430,7 +32490,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext driftStopContext(
         driftStopSnapshot, driftStopSnapshot.members[0], driftStopCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine driftStopEngine;
     bool const driftStopRegistered =
         driftStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(
@@ -32493,7 +32553,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext activeCastStopContext(
         activeCastStopSnapshot, activeCastStopSnapshot.members[0],
         activeCastStopCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
     PartyBotEngine activeCastStopEngine;
     bool const activeCastStopRegistered =
         activeCastStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(

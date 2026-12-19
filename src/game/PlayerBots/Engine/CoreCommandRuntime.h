@@ -20,6 +20,12 @@ struct CoreFollowActionResult
     char const* reason = "follow_party_member_host_capability_unavailable";
 };
 
+struct CoreCommandResult
+{
+    ActionResult result = ActionResult::Impossible;
+    char const* reason = "core_command_capability_unavailable";
+};
+
 class CoreCommandRuntime
 {
 public:
@@ -77,6 +83,24 @@ public:
     }
     virtual bool StartClearIdleTarget(CoreCommandContext const&, Guid)
     { return false; }
+
+    // Exact-victim melee stop: retain live Useless/Impossible/Failed distinctions.
+    virtual CoreCommandResult InspectStopAutoAttack(
+        CoreCommandContext const&, Guid) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "stop_auto_attack_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartStopAutoAttack(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "stop_auto_attack_command_unavailable";
+        return result;
+    }
 
     // Optional host capability used by the Engine's generic group-resurrection
     // action. Core/PartyBotAI owns spellbook and class-specific cast checks.

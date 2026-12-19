@@ -128,6 +128,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -159,6 +160,25 @@ if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime
 fi
 if grep -nE 'IsLiveCrowdControlProtected|CanAttack|SetSelectionGuid|GetSelectionGuid|GetTargetGuid' "$select_target_action"; then
     echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
+    exit 1
+fi
+stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
+if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
+   ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||
+   ! grep -Fq "InspectStopAutoAttack" "$partybot_ai_header" ||
+   ! grep -Fq "StartStopAutoAttack" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectStopAutoAttack" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartStopAutoAttack" "$partybot_ai_source" ||
+   ! grep -Fq "InspectStopAutoAttack" "$core_combat_simulator_source" ||
+   ! grep -Fq "StartStopAutoAttack" "$core_combat_simulator_source" ||
+   ! grep -Fq "AttackStop()" "$partybot_ai_source" ||
+   ! grep -Fq "AttackStop()" "$core_combat_simulator_source" ||
+   ! grep -Fq "CURRENT_FIRST_NON_MELEE_SPELL" "$partybot_ai_source" ||
+   ! grep -Fq "CURRENT_FIRST_NON_MELEE_SPELL" "$core_combat_simulator_source" ||
+   ! grep -Fq "GetAttackers()" "$partybot_ai_source" ||
+   ! grep -Fq "GetAttackers()" "$core_combat_simulator_source" ||
+   grep -nE "AttackStop|GetVictim|GetAttackers|HasUnitState|GetCurrentSpell|GetThreatManager" "$stop_auto_attack_action"; then
+    echo "::error::StopAutoAttack must use a GUID-only Engine command and matching owning-Map host implementations."
     exit 1
 fi
 # The Core-backed simulator host must implement the same GUID-only target

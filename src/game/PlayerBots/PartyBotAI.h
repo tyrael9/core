@@ -193,6 +193,12 @@ public:
     bool StartClearIdleTarget(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedSelectionGuid) final;
+    PartyBotEngine::CoreCommandResult InspectStopAutoAttack(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedVictimGuid) const final;
+    PartyBotEngine::CoreCommandResult StartStopAutoAttack(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;

@@ -9,6 +9,7 @@
 #include "CoreActionRuntime.h"
 #include "ClearIdleTargetAction.h"
 #include "SelectHostileTargetAction.h"
+#include "StopAutoAttackAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -971,6 +972,17 @@ public:
             return false;
         return selectTargetStartSucceeds;
     }
+    CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override {
+        ++stopAutoAttackInspectCalls; observedStopAutoAttackVictimGuid=victimGuid;
+        observedStopAutoAttackBotGuid=context.bot.guid; observedStopAutoAttackMapId=context.snapshot.mapId;
+        observedStopAutoAttackNowMs=context.nowMs;
+        CoreCommandResult x; x.result=stopAutoAttackInspectResult; x.reason=stopAutoAttackInspectReason; return x;
+    }
+    CoreCommandResult StartStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) override {
+        ++stopAutoAttackStartCalls; startedStopAutoAttackVictimGuid=victimGuid;
+        startedStopAutoAttackBotGuid=context.bot.guid;
+        CoreCommandResult x; x.result=stopAutoAttackStartResult; x.reason=stopAutoAttackStartReason; return x;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -1014,6 +1026,15 @@ public:
     mutable std::uint32_t observedSelectTargetMapId = 0;
     mutable std::uint32_t observedSelectTargetNowMs = 0;
     Guid startedSelectTargetGuid = 0;
+    mutable std::uint32_t stopAutoAttackInspectCalls=0;
+    std::uint32_t stopAutoAttackStartCalls=0;
+    ActionResult stopAutoAttackInspectResult=ActionResult::Success;
+    char const* stopAutoAttackInspectReason="test_stop_auto_attack_preflight_passed";
+    ActionResult stopAutoAttackStartResult=ActionResult::Success;
+    char const* stopAutoAttackStartReason="stop_auto_attack_stopped_expected_victim";
+    mutable Guid observedStopAutoAttackVictimGuid=0, observedStopAutoAttackBotGuid=0;
+    mutable std::uint32_t observedStopAutoAttackMapId=0, observedStopAutoAttackNowMs=0;
+    Guid startedStopAutoAttackVictimGuid=0, startedStopAutoAttackBotGuid=0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1342,6 +1363,41 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     assert(vetoed.reason == "select_hostile_target_not_attackable");
     assert(runtime.selectTargetStartCalls == 1);
     assert(runtime.resolveCalls == 0);
+}
+
+void TestStopAutoAttackActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot; snapshot.groupId=53; snapshot.mapId=35; snapshot.instanceId=103; snapshot.epoch=11;
+    PartyMemberSnapshot bot; bot.guid=13; bot.mapId=snapshot.mapId; bot.instanceId=snapshot.instanceId;
+    bot.online=true; bot.alive=true; bot.isPlayerBot=true; bot.victimGuid=24; bot.selectionGuid=24;
+    snapshot.members.push_back(bot);
+    PartyCoordinator coordinator; DecisionContext context(snapshot,snapshot.members.front(),coordinator,1800);
+    TestCoreActionRuntime runtime; context.coreActionRuntime=&runtime; assert(context.coreActionResolver==nullptr);
+    StopAutoAttackAction action; ActionCandidate candidate; candidate.actionId=707; std::string reason;
+    assert(action.IsPossible(context,candidate,reason)); assert(action.IsUseful(context,candidate,reason));
+    ActionExecutionResult const started=action.ExecuteDetailed(context,candidate);
+    assert(started.result==ActionResult::Success&&started.reason=="stop_auto_attack_stopped_expected_victim");
+    assert(runtime.stopAutoAttackInspectCalls==2&&runtime.stopAutoAttackStartCalls==1);
+    assert(runtime.observedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.observedStopAutoAttackBotGuid==bot.guid);
+    assert(runtime.observedStopAutoAttackMapId==snapshot.mapId&&runtime.observedStopAutoAttackNowMs==context.nowMs);
+    assert(runtime.startedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.startedStopAutoAttackBotGuid==bot.guid);
+    assert(runtime.resolveCalls==0);
+    runtime.stopAutoAttackInspectResult=ActionResult::Useless;
+    runtime.stopAutoAttackInspectReason="stop_auto_attack_melee_already_stopped"; candidate.actionId=708;
+    ActionExecutionResult const useless=action.ExecuteDetailed(context,candidate);
+    assert(useless.result==ActionResult::Useless&&useless.reason=="stop_auto_attack_melee_already_stopped");
+    assert(runtime.stopAutoAttackStartCalls==1&&runtime.resolveCalls==0);
+    runtime.stopAutoAttackInspectResult=ActionResult::Impossible;
+    runtime.stopAutoAttackInspectReason="stop_auto_attack_live_victim_mismatch"; candidate.actionId=709;
+    ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
+    assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_auto_attack_live_victim_mismatch");
+    assert(runtime.stopAutoAttackStartCalls==1&&runtime.resolveCalls==0);
+    runtime.stopAutoAttackInspectResult=ActionResult::Success;
+    runtime.stopAutoAttackStartResult=ActionResult::Failed;
+    runtime.stopAutoAttackStartReason="stop_auto_attack_postcondition_failed"; candidate.actionId=710;
+    ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
+    assert(failed.result==ActionResult::Failed&&failed.reason=="stop_auto_attack_postcondition_failed");
+    assert(runtime.stopAutoAttackStartCalls==2&&runtime.resolveCalls==0);
 }
 
 void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
@@ -12925,6 +12981,7 @@ int main() {
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();
+    TestStopAutoAttackActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

@@ -1777,6 +1777,9 @@ if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "mapLifetimeGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "NotifyPointMovementTerminal(event)" <<<"$move_point_terminal_block" ||
    ! grep -Fq "movePointContext.coreActionResolver == nullptr" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "outOfBoundsReport" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "move_point_live_actor_or_destination_invalid" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "outOfBoundsNoSideEffect" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "AddPointMovementTerminalListener" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "movePointReached" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "movePointActionId" <<<"$move_point_sim_fixture" ||

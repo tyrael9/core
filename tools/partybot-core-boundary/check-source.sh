@@ -132,6 +132,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -267,6 +268,36 @@ if [[ -z "$simulator_runtime_block" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: AttackTargetAction is resolver-free and production/simulator hosts own native Attack validation."
+
+face_target_action="$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
+production_face_target_block="$(sed -n '/PartyBotAI::InspectFaceTarget(/,/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/p' "$partybot_ai_source")"
+face_fixture_contexts="$(
+    sed -n '/DecisionContext faceContext(/,/PartyBotEngine faceEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext faceFriendlyContext(/,/PartyBotEngine faceFriendlyEngine/p' "$core_combat_simulator_source"
+    sed -n '/DecisionContext faceMovingContext(/,/DecisionReport faceMovingReport/p' "$core_combat_simulator_source"
+)"
+if ! grep -Fq "InspectFaceTarget" "$command_runtime" ||
+   ! grep -Fq "StartFaceTarget" "$command_runtime" ||
+   ! grep -Fq "InspectFaceTarget" "$partybot_ai_header" ||
+   ! grep -Fq "StartFaceTarget" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectFaceTarget" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartFaceTarget" "$partybot_ai_source" ||
+   ! grep -Fq "actor->SetFacingToObject(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "actor->CanAttack(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "actor->IsFacingTarget(target)" <<<"$production_face_target_block" ||
+   ! grep -Fq "InspectFaceTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartFaceTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->SetFacingToObject(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->CanAttack(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "actor->IsFacingTarget(target)" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "&actionRuntime, nullptr);" <<<"$face_fixture_contexts" ||
+   grep -Fq "&actionRuntime, &actionRuntime);" <<<"$face_fixture_contexts" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|SetFacingToObject|IsFacingTarget|CanAttack|GetMap|GetMotionMaster|SetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$face_target_action"; then
+    echo "::error::FaceTargetAction must be a resolver-free GUID command; live Core facing validation belongs to both owning-Map hosts, and simulator fixtures must omit the object resolver."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: FaceTargetAction is resolver-free; production/simulator hosts own live target checks and native facing, with no object resolver in its fixtures."
 
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||
    ! grep -Fq "bool const partyBotSimulator = false;" "$master_source" ||

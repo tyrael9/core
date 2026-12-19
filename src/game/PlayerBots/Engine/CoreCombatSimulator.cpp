@@ -2632,6 +2632,156 @@ public:
         return result;
     }
 
+    CoreCommandResult InspectClearStaleTarget(
+        CoreCommandContext const& context, Guid expectedSelectionGuid) const override
+    {
+        auto reject = [](ActionResult result, char const* reason)
+        {
+            CoreCommandResult value;
+            value.result = result;
+            value.reason = reason;
+            return value;
+        };
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive || !context.bot.guid ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            !expectedSelectionGuid || expectedSelectionGuid == context.bot.guid ||
+            expectedSelectionGuid == context.bot.victimGuid ||
+            context.bot.selectionGuid != expectedSelectionGuid)
+            return reject(ActionResult::Impossible,
+                          "clear_stale_target_actor_or_selection_mismatch");
+
+        ObjectGuid const expectedSelection(expectedSelectionGuid);
+        if (!expectedSelection.IsUnit())
+            return reject(ActionResult::Impossible,
+                          "clear_stale_target_selection_not_unit");
+
+        if (context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId)
+            return reject(ActionResult::Impossible,
+                          "clear_stale_target_snapshot_map_context_invalid");
+
+        if (actor->GetSelectionGuid().GetRawValue() != expectedSelectionGuid ||
+            actor->GetTargetGuid().GetRawValue() != expectedSelectionGuid)
+            return reject(ActionResult::Impossible,
+                          "clear_stale_target_actor_or_selection_mismatch");
+
+        Unit* const liveVictim = actor->GetVictim();
+        Guid const liveVictimGuid = liveVictim
+            ? liveVictim->GetObjectGuid().GetRawValue() : 0;
+        if (liveVictimGuid != context.bot.victimGuid ||
+            actor->IsInCombat() != context.bot.inCombat)
+            return reject(ActionResult::Impossible,
+                          "clear_stale_target_combat_snapshot_mismatch");
+
+        if (liveVictimGuid == expectedSelectionGuid)
+            return reject(ActionResult::Useless,
+                          "clear_stale_target_is_current_victim");
+
+        if (!actor->IsInCombat() && !liveVictim)
+            return reject(ActionResult::Useless,
+                          "clear_stale_target_idle_owned_by_clear_idle_action");
+
+        Unit* const selected = m_map.GetUnit(expectedSelection);
+        if (selected && selected->IsInWorld() &&
+            selected->GetMap() == &m_map &&
+            selected->GetMapId() == context.snapshot.mapId &&
+            selected->GetInstanceId() == context.snapshot.instanceId &&
+            selected->IsAlive())
+            return reject(ActionResult::Useless,
+                          "clear_stale_target_selection_still_resolves_live");
+
+        for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+             spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        {
+            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+                return reject(ActionResult::Useless,
+                              "clear_stale_target_spell_in_progress");
+        }
+
+        return reject(ActionResult::Success,
+                      "clear_stale_target_live_preflight_passed");
+    }
+
+    CoreCommandResult StartClearStaleTarget(
+        CoreCommandContext const& context, Guid expectedSelectionGuid) override
+    {
+        CoreCommandResult const preflight =
+            InspectClearStaleTarget(context, expectedSelectionGuid);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        ObjectGuid const expectedSelection(expectedSelectionGuid);
+        if (!actor || actor->GetMap() != &m_map ||
+            actor->GetSelectionGuid() != expectedSelection ||
+            actor->GetTargetGuid() != expectedSelection)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Failed;
+            failed.reason = "clear_stale_target_live_context_lost_before_command";
+            return failed;
+        }
+
+        Unit* const selectedBefore = m_map.GetUnit(expectedSelection);
+        uint32 const selectedHealthBefore = selectedBefore
+            ? selectedBefore->GetHealth() : 0;
+        Unit* const victimBefore = actor->GetVictim();
+        bool const combatBefore = actor->IsInCombat();
+        bool const meleeBefore = actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+        bool const victimAttackerReferenceBefore = victimBefore &&
+            std::find(victimBefore->GetAttackers().begin(),
+                      victimBefore->GetAttackers().end(), actor) !=
+                victimBefore->GetAttackers().end();
+        Creature* const victimCreature = victimBefore
+            ? victimBefore->ToCreature() : nullptr;
+        bool const tracksThreat =
+            victimCreature && victimCreature->CanHaveThreatList();
+        float const victimThreatBefore = tracksThreat
+            ? victimCreature->GetThreatManager().getThreat(actor) : 0.0f;
+
+        actor->SetSelectionGuid(ObjectGuid());
+
+        Unit* const selectedAfter = m_map.GetUnit(expectedSelection);
+        uint32 const selectedHealthAfter = selectedAfter
+            ? selectedAfter->GetHealth() : 0;
+        bool const cleared = actor->GetSelectionGuid().IsEmpty() &&
+            actor->GetTargetGuid().IsEmpty();
+        bool const combatPreserved = actor->GetVictim() == victimBefore &&
+            actor->IsInCombat() == combatBefore &&
+            actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING) == meleeBefore;
+        bool const selectedTargetPreserved =
+            selectedAfter == selectedBefore &&
+            selectedHealthAfter == selectedHealthBefore;
+        bool const victimAttackerReferenceAfter = victimBefore &&
+            std::find(victimBefore->GetAttackers().begin(),
+                      victimBefore->GetAttackers().end(), actor) !=
+                victimBefore->GetAttackers().end();
+        float const victimThreatAfter = tracksThreat
+            ? victimCreature->GetThreatManager().getThreat(actor) : 0.0f;
+        bool const victimThreatPreserved =
+            !tracksThreat || std::fabs(victimThreatAfter - victimThreatBefore) <= 0.001f;
+
+        bool const passed = cleared && combatPreserved && selectedTargetPreserved &&
+            victimAttackerReferenceAfter == victimAttackerReferenceBefore &&
+            victimThreatPreserved;
+        CoreCommandResult result;
+        result.result = passed ? ActionResult::Success : ActionResult::Failed;
+        result.reason = passed
+            ? "clear_stale_target_cleared_selection_preserving_combat"
+            : "clear_stale_target_postcondition_failed";
+        return result;
+    }
+
     // Match the production PartyBotAI host contract: Engine supplies only a
     // target GUID; the simulator re-resolves and validates live Core state on
     // its owning Map before allowing the selection command.

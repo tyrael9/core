@@ -320,6 +320,12 @@ if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
    ! grep -Fq "actor->GetVictim()" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "actor->IsInCombat()" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "InspectClearStaleTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartClearStaleTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(expectedSelection)' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->SetSelectionGuid(ObjectGuid())' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->GetCurrentSpell' <<<"$simulator_runtime_block" ||
+   ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$simulator_runtime_block" ||
    ! grep -Fq '&actionRuntime, nullptr, &actionRuntime, nullptr);' <<<"$clear_stale_fixture_contexts" ||
    grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime);' <<<"$clear_stale_fixture_contexts" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ObjectGuid|SetSelectionGuid|GetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|GetMap|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$clear_stale_target_action"; then

@@ -240,6 +240,12 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
         float followDistance, float followAngle) final;
+    PartyBotEngine::CoreCommandResult InspectMoveDistance(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid, float distance) const final;
+    PartyBotEngine::CoreCommandResult StartMoveDistance(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid targetGuid, float distance) final;
     PartyBotEngine::CoreCommandResult InspectChaseTarget(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, float chaseDistance,

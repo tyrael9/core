@@ -42641,12 +42641,56 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const alreadyThereNoOp = alreadyTherePossible &&
         !movePointAction->IsUseful(
             movePointContext, alreadyThereCandidate, alreadyThereReason);
+    // Map bounds are a live Core concern, not an Engine snapshot rule.
+    // Keep the finite scalar intent eligible, then require the owning-Map
+    // InspectMovePoint command to reject it before issuing any movement.
     ActionCandidate outOfBoundsCandidate = movePointCandidate;
     outOfBoundsCandidate.destinationX = MAP_HALFSIZE + 1.0f;
     std::string outOfBoundsReason;
-    bool const outOfBoundsDestinationRejected =
-        !movePointAction->IsPossible(
-            movePointContext, outOfBoundsCandidate, outOfBoundsReason);
+    bool const outOfBoundsSnapshotEligible = movePointAction->IsPossible(
+        movePointContext, outOfBoundsCandidate, outOfBoundsReason);
+    bool const outOfBoundsSnapshotUseful = movePointAction->IsUseful(
+        movePointContext, outOfBoundsCandidate, outOfBoundsReason);
+    CandidateEvaluation outOfBoundsEvaluation;
+    outOfBoundsEvaluation.candidate = outOfBoundsCandidate;
+    outOfBoundsEvaluation.status = CandidateStatus::Selected;
+    outOfBoundsEvaluation.threatImpact = movePointAction->EstimateThreatImpact(
+        movePointContext, outOfBoundsCandidate);
+    DecisionReport outOfBoundsReport;
+    outOfBoundsReport.candidates.push_back(outOfBoundsEvaluation);
+    outOfBoundsReport.selectedIndices.push_back(0);
+    MovementGenerator const* const outOfBoundsMovementBefore =
+        healer->GetMotionMaster()->GetCurrent();
+    ObjectGuid const outOfBoundsSelectionBefore = healer->GetSelectionGuid();
+    ObjectGuid const outOfBoundsTargetBefore = healer->GetTargetGuid();
+    Unit* const outOfBoundsVictimBefore = healer->GetVictim();
+    bool const outOfBoundsCombatBefore = healer->IsInCombat();
+    uint32 const outOfBoundsHealthBefore = healer->GetHealth();
+    Powers const outOfBoundsPowerType = healer->GetPowerType();
+    uint32 const outOfBoundsPowerBefore = healer->GetPower(outOfBoundsPowerType);
+    if (movePointRegistered && outOfBoundsSnapshotEligible &&
+        outOfBoundsSnapshotUseful)
+        engine.ExecuteSelected(movePointContext, outOfBoundsReport);
+    CandidateEvaluation const* outOfBoundsResult =
+        outOfBoundsReport.candidates.empty()
+            ? nullptr : &outOfBoundsReport.candidates[0];
+    bool const outOfBoundsNoSideEffect = outOfBoundsResult &&
+        healer->GetMotionMaster()->GetCurrent() == outOfBoundsMovementBefore &&
+        healer->GetMotionMaster()->GetCurrentMovementGeneratorType() !=
+            POINT_MOTION_TYPE &&
+        movementTerminalListener->events.empty() &&
+        healer->GetSelectionGuid() == outOfBoundsSelectionBefore &&
+        healer->GetTargetGuid() == outOfBoundsTargetBefore &&
+        healer->GetVictim() == outOfBoundsVictimBefore &&
+        healer->IsInCombat() == outOfBoundsCombatBefore &&
+        healer->GetHealth() == outOfBoundsHealthBefore &&
+        healer->GetPower(outOfBoundsPowerType) == outOfBoundsPowerBefore;
+    bool const outOfBoundsDestinationRejected = outOfBoundsResult &&
+        outOfBoundsResult->status == CandidateStatus::ExecutionFailed &&
+        outOfBoundsResult->actionResult == ActionResult::Impossible &&
+        outOfBoundsResult->reason ==
+            "move_point_live_actor_or_destination_invalid" &&
+        outOfBoundsNoSideEffect;
 
     // A currently active Point generator is unrelated movement and must not
     // be replaced by this action, even when the requested destination differs.
@@ -42761,7 +42805,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const movePointFixturePassed =
         movePointRegistered && movePointResolverFree &&
         movePointSnapshotEligible && movePointUseful && alreadyThereNoOp &&
-        outOfBoundsDestinationRejected &&
+        outOfBoundsSnapshotEligible && outOfBoundsSnapshotUseful &&
+        outOfBoundsDestinationRejected && outOfBoundsNoSideEffect &&
         unrelatedMovementRejected && unrelatedMovementPreserved &&
         movePointAccepted && movePointReached && movePointStatePreserved;
 
@@ -42771,10 +42816,12 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
     sLog.Out(LOG_BASIC, movePointFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsRejected=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
+        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsSnapshotEligible=%u outOfBoundsRejected=%u outOfBoundsNoSideEffect=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
         movePointRegistered ? 1u : 0u, movePointResolverFree ? 1u : 0u,
         movePointSnapshotEligible ? 1u : 0u, alreadyThereNoOp ? 1u : 0u,
+        outOfBoundsSnapshotEligible ? 1u : 0u,
         outOfBoundsDestinationRejected ? 1u : 0u,
+        outOfBoundsNoSideEffect ? 1u : 0u,
         unrelatedMovementRejected ? 1u : 0u,
         unrelatedMovementPreserved ? 1u : 0u,
         movePointAccepted ? 1u : 0u, movePointReached ? 1u : 0u,

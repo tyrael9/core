@@ -10,7 +10,7 @@ namespace PartyBotEngine
 {
 // Face the currently selected hostile using Core's native facing-only spline.
 // Snapshot geometry remains policy; the owning-Map host owns all live Core
-// reads and invokes the ordinary SetFacingToObject API.
+// reads and invokes the ordinary native facing command.
 class FaceTargetAction final : public CoreCommandAction
 {
 public:

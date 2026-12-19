@@ -2502,6 +2502,73 @@ public:
             correlation);
     }
 
+    // Match the production PartyBotAI host contract: Engine supplies only a
+    // target GUID; the simulator re-resolves and validates live Core state on
+    // its owning Map before allowing the selection command.
+    char const* GetSelectHostileTargetPreflightRejectionReason(
+        CoreCommandContext const& context, Guid targetGuid) const override
+    {
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive ||
+            !context.bot.guid ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            !targetGuid || targetGuid == context.bot.guid)
+            return "simulator_select_hostile_target_actor_context_invalid";
+
+        if (context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId)
+            return "simulator_select_hostile_target_snapshot_context_invalid";
+
+        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
+        if (!target || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetObjectGuid().GetRawValue() != targetGuid ||
+            target->GetMap() != &m_map ||
+            target->GetMapId() != context.snapshot.mapId ||
+            target->GetInstanceId() != context.snapshot.instanceId)
+            return "simulator_select_hostile_target_live_target_invalid";
+
+        if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+            (target->ToCreature() && target->ToCreature()->IsInEvadeMode()))
+            return "simulator_select_hostile_target_not_attackable";
+
+        if (target->HasBreakableByDamageCrowdControlAura() ||
+            target->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
+            target->HasAuraType(SPELL_AURA_MOD_FEAR) ||
+            target->HasAuraType(SPELL_AURA_MOD_STUN) ||
+            target->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+            target->IsPolymorphed())
+            return "simulator_select_hostile_target_crowd_control_protected";
+
+        if (!actor->CanAttack(target))
+            return "simulator_select_hostile_target_not_attackable";
+
+        return nullptr;
+    }
+
+    bool StartSelectHostileTarget(
+        CoreCommandContext const& context, Guid targetGuid) override
+    {
+        if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+            return false;
+
+        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !target || actor->GetMap() != &m_map ||
+            target->GetMap() != &m_map ||
+            target->GetObjectGuid().GetRawValue() != targetGuid)
+            return false;
+
+        actor->SetSelectionGuid(target->GetObjectGuid());
+        return actor->GetSelectionGuid().GetRawValue() == targetGuid &&
+            actor->GetTargetGuid().GetRawValue() == targetGuid;
+    }
+
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         CoreCommandContext const& context, Guid mainTankGuid,
         Guid targetGuid) const override

@@ -161,6 +161,22 @@ if grep -nE 'IsLiveCrowdControlProtected|CanAttack|SetSelectionGuid|GetSelection
     echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
     exit 1
 fi
+# The Core-backed simulator host must implement the same GUID-only target
+# selection capability as PartyBotAI; the default fail-closed runtime methods
+# would otherwise make F64b and the MainTank handoff fixtures fail after the
+# Engine action was migrated off CoreActionResolver.
+simulator_runtime_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+simulator_runtime_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$simulator_runtime_source")"
+if [[ -z "$simulator_runtime_block" ]] ||
+   ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq "StartSelectHostileTarget(" <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'target->CanAttack' <<<"$simulator_runtime_block" ||
+   ! grep -Fq 'actor->SetSelectionGuid' <<<"$simulator_runtime_block"; then
+    echo "::error::SimulatorCoreActionRuntime must implement live GUID resolution, attackability preflight and native target selection."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production and simulator hosts implement the GUID-only hostile-selection command."
 echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
 
 if ! grep -B1 -F '#include "PlayerBots/Engine/CoreCombatSimulator.h"' "$master_source" | grep -Fq "#ifdef PARTYBOT_CORE_SIMULATOR" ||

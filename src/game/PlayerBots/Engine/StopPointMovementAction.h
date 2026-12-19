@@ -7,7 +7,7 @@ namespace PartyBotEngine
 {
 // Cancel only the exact Bot-owned point-movement request copied into the value
 // snapshot. The Engine sends GUID/request/point identities; the owning-Map host
-// validates the live generator and invokes ordinary MotionMaster expiry.
+// validates the live generator and invokes the host's native expiry operation.
 class StopPointMovementAction final : public CoreCommandAction
 {
 public:

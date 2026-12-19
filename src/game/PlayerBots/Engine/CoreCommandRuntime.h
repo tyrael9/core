@@ -53,6 +53,26 @@ public:
         return result;
     }
 
+    // Face an already-selected hostile using Core's native orientation spline.
+    // Engine supplies only the hostile GUID; the owning-Map host resolves and
+    // revalidates live state before calling SetFacingToObject.
+    virtual CoreCommandResult InspectFaceTarget(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "face_target_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartFaceTarget(
+        CoreCommandContext const&, Guid)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "face_target_command_unavailable";
+        return result;
+    }
+
     // Resolve the Engine association for a Core-owned SpellRuntimeId without
     // exposing the PartyBot observer registry to Engine actions. Implementations
     // must validate the actor against their current owning-Map binding.

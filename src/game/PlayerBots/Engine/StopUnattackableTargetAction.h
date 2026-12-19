@@ -6,7 +6,7 @@ namespace PartyBotEngine
 {
 // Detach only the current victim when the value snapshot says it is no longer
 // attackable. The owning-Map host re-resolves the expected GUID and repeats the
-// live Core targetability check immediately before native AttackStop().
+// live Core targetability check immediately before issuing the detach command.
 class StopUnattackableTargetAction final : public CoreCommandAction
 {
 public:

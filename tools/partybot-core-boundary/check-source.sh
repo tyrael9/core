@@ -138,6 +138,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
     "$ROOT/src/game/PlayerBots/Engine/StopStaleChaseAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -1708,3 +1709,39 @@ fi
 echo "[CoreBoundary] PASS: ChaseTargetAction is resolver-free; owning-Map hosts own live preflight and native MoveChase, with regressions for Follow, reachability, movement and cast safety."
 
 echo "[CoreBoundary] PASS: passive observer contract tests"
+
+
+move_distance_action="$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
+move_distance_production_block="$(sed -n '/PartyBotAI::InspectMoveDistance(/,/PartyBotAI::InspectChaseTarget(/p' "$partybot_ai_source")"
+move_distance_simulator_block="$(sed -n '/CoreCommandResult InspectMoveDistance(/,/CoreCommandResult InspectChaseTarget(/p' "$core_combat_simulator_source")"
+move_distance_fixture="$(sed -n '/bool RunEngineCoreMoveDistanceSmokeTest(Map& map)/,/bool RunEngineCoreDpsAssistSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+move_distance_pure_test="$(sed -n '/void TestMoveDistanceActionUsesResolverFreeCommand()/,/void TestChaseTargetActionUsesResolverFreeCommand()/p' "$engine_tests")"
+if ! grep -Fq "InspectMoveDistance" "$command_runtime" ||
+   ! grep -Fq "StartMoveDistance" "$command_runtime" ||
+   ! grep -Fq "InspectMoveDistance" "$partybot_ai_header" ||
+   ! grep -Fq "StartMoveDistance" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectMoveDistance" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartMoveDistance" "$partybot_ai_source" ||
+   ! grep -Fq "InspectMoveDistance(" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "StartMoveDistance(" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "MoveDistance(target, distance)" <<<"$move_distance_production_block" ||
+   ! grep -Fq "MoveDistance(target, distance)" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "DISTANCING_MOTION_TYPE" <<<"$move_distance_production_block" ||
+   ! grep -Fq "DISTANCING_MOTION_TYPE" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "preservedMovementRemains" <<<"$move_distance_production_block" ||
+   ! grep -Fq "preservedMovementRemains" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "move_distance_follow_target_stale" <<<"$move_distance_production_block" ||
+   ! grep -Fq "move_distance_follow_target_stale" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "move_distance_chase_does_not_match_current_victim" <<<"$move_distance_production_block" ||
+   ! grep -Fq "move_distance_chase_does_not_match_current_victim" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "GetCurrentSpell" <<<"$move_distance_production_block" ||
+   ! grep -Fq "GetCurrentSpell" <<<"$move_distance_simulator_block" ||
+   [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$move_distance_fixture")" -ne 4 ]] ||
+   grep -Fq '&actionRuntime, &actionRuntime);' <<<"$move_distance_fixture" ||
+   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_distance_pure_test" ||
+   ! grep -Fq "TestMoveDistanceActionUsesResolverFreeCommand();" "$engine_tests" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MoveDistance\(|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|IsValidMapCoord|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$move_distance_action"; then
+    echo "::error::MoveDistanceAction must be a resolver-free GUID/distance command; owning-Map hosts must preserve native Distancing stacking, exact underlying-generator restore and movement safety."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: MoveDistanceAction is resolver-free; owning-Map hosts own geometry and native MoveDistance, preserving the exact underlying Chase/Follow generator."

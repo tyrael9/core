@@ -16,6 +16,7 @@
 #include "StopChaseAction.h"
 #include "StopStaleChaseAction.h"
 #include "ChaseTargetAction.h"
+#include "MoveDistanceAction.h"
 #include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
@@ -1105,6 +1106,35 @@ public:
         result.reason = stopPointStartReason;
         return result;
     }
+    CoreCommandResult InspectMoveDistance(
+        CoreCommandContext const& context, Guid targetGuid, float distance) const override
+    {
+        ++moveDistanceInspectCalls;
+        observedMoveDistanceGuid = targetGuid;
+        observedMoveDistanceBotGuid = context.bot.guid;
+        observedMoveDistanceMapId = context.snapshot.mapId;
+        observedMoveDistanceNowMs = context.nowMs;
+        observedMoveDistanceDistance = distance;
+        CoreCommandResult result;
+        result.result = moveDistanceInspectResult;
+        result.reason = moveDistanceInspectReason;
+        return result;
+    }
+    CoreCommandResult StartMoveDistance(
+        CoreCommandContext const& context, Guid targetGuid, float distance) override
+    {
+        ++moveDistanceStartCalls;
+        startedMoveDistanceGuid = targetGuid;
+        startedMoveDistanceBotGuid = context.bot.guid;
+        startedMoveDistanceDistance = distance;
+        CoreCommandResult const current = InspectMoveDistance(context, targetGuid, distance);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = moveDistanceStartResult;
+        result.reason = moveDistanceStartReason;
+        return result;
+    }
     CoreCommandResult InspectChaseTarget(
         CoreCommandContext const& context, Guid targetGuid,
         float chaseDistance, float chaseAngle) const override
@@ -1313,6 +1343,21 @@ public:
     mutable std::uint32_t observedStopUnattackableNowMs = 0;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    mutable std::uint32_t moveDistanceInspectCalls = 0;
+    std::uint32_t moveDistanceStartCalls = 0;
+    ActionResult moveDistanceInspectResult = ActionResult::Success;
+    char const* moveDistanceInspectReason = "move_distance_live_preflight_passed";
+    ActionResult moveDistanceStartResult = ActionResult::Success;
+    char const* moveDistanceStartReason =
+        "move_distance_core_request_accepted_over_preserved_targeted_movement";
+    mutable Guid observedMoveDistanceGuid = 0;
+    mutable Guid observedMoveDistanceBotGuid = 0;
+    mutable std::uint32_t observedMoveDistanceMapId = 0;
+    mutable std::uint32_t observedMoveDistanceNowMs = 0;
+    mutable float observedMoveDistanceDistance = 0.0f;
+    Guid startedMoveDistanceGuid = 0;
+    Guid startedMoveDistanceBotGuid = 0;
+    float startedMoveDistanceDistance = 0.0f;
     mutable std::uint32_t chaseTargetInspectCalls = 0;
     std::uint32_t chaseTargetStartCalls = 0;
     ActionResult chaseTargetInspectResult = ActionResult::Success;
@@ -1646,6 +1691,90 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 
 
+
+
+void TestMoveDistanceActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 56;
+    snapshot.mapId = 38;
+    snapshot.instanceId = 106;
+    snapshot.epoch = 14;
+    PartyMemberSnapshot bot;
+    bot.guid = 16;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.victimGuid = 27;
+    bot.x = 0.0f;
+    bot.y = 6.0f;
+    bot.z = 4.0f;
+    snapshot.members.push_back(bot);
+    HostileSnapshot hostile;
+    hostile.guid = 27;
+    hostile.alive = true;
+    hostile.positionValid = true;
+    hostile.x = 5.0f;
+    hostile.y = 6.0f;
+    hostile.z = 4.0f;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    MoveDistanceAction action(9.5f);
+    ActionCandidate candidate;
+    candidate.actionId = 720;
+    candidate.targetGuid = hostile.guid;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ActionExecutionResult const moved = action.ExecuteDetailed(context, candidate);
+    assert(moved.result == ActionResult::Success);
+    assert(moved.reason ==
+           "move_distance_core_request_accepted_over_preserved_targeted_movement");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.moveDistanceInspectCalls == 3);
+    assert(runtime.moveDistanceStartCalls == 1);
+    assert(runtime.observedMoveDistanceGuid == hostile.guid);
+    assert(runtime.observedMoveDistanceBotGuid == bot.guid);
+    assert(runtime.observedMoveDistanceMapId == snapshot.mapId);
+    assert(runtime.observedMoveDistanceNowMs == context.nowMs);
+    assert(std::fabs(runtime.observedMoveDistanceDistance - 9.5f) < 0.0001f);
+    assert(runtime.startedMoveDistanceGuid == hostile.guid);
+    assert(runtime.startedMoveDistanceBotGuid == bot.guid);
+    assert(std::fabs(runtime.startedMoveDistanceDistance - 9.5f) < 0.0001f);
+
+    candidate.actionId = 723;
+    candidate.targetGuid = 99;
+    std::uint32_t const inspectBeforeMalformed = runtime.moveDistanceInspectCalls;
+    ActionExecutionResult const malformed = action.ExecuteDetailed(context, candidate);
+    assert(malformed.result == ActionResult::Impossible);
+    assert(malformed.reason ==
+           "move_distance_snapshot_victim_or_configuration_invalid");
+    assert(runtime.moveDistanceInspectCalls == inspectBeforeMalformed);
+    assert(runtime.moveDistanceStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    candidate.targetGuid = hostile.guid;
+    runtime.moveDistanceInspectResult = ActionResult::Useless;
+    runtime.moveDistanceInspectReason = "move_distance_unrelated_movement_active";
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, candidate);
+    assert(vetoed.result == ActionResult::Useless);
+    assert(vetoed.reason == "move_distance_unrelated_movement_active");
+    assert(runtime.moveDistanceStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    MoveDistanceAction invalidNan(std::numeric_limits<float>::quiet_NaN());
+    MoveDistanceAction invalidZero(0.0f);
+    assert(!invalidNan.IsPossible(context, candidate, reason));
+    assert(!invalidZero.IsPossible(context, candidate, reason));
+}
 
 void TestChaseTargetActionUsesResolverFreeCommand()
 {
@@ -13880,6 +14009,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestMoveDistanceActionUsesResolverFreeCommand();
     TestChaseTargetActionUsesResolverFreeCommand();
     TestStopChaseActionUsesResolverFreeCommand();
     TestStopStaleChaseActionUsesResolverFreeCommand();

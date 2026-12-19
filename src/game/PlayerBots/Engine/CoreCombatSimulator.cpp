@@ -35639,7 +35639,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot followSnapshot = makeSnapshot(0xF460u);
     PartyCoordinator followCoordinator;
     DecisionContext followContext(followSnapshot, followSnapshot.members[0], followCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport followReport = engine.Evaluate(followContext);
     bool const followRosterCaptured =
         followSnapshot.FindMember(followSnapshot.members[0].followTargetGuid) != nullptr;
@@ -35681,7 +35681,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot chaseSnapshot = makeSnapshot(0xF461u);
     PartyCoordinator chaseCoordinator;
     DecisionContext chaseContext(chaseSnapshot, chaseSnapshot.members[0], chaseCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport chaseReport = engine.Evaluate(chaseContext);
     bool const chaseSelected = originalChase &&
         chaseReport.selectedIndices.size() == 1 &&
@@ -35712,7 +35712,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot pointSnapshot = makeSnapshot(0xF462u);
     PartyCoordinator pointCoordinator;
     DecisionContext pointContext(pointSnapshot, pointSnapshot.members[0], pointCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = point &&
         point->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
@@ -35734,7 +35734,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot raceSnapshot = makeSnapshot(0xF463u);
     PartyCoordinator raceCoordinator;
     DecisionContext raceContext(raceSnapshot, raceSnapshot.members[0], raceCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     DecisionReport raceReport = engine.Evaluate(raceContext);
     bool const raceSelected = raceReport.selectedIndices.size() == 1;
     bool const replacementAttack = bot->Attack(replacement.creature, true);

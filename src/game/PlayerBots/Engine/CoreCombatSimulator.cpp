@@ -42587,7 +42587,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (forcedMoveStarted && !forcedCleanupInterrupted)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
-    // F43: exercise the reusable actor-only MovePointAction. It must never
+    // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.
     PartySnapshot movePointSnapshot = snapshot;
@@ -42607,7 +42607,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext movePointContext(
         movePointSnapshot, movePointBot, *coordinator, WorldTimer::getMSTime(),
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, nullptr,
-        &engineActionAI, &engineActionAI);
+        &engineActionAI, nullptr);
     std::shared_ptr<MovePointAction> movePointAction(new MovePointAction(
         movementArrivalTolerance));
     bool const movePointRegistered = engine.RegisterAction(movePointAction);
@@ -42625,9 +42625,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     movePointCandidate.destinationZ = movePointBot.z;
 
     std::string movePointReason;
-    bool const movePointActorOnlyResolved =
-        engineActionAI.ResolveUnitContext(movePointContext, 0).IsResolved() &&
-        engineActionAI.ResolveUnitContext(movePointContext, 0).target == nullptr;
+    bool const movePointResolverFree =
+        movePointContext.coreActionResolver == nullptr;
     bool const movePointSnapshotEligible = movePointAction->IsPossible(
         movePointContext, movePointCandidate, movePointReason);
     bool const movePointUseful = movePointAction->IsUseful(
@@ -42710,7 +42709,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     uint32 const movePointHealthBefore = healer->GetHealth();
     uint32 const movePointPowerBefore = healer->GetPower(healer->GetPowerType());
 
-    if (movePointRegistered && movePointActorOnlyResolved &&
+    if (movePointRegistered && movePointResolverFree &&
         movePointSnapshotEligible && movePointUseful &&
         alreadyThereNoOp && unrelatedMovementRejected &&
         unrelatedMovementPreserved)
@@ -42760,7 +42759,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetHealth() == movePointHealthBefore &&
         healer->GetPower(healer->GetPowerType()) == movePointPowerBefore;
     bool const movePointFixturePassed =
-        movePointRegistered && movePointActorOnlyResolved &&
+        movePointRegistered && movePointResolverFree &&
         movePointSnapshotEligible && movePointUseful && alreadyThereNoOp &&
         outOfBoundsDestinationRejected &&
         unrelatedMovementRejected && unrelatedMovementPreserved &&
@@ -42773,7 +42772,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
 
     sLog.Out(LOG_BASIC, movePointFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
         "[PartyBotSimulator] MovePointAction: registered=%u actorOnly=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsRejected=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
-        movePointRegistered ? 1u : 0u, movePointActorOnlyResolved ? 1u : 0u,
+        movePointRegistered ? 1u : 0u, movePointResolverFree ? 1u : 0u,
         movePointSnapshotEligible ? 1u : 0u, alreadyThereNoOp ? 1u : 0u,
         outOfBoundsDestinationRejected ? 1u : 0u,
         unrelatedMovementRejected ? 1u : 0u,
@@ -42782,7 +42781,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         movePointStatePreserved ? 1u : 0u, movePointDistance);
     if (movePointFixturePassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: MovePointAction used an actor-only Core resolver, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival.");
+            "[PartyBotSimulator] PASS: MovePointAction used only GUID/value commands with no CoreActionResolver, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival.");
 
     // F43: cancellation is bound to the exact Engine-owned point movement
     // correlation in the value snapshot. A replaced live generator must survive

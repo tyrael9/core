@@ -139,6 +139,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/StopStaleChaseAction.h"
     "$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
     "$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -1749,3 +1750,40 @@ if ! grep -Fq "InspectMoveDistance" "$command_runtime" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: MoveDistanceAction is resolver-free; owning-Map hosts own geometry and native MoveDistance, preserving the exact underlying Chase/Follow generator."
+
+
+move_point_action="$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
+move_point_production_block="$(sed -n '/PartyBotAI::InspectMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
+move_point_start_block="$(sed -n '/PartyBotAI::StartMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
+move_point_terminal_block="$(sed -n '/void PartyBotAI::OnPointMovementFinished(/,/void PartyBotAI::OnEngineActionEvent(/p' "$partybot_ai_source")"
+move_point_sim_fixture="$(sed -n '/\/\/ F43: exercise the reusable resolver-free MovePointAction/,/\/\/ F43: cancellation is bound to the exact Engine-owned point movement/p' "$core_combat_simulator_source")"
+move_point_pure_test="$(sed -n '/void TestMovePointActionUsesResolverFreeCommand()/,/void TestMoveDistanceActionUsesResolverFreeCommand()/p' "$engine_tests")"
+if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
+   ! grep -Fq "StartMovePoint" "$command_runtime" ||
+   ! grep -Fq "InspectMovePoint" "$partybot_ai_header" ||
+   ! grep -Fq "StartMovePoint" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectMovePoint" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartMovePoint" "$partybot_ai_source" ||
+   ! grep -Fq "GenerateMovementRequestIdentity" <<<"$move_point_start_block" ||
+   ! grep -Fq "BindPointMovementRequest" <<<"$move_point_start_block" ||
+   ! grep -Fq "MovePointWithObservation" <<<"$move_point_start_block" ||
+   ! grep -Fq "GetRuntimeRequestIdentity" <<<"$move_point_start_block" ||
+   ! grep -Fq "GetPointId" <<<"$move_point_start_block" ||
+   ! grep -Fq "CancelPointMovementRequest" <<<"$move_point_start_block" ||
+   ! grep -Fq "m_activeEngineActionId != actionId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_activeEngineActionEncounterId != encounterId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_activeEngineActionTargetGuid != 0" <<<"$move_point_production_block" ||
+   ! grep -Fq "ownerBindingGeneration" <<<"$move_point_terminal_block" ||
+   ! grep -Fq "mapLifetimeGeneration" <<<"$move_point_terminal_block" ||
+   ! grep -Fq "NotifyPointMovementTerminal(event)" <<<"$move_point_terminal_block" ||
+   ! grep -Fq "movePointContext.coreActionResolver == nullptr" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "AddPointMovementTerminalListener" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "movePointReached" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "movePointActionId" <<<"$move_point_sim_fixture" ||
+   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_point_pure_test" ||
+   ! grep -Fq "TestMovePointActionUsesResolverFreeCommand();" "$engine_tests" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|PointMovementGenerator|MovePointWithObservation|MovePoint\(|GetMotionMaster|BindPointMovementRequest|Player\.h|Unit\.h|Map\.h|Spell\.h' "$move_point_action"; then
+    echo "::error::MovePointAction must be a resolver-free ActionId/PointId/value command; owning-Map host must bind an opaque Core request identity and preserve Action/Encounter, Map lifetime and Player binding correlation through its delayed typed terminal."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: MovePointAction is resolver-free; host owns request identity, Action/Encounter binding, native MovePointWithObservation and delayed Map/Player-generation-fenced terminal correlation."

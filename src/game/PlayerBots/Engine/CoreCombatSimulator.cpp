@@ -42659,6 +42659,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionReport outOfBoundsReport;
     outOfBoundsReport.candidates.push_back(outOfBoundsEvaluation);
     outOfBoundsReport.selectedIndices.push_back(0);
+    // F39's natural and forced movement terminals belong to the preceding
+    // fixture. Isolate F43's no-terminal assertion to this request window.
+    movementTerminalListener->events.clear();
     MovementGenerator const* const outOfBoundsMovementBefore =
         healer->GetMotionMaster()->GetCurrent();
     ObjectGuid const outOfBoundsSelectionBefore = healer->GetSelectionGuid();
@@ -42816,12 +42819,16 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
     sLog.Out(LOG_BASIC, movePointFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsSnapshotEligible=%u outOfBoundsRejected=%u outOfBoundsNoSideEffect=%u unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
+        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsSnapshotEligible=%u outOfBoundsRejected=%u outOfBoundsNoSideEffect=%u outOfBoundsStatus=%u outOfBoundsResult=%u outOfBoundsReason=%s outOfBoundsTerminalEvents=%zu unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
         movePointRegistered ? 1u : 0u, movePointResolverFree ? 1u : 0u,
         movePointSnapshotEligible ? 1u : 0u, alreadyThereNoOp ? 1u : 0u,
         outOfBoundsSnapshotEligible ? 1u : 0u,
         outOfBoundsDestinationRejected ? 1u : 0u,
         outOfBoundsNoSideEffect ? 1u : 0u,
+        outOfBoundsResult ? static_cast<uint32>(outOfBoundsResult->status) : 0xffffffffu,
+        outOfBoundsResult ? static_cast<uint32>(outOfBoundsResult->actionResult) : 0xffffffffu,
+        outOfBoundsResult ? outOfBoundsResult->reason.c_str() : "no_result",
+        movementTerminalListener->events.size(),
         unrelatedMovementRejected ? 1u : 0u,
         unrelatedMovementPreserved ? 1u : 0u,
         movePointAccepted ? 1u : 0u, movePointReached ? 1u : 0u,

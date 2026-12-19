@@ -11304,7 +11304,7 @@ void TestProductionFollowTriggersRetargetStopAndRecover() {
 
     snapshot.members[0].followTargetGuid = 99;
     DecisionContext staleMember(snapshot, snapshot.members[0], coordinator, 5000,
-        nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, 1000);
     candidates.clear(); follow.CollectCandidates(staleMember, candidates);
     assert(candidates.size() == 1 && candidates[0].targetGuid == snapshot.groupLeaderGuid);
@@ -11312,14 +11312,14 @@ void TestProductionFollowTriggersRetargetStopAndRecover() {
 
     snapshot.members[2].online = false;
     DecisionContext noLeaderBeforeTimeout(snapshot, snapshot.members[0], coordinator, 6000,
-        nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, InvalidFollowTargetTimeoutMs - 1);
     assert(follow.IsActive(noLeaderBeforeTimeout) && !stop.IsActive(noLeaderBeforeTimeout));
     candidates.clear();
     follow.CollectCandidates(noLeaderBeforeTimeout, candidates);
     assert(candidates.empty());
     DecisionContext noLeaderTimedOut(snapshot, snapshot.members[0], coordinator, 7000,
-        nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, InvalidFollowTargetTimeoutMs);
     assert(follow.IsActive(noLeaderTimedOut) && stop.IsActive(noLeaderTimedOut));
     candidates.clear();

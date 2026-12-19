@@ -1,5 +1,6 @@
 #include "ShadowStrategies.h"
 #include "PartyBotEngine.h"
+#include "CoreCommandRuntime.h"
 #include "TankTauntPolicy.h"
 
 #include <algorithm>

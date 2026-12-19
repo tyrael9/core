@@ -3784,7 +3784,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopChase(
         expectedVictimGuid != context.bot.chaseTargetGuid)
         return reject(ActionResult::Impossible, "stop_chase_actor_target_or_snapshot_invalid");
 
-    HostileSnapshot const* hostile = context.snapshot.FindHostile(expectedVictimGuid);
+    PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(expectedVictimGuid);
     Unit* const target = map->GetUnit(expected);
     if (!hostile || !hostile->alive || !target || !target->IsInWorld() ||
         !target->IsAlive() || target->GetObjectGuid() != expected ||

@@ -3165,7 +3165,7 @@ public:
             return reject(ActionResult::Impossible,
                           "stop_chase_actor_target_or_snapshot_invalid");
 
-        HostileSnapshot const* hostile =
+        PartyBotEngine::HostileSnapshot const* hostile =
             context.snapshot.FindHostile(expectedVictimGuid);
         Unit* const target = m_map.GetUnit(expected);
         if (!hostile || !hostile->alive || !target || !target->IsInWorld() ||

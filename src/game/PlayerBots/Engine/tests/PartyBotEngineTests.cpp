@@ -914,6 +914,28 @@ public:
         result.reason = "test_follow_command_started";
         return result;
     }
+    std::uint32_t GetResurrectionSpellId() const override {
+        ++resurrectionSpellIdReads;
+        return resurrectionSpellId;
+    }
+    bool CanResurrectGroupMember(
+        CoreCommandContext const& context, Guid targetGuid, std::uint32_t spellId) const override {
+        ++resurrectionPreflightCalls;
+        observedResurrectionTargetGuid = targetGuid;
+        observedResurrectionSpellId = spellId;
+        observedResurrectionBotGuid = context.bot.guid;
+        observedResurrectionGroupId = context.snapshot.groupId;
+        observedResurrectionNowMs = context.nowMs;
+        return canResurrectGroupMember && spellId == resurrectionSpellId;
+    }
+    bool StartGroupResurrection(
+        CoreCommandContext const& context, Guid targetGuid, std::uint32_t spellId) override {
+        ++resurrectionStartCalls;
+        startedResurrectionTargetGuid = targetGuid;
+        startedResurrectionSpellId = spellId;
+        startedResurrectionBotGuid = context.bot.guid;
+        return startResurrectionSucceeds && spellId == resurrectionSpellId;
+    }
     mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
@@ -926,6 +948,20 @@ public:
     std::uint8_t startedFollowSlot = InvalidFormationSlot;
     float startedFollowDistance = 0.0f;
     float startedFollowAngle = 0.0f;
+    mutable std::uint32_t resurrectionSpellIdReads = 0;
+    mutable std::uint32_t resurrectionPreflightCalls = 0;
+    std::uint32_t resurrectionStartCalls = 0;
+    std::uint32_t resurrectionSpellId = 0;
+    bool canResurrectGroupMember = true;
+    bool startResurrectionSucceeds = true;
+    mutable Guid observedResurrectionTargetGuid = 0;
+    mutable std::uint32_t observedResurrectionSpellId = 0;
+    mutable Guid observedResurrectionBotGuid = 0;
+    mutable std::uint32_t observedResurrectionGroupId = 0;
+    mutable std::uint32_t observedResurrectionNowMs = 0;
+    Guid startedResurrectionTargetGuid = 0;
+    std::uint32_t startedResurrectionSpellId = 0;
+    Guid startedResurrectionBotGuid = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -11127,6 +11163,37 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     ThreatImpactEstimate const estimate = action.EstimateThreatImpact(context, candidates[0]);
     assert(estimate.completeness == ThreatImpactCompleteness::NoThreat);
     assert(estimate.snapshotEpoch == snapshot.epoch);
+
+    // This action uses only a GUID-based host command and a resolver-free view.
+    TestCoreActionRuntime runtime;
+    runtime.resurrectionSpellId = 2006;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+    ActionCandidate executable = candidates[0];
+    executable.actionId = 701;
+    ActionExecutionResult const started = action.ExecuteDetailed(context, executable);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason == "resurrect_group_member_core_cast_started");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.resurrectionSpellIdReads == 2);
+    assert(runtime.resurrectionPreflightCalls == 2);
+    assert(runtime.resurrectionStartCalls == 1);
+    assert(runtime.observedResurrectionTargetGuid == corpse.guid);
+    assert(runtime.observedResurrectionSpellId == 2006);
+    assert(runtime.observedResurrectionBotGuid == caster.guid);
+    assert(runtime.observedResurrectionGroupId == snapshot.groupId);
+    assert(runtime.observedResurrectionNowMs == context.nowMs);
+    assert(runtime.startedResurrectionTargetGuid == corpse.guid);
+    assert(runtime.startedResurrectionSpellId == 2006);
+    assert(runtime.startedResurrectionBotGuid == caster.guid);
+
+    runtime.canResurrectGroupMember = false;
+    executable.actionId = 702;
+    ActionExecutionResult const vetoed = action.ExecuteDetailed(context, executable);
+    assert(vetoed.result == ActionResult::Impossible);
+    assert(vetoed.reason == "resurrect_group_member_live_preflight_rejected");
+    assert(runtime.resurrectionStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
 
     // Resurrection is only offered to a living same-shard Corpse, never a
     // released ghost, corpse-falling transition or target with a pending offer.

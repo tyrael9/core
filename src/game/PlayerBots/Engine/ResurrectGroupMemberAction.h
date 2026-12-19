@@ -1,15 +1,14 @@
 #ifndef MANGOS_PARTYBOT_RESURRECT_GROUP_MEMBER_ACTION_H
 #define MANGOS_PARTYBOT_RESURRECT_GROUP_MEMBER_ACTION_H
 
-#include "CoreAction.h"
-
+#include "CoreCommandAction.h"
 
 namespace PartyBotEngine
 {
-// Cast the Bot's learned native resurrection spell on a live same-Group Corpse.
-// Core owns the spell/cast/offer/accept lifecycle; the coordinator reservation
-// only prevents concurrent PartyBots from selecting the same corpse.
-class ResurrectGroupMemberAction final : public CoreAction
+// Send a GUID-based native resurrection command to the host. Core/PartyBotAI
+// owns live Group, corpse, Map, range, LOS, spellbook and cast validation;
+// Engine owns snapshot eligibility and reservation-aware candidate policy.
+class ResurrectGroupMemberAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -66,32 +65,29 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const& candidate) const override
     {
-        return CheckLiveState(context, candidate, resolved);
+        return CheckLiveState(context, candidate);
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
-        ActionExecutionResult result = CheckLiveState(context, candidate, resolved);
+        ActionExecutionResult result = CheckLiveState(context, candidate);
         if (result.result != ActionResult::Success)
             return result;
 
-        if (!context.coreActionRuntime ||
-            !context.coreActionRuntime->StartGroupResurrection(
-                context, candidate.targetGuid, candidate.spellId))
+        if (!context.coreActionRuntime->StartGroupResurrection(
+                context.GetCoreCommandContext(), candidate.targetGuid, candidate.spellId))
         {
             result.result = ActionResult::Failed;
             result.reason = "resurrect_group_member_core_cast_rejected";
             return result;
         }
 
-        // The host keeps the exact (caster,target) reservation until Core's
-        // Spell terminal callback; a 60-second expiry bounds missing events.
+        // Host keeps the exact (caster,target) reservation until Core's Spell
+        // terminal callback; a 60-second expiry bounds missing events.
         result.result = ActionResult::Success;
         result.reason = "resurrect_group_member_core_cast_started";
         return result;
@@ -107,17 +103,14 @@ private:
     }
 
     static ActionExecutionResult CheckLiveState(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved)
+        DecisionContext const& context, ActionCandidate const& candidate)
     {
-        if (!resolved.IsResolved() || !resolved.actor || !resolved.target ||
-            !resolved.map || !candidate.targetGuid ||
+        if (!context.coreActionRuntime || !candidate.targetGuid ||
             candidate.targetGuid == context.bot.guid ||
             context.bot.resurrectionSpellId != candidate.spellId ||
-            !context.coreActionRuntime ||
             context.coreActionRuntime->GetResurrectionSpellId() != candidate.spellId ||
             !context.coreActionRuntime->CanResurrectGroupMember(
-                context, candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandContext(), candidate.targetGuid, candidate.spellId))
             return Reject("resurrect_group_member_live_preflight_rejected");
 
         ActionExecutionResult result;

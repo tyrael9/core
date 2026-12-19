@@ -163,7 +163,7 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -p 'test_*.py' -v
 
       - name: Restore compiler cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
           key: ${{ runner.os }}-${{ runner.arch }}-ccache-${{ github.ref }}-${{ github.sha }}
@@ -189,6 +189,15 @@ jobs:
 
       - name: Build server and realm daemon
         run: cmake --build build --parallel 2
+
+      # Save immediately after the successful compile. A later Trusted simulator
+      # failure must not discard the compiler objects produced by this build.
+      - name: Save compiler cache before simulator runtime
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccache-${{ github.ref }}-${{ github.sha }}
 
       - name: Validate simulator runtime harness syntax
         run: bash -n tools/partybot-simulator/run-ci.sh

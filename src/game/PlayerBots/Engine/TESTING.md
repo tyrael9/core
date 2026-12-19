@@ -1849,3 +1849,11 @@ Trusted Push #6100 and PR-safe #6101 on `ac0d1d22` passed PartyBotEngine tests, 
 StopAutoAttackAction is a resolver-free CoreCommandAction. The pure C++14 suite verifies that Engine forwards only the snapshot victim GUID, performs no CoreActionResolver calls, refuses malformed target-bearing intents before consulting the host, and preserves Success, live Useless, stale-victim Impossible, and postcondition Failed results. The Trusted F43 Core fixture exercises normal, idle, victim-drift and active-cast cases with DecisionContext::coreActionResolver == nullptr. Production and simulator hosts independently validate owning-Map actor/victim identity, melee and non-melee-spell state, attacker reference, and native AttackStop() postconditions.
 
 Parent CI: PR-safe [#6152](https://github.com/tyrael9/core/actions/runs/50449503445) passed the ARM64/Vanilla 5875 public build. Trusted [#6151](https://github.com/tyrael9/core/actions/runs/50449499103) compiled both targets but failed the existing test-map combat=0 / CoreMapLifecycle=0 stage; later simulator suites were skipped. New-head validation for commits 08e45c1 and d38ba9f is pending. No aggregate Runtime PASS is claimed.
+
+
+
+### ARM64 compiler-cache persistence
+
+The PartyBot workflow uses actions/cache/restore@v4 before Configure and an explicit actions/cache/save@v4 immediately after the ARM64 server/realm/simulator build succeeds, before the Trusted-only Core-backed simulator starts. This is intentional: simulator/runtime failures must not prevent successful compiler outputs from being saved for the next push. The cache key and restore-key scope remain based on runner OS/architecture and github.ref, so push and PR merge refs keep their existing cache separation.
+
+The regression was visible in Trusted #6151 versus PR-safe #6152 on the same source head: Trusted restored about 538 MB and recorded 169/611 ccache hits (27.66%), while PR-safe restored about 965 MB and recorded 605/611 hits (99.02%). Trusted later failed in the simulator, so the old post-job cache save was skipped. The explicit pre-simulator save closes that failure path without skipping or weakening any tests. The first run after this change may still compile with the older branch cache; its successful build should seed the new commit key for subsequent Trusted runs.

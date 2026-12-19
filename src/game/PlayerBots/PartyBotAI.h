@@ -94,6 +94,17 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
         std::uint32_t pointId) const final;
+    PartyBotEngine::CoreCommandResult InspectMovePoint(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::ActionId actionId, std::uint32_t pointId,
+        float destinationX, float destinationY, float destinationZ,
+        float arrivalTolerance, float speed, float finalOrientation) const final;
+    PartyBotEngine::CoreCommandResult StartMovePoint(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::ActionId actionId, std::uint32_t pointId,
+        float destinationX, float destinationY, float destinationZ,
+        float arrivalTolerance, float speed, float finalOrientation) final;
+
     PartyBotEngine::CoreCommandResult InspectStopPointMovement(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,

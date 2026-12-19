@@ -168,6 +168,28 @@ public:
         CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
     { return false; }
 
+    // Start native Core Point movement from a value-only request. The Bot host
+    // owns Action/Encounter/request correlation and binds the opaque Core request
+    // identity before invoking MovePointWithObservation.
+    virtual CoreCommandResult InspectMovePoint(
+        CoreCommandContext const&, ActionId, std::uint32_t,
+        float, float, float, float, float, float) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "move_point_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartMovePoint(
+        CoreCommandContext const&, ActionId, std::uint32_t,
+        float, float, float, float, float, float)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "move_point_command_unavailable";
+        return result;
+    }
+
     // Cancel only the exact Engine-owned point-movement request represented by
     // the current value snapshot. The owning-Map host revalidates request and
     // generator identity immediately before invoking native MotionMaster expiry.

@@ -3753,6 +3753,174 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
 
 
 
+
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::ActionId actionId, std::uint32_t pointId,
+    float destinationX, float destinationY, float destinationZ,
+    float arrivalTolerance, float speed, float finalOrientation) const
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    auto reject = [](ActionResult result, char const* reason)
+    {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+    std::uint32_t expectedPointId = static_cast<std::uint32_t>(
+        actionId & static_cast<PartyBotEngine::ActionId>(0xffffffffu));
+    if (!expectedPointId)
+        expectedPointId = 1u;
+
+    if (!actor || !map || !motion || !actionId || !pointId ||
+        pointId != expectedPointId ||
+        !std::isfinite(arrivalTolerance) || arrivalTolerance <= 0.0f ||
+        !std::isfinite(speed) || speed < 0.0f ||
+        !std::isfinite(finalOrientation) ||
+        !std::isfinite(destinationX) || !std::isfinite(destinationY) ||
+        !std::isfinite(destinationZ))
+        return reject(ActionResult::Impossible,
+                      "move_point_actor_or_command_invalid");
+
+    if (!context.bot.online || !context.bot.alive ||
+        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        actor->GetMap() != map ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        map->GetId() != context.snapshot.mapId ||
+        map->GetInstanceId() != context.snapshot.instanceId ||
+        context.bot.mapId != map->GetId() ||
+        context.bot.instanceId != map->GetInstanceId() ||
+        !MaNGOS::IsValidMapCoord(
+            actor->GetPositionX(), actor->GetPositionY(), actor->GetPositionZ()) ||
+        !MaNGOS::IsValidMapCoord(destinationX, destinationY, destinationZ))
+        return reject(ActionResult::Impossible,
+                      "move_point_live_actor_or_destination_invalid");
+
+    std::uint64_t const encounterId = context.coordinator.GetEncounterId();
+    if (!context.coordinator.HasActiveEncounter() || !encounterId ||
+        context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
+        context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId ||
+        m_activeEngineActionId != actionId ||
+        m_activeEngineActionEncounterId != encounterId ||
+        m_activeEngineActionTargetGuid != 0 ||
+        m_activeEngineActionSpellId || m_activeEngineActionSpellBound)
+        return reject(ActionResult::Impossible, "move_point_encounter_scope_invalid");
+
+    if (context.bot.inCombat || context.bot.victimGuid ||
+        context.bot.currentSpellId || actor->GetVictim() || actor->IsInCombat())
+        return reject(ActionResult::Useless, "move_point_actor_in_combat");
+
+    for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+            return reject(ActionResult::Useless, "move_point_actor_casting");
+
+    if (actor->HasUnitState(
+            UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_MOVE |
+            UNIT_STATE_POSSESSED))
+        return reject(ActionResult::Useless, "move_point_actor_cannot_move");
+
+    if (!actor->IsStopped() || !motion->IsUsingIdleOrDefaultMovement())
+        return reject(ActionResult::Useless,
+                      "move_point_would_replace_unrelated_movement");
+
+    float const dx = actor->GetPositionX() - destinationX;
+    float const dy = actor->GetPositionY() - destinationY;
+    float const dz = actor->GetPositionZ() - destinationZ;
+    if (dx * dx + dy * dy + dz * dz <= arrivalTolerance * arrivalTolerance)
+        return reject(ActionResult::Useless,
+                      "move_point_destination_already_reached");
+
+    return reject(ActionResult::Success, "move_point_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::ActionId actionId, std::uint32_t pointId,
+    float destinationX, float destinationY, float destinationZ,
+    float arrivalTolerance, float speed, float finalOrientation)
+{
+    using PartyBotEngine::ActionResult;
+    using PartyBotEngine::CoreCommandResult;
+    CoreCommandResult const preflight = InspectMovePoint(
+        context, actionId, pointId, destinationX, destinationY, destinationZ,
+        arrivalTolerance, speed, finalOrientation);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
+    if (!actor || !map || !motion)
+    {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Impossible;
+        failed.reason = "move_point_actor_or_motion_master_missing";
+        return failed;
+    }
+
+    std::uint64_t const encounterId = context.coordinator.GetEncounterId();
+    std::uint64_t const requestIdentity =
+        MotionMaster::GenerateMovementRequestIdentity();
+    if (!requestIdentity ||
+        !BindPointMovementRequest(context, context.bot.guid, actionId, encounterId,
+                                  requestIdentity, pointId, arrivalTolerance))
+    {
+        if (requestIdentity)
+            CancelPointMovementRequest(context, requestIdentity);
+        CoreCommandResult failed;
+        failed.result = ActionResult::Failed;
+        failed.reason = "move_point_bridge_correlation_unavailable";
+        return failed;
+    }
+
+    ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+    ObjectGuid const targetGuidBefore = actor->GetTargetGuid();
+    Unit* const victimBefore = actor->GetVictim();
+    bool const combatBefore = actor->IsInCombat();
+    std::uint32_t const healthBefore = actor->GetHealth();
+    Powers const powerType = actor->GetPowerType();
+    std::uint32_t const powerBefore = actor->GetPower(powerType);
+
+    bool const accepted = motion->MovePointWithObservation(
+        pointId, destinationX, destinationY, destinationZ, MOVE_NONE,
+        requestIdentity, speed, finalOrientation);
+
+    PointMovementGenerator<Player> const* point =
+        motion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE
+            ? static_cast<PointMovementGenerator<Player> const*>(motion->GetCurrent())
+            : nullptr;
+    bool const requestActive = point &&
+        point->GetPointId() == pointId &&
+        point->GetRuntimeRequestIdentity() == requestIdentity;
+    bool const statePreserved =
+        actor->GetSelectionGuid() == selectionBefore &&
+        actor->GetTargetGuid() == targetGuidBefore &&
+        actor->GetVictim() == victimBefore &&
+        actor->IsInCombat() == combatBefore &&
+        actor->GetHealth() == healthBefore &&
+        actor->GetPower(powerType) == powerBefore;
+
+    bool const started = accepted && requestActive && statePreserved;
+    if (!started)
+        CancelPointMovementRequest(context, requestIdentity);
+
+    CoreCommandResult result;
+    result.result = started ? ActionResult::Success : ActionResult::Failed;
+    result.reason = started
+        ? "move_point_core_request_accepted"
+        : "move_point_core_request_or_postcondition_failed";
+    return result;
+}
+
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
     PartyBotEngine::CoreCommandContext const& context,
     PartyBotEngine::Guid targetGuid, float distance) const

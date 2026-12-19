@@ -25953,8 +25953,6 @@ private:
     std::string m_name = "simulator_candidate_trace_overflow";
 };
 
-bool IsF47BoundedItemUtilitySpell(SpellEntry const& spell);
-
 bool RunEngineCoreItemUseSmokeTest(Map& map)
 {
     static uint32 const MinorHealingPotionItemId = 118;
@@ -26269,7 +26267,11 @@ bool RunEngineCoreItemUseSmokeTest(Map& map)
     SpellEntry const* const multiSlotSpellInfo =
         sSpellMgr.GetSpellEntry(MultiSlotSpellId);
     bool const multiSlotSpellValid = multiSlotSpellInfo &&
-        IsF47BoundedItemUtilitySpell(*multiSlotSpellInfo);
+        multiSlotSpellInfo->IsPositiveSpell() &&
+        multiSlotSpellInfo->Effect[EFFECT_INDEX_0] == SPELL_EFFECT_APPLY_AURA &&
+        multiSlotSpellInfo->EffectApplyAuraName[EFFECT_INDEX_0] == SPELL_AURA_MOD_STAT &&
+        multiSlotSpellInfo->EffectImplicitTargetA[EFFECT_INDEX_0] == TARGET_UNIT_CASTER &&
+        multiSlotSpellInfo->EffectImplicitTargetB[EFFECT_INDEX_0] == 0;
 
     bool multiSlotFixturePassed = false;
     CoreRuntime::ItemUseDispatchId multiDispatchId{};

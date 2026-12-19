@@ -1882,6 +1882,11 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     candidate.actionId = 725;
     snapshot.members.front().selectionGuid = 99;
     assert(!action.IsPossible(context, candidate, reason));
+    ActionExecutionResult const snapshotVeto =
+        action.ExecuteDetailed(context, candidate);
+    assert(snapshotVeto.result == ActionResult::Impossible);
+    assert(std::string(snapshotVeto.reason) ==
+        "dismount_for_combat_not_mounted_for_selected_hostile");
     assert(runtime.resolveCalls == 0);
 }
 

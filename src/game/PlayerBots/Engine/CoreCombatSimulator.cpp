@@ -2503,6 +2503,135 @@ public:
             correlation);
     }
 
+    CoreCommandResult InspectFaceTarget(
+        CoreCommandContext const& context, Guid targetGuid) const override
+    {
+        auto reject = [](ActionResult result, char const* reason)
+        {
+            CoreCommandResult value;
+            value.result = result;
+            value.reason = reason;
+            return value;
+        };
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
+            !context.bot.online || !context.bot.alive || !context.bot.guid ||
+            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            !targetGuid || targetGuid == context.bot.guid)
+            return reject(ActionResult::Impossible, "face_target_actor_context_invalid");
+
+        if (context.bot.mapId != context.snapshot.mapId ||
+            context.bot.instanceId != context.snapshot.instanceId ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != context.snapshot.mapId ||
+            actor->GetInstanceId() != context.snapshot.instanceId)
+            return reject(ActionResult::Impossible, "face_target_snapshot_map_context_invalid");
+
+        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
+        HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
+        if (!target || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetObjectGuid().GetRawValue() != targetGuid ||
+            target->GetMap() != &m_map ||
+            target->GetMapId() != context.snapshot.mapId ||
+            target->GetInstanceId() != context.snapshot.instanceId ||
+            !hostile || !hostile->alive || !hostile->positionValid)
+            return reject(ActionResult::Impossible, "face_target_live_context_invalid");
+
+        if (actor->GetSelectionGuid().GetRawValue() != targetGuid ||
+            actor->GetTargetGuid().GetRawValue() != targetGuid)
+            return reject(ActionResult::Impossible, "face_target_live_selection_mismatch");
+
+        if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+            (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+            !actor->CanAttack(target))
+            return reject(ActionResult::Impossible, "face_target_not_attackable");
+
+        if (!actor->IsStopped())
+            return reject(ActionResult::Useless, "face_target_actor_moving");
+
+        if (actor->HasUnitState(
+                UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
+            return reject(ActionResult::Useless, "face_target_actor_cannot_reorient");
+
+        for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+             spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        {
+            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+                return reject(ActionResult::Useless, "face_target_non_melee_spell_in_progress");
+        }
+
+        if (actor->IsFacingTarget(target))
+            return reject(ActionResult::Useless, "face_target_live_already_satisfied");
+
+        return reject(ActionResult::Success, "face_target_live_preflight_passed");
+    }
+
+    CoreCommandResult StartFaceTarget(
+        CoreCommandContext const& context, Guid targetGuid) override
+    {
+        CoreCommandResult const preflight = InspectFaceTarget(context, targetGuid);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
+        if (!actor || !target || actor->GetMap() != &m_map ||
+            target->GetMap() != &m_map ||
+            target->GetObjectGuid().GetRawValue() != targetGuid)
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Failed;
+            failed.reason = "face_target_live_context_lost_before_command";
+            return failed;
+        }
+
+        float const xBefore = actor->GetPositionX();
+        float const yBefore = actor->GetPositionY();
+        float const zBefore = actor->GetPositionZ();
+        ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+        ObjectGuid const targetGuidBefore = actor->GetTargetGuid();
+        Unit* const victimBefore = actor->GetVictim();
+        bool const combatBefore = actor->IsInCombat();
+        uint32 const targetHealthBefore = target->GetHealth();
+
+        actor->SetFacingToObject(target);
+
+        bool const positionPreserved =
+            std::fabs(actor->GetPositionX() - xBefore) <= 0.001f &&
+            std::fabs(actor->GetPositionY() - yBefore) <= 0.001f &&
+            std::fabs(actor->GetPositionZ() - zBefore) <= 0.001f;
+        bool const targetStatePreserved =
+            actor->GetSelectionGuid() == selectionBefore &&
+            actor->GetTargetGuid() == targetGuidBefore &&
+            actor->GetVictim() == victimBefore &&
+            actor->IsInCombat() == combatBefore &&
+            target->GetHealth() == targetHealthBefore;
+
+        bool noSpellStarted = true;
+        for (uint32 spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+             spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        {
+            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+            {
+                noSpellStarted = false;
+                break;
+            }
+        }
+
+        bool const passed = positionPreserved && targetStatePreserved && noSpellStarted;
+        CoreCommandResult result;
+        result.result = passed ? ActionResult::Success : ActionResult::Failed;
+        result.reason = passed
+            ? "face_target_facing_request_accepted"
+            : "face_target_facing_request_postcondition_failed";
+        return result;
+    }
+
     // Match the production PartyBotAI host contract: Engine supplies only a
     // target GUID; the simulator re-resolves and validates live Core state on
     // its owning Map before allowing the selection command.
@@ -32961,7 +33090,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceContext(
         faceSnapshot, faceSnapshot.members[0], faceCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine faceEngine;
     std::shared_ptr<FaceTargetAction> faceAction(new FaceTargetAction());
     bool const faceRegistered = faceEngine.RegisterAction(faceAction);
@@ -33051,7 +33180,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceFriendlyContext(
         faceFriendlySnapshot, faceFriendlySnapshot.members[0],
         faceFriendlyCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
     // Use a trigger bound to the friendly GUID. Reusing faceEngine here
     // would still emit the original hostile GUID and never exercise the
     // stale-friendly CoreAction preflight.
@@ -33126,7 +33255,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceMovingContext(
         faceSnapshot, faceSnapshot.members[0], faceMovingCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     DecisionReport faceMovingReport = faceEngine.Evaluate(faceMovingContext);
     bool const faceMovingSelected = faceMovingReport.selectedIndices.size() == 1 &&
         faceMovingReport.candidates[faceMovingReport.selectedIndices[0]].status ==

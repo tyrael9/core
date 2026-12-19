@@ -142,6 +142,7 @@ command_action_files=(
     "$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
     "$ROOT/src/game/PlayerBots/Engine/DismountForCombatAction.h"
     "$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
+    "$ROOT/src/game/PlayerBots/Engine/AutoResurrectSelfAction.h"
 )
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
@@ -218,6 +219,36 @@ if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "mindFlayContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|SpellRuntimeId|GetCurrentSpell|InterruptSpell|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$cancel_own_cast_action"; then
     echo "::error::CancelOwnCast must be a spell-ID-only command; Core owns live Spell identity, canonical interruption and exact correlation checks."
+    exit 1
+fi
+auto_resurrect_self_action="$ROOT/src/game/PlayerBots/Engine/AutoResurrectSelfAction.h"
+resurrection_policy="$ROOT/src/game/PlayerBots/Engine/ResurrectionPolicy.h"
+auto_resurrect_inspect_block="$(sed -n '/PartyBotAI::InspectAutoResurrectSelf(/,/^}/p' "$partybot_ai_source")"
+auto_resurrect_start_block="$(sed -n '/PartyBotAI::StartAutoResurrectSelf(/,/^}/p' "$partybot_ai_source")"
+if ! grep -Fq "InspectAutoResurrectSelf" "$command_runtime" ||
+   ! grep -Fq "StartAutoResurrectSelf" "$command_runtime" ||
+   ! grep -Fq "InspectAutoResurrectSelf" "$partybot_ai_header" ||
+   ! grep -Fq "StartAutoResurrectSelf" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotAI::InspectAutoResurrectSelf" "$partybot_ai_source" ||
+   ! grep -Fq "PartyBotAI::StartAutoResurrectSelf" "$partybot_ai_source" ||
+   ! grep -Fq "CopyCurrentComplete" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "CopyCurrent" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "ShouldAutoResurrectSelf" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "actor->ResurrectPlayer(0.5f)" <<<"$auto_resurrect_start_block" ||
+   ! grep -Fq "actor->SpawnCorpseBones()" <<<"$auto_resurrect_start_block" ||
+   ! grep -Fq "TestAutoResurrectSelfActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   grep -nE 'GroupReference|getFirstMember|getSource|IsWithinDistInMap|CoreActionResolver|CoreActionResolution|ResolveUnitContext|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell|Group)[.]h"' "$auto_resurrect_self_action" ||
+   grep -nE 'GroupReference|getFirstMember|getSource|IsWithinDistInMap' <<<"$auto_resurrect_inspect_block"; then
+    echo "::error::AutoResurrectSelf must be a resolver-free self command; corpse policy consumes complete Group/Raid values and the owning-Map host must not traverse remote Group Players."
+    exit 1
+fi
+if grep -Fq "for (PartyMemberSnapshot const& member : snapshot.members)" "$resurrection_policy" ||
+   ! grep -Fq "snapshot.groupRaidObservation" "$resurrection_policy" ||
+   ! grep -Fq "ObservationCompleteness::Complete" "$resurrection_policy" ||
+   ! grep -Fq "MemberFieldCombat" "$resurrection_policy" ||
+   ! grep -Fq "MemberFieldHealerIdentity" "$resurrection_policy" ||
+   ! grep -Fq "MemberFieldPosition" "$resurrection_policy"; then
+    echo "::error::Corpse resurrection policy must use complete Group/Raid observations and fail closed on missing fields."
     exit 1
 fi
 select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"

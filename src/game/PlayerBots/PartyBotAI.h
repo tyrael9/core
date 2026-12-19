@@ -142,6 +142,10 @@ public:
     PartyBotEngine::CoreCommandResult StartCancelOwnCast(
         PartyBotEngine::CoreCommandContext const& context,
         std::uint32_t spellId) final;
+    PartyBotEngine::CoreCommandResult InspectAutoResurrectSelf(
+        PartyBotEngine::CoreCommandContext const& context) const final;
+    PartyBotEngine::CoreCommandResult StartAutoResurrectSelf(
+        PartyBotEngine::CoreCommandContext const& context) final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid,

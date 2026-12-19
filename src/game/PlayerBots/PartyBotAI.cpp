@@ -37,6 +37,7 @@
 #include "Utilities/Random.h"
 #include "PartySnapshotBuilder.h"
 #include "Engine/DecisionContext.h"
+#include "Engine/ResurrectionPolicy.h"
 #include "Engine/SpellSnapshotTypes.h"
 #include "Engine/GroupRaidAssignmentAuthority.h"
 #include "Engine/GroupRaidObservationRegistry.h"
@@ -2971,6 +2972,118 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
     result.reason = originalStillCurrent
         ? "cancel_own_cast_core_left_original_spell_current"
         : "cancel_own_cast_core_interrupted_exact_spell";
+    return result;
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectAutoResurrectSelf(
+    PartyBotEngine::CoreCommandContext const& context) const
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+    auto reject = [](ActionResult result, char const* reason) {
+        CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    if (!actor || !map || !context.bot.online || context.bot.alive ||
+        !context.bot.guid || context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actor->IsInWorld() || actor->IsAlive() || actor->InBattleGround() ||
+        context.bot.mapId != context.snapshot.mapId ||
+        context.bot.instanceId != context.snapshot.instanceId ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        actor->GetMapId() != context.snapshot.mapId ||
+        actor->GetInstanceId() != context.snapshot.instanceId ||
+        !context.snapshot.groupIdentity.IsValid() ||
+        context.snapshot.groupIdentity.coreGroupId != context.snapshot.groupId)
+        return reject(ActionResult::Impossible,
+                      "auto_resurrect_self_live_actor_or_snapshot_invalid");
+
+    DeathState const deathState = actor->GetDeathState();
+    bool const snapshotMatches =
+        (deathState == CORPSE &&
+            context.bot.deathState == PartyMemberDeathState::Corpse) ||
+        (deathState == DEAD &&
+            context.bot.deathState == PartyMemberDeathState::ReleasedGhost);
+    if (!snapshotMatches)
+        return reject(ActionResult::Impossible,
+                      "auto_resurrect_self_death_state_snapshot_stale");
+
+    Group* const group = actor->GetGroup();
+    if (!group || group->isBGGroup() ||
+        group->GetId() != context.snapshot.groupId ||
+        group->GetLifetimeGeneration() != context.snapshot.groupIdentity.generation ||
+        !group->IsMember(actor->GetObjectGuid()))
+        return reject(ActionResult::Impossible,
+                      "auto_resurrect_self_live_group_identity_invalid");
+
+    // Released ghosts retain the established DEAD fast path. Corpses require
+    // the same complete Group/Raid observation used by Engine policy; this Map
+    // thread never traverses other Maps' live Group members.
+    if (deathState == CORPSE) {
+        if (!context.snapshot.hasCompleteGroupRoster ||
+            !context.snapshot.hasGroupRaidObservation ||
+            context.snapshot.groupRoster.group != context.snapshot.groupIdentity ||
+            !context.snapshot.groupRoster.membership.IsValid())
+            return reject(ActionResult::Impossible,
+                          "auto_resurrect_self_group_observation_missing");
+
+        GroupRosterCursor currentRoster;
+        if (!GroupRosterRegistry::Instance().CopyCurrentComplete(
+                context.snapshot.groupIdentity, currentRoster) ||
+            currentRoster.membership != context.snapshot.groupRoster.membership ||
+            !SameGroupRosterIdentitySet(
+                currentRoster.members, context.snapshot.groupRoster.members))
+            return reject(ActionResult::Impossible,
+                          "auto_resurrect_self_group_roster_changed");
+
+        GroupRaidObservation currentObservation;
+        if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+                context.snapshot.groupIdentity, currentRoster.membership,
+                context.nowMs, 5000u, currentObservation) ||
+            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
+            return reject(ActionResult::Impossible,
+                          "auto_resurrect_self_group_observation_stale");
+
+        PartySnapshot currentSnapshot = context.snapshot;
+        currentSnapshot.groupRoster = currentRoster;
+        currentSnapshot.groupRaidObservation = currentObservation;
+        currentSnapshot.hasCompleteGroupRoster = true;
+        currentSnapshot.hasGroupRaidObservation = true;
+        if (!ShouldAutoResurrectSelf(currentSnapshot, context.bot))
+            return reject(ActionResult::Impossible,
+                          "auto_resurrect_self_group_policy_no_longer_satisfied");
+    }
+    return reject(ActionResult::Success, "auto_resurrect_self_live_preflight_passed");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartAutoResurrectSelf(
+    PartyBotEngine::CoreCommandContext const& context)
+{
+    using namespace PartyBotEngine;
+    CoreCommandResult const preflight = InspectAutoResurrectSelf(context);
+    if (preflight.result != ActionResult::Success)
+        return preflight;
+    Player* const actor = me;
+    if (!actor || !actor->IsInWorld() || actor->IsAlive() ||
+        actor->GetObjectGuid().GetRawValue() != context.bot.guid) {
+        CoreCommandResult failed;
+        failed.result = ActionResult::Impossible;
+        failed.reason = "auto_resurrect_self_local_actor_lost_before_command";
+        return failed;
+    }
+    actor->ResurrectPlayer(0.5f);
+    actor->SpawnCorpseBones();
+    actor->CastSpell(actor, 2479, true);
+    CoreCommandResult result;
+    bool const resurrected = actor->IsAlive() && actor->GetDeathState() == ALIVE;
+    result.result = resurrected ? ActionResult::Success : ActionResult::Failed;
+    result.reason = resurrected
+        ? "auto_resurrect_self_core_resurrection_completed"
+        : "auto_resurrect_self_core_resurrection_failed";
     return result;
 }
 

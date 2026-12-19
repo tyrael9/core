@@ -7,6 +7,7 @@
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
 #include "CoreActionRuntime.h"
+#include "CoreCommandRuntime.h"
 #include "AttackTargetAction.h"
 #include "ClearIdleTargetAction.h"
 #include "SelectHostileTargetAction.h"
@@ -57,6 +58,7 @@
 #include "FollowPartyMemberAction.h"
 #include "BotBehaviorState.h"
 #include "AutoResurrectSelfTrigger.h"
+#include "AutoResurrectSelfAction.h"
 #include "ResurrectionPolicy.h"
 #include "ResurrectGroupMemberTrigger.h"
 #include "ResurrectGroupMemberAction.h"
@@ -12736,6 +12738,58 @@ void TestAutoResurrectSelfPolicyDistinguishesCorpseAndReleasedGhost() {
     snapshot.groupId = 41;
     snapshot.mapId = 33;
     snapshot.instanceId = 101;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 7;
+    snapshot.hasCompleteGroupRoster = true;
+    snapshot.hasGroupRaidObservation = true;
+    snapshot.groupRoster.group = snapshot.groupIdentity;
+    snapshot.groupRoster.membership.value = 3;
+    snapshot.groupRoster.epoch.value = 4;
+    snapshot.groupRoster.sampledAtMs = 1000;
+    snapshot.groupRoster.completeness = GroupRaid::ObservationCompleteness::Complete;
+    snapshot.groupRoster.rosterType = GroupRaid::GroupRosterType::Party;
+    snapshot.groupRoster.initialized = true;
+    snapshot.groupRoster.hasCompleteRoster = true;
+    snapshot.groupRaidObservation.group = snapshot.groupIdentity;
+    snapshot.groupRaidObservation.membership = snapshot.groupRoster.membership;
+    snapshot.groupRaidObservation.epoch.value = 19; // Independent reducer epoch.
+    snapshot.groupRaidObservation.sampledAtMs = 1000;
+    snapshot.groupRaidObservation.completeness = GroupRaid::ObservationCompleteness::Complete;
+    snapshot.groupRaidObservation.rosterType = GroupRaid::GroupRosterType::Party;
+
+    auto addMember = [&](Guid guid, std::uint8_t classId, bool alive,
+                         bool inCombat, std::uint32_t mapId,
+                         std::uint32_t instanceId, float x)
+    {
+        GroupRaid::GroupRosterMember rosterMember;
+        rosterMember.guid = guid;
+        rosterMember.participantKind = guid == 100
+            ? GroupRaid::GroupParticipantKind::Bot
+            : GroupRaid::GroupParticipantKind::Human;
+        rosterMember.participantProvenance =
+            GroupRaid::GroupParticipantProvenance::LiveWorldSession;
+        snapshot.groupRoster.members.push_back(rosterMember);
+        GroupRaid::GroupRaidObservationMember observed;
+        observed.rosterMember = rosterMember;
+        observed.completeness = GroupRaid::ObservationCompleteness::Complete;
+        observed.hasMapObservation = true;
+        observed.partition.mapId = mapId;
+        observed.partition.instanceId = instanceId;
+        observed.partition.lifetimeGeneration = 1;
+        observed.mapObservation.memberGuid = guid;
+        observed.mapObservation.bindingGeneration.value = 1;
+        observed.mapObservation.validFields =
+            GroupRaid::MemberFieldCombat |
+            GroupRaid::MemberFieldHealerIdentity |
+            GroupRaid::MemberFieldPosition;
+        observed.mapObservation.classId = classId;
+        observed.mapObservation.alive = alive;
+        observed.mapObservation.inCombat = inCombat;
+        observed.mapObservation.x = x;
+        observed.mapObservation.y = 0.0f;
+        observed.mapObservation.z = 0.0f;
+        snapshot.groupRaidObservation.members.push_back(observed);
+    };
 
     PartyMemberSnapshot bot;
     bot.guid = 100;
@@ -12746,16 +12800,18 @@ void TestAutoResurrectSelfPolicyDistinguishesCorpseAndReleasedGhost() {
     bot.deathState = PartyMemberDeathState::Corpse;
     bot.x = 0.0f; bot.y = 0.0f; bot.z = 0.0f;
     snapshot.members.push_back(bot);
-
     PartyMemberSnapshot nearby;
     nearby.guid = 200;
-    nearby.classId = 8; // Mage: not one of the four healer-capable Vanilla classes.
+    nearby.classId = 8;
     nearby.mapId = snapshot.mapId;
     nearby.instanceId = snapshot.instanceId;
     nearby.online = true;
     nearby.alive = true;
     nearby.x = 10.0f; nearby.y = 0.0f; nearby.z = 0.0f;
     snapshot.members.push_back(nearby);
+    addMember(bot.guid, 1, false, false, snapshot.mapId, snapshot.instanceId, 0.0f);
+    addMember(nearby.guid, nearby.classId, true, false,
+        snapshot.mapId, snapshot.instanceId, nearby.x);
 
     assert(ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
     PartyCoordinator coordinator;
@@ -12768,49 +12824,125 @@ void TestAutoResurrectSelfPolicyDistinguishesCorpseAndReleasedGhost() {
     assert(candidates[0].targetGuid == 0);
     assert(candidates[0].channel == ActionChannel::Utility);
 
-    // A healer-capable party member suppresses corpse auto-resurrection,
-    // matching CombatBotBaseAI::IsHealerClass rather than the Bot's role label.
-    snapshot.members[1].classId = 5; // Priest.
-    assert(IsResurrectionHealerClass(snapshot.members[1].classId));
+    // A remote healer suppresses corpse self-resurrection.
+    snapshot.groupRaidObservation.members[1].mapObservation.classId = 5;
+    snapshot.groupRaidObservation.members[1].partition.mapId = 44;
+    snapshot.groupRaidObservation.members[1].partition.instanceId = 201;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
     candidates.clear();
     trigger.CollectCandidates(corpseContext, candidates);
     assert(candidates.empty());
 
-    // Any online party member in combat also suppresses corpse auto-resurrection.
-    snapshot.members[1].classId = 8;
-    snapshot.members[1].inCombat = true;
+    // Combat on any remote member suppresses corpse self-resurrection.
+    snapshot.groupRaidObservation.members[1].mapObservation.classId = 8;
+    snapshot.groupRaidObservation.members[1].mapObservation.inCombat = true;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
-    snapshot.members[1].inCombat = false;
+    snapshot.groupRaidObservation.members[1].mapObservation.inCombat = false;
 
-    // The corpse branch requires a nearby living player on the same map/instance.
-    snapshot.members[1].x = 16.0f;
+    // A remote non-healer does not satisfy the local-nearby requirement.
+    snapshot.groupRaidObservation.members[1].partition.mapId = 44;
+    snapshot.groupRaidObservation.members[1].partition.instanceId = 201;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
-    snapshot.members[1].x = 10.0f;
-    snapshot.members[1].instanceId = 102;
-    assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
-    snapshot.members[1].instanceId = snapshot.instanceId;
 
-    // Dying/falling and unknown death states are not executable resurrection targets.
+    // A same-Map living non-healer must be within 15 yards and same instance.
+    snapshot.groupRaidObservation.members[1].partition.mapId = snapshot.mapId;
+    snapshot.groupRaidObservation.members[1].partition.instanceId = snapshot.instanceId;
+    snapshot.groupRaidObservation.members[1].mapObservation.x = 16.0f;
+    assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
+    snapshot.groupRaidObservation.members[1].mapObservation.x = 10.0f;
+    snapshot.groupRaidObservation.members[1].partition.instanceId = 102;
+    assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
+    snapshot.groupRaidObservation.members[1].partition.instanceId = snapshot.instanceId;
+
+    // Partial global data and missing Map rows fail closed for corpses.
+    snapshot.groupRaidObservation.completeness = GroupRaid::ObservationCompleteness::Partial;
+    assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
+    snapshot.groupRaidObservation.completeness = GroupRaid::ObservationCompleteness::Complete;
+    snapshot.groupRaidObservation.members[1].hasMapObservation = false;
+    assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
+    snapshot.groupRaidObservation.members[1].hasMapObservation = true;
+
     snapshot.members[0].deathState = PartyMemberDeathState::Dying;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
     snapshot.members[0].deathState = PartyMemberDeathState::CorpseFalling;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
 
-    // A released ghost may self-resurrect regardless of nearby healer/combat state,
-    // preserving the existing ShouldAutoRevive() DEAD fast path.
+    // Released ghosts retain the legacy fast path even when the global view is partial.
     snapshot.members[0].deathState = PartyMemberDeathState::ReleasedGhost;
-    snapshot.members[1].classId = 5;
-    snapshot.members[1].inCombat = true;
+    snapshot.groupRaidObservation.completeness = GroupRaid::ObservationCompleteness::Partial;
+    snapshot.groupRaidObservation.members[1].mapObservation.classId = 5;
+    snapshot.groupRaidObservation.members[1].mapObservation.inCombat = true;
     assert(ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
     candidates.clear();
     DecisionContext ghostContext(snapshot, snapshot.members[0], coordinator, 2000);
     trigger.CollectCandidates(ghostContext, candidates);
     assert(candidates.size() == 1 &&
         candidates[0].actionName == "core_resurrect_self");
-
     snapshot.members[0].online = false;
     assert(!ShouldAutoResurrectSelf(snapshot, snapshot.members[0]));
+}
+
+void TestAutoResurrectSelfActionUsesResolverFreeCommand()
+{
+    static_assert(std::is_base_of<CoreCommandAction, AutoResurrectSelfAction>::value,
+        "AutoResurrectSelf must remain a resolver-free command action.");
+    PartySnapshot snapshot;
+    snapshot.groupId = 42;
+    snapshot.mapId = 33;
+    snapshot.instanceId = 101;
+    PartyMemberSnapshot ghost;
+    ghost.guid = 101;
+    ghost.mapId = snapshot.mapId;
+    ghost.instanceId = snapshot.instanceId;
+    ghost.online = true;
+    ghost.alive = false;
+    ghost.deathState = PartyMemberDeathState::ReleasedGhost;
+    snapshot.members.push_back(ghost);
+
+    class MockAutoResurrectRuntime final : public CoreCommandRuntime {
+    public:
+        CoreCommandResult InspectAutoResurrectSelf(
+            CoreCommandContext const& context) const override {
+            ++inspectCalls;
+            inspectedBotGuid = context.bot.guid;
+            CoreCommandResult result;
+            result.result = ActionResult::Success;
+            result.reason = "mock_auto_resurrect_self_preflight";
+            return result;
+        }
+        CoreCommandResult StartAutoResurrectSelf(
+            CoreCommandContext const& context) override {
+            ++startCalls;
+            startedBotGuid = context.bot.guid;
+            CoreCommandResult result;
+            result.result = ActionResult::Success;
+            result.reason = "mock_auto_resurrect_self_completed";
+            return result;
+        }
+        mutable std::uint32_t inspectCalls = 0;
+        std::uint32_t startCalls = 0;
+        mutable Guid inspectedBotGuid = 0;
+        Guid startedBotGuid = 0;
+    } runtime;
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1000);
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+    AutoResurrectSelfAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 0xacce5501ull;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+    ActionExecutionResult const result = action.ExecuteDetailed(context, candidate);
+    assert(result.result == ActionResult::Success);
+    assert(result.reason == "mock_auto_resurrect_self_completed");
+    assert(runtime.inspectCalls == 1);
+    assert(runtime.startCalls == 1);
+    assert(runtime.inspectedBotGuid == ghost.guid);
+    assert(runtime.startedBotGuid == ghost.guid);
+    assert(context.coreActionResolver == nullptr);
 }
 
 void TestResurrectGroupMemberTriggerAndActionEligibility() {
@@ -14401,6 +14533,7 @@ int main() {
     TestFollowPartyLeaderTriggerRequiresIdleBotAndLiveLeader();
     TestBotBehaviorStateMachineTransitionsAndTimeoutClockWrap();
     TestAutoResurrectSelfPolicyDistinguishesCorpseAndReleasedGhost();
+    TestAutoResurrectSelfActionUsesResolverFreeCommand();
     TestResurrectGroupMemberTriggerAndActionEligibility();
     TestCoordinatorReleasesOnlyExactReservationOwnerAndTarget();
     TestProductionFollowTriggersRetargetStopAndRecover();

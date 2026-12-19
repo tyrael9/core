@@ -178,6 +178,23 @@ public:
         return result;
     }
 
+    // Self-resurrection is a self-only command; Group/Raid corpse policy is
+    // value-only, while the owning-Map host validates and invokes local Core APIs.
+    virtual CoreCommandResult InspectAutoResurrectSelf(CoreCommandContext const&) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "auto_resurrect_self_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartAutoResurrectSelf(CoreCommandContext const&)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "auto_resurrect_self_command_unavailable";
+        return result;
+    }
+
     // Bridge-owned correlation for a generic Core movement request. The Core
     // receives only its opaque request identity, never Engine Action/Encounter IDs.
     virtual bool BindPointMovementRequest(

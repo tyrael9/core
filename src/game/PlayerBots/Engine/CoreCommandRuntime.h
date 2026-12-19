@@ -91,6 +91,26 @@ public:
         CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
     { return false; }
 
+    // Cancel only the exact Engine-owned point-movement request represented by
+    // the current value snapshot. The owning-Map host revalidates request and
+    // generator identity immediately before invoking native MotionMaster expiry.
+    virtual CoreCommandResult InspectStopPointMovement(
+        CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Impossible;
+        result.reason = "stop_point_movement_host_capability_unavailable";
+        return result;
+    }
+    virtual CoreCommandResult StartStopPointMovement(
+        CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t)
+    {
+        CoreCommandResult result;
+        result.result = ActionResult::Failed;
+        result.reason = "stop_point_movement_command_unavailable";
+        return result;
+    }
+
     // A direct MainTank-assist intent is bound to that member's observed
     // victim. Hosts must re-resolve Group membership and live victim before
     // Select/Attack; the default fails closed.

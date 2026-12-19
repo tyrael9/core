@@ -13,6 +13,7 @@
 #include "StopAutoAttackAction.h"
 #include "StopUnattackableTargetAction.h"
 #include "StopFollowingAction.h"
+#include "StopPointMovementAction.h"
 #include "ExecutionAuthority.h"
 #include "Value.h"
 #include "ShadowStrategies.h"
@@ -1058,6 +1059,49 @@ public:
         result.reason = stopUnattackableStartReason;
         return result;
     }
+    bool OwnsPointMovementRequest(
+        CoreCommandContext const& context, Guid actorGuid,
+        std::uint64_t requestIdentity, std::uint32_t pointId) const override
+    {
+        ++stopPointOwnsCalls;
+        observedStopPointBotGuid = context.bot.guid;
+        observedStopPointActorGuid = actorGuid;
+        observedStopPointRequestIdentity = requestIdentity;
+        observedStopPointId = pointId;
+        return stopPointRequestOwned && actorGuid == context.bot.guid;
+    }
+    CoreCommandResult InspectStopPointMovement(
+        CoreCommandContext const& context, Guid actorGuid,
+        std::uint64_t requestIdentity, std::uint32_t pointId) const override
+    {
+        ++stopPointInspectCalls;
+        observedStopPointBotGuid = context.bot.guid;
+        observedStopPointActorGuid = actorGuid;
+        observedStopPointRequestIdentity = requestIdentity;
+        observedStopPointId = pointId;
+        CoreCommandResult result;
+        result.result = stopPointInspectResult;
+        result.reason = stopPointInspectReason;
+        return result;
+    }
+    CoreCommandResult StartStopPointMovement(
+        CoreCommandContext const& context, Guid actorGuid,
+        std::uint64_t requestIdentity, std::uint32_t pointId) override
+    {
+        ++stopPointStartCalls;
+        startedStopPointBotGuid = context.bot.guid;
+        startedStopPointActorGuid = actorGuid;
+        startedStopPointRequestIdentity = requestIdentity;
+        startedStopPointId = pointId;
+        CoreCommandResult const current =
+            InspectStopPointMovement(context, actorGuid, requestIdentity, pointId);
+        if (current.result != ActionResult::Success)
+            return current;
+        CoreCommandResult result;
+        result.result = stopPointStartResult;
+        result.reason = stopPointStartReason;
+        return result;
+    }
     CoreCommandResult InspectStopFollowing(
         CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
     {
@@ -1176,6 +1220,23 @@ public:
     mutable std::uint32_t observedStopFollowingNowMs = 0;
     Guid startedStopFollowingTargetGuid = 0;
     Guid startedStopFollowingBotGuid = 0;
+    mutable std::uint32_t stopPointOwnsCalls = 0;
+    mutable std::uint32_t stopPointInspectCalls = 0;
+    std::uint32_t stopPointStartCalls = 0;
+    bool stopPointRequestOwned = true;
+    ActionResult stopPointInspectResult = ActionResult::Success;
+    char const* stopPointInspectReason = "stop_point_movement_live_generator_matches_snapshot";
+    ActionResult stopPointStartResult = ActionResult::Success;
+    char const* stopPointStartReason =
+        "stop_point_movement_expired_matching_engine_generator";
+    mutable Guid observedStopPointBotGuid = 0;
+    mutable Guid observedStopPointActorGuid = 0;
+    mutable std::uint64_t observedStopPointRequestIdentity = 0;
+    mutable std::uint32_t observedStopPointId = 0;
+    Guid startedStopPointBotGuid = 0;
+    Guid startedStopPointActorGuid = 0;
+    std::uint64_t startedStopPointRequestIdentity = 0;
+    std::uint32_t startedStopPointId = 0;
 };
 
 class TestCoreAction final : public CoreAction {
@@ -1448,6 +1509,73 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     assert(runtime.resolveCalls == 0);
 }
 
+
+void TestStopPointMovementActionUsesResolverFreeCommand()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 53;
+    snapshot.mapId = 35;
+    snapshot.instanceId = 103;
+    snapshot.epoch = 11;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 13;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.isPlayerBot = true;
+    bot.pointMovementRequestIdentity = 9001;
+    bot.pointMovementPointId = 321;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1800);
+    TestCoreActionRuntime runtime;
+    context.coreActionRuntime = &runtime;
+    assert(context.coreActionResolver == nullptr);
+
+    StopPointMovementAction action;
+    ActionCandidate candidate;
+    candidate.actionId = 706;
+    std::string reason;
+    assert(action.IsPossible(context, candidate, reason));
+    assert(action.IsUseful(context, candidate, reason));
+
+    ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
+    assert(started.result == ActionResult::Success);
+    assert(started.reason ==
+           "stop_point_movement_expired_matching_engine_generator");
+    assert(runtime.resolveCalls == 0);
+    assert(runtime.stopPointOwnsCalls == 2);
+    assert(runtime.stopPointInspectCalls == 2);
+    assert(runtime.stopPointStartCalls == 1);
+    assert(runtime.observedStopPointBotGuid == bot.guid);
+    assert(runtime.observedStopPointActorGuid == bot.guid);
+    assert(runtime.observedStopPointRequestIdentity ==
+           bot.pointMovementRequestIdentity);
+    assert(runtime.observedStopPointId == bot.pointMovementPointId);
+    assert(runtime.startedStopPointBotGuid == bot.guid);
+    assert(runtime.startedStopPointActorGuid == bot.guid);
+    assert(runtime.startedStopPointRequestIdentity ==
+           bot.pointMovementRequestIdentity);
+    assert(runtime.startedStopPointId == bot.pointMovementPointId);
+
+    runtime.stopPointInspectResult = ActionResult::Impossible;
+    runtime.stopPointInspectReason =
+        "stop_point_movement_live_generator_identity_mismatch";
+    candidate.actionId = 707;
+    ActionExecutionResult const stale = action.ExecuteDetailed(context, candidate);
+    assert(stale.result == ActionResult::Impossible);
+    assert(stale.reason ==
+           "stop_point_movement_live_generator_identity_mismatch");
+    assert(runtime.stopPointStartCalls == 1);
+    assert(runtime.resolveCalls == 0);
+
+    runtime.stopPointRequestOwned = false;
+    assert(!action.IsPossible(context, candidate, reason));
+    assert(reason == "stop_point_movement_request_not_owned");
+}
 void TestSelectHostileTargetActionUsesResolverFreeCommand()
 {
     PartySnapshot snapshot;
@@ -13373,6 +13501,7 @@ int main() {
     TestStopAutoAttackActionUsesResolverFreeCommand();
     TestStopUnattackableTargetActionUsesResolverFreeCommand();
     TestStopFollowingActionUsesResolverFreeCommand();
+    TestStopPointMovementActionUsesResolverFreeCommand();
     TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();

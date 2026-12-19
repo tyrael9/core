@@ -42111,7 +42111,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointBridgeContext(
         stopPointBaseSnapshot, stopPointBaseSnapshot.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, &engineActionAI);
+        &engineActionAI, nullptr, &engineActionAI, nullptr);
     auto startStopFixtureMove = [&](ActionId actionId, std::uint32_t pointId,
         float destinationX, std::uint64_t& requestIdentity) -> bool
     {
@@ -42144,7 +42144,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointContextA(
         stopPointSnapshotA, stopPointSnapshotA.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, &engineActionAI);
+        &engineActionAI, nullptr, &engineActionAI, nullptr);
     DecisionReport stopPointReportA = stopPointEngine.Evaluate(stopPointContextA);
     bool const stopPointASelected = moveToStopASnapshotCaptured &&
         stopPointReportA.selectedIndices.size() == 1 &&
@@ -42241,7 +42241,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext legacyPointContext(
         legacyPointSnapshot, legacyPointSnapshot.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, &engineActionAI);
+        &engineActionAI, nullptr, &engineActionAI, nullptr);
     DecisionReport legacyPointReport = stopPointEngine.Evaluate(legacyPointContext);
     bool const legacyPointNotProposed =
         legacyPointReport.selectedIndices.empty() &&
@@ -42266,7 +42266,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointContextC(
         stopPointSnapshotC, stopPointSnapshotC.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, &engineActionAI);
+        &engineActionAI, nullptr, &engineActionAI, nullptr);
     std::string stopPointReasonC;
     bool const stopPointSnapshotPossible = stopPointAction->IsPossible(
         stopPointContextC, ActionCandidate(), stopPointReasonC);

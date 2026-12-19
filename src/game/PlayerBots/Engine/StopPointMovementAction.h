@@ -1,22 +1,14 @@
 #ifndef MANGOS_PARTYBOT_STOP_POINT_MOVEMENT_ACTION_H
 #define MANGOS_PARTYBOT_STOP_POINT_MOVEMENT_ACTION_H
 
-#include "CoreAction.h"
-#include "PartySnapshot.h"
-
-#include "MotionMaster.h"
-#include "MovementGenerator.h"
-#include "PointMovementGenerator.h"
-#include "Player.h"
-#include "Spell.h"
-#include "Unit.h"
+#include "CoreCommandAction.h"
 
 namespace PartyBotEngine
 {
 // Cancel only the exact Bot-owned point-movement request copied into the value
-// snapshot. Ordinary/legacy PointMovementGenerator instances have no bridge
-// identity and are never eligible for this action.
-class StopPointMovementAction final : public CoreAction
+// snapshot. The Engine sends GUID/request/point identities; the owning-Map host
+// validates the live generator and invokes ordinary MotionMaster expiry.
+class StopPointMovementAction final : public CoreCommandAction
 {
 public:
     std::string const& GetName() const override { return m_name; }
@@ -40,7 +32,8 @@ public:
             !context.bot.pointMovementPointId ||
             !context.coreActionRuntime ||
             !context.coreActionRuntime->OwnsPointMovementRequest(
-                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.GetCoreCommandContext(), context.bot.guid,
+                context.bot.pointMovementRequestIdentity,
                 context.bot.pointMovementPointId))
         {
             reason = "stop_point_movement_request_not_owned";
@@ -56,7 +49,8 @@ public:
         if (candidate.targetGuid || !context.bot.pointMovementRequestIdentity ||
             !context.bot.pointMovementPointId || !context.coreActionRuntime ||
             !context.coreActionRuntime->OwnsPointMovementRequest(
-                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
+                context.GetCoreCommandContext(), context.bot.guid,
+                context.bot.pointMovementRequestIdentity,
                 context.bot.pointMovementPointId))
         {
             reason = "stop_point_movement_no_owned_request";
@@ -66,147 +60,52 @@ public:
     }
 
 protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionExecutionResult ValidateCoreCommand(
+        DecisionContext const& context, ActionCandidate const&) const override
     {
-        return CheckLiveMovement(context, candidate, resolved);
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible,
+                          "stop_point_movement_command_runtime_missing");
+
+        CoreCommandResult const result =
+            context.coreActionRuntime->InspectStopPointMovement(
+                context.GetCoreCommandContext(), context.bot.guid,
+                context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId);
+        return Convert(result);
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteCoreCommand(
+        DecisionContext& context, ActionCandidate const&) override
     {
-        ActionExecutionResult result =
-            CheckLiveMovement(context, candidate, resolved);
-        if (result.result != ActionResult::Success)
-            return result;
+        if (!context.coreActionRuntime)
+            return Reject(ActionResult::Impossible,
+                          "stop_point_movement_command_runtime_missing");
 
-        Player* actor = resolved.actor;
-        MotionMaster* motion = actor->GetMotionMaster();
-        PointMovementGenerator<Player> const* point =
-            static_cast<PointMovementGenerator<Player> const*>(motion->GetCurrent());
-        std::uint64_t const expectedRequestIdentity =
-            point->GetRuntimeRequestIdentity();
-        std::uint32_t const expectedPointId = point->GetPointId();
-
-        ObjectGuid const selectionBefore = actor->GetSelectionGuid();
-        ObjectGuid const targetBefore = actor->GetTargetGuid();
-        Unit* const victimBefore = actor->GetVictim();
-        bool const combatBefore = actor->IsInCombat();
-        uint32 const healthBefore = actor->GetHealth();
-        Powers const powerType = actor->GetPowerType();
-        uint32 const powerBefore = actor->GetPower(powerType);
-        Spell* currentSpellsBefore[CURRENT_MAX_SPELL] = {};
-        for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
-            currentSpellsBefore[spellIndex] =
-                actor->GetCurrentSpell(CurrentSpellTypes(spellIndex));
-
-        // Core owns expiry, deferred deletion during MotionMaster updates, and
-        // the correlated Interrupted terminal emitted by Finalize.
-        motion->MovementExpired(false);
-
-        bool expectedGeneratorStillActive = false;
-        for (MotionMaster::const_iterator it = motion->begin();
-             it != motion->end(); ++it)
-        {
-            if ((*it)->GetMovementGeneratorType() != POINT_MOTION_TYPE)
-                continue;
-            PointMovementGenerator<Player> const* activePoint =
-                static_cast<PointMovementGenerator<Player> const*>(*it);
-            if (activePoint->GetRuntimeRequestIdentity() == expectedRequestIdentity &&
-                activePoint->GetPointId() == expectedPointId)
-            {
-                expectedGeneratorStillActive = true;
-                break;
-            }
-        }
-
-        bool spellsPreserved = true;
-        for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
-        {
-            if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)) !=
-                currentSpellsBefore[spellIndex])
-            {
-                spellsPreserved = false;
-                break;
-            }
-        }
-
-        bool const actorStatePreserved =
-            actor->GetSelectionGuid() == selectionBefore &&
-            actor->GetTargetGuid() == targetBefore &&
-            actor->GetVictim() == victimBefore &&
-            actor->IsInCombat() == combatBefore &&
-            actor->GetHealth() == healthBefore &&
-            actor->GetPower(powerType) == powerBefore &&
-            spellsPreserved;
-
-        bool const stopped = !expectedGeneratorStillActive && actorStatePreserved;
-        result.result = stopped ? ActionResult::Success : ActionResult::Failed;
-        result.reason = stopped
-            ? "stop_point_movement_expired_matching_engine_generator"
-            : "stop_point_movement_expiry_postcondition_failed";
-        return result;
+        CoreCommandResult const result =
+            context.coreActionRuntime->StartStopPointMovement(
+                context.GetCoreCommandContext(), context.bot.guid,
+                context.bot.pointMovementRequestIdentity,
+                context.bot.pointMovementPointId);
+        return Convert(result);
     }
 
 private:
-    static ActionExecutionResult CheckLiveMovement(
-        DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved)
+    static ActionExecutionResult Convert(CoreCommandResult const& command)
     {
         ActionExecutionResult result;
-        Player* actor = resolved.actor;
-        if (!actor || !resolved.map || resolved.target || candidate.targetGuid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            !context.bot.online || !context.bot.alive ||
-            actor->GetMap() != resolved.map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId ||
-            !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.pointMovementRequestIdentity ||
-            !context.bot.pointMovementPointId || !context.coreActionRuntime ||
-            !context.coreActionRuntime->OwnsPointMovementRequest(
-                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId))
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_point_movement_actor_or_snapshot_invalid";
-            return result;
-        }
-
-        if (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
-            context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_point_movement_encounter_scope_mismatch";
-            return result;
-        }
-
-        MotionMaster* motion = actor->GetMotionMaster();
-        MovementGenerator const* current = motion ? motion->GetCurrent() : nullptr;
-        if (!current || current->GetMovementGeneratorType() != POINT_MOTION_TYPE)
-        {
-            result.result = ActionResult::Useless;
-            result.reason = "stop_point_movement_no_current_point_generator";
-            return result;
-        }
-
-        PointMovementGenerator<Player> const* point =
-            static_cast<PointMovementGenerator<Player> const*>(current);
-        if (!point->GetRuntimeRequestIdentity() ||
-            point->GetRuntimeRequestIdentity() !=
-                context.bot.pointMovementRequestIdentity ||
-            point->GetPointId() != context.bot.pointMovementPointId)
-        {
-            result.result = ActionResult::Impossible;
-            result.reason = "stop_point_movement_live_generator_identity_mismatch";
-            return result;
-        }
-
-        result.result = ActionResult::Success;
-        result.reason = "stop_point_movement_live_generator_matches_snapshot";
+        result.result = command.result;
+        result.reason = command.reason ? command.reason
+                                       : "stop_point_movement_command_failed";
         return result;
+    }
+
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
     }
 
     std::string m_name = "core_stop_point_movement";

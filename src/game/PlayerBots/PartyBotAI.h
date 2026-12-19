@@ -94,6 +94,14 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
         std::uint32_t pointId) const final;
+    PartyBotEngine::CoreCommandResult InspectStopPointMovement(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+        std::uint32_t pointId) const final;
+    PartyBotEngine::CoreCommandResult StartStopPointMovement(
+        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+        std::uint32_t pointId) final;
     void OnPointMovementFinished(std::uint64_t requestIdentity,
         std::uint32_t pointId, bool naturalCompletion, float finalDistance);
     void OnAliveStateChanged(bool wasAlive, bool isAlive) final;

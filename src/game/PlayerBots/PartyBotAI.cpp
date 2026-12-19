@@ -23,6 +23,7 @@
 #include "CreatureAI.h"
 #include "MotionMaster.h"
 #include "TargetedMovementGenerator.h"
+#include "PointMovementGenerator.h"
 #include "ObjectMgr.h"
 #include "PlayerBotMgr.h"
 #include "Opcodes.h"
@@ -4055,6 +4056,154 @@ bool PartyBotAI::OwnsPointMovementRequest(
         context.bot.instanceId == request.instanceId &&
         context.coordinator.HasActiveEncounter() &&
         context.coordinator.GetEncounterId() == request.encounterId;
+}
+
+
+PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopPointMovement(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+    std::uint32_t pointId) const
+{
+    auto reject = [](PartyBotEngine::ActionResult result, char const* reason)
+    {
+        PartyBotEngine::CoreCommandResult value;
+        value.result = result;
+        value.reason = reason;
+        return value;
+    };
+
+    Map* const map = me ? me->GetMap() : nullptr;
+    if (!me || !map || !actorGuid || actorGuid != me->GetObjectGuid().GetRawValue() ||
+        context.bot.guid != actorGuid || !me->IsInWorld() || !me->IsAlive() ||
+        context.snapshot.mapId != map->GetId() ||
+        context.snapshot.instanceId != map->GetInstanceId() ||
+        context.bot.mapId != map->GetId() ||
+        context.bot.instanceId != map->GetInstanceId())
+        return reject(PartyBotEngine::ActionResult::Impossible,
+                      "stop_point_movement_actor_or_snapshot_invalid");
+
+    if (!requestIdentity || !pointId ||
+        !OwnsPointMovementRequest(context, actorGuid, requestIdentity, pointId))
+        return reject(PartyBotEngine::ActionResult::Impossible,
+                      "stop_point_movement_request_not_owned");
+
+    if (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
+        context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
+        return reject(PartyBotEngine::ActionResult::Impossible,
+                      "stop_point_movement_encounter_scope_mismatch");
+
+    MotionMaster* const motion = me->GetMotionMaster();
+    MovementGenerator const* const current = motion ? motion->GetCurrent() : nullptr;
+    if (!current || current->GetMovementGeneratorType() != POINT_MOTION_TYPE)
+        return reject(PartyBotEngine::ActionResult::Useless,
+                      "stop_point_movement_no_current_point_generator");
+
+    PointMovementGenerator<Player> const* const point =
+        static_cast<PointMovementGenerator<Player> const*>(current);
+    if (!point->GetRuntimeRequestIdentity() ||
+        point->GetRuntimeRequestIdentity() != requestIdentity ||
+        point->GetPointId() != pointId)
+        return reject(PartyBotEngine::ActionResult::Impossible,
+                      "stop_point_movement_live_generator_identity_mismatch");
+
+    return reject(PartyBotEngine::ActionResult::Success,
+                  "stop_point_movement_live_generator_matches_snapshot");
+}
+
+PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
+    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
+    std::uint32_t pointId)
+{
+    PartyBotEngine::CoreCommandResult const preflight =
+        InspectStopPointMovement(context, actorGuid, requestIdentity, pointId);
+    if (preflight.result != PartyBotEngine::ActionResult::Success)
+        return preflight;
+
+    Map* const map = me ? me->GetMap() : nullptr;
+    if (!me || !map || me->GetObjectGuid().GetRawValue() != actorGuid)
+    {
+        PartyBotEngine::CoreCommandResult failed;
+        failed.result = PartyBotEngine::ActionResult::Failed;
+        failed.reason = "stop_point_movement_actor_lost_before_command";
+        return failed;
+    }
+
+    MotionMaster* const motion = me->GetMotionMaster();
+    MovementGenerator const* const current = motion ? motion->GetCurrent() : nullptr;
+    if (!current || current->GetMovementGeneratorType() != POINT_MOTION_TYPE)
+    {
+        PartyBotEngine::CoreCommandResult failed;
+        failed.result = PartyBotEngine::ActionResult::Useless;
+        failed.reason = "stop_point_movement_no_current_point_generator";
+        return failed;
+    }
+
+    PointMovementGenerator<Player> const* const point =
+        static_cast<PointMovementGenerator<Player> const*>(current);
+    if (point->GetRuntimeRequestIdentity() != requestIdentity ||
+        point->GetPointId() != pointId)
+    {
+        PartyBotEngine::CoreCommandResult failed;
+        failed.result = PartyBotEngine::ActionResult::Impossible;
+        failed.reason = "stop_point_movement_live_generator_identity_mismatch";
+        return failed;
+    }
+
+    ObjectGuid const selectionBefore = me->GetSelectionGuid();
+    ObjectGuid const targetBefore = me->GetTargetGuid();
+    Unit* const victimBefore = me->GetVictim();
+    bool const combatBefore = me->IsInCombat();
+    uint32 const healthBefore = me->GetHealth();
+    Powers const powerType = me->GetPowerType();
+    uint32 const powerBefore = me->GetPower(powerType);
+    Spell* currentSpellsBefore[CURRENT_MAX_SPELL] = {};
+    for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        currentSpellsBefore[spellIndex] =
+            me->GetCurrentSpell(CurrentSpellTypes(spellIndex));
+
+    // Core owns expiry, deferred deletion during MotionMaster updates, and
+    // the correlated Interrupted terminal emitted by PointMovementGenerator.
+    motion->MovementExpired(false);
+
+    bool expectedGeneratorStillActive = false;
+    for (MotionMaster::const_iterator it = motion->begin(); it != motion->end(); ++it)
+    {
+        if ((*it)->GetMovementGeneratorType() != POINT_MOTION_TYPE)
+            continue;
+        PointMovementGenerator<Player> const* const activePoint =
+            static_cast<PointMovementGenerator<Player> const*>(*it);
+        if (activePoint->GetRuntimeRequestIdentity() == requestIdentity &&
+            activePoint->GetPointId() == pointId)
+        {
+            expectedGeneratorStillActive = true;
+            break;
+        }
+    }
+
+    bool spellsPreserved = true;
+    for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        spellsPreserved = spellsPreserved &&
+            me->GetCurrentSpell(CurrentSpellTypes(spellIndex)) ==
+                currentSpellsBefore[spellIndex];
+
+    bool const actorStatePreserved =
+        me->GetSelectionGuid() == selectionBefore &&
+        me->GetTargetGuid() == targetBefore &&
+        me->GetVictim() == victimBefore &&
+        me->IsInCombat() == combatBefore &&
+        me->GetHealth() == healthBefore &&
+        me->GetPower(powerType) == powerBefore &&
+        spellsPreserved;
+
+    bool const stopped = !expectedGeneratorStillActive && actorStatePreserved;
+    PartyBotEngine::CoreCommandResult result;
+    result.result = stopped ? PartyBotEngine::ActionResult::Success
+                            : PartyBotEngine::ActionResult::Failed;
+    result.reason = stopped
+        ? "stop_point_movement_expired_matching_engine_generator"
+        : "stop_point_movement_expiry_postcondition_failed";
+    return result;
 }
 
 void PartyBotAI::OnPointMovementFinished(

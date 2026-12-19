@@ -57,7 +57,7 @@ public:
     // Engine supplies only the hostile GUID; the owning-Map host resolves and
     // revalidates live state before calling SetFacingToObject.
     virtual CoreCommandResult InspectFaceTarget(
-        CoreCommandContext const&, Guid)
+        CoreCommandContext const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;

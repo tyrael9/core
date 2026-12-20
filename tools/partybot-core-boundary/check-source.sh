@@ -284,13 +284,16 @@ spell_caster_header="$ROOT/src/game/Objects/SpellCaster.h"
 spell_header="$ROOT/src/game/Spells/Spell.h"
 if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "StartCancelOwnCast" "$command_runtime" ||
-   ! grep -Fq "CoreCommandActorIdentity const&, CoreCommandCastIdentity const&" "$command_runtime" ||
+   ! grep -Fq "std::uint32_t, CoreCommandCastIdentity const&" "$command_runtime" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
    ! grep -Fq "CoreCommandCastIdentity const& castIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "std::uint32_t spellId" "$partybot_ai_header" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$cancel_own_cast_host_block" ||
    ! grep -Fq "CoreCommandCastIdentity const& castIdentity" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "std::uint32_t spellId" <<<"$cancel_own_cast_host_block" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$cancel_own_cast_simulator_block" ||
    ! grep -Fq "CoreCommandCastIdentity const& castIdentity" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "std::uint32_t spellId" <<<"$cancel_own_cast_simulator_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$cancel_own_cast_host_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$cancel_own_cast_simulator_block" ||
    ! grep -Fq "GetCoreCommandActorIdentity()" "$cancel_own_cast_action" ||

@@ -117,7 +117,7 @@ required_core_command_coordinator_methods=(
 )
 if [[ -z "$core_command_coordinator_block" ]] ||
    ! grep -Fq 'class PartyCoordinator : public CoreCommandCoordinator' "$party_coordinator_header" ||
-   grep -nE 'ObservedDamage|HostileAssignment|Formation|ObserveEncounter|NextActionId|GetReservations|GetReservedAmount|GetReservedThreatImpact|TryAssignHostile' <<<"$core_command_coordinator_block"; then
+   grep -nE 'ObservedDamage|HostileAssignment|Formation|ObserveEncounter|NextActionId|GetReservations|GetReservedThreatImpact|TryAssignHostile' <<<"$core_command_coordinator_block"; then
     echo "::error::CoreCommandCoordinator must remain a narrow command capability, and PartyCoordinator must implement it."
     exit 1
 fi

@@ -25,9 +25,11 @@ Live snapshot capture belongs to the host layer: `PlayerBots/PartySnapshotBuilde
 
 The command-only set includes Group resurrection, self-resurrection, idle-selection clearing, hostile-target selection, exact-victim melee stop, selected-target Attack, unattackable-current-victim detach, CancelOwnCast, chase/distancing, point movement and dismount. `MovePointAction` sends only ActionId/PointId/scalar geometry; the owning-Map host validates live coordinates with `MaNGOS::IsValidMapCoord`, owns opaque request identity and Action/Encounter correlation, calls native `MovePointWithObservation`, and fences terminal delivery by Map lifetime and Player binding generation. Trusted #6275 accepted the host-level out-of-bounds rejection and no-side-effect fixture. `DismountForCombatAction` now sends only the selected hostile GUID; the owning-Map host re-resolves it, checks live mount/target/Map/selection/attackability/control/cast state, calls native `Player::Unmount()`, and validates postconditions. Trusted #6277 accepted its real-Core fixture, including resolver-free main/race/taxi contexts. Current head #6279 revalidated both slices and completed the full Trusted simulator with `CoreMapLifecycle=1`, `passed=1 exitCode=0` and aggregate `Runtime PASS`; PR-safe #6280 passed public validation and skipped private runtime by policy.
 
-The production `PartyBotAI` host and simulator command bridge implement only `CoreCommandRuntime`. `CoreCommandContext` exposes a value-only view consisting of `PartySnapshot const&`, `PartyMemberSnapshot const&`, the narrow `CoreCommandCoordinator&` command capability and logical time; `DecisionContext` retains full `PartyCoordinator&` for Engine policy. No Core object pointer or resolver crosses this command view, and the legacy `CoreAction` / `CoreActionResolver` abstraction has been removed. Simulator-only test Actions resolve against an explicit Map inside the test host; they are not production Engine APIs.
+The production `PartyBotAI` host and simulator command bridge implement only `CoreCommandRuntime`. The full `CoreCommandContext` remains a value-only view consisting of `PartySnapshot const&`, `PartyMemberSnapshot const&`, narrow `CoreCommandCoordinator&` capability and logical time; `DecisionContext` retains full `PartyCoordinator&` for Engine policy. No Core object pointer or Resolver crosses this command view, and the legacy `CoreAction` / `CoreActionResolver` abstraction has been removed. Simulator-only test Actions resolve against an explicit Map inside the test host.
 
-This is a resolver-free, value-only in-process boundary, but it is not yet a standalone generic plugin ABI: the command context is still compile-time coupled to Engine-owned snapshot schemas. Audit found about 60 host command methods using it with different field requirements. Continue decoupling by action family: start with scalar actor/Map identity values for low-coupling commands, then add explicitly scoped Member/Hostile observation values only where safety preflight requires them. Preserve liveness, identity, stale-GUID, Map/instance, CC, threat and cross-Map checks. Feature work remains paused while the Architecture Gate is open.
+For low-coupling operations, `CoreCommandActorIdentity` is a detached value with actor GUID, Map ID, Instance ID, online and alive flags. `SelectHostileTarget` was migrated and Trusted-accepted at #6341. `ClearIdleTarget` was migrated at `c7faa6fa`; its pure tests, source ratchet, public build and aggregate Trusted #6343 pass. A dedicated Core-backed ClearIdleTarget host fixture remains useful because the current simulator log has no named marker for that individual operation.
+
+The boundary remains an in-process contract, not a standalone generic plugin ABI. At head `c7faa6fa`, 56 host methods still consume the full CoreCommandContext. A field-based audit groups them approximately into 16 lower-coupling candidates, 23 richer roster/member-state consumers, 2 hostile-observation users, 12 Coordinator users and 3 snapshot-metadata users. Continue by action family: detached Actor/Map values for simple operations, explicit Member/Hostile observation views where live preflight needs them, and narrow Coordinator capabilities for reservation/assignment lifecycle. Preserve liveness, identity, stale-GUID, Map/instance, CC, threat, interruption and cross-Map checks. Feature work remains paused while the Architecture Gate is open.
 
 A required design test is: *Could an unrelated Core subsystem or a different in-process AI consumer use this seam without knowing PartyBot exists?* If not, the seam is too Bot-specific and must be moved behind the adapter or generalized.
 
@@ -45,7 +47,7 @@ Research and API boundaries:
 - GROUP-RAID-CONTRACT.md
 - DECISION-TRACE.md
 
-## Current Group/Raid implementation status (refreshed 2026-12-19 PT; canonical master Phase 7C.1–7C.6)
+## Current Group/Raid implementation status (refreshed 2026-12-20 PT; canonical master Phase 7C.1–7C.6)
 
 The product boundary remains one complete Core Group/Raid across all subgroups, with Human Players and Bots in one tactical domain and one global assignment namespace. Maps and subgroups are observation/execution partitions only; they are never independent planners. The earlier Foundation Phases 0–5 remain separate from the canonical Group/Raid subphases.
 
@@ -320,7 +322,7 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (refreshed 2026-12-15 PT; see ROADMAP.md for detailed evidence)
+## 17. Current implementation status (refreshed 2026-12-20 PT; see ROADMAP.md for detailed evidence)
 
 The canonical roadmap is ROADMAP.md. The Engine/Core substrate and Group/Raid coordination foundations are implemented and accepted at their documented scopes; this does not mean a complete/playable autonomous combat AI exists.
 
@@ -338,20 +340,18 @@ Still gated:
 
 NewEngine remains an exclusive development authority with no Legacy policy fallback, not a complete/playable combat AI. CI/Trusted simulator evidence is limited to executed paths; in-game quality and deployment remain separate acceptance gates.
 
-## 18. Immediate next implementation sequence (refreshed 2026-12-18 PT)
+## 18. Immediate next implementation sequence (refreshed 2026-12-20 PT)
 
-**Feature tracks remain paused until CBA-0 through CBA-2 are closed with a fresh Trusted aggregate Runtime PASS.** The following are gate work, not permission to resume healer/combat features.
+**The Architecture Gate remains OPEN.** Feature work remains paused; the following are boundary-audit and regression tasks, not authorization to resume healer/combat features.
 
-0. Validate Session context/policy seams with explicit Trusted lifecycle assertions: login/logout `CanSavePlayerData`, context attachment, online/offline keep-alive, ChatBot socketless packet dispatch and KickPlayer cleanup. #6082 passed production and simulator builds, but aggregate Runtime failed in the independent F42 item-use fixture; this Session lifecycle gate remains pending.
-1. Diagnose F42 multi-slot item use while retaining the cooldown fix: #6082 passed F55b (`cooldownAfterEvent=1`), F55c, F55d and Group threat snapshot. F42 recorded two children in the expected trigger order but no charge mutations; use the new status/ownership/charge diagnostics without weakening native item fan-out or charge semantics.
-2. Re-run the complete Trusted Core-backed simulator and aggregate after diagnosing F42; preserve all F55 and Group/Raid assertions.
-3. Validate the Session-owned generic PlayerAI boundary: `BeforeAddToMap`, `SetAI` → `SetPlayer` → `OnPlayerLogin`, login/re-add, controlled-AI restoration and socketless packet callback dispatch. `WorldSession.cpp` now uses `PlayerAI::OnPacketReceived`; the ratchet forbids its previous concrete `PlayerBotAI` dependency. Trusted runtime acceptance remains pending.
-4. Validate `SessionOwnedAIContext` through Bot login, AI retrieval, offline logout, loading/online keep-alive, KickPlayer removal, save behavior and ChatBot packet processing. Generic WorldSession no longer stores `PlayerBotEntry`, but this source migration still requires Trusted runtime proof.
-5. Continue the shared-host dependency audit: inspect generic handlers and World/Player lifecycle paths for direct Bot-manager policy calls; keep temporary-account and ChatBot implementation inside the Bot host and expose only generic scalar capabilities.
-6. Keep simulator fixtures in the opt-in `partybot_simulator` target; production `mangosd` remains linked to `game` only. Require both production and simulator targets in the Trusted ARM64/5875 validation.
+0. **Close the residual generic Core inventory:** finish keep/move/remove review for the 31 generic `src/game`/server touchpoints; explicitly validate Group lifetime-generation wrap/exhaustion and PlayerBotMgr Load/Update/host-policy ownership.
+1. **Finish Session lifecycle edge coverage:** #6343 passes all 15 direct Session policy/lifecycle fields, including non-Bot OnPlayerLogin after Player/AI binding and real logout cleanup. Still prove DB-backed LoadFromDB/login/logout persistence, BeforeAddToMap order during real login, login/re-add and controlled-AI restoration.
+2. **Continue command-contract decoupling:** CoreCommandActorIdentity is accepted for SelectHostileTarget at #6341 and source-integrated for ClearIdleTarget at c7faa6fa (Trusted #6343 full aggregate passed). Add a dedicated live Core fixture for ClearIdleTarget, then migrate remaining 56 CoreCommandContext host methods by their actual field needs, not by one universal DTO.
+3. **Use the correct narrow view:** simple commands get detached Actor/Map identity; roster-dependent commands get explicit Member observations; face/dismount/selection commands get narrow Hostile or selected-target observations; reservation/assignment operations use only required Coordinator capabilities. Never move strategy, CC policy, Threat policy or Group/Raid arbitration into generic Core.
+4. **Keep all safety fences:** stale GUID/generation, Map/Instance/lifetime, actor/target liveness, current selection/victim, CC, attackability, interruption, threat ownership and cross-Map rejection remain required before native Core mutation.
+5. **Maintain full acceptance per source slice:** pure Engine tests, boundary ratchet, ARM64/Vanilla 5875 production+simulator builds and Trusted Core-backed aggregate Runtime PASS. PR-safe public builds may skip the private simulator by policy; generic CI Build path-skips are not code validation.
 
-After CBA-0 through CBA-2 close, resume the Phase 6 H3/H5 safety roadmap, then the bounded Phase 7A/7B work. Phase 8 remains downstream. No merge, image publication, production deployment or live-realm change is implied by these milestones.
-
+CBA-0 through CBA-2 are not closed until the remaining audit/lifecycle/contract items above have explicit evidence. Only then reconsider Phase 6 H3/H5, Phase 7A/7B and finally Phase 8. No merge, image publication, production deployment or live-realm change is implied.
 
 The exact-victim melee-stop operation is command-only: Engine carries the observed victim GUID and snapshot intent; the owning-Map host validates live attack state and invokes native AttackStop(). The result contract preserves Useless, Impossible, Failed and Success so a stale victim cannot be confused with a completed stop.
 

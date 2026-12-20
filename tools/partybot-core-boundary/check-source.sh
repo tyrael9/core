@@ -664,9 +664,9 @@ echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without
 selector_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
 attack_target_action="$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
 production_attack_target_block="$(sed -n '/PartyBotAI::InspectAttackTarget(/,/PartyBotAI::GetClearIdleTargetPreflightRejectionReason(/p' "$partybot_ai_source")"
-production_dps_assist_block="$(sed -n '/^[[:space:]]*char const\\* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(/,/^PartyBotEngine::ItemUseId PartyBotAI::OnItemUsePreparing(/p' "$partybot_ai_source")"
+production_dps_assist_block="$(sed -n '/^[[:space:]]*char const\* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(/,/^PartyBotEngine::ItemUseId PartyBotAI::OnItemUsePreparing(/p' "$partybot_ai_source")"
 simulator_attack_target_block="$(sed -n '/CoreCommandResult InspectAttackTarget(/,/CoreCommandResult InspectStopAutoAttack(/p' "$core_combat_simulator_source")"
-simulator_dps_assist_block="$(sed -n '/^[[:space:]]*char const\\* GetDpsMainTankAssistPreflightRejectionReason(/,/^[[:space:]]*private:/p' "$core_combat_simulator_source")"
+simulator_dps_assist_block="$(sed -n '/^[[:space:]]*char const\* GetDpsMainTankAssistPreflightRejectionReason(/,/^[[:space:]]*private:/p' "$core_combat_simulator_source")"
 phase5_assist_diagnostic="$(sed -n '/phase5BotAI->GetDpsMainTankAssistPreflightRejectionReason(/,+4p' "$core_combat_simulator_source")"
 if ! grep -Fq "actionDiagnosticContext.GetCoreCommandActorIdentity()" <<<"$phase5_assist_diagnostic" ||
    ! grep -Fq "actionSnapshot->groupId" <<<"$phase5_assist_diagnostic"; then

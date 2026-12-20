@@ -8,6 +8,7 @@ namespace PartyBotEngine
 {
 struct CoreCommandContext;
 struct CoreCommandActorIdentity;
+struct CoreCommandGroupMemberIdentity;
 
 enum class CoreFollowActionStatus : std::uint8_t
 {

@@ -46930,14 +46930,20 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     bool const socketlessAIPacketDelivered =
         packetAI->receivedPackets == 1 && packetAI->lastOpcode == 0;
 
+    // The no-socket KickPlayer path must request owner removal through the
+    // neutral SessionOwnedAIContext rather than handling Bot identity in Core.
+    packetSession.KickPlayer();
+    bool const kickRemovalForwarded = packetContext->removalRequested;
+
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
         temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
-        ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered;
+        ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered &&
+        kickRemovalForwarded;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -46945,7 +46951,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
              temporaryLeaseKeptAlive ? 1u : 0u, temporaryLeaseExpired ? 1u : 0u,
              chatBotSocketlessPacketsAllowed ? 1u : 0u,
              ordinarySocketlessPacketsRejected ? 1u : 0u,
-             socketlessAIPacketDelivered ? 1u : 0u);
+             socketlessAIPacketDelivered ? 1u : 0u,
+             kickRemovalForwarded ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

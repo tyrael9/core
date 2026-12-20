@@ -20,6 +20,7 @@ partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+player_source="$ROOT/src/game/Objects/Player.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
@@ -536,7 +537,6 @@ for relative_path in "${generic_core_files[@]}"; do
     fi
 done
 
-player_source="$ROOT/src/game/Objects/Player.cpp"
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"

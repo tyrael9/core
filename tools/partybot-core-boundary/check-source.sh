@@ -414,8 +414,29 @@ for runner_required in \
 done
 echo "[CoreBoundary] PASS: ClearIdleTarget has a separately gated real-host fixture for actor/Map/instance identity, selection drift, combat and active-Spell no-side-effect rejection."
 stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
+production_stop_auto_attack_block="$(sed -n '/PartyBotAI::InspectStopAutoAttack(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopUnattackableTarget(/p' "$partybot_ai_source")"
+simulator_stop_auto_attack_block="$(sed -n '/CoreCommandResult InspectStopAutoAttack(/,/CoreCommandResult InspectStopUnattackableTarget(/p' "$core_combat_simulator_source")"
+stop_auto_attack_test_adapter_block="$(sed -n '/CoreCommandResult InspectStopAutoAttack(/,/CoreCommandResult InspectStopUnattackableTarget(/p' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp")"
 if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
    ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$production_stop_auto_attack_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_stop_auto_attack_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$stop_auto_attack_test_adapter_block" ||
+   ! grep -Fq "actorIdentity.botMapId!=actorIdentity.mapId" <<<"$production_stop_auto_attack_block" ||
+   ! grep -Fq "actorIdentity.botMapId!=actorIdentity.mapId" <<<"$simulator_stop_auto_attack_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId!=actorIdentity.instanceId" <<<"$production_stop_auto_attack_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId!=actorIdentity.instanceId" <<<"$simulator_stop_auto_attack_block" ||
+   ! grep -Fq "observedStopAutoAttackBotMapId = actorIdentity.botMapId" <<<"$stop_auto_attack_test_adapter_block" ||
+   ! grep -Fq "observedStopAutoAttackBotInstanceId = actorIdentity.botInstanceId" <<<"$stop_auto_attack_test_adapter_block" ||
+   ! grep -Fq "observedStopAutoAttackOnline = actorIdentity.online" <<<"$stop_auto_attack_test_adapter_block" ||
+   ! grep -Fq "observedStopAutoAttackAlive = actorIdentity.alive" <<<"$stop_auto_attack_test_adapter_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$production_stop_auto_attack_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_stop_auto_attack_block" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$stop_auto_attack_action" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$stop_auto_attack_test_adapter_block" ||
    ! grep -Fq "InspectStopAutoAttack" "$partybot_ai_header" ||
    ! grep -Fq "StartStopAutoAttack" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectStopAutoAttack" "$partybot_ai_source" ||

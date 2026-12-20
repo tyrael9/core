@@ -338,9 +338,10 @@ public:
         return result;
     }
 
-    // Exact-victim melee stop: retain live Useless/Impossible/Failed distinctions.
+    // Exact-victim melee stop: Engine carries detached actor identity and the
+    // expected victim GUID; the owning-Map host owns every live-state check.
     virtual CoreCommandResult InspectStopAutoAttack(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -348,7 +349,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartStopAutoAttack(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;
@@ -357,8 +358,9 @@ public:
     }
 
     // Detach only the exact current victim after live owning-Map validation.
-    // Engine sends the expected victim GUID; the host repeats the attackability
-    // check and invokes ordinary AttackStop without ending combat.
+    // Engine sends detached actor identity and the expected victim GUID; host
+    // revalidates live melee/cast/attacker state and invokes AttackStop without
+    // ending combat or mutating victim health/threat.
     // Engine has already validated the negative victimAttackable snapshot;
     // host rechecks the exact live victim on its owning Map.
     virtual CoreCommandResult InspectStopUnattackableTarget(

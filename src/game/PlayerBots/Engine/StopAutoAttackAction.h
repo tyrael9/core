@@ -51,7 +51,7 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_auto_attack_command_runtime_missing");
         return ToExecutionResult(context.coreActionRuntime->InspectStopAutoAttack(
-            context.GetCoreCommandContext(), context.bot.victimGuid));
+            context.GetCoreCommandActorIdentity(), context.bot.victimGuid));
     }
     ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context, ActionCandidate const& candidate) override
@@ -61,14 +61,15 @@ protected:
             return Reject(ActionResult::Impossible, "stop_auto_attack_snapshot_intent_invalid");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_auto_attack_command_runtime_missing");
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         Guid const expectedVictimGuid = context.bot.victimGuid;
         ActionExecutionResult const current = ToExecutionResult(
-            context.coreActionRuntime->InspectStopAutoAttack(commandContext, expectedVictimGuid));
+            context.coreActionRuntime->InspectStopAutoAttack(actorIdentity, expectedVictimGuid));
         if (current.result != ActionResult::Success)
             return current;
         return ToExecutionResult(
-            context.coreActionRuntime->StartStopAutoAttack(commandContext, expectedVictimGuid));
+            context.coreActionRuntime->StartStopAutoAttack(actorIdentity, expectedVictimGuid));
     }
 
 private:

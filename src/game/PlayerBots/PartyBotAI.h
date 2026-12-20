@@ -246,10 +246,10 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedSelectionGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopAutoAttack(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) const final;
     PartyBotEngine::CoreCommandResult StartStopAutoAttack(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopUnattackableTarget(
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,

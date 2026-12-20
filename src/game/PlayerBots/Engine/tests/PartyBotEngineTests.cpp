@@ -954,16 +954,39 @@ public:
         result.reason = attackTargetStartReason;
         return result;
     }
-    CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override {
-        ++stopAutoAttackInspectCalls; observedStopAutoAttackVictimGuid=victimGuid;
-        observedStopAutoAttackBotGuid=context.bot.guid; observedStopAutoAttackMapId=context.snapshot.mapId;
-        observedStopAutoAttackNowMs=context.nowMs;
-        CoreCommandResult x; x.result=stopAutoAttackInspectResult; x.reason=stopAutoAttackInspectReason; return x;
+    CoreCommandResult InspectStopAutoAttack(
+        CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) const override
+    {
+        ++stopAutoAttackInspectCalls;
+        observedStopAutoAttackVictimGuid = victimGuid;
+        observedStopAutoAttackBotGuid = actorIdentity.guid;
+        observedStopAutoAttackMapId = actorIdentity.mapId;
+        observedStopAutoAttackInstanceId = actorIdentity.instanceId;
+        observedStopAutoAttackBotMapId = actorIdentity.botMapId;
+        observedStopAutoAttackBotInstanceId = actorIdentity.botInstanceId;
+        observedStopAutoAttackOnline = actorIdentity.online;
+        observedStopAutoAttackAlive = actorIdentity.alive;
+        CoreCommandResult result;
+        result.result = stopAutoAttackInspectResult;
+        result.reason = stopAutoAttackInspectReason;
+        return result;
     }
-    CoreCommandResult StartStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) override {
-        ++stopAutoAttackStartCalls; startedStopAutoAttackVictimGuid=victimGuid;
-        startedStopAutoAttackBotGuid=context.bot.guid;
-        CoreCommandResult x; x.result=stopAutoAttackStartResult; x.reason=stopAutoAttackStartReason; return x;
+    CoreCommandResult StartStopAutoAttack(
+        CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) override
+    {
+        ++stopAutoAttackStartCalls;
+        startedStopAutoAttackVictimGuid = victimGuid;
+        startedStopAutoAttackBotGuid = actorIdentity.guid;
+        startedStopAutoAttackMapId = actorIdentity.mapId;
+        startedStopAutoAttackInstanceId = actorIdentity.instanceId;
+        startedStopAutoAttackBotMapId = actorIdentity.botMapId;
+        startedStopAutoAttackBotInstanceId = actorIdentity.botInstanceId;
+        startedStopAutoAttackOnline = actorIdentity.online;
+        startedStopAutoAttackAlive = actorIdentity.alive;
+        CoreCommandResult result;
+        result.result = stopAutoAttackStartResult;
+        result.reason = stopAutoAttackStartReason;
+        return result;
     }
     CoreCommandResult InspectStopUnattackableTarget(
         CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) const override
@@ -1400,9 +1423,22 @@ public:
     char const* stopAutoAttackInspectReason="test_stop_auto_attack_preflight_passed";
     ActionResult stopAutoAttackStartResult=ActionResult::Success;
     char const* stopAutoAttackStartReason="stop_auto_attack_stopped_expected_victim";
-    mutable Guid observedStopAutoAttackVictimGuid=0, observedStopAutoAttackBotGuid=0;
-    mutable std::uint32_t observedStopAutoAttackMapId=0, observedStopAutoAttackNowMs=0;
-    Guid startedStopAutoAttackVictimGuid=0, startedStopAutoAttackBotGuid=0;
+    mutable Guid observedStopAutoAttackVictimGuid = 0;
+    mutable Guid observedStopAutoAttackBotGuid = 0;
+    mutable std::uint32_t observedStopAutoAttackMapId = 0;
+    mutable std::uint32_t observedStopAutoAttackInstanceId = 0;
+    mutable std::uint32_t observedStopAutoAttackBotMapId = 0;
+    mutable std::uint32_t observedStopAutoAttackBotInstanceId = 0;
+    mutable bool observedStopAutoAttackOnline = false;
+    mutable bool observedStopAutoAttackAlive = false;
+    Guid startedStopAutoAttackVictimGuid = 0;
+    Guid startedStopAutoAttackBotGuid = 0;
+    std::uint32_t startedStopAutoAttackMapId = 0;
+    std::uint32_t startedStopAutoAttackInstanceId = 0;
+    std::uint32_t startedStopAutoAttackBotMapId = 0;
+    std::uint32_t startedStopAutoAttackBotInstanceId = 0;
+    bool startedStopAutoAttackOnline = false;
+    bool startedStopAutoAttackAlive = false;
     mutable std::uint32_t stopUnattackableInspectCalls = 0;
     std::uint32_t stopUnattackableStartCalls = 0;
     ActionResult stopUnattackableInspectResult = ActionResult::Success;
@@ -2574,9 +2610,22 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     ActionExecutionResult const started=action.ExecuteDetailed(context,candidate);
     assert(started.result==ActionResult::Success&&started.reason=="stop_auto_attack_stopped_expected_victim");
     assert(runtime.stopAutoAttackInspectCalls==2&&runtime.stopAutoAttackStartCalls==1);
-    assert(runtime.observedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.observedStopAutoAttackBotGuid==bot.guid);
-    assert(runtime.observedStopAutoAttackMapId==snapshot.mapId&&runtime.observedStopAutoAttackNowMs==context.nowMs);
-    assert(runtime.startedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.startedStopAutoAttackBotGuid==bot.guid);
+    assert(runtime.observedStopAutoAttackVictimGuid == bot.victimGuid);
+    assert(runtime.observedStopAutoAttackBotGuid == bot.guid);
+    assert(runtime.observedStopAutoAttackMapId == snapshot.mapId);
+    assert(runtime.observedStopAutoAttackInstanceId == snapshot.instanceId);
+    assert(runtime.observedStopAutoAttackBotMapId == bot.mapId);
+    assert(runtime.observedStopAutoAttackBotInstanceId == bot.instanceId);
+    assert(runtime.observedStopAutoAttackOnline == bot.online);
+    assert(runtime.observedStopAutoAttackAlive == bot.alive);
+    assert(runtime.startedStopAutoAttackVictimGuid == bot.victimGuid);
+    assert(runtime.startedStopAutoAttackBotGuid == bot.guid);
+    assert(runtime.startedStopAutoAttackMapId == snapshot.mapId);
+    assert(runtime.startedStopAutoAttackInstanceId == snapshot.instanceId);
+    assert(runtime.startedStopAutoAttackBotMapId == bot.mapId);
+    assert(runtime.startedStopAutoAttackBotInstanceId == bot.instanceId);
+    assert(runtime.startedStopAutoAttackOnline == bot.online);
+    assert(runtime.startedStopAutoAttackAlive == bot.alive);
     candidate.targetGuid=99; candidate.actionId=711;
     std::uint32_t const inspectCallsBeforeInvalidIntent=runtime.stopAutoAttackInspectCalls;
     ActionExecutionResult const invalidIntent=action.ExecuteDetailed(context,candidate);

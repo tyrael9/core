@@ -3149,24 +3149,26 @@ public:
         return result;
     }
 
-    CoreCommandResult InspectStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) const override
+    CoreCommandResult InspectStopAutoAttack(CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) const override
     {
         auto reject=[](ActionResult result,char const* reason){CoreCommandResult x;x.result=result;x.reason=reason;return x;};
-        Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid)); Player* actor=actorUnit?actorUnit->ToPlayer():nullptr;
-        if(!actor||!actor->IsInWorld()||!actor->IsAlive()||!context.bot.online||!context.bot.alive||
-            !context.bot.guid||context.bot.guid!=actor->GetObjectGuid().GetRawValue()||!victimGuid||
-            victimGuid!=context.bot.victimGuid||victimGuid==context.bot.guid)
+        Unit* actorUnit=m_map.GetUnit(ObjectGuid(actorIdentity.guid)); Player* actor=actorUnit?actorUnit->ToPlayer():nullptr;
+        if(!actor||!actor->IsInWorld()||!actor->IsAlive()||
+            !actorIdentity.online||!actorIdentity.alive||!actorIdentity.guid||
+            actorIdentity.guid!=actor->GetObjectGuid().GetRawValue()||!victimGuid||
+            victimGuid==actorIdentity.guid)
             return reject(ActionResult::Impossible,"stop_auto_attack_actor_or_snapshot_invalid");
         ObjectGuid const expected(victimGuid);
         if(!expected.IsUnit())return reject(ActionResult::Impossible,"stop_auto_attack_snapshot_victim_not_unit");
-        if(context.bot.mapId!=context.snapshot.mapId||context.bot.instanceId!=context.snapshot.instanceId||
-            context.snapshot.mapId!=m_map.GetId()||context.snapshot.instanceId!=m_map.GetInstanceId()||
-            actor->GetMap()!=&m_map||actor->GetMapId()!=context.snapshot.mapId||
-            actor->GetInstanceId()!=context.snapshot.instanceId)
+        if(actorIdentity.botMapId!=actorIdentity.mapId||
+            actorIdentity.botInstanceId!=actorIdentity.instanceId||
+            actorIdentity.mapId!=m_map.GetId()||actorIdentity.instanceId!=m_map.GetInstanceId()||
+            actor->GetMap()!=&m_map||actor->GetMapId()!=actorIdentity.mapId||
+            actor->GetInstanceId()!=actorIdentity.instanceId)
             return reject(ActionResult::Impossible,"stop_auto_attack_snapshot_map_context_invalid");
         Unit* victim=m_map.GetUnit(expected);
-        if(!victim||!victim->IsInWorld()||victim->GetMap()!=&m_map||victim->GetMapId()!=context.snapshot.mapId||
-            victim->GetInstanceId()!=context.snapshot.instanceId||victim->GetObjectGuid()!=expected||
+        if(!victim||!victim->IsInWorld()||victim->GetMap()!=&m_map||victim->GetMapId()!=actorIdentity.mapId||
+            victim->GetInstanceId()!=actorIdentity.instanceId||victim->GetObjectGuid()!=expected||
             actor->GetVictim()!=victim||actor->GetTargetGuid()!=expected)
             return reject(ActionResult::Impossible,"stop_auto_attack_live_victim_mismatch");
         if(!actor->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
@@ -3178,13 +3180,23 @@ public:
         if(!hasReference)return reject(ActionResult::Impossible,"stop_auto_attack_attacker_reference_missing");
         return reject(ActionResult::Success,"stop_auto_attack_live_preflight_passed");
     }
-    CoreCommandResult StartStopAutoAttack(CoreCommandContext const& context, Guid victimGuid) override
+    CoreCommandResult StartStopAutoAttack(CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) override
     {
-        CoreCommandResult const preflight=InspectStopAutoAttack(context,victimGuid);
+        CoreCommandResult const preflight=InspectStopAutoAttack(actorIdentity,victimGuid);
         if(preflight.result!=ActionResult::Success)return preflight;
-        ObjectGuid const expected(victimGuid); Unit* actorUnit=m_map.GetUnit(ObjectGuid(context.bot.guid));
+        ObjectGuid const expected(victimGuid); Unit* actorUnit=m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor=actorUnit?actorUnit->ToPlayer():nullptr; Unit* const victim=m_map.GetUnit(expected);
-        if(!actor||!victim||actor->GetMap()!=&m_map||victim->GetMap()!=&m_map||
+        if(!actor||!victim||!actor->IsInWorld()||!actor->IsAlive()||
+            !actorIdentity.online||!actorIdentity.alive||!actorIdentity.guid||
+            actor->GetObjectGuid().GetRawValue()!=actorIdentity.guid||
+            actorIdentity.botMapId!=actorIdentity.mapId||
+            actorIdentity.botInstanceId!=actorIdentity.instanceId||
+            actorIdentity.mapId!=m_map.GetId()||actorIdentity.instanceId!=m_map.GetInstanceId()||
+            actor->GetMap()!=&m_map||actor->GetMapId()!=actorIdentity.mapId||
+            actor->GetInstanceId()!=actorIdentity.instanceId||
+            victim->GetMap()!=&m_map||!victim->IsInWorld()||
+            victim->GetMapId()!=actorIdentity.mapId||victim->GetInstanceId()!=actorIdentity.instanceId||
+            victim->GetObjectGuid()!=expected||
             actor->GetVictim()!=victim||actor->GetTargetGuid()!=expected){
             CoreCommandResult failed;failed.result=ActionResult::Failed;
             failed.reason="stop_auto_attack_live_victim_lost_before_command";return failed;

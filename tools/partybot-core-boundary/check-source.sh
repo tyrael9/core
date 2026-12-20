@@ -428,7 +428,7 @@ fi
 stop_following_action="$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
 production_stop_following_block="$(sed -n '/PartyBotAI::InspectStopFollowing(/,/PartyBotAI::CopyFollowMovementObservation(/p' "$partybot_ai_source")"
 simulator_stop_following_block="$(sed -n '/^class SimulatorCoreAdapter final/,/^};/p' "$core_combat_simulator_source")"
-simulator_stop_following_command_block="$(sed -n '/CoreCommandResult InspectStopFollowing(/,/char const\\* GetDpsMainTankAssistPreflightRejectionReason(/p' "$core_combat_simulator_source")"
+simulator_stop_following_command_block="$(sed -n '/CoreCommandResult InspectStopFollowing(/,/char const\* GetDpsMainTankAssistPreflightRejectionReason(/p' "$core_combat_simulator_source")"
 if ! grep -Fq "InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
    ! grep -Fq "StartStopFollowing(CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
    ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
@@ -436,8 +436,8 @@ if ! grep -Fq "InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "context.GetCoreCommandActorIdentity()" "$stop_following_action" ||
    grep -nE "CoreCommandContext|GetCoreCommandContext" "$stop_following_action" ||
-   grep -nE "context\\.(bot|snapshot)" <<<"$production_stop_following_block" ||
-   grep -nE "context\\.(bot|snapshot)|CoreCommandContext" <<<"$simulator_stop_following_command_block" ||
+   grep -nE "context\.(bot|snapshot)" <<<"$production_stop_following_block" ||
+   grep -nE "context\.(bot|snapshot)|CoreCommandContext" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "actorIdentity.mapId" <<<"$production_stop_following_block" ||
    ! grep -Fq "actorIdentity.instanceId" <<<"$production_stop_following_block" ||
    ! grep -Fq "actorIdentity.guid" <<<"$production_stop_following_block" ||

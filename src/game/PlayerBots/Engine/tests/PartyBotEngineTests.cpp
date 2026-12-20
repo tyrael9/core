@@ -818,24 +818,40 @@ void TestItemUseAggregateExpiryAndClockWrap()
 class TestCoreAdapter final : public CoreCommandRuntime {
 public:
     CoreFollowActionResult InspectFollowPartyMember(
-        CoreCommandContext const& context, Guid targetGuid, std::uint8_t formationSlot) const override {
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandGroupMemberIdentity const& memberIdentity,
+        std::uint8_t formationSlot) const override {
         ++followInspectCalls;
-        inspectedFollowTargetGuid = targetGuid;
+        inspectedFollowTargetGuid = memberIdentity.guid;
         inspectedFollowSlot = formationSlot;
-        inspectedSnapshotGroupId = context.snapshot.groupId;
-        inspectedBotGuid = context.bot.guid;
-        inspectedNowMs = context.nowMs;
+        inspectedSnapshotGroupId = memberIdentity.groupId;
+        inspectedBotGuid = actorIdentity.guid;
+        inspectedBotMapId = actorIdentity.mapId;
+        inspectedBotInstanceId = actorIdentity.instanceId;
+        inspectedBotOnline = actorIdentity.online;
+        inspectedBotAlive = actorIdentity.alive;
+        inspectedMemberMapId = memberIdentity.mapId;
+        inspectedMemberInstanceId = memberIdentity.instanceId;
+        inspectedMemberOnline = memberIdentity.online;
+        inspectedMemberAlive = memberIdentity.alive;
         CoreFollowActionResult result;
         result.status = CoreFollowActionStatus::Ready;
         result.reason = "test_follow_preflight_ready";
         return result;
     }
     CoreFollowActionResult StartFollowPartyMember(
-        CoreCommandContext const&, Guid targetGuid, std::uint8_t formationSlot,
-        float followDistance, float followAngle) override {
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandGroupMemberIdentity const& memberIdentity,
+        std::uint8_t formationSlot, float followDistance, float followAngle) override {
         ++followStartCalls;
-        startedFollowTargetGuid = targetGuid;
+        startedFollowTargetGuid = memberIdentity.guid;
         startedFollowSlot = formationSlot;
+        startedFollowGroupId = memberIdentity.groupId;
+        startedFollowMapId = memberIdentity.mapId;
+        startedFollowInstanceId = memberIdentity.instanceId;
+        startedFollowOnline = memberIdentity.online;
+        startedFollowAlive = memberIdentity.alive;
+        startedFollowBotGuid = actorIdentity.guid;
         startedFollowDistance = followDistance;
         startedFollowAngle = followAngle;
         CoreFollowActionResult result;
@@ -1373,7 +1389,20 @@ public:
     mutable std::uint8_t inspectedFollowSlot = InvalidFormationSlot;
     mutable Guid inspectedBotGuid = 0;
     mutable std::uint32_t inspectedSnapshotGroupId = 0;
-    mutable std::uint32_t inspectedNowMs = 0;
+    mutable std::uint32_t inspectedBotMapId = 0;
+    mutable std::uint32_t inspectedBotInstanceId = 0;
+    mutable bool inspectedBotOnline = false;
+    mutable bool inspectedBotAlive = false;
+    mutable std::uint32_t inspectedMemberMapId = 0;
+    mutable std::uint32_t inspectedMemberInstanceId = 0;
+    mutable bool inspectedMemberOnline = false;
+    mutable bool inspectedMemberAlive = false;
+    Guid startedFollowBotGuid = 0;
+    std::uint32_t startedFollowGroupId = 0;
+    std::uint32_t startedFollowMapId = 0;
+    std::uint32_t startedFollowInstanceId = 0;
+    bool startedFollowOnline = false;
+    bool startedFollowAlive = false;
     std::uint8_t startedFollowSlot = InvalidFormationSlot;
     float startedFollowDistance = 0.0f;
     float startedFollowAngle = 0.0f;
@@ -1652,6 +1681,13 @@ void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
     bot.alive = true;
     bot.isPlayerBot = true;
     snapshot.members.push_back(bot);
+    PartyMemberSnapshot target;
+    target.guid = 22;
+    target.mapId = snapshot.mapId;
+    target.instanceId = snapshot.instanceId;
+    target.online = true;
+    target.alive = true;
+    snapshot.members.push_back(target);
 
     PartyCoordinator coordinator;
     TestCoreAdapter runtime;
@@ -1673,7 +1709,20 @@ void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
     assert(runtime.inspectedFollowSlot == candidate.formationSlot);
     assert(runtime.inspectedSnapshotGroupId == snapshot.groupId);
     assert(runtime.inspectedBotGuid == bot.guid);
-    assert(runtime.inspectedNowMs == 1000);
+    assert(runtime.inspectedBotMapId == snapshot.mapId);
+    assert(runtime.inspectedBotInstanceId == snapshot.instanceId);
+    assert(runtime.inspectedBotOnline == bot.online);
+    assert(runtime.inspectedBotAlive == bot.alive);
+    assert(runtime.inspectedMemberMapId == target.mapId);
+    assert(runtime.inspectedMemberInstanceId == target.instanceId);
+    assert(runtime.inspectedMemberOnline == target.online);
+    assert(runtime.inspectedMemberAlive == target.alive);
+    assert(runtime.startedFollowBotGuid == bot.guid);
+    assert(runtime.startedFollowGroupId == snapshot.groupId);
+    assert(runtime.startedFollowMapId == target.mapId);
+    assert(runtime.startedFollowInstanceId == target.instanceId);
+    assert(runtime.startedFollowOnline == target.online);
+    assert(runtime.startedFollowAlive == target.alive);
     assert(runtime.startedFollowSlot == candidate.formationSlot);
     assert(runtime.startedFollowDistance == expected.distance);
     assert(runtime.startedFollowAngle == expected.angle);

@@ -164,7 +164,7 @@ public:
     // borrowed gameplay objects remain inside the owning-Map host; Engine
     // transports only the scalar spell ID.
     virtual CoreCommandResult InspectCancelOwnCast(
-        CoreCommandContext const&, std::uint32_t) const
+        CoreCommandActorIdentity const&, CoreCommandCastIdentity const&) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -172,7 +172,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartCancelOwnCast(
-        CoreCommandContext const&, std::uint32_t)
+        CoreCommandActorIdentity const&, CoreCommandCastIdentity const&)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

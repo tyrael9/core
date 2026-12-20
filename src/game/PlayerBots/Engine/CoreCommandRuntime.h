@@ -14,7 +14,7 @@ enum class CoreFollowActionStatus : std::uint8_t
     Ready, Started, Impossible, Useless, Unavailable, Failed
 };
 
-// Command methods receive a resolver-free CoreCommandContext plus scalar IDs/parameters.
+// Each command receives the narrowest detached value contract needed by its host.
 struct CoreFollowActionResult
 {
     CoreFollowActionStatus status = CoreFollowActionStatus::Unavailable;
@@ -34,9 +34,11 @@ public:
     // The Engine resolves formation policy to scalar movement parameters.
     // The host only validates live Core state and dispatches the ordinary command.
     virtual CoreFollowActionResult InspectFollowPartyMember(
-        CoreCommandContext const&, Guid, std::uint8_t) const { return {}; }
+        CoreCommandActorIdentity const&, CoreCommandGroupMemberIdentity const&,
+        std::uint8_t) const { return {}; }
     virtual CoreFollowActionResult StartFollowPartyMember(
-        CoreCommandContext const&, Guid, std::uint8_t, float, float) { return {}; }
+        CoreCommandActorIdentity const&, CoreCommandGroupMemberIdentity const&,
+        std::uint8_t, float, float) { return {}; }
 
     // Stop only the current follow whose live target matches the snapshot GUID.
     virtual CoreCommandResult InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const

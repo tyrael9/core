@@ -3482,8 +3482,10 @@ bool PartyBotAI::StartClearIdleTarget(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid expectedSelectionGuid) const
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::Guid expectedSelectionGuid,
+    PartyBotEngine::Guid expectedVictimGuid,
+    bool expectedInCombat) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
@@ -3497,11 +3499,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
 
     Player* const actor = me;
     if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-        !context.bot.online || !context.bot.alive || !context.bot.guid ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        !expectedSelectionGuid || expectedSelectionGuid == context.bot.guid ||
-        expectedSelectionGuid == context.bot.victimGuid ||
-        context.bot.selectionGuid != expectedSelectionGuid)
+        !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !expectedSelectionGuid || expectedSelectionGuid == actorIdentity.guid ||
+        expectedSelectionGuid == expectedVictimGuid ||
+        expectedSelectionGuid != expectedSelectionGuid)
         return reject(ActionResult::Impossible,
                       "clear_stale_target_actor_or_selection_mismatch");
 
@@ -3511,12 +3513,12 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
                       "clear_stale_target_selection_not_unit");
 
     Map* const map = actor->GetMap();
-    if (!map || context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId)
+    if (!map || actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible,
                       "clear_stale_target_snapshot_map_context_invalid");
 
@@ -3528,8 +3530,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
     Unit* const liveVictim = actor->GetVictim();
     PartyBotEngine::Guid const liveVictimGuid = liveVictim
         ? liveVictim->GetObjectGuid().GetRawValue() : 0;
-    if (liveVictimGuid != context.bot.victimGuid ||
-        actor->IsInCombat() != context.bot.inCombat)
+    if (liveVictimGuid != expectedVictimGuid ||
+        actor->IsInCombat() != expectedInCombat)
         return reject(ActionResult::Impossible,
                       "clear_stale_target_combat_snapshot_mismatch");
 
@@ -3544,8 +3546,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
     Unit* const selected = map->GetUnit(expectedSelection);
     if (selected && selected->IsInWorld() &&
         selected->GetMap() == map &&
-        selected->GetMapId() == context.snapshot.mapId &&
-        selected->GetInstanceId() == context.snapshot.instanceId &&
+        selected->GetMapId() == actorIdentity.mapId &&
+        selected->GetInstanceId() == actorIdentity.instanceId &&
         selected->IsAlive())
         return reject(ActionResult::Useless,
                       "clear_stale_target_selection_still_resolves_live");
@@ -3563,22 +3565,39 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartClearStaleTarget(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid expectedSelectionGuid)
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::Guid expectedSelectionGuid,
+    PartyBotEngine::Guid expectedVictimGuid,
+    bool expectedInCombat)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     CoreCommandResult const preflight =
-        InspectClearStaleTarget(context, expectedSelectionGuid);
+        InspectClearStaleTarget(actorIdentity, expectedSelectionGuid,
+                             expectedVictimGuid, expectedInCombat);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
     ObjectGuid const expectedSelection(expectedSelectionGuid);
-    if (!actor || !map || actor->GetMap() != map ||
+    Unit* const liveVictim = actor ? actor->GetVictim() : nullptr;
+    PartyBotEngine::Guid const liveVictimGuid = liveVictim
+        ? liveVictim->GetObjectGuid().GetRawValue() : 0;
+    if (!actor || !map || !actorIdentity.guid ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actor->GetMap() != map ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
         actor->GetSelectionGuid() != expectedSelection ||
-        actor->GetTargetGuid() != expectedSelection)
+        actor->GetTargetGuid() != expectedSelection ||
+        liveVictimGuid != expectedVictimGuid ||
+        actor->IsInCombat() != expectedInCombat)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Failed;

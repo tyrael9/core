@@ -872,6 +872,8 @@ public:
         observedClearIdleBotGuid = actor.guid;
         observedClearIdleMapId = actor.mapId;
         observedClearIdleInstanceId = actor.instanceId;
+        observedClearIdleBotMapId = actor.botMapId;
+        observedClearIdleBotInstanceId = actor.botInstanceId;
         observedClearIdleOnline = actor.online;
         observedClearIdleAlive = actor.alive;
         return clearIdlePreflightReason;
@@ -890,6 +892,8 @@ public:
         observedSelectTargetBotGuid = actor.guid;
         observedSelectTargetMapId = actor.mapId;
         observedSelectTargetInstanceId = actor.instanceId;
+        observedSelectTargetBotMapId = actor.botMapId;
+        observedSelectTargetBotInstanceId = actor.botInstanceId;
         observedSelectTargetOnline = actor.online;
         observedSelectTargetAlive = actor.alive;
         return selectTargetPreflightReason;
@@ -1274,6 +1278,8 @@ public:
         observedStopFollowingBotGuid=actorIdentity.guid;
         observedStopFollowingMapId=actorIdentity.mapId;
         observedStopFollowingInstanceId=actorIdentity.instanceId;
+        observedStopFollowingBotMapId=actorIdentity.botMapId;
+        observedStopFollowingBotInstanceId=actorIdentity.botInstanceId;
         observedStopFollowingOnline=actorIdentity.online;
         observedStopFollowingAlive=actorIdentity.alive;
         CoreCommandResult result;
@@ -1325,6 +1331,8 @@ public:
     mutable Guid observedClearIdleBotGuid = 0;
     mutable std::uint32_t observedClearIdleMapId = 0;
     mutable std::uint32_t observedClearIdleInstanceId = 0;
+    mutable std::uint32_t observedClearIdleBotMapId = 0;
+    mutable std::uint32_t observedClearIdleBotInstanceId = 0;
     mutable bool observedClearIdleOnline = false;
     mutable bool observedClearIdleAlive = false;
     mutable std::uint32_t selectTargetPreflightCalls = 0;
@@ -1335,6 +1343,8 @@ public:
     mutable Guid observedSelectTargetBotGuid = 0;
     mutable std::uint32_t observedSelectTargetMapId = 0;
     mutable std::uint32_t observedSelectTargetInstanceId = 0;
+    mutable std::uint32_t observedSelectTargetBotMapId = 0;
+    mutable std::uint32_t observedSelectTargetBotInstanceId = 0;
     mutable bool observedSelectTargetOnline = false;
     mutable bool observedSelectTargetAlive = false;
     Guid startedSelectTargetGuid = 0;
@@ -1491,6 +1501,8 @@ public:
     mutable Guid observedStopFollowingBotGuid = 0;
     mutable std::uint32_t observedStopFollowingMapId = 0;
     mutable std::uint32_t observedStopFollowingInstanceId = 0;
+    mutable std::uint32_t observedStopFollowingBotMapId = 0;
+    mutable std::uint32_t observedStopFollowingBotInstanceId = 0;
     mutable bool observedStopFollowingOnline = false;
     mutable bool observedStopFollowingAlive = false;
     Guid startedStopFollowingTargetGuid = 0;
@@ -1650,6 +1662,8 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     assert(runtime.observedClearIdleBotGuid == bot.guid);
     assert(runtime.observedClearIdleMapId == snapshot.mapId);
     assert(runtime.observedClearIdleInstanceId == snapshot.instanceId);
+    assert(runtime.observedClearIdleBotMapId == bot.mapId);
+    assert(runtime.observedClearIdleBotInstanceId == bot.instanceId);
     assert(runtime.observedClearIdleOnline == bot.online);
     assert(runtime.observedClearIdleAlive == bot.alive);
 
@@ -2362,6 +2376,8 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     assert(runtime.observedSelectTargetBotGuid == bot.guid);
     assert(runtime.observedSelectTargetMapId == snapshot.mapId);
     assert(runtime.observedSelectTargetInstanceId == snapshot.instanceId);
+    assert(runtime.observedSelectTargetBotMapId == bot.mapId);
+    assert(runtime.observedSelectTargetBotInstanceId == bot.instanceId);
     assert(runtime.observedSelectTargetOnline == bot.online);
     assert(runtime.observedSelectTargetAlive == bot.alive);
     assert(runtime.startedSelectTargetGuid == hostile.guid);
@@ -2529,6 +2545,8 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     assert(runtime.observedStopFollowingBotGuid==bot.guid);
     assert(runtime.observedStopFollowingMapId==snapshot.mapId);
     assert(runtime.observedStopFollowingInstanceId==snapshot.instanceId);
+    assert(runtime.observedStopFollowingBotMapId==bot.mapId);
+    assert(runtime.observedStopFollowingBotInstanceId==bot.instanceId);
     assert(runtime.observedStopFollowingOnline);
     assert(runtime.observedStopFollowingAlive);
     assert(runtime.startedStopFollowingTargetGuid==bot.followTargetGuid);

@@ -332,7 +332,9 @@ fi
 actor_identity_block="$(sed -n '/struct CoreCommandActorIdentity/,/^};/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 production_select_host_block="$(sed -n '/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/,/PartyBotAI::InspectAttackTarget(/p' "$partybot_ai_source")"
 simulator_select_host_block="$(sed -n '/GetSelectHostileTargetPreflightRejectionReason(/,/CoreCommandResult InspectAttackTarget(/p' "$core_combat_simulator_source")"
-if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
+if ! grep -Fq "std::uint32_t botMapId = 0;" <<<"$actor_identity_block" ||
+   ! grep -Fq "std::uint32_t botInstanceId = 0;" <<<"$actor_identity_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
    ! grep -Fq "GetCoreCommandActorIdentity()" "$select_target_action" ||
    ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const&" "$partybot_ai_header" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_select_host_block" ||
@@ -343,7 +345,11 @@ if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
    grep -Fq "context.snapshot" <<<"$production_select_host_block" ||
    grep -Fq "context.bot" <<<"$production_select_host_block" ||
    grep -Fq "context.snapshot" <<<"$simulator_select_host_block" ||
-   grep -Fq "context.bot" <<<"$simulator_select_host_block"; then
+   grep -Fq "context.bot" <<<"$simulator_select_host_block" ||
+   ! grep -Fq "actor.botMapId != actor.mapId" <<<"$production_select_host_block" ||
+   ! grep -Fq "actor.botInstanceId != actor.instanceId" <<<"$production_select_host_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_select_host_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_select_host_block"; then
     echo "::error::SelectHostileTarget must use only detached actor/Map identity."
     exit 1
 fi
@@ -354,7 +360,9 @@ if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
    ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const&" "$partybot_ai_header" ||
    grep -Fq "CoreCommandContext" <<<"$production_clear_idle_host_block" ||
    grep -Fq "context.snapshot" <<<"$production_clear_idle_host_block" ||
-   grep -Fq "context.bot" <<<"$production_clear_idle_host_block"; then
+   grep -Fq "context.bot" <<<"$production_clear_idle_host_block" ||
+   ! grep -Fq "actor.botMapId != actor.mapId" <<<"$production_clear_idle_host_block" ||
+   ! grep -Fq "actor.botInstanceId != actor.instanceId" <<<"$production_clear_idle_host_block"; then
     echo "::error::ClearIdleTarget must use only detached actor identity and expected selection GUID."
     exit 1
 fi
@@ -374,6 +382,8 @@ for required in \
     "wrongActorNoSideEffect" \
     "wrongMapNoSideEffect" \
     "wrongInstanceNoSideEffect" \
+    "wrongBotMapNoSideEffect" \
+    "wrongBotInstanceNoSideEffect" \
     "selectionDriftNoSideEffect" \
     "combatNoSideEffect" \
     "castNoSideEffect" \
@@ -440,9 +450,13 @@ if ! grep -Fq "InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const
    grep -nE "context\.(bot|snapshot)|CoreCommandContext" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "actorIdentity.mapId" <<<"$production_stop_following_block" ||
    ! grep -Fq "actorIdentity.instanceId" <<<"$production_stop_following_block" ||
+   ! grep -Fq "actorIdentity.botMapId!=actorIdentity.mapId" <<<"$production_stop_following_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId!=actorIdentity.instanceId" <<<"$production_stop_following_block" ||
    ! grep -Fq "actorIdentity.guid" <<<"$production_stop_following_block" ||
    ! grep -Fq "actorIdentity.mapId" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "actorIdentity.instanceId" <<<"$simulator_stop_following_command_block" ||
+   ! grep -Fq "actorIdentity.botMapId!=actorIdentity.mapId" <<<"$simulator_stop_following_command_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId!=actorIdentity.instanceId" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "actorIdentity.guid" <<<"$simulator_stop_following_command_block" ||
    ! grep -Fq "InspectStopFollowing" "$command_runtime" ||
    ! grep -Fq "StartStopFollowing" "$command_runtime" ||

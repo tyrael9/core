@@ -3231,7 +3231,9 @@ char const* PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(
         return "select_hostile_target_actor_context_invalid";
 
     Map* const map = me->GetMap();
-    if (!map || actor.mapId != me->GetMapId() ||
+    if (!map || actor.botMapId != actor.mapId ||
+        actor.botInstanceId != actor.instanceId ||
+        actor.mapId != me->GetMapId() ||
         actor.instanceId != me->GetInstanceId() ||
         actor.mapId != map->GetId() ||
         actor.instanceId != map->GetInstanceId())
@@ -3430,7 +3432,9 @@ char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
         return "clear_idle_target_actor_context_invalid";
 
     Map* const map = me->GetMap();
-    if (!map || actor.mapId != me->GetMapId() ||
+    if (!map || actor.botMapId != actor.mapId ||
+        actor.botInstanceId != actor.instanceId ||
+        actor.mapId != me->GetMapId() ||
         actor.instanceId != me->GetInstanceId() ||
         actor.mapId != map->GetId() ||
         actor.instanceId != map->GetInstanceId())
@@ -4999,7 +5003,9 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
        actorIdentity.guid!=actor->GetObjectGuid().GetRawValue()||
        !expectedFollowTargetGuid||expectedFollowTargetGuid==actorIdentity.guid)
         return reject(ActionResult::Impossible,"stop_following_actor_or_snapshot_invalid");
-    if(actor->GetMapId()!=actorIdentity.mapId||
+    if(actorIdentity.botMapId!=actorIdentity.mapId||
+       actorIdentity.botInstanceId!=actorIdentity.instanceId||
+       actor->GetMapId()!=actorIdentity.mapId||
        actor->GetInstanceId()!=actorIdentity.instanceId||
        map->GetId()!=actorIdentity.mapId||
        map->GetInstanceId()!=actorIdentity.instanceId)

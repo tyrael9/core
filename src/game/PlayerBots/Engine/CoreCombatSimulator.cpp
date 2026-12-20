@@ -2954,7 +2954,9 @@ public:
             !targetGuid || targetGuid == actorIdentity.guid)
             return "simulator_select_hostile_target_actor_context_invalid";
 
-        if (actorIdentity.mapId != m_map.GetId() ||
+        if (actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
             actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
             actor->GetMapId() != actorIdentity.mapId ||
@@ -4024,7 +4026,9 @@ public:
            actorIdentity.guid!=actor->GetObjectGuid().GetRawValue()||
            !expectedFollowTargetGuid||expectedFollowTargetGuid==actorIdentity.guid)
             return reject(ActionResult::Impossible,"stop_following_actor_or_snapshot_invalid");
-        if(actorIdentity.mapId!=m_map.GetId()||
+        if(actorIdentity.botMapId!=actorIdentity.mapId||
+           actorIdentity.botInstanceId!=actorIdentity.instanceId||
+           actorIdentity.mapId!=m_map.GetId()||
            actorIdentity.instanceId!=m_map.GetInstanceId()||
            actor->GetMap()!=&m_map||actor->GetMapId()!=actorIdentity.mapId||
            actor->GetInstanceId()!=actorIdentity.instanceId)
@@ -33481,6 +33485,8 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
     actor.guid = bot->GetObjectGuid().GetRawValue();
     actor.mapId = map.GetId();
     actor.instanceId = map.GetInstanceId();
+    actor.botMapId = map.GetId();
+    actor.botInstanceId = map.GetInstanceId();
     actor.online = bot->IsInWorld();
     actor.alive = bot->IsAlive();
 
@@ -33540,6 +33546,26 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
         hasReason(wrongInstanceReason, "clear_idle_target_snapshot_context_invalid") &&
         !host.StartClearIdleTarget(wrongInstance, staleSelectionGuid);
     bool const wrongInstanceNoSideEffect = selectionUnchanged(staleSelectionGuid);
+
+    CoreCommandActorIdentity wrongBotMap = actor;
+    ++wrongBotMap.botMapId;
+    char const* const wrongBotMapReason =
+        host.GetClearIdleTargetPreflightRejectionReason(
+            wrongBotMap, staleSelectionGuid);
+    bool const wrongBotMapRejected =
+        hasReason(wrongBotMapReason, "clear_idle_target_snapshot_context_invalid") &&
+        !host.StartClearIdleTarget(wrongBotMap, staleSelectionGuid);
+    bool const wrongBotMapNoSideEffect = selectionUnchanged(staleSelectionGuid);
+
+    CoreCommandActorIdentity wrongBotInstance = actor;
+    ++wrongBotInstance.botInstanceId;
+    char const* const wrongBotInstanceReason =
+        host.GetClearIdleTargetPreflightRejectionReason(
+            wrongBotInstance, staleSelectionGuid);
+    bool const wrongBotInstanceRejected =
+        hasReason(wrongBotInstanceReason, "clear_idle_target_snapshot_context_invalid") &&
+        !host.StartClearIdleTarget(wrongBotInstance, staleSelectionGuid);
+    bool const wrongBotInstanceNoSideEffect = selectionUnchanged(staleSelectionGuid);
 
     // Evaluation-time selection is not authority: a live retarget between
     // preflight and dispatch must retain the newer selection and target.
@@ -33636,22 +33662,26 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
         wrongActorRejected && wrongActorNoSideEffect &&
         wrongMapRejected && wrongMapNoSideEffect &&
         wrongInstanceRejected && wrongInstanceNoSideEffect &&
+        wrongBotMapRejected && wrongBotMapNoSideEffect &&
+        wrongBotInstanceRejected && wrongBotInstanceNoSideEffect &&
         selectionDriftRejected && selectionDriftNoSideEffect &&
         combatVeto && combatNoSideEffect &&
         castVeto && castNoSideEffect && cleaned;
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] ClearIdleTarget host fixture: staleTargetMissing=%u validClear=%u wrongActor=%u wrongActorNoSideEffect=%u wrongMap=%u wrongMapNoSideEffect=%u wrongInstance=%u wrongInstanceNoSideEffect=%u selectionDrift=%u selectionDriftNoSideEffect=%u combatVeto=%u combatNoSideEffect=%u castVeto=%u castNoSideEffect=%u cleanup=%u.",
+        "[PartyBotSimulator] ClearIdleTarget host fixture: staleTargetMissing=%u validClear=%u wrongActor=%u wrongActorNoSideEffect=%u wrongMap=%u wrongMapNoSideEffect=%u wrongInstance=%u wrongInstanceNoSideEffect=%u wrongBotMap=%u wrongBotMapNoSideEffect=%u wrongBotInstance=%u wrongBotInstanceNoSideEffect=%u selectionDrift=%u selectionDriftNoSideEffect=%u combatVeto=%u combatNoSideEffect=%u castVeto=%u castNoSideEffect=%u cleanup=%u.",
         staleTargetMissing ? 1u : 0u, validClear ? 1u : 0u,
         wrongActorRejected ? 1u : 0u, wrongActorNoSideEffect ? 1u : 0u,
         wrongMapRejected ? 1u : 0u, wrongMapNoSideEffect ? 1u : 0u,
         wrongInstanceRejected ? 1u : 0u, wrongInstanceNoSideEffect ? 1u : 0u,
+        wrongBotMapRejected ? 1u : 0u, wrongBotMapNoSideEffect ? 1u : 0u,
+        wrongBotInstanceRejected ? 1u : 0u, wrongBotInstanceNoSideEffect ? 1u : 0u,
         selectionDriftRejected ? 1u : 0u, selectionDriftNoSideEffect ? 1u : 0u,
         combatVeto ? 1u : 0u, combatNoSideEffect ? 1u : 0u,
         castVeto ? 1u : 0u, castNoSideEffect ? 1u : 0u,
         cleaned ? 1u : 0u);
     if (passed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/Map/instance, live selection drift, combat and an active Core Spell without side effects.");
+            "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/snapshot Map/Instance/Bot-member Map/Instance, live selection drift, combat and an active Core Spell without side effects.");
     return passed;
 }
 

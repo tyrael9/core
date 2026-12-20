@@ -2823,6 +2823,7 @@ bool PartyBotAI::CopySpellActionCorrelation(
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
     PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    std::uint32_t spellId,
     PartyBotEngine::CoreCommandCastIdentity const& castIdentity) const
 {
     using PartyBotEngine::ActionResult;
@@ -2830,7 +2831,6 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
     using PartyBotEngine::SpellActionCorrelation;
     using PartyBotEngine::IsCancellableSpellSnapshotState;
     using PartyBotEngine::IsSupportedSpellSnapshotSlot;
-    std::uint32_t const spellId = castIdentity.spellId;
     auto reject = [](ActionResult result, char const* reason)
     {
         CoreCommandResult value;
@@ -2900,14 +2900,14 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
     PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    std::uint32_t spellId,
     PartyBotEngine::CoreCommandCastIdentity const& castIdentity)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     using PartyBotEngine::SpellActionCorrelation;
-    std::uint32_t const spellId = castIdentity.spellId;
 
-    CoreCommandResult const preflight = InspectCancelOwnCast(actorIdentity, castIdentity);
+    CoreCommandResult const preflight = InspectCancelOwnCast(actorIdentity, spellId, castIdentity);
     if (preflight.result != ActionResult::Success)
         return preflight;
 

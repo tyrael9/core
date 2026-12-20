@@ -33467,7 +33467,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     PartyCoordinator coordinator;
     DecisionContext context(
         snapshot, snapshot.members[0], coordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
 
     // First clear a deliberately stale, non-resolving selection GUID. The
     // live action must prove that the Player is truly idle before clearing it.
@@ -33477,7 +33477,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     PartyCoordinator clearCoordinator;
     DecisionContext clearContext(
         snapshot, snapshot.members[0], clearCoordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
     PartyBotEngine clearEngine;
     std::shared_ptr<ClearIdleTargetAction> clearAction(new ClearIdleTargetAction());
     bool const clearRegistered = clearEngine.RegisterAction(clearAction);
@@ -33725,7 +33725,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackContext(
         attackSnapshot, attackSnapshot.members[0], attackCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine attackEngine;
     std::shared_ptr<AttackTargetAction> attackAction(new AttackTargetAction());
     bool const attackRegistered = attackEngine.RegisterAction(attackAction);
@@ -33775,7 +33775,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackFriendlyContext(
         attackFriendlySnapshot, attackFriendlySnapshot.members[0],
         attackFriendlyCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr, &actionRuntime, nullptr);
     PartyBotEngine attackFriendlyEngine;
     std::shared_ptr<AttackTargetAction> attackFriendlyAction(
         new AttackTargetAction());
@@ -33815,7 +33815,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackRaceContext(
         attackRaceSnapshot, attackRaceSnapshot.members[0], attackRaceCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine attackRaceEngine;
     std::shared_ptr<AttackTargetAction> attackRaceAction(new AttackTargetAction());
     bool const attackRaceRegistered = attackRaceEngine.RegisterAction(attackRaceAction);
@@ -34182,7 +34182,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceRepeatContext(
         faceSnapshot, faceSnapshot.members[0], faceRepeatCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     DecisionReport faceRepeatReport = faceEngine.Evaluate(faceRepeatContext);
     bool const alreadyFacingNoOp = faceRepeatReport.selectedIndices.empty() &&
         !faceRepeatReport.candidates.empty() &&
@@ -34336,7 +34336,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext staleContext(
         staleSnapshot, staleSnapshot.members[0], staleCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     PartyBotEngine staleEngine;
     std::shared_ptr<SelectHostileTargetAction> staleAction(
         new SelectHostileTargetAction());
@@ -36238,7 +36238,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     DecisionContext firstContext(
         firstSnapshot, firstSnapshot.members[0], firstCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     DecisionReport firstReport = engine.Evaluate(firstContext);
 
     std::size_t mainTankSelectIndex = firstReport.candidates.size();
@@ -36284,7 +36284,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     DecisionContext secondContext(
         secondSnapshot, secondSnapshot.members[0], secondCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, &actionRuntime);
+        &actionRuntime, nullptr);
     DecisionReport secondReport = engine.Evaluate(secondContext);
 
     std::size_t mainTankAttackIndex = secondReport.candidates.size();
@@ -40857,7 +40857,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 DecisionContext lastStandContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
                     nullptr, nullptr, tankAI.get(),
-                    &lastStandEngine, tankAI.get(), tankAI.get());
+                    &lastStandEngine, tankAI.get(), nullptr);
                 DecisionReport staleReport =
                     lastStandEngine.Evaluate(lastStandContext);
                 lastStandCandidateSelected =
@@ -40916,7 +40916,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     DecisionContext successContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
                         nullptr, nullptr, tankAI.get(),
-                        &lastStandEngine, tankAI.get(), tankAI.get());
+                        &lastStandEngine, tankAI.get(), nullptr);
                     DecisionReport successReport =
                         lastStandEngine.Evaluate(successContext);
                     bool const selected = successReport.selectedIndices.size() == 1 &&
@@ -41010,7 +41010,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 std::shared_ptr<Strategy> strategy(new Strategy("simulator_warrior_shield_block"));
                 strategy->AddTrigger(std::make_shared<TankShieldBlockTrigger>()); engine.AddStrategy(strategy);
                 if (shieldBlockSnapshotValid && registered) {
-                    DecisionContext context(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), tankAI.get());
+                    DecisionContext context(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
                     DecisionReport stale = engine.Evaluate(context);
                     shieldBlockActionCandidateSelected = stale.selectedIndices.size() == 1 &&
                         stale.candidates[stale.selectedIndices[0]].candidate.actionName == "core_warrior_shield_block" &&
@@ -41040,7 +41040,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     nowMs = WorldTimer::getMSTime(); snapshot = PartySnapshotBuilder::GetOrBuild(tank, coordinator, nowMs, 0u);
                     botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
                     if (snapshot && botSnapshot) {
-                        DecisionContext refreshed(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), tankAI.get());
+                        DecisionContext refreshed(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
                         DecisionReport report = engine.Evaluate(refreshed);
                         shieldBlockRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
                             report.candidates[report.selectedIndices[0]].status == CandidateStatus::Selected;
@@ -41160,7 +41160,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 {
                     DecisionContext shieldWallContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
-                        nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), tankAI.get());
+                        nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), nullptr);
                     DecisionReport staleReport = shieldWallEngine.Evaluate(shieldWallContext);
                     shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
                         staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
@@ -41216,7 +41216,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     {
                         DecisionContext refreshed(
                             *snapshot, *botSnapshot, coordinator, nowMs,
-                            nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), tankAI.get());
+                            nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), nullptr);
                         DecisionReport report = shieldWallEngine.Evaluate(refreshed);
                         shieldWallRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
                             report.candidates[report.selectedIndices[0]].candidate.actionName ==
@@ -41315,7 +41315,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             {
                 DecisionContext shadowContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), tankAI.get());
+                    nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), nullptr);
                 DecisionReport shadowReport = shadowEngine.Evaluate(shadowContext);
                 std::size_t shadowDiagnosticIndex = shadowReport.candidates.size();
                 for (std::size_t i = 0; i < shadowReport.candidates.size(); ++i)
@@ -41404,7 +41404,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         100.0f, originalHostileY, originalHostileZ, originalHostileO);
                     DecisionContext rangeContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
-                        nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), tankAI.get());
+                        nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), nullptr);
                     DecisionReport rangeReport = shadowEngine.Evaluate(rangeContext);
                     for (CandidateEvaluation const& evaluation : rangeReport.candidates)
                         if (evaluation.candidate.actionName ==
@@ -41452,7 +41452,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             {
                 DecisionContext context(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), tankAI.get());
+                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
                 DecisionReport report = engine.Evaluate(context);
                 candidateSelected = report.selectedIndices.size() == 1 &&
                     report.candidates[report.selectedIndices[0]].candidate.actionName ==
@@ -41511,7 +41511,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
                 DecisionContext successContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), tankAI.get());
+                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
                 DecisionReport successReport = engine.Evaluate(successContext);
                 refreshedCandidateSelected = successReport.selectedIndices.size() == 1 &&
                     successReport.candidates[successReport.selectedIndices[0]].status ==

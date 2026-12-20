@@ -162,6 +162,8 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    ! grep -Fq 'SimulatorCoreAdapter resolverAdapter(map);' "$core_combat_simulator_source" ||
    grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source" ||
    ! grep -Fq '&itemAI, &resolverAdapter);' "$core_combat_simulator_source" ||
+   grep -Fq '&actionRuntime, &actionRuntime)' "$core_combat_simulator_source" ||
+   grep -Fq 'tankAI.get(), tankAI.get())' "$core_combat_simulator_source" ||
    grep -Fq '&m_partyBotEngine, this, this,' "$partybot_ai_source" ||
    ! grep -Fq '&m_partyBotEngine, this, nullptr,' "$partybot_ai_source"; then
     echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."

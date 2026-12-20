@@ -129,8 +129,8 @@ private:
         {
             char const* const assistRejection =
                 context.coreActionRuntime->GetDpsMainTankAssistPreflightRejectionReason(
-                    context.GetCoreCommandContext(), candidate.mainTankAssistGuid,
-                    candidate.targetGuid);
+                    context.GetCoreCommandActorIdentity(), context.snapshot.groupId,
+                    candidate.mainTankAssistGuid, candidate.targetGuid);
             if (assistRejection)
                 return Reject(ActionResult::Impossible, assistRejection);
         }

@@ -665,11 +665,15 @@ if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
    ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "expectedVictimGuid" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetSelectionGuid().GetRawValue() != expectedSelectionGuid" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetTargetGuid().GetRawValue() != expectedSelectionGuid" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "expectedInCombat" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_clear_stale_target_block" ||
    ! grep -Fq "Guid expectedVictimGuid" <<<"$simulator_clear_stale_target_block" ||
    ! grep -Fq "bool expectedInCombat" <<<"$simulator_clear_stale_target_block" ||
    ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetSelectionGuid().GetRawValue() != expectedSelectionGuid" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "actor->GetTargetGuid().GetRawValue() != expectedSelectionGuid" <<<"$simulator_clear_stale_target_block" ||
    ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_clear_stale_target_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$production_clear_stale_target_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_clear_stale_target_block" ||

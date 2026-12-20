@@ -5,8 +5,6 @@
 #include "MapMemberPartitionRegistry.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
-#include "PlayerBots/Engine/tests/support/CoreAction.h"
-#include "PlayerBots/Engine/tests/support/CoreActionResolver.h"
 #include "CoreCommandRuntime.h"
 #include "AttackTargetAction.h"
 #include "ClearIdleTargetAction.h"
@@ -250,22 +248,9 @@ public:
     void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override { events.push_back(event); }
     std::vector<CoreSpellTerminalEvent> events;
 };
-class MockDirectHealRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockDirectHealRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result;
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(const_cast<MockDirectHealRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(const_cast<MockDirectHealRuntime*>(this));
-        result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<MockDirectHealRuntime*>(this))
-            : nullptr;
-        result.reason = "mock_resolved";
-        return result;
-    }
     bool CanCastDirectHeal(CoreCommandContext const&, Guid, std::uint32_t) const override
     {
         return canCast;
@@ -286,24 +271,9 @@ public:
     bool startSucceeds = true;
 };
 
-class MockDirectDamageRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockDirectDamageRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result;
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(
-            const_cast<MockDirectDamageRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(
-            const_cast<MockDirectDamageRuntime*>(this));
-        result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<MockDirectDamageRuntime*>(this))
-            : nullptr;
-        result.reason = "mock_direct_damage_resolved";
-        return result;
-    }
 
     ThreatImpactEstimate EstimateDirectDamageThreatImpact(
         CoreCommandContext const& context, Guid, Guid targetGuid,
@@ -359,24 +329,9 @@ public:
     ThreatActionId lastThreatActionId = 0;
 };
 
-class MockWarriorTauntRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockWarriorTauntRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result;
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(
-            const_cast<MockWarriorTauntRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(
-            const_cast<MockWarriorTauntRuntime*>(this));
-        result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<MockWarriorTauntRuntime*>(this))
-            : nullptr;
-        result.reason = "mock_warrior_taunt_resolved";
-        return result;
-    }
 
     bool CanCastWarriorTaunt(
         CoreCommandContext const&, Guid, std::uint32_t) const override
@@ -409,24 +364,9 @@ public:
     std::uint32_t startCount = 0;
 };
 
-class MockWarriorLastStandRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockWarriorLastStandRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result;
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(
-            const_cast<MockWarriorLastStandRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(
-            const_cast<MockWarriorLastStandRuntime*>(this));
-        result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<MockWarriorLastStandRuntime*>(this))
-            : nullptr;
-        result.reason = "mock_warrior_last_stand_resolved";
-        return result;
-    }
 
     char const* GetWarriorLastStandPreflightRejectionReason(
         CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
@@ -450,17 +390,9 @@ public:
     std::uint32_t startCount = 0;
 };
 
-class MockWarriorShieldBlockRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockWarriorShieldBlockRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result; result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(const_cast<MockWarriorShieldBlockRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(const_cast<MockWarriorShieldBlockRuntime*>(this));
-        result.target = targetGuid ? reinterpret_cast<Unit*>(const_cast<MockWarriorShieldBlockRuntime*>(this)) : nullptr;
-        result.reason = "mock_warrior_shield_block_resolved"; return result;
-    }
     char const* GetWarriorShieldBlockPreflightRejectionReason(
         CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
     {
@@ -474,17 +406,9 @@ public:
     mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
 };
 
-class MockWarriorShieldWallRuntime final : public CoreCommandRuntime, public CoreActionResolver
+class MockWarriorShieldWallRuntime final : public CoreCommandRuntime
 {
 public:
-    CoreActionResolution ResolveUnitContext(DecisionContext const&, Guid targetGuid) const override
-    {
-        CoreActionResolution result; result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(const_cast<MockWarriorShieldWallRuntime*>(this));
-        result.map = reinterpret_cast<Map*>(const_cast<MockWarriorShieldWallRuntime*>(this));
-        result.target = targetGuid ? reinterpret_cast<Unit*>(const_cast<MockWarriorShieldWallRuntime*>(this)) : nullptr;
-        result.reason = "mock_warrior_shield_wall_resolved"; return result;
-    }
     char const* GetWarriorShieldWallPreflightRejectionReason(
         CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
     {
@@ -891,20 +815,8 @@ void TestItemUseAggregateExpiryAndClockWrap()
            ItemUseTrackerResult::AlreadySettled);
 }
 
-class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver {
+class TestCoreAdapter final : public CoreCommandRuntime {
 public:
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const&, Guid targetGuid) const override {
-        ++resolveCalls;
-        CoreActionResolution result;
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(const_cast<TestCoreAdapter*>(this));
-        result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<TestCoreAdapter*>(this)) : nullptr;
-        result.map = reinterpret_cast<Map*>(const_cast<TestCoreAdapter*>(this));
-        result.reason = "test_core_context_resolved";
-        return result;
-    }
     CoreFollowActionResult InspectFollowPartyMember(
         CoreCommandContext const& context, Guid targetGuid, std::uint8_t formationSlot) const override {
         ++followInspectCalls;
@@ -1374,7 +1286,6 @@ public:
         result.reason=stopFollowingStartReason;
         return result;
     }
-    mutable std::uint32_t resolveCalls = 0;
     mutable std::uint32_t followInspectCalls = 0;
     std::uint32_t followStartCalls = 0;
     mutable Guid inspectedFollowTargetGuid = 0;
@@ -1591,71 +1502,7 @@ public:
     std::uint32_t startedStopPointId = 0;
 };
 
-class TestCoreAction final : public CoreAction {
-public:
-    TestCoreAction(std::string name, CoreActionResolver& resolver)
-        : CoreAction(resolver), m_name(std::move(name)) {}
-    std::string const& GetName() const override { return m_name; }
-    bool IsPossible(DecisionContext const& context, ActionCandidate const&,
-                    std::string& reason) const override {
-        ++possibleChecks;
-        if (!context.coreActionRuntime) reason = "missing_core_runtime";
-        return context.coreActionRuntime != nullptr;
-    }
-    bool IsUseful(DecisionContext const& context, ActionCandidate const&,
-                  std::string& reason) const override {
-        ++usefulChecks;
-        if (!context.coreActionRuntime) reason = "missing_core_runtime";
-        return context.coreActionRuntime != nullptr;
-    }
-    ThreatImpactEstimate EstimateThreatImpact(
-        DecisionContext const& context, ActionCandidate const&) const override {
-        ThreatImpactEstimate estimate;
-        estimate.completeness = ThreatImpactCompleteness::NoThreat;
-        estimate.snapshotEpoch = context.snapshot.epoch;
-        estimate.reason = "test_core_action_no_threat";
-        return estimate;
-    }
-    std::uint32_t GetPendingLifetimeMs() const override { return 1500; }
-    mutable std::uint32_t possibleChecks = 0;
-    mutable std::uint32_t usefulChecks = 0;
-    std::uint32_t executeCoreCalls = 0;
-    bool executeCoreSawResolvedContext = false;
-    bool rejectPreflight = false;
-    mutable std::uint32_t preflightChecks = 0;
-protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const&, ActionCandidate const&,
-        CoreActionResolution const& resolved) const override {
-        ++preflightChecks;
-        ActionExecutionResult result;
-        if (!resolved.IsResolved() || !resolved.actor || !resolved.target || !resolved.map) {
-            result.result = ActionResult::Impossible;
-            result.reason = "test_core_action_context_incomplete";
-        } else if (rejectPreflight) {
-            result.result = ActionResult::Impossible;
-            result.reason = "test_core_action_preflight_veto";
-        } else {
-            result.result = ActionResult::Success;
-            result.reason = "test_core_action_preflight_passed";
-        }
-        return result;
-    }
-    ActionExecutionResult ExecuteCore(DecisionContext&, ActionCandidate const&,
-                                      CoreActionResolution const& resolved) override {
-        ++executeCoreCalls;
-        executeCoreSawResolvedContext = resolved.IsResolved() &&
-            resolved.actor && resolved.target && resolved.map;
-        ActionExecutionResult result;
-        result.result = executeCoreSawResolvedContext
-            ? ActionResult::Success : ActionResult::Impossible;
-        result.reason = executeCoreSawResolvedContext
-            ? "test_core_action_executed" : "test_core_action_execute_missing_context";
-        return result;
-    }
-private:
-    std::string m_name;
-};
+;
 
 void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
 {
@@ -1696,7 +1543,6 @@ void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
     assert(runtime.startedFollowSlot == candidate.formationSlot);
     assert(runtime.startedFollowDistance == expected.distance);
     assert(runtime.startedFollowAngle == expected.angle);
-    assert(runtime.resolveCalls == 0); // command action never requests borrowed Core objects
 }
 
 void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
@@ -1752,63 +1598,6 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     assert(emitted.beforeCharges == -2 && emitted.afterCharges == -1);
     assert(!engine.PopItemUseMutationEvent(emitted));
 }
-void TestCoreActionOwnsResolverAcrossDecisionAndPendingContexts()
-{
-    Fixture f;
-    TestCoreAdapter runtime;
-    f.context.coreActionRuntime = &runtime;
-    
-    // Evaluate() and ExecuteSelected() each make an internal context copy.
-    PartyBotEngine::PartyBotEngine immediateEngine;
-    auto immediateAction = std::make_shared<TestCoreAction>("core_immediate", runtime);
-    assert(immediateEngine.RegisterAction(immediateAction));
-    auto trigger = std::make_shared<TestTrigger>("core_action_trigger");
-    trigger->generated.push_back(
-        Candidate("core_immediate", 20.0f, ActionChannel::Utility));
-    auto strategy = std::make_shared<Strategy>("core_action_strategy");
-    strategy->AddTrigger(trigger);
-    immediateEngine.AddStrategy(strategy);
-
-    DecisionReport report = immediateEngine.Evaluate(f.context);
-    assert(report.selectedIndices.size() == 1);
-    assert(immediateAction->possibleChecks == 1);
-    assert(immediateAction->usefulChecks == 1);
-    assert(report.candidates[0].status == CandidateStatus::Selected);
-    immediateEngine.ExecuteSelected(f.context, report);
-    assert(report.candidates[0].status == CandidateStatus::Executed);
-    assert(immediateAction->preflightChecks == 1);
-    assert(immediateAction->executeCoreCalls == 1);
-    assert(immediateAction->executeCoreSawResolvedContext);
-    assert(report.candidates[0].reason == "test_core_action_executed");
-    assert(runtime.resolveCalls == 1);
-
-    // QueuePendingAction() and ExecutePendingActions() also create internal
-    // copies. Eligibility must be revalidated and execution must re-resolve.
-    PartyBotEngine::PartyBotEngine pendingEngine;
-    auto pendingAction = std::make_shared<TestCoreAction>("core_pending", runtime);
-    assert(pendingEngine.RegisterAction(pendingAction));
-    ActionCandidate pendingCandidate =
-        Candidate("core_pending", 15.0f, ActionChannel::Utility);
-    assert(pendingEngine.QueuePendingAction(f.context, pendingCandidate) ==
-           PendingActionEnqueueResult::Queued);
-    assert(pendingAction->possibleChecks == 1);
-    assert(pendingAction->usefulChecks == 1);
-    assert(pendingEngine.GetPendingActionCount() == 1);
-
-    PendingActionDispatchSummary pending =
-        pendingEngine.ExecutePendingActions(f.context);
-    assert(pending.dequeued == 1);
-    assert(pending.executed == 1);
-    assert(pending.rejected == 0);
-    assert(pendingAction->possibleChecks == 2);
-    assert(pendingAction->usefulChecks == 2);
-    assert(pendingAction->preflightChecks == 1);
-    assert(pendingAction->executeCoreCalls == 1);
-    assert(pendingAction->executeCoreSawResolvedContext);
-    assert(pending.completedCandidates.size() == 1);
-    assert(pending.completedCandidates[0].reason == "test_core_action_executed");
-    assert(runtime.resolveCalls == 2);
-}
 
 void TestClearIdleTargetActionUsesResolverFreeCommand()
 {
@@ -1843,7 +1632,6 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
     assert(started.result == ActionResult::Success);
     assert(started.reason == "clear_idle_target_cleared");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.clearIdlePreflightCalls == 3);
     assert(runtime.clearIdleStartCalls == 1);
     assert(runtime.observedClearIdleSelectionGuid == bot.selectionGuid);
@@ -1857,7 +1645,6 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "clear_idle_target_spell_in_progress");
     assert(runtime.clearIdleStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 }
 
 
@@ -1924,7 +1711,6 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
     ActionExecutionResult const cancelled = action.ExecuteDetailed(context, candidate);
     assert(cancelled.result == ActionResult::Success);
     assert(cancelled.reason == "cancel_own_cast_core_interrupted_exact_spell");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.cancelOwnCastInspectCalls == 2);
     assert(runtime.cancelOwnCastStartCalls == 1);
     assert(runtime.observedCancelOwnCastSpellId == bot.currentSpellId);
@@ -1950,7 +1736,6 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
     assert(staleRejected.reason ==
         "cancel_own_cast_live_spell_identity_mismatch");
     assert(runtime.cancelOwnCastStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     snapshot.members.front().currentSpellState =
         static_cast<std::uint32_t>(SpellSnapshotState::Casting);
@@ -1974,7 +1759,6 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
     candidate.spellId = bot.currentSpellId;
     snapshot.members.front().currentSpellType = 0;
     assert(!action.IsPossible(context, candidate, reason));
-    assert(runtime.resolveCalls == 0);
 }
 
 void TestDismountForCombatActionUsesResolverFreeCommand()
@@ -2018,7 +1802,6 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     assert(dismounted.result == ActionResult::Success);
     assert(dismounted.reason ==
         "dismount_for_combat_unmounted_without_combat_side_effects");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.dismountInspectCalls == 2);
     assert(runtime.dismountStartCalls == 1);
     assert(runtime.observedDismountTargetGuid == hostile.guid);
@@ -2036,14 +1819,12 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     assert(vetoed.reason ==
         "dismount_for_combat_actor_not_mounted_or_on_taxi");
     assert(runtime.dismountStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.actionId = 0;
     ActionExecutionResult const missingActionId =
         action.ExecuteDetailed(context, candidate);
     assert(missingActionId.result == ActionResult::Impossible);
     assert(missingActionId.reason == "core_action_missing_action_id");
-    assert(runtime.resolveCalls == 0);
 
     candidate.actionId = 725;
     snapshot.members.front().selectionGuid = 99;
@@ -2053,7 +1834,6 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     assert(snapshotVeto.result == ActionResult::Impossible);
     assert(std::string(snapshotVeto.reason) ==
         "dismount_for_combat_not_mounted_for_selected_hostile");
-    assert(runtime.resolveCalls == 0);
 }
 
 void TestMovePointActionUsesResolverFreeCommand()
@@ -2108,7 +1888,6 @@ void TestMovePointActionUsesResolverFreeCommand()
     ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
     assert(started.result == ActionResult::Success);
     assert(started.reason == "move_point_core_request_accepted");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.movePointInspectCalls == 3);
     assert(runtime.movePointStartCalls == 1);
     assert(runtime.observedMovePointActionId == candidate.actionId);
@@ -2136,13 +1915,11 @@ void TestMovePointActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Useless);
     assert(vetoed.reason == "move_point_actor_would_replace_unrelated_movement");
     assert(runtime.movePointStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.actionId = 0;
     ActionExecutionResult const missingId = action.ExecuteDetailed(context, candidate);
     assert(missingId.result == ActionResult::Impossible);
     assert(runtime.movePointStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     MovePointAction invalidTolerance(0.0f, 0.0f, -10.0f);
     MovePointAction invalidSpeed(1.5f, -1.0f, -10.0f);
@@ -2198,7 +1975,6 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
     assert(moved.result == ActionResult::Success);
     assert(moved.reason ==
            "move_distance_core_request_accepted_over_preserved_targeted_movement");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.moveDistanceInspectCalls == 3);
     assert(runtime.moveDistanceStartCalls == 1);
     assert(runtime.observedMoveDistanceGuid == hostile.guid);
@@ -2219,7 +1995,6 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
            "move_distance_snapshot_victim_or_configuration_invalid");
     assert(runtime.moveDistanceInspectCalls == inspectBeforeMalformed);
     assert(runtime.moveDistanceStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = hostile.guid;
     runtime.moveDistanceInspectResult = ActionResult::Useless;
@@ -2228,7 +2003,6 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Useless);
     assert(vetoed.reason == "move_distance_unrelated_movement_active");
     assert(runtime.moveDistanceStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     MoveDistanceAction invalidNan(std::numeric_limits<float>::quiet_NaN());
     MoveDistanceAction invalidZero(0.0f);
@@ -2275,7 +2049,6 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     ActionExecutionResult const chased = action.ExecuteDetailed(context, candidate);
     assert(chased.result == ActionResult::Success);
     assert(chased.reason == "chase_target_core_movement_request_accepted");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.chaseTargetInspectCalls == 3);
     assert(runtime.chaseTargetStartCalls == 1);
     assert(runtime.observedChaseTargetGuid == hostile.guid);
@@ -2297,7 +2070,6 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     assert(malformed.reason == "chase_target_snapshot_victim_or_configuration_invalid");
     assert(runtime.chaseTargetInspectCalls == inspectBeforeMalformed);
     assert(runtime.chaseTargetStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = hostile.guid;
     runtime.chaseTargetInspectResult = ActionResult::Useless;
@@ -2306,7 +2078,6 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Useless);
     assert(vetoed.reason == "chase_target_same_core_chase_already_active");
     assert(runtime.chaseTargetStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     ChaseTargetAction invalid(std::numeric_limits<float>::quiet_NaN(), 0.0f);
     assert(!invalid.IsPossible(context, candidate, reason));
@@ -2353,7 +2124,6 @@ void TestStopChaseActionUsesResolverFreeCommand()
     assert(stopped.result == ActionResult::Success);
     assert(stopped.reason ==
            "stop_chase_expired_targeted_movement_preserving_combat");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.stopChaseInspectCalls == 3);
     assert(runtime.stopChaseStartCalls == 1);
     assert(runtime.observedStopChaseVictimGuid == hostile.guid);
@@ -2371,7 +2141,6 @@ void TestStopChaseActionUsesResolverFreeCommand()
     assert(malformed.reason == "stop_chase_snapshot_victim_or_chase_invalid");
     assert(runtime.stopChaseInspectCalls == beforeMalformed);
     assert(runtime.stopChaseStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = hostile.guid;
     candidate.actionId = 724;
@@ -2389,7 +2158,6 @@ void TestStopChaseActionUsesResolverFreeCommand()
     ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
     assert(failed.result == ActionResult::Failed);
     assert(failed.reason == "stop_chase_expiry_postcondition_failed");
-    assert(runtime.resolveCalls == 0);
 }
 void TestStopStaleChaseActionUsesResolverFreeCommand()
 {
@@ -2426,7 +2194,6 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
     assert(stopped.result == ActionResult::Success);
     assert(stopped.reason ==
            "stop_stale_chase_expired_targeted_generators_preserving_combat");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.stopStaleChaseInspectCalls == 3);
     assert(runtime.stopStaleChaseStartCalls == 1);
     assert(runtime.observedStopStaleChaseGuid == bot.chaseTargetGuid);
@@ -2444,7 +2211,6 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
     assert(malformed.reason == "stop_stale_chase_snapshot_stale_or_invalid");
     assert(runtime.stopStaleChaseInspectCalls == beforeMalformed);
     assert(runtime.stopStaleChaseStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = 0;
     candidate.actionId = 728;
@@ -2462,7 +2228,6 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
     ActionExecutionResult const failed = action.ExecuteDetailed(context, candidate);
     assert(failed.result == ActionResult::Failed);
     assert(failed.reason == "stop_stale_chase_expiry_postcondition_failed");
-    assert(runtime.resolveCalls == 0);
 
     PartySnapshot currentVictimSnapshot = snapshot;
     currentVictimSnapshot.members[0].chaseTargetGuid =
@@ -2510,7 +2275,6 @@ void TestStopPointMovementActionUsesResolverFreeCommand()
     assert(started.result == ActionResult::Success);
     assert(started.reason ==
            "stop_point_movement_expired_matching_engine_generator");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.stopPointOwnsCalls == 2);
     assert(runtime.stopPointInspectCalls == 2);
     assert(runtime.stopPointStartCalls == 1);
@@ -2534,7 +2298,6 @@ void TestStopPointMovementActionUsesResolverFreeCommand()
     assert(stale.reason ==
            "stop_point_movement_live_generator_identity_mismatch");
     assert(runtime.stopPointStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     runtime.stopPointRequestOwned = false;
     assert(!action.IsPossible(context, candidate, reason));
@@ -2579,7 +2342,6 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     ActionExecutionResult const started = action.ExecuteDetailed(context, candidate);
     assert(started.result == ActionResult::Success);
     assert(started.reason == "select_hostile_target_selected");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.selectTargetPreflightCalls == 3);
     assert(runtime.selectTargetStartCalls == 1);
     assert(runtime.observedSelectTargetGuid == hostile.guid);
@@ -2594,7 +2356,6 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "select_hostile_target_not_attackable");
     assert(runtime.selectTargetStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 }
 
 void TestAttackTargetActionUsesResolverFreeCommand()
@@ -2650,7 +2411,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(runtime.observedAttackTargetAssistBotGuid == bot.guid);
     assert(runtime.startedAttackTargetGuid == hostile.guid);
     assert(runtime.startedAttackTargetMainTankAssistGuid == candidate.mainTankAssistGuid);
-    assert(runtime.resolveCalls == 0);
 
     runtime.attackTargetInspectResult = ActionResult::Useless;
     runtime.attackTargetInspectReason = "attack_target_actor_mounted";
@@ -2659,7 +2419,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(useless.result == ActionResult::Useless);
     assert(useless.reason == "attack_target_actor_mounted");
     assert(runtime.attackTargetStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     runtime.attackTargetInspectResult = ActionResult::Impossible;
     runtime.attackTargetInspectReason = "attack_target_live_selection_mismatch";
@@ -2668,7 +2427,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(stale.result == ActionResult::Impossible);
     assert(stale.reason == "attack_target_live_selection_mismatch");
     assert(runtime.attackTargetStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     runtime.attackTargetInspectResult = ActionResult::Success;
     runtime.attackTargetStartResult = ActionResult::Failed;
@@ -2678,7 +2436,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(failed.result == ActionResult::Failed);
     assert(failed.reason == "attack_target_core_attack_postcondition_failed");
     assert(runtime.attackTargetStartCalls == 2);
-    assert(runtime.resolveCalls == 0);
 
     candidate.actionId = 716;
     candidate.targetGuid = 99;
@@ -2688,7 +2445,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(malformed.reason == "attack_target_not_selected_live_hostile_snapshot");
     assert(runtime.attackTargetInspectCalls == inspectionsBeforeMalformedIntent);
     assert(runtime.attackTargetStartCalls == 2);
-    assert(runtime.resolveCalls == 0);
 }
 
 void TestStopAutoAttackActionUsesResolverFreeCommand()
@@ -2707,7 +2463,6 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     assert(runtime.observedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.observedStopAutoAttackBotGuid==bot.guid);
     assert(runtime.observedStopAutoAttackMapId==snapshot.mapId&&runtime.observedStopAutoAttackNowMs==context.nowMs);
     assert(runtime.startedStopAutoAttackVictimGuid==bot.victimGuid&&runtime.startedStopAutoAttackBotGuid==bot.guid);
-    assert(runtime.resolveCalls==0);
     candidate.targetGuid=99; candidate.actionId=711;
     std::uint32_t const inspectCallsBeforeInvalidIntent=runtime.stopAutoAttackInspectCalls;
     ActionExecutionResult const invalidIntent=action.ExecuteDetailed(context,candidate);
@@ -2719,18 +2474,15 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     runtime.stopAutoAttackInspectReason="stop_auto_attack_melee_already_stopped"; candidate.actionId=708;
     ActionExecutionResult const useless=action.ExecuteDetailed(context,candidate);
     assert(useless.result==ActionResult::Useless&&useless.reason=="stop_auto_attack_melee_already_stopped");
-    assert(runtime.stopAutoAttackStartCalls==1&&runtime.resolveCalls==0);
     runtime.stopAutoAttackInspectResult=ActionResult::Impossible;
     runtime.stopAutoAttackInspectReason="stop_auto_attack_live_victim_mismatch"; candidate.actionId=709;
     ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
     assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_auto_attack_live_victim_mismatch");
-    assert(runtime.stopAutoAttackStartCalls==1&&runtime.resolveCalls==0);
     runtime.stopAutoAttackInspectResult=ActionResult::Success;
     runtime.stopAutoAttackStartResult=ActionResult::Failed;
     runtime.stopAutoAttackStartReason="stop_auto_attack_postcondition_failed"; candidate.actionId=710;
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed&&failed.reason=="stop_auto_attack_postcondition_failed");
-    assert(runtime.stopAutoAttackStartCalls==2&&runtime.resolveCalls==0);
 }
 
 void TestStopFollowingActionUsesResolverFreeCommand()
@@ -2760,7 +2512,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     assert(runtime.observedStopFollowingNowMs==context.nowMs);
     assert(runtime.startedStopFollowingTargetGuid==bot.followTargetGuid);
     assert(runtime.startedStopFollowingBotGuid==bot.guid);
-    assert(runtime.resolveCalls==0);
 
     candidate.targetGuid=99;candidate.actionId=718;
     std::uint32_t const inspectionsBeforeMalformed=runtime.stopFollowingInspectCalls;
@@ -2768,7 +2519,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     assert(malformed.result==ActionResult::Impossible);
     assert(malformed.reason=="stop_following_snapshot_intent_invalid");
     assert(runtime.stopFollowingInspectCalls==inspectionsBeforeMalformed);
-    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
 
     candidate.targetGuid=0;
     runtime.stopFollowingInspectResult=ActionResult::Impossible;
@@ -2776,7 +2526,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     candidate.actionId=719;
     ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
     assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_following_live_target_mismatch");
-    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
 
     runtime.stopFollowingInspectResult=ActionResult::Useless;
     runtime.stopFollowingInspectReason="stop_following_not_currently_following";
@@ -2784,7 +2533,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     ActionExecutionResult const noLongerFollowing=action.ExecuteDetailed(context,candidate);
     assert(noLongerFollowing.result==ActionResult::Useless);
     assert(noLongerFollowing.reason=="stop_following_not_currently_following");
-    assert(runtime.stopFollowingStartCalls==1&&runtime.resolveCalls==0);
 
     runtime.stopFollowingInspectResult=ActionResult::Success;
     runtime.stopFollowingStartResult=ActionResult::Failed;
@@ -2793,7 +2541,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed);
     assert(failed.reason=="stop_following_postcondition_failed");
-    assert(runtime.stopFollowingStartCalls==2&&runtime.resolveCalls==0);
 }
 
 void TestStopUnattackableTargetActionUsesResolverFreeCommand()
@@ -2834,7 +2581,6 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(runtime.observedStopUnattackableNowMs == context.nowMs);
     assert(runtime.startedStopUnattackableVictimGuid == bot.victimGuid);
     assert(runtime.startedStopUnattackableBotGuid == bot.guid);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = 99;
     candidate.actionId = 713;
@@ -2844,7 +2590,6 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(malformed.reason == "stop_unattackable_target_snapshot_intent_invalid");
     assert(runtime.stopUnattackableInspectCalls == inspectionsBeforeMalformed);
     assert(runtime.stopUnattackableStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     candidate.targetGuid = 0;
     runtime.stopUnattackableInspectResult = ActionResult::Useless;
@@ -2854,7 +2599,6 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(staleNegativeSnapshot.result == ActionResult::Useless);
     assert(staleNegativeSnapshot.reason == "stop_unattackable_target_live_victim_still_attackable");
     assert(runtime.stopUnattackableStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     runtime.stopUnattackableInspectResult = ActionResult::Impossible;
     runtime.stopUnattackableInspectReason = "stop_unattackable_target_live_victim_mismatch";
@@ -2863,7 +2607,6 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(staleVictim.result == ActionResult::Impossible);
     assert(staleVictim.reason == "stop_unattackable_target_live_victim_mismatch");
     assert(runtime.stopUnattackableStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     runtime.stopUnattackableInspectResult = ActionResult::Success;
     runtime.stopUnattackableStartResult = ActionResult::Failed;
@@ -2873,36 +2616,8 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(failed.result == ActionResult::Failed);
     assert(failed.reason == "stop_unattackable_target_postcondition_failed");
     assert(runtime.stopUnattackableStartCalls == 2);
-    assert(runtime.resolveCalls == 0);
 }
 
-void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
-{
-    Fixture f;
-    TestCoreAdapter runtime;
-    f.context.coreActionRuntime = &runtime;
-    
-    PartyBotEngine::PartyBotEngine engine;
-    auto action = std::make_shared<TestCoreAction>("core_preflight_veto", runtime);
-    action->rejectPreflight = true;
-    assert(engine.RegisterAction(action));
-    auto trigger = std::make_shared<TestTrigger>("core_preflight_veto_trigger");
-    trigger->generated.push_back(
-        Candidate("core_preflight_veto", 20.0f, ActionChannel::Utility));
-    auto strategy = std::make_shared<Strategy>("core_preflight_veto_strategy");
-    strategy->AddTrigger(trigger);
-    engine.AddStrategy(strategy);
-
-    DecisionReport report = engine.Evaluate(f.context);
-    assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(f.context, report);
-    assert(report.candidates[0].status == CandidateStatus::ExecutionFailed);
-    assert(report.candidates[0].actionResult == ActionResult::Impossible);
-    assert(report.candidates[0].reason == "test_core_action_preflight_veto");
-    assert(action->preflightChecks == 1);
-    assert(action->executeCoreCalls == 0);
-    assert(runtime.resolveCalls == 1);
-}
 
 void TestActionQueueIsBoundedPriorityOrderedAndStable()
 {
@@ -12993,7 +12708,6 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     ActionExecutionResult const started = action.ExecuteDetailed(context, executable);
     assert(started.result == ActionResult::Success);
     assert(started.reason == "resurrect_group_member_core_cast_started");
-    assert(runtime.resolveCalls == 0);
     assert(runtime.resurrectionSpellIdReads == 2);
     assert(runtime.resurrectionPreflightCalls == 2);
     assert(runtime.resurrectionStartCalls == 1);
@@ -13012,7 +12726,6 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "resurrect_group_member_live_preflight_rejected");
     assert(runtime.resurrectionStartCalls == 1);
-    assert(runtime.resolveCalls == 0);
 
     // Resurrection is only offered to a living same-shard Corpse, never a
     // released ghost, corpse-falling transition or target with a pending offer.
@@ -14580,7 +14293,6 @@ int main() {
     TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity();
     TestItemUseAggregateExpiryAndClockWrap();
     TestItemUseAggregateLateChildCannotBeatDeadline();
-    TestCoreActionOwnsResolverAcrossDecisionAndPendingContexts();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();
@@ -14596,7 +14308,6 @@ int main() {
     TestStopChaseActionUsesResolverFreeCommand();
     TestStopStaleChaseActionUsesResolverFreeCommand();
     TestStopPointMovementActionUsesResolverFreeCommand();
-    TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason();
     TestExecuteSelectedDispatchesByPriorityWithStableTies();    TestExecuteSelectedHonorsPerDispatchLimit();
     TestPriorityAndChannelArbitration(); TestEligibilityRejections();
     TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets();

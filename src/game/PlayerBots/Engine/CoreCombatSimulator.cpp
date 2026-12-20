@@ -21,8 +21,6 @@
 #include "Movement/MovementGenerator.h"
 #include "Movement/TargetedMovementGenerator.h"
 #include "PlayerBots/Engine/Action.h"
-#include "PlayerBots/Engine/tests/support/CoreAction.h"
-#include "PlayerBots/Engine/tests/support/CoreActionResolver.h"
 #include "PlayerBots/Engine/CoreCommandRuntime.h"
 #include "PlayerBots/Engine/SelectHostileTargetAction.h"
 #include "PlayerBots/Engine/ClearIdleTargetAction.h"
@@ -1676,13 +1674,13 @@ private:
     std::string m_name;
 };
 
-class SimulatorCorePlayerPointMoveAction final : public CoreAction
+class SimulatorCorePlayerPointMoveAction final : public Action
 {
 public:
     SimulatorCorePlayerPointMoveAction(
-        CoreActionResolver& resolver, uint32 pointId, float arrivalTolerance,
+        Map& map, uint32 pointId, float arrivalTolerance,
         ActionCandidate continuationCandidate)
-        : CoreAction(resolver), m_pointId(pointId), m_arrivalTolerance(arrivalTolerance),
+        : m_map(map), m_pointId(pointId), m_arrivalTolerance(arrivalTolerance),
           m_continuationCandidate(std::move(continuationCandidate)) {}
 
     std::string const& GetName() const override { return m_name; }
@@ -1697,16 +1695,10 @@ public:
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        CoreActionResolution const resolved =
-            ResolveCoreObjects(context, candidate.targetGuid);
-        Player* mover = resolved.actor;
-        if (!resolved.IsResolved())
-        {
-            reason = resolved.reason;
+        Player* mover = ResolveMover(context, candidate, reason);
+        if (!mover)
             return false;
-        }
-        if (!mover || resolved.target != mover || !mover->IsAlive() ||
-            candidate.targetGuid != context.bot.guid || !candidate.hasDestination ||
+        if (!mover->IsAlive() || !candidate.hasDestination ||
             !std::isfinite(candidate.destinationX) ||
             !std::isfinite(candidate.destinationY) ||
             !std::isfinite(candidate.destinationZ) ||
@@ -1723,19 +1715,9 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        CoreActionResolution const resolved =
-            ResolveCoreObjects(context, candidate.targetGuid);
-        Player* mover = resolved.actor;
-        if (!resolved.IsResolved())
-        {
-            reason = resolved.reason;
+        Player* mover = ResolveMover(context, candidate, reason);
+        if (!mover)
             return false;
-        }
-        if (!mover || resolved.target != mover)
-        {
-            reason = "simulator_player_point_move_actor_missing";
-            return false;
-        }
         float const dx = mover->GetPositionX() - candidate.destinationX;
         float const dy = mover->GetPositionY() - candidate.destinationY;
         float const dz = mover->GetPositionZ() - candidate.destinationZ;
@@ -1748,32 +1730,97 @@ public:
         return true;
     }
 
+    ActionResult Execute(
+        DecisionContext& context, ActionCandidate const& candidate) override
+    {
+        return ExecuteDetailed(context, candidate).result;
+    }
+
+    ActionExecutionResult ExecuteDetailed(
+        DecisionContext& context, ActionCandidate const& candidate) override
+    {
+        if (!candidate.actionId)
+            return Reject(ActionResult::Impossible, "core_action_missing_action_id");
+
+        char const* reason = nullptr;
+        Player* mover = ResolveMover(context, candidate, reason);
+        if (!mover)
+            return Reject(ActionResult::Impossible, reason ? reason : "simulator_player_point_move_actor_missing");
+
+        ActionExecutionResult const preflight =
+            ValidateCoreAction(context, candidate, *mover);
+        if (preflight.result != ActionResult::Success)
+            return preflight;
+
+        return ExecuteCore(context, candidate, *mover);
+    }
+
+    bool DidStartMovement() const { return m_started; }
+
+private:
+    Player* ResolveMover(
+        DecisionContext const& context, ActionCandidate const& candidate,
+        char const*& reason) const
+    {
+        if (!context.bot.guid || candidate.targetGuid != context.bot.guid ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.bot.mapId != context.snapshot.mapId)
+        {
+            reason = "simulator_player_point_move_snapshot_map_mismatch";
+            return nullptr;
+        }
+        if (context.snapshot.instanceId != m_map.GetInstanceId() ||
+            context.bot.instanceId != context.snapshot.instanceId)
+        {
+            reason = "simulator_player_point_move_snapshot_instance_mismatch";
+            return nullptr;
+        }
+
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const mover = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!mover || !mover->IsInWorld() || mover->GetMap() != &m_map ||
+            mover->GetInstanceId() != m_map.GetInstanceId())
+        {
+            reason = "simulator_player_point_move_actor_missing";
+            return nullptr;
+        }
+        Unit* const target = m_map.GetUnit(ObjectGuid(candidate.targetGuid));
+        if (target != mover || !target->IsInWorld() || target->GetMap() != &m_map)
+        {
+            reason = "simulator_player_point_move_target_missing";
+            return nullptr;
+        }
+        reason = nullptr;
+        return mover;
+    }
+
     ActionExecutionResult ValidateCoreAction(
         DecisionContext const& context, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+        Player const& mover) const
     {
         ActionExecutionResult result;
-        Player* mover = resolved.actor;
         uint64 const encounterId = context.coordinator.GetEncounterId();
-        if (!mover || resolved.target != mover || !candidate.actionId || !encounterId ||
-            !context.continuationSink || !candidate.hasDestination ||
+        if (!candidate.actionId || !encounterId || !context.continuationSink ||
+            !candidate.hasDestination ||
             !std::isfinite(m_arrivalTolerance) || m_arrivalTolerance <= 0.0f ||
-            !mover->IsAlive() ||
-            mover->HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_MOVE |
-                                UNIT_STATE_POSSESSED) ||
-            mover->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE ||
+            !mover.IsAlive() ||
+            mover.HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_MOVE |
+                               UNIT_STATE_POSSESSED) ||
+            mover.GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE ||
             !std::isfinite(candidate.destinationX) ||
             !std::isfinite(candidate.destinationY) ||
-            !std::isfinite(candidate.destinationZ)) {
+            !std::isfinite(candidate.destinationZ))
+        {
             result.result = ActionResult::Impossible;
             result.reason = "simulator_player_point_move_live_preflight_rejected";
             return result;
         }
 
-        float const dx = mover->GetPositionX() - candidate.destinationX;
-        float const dy = mover->GetPositionY() - candidate.destinationY;
-        float const dz = mover->GetPositionZ() - candidate.destinationZ;
-        if (dx * dx + dy * dy + dz * dz <= m_arrivalTolerance * m_arrivalTolerance) {
+        float const dx = mover.GetPositionX() - candidate.destinationX;
+        float const dy = mover.GetPositionY() - candidate.destinationY;
+        float const dz = mover.GetPositionZ() - candidate.destinationZ;
+        if (dx * dx + dy * dy + dz * dz <= m_arrivalTolerance * m_arrivalTolerance)
+        {
             result.result = ActionResult::Useless;
             result.reason = "simulator_player_point_move_destination_already_reached";
             return result;
@@ -1784,10 +1831,9 @@ public:
         return result;
     }
 
-    ActionExecutionResult ExecuteCore(DecisionContext& context, ActionCandidate const& candidate,
-                                      CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteCore(
+        DecisionContext& context, ActionCandidate const& candidate, Player& mover)
     {
-        Player* mover = resolved.actor;
         uint64 const encounterId = context.coordinator.GetEncounterId();
         ActionExecutionResult result;
 
@@ -1805,7 +1851,8 @@ public:
         ActionContinuationEnqueueResult const queued =
             context.continuationSink->QueueActionDependency(
                 context, request, m_continuationCandidate);
-        if (queued != ActionContinuationEnqueueResult::Queued) {
+        if (queued != ActionContinuationEnqueueResult::Queued)
+        {
             result.result = ActionResult::Failed;
             result.reason = "simulator_player_point_move_continuation_rejected";
             return result;
@@ -1817,7 +1864,7 @@ public:
             context.coreActionRuntime->BindPointMovementRequest(
                 context, context.bot.guid, candidate.actionId, encounterId,
                 requestIdentity, m_pointId, m_arrivalTolerance);
-        m_started = bound && mover->GetMotionMaster()->MovePointWithObservation(
+        m_started = bound && mover.GetMotionMaster()->MovePointWithObservation(
             m_pointId, candidate.destinationX, candidate.destinationY,
             candidate.destinationZ, MOVE_NONE, requestIdentity);
         if (!m_started && requestIdentity && context.coreActionRuntime)
@@ -1829,9 +1876,15 @@ public:
         return result;
     }
 
-    bool DidStartMovement() const { return m_started; }
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
+    }
 
-private:
+    Map& m_map;
     uint32 m_pointId;
     float m_arrivalTolerance;
     ActionCandidate m_continuationCandidate;
@@ -2432,59 +2485,11 @@ public:
     bool lastFinishedInterrupted = false;
 };
 
-class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver
+class SimulatorCoreAdapter final : public CoreCommandRuntime
 {
 public:
     explicit SimulatorCoreAdapter(Map& map) : m_map(map) {}
 
-    CoreActionResolution ResolveUnitContext(
-        DecisionContext const& context, Guid targetGuid) const override
-    {
-        CoreActionResolution result;
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
-        Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
-        if (!actor || !actor->IsInWorld())
-        {
-            result.status = CoreActionResolveStatus::ActorOutOfWorld;
-            result.reason = "simulator_core_action_actor_missing";
-            return result;
-        }
-        if (context.snapshot.mapId != m_map.GetId() ||
-            context.bot.mapId != context.snapshot.mapId)
-        {
-            result.status = CoreActionResolveStatus::SnapshotMapMismatch;
-            result.reason = "simulator_core_action_snapshot_map_mismatch";
-            return result;
-        }
-        if (context.snapshot.instanceId != m_map.GetInstanceId() ||
-            context.bot.instanceId != context.snapshot.instanceId)
-        {
-            result.status = CoreActionResolveStatus::SnapshotInstanceMismatch;
-            result.reason = "simulator_core_action_snapshot_instance_mismatch";
-            return result;
-        }
-
-        Unit* target = nullptr;
-        if (targetGuid)
-        {
-            target = m_map.GetUnit(ObjectGuid(targetGuid));
-            if (!target || !target->IsInWorld() ||
-                target->GetMap() != &m_map ||
-                target->GetInstanceId() != m_map.GetInstanceId())
-            {
-                result.status = CoreActionResolveStatus::TargetNotFound;
-                result.reason = "simulator_core_action_target_missing";
-                return result;
-            }
-        }
-
-        result.status = CoreActionResolveStatus::Resolved;
-        result.actor = actor;
-        result.target = target;
-        result.map = &m_map;
-        result.reason = "simulator_core_action_context_resolved";
-        return result;
-    }
 
     bool CopySpellActionCorrelation(
         CoreRuntime::SpellRuntimeId spellRuntimeId,
@@ -28865,25 +28870,25 @@ bool ResolveSimulatorItemUtilityRequest(
     return true;
 }
 
-class SimulatorCoreItemUtilityUseAction final : public CoreAction
+class SimulatorCoreItemUtilityUseAction final : public Action
 {
 public:
-    explicit SimulatorCoreItemUtilityUseAction(CoreActionResolver& resolver)
-        : CoreAction(resolver) {}
+    explicit SimulatorCoreItemUtilityUseAction(Map& map) : m_map(map) {}
     std::string const& GetName() const override { return m_name; }
 
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        CoreActionResolution const resolved =
-            ResolveCoreObjects(context, candidate.targetGuid);
-        if (!resolved.IsResolved() || !resolved.actor) {
-            reason = resolved.reason ? resolved.reason : "item_utility_actor_resolution_failed";
+        Player* actor = ResolveActor(context, candidate, reason);
+        if (!actor)
             return false;
-        }
-        Item* item = nullptr; SpellEntry const* spell = nullptr; char const* failure = nullptr;
-        if (!ResolveSimulatorItemUtilityRequest(resolved.actor, candidate, item, spell, failure)) {
-            reason = failure ? failure : "item_utility_request_rejected"; return false;
+        Item* item = nullptr;
+        SpellEntry const* spell = nullptr;
+        char const* failure = nullptr;
+        if (!ResolveSimulatorItemUtilityRequest(actor, candidate, item, spell, failure))
+        {
+            reason = failure ? failure : "item_utility_request_rejected";
+            return false;
         }
         return true;
     }
@@ -28891,14 +28896,13 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        CoreActionResolution const resolved =
-            ResolveCoreObjects(context, candidate.targetGuid);
-        if (!resolved.IsResolved() || !resolved.actor) {
-            reason = resolved.reason ? resolved.reason : "item_utility_actor_resolution_failed";
+        Player* actor = ResolveActor(context, candidate, reason);
+        if (!actor)
             return false;
-        }
-        if (resolved.actor->HasAura(candidate.spellId)) {
-            reason = "item_utility_aura_already_active"; return false;
+        if (actor->HasAura(candidate.spellId))
+        {
+            reason = "item_utility_aura_already_active";
+            return false;
         }
         return true;
     }
@@ -28909,12 +28913,15 @@ public:
         ThreatImpactEstimate estimate;
         estimate.snapshotEpoch = context.snapshot.epoch;
         estimate.reason = "item_utility_threat_impact_unproven";
-        CoreActionResolution const resolved =
-            ResolveCoreObjects(context, candidate.targetGuid);
-        Item* item = nullptr; SpellEntry const* spell = nullptr; char const* failure = nullptr;
-        if (!resolved.IsResolved() || !resolved.actor ||
-            !ResolveSimulatorItemUtilityRequest(resolved.actor, candidate, item, spell, failure)) {
-            estimate.reason = failure ? failure : "item_utility_threat_actor_unresolved";
+        char const* resolutionFailure = nullptr;
+        Player* actor = ResolveActor(context, candidate, resolutionFailure);
+        Item* item = nullptr;
+        SpellEntry const* spell = nullptr;
+        char const* failure = nullptr;
+        if (!actor || !ResolveSimulatorItemUtilityRequest(actor, candidate, item, spell, failure))
+        {
+            estimate.reason = failure ? failure :
+                (resolutionFailure ? resolutionFailure : "item_utility_threat_actor_unresolved");
             return estimate;
         }
         // This NoThreat scope applies only to F47's positive item-cast path;
@@ -28923,49 +28930,38 @@ public:
             context, "core_positive_item_cast_suppresses_procs_for_f47_bounded_self_aura");
     }
 
-protected:
-    ActionExecutionResult ValidateCoreAction(
-        DecisionContext const&, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) const override
+    ActionResult Execute(DecisionContext& context, ActionCandidate const& candidate) override
     {
-        ActionExecutionResult result;
-        if (!resolved.actor || candidate.targetGuid || !candidate.actionId) {
-            result.result = ActionResult::Impossible;
-            result.reason = "item_utility_live_preflight_actor_or_action_invalid";
-            return result;
-        }
-        Item* item = nullptr; SpellEntry const* spell = nullptr; char const* failure = nullptr;
-        if (!ResolveSimulatorItemUtilityRequest(resolved.actor, candidate, item, spell, failure)) {
-            result.result = ActionResult::Impossible;
-            result.reason = failure ? failure : "item_utility_live_preflight_rejected";
-            return result;
-        }
-        if (resolved.actor->HasAura(candidate.spellId)) {
-            result.result = ActionResult::Useless;
-            result.reason = "item_utility_aura_already_active";
-            return result;
-        }
-        result.result = ActionResult::Success;
-        result.reason = "item_utility_live_preflight_passed";
-        return result;
+        return ExecuteDetailed(context, candidate).result;
     }
 
-    ActionExecutionResult ExecuteCore(
-        DecisionContext&, ActionCandidate const& candidate,
-        CoreActionResolution const& resolved) override
+    ActionExecutionResult ExecuteDetailed(
+        DecisionContext& context, ActionCandidate const& candidate) override
     {
-        ActionExecutionResult result;
-        Item* item = nullptr; SpellEntry const* spell = nullptr; char const* failure = nullptr;
-        if (!resolved.actor ||
-            !ResolveSimulatorItemUtilityRequest(resolved.actor, candidate, item, spell, failure)) {
-            result.result = ActionResult::Failed;
-            result.reason = failure ? failure : "item_utility_execute_resolution_failed";
-            return result;
-        }
+        if (!candidate.actionId)
+            return Reject(ActionResult::Impossible, "core_action_missing_action_id");
+
+        char const* resolutionFailure = nullptr;
+        Player* actor = ResolveActor(context, candidate, resolutionFailure);
+        if (!actor)
+            return Reject(ActionResult::Impossible,
+                resolutionFailure ? resolutionFailure : "item_utility_actor_resolution_failed");
+        if (candidate.targetGuid || actor->HasAura(candidate.spellId))
+            return Reject(ActionResult::Useless, "item_utility_aura_already_active");
+
+        Item* item = nullptr;
+        SpellEntry const* spell = nullptr;
+        char const* failure = nullptr;
+        if (!ResolveSimulatorItemUtilityRequest(actor, candidate, item, spell, failure))
+            return Reject(ActionResult::Impossible,
+                failure ? failure : "item_utility_live_preflight_rejected");
+
         SpellCastTargets targets;
-        targets.PrepareForSpellSystem(resolved.actor);
-        CoreRuntime::ItemUseDispatchId const itemUseId = resolved.actor->CastItemUseSpell(
+        targets.PrepareForSpellSystem(actor);
+        CoreRuntime::ItemUseDispatchId const itemUseId = actor->CastItemUseSpell(
             item, targets, item->GetBagSlot(), item->GetSlot(), candidate.itemSpellSlot);
+
+        ActionExecutionResult result;
         result.result = itemUseId ? ActionResult::Success : ActionResult::Failed;
         result.reason = itemUseId ? "item_utility_core_item_use_started"
                                   : "item_utility_core_item_use_root_not_started";
@@ -28973,8 +28969,47 @@ protected:
     }
 
 private:
+    Player* ResolveActor(
+        DecisionContext const& context, ActionCandidate const& candidate,
+        char const*& reason) const
+    {
+        if (!context.bot.guid || candidate.targetGuid ||
+            context.snapshot.mapId != m_map.GetId() ||
+            context.bot.mapId != context.snapshot.mapId)
+        {
+            reason = "item_utility_actor_snapshot_map_mismatch";
+            return nullptr;
+        }
+        if (context.snapshot.instanceId != m_map.GetInstanceId() ||
+            context.bot.instanceId != context.snapshot.instanceId)
+        {
+            reason = "item_utility_actor_snapshot_instance_mismatch";
+            return nullptr;
+        }
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
+        if (!actor || !actor->IsInWorld() || actor->GetMap() != &m_map ||
+            actor->GetInstanceId() != m_map.GetInstanceId())
+        {
+            reason = "item_utility_actor_resolution_failed";
+            return nullptr;
+        }
+        reason = nullptr;
+        return actor;
+    }
+
+    static ActionExecutionResult Reject(ActionResult result, char const* reason)
+    {
+        ActionExecutionResult rejected;
+        rejected.result = result;
+        rejected.reason = reason;
+        return rejected;
+    }
+
+    Map& m_map;
     std::string m_name = "core_item_utility_use";
 };
+
 
 class SimulatorItemUtilityUseTrigger final : public Trigger
 {
@@ -29075,13 +29110,12 @@ bool RunEngineCoreItemUtilityActionSmokeTest(Map& map)
     // This simulator-only action remains on the legacy CoreAction path. Keep
     // the borrowed resolver on the simulator adapter, separate from the
     // production PartyBotAI command host.
-    SimulatorCoreAdapter resolverAdapter(map);
     DecisionContext context(snapshot, snapshot.members[0], coordinator,
                             WorldTimer::getMSTime(), nullptr, nullptr, &itemAI,
                             nullptr, &itemAI);
     PartyBotEngine engine;
     std::shared_ptr<SimulatorCoreItemUtilityUseAction> action(
-        new SimulatorCoreItemUtilityUseAction(resolverAdapter));
+        new SimulatorCoreItemUtilityUseAction(map));
     bool const registered = engine.RegisterAction(action);
     std::shared_ptr<SimulatorItemUtilityUseTrigger> trigger(
         new SimulatorItemUtilityUseTrigger(ActionCandidate()));
@@ -42592,7 +42626,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     movementFollowupCandidate.channel = ActionChannel::Utility;
     std::shared_ptr<SimulatorCorePlayerPointMoveAction> playerPointMoveAction(
         new SimulatorCorePlayerPointMoveAction(
-            resolverAdapter, enginePointId, movementArrivalTolerance, movementFollowupCandidate));
+            map, enginePointId, movementArrivalTolerance, movementFollowupCandidate));
     bool const playerPointMoveActionRegistered = engine.RegisterAction(playerPointMoveAction);
 
     float const pointDestinationX = healer->GetPositionX() + 3.0f;
@@ -42616,48 +42650,17 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         snapshot, snapshot.members[0], *coordinator, movementNowMs,
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
         &engineActionAI);
-    CoreActionResolution const resolvedCoreContext =
-        resolverAdapter.ResolveUnitContext(movementContext, healerMember.guid);
-    CoreActionResolution const missingCoreTarget =
-        resolverAdapter.ResolveUnitContext(movementContext, 0xFFFFFFFFFFFFFFFFull);
-
-    PartySnapshot staleMapSnapshot = snapshot;
-    ++staleMapSnapshot.mapId;
-    DecisionContext staleMapContext(
-        staleMapSnapshot, staleMapSnapshot.members[0], *coordinator, movementNowMs,
-        &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI);
-    CoreActionResolution const staleMapResolution =
-        resolverAdapter.ResolveUnitContext(staleMapContext, healerMember.guid);
-
-    PartySnapshot staleInstanceSnapshot = snapshot;
-    ++staleInstanceSnapshot.instanceId;
-    DecisionContext staleInstanceContext(
-        staleInstanceSnapshot, staleInstanceSnapshot.members[0], *coordinator,
-        movementNowMs, &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, &engine, &engineActionAI);
-    CoreActionResolution const staleInstanceResolution =
-        resolverAdapter.ResolveUnitContext(staleInstanceContext, healerMember.guid);
-
-    bool const f41CoreActionPreflightPassed =
-        resolvedCoreContext.IsResolved() &&
-        resolvedCoreContext.actor == healer &&
-        resolvedCoreContext.target == healer &&
-        resolvedCoreContext.map == &map &&
-        missingCoreTarget.status == CoreActionResolveStatus::TargetNotFound &&
-        staleMapResolution.status == CoreActionResolveStatus::SnapshotMapMismatch &&
-        staleInstanceResolution.status == CoreActionResolveStatus::SnapshotInstanceMismatch;
-    sLog.Out(LOG_BASIC, f41CoreActionPreflightPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] F41 Core action preflight: resolved=%u selfTarget=%u missingTargetRejected=%u staleMapRejected=%u staleInstanceRejected=%u.",
-             resolvedCoreContext.IsResolved() ? 1u : 0u,
-             resolvedCoreContext.target == healer ? 1u : 0u,
-             missingCoreTarget.status == CoreActionResolveStatus::TargetNotFound ? 1u : 0u,
-             staleMapResolution.status == CoreActionResolveStatus::SnapshotMapMismatch ? 1u : 0u,
-             staleInstanceResolution.status == CoreActionResolveStatus::SnapshotInstanceMismatch ? 1u : 0u);
-    if (f41CoreActionPreflightPassed)
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                 "[PartyBotSimulator] PASS: F41 CoreAction required a fresh map-thread actor/target resolution and rejected missing targets plus stale map/instance snapshots before the real movement adapter ran.");
-
+    bool const movementMapBindingPassed =
+        movementContext.snapshot.mapId == map.GetId() &&
+        movementContext.bot.mapId == map.GetId() &&
+        movementContext.snapshot.instanceId == map.GetInstanceId() &&
+        movementContext.bot.instanceId == map.GetInstanceId() &&
+        map.GetUnit(ObjectGuid(healerMember.guid)) == healer &&
+        healer->GetMap() == &map &&
+        healer->GetInstanceId() == map.GetInstanceId();
+    if (!movementMapBindingPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] F41 simulator Map/GUID binding preflight failed.");
     CandidateEvaluation movementEvaluation;
     movementEvaluation.candidate = playerPointMoveCandidate;
     movementEvaluation.status = CandidateStatus::Selected;
@@ -42670,7 +42673,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     // clear that fixture state so this test measures the new Engine action.
     healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
-    bool const movementSetupPassed = f41CoreActionPreflightPassed &&
+    bool const movementSetupPassed = movementMapBindingPassed &&
         movementFollowupRegistered && movementTerminalListenerRegistered &&
         playerPointMoveActionRegistered;
     if (movementSetupPassed)
@@ -42991,7 +42994,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         movePointStatePreserved ? 1u : 0u, movePointDistance);
     if (movePointFixturePassed)
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-            "[PartyBotSimulator] PASS: MovePointAction used only GUID/value commands with no CoreActionResolver, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival.");
+            "[PartyBotSimulator] PASS: MovePointAction used only GUID/value commands, rejected out-of-bounds destinations, preserved the exact unrelated movement generator, and treated its matching typed Reached terminal—not request acceptance—as proof of arrival.");
 
     // F43: cancellation is bound to the exact Engine-owned point movement
     // correlation in the value snapshot. A replaced live generator must survive

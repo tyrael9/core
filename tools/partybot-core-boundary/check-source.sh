@@ -98,8 +98,6 @@ fi
 command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
 decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
-core_action="$ROOT/src/game/PlayerBots/Engine/tests/support/CoreAction.h"
-core_action_resolver="$ROOT/src/game/PlayerBots/Engine/tests/support/CoreActionResolver.h"
 engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
 required_command_context_fields=(
@@ -158,23 +156,22 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ]] ||
    [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreAction.h" ]] ||
    [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionResolver.h" ]] ||
-   [[ ! -f "$core_action" ]] ||
-   [[ ! -f "$core_action_resolver" ]] ||
+
+   [[ -e "$ROOT/src/game/PlayerBots/Engine/tests/support/CoreAction.h" ]] ||
+   [[ -e "$ROOT/src/game/PlayerBots/Engine/tests/support/CoreActionResolver.h" ]] ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|tests/support/CoreAction' "$core_combat_simulator_source" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    grep -Fq '#include "CoreActionRuntime.h"' "$partybot_ai_header" ||
    grep -Fq 'public PartyBotEngine::CoreActionResolver' "$partybot_ai_header" ||
    grep -Fq 'PartyBotAI::ResolveUnitContext' "$partybot_ai_source" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$partybot_ai_header" "$partybot_ai_source" ||
    ! grep -Fq 'public PartyBotEngine::CoreCommandRuntime' "$partybot_ai_header" ||
-   ! grep -Fq 'CoreActionResolver& m_resolver' "$core_action" ||
-   ! grep -Fq 'm_resolver.ResolveUnitContext(context, candidate.targetGuid)' "$core_action" ||
-   ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$core_combat_simulator_source" ||
+   ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime' "$core_combat_simulator_source" ||
    ! grep -Fq 'result.status = CoreActionResolveStatus::SnapshotInstanceMismatch' "$core_combat_simulator_source" ||
    ! grep -Fq 'simulator_core_action_snapshot_instance_mismatch' "$core_combat_simulator_source" ||
-   ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq 'SimulatorCoreAdapter resolverAdapter(map);' "$core_combat_simulator_source" ||
    ! grep -Fq 'resolverAdapter, enginePointId, movementArrivalTolerance' "$core_combat_simulator_source" ||
-   ! grep -Fq 'new SimulatorCoreItemUtilityUseAction(resolverAdapter)' "$core_combat_simulator_source" ||
-   ! grep -Fq 'std::make_shared<TestCoreAction>("core_immediate", runtime)' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   ! grep -Fq 'new SimulatorCoreItemUtilityUseAction(map)' "$core_combat_simulator_source" ||
    grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source"; then
     echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
     exit 1

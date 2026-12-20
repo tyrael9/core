@@ -667,6 +667,10 @@ production_attack_target_block="$(sed -n '/PartyBotAI::InspectAttackTarget(/,/Pa
 production_dps_assist_block="$(sed -n '/PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(/,/PartyBotAI::ItemUseId PartyBotAI::OnItemUsePreparing(/p' "$partybot_ai_source")"
 simulator_attack_target_block="$(sed -n '/CoreCommandResult InspectAttackTarget(/,/CoreCommandResult InspectStopAutoAttack(/p' "$core_combat_simulator_source")"
 simulator_dps_assist_block="$(sed -n '/char const\* GetDpsMainTankAssistPreflightRejectionReason(/,/private:/p' "$core_combat_simulator_source")"
+if grep -Fq "GetDpsMainTankAssistPreflightRejectionReason(\n                                actionDiagnosticContext," "$core_combat_simulator_source"; then
+    echo "::error::Core-backed simulator diagnostics must pass detached MainTank-assist identity, not DecisionContext."
+    exit 1
+fi
 if ! grep -Fq "GetCoreCommandActorIdentity" "$attack_target_action" ||
    grep -Fq "GetCoreCommandContext" "$attack_target_action" ||
    grep -Fq "GetCoreCommandContext" "$selector_target_action" ||

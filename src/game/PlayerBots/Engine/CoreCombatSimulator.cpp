@@ -50481,7 +50481,8 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                             &phase5BotAI->m_partyBotEngine, phase5BotAI);
                         char const* const assistRejection =
                             phase5BotAI->GetDpsMainTankAssistPreflightRejectionReason(
-                                actionDiagnosticContext,
+                                actionDiagnosticContext.GetCoreCommandActorIdentity(),
+                                actionSnapshot->groupId,
                                 mainTank->GetObjectGuid().GetRawValue(),
                                 actionHostile->GetObjectGuid().GetRawValue());
                         phase5cAssistRejection =

@@ -285,7 +285,10 @@ spell_caster_header="$ROOT/src/game/Objects/SpellCaster.h"
 spell_header="$ROOT/src/game/Spells/Spell.h"
 if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "StartCancelOwnCast" "$command_runtime" ||
-   ! grep -Fq "std::uint32_t, CoreCommandCastIdentity const&" "$command_runtime" ||
+   ! grep -A2 -F "InspectCancelOwnCast(" "$command_runtime" | grep -Fq "CoreCommandActorIdentity const&, std::uint32_t," ||
+   ! grep -A2 -F "InspectCancelOwnCast(" "$command_runtime" | grep -Fq "CoreCommandCastIdentity const&" ||
+   ! grep -A2 -F "StartCancelOwnCast(" "$command_runtime" | grep -Fq "CoreCommandActorIdentity const&, std::uint32_t," ||
+   ! grep -A2 -F "StartCancelOwnCast(" "$command_runtime" | grep -Fq "CoreCommandCastIdentity const&" ||
    ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
    ! grep -Fq "CoreCommandCastIdentity const& castIdentity" "$partybot_ai_header" ||
    ! grep -Fq "std::uint32_t spellId" "$partybot_ai_header" ||

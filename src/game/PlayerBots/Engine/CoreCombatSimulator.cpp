@@ -2450,12 +2450,17 @@ public:
             return result;
         }
         if (context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
-            context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId)
+            context.bot.mapId != context.snapshot.mapId)
         {
             result.status = CoreActionResolveStatus::SnapshotMapMismatch;
-            result.reason = "simulator_core_action_snapshot_mismatch";
+            result.reason = "simulator_core_action_snapshot_map_mismatch";
+            return result;
+        }
+        if (context.snapshot.instanceId != m_map.GetInstanceId() ||
+            context.bot.instanceId != context.snapshot.instanceId)
+        {
+            result.status = CoreActionResolveStatus::SnapshotInstanceMismatch;
+            result.reason = "simulator_core_action_snapshot_instance_mismatch";
             return result;
         }
 

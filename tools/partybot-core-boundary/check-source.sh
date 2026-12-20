@@ -158,6 +158,8 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    grep -Fq 'PartyBotAI::ResolveUnitContext' "$partybot_ai_source" ||
    ! grep -Fq 'public PartyBotEngine::CoreCommandRuntime' "$partybot_ai_header" ||
    ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$core_combat_simulator_source" ||
+   ! grep -Fq 'result.status = CoreActionResolveStatus::SnapshotInstanceMismatch' "$core_combat_simulator_source" ||
+   ! grep -Fq 'simulator_core_action_snapshot_instance_mismatch' "$core_combat_simulator_source" ||
    ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq 'SimulatorCoreAdapter resolverAdapter(map);' "$core_combat_simulator_source" ||
    grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source" ||

@@ -58,7 +58,8 @@ protected:
             return Reject(ActionResult::Impossible,
                           "clear_stale_target_command_runtime_missing");
         return ToExecutionResult(context.coreActionRuntime->InspectClearStaleTarget(
-            context.GetCoreCommandContext(), context.bot.selectionGuid));
+            context.GetCoreCommandActorIdentity(), context.bot.selectionGuid,
+            context.bot.victimGuid, context.bot.inCombat));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -71,16 +72,21 @@ protected:
             return Reject(ActionResult::Impossible,
                           "clear_stale_target_command_runtime_missing");
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         Guid const expectedSelectionGuid = context.bot.selectionGuid;
+        Guid const expectedVictimGuid = context.bot.victimGuid;
+        bool const expectedInCombat = context.bot.inCombat;
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectClearStaleTarget(
-                commandContext, expectedSelectionGuid);
+                actorIdentity, expectedSelectionGuid,
+                expectedVictimGuid, expectedInCombat);
         if (inspected.result != ActionResult::Success)
             return ToExecutionResult(inspected);
 
         return ToExecutionResult(context.coreActionRuntime->StartClearStaleTarget(
-            commandContext, expectedSelectionGuid));
+            actorIdentity, expectedSelectionGuid,
+            expectedVictimGuid, expectedInCombat));
     }
 
 private:

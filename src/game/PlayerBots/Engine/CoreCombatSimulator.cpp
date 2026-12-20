@@ -2527,9 +2527,8 @@ public:
 
     CoreCommandResult InspectCancelOwnCast(
         CoreCommandActorIdentity const& actorIdentity,
-        CoreCommandCastIdentity const& castIdentity) const override
+        std::uint32_t spellId, CoreCommandCastIdentity const& castIdentity) const override
     {
-        std::uint32_t const spellId = castIdentity.spellId;
         auto reject = [](ActionResult result, char const* reason)
         {
             CoreCommandResult value;
@@ -2595,11 +2594,10 @@ public:
 
     CoreCommandResult StartCancelOwnCast(
         CoreCommandActorIdentity const& actorIdentity,
-        CoreCommandCastIdentity const& castIdentity) override
+        std::uint32_t spellId, CoreCommandCastIdentity const& castIdentity) override
     {
-        std::uint32_t const spellId = castIdentity.spellId;
         CoreCommandResult const preflight =
-            InspectCancelOwnCast(actorIdentity, castIdentity);
+            InspectCancelOwnCast(actorIdentity, spellId, castIdentity);
         if (preflight.result != ActionResult::Success)
             return preflight;
 

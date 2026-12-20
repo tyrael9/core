@@ -46820,7 +46820,8 @@ public:
     {
         ++loginCallbackCalls;
         loginObservedPlayerAI = me && me->AI() == this &&
-            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this;
+            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this &&
+            !me->GetSession()->IsBot();
     }
 
     uint32 receivedPackets;
@@ -46832,8 +46833,14 @@ public:
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
 {
 public:
-    SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline)
-        : ai(playerAI), offline(isOffline), removalRequested(false) {}
+    SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline,
+                                       bool isBotSession = true)
+: ai(playerAI), offline(isOffline), botSession(isBotSession),
+          removalRequested(false) {}
+
+    PlayerAI* GetPlayerAI() const override { return ai; }
+    bool IsBotSession() const override { return botSession; }
+    bool IsOffline() const override { return offline; }
 
     PlayerAI* GetPlayerAI() const override { return ai; }
     bool IsBotSession() const override { return true; }
@@ -46844,6 +46851,7 @@ public:
 
     PlayerAI* ai;
     bool offline;
+    bool botSession;
     bool removalRequested;
 };
 
@@ -46953,7 +46961,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     std::shared_ptr<SimulatorSessionOwnedAIProbe> loginAI(
         new SimulatorSessionOwnedAIProbe());
     std::shared_ptr<SimulatorSessionOwnedContextProbe> loginContext(
-        new SimulatorSessionOwnedContextProbe(loginAI.get(), false));
+        new SimulatorSessionOwnedContextProbe(loginAI.get(), false, false));
     loginSession.SetSessionOwnedContext(loginContext);
     Player* loginPlayer = nullptr;
     bool const loginPlayerCreated = CreateSimulatorPlayer(
@@ -46968,8 +46976,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         return false;
     }
     ObjectGuid const loginPlayerGuid = loginPlayer->GetObjectGuid();
-    bool const loginCallbackOrdered = loginAI->loginCallbackCalls == 1 &&
-        loginAI->loginObservedPlayerAI && loginPlayer->AI() == loginAI.get() &&
+    bool const loginCallbackOrdered = !loginSession.IsBot() &&
+        loginSession.HasSessionOwnedContext() &&
+        loginAI->loginCallbackCalls == 1 && loginAI->loginObservedPlayerAI &&
+        loginPlayer->AI() == loginAI.get() &&
         loginSession.GetSessionOwnedAI() == loginAI.get();
     loginSession.LogoutPlayer(false);
     bool const loginPlayerCleaned = loginSession.GetPlayer() == nullptr &&
@@ -47004,7 +47014,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: WorldSession policy, socketless KickPlayer removal handoff, and real Player::AddToWorld session-owned AI binding/OnPlayerLogin callback remain behind neutral host interfaces.");
+             "[PartyBotSimulator] PASS: WorldSession policy, socketless KickPlayer removal handoff, and non-Bot session-owned AI binding/OnPlayerLogin through real Player::AddToWorld remain behind neutral host interfaces.");
     return true;
 }
 

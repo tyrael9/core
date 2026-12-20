@@ -35,6 +35,32 @@ if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block"
 fi
 echo "[CoreBoundary] PASS: Session-owned AI receives OnPlayerLogin only after real Map::Add binds PlayerAI to its Player, with bounded logout cleanup."
 
+session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
+session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
+player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
+if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
+   ! grep -Fq '!me->GetSession()->IsBot()' <<<"$session_owned_ai_probe_block" ||
+   ! grep -Fq 'CreateSimulatorPlayer(' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.LogoutPlayer(false)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginCallbackOrdered' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginPlayerCleaned' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'RunWorldSessionPolicyBoundarySmokeTest(*map)' "$core_combat_simulator_source" ||
+   ! grep -Fq 'SetAI(sessionAI);' <<<"$player_add_to_world_block" ||
+   ! grep -Fq 'sessionAI->SetPlayer(this);' <<<"$player_add_to_world_block" ||
+   ! grep -Fq 'sessionAI->OnPlayerLogin();' <<<"$player_add_to_world_block"; then
+    echo "::error::Generic session-owned PlayerAI login must be exercised with a non-Bot context through real Map::Add/Player::AddToWorld and cleaned with LogoutPlayer(false)."
+    exit 1
+fi
+login_set_ai_line="$(grep -nF 'SetAI(sessionAI);' <<<"$player_add_to_world_block" | head -1 | cut -d: -f1)"
+login_set_player_line="$(grep -nF 'sessionAI->SetPlayer(this);' <<<"$player_add_to_world_block" | head -1 | cut -d: -f1)"
+login_callback_line="$(grep -nF 'sessionAI->OnPlayerLogin();' <<<"$player_add_to_world_block" | head -1 | cut -d: -f1)"
+if [[ -z "$login_set_ai_line" || -z "$login_set_player_line" || -z "$login_callback_line" ]] ||
+   (( login_set_ai_line >= login_set_player_line || login_set_player_line >= login_callback_line )); then
+    echo "::error::Player::AddToWorld must bind the generic AI and its Player before OnPlayerLogin."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddToWorld OnPlayerLogin after SetAI/SetPlayer and is removed through the real logout path."
+
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then

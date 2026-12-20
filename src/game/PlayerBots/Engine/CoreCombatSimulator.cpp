@@ -2818,8 +2818,7 @@ public:
             !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
             actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
             !expectedSelectionGuid || expectedSelectionGuid == actorIdentity.guid ||
-            expectedSelectionGuid == expectedVictimGuid ||
-            false /* selection is checked against the live Player below */)
+            expectedSelectionGuid == expectedVictimGuid)
             return reject(ActionResult::Impossible,
                           "clear_stale_target_actor_or_selection_mismatch");
 

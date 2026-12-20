@@ -2800,7 +2800,9 @@ public:
     }
 
     CoreCommandResult InspectClearStaleTarget(
-        CoreCommandContext const& context, Guid expectedSelectionGuid) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        Guid expectedSelectionGuid, Guid expectedVictimGuid,
+        bool expectedInCombat) const override
     {
         auto reject = [](ActionResult result, char const* reason)
         {
@@ -2810,14 +2812,14 @@ public:
             return value;
         };
 
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive || !context.bot.guid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            !expectedSelectionGuid || expectedSelectionGuid == context.bot.guid ||
-            expectedSelectionGuid == context.bot.victimGuid ||
-            context.bot.selectionGuid != expectedSelectionGuid)
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+            !expectedSelectionGuid || expectedSelectionGuid == actorIdentity.guid ||
+            expectedSelectionGuid == expectedVictimGuid ||
+            expectedSelectionGuid != expectedSelectionGuid)
             return reject(ActionResult::Impossible,
                           "clear_stale_target_actor_or_selection_mismatch");
 
@@ -2826,13 +2828,13 @@ public:
             return reject(ActionResult::Impossible,
                           "clear_stale_target_selection_not_unit");
 
-        if (context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId ||
-            context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+        if (actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "clear_stale_target_snapshot_map_context_invalid");
 
@@ -2844,8 +2846,8 @@ public:
         Unit* const liveVictim = actor->GetVictim();
         Guid const liveVictimGuid = liveVictim
             ? liveVictim->GetObjectGuid().GetRawValue() : 0;
-        if (liveVictimGuid != context.bot.victimGuid ||
-            actor->IsInCombat() != context.bot.inCombat)
+        if (liveVictimGuid != expectedVictimGuid ||
+            actor->IsInCombat() != expectedInCombat)
             return reject(ActionResult::Impossible,
                           "clear_stale_target_combat_snapshot_mismatch");
 
@@ -2860,8 +2862,8 @@ public:
         Unit* const selected = m_map.GetUnit(expectedSelection);
         if (selected && selected->IsInWorld() &&
             selected->GetMap() == &m_map &&
-            selected->GetMapId() == context.snapshot.mapId &&
-            selected->GetInstanceId() == context.snapshot.instanceId &&
+            selected->GetMapId() == actorIdentity.mapId &&
+            selected->GetInstanceId() == actorIdentity.instanceId &&
             selected->IsAlive())
             return reject(ActionResult::Useless,
                           "clear_stale_target_selection_still_resolves_live");
@@ -2879,19 +2881,36 @@ public:
     }
 
     CoreCommandResult StartClearStaleTarget(
-        CoreCommandContext const& context, Guid expectedSelectionGuid) override
+        CoreCommandActorIdentity const& actorIdentity,
+        Guid expectedSelectionGuid, Guid expectedVictimGuid,
+        bool expectedInCombat) override
     {
         CoreCommandResult const preflight =
-            InspectClearStaleTarget(context, expectedSelectionGuid);
+            InspectClearStaleTarget(actorIdentity, expectedSelectionGuid,
+                                 expectedVictimGuid, expectedInCombat);
         if (preflight.result != ActionResult::Success)
             return preflight;
 
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         ObjectGuid const expectedSelection(expectedSelectionGuid);
-        if (!actor || actor->GetMap() != &m_map ||
+        Unit* const liveVictim = actor ? actor->GetVictim() : nullptr;
+        Guid const liveVictimGuid = liveVictim
+            ? liveVictim->GetObjectGuid().GetRawValue() : 0;
+        if (!actor || !actorIdentity.guid ||
+            !actorIdentity.online || !actorIdentity.alive ||
+            actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+            actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map ||
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
             actor->GetSelectionGuid() != expectedSelection ||
-            actor->GetTargetGuid() != expectedSelection)
+            actor->GetTargetGuid() != expectedSelection ||
+            liveVictimGuid != expectedVictimGuid ||
+            actor->IsInCombat() != expectedInCombat)
         {
             CoreCommandResult failed;
             failed.result = ActionResult::Failed;

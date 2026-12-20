@@ -8,7 +8,7 @@
 
 **Architecture invariant:** the entire Group/Raid remains one tactical domain and one assignment namespace. Maps/subgroups are observation and execution partitions, never independent planners.
 
-## 1. Decision## 1. Decision
+## 1. Decision
 
 PartyBotEngine is to behave like an in-process, plugin-like policy module: read snapshots, decide, send ordinary Core commands, and consume execution results. It is not to implement a parallel version of the vMaNGOS spell, threat, movement, item or world-update pipelines.
 

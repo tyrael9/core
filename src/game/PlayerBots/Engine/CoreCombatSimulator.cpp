@@ -46834,16 +46834,12 @@ class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
 {
 public:
     SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline,
-                                       bool isBotSession = true)
-: ai(playerAI), offline(isOffline), botSession(isBotSession),
+                                      bool isBotSession = true)
+        : ai(playerAI), offline(isOffline), botSession(isBotSession),
           removalRequested(false) {}
 
     PlayerAI* GetPlayerAI() const override { return ai; }
     bool IsBotSession() const override { return botSession; }
-    bool IsOffline() const override { return offline; }
-
-    PlayerAI* GetPlayerAI() const override { return ai; }
-    bool IsBotSession() const override { return true; }
     bool IsOffline() const override { return offline; }
     void RequestRemoval() override { removalRequested = true; }
 

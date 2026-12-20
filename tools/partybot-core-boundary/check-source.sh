@@ -23,20 +23,6 @@ partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
-if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
-   ! grep -Fq 'loginObservedPlayerAI' <<<"$session_owned_ai_probe_block" ||
-   ! grep -Fq 'CreateSimulatorPlayer(' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'loginSession.LogoutPlayer(false)' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'loginCallbackOrdered' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'loginPlayerCleaned' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'RunWorldSessionPolicyBoundarySmokeTest(*map)' "$core_combat_simulator_source"; then
-    echo "::error::Session-owned OnPlayerLogin must be exercised through a real Map::Add/Player::AddToWorld lifecycle and cleaned up through LogoutPlayer(false)."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: Session-owned AI receives OnPlayerLogin only after real Map::Add binds PlayerAI to its Player, with bounded logout cleanup."
-
-session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
-session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq '!me->GetSession()->IsBot()' <<<"$session_owned_ai_probe_block" ||

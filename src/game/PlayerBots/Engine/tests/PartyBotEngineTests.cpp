@@ -2698,6 +2698,7 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     bot.online=true; bot.alive=true; bot.isPlayerBot=true; bot.victimGuid=24; bot.selectionGuid=24;
     snapshot.members.push_back(bot);
     PartyCoordinator coordinator; DecisionContext context(snapshot,snapshot.members.front(),coordinator,1800);
+    TestCoreAdapter runtime; context.coreActionRuntime=&runtime;
     StopAutoAttackAction action; ActionCandidate candidate; candidate.actionId=707; std::string reason;
     assert(action.IsPossible(context,candidate,reason)); assert(action.IsUseful(context,candidate,reason));
     ActionExecutionResult const started=action.ExecuteDetailed(context,candidate);

@@ -396,7 +396,7 @@ if ! grep -Fq "InspectFaceTarget" "$command_runtime" ||
    ! grep -Fq "actor->SetFacingToObject(target)" <<<"$simulator_runtime_block" ||
    ! grep -Fq "actor->CanAttack(target)" <<<"$simulator_runtime_block" ||
    ! grep -Fq "actor->IsFacingTarget(target)" <<<"$simulator_runtime_block" ||
-   ! grep -Fq "&actionRuntime, nullptr);" <<<"$face_fixture_contexts" ||
+   ! grep -Fq "&actionRuntime, nullptr," <<<"$face_fixture_contexts" ||
    grep -Fq "&actionRuntime, &actionRuntime);" <<<"$face_fixture_contexts" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|SetFacingToObject|IsFacingTarget|CanAttack|GetMap|GetMotionMaster|SetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$face_target_action"; then
     echo "::error::FaceTargetAction must be a resolver-free GUID command; live Core facing validation belongs to both owning-Map hosts, and simulator fixtures must omit the object resolver."

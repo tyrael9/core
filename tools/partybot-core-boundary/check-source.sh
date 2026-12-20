@@ -1912,7 +1912,7 @@ if ! grep -Fq "InspectStopChase(" "$command_runtime" ||
    ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_chase_block" ||
    ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_stop_chase_block" ||
    [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
-   ! grep -Fq '"registered=%u selected=%u followStackedBefore=%u stopped=%u followDropped=%u statePreserved=%u staleRejected=%u pointRejected=%u pointRestored=%u victimRaceRejected=%u cleanup=%u."' <<<"$stop_chase_fixture" ||
+   ! grep -Fq '"[PartyBotSimulator] StopChaseAction: registered=%u selected=%u followStackedBefore=%u stopped=%u followDropped=%u statePreserved=%u staleRejected=%u pointRejected=%u pointRestored=%u victimRaceRejected=%u cleanup=%u."' <<<"$stop_chase_fixture" ||
    grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime)' <<<"$stop_chase_fixture" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_chase_action"; then
     echo "::error::StopChaseAction must be a resolver-free GUID command; owning-Map hosts own Chase/Follow stack inspection, native expiry and full combat/threat/spell state-preservation checks."

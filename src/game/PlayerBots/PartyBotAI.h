@@ -25,14 +25,14 @@
 #include "Engine/PartyBotEngine.h"
 #include "Engine/PartyCoordinator.h"
 #include "Engine/BotBehaviorState.h"
-#include "Engine/CoreActionRuntime.h"
+#include "Engine/CoreCommandRuntime.h"
 #include "Engine/ThreatReservationTerminalListener.h"
 #include "Engine/HealReservationTerminalListener.h"
 #include "Engine/ControlReservationTerminalListener.h"
 #include <map>
 
 class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionObserver,
-                   public PartyBotEngine::CoreActionRuntime
+                   public PartyBotEngine::CoreCommandRuntime
 {
 public:
 
@@ -129,9 +129,6 @@ public:
     void OnMapLeave(uint32 mapId, uint32 instanceId) final;
     void OnEngineActionEvent(PartyBotEngine::DecisionContext const& context,
                              PartyBotEngine::EngineActionTraceEvent const& event) final;
-    PartyBotEngine::CoreActionResolution ResolveUnitContext(
-        PartyBotEngine::DecisionContext const& context,
-        PartyBotEngine::Guid targetGuid) const final;
     bool CopySpellActionCorrelation(
         CoreRuntime::SpellRuntimeId spellRuntimeId,
         PartyBotEngine::Guid actorGuid,

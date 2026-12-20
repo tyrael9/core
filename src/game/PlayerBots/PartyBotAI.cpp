@@ -237,7 +237,7 @@ namespace
         PartyBotEngine::PartySnapshot const& snapshot,
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
         PartyBotEngine::PartyCoordinator& coordinator,
-        PartyBotEngine::CoreActionRuntime& coreActionRuntime,
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime,
         PartyBotAI* expectedRuntime,
         std::uint32_t nowMs)
     {
@@ -487,12 +487,12 @@ namespace
                 // base capability or another Bot instance.
                 // Identify the exact owning host without RTTI. The expected
                 // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
-                // compare its CoreActionRuntime base subobject with the actual
+                // compare its CoreCommandRuntime base subobject with the actual
                 // interface reference passed into this receipt function.
                 PartyBotAI* const partyBotRuntime = expectedRuntime;
-                PartyBotEngine::CoreActionRuntime* const expectedRuntimeBase =
+                PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
                     partyBotRuntime
-                        ? static_cast<PartyBotEngine::CoreActionRuntime*>(partyBotRuntime)
+                        ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
                         : nullptr;
                 progress.healRuntimeIsPartyBot =
                     expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
@@ -3084,106 +3084,6 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartAutoResurrectSelf(
     result.reason = resurrected
         ? "auto_resurrect_self_core_resurrection_completed"
         : "auto_resurrect_self_core_resurrection_failed";
-    return result;
-}
-
-PartyBotEngine::CoreActionResolution PartyBotAI::ResolveUnitContext(
-    PartyBotEngine::DecisionContext const& context,
-    PartyBotEngine::Guid targetGuid) const
-{
-    using namespace PartyBotEngine;
-    CoreActionResolution result;
-    if (!me)
-        return result;
-
-    if (context.bot.guid != me->GetObjectGuid().GetRawValue() || !context.bot.online)
-    {
-        result.status = CoreActionResolveStatus::ActorSnapshotMismatch;
-        result.reason = "core_action_actor_snapshot_guid_mismatch";
-        return result;
-    }
-
-    if (!me->IsInWorld())
-    {
-        result.status = CoreActionResolveStatus::ActorOutOfWorld;
-        result.reason = "core_action_actor_not_in_world";
-        return result;
-    }
-
-    Map* const currentMap = me->GetMap();
-    if (!currentMap)
-    {
-        result.status = CoreActionResolveStatus::MissingMap;
-        result.reason = "core_action_actor_map_missing";
-        return result;
-    }
-
-    if (context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.mapId != currentMap->GetId() ||
-        context.bot.mapId != context.snapshot.mapId)
-    {
-        result.status = CoreActionResolveStatus::SnapshotMapMismatch;
-        result.reason = "core_action_snapshot_map_mismatch";
-        return result;
-    }
-
-    if (context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.instanceId != currentMap->GetInstanceId() ||
-        context.bot.instanceId != context.snapshot.instanceId)
-    {
-        result.status = CoreActionResolveStatus::SnapshotInstanceMismatch;
-        result.reason = "core_action_snapshot_instance_mismatch";
-        return result;
-    }
-
-    if (context.coordinator.HasActiveEncounter() &&
-        (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
-         context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId))
-    {
-        result.status = CoreActionResolveStatus::EncounterScopeMismatch;
-        result.reason = "core_action_encounter_scope_mismatch";
-        return result;
-    }
-
-    Unit* target = nullptr;
-    if (targetGuid)
-    {
-        target = currentMap->GetUnit(ObjectGuid(targetGuid));
-        if (!target)
-        {
-            result.status = CoreActionResolveStatus::TargetNotFound;
-            result.reason = "core_action_target_not_found_on_actor_map";
-            return result;
-        }
-
-        if (!target->IsInWorld())
-        {
-            result.status = CoreActionResolveStatus::TargetOutOfWorld;
-            result.reason = "core_action_target_not_in_world";
-            return result;
-        }
-
-        if (target->GetMap() != currentMap ||
-            target->GetMapId() != context.snapshot.mapId)
-        {
-            result.status = CoreActionResolveStatus::TargetMapMismatch;
-            result.reason = "core_action_target_map_mismatch";
-            return result;
-        }
-
-        if (target->GetInstanceId() != context.snapshot.instanceId)
-        {
-            result.status = CoreActionResolveStatus::TargetInstanceMismatch;
-            result.reason = "core_action_target_instance_mismatch";
-            return result;
-        }
-    }
-
-    result.status = CoreActionResolveStatus::Resolved;
-    result.actor = me;
-    result.target = target;
-    result.map = currentMap;
-    result.reason = "core_action_context_resolved";
     return result;
 }
 
@@ -6961,7 +6861,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     PartyBotEngine::DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
                                                nowMs, &m_decisionTrace, nullptr, this,
-                                               &m_partyBotEngine, this, this,
+                                               &m_partyBotEngine, this, nullptr,
                                                behaviorState.state, behaviorState.elapsedMs);
     PartyBotEngine::DecisionReport report = m_partyBotEngine.Evaluate(context);
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)

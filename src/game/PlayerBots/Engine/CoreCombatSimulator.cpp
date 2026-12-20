@@ -22,7 +22,8 @@
 #include "Movement/TargetedMovementGenerator.h"
 #include "PlayerBots/Engine/Action.h"
 #include "PlayerBots/Engine/CoreAction.h"
-#include "PlayerBots/Engine/CoreActionRuntime.h"
+#include "PlayerBots/Engine/CoreActionResolver.h"
+#include "PlayerBots/Engine/CoreCommandRuntime.h"
 #include "PlayerBots/Engine/SelectHostileTargetAction.h"
 #include "PlayerBots/Engine/ClearIdleTargetAction.h"
 #include "PlayerBots/Engine/ClearStaleTargetAction.h"
@@ -2431,10 +2432,10 @@ public:
     bool lastFinishedInterrupted = false;
 };
 
-class SimulatorCoreActionRuntime final : public CoreActionRuntime
+class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
-    explicit SimulatorCoreActionRuntime(Map& map) : m_map(map) {}
+    explicit SimulatorCoreAdapter(Map& map) : m_map(map) {}
 
     CoreActionResolution ResolveUnitContext(
         DecisionContext const& context, Guid targetGuid) const override
@@ -4273,7 +4274,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         new Strategy("simulator_cancel_own_cast"));
     strategy->AddTrigger(std::make_shared<SimulatorCancelOwnCastTrigger>());
     engine.AddStrategy(strategy);
-    SimulatorCoreActionRuntime actionRuntime(map);
+    SimulatorCoreAdapter actionRuntime(map);
 
     ActionCandidate estimateCandidate;
     PartyMemberSnapshot delayedEstimateMember = *replacementBot;
@@ -18338,7 +18339,7 @@ if (f54mPassed)
                 1u, healer->GetMaxHealth() / 2u));
             healer->SetPower(POWER_MANA, healer->GetMaxPower(POWER_MANA));
 
-            // Ask the actual PartyBotAI-backed CoreActionRuntime to forecast
+            // Ask the actual PartyBotAI-backed CoreCommandRuntime to forecast
             // this candidate before the fixture deliberately bypasses Bot
             // dispatch and exercises the ordinary Player/Core cast path.
             PartyCoordinator f57aCoordinator;
@@ -42613,32 +42614,33 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     playerPointMoveCandidate.destinationZ = pointDestinationZ;
 
     uint32 const movementNowMs = WorldTimer::getMSTime();
+    SimulatorCoreAdapter resolverAdapter(map);
     DecisionContext movementContext(
         snapshot, snapshot.members[0], *coordinator, movementNowMs,
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &engineActionAI);
+        &engineActionAI, &resolverAdapter);
     CoreActionResolution const resolvedCoreContext =
-        engineActionAI.ResolveUnitContext(movementContext, healerMember.guid);
+        resolverAdapter.ResolveUnitContext(movementContext, healerMember.guid);
     CoreActionResolution const missingCoreTarget =
-        engineActionAI.ResolveUnitContext(movementContext, 0xFFFFFFFFFFFFFFFFull);
+        resolverAdapter.ResolveUnitContext(movementContext, 0xFFFFFFFFFFFFFFFFull);
 
     PartySnapshot staleMapSnapshot = snapshot;
     ++staleMapSnapshot.mapId;
     DecisionContext staleMapContext(
         staleMapSnapshot, staleMapSnapshot.members[0], *coordinator, movementNowMs,
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &engineActionAI);
+        &engineActionAI, &resolverAdapter);
     CoreActionResolution const staleMapResolution =
-        engineActionAI.ResolveUnitContext(staleMapContext, healerMember.guid);
+        resolverAdapter.ResolveUnitContext(staleMapContext, healerMember.guid);
 
     PartySnapshot staleInstanceSnapshot = snapshot;
     ++staleInstanceSnapshot.instanceId;
     DecisionContext staleInstanceContext(
         staleInstanceSnapshot, staleInstanceSnapshot.members[0], *coordinator,
         movementNowMs, &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, &engine, &engineActionAI, &engineActionAI);
+        &engineActionAI, &engine, &engineActionAI, &resolverAdapter);
     CoreActionResolution const staleInstanceResolution =
-        engineActionAI.ResolveUnitContext(staleInstanceContext, healerMember.guid);
+        resolverAdapter.ResolveUnitContext(staleInstanceContext, healerMember.guid);
 
     bool const f41CoreActionPreflightPassed =
         resolvedCoreContext.IsResolved() &&
@@ -42702,7 +42704,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext movementContinuationContext(
         snapshot, snapshot.members[0], *coordinator, WorldTimer::getMSTime(),
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &engineActionAI);
+        &engineActionAI, &resolverAdapter);
     PendingActionDispatchSummary const movementFollowupDispatch =
         engine.ExecutePendingActions(movementContinuationContext);
     bool const movementFollowupDispatched = movementContinuationReleased &&

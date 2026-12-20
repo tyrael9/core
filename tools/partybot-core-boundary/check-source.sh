@@ -15,7 +15,7 @@ simulator_access_source="$ROOT/src/game/PlayerBots/Engine/ScriptMgrSimulatorAcce
 simulator_host_cmake="$ROOT/src/mangosd/CMakeLists.txt"
 targeted_movement_header="$ROOT/src/game/Movement/TargetedMovementGenerator.h"
 follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
-core_action_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
+core_command_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
@@ -86,7 +86,7 @@ if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$cor
    ! grep -Fq "StartFollowPartyMember" "$follow_action_header" ||
    ! grep -Fq "GetFollowFormationOffset(candidate.formationSlot)" "$follow_action_header" ||
    ! grep -Fq "offset.distance, offset.angle" "$follow_action_header" ||
-   ! grep -Fq "std::uint8_t, float, float" "$core_action_runtime_header" ||
+   ! grep -Fq "std::uint8_t, float, float" "$core_command_runtime_header" ||
    ! grep -Fq "MoveFollow(target, followDistance, followAngle)" "$partybot_ai_source" ||
    ! grep -Fq "CopyPartyBotFollowMovementObservation" "$snapshot_builder_source" ||
    ! grep -Fq "CopyFollowMovementObservation" "$partybot_map_observer_source" ||
@@ -152,7 +152,15 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    grep -Fq '#include "CoreActionRuntime.h"' "$decision_context" ||
    ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||
    ! grep -Fq 'CoreActionResolver* coreActionResolver' "$decision_context" ||
-   ! grep -Fq 'CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h"; then
+   [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ]] ||
+   grep -Fq '#include "CoreActionRuntime.h"' "$partybot_ai_header" ||
+   grep -Fq 'public PartyBotEngine::CoreActionResolver' "$partybot_ai_header" ||
+   grep -Fq 'PartyBotAI::ResolveUnitContext' "$partybot_ai_source" ||
+   ! grep -Fq 'public PartyBotEngine::CoreCommandRuntime' "$partybot_ai_header" ||
+   ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$core_combat_simulator_source" ||
+   ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   grep -Fq '&m_partyBotEngine, this, this,' "$partybot_ai_source" ||
+   ! grep -Fq '&m_partyBotEngine, this, nullptr,' "$partybot_ai_source"; then
     echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
     exit 1
 fi
@@ -301,7 +309,7 @@ if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
 fi
 stop_following_action="$ROOT/src/game/PlayerBots/Engine/StopFollowingAction.h"
 production_stop_following_block="$(sed -n '/PartyBotAI::InspectStopFollowing(/,/PartyBotAI::CopyFollowMovementObservation(/p' "$partybot_ai_source")"
-simulator_stop_following_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$core_combat_simulator_source")"
+simulator_stop_following_block="$(sed -n '/^class SimulatorCoreAdapter final/,/^};/p' "$core_combat_simulator_source")"
 if ! grep -Fq "InspectStopFollowing" "$command_runtime" ||
    ! grep -Fq "StartStopFollowing" "$command_runtime" ||
    ! grep -Fq "InspectStopFollowing" "$partybot_ai_header" ||
@@ -326,14 +334,14 @@ echo "[CoreBoundary] PASS: StopFollowingAction is resolver-free; production and 
 # would otherwise make F64b and the MainTank handoff fixtures fail after the
 # Engine action was migrated off CoreActionResolver.
 simulator_runtime_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
-simulator_runtime_block="$(sed -n '/^class SimulatorCoreActionRuntime final/,/^};/p' "$simulator_runtime_source")"
+simulator_runtime_block="$(sed -n '/^class SimulatorCoreAdapter final/,/^};/p' "$simulator_runtime_source")"
 if [[ -z "$simulator_runtime_block" ]] ||
    ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason(" <<<"$simulator_runtime_block" ||
    ! grep -Fq "StartSelectHostileTarget(" <<<"$simulator_runtime_block" ||
    ! grep -Fq 'm_map.GetUnit(ObjectGuid(targetGuid))' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->SetSelectionGuid' <<<"$simulator_runtime_block"; then
-    echo "::error::SimulatorCoreActionRuntime must implement live GUID resolution, attackability preflight and native target selection."
+    echo "::error::SimulatorCoreAdapter must implement live GUID resolution, attackability preflight and native target selection."
     exit 1
 fi
 echo "[CoreBoundary] PASS: production and simulator hosts implement the GUID-only hostile-selection command."
@@ -361,7 +369,7 @@ if [[ -z "$simulator_runtime_block" ]] ||
    ! grep -Fq 'IsLiveCrowdControlProtected(target)' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->CanAttack(target)' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->Attack(target, true)' <<<"$simulator_runtime_block"; then
-    echo "::error::SimulatorCoreActionRuntime must mirror the owning-Map AttackTarget command contract."
+    echo "::error::SimulatorCoreAdapter must mirror the owning-Map AttackTarget command contract."
     exit 1
 fi
 echo "[CoreBoundary] PASS: AttackTargetAction is resolver-free and production/simulator hosts own native Attack validation."
@@ -1054,7 +1062,7 @@ echo "[CoreBoundary] PASS: Spell public header and implementation contain no Eng
 # validation before consulting its private SpellRuntimeId registry.
 cancel_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
 if grep -nE 'PartyBotMapObserver\.h|CopyPartyBotSpellActionCorrelation|^[[:space:]]*#[[:space:]]*include[[:space:]]*[<"]Map\.h[">]' "$cancel_action"; then
-    echo "::error::CancelOwnCastAction must use CoreActionRuntime and must not depend on the concrete Map observer registry."
+    echo "::error::CancelOwnCastAction must use CoreCommandRuntime and must not depend on the concrete Map observer registry."
     exit 1
 fi
 if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
@@ -1065,15 +1073,15 @@ if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/Core
 fi
 echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
 
-# The simulator host is also a CoreActionRuntime implementation. Keep it on
+# The simulator host explicitly composes CoreCommandRuntime and CoreActionResolver for legacy CoreAction fixtures. Keep it on
 # the same typed, current-Map correlation contract instead of silently falling
-# back to CoreActionRuntime's fail-closed default.
+# back to CoreCommandRuntime's fail-closed default.
 simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime" ||
    ! grep -Fq 'CoreCommandContext const& context, Guid mainTankGuid' "$simulator_runtime"; then
-    echo "::error::SimulatorCoreActionRuntime must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
+    echo "::error::SimulatorCoreAdapter must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
     exit 1
 fi
 echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."
@@ -1535,7 +1543,7 @@ simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime"; then
-    echo "::error::SimulatorCoreActionRuntime must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
+    echo "::error::SimulatorCoreAdapter must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
     exit 1
 fi
 echo "[CoreBoundary] PASS: simulator CoreActionRuntime resolves Spell correlation through the current-Map bridge contract."

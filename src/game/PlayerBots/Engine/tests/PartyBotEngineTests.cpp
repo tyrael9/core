@@ -6,7 +6,7 @@
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreAction.h"
-#include "CoreActionRuntime.h"
+#include "CoreActionResolver.h"
 #include "CoreCommandRuntime.h"
 #include "AttackTargetAction.h"
 #include "ClearIdleTargetAction.h"
@@ -250,7 +250,7 @@ public:
     void OnCoreSpellTerminal(CoreSpellTerminalEvent const& event) override { events.push_back(event); }
     std::vector<CoreSpellTerminalEvent> events;
 };
-class MockDirectHealRuntime final : public CoreActionRuntime
+class MockDirectHealRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(
@@ -286,7 +286,7 @@ public:
     bool startSucceeds = true;
 };
 
-class MockDirectDamageRuntime final : public CoreActionRuntime
+class MockDirectDamageRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(
@@ -359,7 +359,7 @@ public:
     ThreatActionId lastThreatActionId = 0;
 };
 
-class MockWarriorTauntRuntime final : public CoreActionRuntime
+class MockWarriorTauntRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(
@@ -409,7 +409,7 @@ public:
     std::uint32_t startCount = 0;
 };
 
-class MockWarriorLastStandRuntime final : public CoreActionRuntime
+class MockWarriorLastStandRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(
@@ -450,7 +450,7 @@ public:
     std::uint32_t startCount = 0;
 };
 
-class MockWarriorShieldBlockRuntime final : public CoreActionRuntime
+class MockWarriorShieldBlockRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(DecisionContext const&, Guid targetGuid) const override
@@ -474,7 +474,7 @@ public:
     mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
 };
 
-class MockWarriorShieldWallRuntime final : public CoreActionRuntime
+class MockWarriorShieldWallRuntime final : public CoreCommandRuntime, public CoreActionResolver
 {
 public:
     CoreActionResolution ResolveUnitContext(DecisionContext const&, Guid targetGuid) const override
@@ -891,17 +891,17 @@ void TestItemUseAggregateExpiryAndClockWrap()
            ItemUseTrackerResult::AlreadySettled);
 }
 
-class TestCoreActionRuntime final : public CoreActionRuntime {
+class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver {
 public:
     CoreActionResolution ResolveUnitContext(
         DecisionContext const&, Guid targetGuid) const override {
         ++resolveCalls;
         CoreActionResolution result;
         result.status = CoreActionResolveStatus::Resolved;
-        result.actor = reinterpret_cast<Player*>(const_cast<TestCoreActionRuntime*>(this));
+        result.actor = reinterpret_cast<Player*>(const_cast<TestCoreAdapter*>(this));
         result.target = targetGuid
-            ? reinterpret_cast<Unit*>(const_cast<TestCoreActionRuntime*>(this)) : nullptr;
-        result.map = reinterpret_cast<Map*>(const_cast<TestCoreActionRuntime*>(this));
+            ? reinterpret_cast<Unit*>(const_cast<TestCoreAdapter*>(this)) : nullptr;
+        result.map = reinterpret_cast<Map*>(const_cast<TestCoreAdapter*>(this));
         result.reason = "test_core_context_resolved";
         return result;
     }
@@ -1672,7 +1672,7 @@ void TestFollowPartyMemberActionPassesEngineFormationGeometryToHost()
     snapshot.members.push_back(bot);
 
     PartyCoordinator coordinator;
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1000);
     context.coreActionRuntime = &runtime;
 
@@ -1751,10 +1751,10 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     assert(emitted.beforeCharges == -2 && emitted.afterCharges == -1);
     assert(!engine.PopItemUseMutationEvent(emitted));
 }
-void TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts()
+void TestCoreAdapterIsPreservedAcrossDecisionAndPendingContexts()
 {
     Fixture f;
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     f.context.coreActionRuntime = &runtime;
     f.context.coreActionResolver = &runtime;
 
@@ -1830,7 +1830,7 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1600);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -1904,7 +1904,7 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2400);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2005,7 +2005,7 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2300);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2093,7 +2093,7 @@ void TestMovePointActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2188,7 +2188,7 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2266,7 +2266,7 @@ void TestChaseTargetActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2000);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2344,7 +2344,7 @@ void TestStopChaseActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2419,7 +2419,7 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2504,7 +2504,7 @@ void TestStopPointMovementActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1800);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2574,7 +2574,7 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1700);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2632,7 +2632,7 @@ void TestAttackTargetActionUsesResolverFreeCommand()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
 
@@ -2709,7 +2709,7 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     bot.online=true; bot.alive=true; bot.isPlayerBot=true; bot.victimGuid=24; bot.selectionGuid=24;
     snapshot.members.push_back(bot);
     PartyCoordinator coordinator; DecisionContext context(snapshot,snapshot.members.front(),coordinator,1800);
-    TestCoreActionRuntime runtime; context.coreActionRuntime=&runtime; assert(context.coreActionResolver==nullptr);
+    TestCoreAdapter runtime; context.coreActionRuntime=&runtime; assert(context.coreActionResolver==nullptr);
     StopAutoAttackAction action; ActionCandidate candidate; candidate.actionId=707; std::string reason;
     assert(action.IsPossible(context,candidate,reason)); assert(action.IsUseful(context,candidate,reason));
     ActionExecutionResult const started=action.ExecuteDetailed(context,candidate);
@@ -2754,7 +2754,7 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     snapshot.members.push_back(bot);
     PartyCoordinator coordinator;
     DecisionContext context(snapshot,snapshot.members.front(),coordinator,2000);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime=&runtime;
     assert(context.coreActionResolver==nullptr);
     StopFollowingAction action;
@@ -2827,7 +2827,7 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     snapshot.members.push_back(bot);
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
     StopUnattackableTargetAction action;
@@ -2892,7 +2892,7 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
 void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
 {
     Fixture f;
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     f.context.coreActionRuntime = &runtime;
     f.context.coreActionResolver = &runtime;
 
@@ -13001,7 +13001,7 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(estimate.snapshotEpoch == snapshot.epoch);
 
     // This action uses only a GUID-based host command and a resolver-free view.
-    TestCoreActionRuntime runtime;
+    TestCoreAdapter runtime;
     runtime.resurrectionSpellId = 2006;
     context.coreActionRuntime = &runtime;
     assert(context.coreActionResolver == nullptr);
@@ -14597,7 +14597,7 @@ int main() {
     TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity();
     TestItemUseAggregateExpiryAndClockWrap();
     TestItemUseAggregateLateChildCannotBeatDeadline();
-    TestCoreActionRuntimeIsPreservedAcrossDecisionAndPendingContexts();
+    TestCoreAdapterIsPreservedAcrossDecisionAndPendingContexts();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();

@@ -3503,7 +3503,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectClearStaleTarget(
         actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
         !expectedSelectionGuid || expectedSelectionGuid == actorIdentity.guid ||
         expectedSelectionGuid == expectedVictimGuid ||
-        expectedSelectionGuid != expectedSelectionGuid)
+        false /* selection is checked against the live Player below */)
         return reject(ActionResult::Impossible,
                       "clear_stale_target_actor_or_selection_mismatch");
 

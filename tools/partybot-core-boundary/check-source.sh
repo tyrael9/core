@@ -433,8 +433,24 @@ if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
     exit 1
 fi
 stop_unattackable_action="$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+production_stop_unattackable_block="$(sed -n '/PartyBotAI::InspectStopUnattackableTarget(/,/PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(/p' "$partybot_ai_source")"
+simulator_stop_unattackable_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/CoreCommandResult InspectMoveDistance(/p' "$core_combat_simulator_source")"
 if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
    ! grep -Fq "StartStopUnattackableTarget" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$production_stop_unattackable_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_stop_unattackable_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_stop_unattackable_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_stop_unattackable_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_stop_unattackable_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_stop_unattackable_block" ||
+   ! grep -Fq "expectedVictimGuid" <<<"$production_stop_unattackable_block" ||
+   ! grep -Fq "expectedVictimGuid" <<<"$simulator_stop_unattackable_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$production_stop_unattackable_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_stop_unattackable_block" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$stop_unattackable_action" ||
    ! grep -Fq "InspectStopUnattackableTarget" "$partybot_ai_header" ||
    ! grep -Fq "StartStopUnattackableTarget" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectStopUnattackableTarget" "$partybot_ai_source" ||

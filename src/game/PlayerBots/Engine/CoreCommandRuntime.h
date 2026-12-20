@@ -359,8 +359,10 @@ public:
     // Detach only the exact current victim after live owning-Map validation.
     // Engine sends the expected victim GUID; the host repeats the attackability
     // check and invokes ordinary AttackStop without ending combat.
+    // Engine has already validated the negative victimAttackable snapshot;
+    // host rechecks the exact live victim on its owning Map.
     virtual CoreCommandResult InspectStopUnattackableTarget(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -368,7 +370,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartStopUnattackableTarget(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

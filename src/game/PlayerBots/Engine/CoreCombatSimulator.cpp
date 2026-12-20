@@ -3209,7 +3209,8 @@ public:
     }
 
     CoreCommandResult InspectStopUnattackableTarget(
-        CoreCommandContext const& context, Guid expectedVictimGuid) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        Guid expectedVictimGuid) const override
     {
         auto reject = [](ActionResult result, char const* reason)
         {
@@ -3218,34 +3219,33 @@ public:
             value.reason = reason;
             return value;
         };
-        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive || !context.bot.guid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            !expectedVictimGuid || expectedVictimGuid != context.bot.victimGuid ||
-            expectedVictimGuid == context.bot.guid || context.bot.victimAttackable)
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+            !expectedVictimGuid || expectedVictimGuid == actorIdentity.guid)
             return reject(ActionResult::Impossible,
                           "stop_unattackable_target_actor_or_snapshot_invalid");
         ObjectGuid const expectedVictim(expectedVictimGuid);
         if (!expectedVictim.IsUnit())
             return reject(ActionResult::Impossible,
                           "stop_unattackable_target_snapshot_victim_not_unit");
-        if (context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId ||
-            context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+        if (actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "stop_unattackable_target_snapshot_map_context_invalid");
         Unit* const victim = m_map.GetUnit(expectedVictim);
         if (!victim || !victim->IsInWorld() ||
             victim->GetObjectGuid() != expectedVictim ||
             victim->GetMap() != &m_map ||
-            victim->GetMapId() != context.snapshot.mapId ||
-            victim->GetInstanceId() != context.snapshot.instanceId ||
+            victim->GetMapId() != actorIdentity.mapId ||
+            victim->GetInstanceId() != actorIdentity.instanceId ||
             actor->GetVictim() != victim)
             return reject(ActionResult::Impossible,
                           "stop_unattackable_target_live_victim_mismatch");
@@ -3261,20 +3261,29 @@ public:
     }
 
     CoreCommandResult StartStopUnattackableTarget(
-        CoreCommandContext const& context, Guid expectedVictimGuid) override
+        CoreCommandActorIdentity const& actorIdentity,
+        Guid expectedVictimGuid) override
     {
         CoreCommandResult const preflight =
-            InspectStopUnattackableTarget(context, expectedVictimGuid);
+            InspectStopUnattackableTarget(actorIdentity, expectedVictimGuid);
         if (preflight.result != ActionResult::Success)
             return preflight;
         ObjectGuid const expectedVictim(expectedVictimGuid);
-        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         Unit* const victim = m_map.GetUnit(expectedVictim);
-        if (!actor || !victim || actor->GetMap() != &m_map ||
-            victim->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId ||
+        if (!actor || !victim || !actor->IsInWorld() || !actor->IsAlive() ||
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+            actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map || victim->GetMap() != &m_map ||
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
+            victim->GetMapId() != actorIdentity.mapId ||
+            victim->GetInstanceId() != actorIdentity.instanceId ||
             victim->GetObjectGuid() != expectedVictim ||
             actor->GetVictim() != victim)
         {

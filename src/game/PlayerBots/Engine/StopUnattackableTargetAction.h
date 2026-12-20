@@ -53,7 +53,7 @@ protected:
             return Reject(ActionResult::Impossible,
                           "stop_unattackable_target_command_runtime_missing");
         return ToExecutionResult(context.coreActionRuntime->InspectStopUnattackableTarget(
-            context.GetCoreCommandContext(), context.bot.victimGuid));
+            context.GetCoreCommandActorIdentity(), context.bot.victimGuid));
     }
     ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context, ActionCandidate const& candidate) override
@@ -64,15 +64,16 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible,
                           "stop_unattackable_target_command_runtime_missing");
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         Guid const expectedVictimGuid = context.bot.victimGuid;
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectStopUnattackableTarget(
-                commandContext, expectedVictimGuid);
+                actorIdentity, expectedVictimGuid);
         if (inspected.result != ActionResult::Success)
             return ToExecutionResult(inspected);
         return ToExecutionResult(context.coreActionRuntime->StartStopUnattackableTarget(
-            commandContext, expectedVictimGuid));
+            actorIdentity, expectedVictimGuid));
     }
 private:
     static ActionExecutionResult CheckSnapshotIntent(

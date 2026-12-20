@@ -252,10 +252,10 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopUnattackableTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) const final;
     PartyBotEngine::CoreCommandResult StartStopUnattackableTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
         PartyBotEngine::CoreCommandContext const& context,

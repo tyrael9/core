@@ -90,6 +90,18 @@ struct CoreCommandActorIdentity
     bool alive = false;
 };
 
+// Detached identity for one target member in the current Group/Map snapshot.
+// The host still resolves the live Player and validates current Group membership.
+struct CoreCommandGroupMemberIdentity
+{
+    Guid guid = 0;
+    std::uint32_t groupId = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    bool online = false;
+    bool alive = false;
+};
+
 // Scalar snapshot of the Engine-owned root cast being cancelled. It carries no
 // Spell pointer or Core runtime ID; the owning-Map host re-resolves the current
 // slot and verifies its live runtime correlation against these values.
@@ -157,6 +169,14 @@ struct DecisionContext {
     {
         return CoreCommandActorIdentity{bot.guid, snapshot.mapId,
             snapshot.instanceId, bot.mapId, bot.instanceId, bot.online, bot.alive};
+    }
+    CoreCommandGroupMemberIdentity GetCoreCommandGroupMemberIdentity(Guid memberGuid) const
+    {
+        PartyMemberSnapshot const* member = snapshot.FindMember(memberGuid);
+        if (!member)
+            return {};
+        return CoreCommandGroupMemberIdentity{member->guid, snapshot.groupId,
+            member->mapId, member->instanceId, member->online, member->alive};
     }
     CoreCommandCastIdentity GetCoreCommandCastIdentity() const
     {

@@ -923,26 +923,32 @@ public:
         return selectTargetStartSucceeds;
     }
     char const* GetDpsMainTankAssistPreflightRejectionReason(
-        CoreCommandContext const& context, Guid mainTankGuid,
-        Guid targetGuid) const override {
+        CoreCommandActorIdentity const& actorIdentity, std::uint32_t expectedGroupId,
+        Guid mainTankGuid, Guid targetGuid) const override {
         ++attackTargetAssistPreflightCalls;
         observedAttackTargetAssistGuid = mainTankGuid;
         observedAttackTargetAssistTargetGuid = targetGuid;
-        observedAttackTargetAssistBotGuid = context.bot.guid;
+        observedAttackTargetAssistBotGuid = actorIdentity.guid;
+        observedAttackTargetAssistGroupId = expectedGroupId;
         return attackTargetAssistPreflightReason;
     }
     CoreCommandResult InspectAttackTarget(
-        CoreCommandContext const& context, Guid targetGuid,
-        Guid mainTankAssistGuid) const override {
+        CoreCommandActorIdentity const& actorIdentity, std::uint32_t expectedGroupId,
+        Guid targetGuid, Guid mainTankAssistGuid) const override {
         ++attackTargetInspectCalls;
         observedAttackTargetGuid = targetGuid;
         observedAttackTargetMainTankAssistGuid = mainTankAssistGuid;
-        observedAttackTargetBotGuid = context.bot.guid;
-        observedAttackTargetMapId = context.snapshot.mapId;
-        observedAttackTargetNowMs = context.nowMs;
+        observedAttackTargetBotGuid = actorIdentity.guid;
+        observedAttackTargetMapId = actorIdentity.mapId;
+        observedAttackTargetInstanceId = actorIdentity.instanceId;
+        observedAttackTargetBotMapId = actorIdentity.botMapId;
+        observedAttackTargetBotInstanceId = actorIdentity.botInstanceId;
+        observedAttackTargetOnline = actorIdentity.online;
+        observedAttackTargetAlive = actorIdentity.alive;
+        observedAttackTargetGroupId = expectedGroupId;
         if (mainTankAssistGuid) {
             char const* const rejection = GetDpsMainTankAssistPreflightRejectionReason(
-                context, mainTankAssistGuid, targetGuid);
+                actorIdentity, expectedGroupId, mainTankAssistGuid, targetGuid);
             if (rejection) {
                 CoreCommandResult rejected;
                 rejected.result = ActionResult::Impossible;
@@ -956,13 +962,14 @@ public:
         return result;
     }
     CoreCommandResult StartAttackTarget(
-        CoreCommandContext const& context, Guid targetGuid,
-        Guid mainTankAssistGuid) override {
+        CoreCommandActorIdentity const& actorIdentity, std::uint32_t expectedGroupId,
+        Guid targetGuid, Guid mainTankAssistGuid) override {
         ++attackTargetStartCalls;
         startedAttackTargetGuid = targetGuid;
         startedAttackTargetMainTankAssistGuid = mainTankAssistGuid;
+        startedAttackTargetGroupId = expectedGroupId;
         CoreCommandResult const current =
-            InspectAttackTarget(context, targetGuid, mainTankAssistGuid);
+            InspectAttackTarget(actorIdentity, expectedGroupId, targetGuid, mainTankAssistGuid);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1459,10 +1466,17 @@ public:
     mutable Guid observedAttackTargetAssistGuid = 0;
     mutable Guid observedAttackTargetAssistTargetGuid = 0;
     mutable Guid observedAttackTargetAssistBotGuid = 0;
+    mutable std::uint32_t observedAttackTargetAssistGroupId = 0;
     mutable std::uint32_t observedAttackTargetMapId = 0;
-    mutable std::uint32_t observedAttackTargetNowMs = 0;
+    mutable std::uint32_t observedAttackTargetInstanceId = 0;
+    mutable std::uint32_t observedAttackTargetBotMapId = 0;
+    mutable std::uint32_t observedAttackTargetBotInstanceId = 0;
+    mutable std::uint32_t observedAttackTargetGroupId = 0;
+    mutable bool observedAttackTargetOnline = false;
+    mutable bool observedAttackTargetAlive = false;
     Guid startedAttackTargetGuid = 0;
     Guid startedAttackTargetMainTankAssistGuid = 0;
+    std::uint32_t startedAttackTargetGroupId = 0;
     mutable std::uint32_t stopAutoAttackInspectCalls=0;
     std::uint32_t stopAutoAttackStartCalls=0;
     ActionResult stopAutoAttackInspectResult=ActionResult::Success;
@@ -2654,12 +2668,19 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     assert(runtime.observedAttackTargetMainTankAssistGuid == candidate.mainTankAssistGuid);
     assert(runtime.observedAttackTargetBotGuid == bot.guid);
     assert(runtime.observedAttackTargetMapId == snapshot.mapId);
-    assert(runtime.observedAttackTargetNowMs == context.nowMs);
+    assert(runtime.observedAttackTargetInstanceId == snapshot.instanceId);
+    assert(runtime.observedAttackTargetBotMapId == bot.mapId);
+    assert(runtime.observedAttackTargetBotInstanceId == bot.instanceId);
+    assert(runtime.observedAttackTargetOnline == bot.online);
+    assert(runtime.observedAttackTargetAlive == bot.alive);
+    assert(runtime.observedAttackTargetGroupId == snapshot.groupId);
     assert(runtime.observedAttackTargetAssistGuid == candidate.mainTankAssistGuid);
     assert(runtime.observedAttackTargetAssistTargetGuid == hostile.guid);
     assert(runtime.observedAttackTargetAssistBotGuid == bot.guid);
+    assert(runtime.observedAttackTargetAssistGroupId == snapshot.groupId);
     assert(runtime.startedAttackTargetGuid == hostile.guid);
     assert(runtime.startedAttackTargetMainTankAssistGuid == candidate.mainTankAssistGuid);
+    assert(runtime.startedAttackTargetGroupId == snapshot.groupId);
 
     runtime.attackTargetInspectResult = ActionResult::Useless;
     runtime.attackTargetInspectReason = "attack_target_actor_mounted";

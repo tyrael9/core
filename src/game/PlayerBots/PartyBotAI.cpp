@@ -1947,9 +1947,12 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
     if (IsLiveCrowdControlProtected(hostile))
         return "priest_smite_live_hostile_crowd_control_protected";
 
+    PartyBotEngine::CoreCommandActorIdentity const actorIdentity{
+        context.bot.guid, context.snapshot.mapId, context.snapshot.instanceId,
+        context.bot.mapId, context.bot.instanceId, context.bot.online, context.bot.alive};
     char const* const assistRejection =
         GetDpsMainTankAssistPreflightRejectionReason(
-            context, mainTankGuid, targetGuid);
+            actorIdentity, context.snapshot.groupId, mainTankGuid, targetGuid);
     if (assistRejection)
         return assistRejection;
 
@@ -3302,108 +3305,95 @@ bool PartyBotAI::StartSelectHostileTarget(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectAttackTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    std::uint32_t expectedGroupId,
     PartyBotEngine::Guid targetGuid,
     PartyBotEngine::Guid mainTankAssistGuid) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     auto reject = [](ActionResult result, char const* reason)
-    {
-        CoreCommandResult value;
-        value.result = result;
-        value.reason = reason;
-        return value;
-    };
-
+    { CoreCommandResult value; value.result = result; value.reason = reason; return value; };
     Player* const actor = me;
     if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-        !context.bot.online || !context.bot.alive ||
-        !context.bot.guid ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        !targetGuid || targetGuid == context.bot.guid)
+        !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !targetGuid || targetGuid == actorIdentity.guid)
         return reject(ActionResult::Impossible, "attack_target_actor_context_invalid");
-
     Map* const map = actor->GetMap();
-    if (!map || context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId)
+    if (!map || actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "attack_target_snapshot_context_invalid");
-
     ObjectGuid const expectedTarget(targetGuid);
     Unit* const target = map->GetUnit(expectedTarget);
     if (!target || !target->IsInWorld() || !target->IsAlive() ||
-        target->GetObjectGuid() != expectedTarget ||
-        target->GetMap() != map ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+        target->GetObjectGuid() != expectedTarget || target->GetMap() != map ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "attack_target_live_target_invalid");
-
-    if (context.bot.selectionGuid != targetGuid ||
-        actor->GetSelectionGuid() != expectedTarget ||
+    // Engine checked snapshot selection, hostile liveness, CC protection and lease.
+    // The owning-Map host independently checks current live selection/target.
+    if (actor->GetSelectionGuid() != expectedTarget ||
         actor->GetTargetGuid() != expectedTarget)
         return reject(ActionResult::Impossible, "attack_target_live_selection_mismatch");
-
     if (mainTankAssistGuid)
     {
         char const* const assistRejection =
             GetDpsMainTankAssistPreflightRejectionReason(
-                context, mainTankAssistGuid, targetGuid);
+                actorIdentity, expectedGroupId, mainTankAssistGuid, targetGuid);
         if (assistRejection)
             return reject(ActionResult::Impossible, assistRejection);
     }
-
     if (PartyBotEngine::IsLiveCrowdControlProtected(target))
         return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
-
     if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
         (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
         !actor->CanAttack(target))
         return reject(ActionResult::Impossible, "attack_target_not_attackable");
-
     if (actor->HasUnitState(
             UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
         return reject(ActionResult::Useless, "attack_target_actor_cannot_attack");
-
-    // Unit::Attack may strip this aura implicitly. Refuse instead of silently
-    // changing the Bot's defensive state as a side effect of an attack request.
     if (actor->HasAuraType(SPELL_AURA_MOD_UNATTACKABLE))
         return reject(ActionResult::Useless, "attack_target_actor_unattackable_aura");
-
-    // Core Unit::Attack rejects mounted Players; report the condition explicitly.
     if (actor->IsMounted())
         return reject(ActionResult::Useless, "attack_target_actor_mounted");
-
     if (actor->GetVictim() == target)
         return reject(ActionResult::Useless, "attack_target_already_current_victim");
-
     return reject(ActionResult::Success, "attack_target_live_preflight_passed");
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartAttackTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    std::uint32_t expectedGroupId,
     PartyBotEngine::Guid targetGuid,
     PartyBotEngine::Guid mainTankAssistGuid)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-
-    CoreCommandResult const preflight =
-        InspectAttackTarget(context, targetGuid, mainTankAssistGuid);
+    CoreCommandResult const preflight = InspectAttackTarget(
+        actorIdentity, expectedGroupId, targetGuid, mainTankAssistGuid);
     if (preflight.result != ActionResult::Success)
         return preflight;
-
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
     ObjectGuid const expectedTarget(targetGuid);
     Unit* const target = map ? map->GetUnit(expectedTarget) : nullptr;
-    if (!actor || !map || !target || actor->GetMap() != map ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
+    if (!actor || !map || !target || !actorIdentity.guid ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actor->GetMap() != map || actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
         target->GetMap() != map || target->GetObjectGuid() != expectedTarget ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId ||
         actor->GetSelectionGuid() != expectedTarget ||
         actor->GetTargetGuid() != expectedTarget)
     {
@@ -3412,14 +3402,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartAttackTarget(
         failed.reason = "attack_target_live_state_lost_before_command";
         return failed;
     }
-
     uint32 const targetHealthBefore = target->GetHealth();
     Creature* const targetCreature = target->ToCreature();
-    bool const tracksThreat =
-        targetCreature && targetCreature->CanHaveThreatList();
+    bool const tracksThreat = targetCreature && targetCreature->CanHaveThreatList();
     float const threatBefore = tracksThreat
         ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
-
     bool const accepted = actor->Attack(target, true);
     float const threatAfter = tracksThreat
         ? targetCreature->GetThreatManager().getThreat(actor) : 0.0f;
@@ -3431,12 +3418,10 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartAttackTarget(
         actor->GetTargetGuid() == expectedTarget;
     bool const started = accepted && actor->GetVictim() == target &&
         selectedTargetPreserved && noImmediateEffect;
-
     CoreCommandResult result;
     result.result = started ? ActionResult::Success : ActionResult::Failed;
-    result.reason = started
-        ? "attack_target_auto_attack_request_accepted"
-        : "attack_target_core_attack_postcondition_failed";
+    result.reason = started ? "attack_target_auto_attack_request_accepted" :
+                              "attack_target_core_attack_postcondition_failed";
     return result;
 }
 
@@ -5195,45 +5180,48 @@ bool PartyBotAI::CopyFollowMovementObservation(
 }
 
 char const* PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    std::uint32_t expectedGroupId,
     PartyBotEngine::Guid mainTankGuid,
     PartyBotEngine::Guid targetGuid) const
 {
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        !actorIdentity.guid || !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid != me->GetObjectGuid().GetRawValue() ||
         !mainTankGuid || !targetGuid)
         return "dps_assist_main_tank_live_context_invalid";
-
     Map* const map = me->GetMap();
     Group* const group = me->GetGroup();
-    if (!map || !group || group->isBGGroup() ||
-        !context.snapshot.groupId || group->GetId() != context.snapshot.groupId ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
+    if (!map || !group || group->isBGGroup() || !expectedGroupId ||
+        group->GetId() != expectedGroupId ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        me->GetMapId() != actorIdentity.mapId ||
+        me->GetInstanceId() != actorIdentity.instanceId ||
         !group->IsMember(me->GetObjectGuid()))
         return "dps_assist_main_tank_group_context_invalid";
-
     ObjectGuid const expectedMainTank(mainTankGuid);
     if (group->GetMainTankGuid() != expectedMainTank)
         return "dps_assist_main_tank_changed";
-
     Unit* const mainTankUnit = map->GetUnit(expectedMainTank);
     Player* const mainTank = mainTankUnit ? mainTankUnit->ToPlayer() : nullptr;
     if (!mainTank || !mainTank->IsInWorld() || !mainTank->IsAlive() ||
         mainTank->GetMap() != map ||
-        mainTank->GetInstanceId() != context.snapshot.instanceId ||
+        mainTank->GetMapId() != actorIdentity.mapId ||
+        mainTank->GetInstanceId() != actorIdentity.instanceId ||
         mainTank->GetGroup() != group || !group->IsMember(expectedMainTank))
         return "dps_assist_main_tank_unavailable";
-
     ObjectGuid const expectedTarget(targetGuid);
     Unit* const target = map->GetUnit(expectedTarget);
     if (!target || !target->IsInWorld() || !target->IsAlive() ||
         target->GetMap() != map ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return "dps_assist_main_tank_target_unavailable";
-
     if (mainTank->GetVictim() != target)
         return "dps_assist_main_tank_target_changed";
-
     return nullptr;
 }
 

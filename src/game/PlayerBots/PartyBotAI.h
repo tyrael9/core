@@ -144,7 +144,8 @@ public:
     PartyBotEngine::CoreCommandResult StartAutoResurrectSelf(
         PartyBotEngine::CoreCommandContext const& context) final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        std::uint32_t expectedGroupId,
         PartyBotEngine::Guid mainTankGuid,
         PartyBotEngine::Guid targetGuid) const final;
     std::uint32_t GetResurrectionSpellId() const final;
@@ -226,11 +227,13 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) final;
     PartyBotEngine::CoreCommandResult InspectAttackTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        std::uint32_t expectedGroupId,
         PartyBotEngine::Guid targetGuid,
         PartyBotEngine::Guid mainTankAssistGuid) const final;
     PartyBotEngine::CoreCommandResult StartAttackTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        std::uint32_t expectedGroupId,
         PartyBotEngine::Guid targetGuid,
         PartyBotEngine::Guid mainTankAssistGuid) final;
     char const* GetClearIdleTargetPreflightRejectionReason(

@@ -662,7 +662,26 @@ fi
 echo "[CoreBoundary] PASS: production and simulator hosts implement the GUID-only hostile-selection command."
 echo "[CoreBoundary] PASS: scalar command actions use CoreCommandRuntime without borrowed Core objects."
 attack_target_action="$ROOT/src/game/PlayerBots/Engine/AttackTargetAction.h"
-if ! grep -Fq "InspectAttackTarget" "$command_runtime" ||
+production_attack_target_block="$(sed -n '/PartyBotAI::InspectAttackTarget(/,/PartyBotAI::GetClearIdleTargetPreflightRejectionReason(/p' "$partybot_ai_source")"
+production_dps_assist_block="$(sed -n '/PartyBotAI::GetDpsMainTankAssistPreflightRejectionReason(/,/PartyBotAI::ItemUseId PartyBotAI::OnItemUsePreparing(/p' "$partybot_ai_source")"
+simulator_attack_target_block="$(sed -n '/CoreCommandResult InspectAttackTarget(/,/CoreCommandResult InspectStopAutoAttack(/p' "$core_combat_simulator_source")"
+simulator_dps_assist_block="$(sed -n '/char const\* GetDpsMainTankAssistPreflightRejectionReason(/,/private:/p' "$core_combat_simulator_source")"
+if ! grep -Fq "GetCoreCommandActorIdentity" "$attack_target_action" ||
+   grep -Fq "GetCoreCommandContext" "$attack_target_action" ||
+   ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
+   ! grep -Fq "std::uint32_t, Guid, Guid" "$command_runtime" ||
+   grep -Fq "CoreCommandContext" <<<"$production_attack_target_block" ||
+   grep -Fq "CoreCommandContext" <<<"$production_dps_assist_block" ||
+   grep -Fq "context.snapshot" <<<"$production_attack_target_block" ||
+   grep -Fq "context.bot" <<<"$production_attack_target_block" ||
+   grep -Fq "CoreCommandContext" <<<"$simulator_attack_target_block" ||
+   grep -Fq "CoreCommandContext" <<<"$simulator_dps_assist_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_attack_target_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_attack_target_block" ||
+   ! grep -Fq "group->GetId() != expectedGroupId" <<<"$production_dps_assist_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_attack_target_block" ||
+   ! grep -Fq "group->GetId() != expectedGroupId" <<<"$simulator_dps_assist_block" ||
+   ! grep -Fq "InspectAttackTarget" "$command_runtime" ||
    ! grep -Fq "StartAttackTarget" "$command_runtime" ||
    ! grep -Fq "PartyBotAI::InspectAttackTarget" "$partybot_ai_source" ||
    ! grep -Fq "PartyBotAI::StartAttackTarget" "$partybot_ai_source" ||

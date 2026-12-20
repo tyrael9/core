@@ -58,8 +58,8 @@ protected:
         if (snapshot.result != ActionResult::Success)
             return snapshot;
         return ToExecutionResult(context.coreActionRuntime->InspectAttackTarget(
-            context.GetCoreCommandContext(), candidate.targetGuid,
-            candidate.mainTankAssistGuid));
+            context.GetCoreCommandActorIdentity(), context.snapshot.groupId,
+            candidate.targetGuid, candidate.mainTankAssistGuid));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -69,14 +69,18 @@ protected:
         if (snapshot.result != ActionResult::Success)
             return snapshot;
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
+        std::uint32_t const expectedGroupId = context.snapshot.groupId;
         CoreCommandResult const inspected = context.coreActionRuntime->InspectAttackTarget(
-            commandContext, candidate.targetGuid, candidate.mainTankAssistGuid);
+            actorIdentity, expectedGroupId, candidate.targetGuid,
+            candidate.mainTankAssistGuid);
         if (inspected.result != ActionResult::Success)
             return ToExecutionResult(inspected);
 
         CoreCommandResult const started = context.coreActionRuntime->StartAttackTarget(
-            commandContext, candidate.targetGuid, candidate.mainTankAssistGuid);
+            actorIdentity, expectedGroupId, candidate.targetGuid,
+            candidate.mainTankAssistGuid);
         if (started.result == ActionResult::Success)
         {
             // Victim/attacker relationships are shared snapshot state. Do not

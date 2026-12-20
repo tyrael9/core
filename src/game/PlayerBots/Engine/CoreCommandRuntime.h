@@ -278,7 +278,7 @@ public:
     // victim. Hosts must re-resolve Group membership and live victim before
     // Select/Attack; the default fails closed.
     virtual char const* GetDpsMainTankAssistPreflightRejectionReason(
-        CoreCommandContext const&, Guid, Guid) const
+        CoreCommandActorIdentity const&, std::uint32_t, Guid, Guid) const
     {
         return "dps_assist_main_tank_live_preflight_unavailable";
     }
@@ -287,7 +287,7 @@ public:
     // passes only value IDs; the owning-Map host rechecks selection, MainTank
     // assist ownership, live CC/attackability and Core's Attack postconditions.
     virtual CoreCommandResult InspectAttackTarget(
-        CoreCommandContext const&, Guid, Guid) const
+        CoreCommandActorIdentity const&, std::uint32_t, Guid, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -295,7 +295,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartAttackTarget(
-        CoreCommandContext const&, Guid, Guid)
+        CoreCommandActorIdentity const&, std::uint32_t, Guid, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

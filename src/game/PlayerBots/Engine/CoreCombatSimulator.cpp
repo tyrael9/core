@@ -2546,7 +2546,9 @@ public:
             actorIdentity.botMapId != actorIdentity.mapId ||
             actorIdentity.botInstanceId != actorIdentity.instanceId ||
             actorIdentity.mapId != m_map.GetId() ||
-            actorIdentity.instanceId != m_map.GetInstanceId())
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "cancel_own_cast_live_actor_or_snapshot_invalid");
 

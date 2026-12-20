@@ -134,11 +134,11 @@ public:
         PartyBotEngine::Guid actorGuid,
         PartyBotEngine::SpellActionCorrelation& correlation) const final;
     PartyBotEngine::CoreCommandResult InspectCancelOwnCast(
-        PartyBotEngine::CoreCommandContext const& context,
-        std::uint32_t spellId) const final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandCastIdentity const& castIdentity) const final;
     PartyBotEngine::CoreCommandResult StartCancelOwnCast(
-        PartyBotEngine::CoreCommandContext const& context,
-        std::uint32_t spellId) final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandCastIdentity const& castIdentity) final;
     PartyBotEngine::CoreCommandResult InspectAutoResurrectSelf(
         PartyBotEngine::CoreCommandContext const& context) const final;
     PartyBotEngine::CoreCommandResult StartAutoResurrectSelf(

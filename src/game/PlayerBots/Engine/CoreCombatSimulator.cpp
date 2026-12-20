@@ -46816,6 +46816,19 @@ public:
         lastOpcode = packet->GetOpcode();
     }
 
+    // PlayerBotAI is owned by PlayerBotEntry and its Remove() detaches the
+    // Player without deleting the session-owned AI. Match that ownership model
+    // here: the fixture's shared_ptr owns the probe through logout teardown.
+    void Remove() override
+    {
+        if (me)
+        {
+            if (me->AI() == this)
+                me->SetAI(nullptr);
+            me = nullptr;
+        }
+    }
+
     void OnPlayerLogin() override
     {
         ++loginCallbackCalls;

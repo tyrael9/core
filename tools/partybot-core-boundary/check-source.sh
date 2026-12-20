@@ -277,11 +277,30 @@ if ! grep -Fq "InspectDismountForCombat" "$command_runtime" ||
     exit 1
 fi
 cancel_own_cast_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
+cancel_own_cast_host_block="$(sed -n '/PartyBotAI::InspectCancelOwnCast(/,/PartyBotAI::InspectAutoResurrectSelf(/p' "$partybot_ai_source")"
+cancel_own_cast_simulator_block="$(sed -n '/CoreCommandResult InspectCancelOwnCast(/,/CoreCommandResult InspectFaceTarget(/p' "$core_combat_simulator_source")"
 spell_snapshot_types="$ROOT/src/game/PlayerBots/Engine/SpellSnapshotTypes.h"
 spell_caster_header="$ROOT/src/game/Objects/SpellCaster.h"
 spell_header="$ROOT/src/game/Spells/Spell.h"
 if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "StartCancelOwnCast" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, CoreCommandCastIdentity const&" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandCastIdentity const& castIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "CoreCommandCastIdentity const& castIdentity" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "CoreCommandCastIdentity const& castIdentity" <<<"$cancel_own_cast_simulator_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$cancel_own_cast_host_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "GetCoreCommandActorIdentity()" "$cancel_own_cast_action" ||
+   ! grep -Fq "GetCoreCommandCastIdentity()" "$cancel_own_cast_action" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$cancel_own_cast_action" ||
+   ! grep -Fq "identity.spellId = bot.currentSpellId" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "identity.actionId = bot.currentSpellActionId" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "identity.encounterId = bot.currentSpellEncounterId" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "identity.spellTargetGuid = bot.currentSpellTargetGuid" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "identity.traceTargetGuid = bot.currentSpellTraceTargetGuid" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
    ! grep -Fq "InspectCancelOwnCast" "$partybot_ai_header" ||
    ! grep -Fq "StartCancelOwnCast" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectCancelOwnCast" "$partybot_ai_source" ||
@@ -303,7 +322,7 @@ if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "TestCancelOwnCastActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq "cancelCommandOnly" "$core_combat_simulator_source" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|SpellRuntimeId|GetCurrentSpell|InterruptSpell|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$cancel_own_cast_action"; then
-    echo "::error::CancelOwnCast must be a spell-ID-only command; Core owns live Spell identity, canonical interruption and exact correlation checks."
+    echo "::error::CancelOwnCast must use detached actor/cast values; Core owns live Spell identity, canonical interruption and exact correlation checks."
     exit 1
 fi
 auto_resurrect_self_action="$ROOT/src/game/PlayerBots/Engine/AutoResurrectSelfAction.h"

@@ -2215,7 +2215,19 @@ move_point_start_block="$(sed -n '/PartyBotAI::StartMovePoint(/,/PartyBotEngine:
 move_point_terminal_block="$(sed -n '/void PartyBotAI::OnPointMovementFinished(/,/void PartyBotAI::OnEngineActionEvent(/p' "$partybot_ai_source")"
 move_point_sim_fixture="$(sed -n '/bool const movementTerminalListenerRegistered =/,/\/\/ F43: cancellation is bound to the exact Engine-owned point movement/p' "$core_combat_simulator_source")"
 move_point_pure_test="$(sed -n '/void TestMovePointActionUsesResolverFreeCommand()/,/void TestMoveDistanceActionUsesResolverFreeCommand()/p' "$engine_tests")"
-if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
+cancel_point_runtime_block="$(sed -n '/virtual void CancelPointMovementRequest(/,/virtual bool OwnsPointMovementRequest(/p' "$command_runtime")"
+cancel_point_host_decl_block="$(sed -n '/void CancelPointMovementRequest(/,/bool OwnsPointMovementRequest(/p' "$partybot_ai_header")"
+cancel_point_host_impl_block="$(sed -n '/void PartyBotAI::CancelPointMovementRequest(/,/bool PartyBotAI::OwnsPointMovementRequest(/p' "$partybot_ai_source")"
+if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$cancel_point_runtime_block" ||
+   grep -Fq "CoreCommandContext" <<<"$cancel_point_runtime_block" ||
+   ! grep -Fq "void CancelPointMovementRequest(std::uint64_t requestIdentity) final;" <<<"$cancel_point_host_decl_block" ||
+   grep -Fq "CoreCommandContext" <<<"$cancel_point_host_decl_block" ||
+   ! grep -Fq "m_pendingPointMovementRequests.erase(requestIdentity)" <<<"$cancel_point_host_impl_block" ||
+   grep -Fq "CoreCommandContext" <<<"$cancel_point_host_impl_block" ||
+   [[ "$(grep -oF 'CancelPointMovementRequest(requestIdentity)' <<<"$move_point_start_block" | wc -l | tr -d ' ')" != "2" ]] ||
+   grep -Fq "CancelPointMovementRequest(context" "$core_combat_simulator_source" ||
+   [[ "$(grep -oF 'CancelPointMovementRequest(requestIdentity)' "$core_combat_simulator_source" | wc -l | tr -d ' ')" != "2" ]] ||
+   ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "StartMovePoint" "$command_runtime" ||
    ! grep -Fq "InspectMovePoint" "$partybot_ai_header" ||
    ! grep -Fq "StartMovePoint" "$partybot_ai_header" ||
@@ -2245,4 +2257,5 @@ if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
     echo "::error::MovePointAction must be a resolver-free ActionId/PointId/value command; owning-Map host must bind an opaque Core request identity and preserve Action/Encounter, Map lifetime and Player binding correlation through its delayed typed terminal."
     exit 1
 fi
+echo "[CoreBoundary] PASS: point-movement cancellation is keyed only by opaque request identity; Action/Encounter, Map lifetime and Player binding checks remain on bind/ownership/terminal paths."
 echo "[CoreBoundary] PASS: MovePointAction is resolver-free; host owns request identity, Action/Encounter binding, native MovePointWithObservation and delayed Map/Player-generation-fenced terminal correlation."

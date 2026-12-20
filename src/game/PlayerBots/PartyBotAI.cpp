@@ -4289,7 +4289,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
                                   requestIdentity, pointId, arrivalTolerance))
     {
         if (requestIdentity)
-            CancelPointMovementRequest(context, requestIdentity);
+            CancelPointMovementRequest(requestIdentity);
         CoreCommandResult failed;
         failed.result = ActionResult::Failed;
         failed.reason = "move_point_bridge_correlation_unavailable";
@@ -4325,7 +4325,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
 
     bool const started = accepted && requestActive && statePreserved;
     if (!started)
-        CancelPointMovementRequest(context, requestIdentity);
+        CancelPointMovementRequest(requestIdentity);
 
     CoreCommandResult result;
     result.result = started ? ActionResult::Success : ActionResult::Failed;
@@ -5368,8 +5368,7 @@ void PartyBotAI::ClearPendingPointMovementRequest()
     m_pendingPointMovementRequests.clear();
 }
 
-void PartyBotAI::CancelPointMovementRequest(
-    PartyBotEngine::CoreCommandContext const&, std::uint64_t requestIdentity)
+void PartyBotAI::CancelPointMovementRequest(std::uint64_t requestIdentity)
 {
     if (requestIdentity)
         m_pendingPointMovementRequests.erase(requestIdentity);

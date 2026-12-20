@@ -46953,7 +46953,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     // Create a real Player with its session-owned AI attached before Map::Add.
     // Player::AddToWorld must call SetAI -> SetPlayer -> OnPlayerLogin; the
     // callback verifies it observes the fully bound PlayerAI on that Player.
-    WorldSession loginSession(botAccount + 2, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    WorldSession loginSession(botAccount + 3, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     std::shared_ptr<SimulatorSessionOwnedAIProbe> loginAI(
         new SimulatorSessionOwnedAIProbe());
     std::shared_ptr<SimulatorSessionOwnedContextProbe> loginContext(

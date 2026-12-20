@@ -42676,6 +42676,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (!movementMapBindingPassed)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] F41 simulator Map/GUID binding preflight failed.");
+    else
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                 "[PartyBotSimulator] PASS: F41 simulator point movement validated the Bot actor GUID and exact Map/instance binding before Core movement dispatch.");
     CandidateEvaluation movementEvaluation;
     movementEvaluation.candidate = playerPointMoveCandidate;
     movementEvaluation.status = CandidateStatus::Selected;

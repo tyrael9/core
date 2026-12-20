@@ -92,6 +92,8 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Server/Packet.h"
+#include "Server/WorldSession.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
 #include "PlayerBots/PartyBotMapObserver.h"

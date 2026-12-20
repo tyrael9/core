@@ -46747,6 +46747,194 @@ bool RunGroupLifetimeGenerationSmokeTest()
 }
 
 
+
+class SimulatorSessionPolicyPlayerBotMgr final : public PlayerBotMgr
+{
+public:
+    void SetSavingAllowed(bool allowed) { m_confAllowSaving = allowed; }
+
+    void RegisterChatBot(uint32 playerGuid)
+    {
+        std::shared_ptr<PlayerBotEntry> entry(new PlayerBotEntry());
+        entry->playerGUID = playerGuid;
+        entry->isChatBot = true;
+        m_bots[playerGuid] = entry;
+    }
+
+    void RemoveChatBot(uint32 playerGuid)
+    {
+        m_bots.erase(playerGuid);
+    }
+
+    uint32 GetTempBotDelay(uint32 accountId) const
+    {
+        auto const iter = m_tempBots.find(accountId);
+        return iter == m_tempBots.end() ? 0u : iter->second;
+    }
+
+    void RemoveTempBot(uint32 accountId)
+    {
+        m_tempBots.erase(accountId);
+    }
+};
+
+class SimulatorSessionOwnedAIProbe final : public PlayerAI
+{
+public:
+    SimulatorSessionOwnedAIProbe() : PlayerAI(nullptr), receivedPackets(0), lastOpcode(0) {}
+
+    void OnPacketReceived(WorldPacket const* packet) override
+    {
+        if (!packet)
+            return;
+        ++receivedPackets;
+        lastOpcode = packet->GetOpcode();
+    }
+
+    uint32 receivedPackets;
+    uint16 lastOpcode;
+};
+
+class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
+{
+public:
+    SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline)
+        : ai(playerAI), offline(isOffline), removalRequested(false) {}
+
+    PlayerAI* GetPlayerAI() const override { return ai; }
+    bool IsBotSession() const override { return true; }
+    bool IsOffline() const override { return offline; }
+    void RequestRemoval() override { removalRequested = true; }
+
+    void SetOffline(bool value) { offline = value; }
+
+    PlayerAI* ai;
+    bool offline;
+    bool removalRequested;
+};
+
+class SimulatorEmptyServerPacket final : public ServerPacket
+{
+public:
+    SimulatorEmptyServerPacket() : ServerPacket(0) {}
+    size_t EstimateFinalSize() const override { return 0; }
+    void AppendBodyTo(ByteBuffer& /*buffer*/) const override {}
+};
+
+bool RunWorldSessionPolicyBoundarySmokeTest()
+{
+    static uint32 const botAccount = 710001;
+    static uint32 const temporaryAccount = 710002;
+    static uint32 const chatAccount = 710003;
+
+    SimulatorSessionPolicyPlayerBotMgr policy;
+    policy.SetSavingAllowed(false);
+
+    // The generic WorldSession delegates only scalar policy facts. The owner
+    // remains a SessionOwnedAIContext rather than a Bot concrete type.
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> ai(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> context(
+        new SimulatorSessionOwnedContextProbe(ai.get(), false));
+    WorldSession botSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    botSession.SetSessionPolicy(&policy);
+    botSession.SetSessionOwnedContext(context);
+
+    bool const contextIdentity =
+        botSession.IsBot() && botSession.HasSessionOwnedContext() &&
+        botSession.GetSessionOwnedAI() == ai.get();
+    bool const saveDenied = !botSession.CanSavePlayerData();
+    bool const onlineKeepAlive = botSession.ShouldKeepSessionAlive();
+
+    botSession.RequestSessionOwnedRemoval();
+    bool const removalForwarded = context->removalRequested;
+    context->SetOffline(true);
+    bool const offlineReleased = !botSession.ShouldKeepSessionAlive();
+
+    policy.SetSavingAllowed(true);
+    bool const configuredSaveAllowed = botSession.CanSavePlayerData();
+    botSession.SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>());
+    bool const ordinaryPlayerSaveAllowed = botSession.CanSavePlayerData();
+
+    // Temporary accounts without an attached AI context are kept alive by
+    // their scalar account lease. Refresh restores a nearly-expired lease.
+    WorldSession temporarySession(temporaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    temporarySession.SetSessionPolicy(&policy);
+    policy.AddTempBot(temporaryAccount, 500);
+    policy.RefreshTempBot(temporaryAccount);
+    bool const temporaryLeaseKeptAlive =
+        temporarySession.ShouldKeepSessionAlive() &&
+        policy.GetTempBotDelay(temporaryAccount) == 1000;
+    policy.RemoveTempBot(temporaryAccount);
+    bool const temporaryLeaseReleased = !temporarySession.ShouldKeepSessionAlive();
+
+    // Socketless inbound packet eligibility is a host policy decision. A
+    // registered ChatBot passes; the same Player after removal fails closed.
+    WorldSession chatSession(chatAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    chatSession.SetSessionPolicy(&policy);
+    Player chatPlayer(&chatSession);
+    uint8 gender = GENDER_MALE;
+    uint8 skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialHair = 0;
+    Player::SelectRandomAppearance(RACE_HUMAN, gender, hairStyle,
+                                   hairColor, face, facialHair, skin);
+    uint32 const playerGuid = sObjectMgr.GeneratePlayerLowGuid();
+    std::string const playerName = sObjectMgr.GenerateFreePlayerName();
+    if (!chatPlayer.Create(playerGuid, playerName, RACE_HUMAN, CLASS_PRIEST,
+                           gender, skin, face, hairStyle, hairColor, facialHair))
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] WorldSession policy fixture could not create its socketless Player.");
+        return false;
+    }
+    chatSession.SetPlayer(&chatPlayer);
+    uint32 const chatPlayerGuid = chatPlayer.GetGUIDLow();
+    policy.RegisterChatBot(chatPlayerGuid);
+    bool const chatBotSocketlessPacketsAllowed = chatSession.CanProcessPackets();
+    policy.RemoveChatBot(chatPlayerGuid);
+    bool const ordinarySocketlessPacketsRejected = !chatSession.CanProcessPackets();
+    chatSession.SetPlayer(nullptr);
+
+    // Server packets sent to a socketless AI session are delivered through
+    // the neutral PlayerAI callback, with no Bot type leaking into Core.
+    WorldSession packetSession(botAccount + 1, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> packetAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> packetContext(
+        new SimulatorSessionOwnedContextProbe(packetAI.get(), false));
+    packetSession.SetSessionOwnedContext(packetContext);
+    packetSession.SendPacket(std::unique_ptr<ServerPacket const>(
+        new SimulatorEmptyServerPacket()));
+    bool const socketlessAIPacketDelivered =
+        packetAI->receivedPackets == 1 && packetAI->lastOpcode == 0;
+
+    bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
+        removalForwarded && offlineReleased && configuredSaveAllowed &&
+        ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
+        temporaryLeaseReleased && chatBotSocketlessPacketsAllowed &&
+        ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered;
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseReleased=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u.",
+             contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
+             onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
+             offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
+             ordinaryPlayerSaveAllowed ? 1u : 0u,
+             temporaryLeaseKeptAlive ? 1u : 0u, temporaryLeaseReleased ? 1u : 0u,
+             chatBotSocketlessPacketsAllowed ? 1u : 0u,
+             ordinarySocketlessPacketsRejected ? 1u : 0u,
+             socketlessAIPacketDelivered ? 1u : 0u);
+    if (!passed)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] WorldSession policy boundary fixture failed.");
+        return false;
+    }
+
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+             "[PartyBotSimulator] PASS: WorldSession save, session-owned AI, keep-alive lease, ChatBot socketless packet policy and AI packet handoff remain behind neutral host interfaces.");
+    return true;
+}
+
 bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                          bool& groupRaidCoordinationPassed,
                                          bool& groupRaidHealPassed)
@@ -53824,6 +54012,8 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     }
 
     if (!RunGroupLifetimeGenerationSmokeTest())
+        return false;
+    if (!RunWorldSessionPolicyBoundarySmokeTest())
         return false;
 
     // F58e owns an isolated map and tears it down before the larger combat

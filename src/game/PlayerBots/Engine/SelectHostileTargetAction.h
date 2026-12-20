@@ -80,7 +80,7 @@ protected:
             return result;
 
         if (!context.coreActionRuntime->StartSelectHostileTarget(
-                context.GetCoreCommandContext(), candidate.targetGuid))
+                context.GetCoreCommandActorIdentity(), candidate.targetGuid))
             return Reject(ActionResult::Failed,
                           "select_hostile_target_selection_update_failed");
 
@@ -137,7 +137,7 @@ private:
 
         char const* const rejection =
             context.coreActionRuntime->GetSelectHostileTargetPreflightRejectionReason(
-                context.GetCoreCommandContext(), candidate.targetGuid);
+                context.GetCoreCommandActorIdentity(), candidate.targetGuid);
         if (rejection)
             return Reject(ActionResult::Impossible, rejection);
 

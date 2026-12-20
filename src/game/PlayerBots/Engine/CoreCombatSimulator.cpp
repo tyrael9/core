@@ -2943,30 +2943,30 @@ public:
     // target GUID; the simulator re-resolves and validates live Core state on
     // its owning Map before allowing the selection command.
     char const* GetSelectHostileTargetPreflightRejectionReason(
-        CoreCommandContext const& context, Guid targetGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) const override
     {
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive ||
-            !context.bot.guid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            !targetGuid || targetGuid == context.bot.guid)
+            !actorIdentity.online || !actorIdentity.alive ||
+            !actorIdentity.guid ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+            !targetGuid || targetGuid == actorIdentity.guid)
             return "simulator_select_hostile_target_actor_context_invalid";
 
-        if (context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+        if (actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return "simulator_select_hostile_target_snapshot_context_invalid";
 
         Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
         if (!target || !target->IsInWorld() || !target->IsAlive() ||
             target->GetObjectGuid().GetRawValue() != targetGuid ||
             target->GetMap() != &m_map ||
-            target->GetMapId() != context.snapshot.mapId ||
-            target->GetInstanceId() != context.snapshot.instanceId)
+            target->GetMapId() != actorIdentity.mapId ||
+            target->GetInstanceId() != actorIdentity.instanceId)
             return "simulator_select_hostile_target_live_target_invalid";
 
         if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
@@ -2988,13 +2988,13 @@ public:
     }
 
     bool StartSelectHostileTarget(
-        CoreCommandContext const& context, Guid targetGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) override
     {
-        if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+        if (GetSelectHostileTargetPreflightRejectionReason(actorIdentity, targetGuid))
             return false;
 
         Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !target || actor->GetMap() != &m_map ||
             target->GetMap() != &m_map ||

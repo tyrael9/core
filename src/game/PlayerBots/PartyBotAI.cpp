@@ -3222,28 +3222,26 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartFaceTarget(
 }
 
 char const* PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actor,
     PartyBotEngine::Guid targetGuid) const
 {
     if (!me || !me->IsInWorld() || !me->IsAlive() || !targetGuid ||
-        targetGuid == context.bot.guid || !context.bot.online ||
-        !context.bot.alive ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue())
+        targetGuid == actor.guid || !actor.guid || !actor.online || !actor.alive ||
+        actor.guid != me->GetObjectGuid().GetRawValue())
         return "select_hostile_target_actor_context_invalid";
 
     Map* const map = me->GetMap();
-    if (!map || context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId())
+    if (!map || actor.mapId != me->GetMapId() ||
+        actor.instanceId != me->GetInstanceId() ||
+        actor.mapId != map->GetId() ||
+        actor.instanceId != map->GetInstanceId())
         return "select_hostile_target_snapshot_context_invalid";
 
     Unit* const target = map->GetUnit(ObjectGuid(targetGuid));
     if (!target || !target->IsInWorld() || !target->IsAlive() ||
         target->GetObjectGuid().GetRawValue() != targetGuid ||
-        target->GetMap() != map ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+        target->GetMap() != map || target->GetMapId() != actor.mapId ||
+        target->GetInstanceId() != actor.instanceId)
         return "select_hostile_target_live_target_invalid";
 
     if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
@@ -3265,10 +3263,10 @@ char const* PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartSelectHostileTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actor,
     PartyBotEngine::Guid targetGuid)
 {
-    if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+    if (GetSelectHostileTargetPreflightRejectionReason(actor, targetGuid))
         return false;
 
     Map* const map = me->GetMap();

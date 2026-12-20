@@ -76,6 +76,16 @@ public:
 // EngineActionObserver, continuation/cache internals or Core objects.
 // References are valid only for the synchronous command call; host code must
 // not retain this view or use it as a cross-Map object handle.
+// Detached actor/Map value for commands that do not need roster observations.
+struct CoreCommandActorIdentity
+{
+    Guid guid = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    bool online = false;
+    bool alive = false;
+};
+
 struct CoreCommandContext
 {
     PartySnapshot const& snapshot;
@@ -123,6 +133,11 @@ struct DecisionContext {
     CoreCommandContext GetCoreCommandContext() const
     {
         return CoreCommandContext{snapshot, bot, coordinator, nowMs};
+    }
+    CoreCommandActorIdentity GetCoreCommandActorIdentity() const
+    {
+        return CoreCommandActorIdentity{bot.guid, snapshot.mapId,
+            snapshot.instanceId, bot.online, bot.alive};
     }
     // Convenience conversion for host calls; the resulting view never carries
     // Core objects or other Engine execution plumbing.

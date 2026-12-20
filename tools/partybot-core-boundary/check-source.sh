@@ -327,6 +327,26 @@ if grep -nE 'IsLiveCrowdControlProtected|CanAttack|SetSelectionGuid|GetSelection
     echo "::error::SelectHostileTarget Engine action must not read or mutate live Core selection/target state."
     exit 1
 fi
+
+# This command needs only a detached actor/Map identity value, never a party snapshot.
+actor_identity_block="$(sed -n '/struct CoreCommandActorIdentity/,/^};/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
+production_select_host_block="$(sed -n '/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/,/PartyBotAI::InspectAttackTarget(/p' "$partybot_ai_source")"
+simulator_select_host_block="$(sed -n '/GetSelectHostileTargetPreflightRejectionReason(/,/CoreCommandResult InspectAttackTarget(/p' "$core_combat_simulator_source")"
+if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
+   ! grep -Fq "GetCoreCommandActorIdentity()" "$select_target_action" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const&" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_select_host_block" ||
+   grep -Fq "PartySnapshot" <<<"$actor_identity_block" ||
+   grep -Fq "PartyMemberSnapshot" <<<"$actor_identity_block" ||
+   grep -Fq "CoreCommandContext" <<<"$production_select_host_block" ||
+   grep -Fq "CoreCommandContext" <<<"$simulator_select_host_block" ||
+   grep -Fq "context.snapshot" <<<"$production_select_host_block" ||
+   grep -Fq "context.bot" <<<"$production_select_host_block" ||
+   grep -Fq "context.snapshot" <<<"$simulator_select_host_block" ||
+   grep -Fq "context.bot" <<<"$simulator_select_host_block"; then
+    echo "::error::SelectHostileTarget must use only detached actor/Map identity."
+    exit 1
+fi
 stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
    ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||

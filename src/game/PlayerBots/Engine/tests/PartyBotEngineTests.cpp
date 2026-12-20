@@ -882,19 +882,21 @@ public:
         return clearIdleStartSucceeds;
     }
     char const* GetSelectHostileTargetPreflightRejectionReason(
-        CoreCommandContext const& context, Guid targetGuid) const override {
+        CoreCommandActorIdentity const& actor, Guid targetGuid) const override {
         ++selectTargetPreflightCalls;
         observedSelectTargetGuid = targetGuid;
-        observedSelectTargetBotGuid = context.bot.guid;
-        observedSelectTargetMapId = context.snapshot.mapId;
-        observedSelectTargetNowMs = context.nowMs;
+        observedSelectTargetBotGuid = actor.guid;
+        observedSelectTargetMapId = actor.mapId;
+        observedSelectTargetInstanceId = actor.instanceId;
+        observedSelectTargetOnline = actor.online;
+        observedSelectTargetAlive = actor.alive;
         return selectTargetPreflightReason;
     }
     bool StartSelectHostileTarget(
-        CoreCommandContext const& context, Guid targetGuid) override {
+        CoreCommandActorIdentity const& actor, Guid targetGuid) override {
         ++selectTargetStartCalls;
         startedSelectTargetGuid = targetGuid;
-        if (GetSelectHostileTargetPreflightRejectionReason(context, targetGuid))
+        if (GetSelectHostileTargetPreflightRejectionReason(actor, targetGuid))
             return false;
         return selectTargetStartSucceeds;
     }
@@ -1326,7 +1328,9 @@ public:
     mutable Guid observedSelectTargetGuid = 0;
     mutable Guid observedSelectTargetBotGuid = 0;
     mutable std::uint32_t observedSelectTargetMapId = 0;
-    mutable std::uint32_t observedSelectTargetNowMs = 0;
+    mutable std::uint32_t observedSelectTargetInstanceId = 0;
+    mutable bool observedSelectTargetOnline = false;
+    mutable bool observedSelectTargetAlive = false;
     Guid startedSelectTargetGuid = 0;
     mutable std::uint32_t attackTargetInspectCalls = 0;
     std::uint32_t attackTargetStartCalls = 0;
@@ -2347,7 +2351,9 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     assert(runtime.observedSelectTargetGuid == hostile.guid);
     assert(runtime.observedSelectTargetBotGuid == bot.guid);
     assert(runtime.observedSelectTargetMapId == snapshot.mapId);
-    assert(runtime.observedSelectTargetNowMs == context.nowMs);
+    assert(runtime.observedSelectTargetInstanceId == snapshot.instanceId);
+    assert(runtime.observedSelectTargetOnline == bot.online);
+    assert(runtime.observedSelectTargetAlive == bot.alive);
     assert(runtime.startedSelectTargetGuid == hostile.guid);
 
     runtime.selectTargetPreflightReason = "select_hostile_target_not_attackable";

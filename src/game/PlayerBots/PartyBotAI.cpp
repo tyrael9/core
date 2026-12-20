@@ -4635,7 +4635,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartChaseTarget(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopChase(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid expectedVictimGuid) const
 {
     using PartyBotEngine::ActionResult;
@@ -4652,28 +4652,25 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopChase(
     Map* const map = actor ? actor->GetMap() : nullptr;
     MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
     ObjectGuid const expected(expectedVictimGuid);
-    if (!actor || !map || !motion || !expected.IsUnit())
+    if (!actor || !map || !motion || !expectedVictimGuid || !expected.IsUnit() ||
+        !actorIdentity.guid || !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid == expectedVictimGuid)
         return reject(ActionResult::Impossible, "stop_chase_actor_target_or_snapshot_invalid");
     if (!actor->IsInWorld() || !actor->IsAlive() ||
-        !context.bot.online || !context.bot.alive ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId ||
-        !expectedVictimGuid || expectedVictimGuid == context.bot.guid ||
-        expectedVictimGuid != context.bot.victimGuid ||
-        expectedVictimGuid != context.bot.chaseTargetGuid)
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "stop_chase_actor_target_or_snapshot_invalid");
 
-    PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(expectedVictimGuid);
     Unit* const target = map->GetUnit(expected);
-    if (!hostile || !hostile->alive || !target || !target->IsInWorld() ||
-        !target->IsAlive() || target->GetObjectGuid() != expected ||
-        target->GetMap() != map || target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetObjectGuid() != expected || target->GetMap() != map ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "stop_chase_actor_target_or_snapshot_invalid");
 
     if (actor->GetVictim() != target || actor->GetTargetGuid() != expected)
@@ -4714,13 +4711,12 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopChase(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartStopChase(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid expectedVictimGuid)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight =
-        InspectStopChase(context, expectedVictimGuid);
+    CoreCommandResult const preflight = InspectStopChase(actorIdentity, expectedVictimGuid);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
@@ -4735,11 +4731,18 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopChase(
         current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
             ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
     if (!actor || !map || !target || !motion || !chase ||
-        actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
         actor->GetMap() != map || target->GetMap() != map ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        target->GetObjectGuid() != expected || chase->GetTarget() != target)
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetObjectGuid() != expected || chase->GetTarget() != target ||
+        actor->GetVictim() != target || actor->GetTargetGuid() != expected)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Impossible;

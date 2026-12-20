@@ -566,6 +566,16 @@ if ! grep -Fq "[PartyBotSimulator] PASS: MoveDistanceAction accepted Core MoveDi
     exit 1
 fi
 
+stop_chase_line="$(grep -F '[PartyBotSimulator] StopChaseAction:' "$LOG_FILE" | tail -n 1)"
+for expected in \
+    "registered=1" "selected=1" "followStackedBefore=1" "stopped=1" \
+    "followDropped=1" "statePreserved=1" "staleRejected=1" \
+    "pointRejected=1" "pointRestored=1" "victimRaceRejected=1" "cleanup=1"; do
+    if [[ "$stop_chase_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] StopChaseAction fixture assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
 if ! grep -Fq "[PartyBotSimulator] PASS: StopChaseAction expired only a current-victim Core Chase, allowed Core to remove its underlying Follow, preserved victim/selection/combat/melee/spell/health/power/threat state, and rejected stale or unrelated movement before side effects." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The StopChaseAction current-victim cancellation PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

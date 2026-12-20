@@ -62,8 +62,10 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible,
                           "stop_chase_command_runtime_missing");
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         return Convert(context.coreActionRuntime->InspectStopChase(
-            context.GetCoreCommandContext(), candidate.targetGuid));
+            actorIdentity, candidate.targetGuid));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -76,15 +78,16 @@ protected:
             return Reject(ActionResult::Impossible,
                           "stop_chase_command_runtime_missing");
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         Guid const expectedTargetGuid = candidate.targetGuid;
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectStopChase(
-                commandContext, expectedTargetGuid);
+                actorIdentity, expectedTargetGuid);
         if (inspected.result != ActionResult::Success)
             return Convert(inspected);
         return Convert(context.coreActionRuntime->StartStopChase(
-            commandContext, expectedTargetGuid));
+            actorIdentity, expectedTargetGuid));
     }
 
 private:

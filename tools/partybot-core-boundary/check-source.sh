@@ -1880,11 +1880,20 @@ echo "[CoreBoundary] PASS: StopPointMovementAction is resolver-free; owning-Map 
  
 
 stop_chase_action="$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
-production_stop_chase_block="$(sed -n '/PartyBotAI::InspectStopChase(/,/PartyBotAI::InspectStopFollowing(/p' "$partybot_ai_source")"
-simulator_stop_chase_block="$(sed -n '/CoreCommandResult InspectStopChase(/,/CoreCommandResult InspectStopFollowing(/p' "$core_combat_simulator_source")"
+production_stop_chase_block="$(sed -n '/PartyBotAI::InspectStopChase(/,/PartyBotAI::InspectStopStaleChase(/p' "$partybot_ai_source")"
+simulator_stop_chase_block="$(sed -n '/CoreCommandResult InspectStopChase(/,/CoreCommandResult InspectStopStaleChase(/p' "$core_combat_simulator_source")"
 stop_chase_fixture="$(sed -n '/bool RunEngineCoreStopChaseSmokeTest(Map& map)/,/bool RunEngineCoreMoveDistanceSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
-if ! grep -Fq "InspectStopChase" "$command_runtime" ||
-   ! grep -Fq "StartStopChase" "$command_runtime" ||
+if ! grep -Fq "InspectStopChase(CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
+   ! grep -Fq "StartStopChase(CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_source" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_stop_chase_block" ||
+   grep -nE "CoreCommandContext|context\\." <<<"$production_stop_chase_block" ||
+   grep -nE "CoreCommandContext|context\\." <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_stop_chase_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_stop_chase_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_stop_chase_block" ||
    ! grep -Fq "InspectStopChase" "$partybot_ai_header" ||
    ! grep -Fq "StartStopChase" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectStopChase" "$partybot_ai_source" ||
@@ -1898,12 +1907,26 @@ if ! grep -Fq "InspectStopChase" "$command_runtime" ||
    ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_chase_block" ||
    ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_stop_chase_block" ||
    [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
+   ! grep -Fq '"registered=%u selected=%u followStackedBefore=%u stopped=%u followDropped=%u statePreserved=%u staleRejected=%u pointRejected=%u pointRestored=%u victimRaceRejected=%u cleanup=%u."' <<<"$stop_chase_fixture" ||
+   ! grep -Fq '"actorIdentity.botMapId != actorIdentity.mapId"' <<<"$production_stop_chase_block" ||
    grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime)' <<<"$stop_chase_fixture" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_chase_action"; then
     echo "::error::StopChaseAction must be a resolver-free GUID command; owning-Map hosts own Chase/Follow stack inspection, native expiry and full combat/threat/spell state-preservation checks."
     exit 1
 fi
 echo "[CoreBoundary] PASS: StopChaseAction is resolver-free; production and simulator hosts preserve Chase/Follow expiry semantics and reject unrelated/stale movement."
+
+
+for stop_chase_required in \
+    "[PartyBotSimulator] StopChaseAction:" "followStackedBefore=1" \
+    "followDropped=1" "statePreserved=1" "staleRejected=1" \
+    "pointRejected=1" "pointRestored=1" "victimRaceRejected=1" \
+    "cleanup=1"; do
+    if ! grep -Fq "$stop_chase_required" "$simulator_runner"; then
+        echo "::error::Trusted simulator runner is missing StopChase fixture assertion $stop_chase_required."
+        exit 1
+    fi
+done
 
 stop_stale_chase_action="$ROOT/src/game/PlayerBots/Engine/StopStaleChaseAction.h"
 production_stop_stale_chase_block="$(sed -n '/PartyBotAI::InspectStopStaleChase(/,/PartyBotAI::InspectStopFollowing(/p' "$partybot_ai_source")"

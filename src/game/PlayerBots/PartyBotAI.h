@@ -279,10 +279,10 @@ public:
         PartyBotEngine::Guid targetGuid, float chaseDistance,
         float chaseAngle) final;
     PartyBotEngine::CoreCommandResult InspectStopChase(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) const final;
     PartyBotEngine::CoreCommandResult StartStopChase(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopStaleChase(
         PartyBotEngine::CoreCommandContext const& context,

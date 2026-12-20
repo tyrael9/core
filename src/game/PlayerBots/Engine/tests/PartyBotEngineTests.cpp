@@ -1203,25 +1203,29 @@ public:
         return result;
     }
     CoreCommandResult InspectStopChase(
-        CoreCommandContext const& context, Guid expectedVictimGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid) const override
     {
         ++stopChaseInspectCalls;
         observedStopChaseVictimGuid = expectedVictimGuid;
-        observedStopChaseBotGuid = context.bot.guid;
-        observedStopChaseMapId = context.snapshot.mapId;
-        observedStopChaseNowMs = context.nowMs;
+        observedStopChaseBotGuid = actorIdentity.guid;
+        observedStopChaseMapId = actorIdentity.mapId;
+        observedStopChaseInstanceId = actorIdentity.instanceId;
+        observedStopChaseBotMapId = actorIdentity.botMapId;
+        observedStopChaseBotInstanceId = actorIdentity.botInstanceId;
+        observedStopChaseOnline = actorIdentity.online;
+        observedStopChaseAlive = actorIdentity.alive;
         CoreCommandResult result;
         result.result = stopChaseInspectResult;
         result.reason = stopChaseInspectReason;
         return result;
     }
     CoreCommandResult StartStopChase(
-        CoreCommandContext const& context, Guid expectedVictimGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid) override
     {
         ++stopChaseStartCalls;
         startedStopChaseVictimGuid = expectedVictimGuid;
-        startedStopChaseBotGuid = context.bot.guid;
-        CoreCommandResult const current = InspectStopChase(context, expectedVictimGuid);
+        startedStopChaseBotGuid = actorIdentity.guid;
+        CoreCommandResult const current = InspectStopChase(actorIdentity, expectedVictimGuid);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1488,7 +1492,11 @@ public:
     mutable Guid observedStopChaseVictimGuid = 0;
     mutable Guid observedStopChaseBotGuid = 0;
     mutable std::uint32_t observedStopChaseMapId = 0;
-    mutable std::uint32_t observedStopChaseNowMs = 0;
+    mutable std::uint32_t observedStopChaseInstanceId = 0;
+    mutable std::uint32_t observedStopChaseBotMapId = 0;
+    mutable std::uint32_t observedStopChaseBotInstanceId = 0;
+    mutable bool observedStopChaseOnline = false;
+    mutable bool observedStopChaseAlive = false;
     Guid startedStopChaseVictimGuid = 0;
     Guid startedStopChaseBotGuid = 0;
     mutable std::uint32_t stopFollowingInspectCalls = 0;
@@ -2187,7 +2195,11 @@ void TestStopChaseActionUsesResolverFreeCommand()
     assert(runtime.observedStopChaseVictimGuid == hostile.guid);
     assert(runtime.observedStopChaseBotGuid == bot.guid);
     assert(runtime.observedStopChaseMapId == snapshot.mapId);
-    assert(runtime.observedStopChaseNowMs == context.nowMs);
+    assert(runtime.observedStopChaseInstanceId == snapshot.instanceId);
+    assert(runtime.observedStopChaseBotMapId == bot.mapId);
+    assert(runtime.observedStopChaseBotInstanceId == bot.instanceId);
+    assert(runtime.observedStopChaseOnline == bot.online);
+    assert(runtime.observedStopChaseAlive == bot.alive);
     assert(runtime.startedStopChaseVictimGuid == hostile.guid);
     assert(runtime.startedStopChaseBotGuid == bot.guid);
 

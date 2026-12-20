@@ -96,7 +96,7 @@ public:
     // The host owns Chase/Follow stack inspection, movement expiry and combat-state
     // postconditions; Engine transports only the expected victim GUID.
     virtual CoreCommandResult InspectStopChase(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -104,7 +104,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartStopChase(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

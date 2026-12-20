@@ -7,10 +7,11 @@
 
 namespace PartyBotEngine
 {
-// Every production Core adapter derives from CoreAction. The final execution
-// wrapper resolves actor/target/map on the owning map thread, then requires a
-// concrete action-specific live-state preflight before ExecuteCore can perform
-// any Core side effect. Pending actions pass through this same boundary again.
+// Legacy CoreAction compatibility wrapper for simulator/test fixtures only.
+// Production Bot actions use CoreCommandAction and resolve live Core objects
+// behind the owning-Map host; no production PartyBotAI implements this resolver.
+// The compatibility wrapper still requires action-specific live-state preflight
+// before ExecuteCore can perform a Core side effect, including pending dispatch.
 class CoreAction : public Action
 {
 public:

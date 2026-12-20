@@ -29075,12 +29075,13 @@ bool RunEngineCoreItemUtilityActionSmokeTest(Map& map)
     snapshot.members.push_back(bot);
 
     PartyCoordinator coordinator;
-    // This simulator-only action intentionally remains on the transitional
-    // CoreAction path, so wire both halves of PartyBotAI's composite runtime:
-    // the scalar command bridge and the separate synchronous object resolver.
+    // This simulator-only action remains on the legacy CoreAction path. Keep
+    // the borrowed resolver on the simulator adapter, separate from the
+    // production PartyBotAI command host.
+    SimulatorCoreAdapter resolverAdapter(map);
     DecisionContext context(snapshot, snapshot.members[0], coordinator,
                             WorldTimer::getMSTime(), nullptr, nullptr, &itemAI,
-                            nullptr, &itemAI, &itemAI);
+                            nullptr, &itemAI, &resolverAdapter);
     PartyBotEngine engine;
     std::shared_ptr<SimulatorCoreItemUtilityUseAction> action(
         new SimulatorCoreItemUtilityUseAction());

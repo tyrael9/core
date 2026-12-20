@@ -1695,9 +1695,13 @@ public:
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        Player* mover = ResolveMover(context, candidate, reason);
+        char const* resolutionFailure = nullptr;
+        Player* mover = ResolveMover(context, candidate, resolutionFailure);
         if (!mover)
+        {
+            reason = resolutionFailure ? resolutionFailure : "simulator_player_point_move_actor_missing";
             return false;
+        }
         if (!mover->IsAlive() || !candidate.hasDestination ||
             !std::isfinite(candidate.destinationX) ||
             !std::isfinite(candidate.destinationY) ||
@@ -1715,9 +1719,13 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        Player* mover = ResolveMover(context, candidate, reason);
+        char const* resolutionFailure = nullptr;
+        Player* mover = ResolveMover(context, candidate, resolutionFailure);
         if (!mover)
+        {
+            reason = resolutionFailure ? resolutionFailure : "simulator_player_point_move_actor_missing";
             return false;
+        }
         float const dx = mover->GetPositionX() - candidate.destinationX;
         float const dy = mover->GetPositionY() - candidate.destinationY;
         float const dz = mover->GetPositionZ() - candidate.destinationZ;
@@ -28879,9 +28887,13 @@ public:
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        Player* actor = ResolveActor(context, candidate, reason);
+        char const* resolutionFailure = nullptr;
+        Player* actor = ResolveActor(context, candidate, resolutionFailure);
         if (!actor)
+        {
+            reason = resolutionFailure ? resolutionFailure : "item_utility_actor_resolution_failed";
             return false;
+        }
         Item* item = nullptr;
         SpellEntry const* spell = nullptr;
         char const* failure = nullptr;
@@ -28896,9 +28908,13 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        Player* actor = ResolveActor(context, candidate, reason);
+        char const* resolutionFailure = nullptr;
+        Player* actor = ResolveActor(context, candidate, resolutionFailure);
         if (!actor)
+        {
+            reason = resolutionFailure ? resolutionFailure : "item_utility_actor_resolution_failed";
             return false;
+        }
         if (actor->HasAura(candidate.spellId))
         {
             reason = "item_utility_aura_already_active";

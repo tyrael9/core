@@ -563,6 +563,7 @@ if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
     exit 1
 fi
 follow_party_member_action="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
+follow_party_member_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 follow_party_member_host_block="$(sed -n '/PartyBotAI::InspectFollowPartyMember(/,/^}/p; /PartyBotAI::StartFollowPartyMember(/,/^}/p' "$partybot_ai_source")"
 follow_party_member_runtime_block="$(sed -n '/virtual CoreFollowActionResult InspectFollowPartyMember(/,/\/\/ Stop only the current follow/p' "$command_runtime")"
 follow_party_member_inspect_decl="$(sed -n '/InspectFollowPartyMember(/,+4p' "$partybot_ai_header")"
@@ -593,8 +594,8 @@ if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$follow_party_member_runtime
    ! grep -Fq "actor->IsFriendlyTo(target)" <<<"$follow_party_member_host_block" ||
    ! grep -Fq "GetCurrentPartyBotFollow(actor)" <<<"$follow_party_member_host_block" ||
    ! grep -Fq "motionMaster->IsUsingIdleOrDefaultMovement()" <<<"$follow_party_member_host_block" ||
-   ! grep -Fq "TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();" "$engine_tests" ||
-   ! grep -Fq "CoreCommandGroupMemberIdentity const& memberIdentity" "$engine_tests" ||
+   ! grep -Fq "TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();" "$follow_party_member_tests" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& memberIdentity" "$follow_party_member_tests" ||
    ! grep -Fq "RunEngineCoreFollowPartyMemberActionSmokeTest" "$core_combat_simulator_source"; then
     echo "::error::FollowPartyMember must carry only detached actor/member identity; preserve owning-Map live Group, membership, friendliness, casting and movement preflight."
     exit 1

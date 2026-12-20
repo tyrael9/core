@@ -46961,7 +46961,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: WorldSession save, session-owned AI, keep-alive lease, ChatBot socketless packet policy and AI packet handoff remain behind neutral host interfaces.");
+             "[PartyBotSimulator] PASS: WorldSession save, session-owned AI, keep-alive lease, ChatBot socketless packet policy, AI packet handoff and KickPlayer owner-removal request remain behind neutral host interfaces.");
     return true;
 }
 

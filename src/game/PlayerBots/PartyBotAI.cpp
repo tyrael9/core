@@ -3869,10 +3869,10 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
     Player* const actor = me;
     MotionMaster* const motionMaster = actor ? actor->GetMotionMaster() : nullptr;
     Map* const map = actor ? actor->GetMap() : nullptr;
+    PartyBotEngine::Guid const targetGuid = memberIdentity.guid;
     Unit* const targetUnit = map && targetGuid
         ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
     Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
-    PartyBotEngine::Guid const targetGuid = memberIdentity.guid;
     Group* const actorGroup = actor ? actor->GetGroup() : nullptr;
 
     if (!actor || !motionMaster || !map || !target ||
@@ -3948,6 +3948,7 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
     Player* const actor = me;
     MotionMaster* const motionMaster = actor ? actor->GetMotionMaster() : nullptr;
     Map* const map = actor ? actor->GetMap() : nullptr;
+    PartyBotEngine::Guid const targetGuid = memberIdentity.guid;
     Unit* const targetUnit = map && targetGuid
         ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
     Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;

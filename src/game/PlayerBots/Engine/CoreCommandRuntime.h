@@ -311,11 +311,11 @@ public:
     // Clear an idle Bot's stale selection without exposing Player/Unit objects.
     // The host repeats the complete live preflight immediately before mutation.
     virtual char const* GetClearIdleTargetPreflightRejectionReason(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         return "clear_idle_target_live_preflight_unavailable";
     }
-    virtual bool StartClearIdleTarget(CoreCommandContext const&, Guid)
+    virtual bool StartClearIdleTarget(CoreCommandActorIdentity const&, Guid)
     { return false; }
 
     // Clear a stale selection while another encounter victim remains active.

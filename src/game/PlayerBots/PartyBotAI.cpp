@@ -3421,20 +3421,19 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartAttackTarget(
 }
 
 char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actor,
     PartyBotEngine::Guid expectedSelectionGuid) const
 {
     if (!me || !me->IsInWorld() || !me->IsAlive() || !expectedSelectionGuid ||
-        !context.bot.online || !context.bot.alive ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.selectionGuid != expectedSelectionGuid)
+        !actor.guid || !actor.online || !actor.alive ||
+        actor.guid != me->GetObjectGuid().GetRawValue())
         return "clear_idle_target_actor_context_invalid";
 
     Map* const map = me->GetMap();
-    if (!map || context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId())
+    if (!map || actor.mapId != me->GetMapId() ||
+        actor.instanceId != me->GetInstanceId() ||
+        actor.mapId != map->GetId() ||
+        actor.instanceId != map->GetInstanceId())
         return "clear_idle_target_snapshot_context_invalid";
 
     if (me->GetSelectionGuid().GetRawValue() != expectedSelectionGuid ||
@@ -3456,10 +3455,10 @@ char const* PartyBotAI::GetClearIdleTargetPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartClearIdleTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actor,
     PartyBotEngine::Guid expectedSelectionGuid)
 {
-    if (GetClearIdleTargetPreflightRejectionReason(context, expectedSelectionGuid))
+    if (GetClearIdleTargetPreflightRejectionReason(actor, expectedSelectionGuid))
         return false;
 
     me->SetSelectionGuid(ObjectGuid());

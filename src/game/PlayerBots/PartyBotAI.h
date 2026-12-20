@@ -234,10 +234,10 @@ public:
         PartyBotEngine::Guid targetGuid,
         PartyBotEngine::Guid mainTankAssistGuid) final;
     char const* GetClearIdleTargetPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actor,
         PartyBotEngine::Guid expectedSelectionGuid) const final;
     bool StartClearIdleTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actor,
         PartyBotEngine::Guid expectedSelectionGuid) final;
     PartyBotEngine::CoreCommandResult InspectClearStaleTarget(
         PartyBotEngine::CoreCommandContext const& context,

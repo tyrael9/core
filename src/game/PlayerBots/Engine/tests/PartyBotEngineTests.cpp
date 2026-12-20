@@ -866,18 +866,20 @@ public:
         return startResurrectionSucceeds && spellId == resurrectionSpellId;
     }
     char const* GetClearIdleTargetPreflightRejectionReason(
-        CoreCommandContext const& context, Guid expectedSelectionGuid) const override {
+        CoreCommandActorIdentity const& actor, Guid expectedSelectionGuid) const override {
         ++clearIdlePreflightCalls;
         observedClearIdleSelectionGuid = expectedSelectionGuid;
-        observedClearIdleBotGuid = context.bot.guid;
-        observedClearIdleMapId = context.snapshot.mapId;
-        observedClearIdleNowMs = context.nowMs;
+        observedClearIdleBotGuid = actor.guid;
+        observedClearIdleMapId = actor.mapId;
+        observedClearIdleInstanceId = actor.instanceId;
+        observedClearIdleOnline = actor.online;
+        observedClearIdleAlive = actor.alive;
         return clearIdlePreflightReason;
     }
     bool StartClearIdleTarget(
-        CoreCommandContext const& context, Guid expectedSelectionGuid) override {
+        CoreCommandActorIdentity const& actor, Guid expectedSelectionGuid) override {
         ++clearIdleStartCalls;
-        if (GetClearIdleTargetPreflightRejectionReason(context, expectedSelectionGuid))
+        if (GetClearIdleTargetPreflightRejectionReason(actor, expectedSelectionGuid))
             return false;
         return clearIdleStartSucceeds;
     }
@@ -1320,7 +1322,9 @@ public:
     mutable Guid observedClearIdleSelectionGuid = 0;
     mutable Guid observedClearIdleBotGuid = 0;
     mutable std::uint32_t observedClearIdleMapId = 0;
-    mutable std::uint32_t observedClearIdleNowMs = 0;
+    mutable std::uint32_t observedClearIdleInstanceId = 0;
+    mutable bool observedClearIdleOnline = false;
+    mutable bool observedClearIdleAlive = false;
     mutable std::uint32_t selectTargetPreflightCalls = 0;
     std::uint32_t selectTargetStartCalls = 0;
     char const* selectTargetPreflightReason = nullptr;
@@ -1641,7 +1645,9 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     assert(runtime.observedClearIdleSelectionGuid == bot.selectionGuid);
     assert(runtime.observedClearIdleBotGuid == bot.guid);
     assert(runtime.observedClearIdleMapId == snapshot.mapId);
-    assert(runtime.observedClearIdleNowMs == context.nowMs);
+    assert(runtime.observedClearIdleInstanceId == snapshot.instanceId);
+    assert(runtime.observedClearIdleOnline == bot.online);
+    assert(runtime.observedClearIdleAlive == bot.alive);
 
     runtime.clearIdlePreflightReason = "clear_idle_target_spell_in_progress";
     candidate.actionId = 704;

@@ -64,7 +64,7 @@ protected:
             return result;
 
         if (!context.coreActionRuntime->StartClearIdleTarget(
-                context.GetCoreCommandContext(), context.bot.selectionGuid))
+                context.GetCoreCommandActorIdentity(), context.bot.selectionGuid))
         {
             result.result = ActionResult::Failed;
             result.reason = "clear_idle_target_clear_failed";
@@ -95,7 +95,7 @@ private:
 
         char const* const rejection =
             context.coreActionRuntime->GetClearIdleTargetPreflightRejectionReason(
-                context.GetCoreCommandContext(), context.bot.selectionGuid);
+                context.GetCoreCommandActorIdentity(), context.bot.selectionGuid);
         if (rejection)
             return Reject(ActionResult::Impossible, rejection);
 

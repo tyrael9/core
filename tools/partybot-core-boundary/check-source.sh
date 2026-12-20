@@ -347,6 +347,17 @@ if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
     echo "::error::SelectHostileTarget must use only detached actor/Map identity."
     exit 1
 fi
+# ClearIdleTarget host commands must carry only actor identity plus expected selection GUID.
+production_clear_idle_host_block="$(sed -n '/PartyBotAI::GetClearIdleTargetPreflightRejectionReason(/,/PartyBotAI::InspectClearStaleTarget(/p' "$partybot_ai_source")"
+if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
+   ! grep -Fq "GetCoreCommandActorIdentity()" "$ROOT/src/game/PlayerBots/Engine/ClearIdleTargetAction.h" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const&" "$partybot_ai_header" ||
+   grep -Fq "CoreCommandContext" <<<"$production_clear_idle_host_block" ||
+   grep -Fq "context.snapshot" <<<"$production_clear_idle_host_block" ||
+   grep -Fq "context.bot" <<<"$production_clear_idle_host_block"; then
+    echo "::error::ClearIdleTarget must use only detached actor identity and expected selection GUID."
+    exit 1
+fi
 stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
    ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||

@@ -1821,6 +1821,9 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
 
 void TestCancelOwnCastActionUsesResolverFreeCommand()
 {
+    static_assert(std::is_standard_layout<CoreCommandCastIdentity>::value &&
+                  std::is_trivially_copyable<CoreCommandCastIdentity>::value,
+                  "CoreCommandCastIdentity must remain a copied scalar value.");
     static_assert(static_cast<std::uint8_t>(SpellSnapshotSlot::Generic) == 1,
                   "Generic spell-slot snapshot value must match Core");
     static_assert(static_cast<std::uint8_t>(SpellSnapshotSlot::Channeled) == 3,

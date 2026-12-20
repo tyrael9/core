@@ -323,14 +323,17 @@ public:
     // Only the selected GUID crosses this boundary; the host preserves victim,
     // melee/combat state, attacker references and threat.
     virtual CoreCommandResult InspectClearStaleTarget(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid expectedSelectionGuid,
+        Guid expectedVictimGuid, bool expectedInCombat) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
         result.reason = "clear_stale_target_host_capability_unavailable";
         return result;
     }
-    virtual CoreCommandResult StartClearStaleTarget(CoreCommandContext const&, Guid)
+    virtual CoreCommandResult StartClearStaleTarget(
+        CoreCommandActorIdentity const&, Guid expectedSelectionGuid,
+        Guid expectedVictimGuid, bool expectedInCombat)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

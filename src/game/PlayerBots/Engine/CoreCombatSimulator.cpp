@@ -940,7 +940,7 @@ bool StartSimulatorTrackedPointMovement(
         mover->GetMotionMaster()->MovePointWithObservation(
             pointId, x, y, z, MOVE_NONE, requestIdentity);
     if (!started && requestIdentity)
-        context.coreActionRuntime->CancelPointMovementRequest(context, requestIdentity);
+        context.coreActionRuntime->CancelPointMovementRequest(requestIdentity);
 
     EngineActionTraceEvent result = attempt;
     result.stage = EngineActionTraceStage::Result;
@@ -1876,8 +1876,7 @@ private:
             m_pointId, candidate.destinationX, candidate.destinationY,
             candidate.destinationZ, MOVE_NONE, requestIdentity);
         if (!m_started && requestIdentity && context.coreActionRuntime)
-            context.coreActionRuntime->CancelPointMovementRequest(
-                context, requestIdentity);
+            context.coreActionRuntime->CancelPointMovementRequest(requestIdentity);
         result.result = m_started ? ActionResult::Success : ActionResult::Failed;
         result.reason = m_started ? "simulator_player_point_move_started"
                                   : "simulator_player_point_move_start_rejected";

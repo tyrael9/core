@@ -1623,6 +1623,36 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     assert(!engine.PopItemUseMutationEvent(emitted));
 }
 
+void TestCoreCommandActorIdentityPreservesRosterAndSnapshotMap()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 53;
+    snapshot.mapId = 34;
+    snapshot.instanceId = 102;
+    snapshot.epoch = 11;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 13;
+    bot.mapId = 35;
+    bot.instanceId = 103;
+    bot.online = true;
+    bot.alive = true;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1800);
+    CoreCommandActorIdentity const identity = context.GetCoreCommandActorIdentity();
+    assert(identity.guid == bot.guid);
+    assert(identity.mapId == snapshot.mapId);
+    assert(identity.instanceId == snapshot.instanceId);
+    assert(identity.botMapId == bot.mapId);
+    assert(identity.botInstanceId == bot.instanceId);
+    assert(identity.botMapId != identity.mapId);
+    assert(identity.botInstanceId != identity.instanceId);
+    assert(identity.online == bot.online);
+    assert(identity.alive == bot.alive);
+}
+
 void TestClearIdleTargetActionUsesResolverFreeCommand()
 {
     PartySnapshot snapshot;
@@ -14337,6 +14367,7 @@ int main() {
     TestItemUseAggregateExpiryAndClockWrap();
     TestItemUseAggregateLateChildCannotBeatDeadline();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
+    TestCoreCommandActorIdentityPreservesRosterAndSnapshotMap();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();
     TestAttackTargetActionUsesResolverFreeCommand();

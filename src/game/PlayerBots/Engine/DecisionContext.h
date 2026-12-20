@@ -77,6 +77,8 @@ public:
 // References are valid only for the synchronous command call; host code must
 // not retain this view or use it as a cross-Map object handle.
 // Detached actor/Map value for commands that do not need roster observations.
+// It carries both the snapshot's owning Map and the Bot member's separately
+// observed Map so the host can retain the exact roster/snapshot consistency fence.
 struct CoreCommandActorIdentity
 {
     Guid guid = 0;
@@ -87,7 +89,7 @@ struct CoreCommandActorIdentity
     bool online = false;
     bool alive = false;
 };
- 
+
 struct CoreCommandContext
 {
     PartySnapshot const& snapshot;

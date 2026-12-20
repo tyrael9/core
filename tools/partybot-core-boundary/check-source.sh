@@ -330,10 +330,13 @@ fi
 
 # This command needs only a detached actor/Map identity value, never a party snapshot.
 actor_identity_block="$(sed -n '/struct CoreCommandActorIdentity/,/^};/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
+decision_context_identity_getter="$(sed -n '/CoreCommandActorIdentity GetCoreCommandActorIdentity()/,/^    }/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 production_select_host_block="$(sed -n '/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/,/PartyBotAI::InspectAttackTarget(/p' "$partybot_ai_source")"
 simulator_select_host_block="$(sed -n '/GetSelectHostileTargetPreflightRejectionReason(/,/CoreCommandResult InspectAttackTarget(/p' "$core_combat_simulator_source")"
 if ! grep -Fq "std::uint32_t botMapId = 0;" <<<"$actor_identity_block" ||
    ! grep -Fq "std::uint32_t botInstanceId = 0;" <<<"$actor_identity_block" ||
+   ! grep -Fq "bot.mapId" <<<"$decision_context_identity_getter" ||
+   ! grep -Fq "bot.instanceId" <<<"$decision_context_identity_getter" ||
    ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
    ! grep -Fq "GetCoreCommandActorIdentity()" "$select_target_action" ||
    ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const&" "$partybot_ai_header" ||

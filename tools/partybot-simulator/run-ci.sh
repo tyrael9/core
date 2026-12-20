@@ -221,6 +221,8 @@ for expected in \
     "wrongActor=1" "wrongActorNoSideEffect=1" \
     "wrongMap=1" "wrongMapNoSideEffect=1" \
     "wrongInstance=1" "wrongInstanceNoSideEffect=1" \
+    "wrongBotMap=1" "wrongBotMapNoSideEffect=1" \
+    "wrongBotInstance=1" "wrongBotInstanceNoSideEffect=1" \
     "selectionDrift=1" "selectionDriftNoSideEffect=1" \
     "combatVeto=1" "combatNoSideEffect=1" \
     "castVeto=1" "castNoSideEffect=1" "cleanup=1"; do
@@ -229,7 +231,7 @@ for expected in \
         exit 1
     fi
 done
-if ! grep -Fq "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/Map/instance, live selection drift, combat and an active Core Spell without side effects." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/snapshot Map/Instance/Bot-member Map/Instance, live selection drift, combat and an active Core Spell without side effects." "$LOG_FILE"; then
     echo "[PartyBotSimulator] ClearIdleTarget real-host PASS marker missing." | tee -a "$LOG_FILE"
     exit 1
 fi
@@ -2058,6 +2060,15 @@ if [[ "$f52g_c_authority_state_line" != *"valid=1"* ]]; then
     exit 1
 fi
 
+stop_following_line="$(grep -F '[PartyBotSimulator] StopFollowingAction:' "$LOG_FILE" | tail -n 1)"
+for expected in \
+    "registered=1" "snapshot=1" "staleTargetRejected=1" \
+    "stopped=1" "pointMovementPreserved=1"; do
+    if [[ "$stop_following_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] StopFollowingAction fixture assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
 if ! grep -Fq "[PartyBotSimulator] PASS: StopFollowingAction rejected a stale follow-target snapshot, expired only the matching native FollowMovementGenerator through MovementExpired(false), and preserved an unrelated PointMovementGenerator." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The StopFollowingAction Core PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

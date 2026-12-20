@@ -22,6 +22,7 @@ snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
@@ -401,6 +402,16 @@ if ! grep -Fq "RunEngineCoreClearIdleTargetHostSmokeTest(*map)" "$core_combat_si
     echo "::error::ClearIdleTarget live-host fixture must be required by the aggregate simulator matrix."
     exit 1
 fi
+for runner_required in \
+    "wrongBotMap=1" "wrongBotMapNoSideEffect=1" \
+    "wrongBotInstance=1" "wrongBotInstanceNoSideEffect=1" \
+    "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/snapshot Map/Instance/Bot-member Map/Instance, live selection drift, combat and an active Core Spell without side effects." \
+    "[PartyBotSimulator] StopFollowingAction:" "staleTargetRejected=1" "pointMovementPreserved=1"; do
+    if ! grep -Fq "$runner_required" "$simulator_runner"; then
+        echo "::error::Trusted simulator runner is missing the matching Core fixture assertion $runner_required."
+        exit 1
+    fi
+done
 echo "[CoreBoundary] PASS: ClearIdleTarget has a separately gated real-host fixture for actor/Map/instance identity, selection drift, combat and active-Spell no-side-effect rejection."
 stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||

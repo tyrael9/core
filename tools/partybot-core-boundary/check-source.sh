@@ -563,7 +563,7 @@ if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
     exit 1
 fi
 follow_party_member_action="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
-follow_party_member_host_block="$(sed -n '/PartyBotAI::InspectFollowPartyMember(/,/PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
+follow_party_member_host_block="$(sed -n '/PartyBotAI::InspectFollowPartyMember(/,/^}/p; /PartyBotAI::StartFollowPartyMember(/,/^}/p' "$partybot_ai_source")"
 follow_party_member_runtime_block="$(sed -n '/virtual CoreFollowActionResult InspectFollowPartyMember(/,/\/\/ Stop only the current follow/p' "$command_runtime")"
 follow_party_member_inspect_decl="$(sed -n '/InspectFollowPartyMember(/,+4p' "$partybot_ai_header")"
 follow_party_member_start_decl="$(sed -n '/StartFollowPartyMember(/,+4p' "$partybot_ai_header")"

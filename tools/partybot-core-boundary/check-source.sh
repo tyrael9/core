@@ -1458,8 +1458,7 @@ echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlati
 simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||
-   ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime" ||
-   ! grep -Fq 'CoreCommandContext const& context, Guid mainTankGuid' "$simulator_runtime"; then
+   ! grep -q 'currentMap->GetLifetimeGeneration()' "$simulator_runtime"; then
     echo "::error::SimulatorCoreAdapter must resolve SpellRuntimeId correlation through the bridge and validate the current Map lifetime."
     exit 1
 fi

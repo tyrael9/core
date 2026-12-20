@@ -46867,8 +46867,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     bool const temporaryLeaseKeptAlive =
         temporarySession.ShouldKeepSessionAlive() &&
         policy.GetTempBotDelay(temporaryAccount) == 1000;
-    policy.RemoveTempBot(temporaryAccount);
-    bool const temporaryLeaseReleased = !temporarySession.ShouldKeepSessionAlive();
+    policy.Update(1001);
+    bool const temporaryLeaseExpired = !temporarySession.ShouldKeepSessionAlive();
 
     // Socketless inbound packet eligibility is a host policy decision. A
     // registered ChatBot passes; the same Player after removal fails closed.
@@ -46912,16 +46912,16 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
-        temporaryLeaseReleased && chatBotSocketlessPacketsAllowed &&
+        temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
         ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseReleased=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
              ordinaryPlayerSaveAllowed ? 1u : 0u,
-             temporaryLeaseKeptAlive ? 1u : 0u, temporaryLeaseReleased ? 1u : 0u,
+             temporaryLeaseKeptAlive ? 1u : 0u, temporaryLeaseExpired ? 1u : 0u,
              chatBotSocketlessPacketsAllowed ? 1u : 0u,
              ordinarySocketlessPacketsRejected ? 1u : 0u,
              socketlessAIPacketDelivered ? 1u : 0u);

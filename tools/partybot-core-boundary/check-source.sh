@@ -98,7 +98,8 @@ fi
 command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
 decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
-core_action="$ROOT/src/game/PlayerBots/Engine/CoreAction.h"
+core_action="$ROOT/src/game/PlayerBots/Engine/tests/support/CoreAction.h"
+core_action_resolver="$ROOT/src/game/PlayerBots/Engine/tests/support/CoreActionResolver.h"
 engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
 required_command_context_fields=(
@@ -155,6 +156,10 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|coreActionResolver' "$decision_context" "$engine_source" ||
    [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ]] ||
+   [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreAction.h" ]] ||
+   [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionResolver.h" ]] ||
+   [[ ! -f "$core_action" ]] ||
+   [[ ! -f "$core_action_resolver" ]] ||
    grep -Fq '#include "CoreActionRuntime.h"' "$partybot_ai_header" ||
    grep -Fq 'public PartyBotEngine::CoreActionResolver' "$partybot_ai_header" ||
    grep -Fq 'PartyBotAI::ResolveUnitContext' "$partybot_ai_source" ||

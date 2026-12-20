@@ -1,8 +1,8 @@
 #ifndef MANGOS_PARTYBOT_CORE_ACTION_H
 #define MANGOS_PARTYBOT_CORE_ACTION_H
 
-#include "Action.h"
-#include "CoreActionResolver.h"
+#include "PlayerBots/Engine/Action.h"
+#include "PlayerBots/Engine/tests/support/CoreActionResolver.h"
 
 namespace PartyBotEngine
 {

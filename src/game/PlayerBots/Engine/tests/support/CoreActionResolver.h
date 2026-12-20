@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_CORE_ACTION_RESOLVER_H
 #define MANGOS_PARTYBOT_CORE_ACTION_RESOLVER_H
 
-#include "DecisionTypes.h"
+#include "PlayerBots/Engine/DecisionTypes.h"
 
 class Map;
 class Player;

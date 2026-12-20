@@ -966,24 +966,34 @@ public:
         CoreCommandResult x; x.result=stopAutoAttackStartResult; x.reason=stopAutoAttackStartReason; return x;
     }
     CoreCommandResult InspectStopUnattackableTarget(
-        CoreCommandContext const& context, Guid victimGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) const override
     {
         ++stopUnattackableInspectCalls;
         observedStopUnattackableVictimGuid = victimGuid;
-        observedStopUnattackableBotGuid = context.bot.guid;
-        observedStopUnattackableMapId = context.snapshot.mapId;
-        observedStopUnattackableNowMs = context.nowMs;
+        observedStopUnattackableBotGuid = actorIdentity.guid;
+        observedStopUnattackableMapId = actorIdentity.mapId;
+        observedStopUnattackableInstanceId = actorIdentity.instanceId;
+        observedStopUnattackableBotMapId = actorIdentity.botMapId;
+        observedStopUnattackableBotInstanceId = actorIdentity.botInstanceId;
+        observedStopUnattackableOnline = actorIdentity.online;
+        observedStopUnattackableAlive = actorIdentity.alive;
         CoreCommandResult result;
         result.result = stopUnattackableInspectResult;
         result.reason = stopUnattackableInspectReason;
         return result;
     }
     CoreCommandResult StartStopUnattackableTarget(
-        CoreCommandContext const& context, Guid victimGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid victimGuid) override
     {
         ++stopUnattackableStartCalls;
         startedStopUnattackableVictimGuid = victimGuid;
-        startedStopUnattackableBotGuid = context.bot.guid;
+        startedStopUnattackableBotGuid = actorIdentity.guid;
+        startedStopUnattackableMapId = actorIdentity.mapId;
+        startedStopUnattackableInstanceId = actorIdentity.instanceId;
+        startedStopUnattackableBotMapId = actorIdentity.botMapId;
+        startedStopUnattackableBotInstanceId = actorIdentity.botInstanceId;
+        startedStopUnattackableOnline = actorIdentity.online;
+        startedStopUnattackableAlive = actorIdentity.alive;
         CoreCommandResult result;
         result.result = stopUnattackableStartResult;
         result.reason = stopUnattackableStartReason;
@@ -1402,9 +1412,19 @@ public:
     mutable Guid observedStopUnattackableVictimGuid = 0;
     mutable Guid observedStopUnattackableBotGuid = 0;
     mutable std::uint32_t observedStopUnattackableMapId = 0;
-    mutable std::uint32_t observedStopUnattackableNowMs = 0;
+    mutable std::uint32_t observedStopUnattackableInstanceId = 0;
+    mutable std::uint32_t observedStopUnattackableBotMapId = 0;
+    mutable std::uint32_t observedStopUnattackableBotInstanceId = 0;
+    mutable bool observedStopUnattackableOnline = false;
+    mutable bool observedStopUnattackableAlive = false;
     Guid startedStopUnattackableVictimGuid = 0;
     Guid startedStopUnattackableBotGuid = 0;
+    std::uint32_t startedStopUnattackableMapId = 0;
+    std::uint32_t startedStopUnattackableInstanceId = 0;
+    std::uint32_t startedStopUnattackableBotMapId = 0;
+    std::uint32_t startedStopUnattackableBotInstanceId = 0;
+    bool startedStopUnattackableOnline = false;
+    bool startedStopUnattackableAlive = false;
     mutable std::uint32_t dismountInspectCalls = 0;
     std::uint32_t dismountStartCalls = 0;
     ActionResult dismountInspectResult = ActionResult::Success;
@@ -2683,9 +2703,19 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     assert(runtime.observedStopUnattackableVictimGuid == bot.victimGuid);
     assert(runtime.observedStopUnattackableBotGuid == bot.guid);
     assert(runtime.observedStopUnattackableMapId == snapshot.mapId);
-    assert(runtime.observedStopUnattackableNowMs == context.nowMs);
+    assert(runtime.observedStopUnattackableInstanceId == snapshot.instanceId);
+    assert(runtime.observedStopUnattackableBotMapId == bot.mapId);
+    assert(runtime.observedStopUnattackableBotInstanceId == bot.instanceId);
+    assert(runtime.observedStopUnattackableOnline == bot.online);
+    assert(runtime.observedStopUnattackableAlive == bot.alive);
     assert(runtime.startedStopUnattackableVictimGuid == bot.victimGuid);
     assert(runtime.startedStopUnattackableBotGuid == bot.guid);
+    assert(runtime.startedStopUnattackableMapId == snapshot.mapId);
+    assert(runtime.startedStopUnattackableInstanceId == snapshot.instanceId);
+    assert(runtime.startedStopUnattackableBotMapId == bot.mapId);
+    assert(runtime.startedStopUnattackableBotInstanceId == bot.instanceId);
+    assert(runtime.startedStopUnattackableOnline == bot.online);
+    assert(runtime.startedStopUnattackableAlive == bot.alive);
 
     candidate.targetGuid = 99;
     candidate.actionId = 713;

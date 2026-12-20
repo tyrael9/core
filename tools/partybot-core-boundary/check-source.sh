@@ -433,6 +433,7 @@ if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
     exit 1
 fi
 stop_unattackable_action="$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
+stop_unattackable_test_adapter_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/bool OwnsPointMovementRequest(/p' "$engine_tests_source")"
 production_stop_unattackable_block="$(sed -n '/PartyBotAI::InspectStopUnattackableTarget(/,/PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(/p' "$partybot_ai_source")"
 simulator_stop_unattackable_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/CoreCommandResult InspectMoveDistance(/p' "$core_combat_simulator_source")"
 if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
@@ -448,6 +449,12 @@ if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||
    ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_stop_unattackable_block" ||
    ! grep -Fq "expectedVictimGuid" <<<"$production_stop_unattackable_block" ||
    ! grep -Fq "expectedVictimGuid" <<<"$simulator_stop_unattackable_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$stop_unattackable_test_adapter_block" ||
+   ! grep -Fq "observedStopUnattackableBotMapId = actorIdentity.botMapId" <<<"$stop_unattackable_test_adapter_block" ||
+   ! grep -Fq "observedStopUnattackableBotInstanceId = actorIdentity.botInstanceId" <<<"$stop_unattackable_test_adapter_block" ||
+   ! grep -Fq "observedStopUnattackableOnline = actorIdentity.online" <<<"$stop_unattackable_test_adapter_block" ||
+   ! grep -Fq "observedStopUnattackableAlive = actorIdentity.alive" <<<"$stop_unattackable_test_adapter_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$stop_unattackable_test_adapter_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$production_stop_unattackable_block" ||
    grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_stop_unattackable_block" ||
    grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$stop_unattackable_action" ||

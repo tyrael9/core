@@ -3962,12 +3962,11 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
 
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectDismountForCombat(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid targetGuid) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    using PartyBotEngine::HostileSnapshot;
     auto reject = [](ActionResult result, char const* reason)
     {
         CoreCommandResult value;
@@ -3981,31 +3980,28 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectDismountForCombat(
     ObjectGuid const expectedTargetGuid(targetGuid);
     Unit* const target = map && targetGuid
         ? map->GetUnit(expectedTargetGuid) : nullptr;
-    HostileSnapshot const* const hostile =
-        context.snapshot.FindHostile(targetGuid);
     if (!actor || !map || !expectedTargetGuid.IsUnit() ||
-        !targetGuid || targetGuid == context.bot.guid ||
-        !target || !hostile || !hostile->alive ||
-        !context.bot.online || !context.bot.alive ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+        !targetGuid || targetGuid == actorIdentity.guid ||
+        !target || !actorIdentity.guid ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
         !actor->IsInWorld() || !actor->IsAlive() ||
         actor->GetMap() != map ||
-        context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
         !target->IsInWorld() || !target->IsAlive() ||
         target->GetObjectGuid() != expectedTargetGuid ||
         target->GetMap() != map ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible,
                       "dismount_for_combat_live_context_invalid");
 
-    if (!context.bot.mounted || context.bot.taxiFlying ||
-        !actor->IsMounted() || actor->IsTaxiFlying())
+    if (!actor->IsMounted() || actor->IsTaxiFlying())
         return reject(ActionResult::Useless,
                       "dismount_for_combat_actor_not_mounted_or_on_taxi");
 
@@ -4036,13 +4032,13 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectDismountForCombat(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartDismountForCombat(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid targetGuid)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     CoreCommandResult const preflight =
-        InspectDismountForCombat(context, targetGuid);
+        InspectDismountForCombat(actorIdentity, targetGuid);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
@@ -4051,17 +4047,44 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartDismountForCombat(
     ObjectGuid const expectedTargetGuid(targetGuid);
     Unit* const target = map && targetGuid
         ? map->GetUnit(expectedTargetGuid) : nullptr;
-    if (!actor || !map || !target || actor->GetMap() != map ||
-        target->GetMap() != map ||
-        target->GetObjectGuid() != expectedTargetGuid ||
-        !actor->IsInWorld() || !actor->IsAlive() ||
-        !target->IsInWorld() || !target->IsAlive())
+    if (!actor || !map || !target || !actorIdentity.guid ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actor->GetMap() != map ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetMap() != map || target->GetObjectGuid() != expectedTargetGuid ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId ||
+        !actor->IsInWorld() || !actor->IsAlive() || !target->IsInWorld() ||
+        !target->IsAlive() || !actor->IsMounted() || actor->IsTaxiFlying() ||
+        actor->GetSelectionGuid() != expectedTargetGuid ||
+        actor->GetTargetGuid() != expectedTargetGuid ||
+        (target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
+        (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
+        !actor->CanAttack(target) ||
+        actor->HasUnitState(
+            UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_REACT_OR_LOST_CONTROL))
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Impossible;
         failed.reason = "dismount_for_combat_live_context_lost_before_command";
         return failed;
     }
+
+    for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
+         spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
+        if (actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)))
+        {
+            CoreCommandResult failed;
+            failed.result = ActionResult::Useless;
+            failed.reason = "dismount_for_combat_non_melee_spell_in_progress";
+            return failed;
+        }
 
     ObjectGuid const selectionBefore = actor->GetSelectionGuid();
     ObjectGuid const targetGuidBefore = actor->GetTargetGuid();

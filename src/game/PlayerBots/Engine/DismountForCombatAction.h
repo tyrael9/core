@@ -8,9 +8,9 @@
 
 namespace PartyBotEngine
 {
-// Dismount only when a value snapshot reports that the mounted Bot has
-// selected a live hostile. Engine transports only the hostile GUID; the
-// owning-Map host re-resolves and validates live state before the Core dismount operation.
+// Dismount only when the value snapshot reports a mounted Bot with a selected
+// hostile. Engine retains that snapshot policy and transports detached actor
+// identity plus the hostile GUID; the owning-Map host owns live Core validation.
 class DismountForCombatAction final : public CoreCommandAction
 {
 public:
@@ -75,7 +75,7 @@ protected:
                           "dismount_for_combat_command_runtime_missing");
 
         return Convert(context.coreActionRuntime->InspectDismountForCombat(
-            context.GetCoreCommandContext(), candidate.targetGuid));
+            context.GetCoreCommandActorIdentity(), candidate.targetGuid));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -86,7 +86,7 @@ protected:
                           "dismount_for_combat_command_runtime_missing");
 
         return Convert(context.coreActionRuntime->StartDismountForCombat(
-            context.GetCoreCommandContext(), candidate.targetGuid));
+            context.GetCoreCommandActorIdentity(), candidate.targetGuid));
     }
 
 private:

@@ -1066,26 +1066,36 @@ public:
         return result;
     }
     CoreCommandResult InspectDismountForCombat(
-        CoreCommandContext const& context, Guid targetGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) const override
     {
         ++dismountInspectCalls;
         observedDismountTargetGuid = targetGuid;
-        observedDismountBotGuid = context.bot.guid;
-        observedDismountMapId = context.snapshot.mapId;
-        observedDismountNowMs = context.nowMs;
+        observedDismountBotGuid = actorIdentity.guid;
+        observedDismountMapId = actorIdentity.mapId;
+        observedDismountInstanceId = actorIdentity.instanceId;
+        observedDismountBotMapId = actorIdentity.botMapId;
+        observedDismountBotInstanceId = actorIdentity.botInstanceId;
+        observedDismountOnline = actorIdentity.online;
+        observedDismountAlive = actorIdentity.alive;
         CoreCommandResult result;
         result.result = dismountInspectResult;
         result.reason = dismountInspectReason;
         return result;
     }
     CoreCommandResult StartDismountForCombat(
-        CoreCommandContext const& context, Guid targetGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) override
     {
         ++dismountStartCalls;
         startedDismountTargetGuid = targetGuid;
-        startedDismountBotGuid = context.bot.guid;
+        startedDismountBotGuid = actorIdentity.guid;
+        startedDismountMapId = actorIdentity.mapId;
+        startedDismountInstanceId = actorIdentity.instanceId;
+        startedDismountBotMapId = actorIdentity.botMapId;
+        startedDismountBotInstanceId = actorIdentity.botInstanceId;
+        startedDismountOnline = actorIdentity.online;
+        startedDismountAlive = actorIdentity.alive;
         CoreCommandResult const current =
-            InspectDismountForCombat(context, targetGuid);
+            InspectDismountForCombat(actorIdentity, targetGuid);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1472,9 +1482,19 @@ public:
     mutable Guid observedDismountTargetGuid = 0;
     mutable Guid observedDismountBotGuid = 0;
     mutable std::uint32_t observedDismountMapId = 0;
-    mutable std::uint32_t observedDismountNowMs = 0;
+    mutable std::uint32_t observedDismountInstanceId = 0;
+    mutable std::uint32_t observedDismountBotMapId = 0;
+    mutable std::uint32_t observedDismountBotInstanceId = 0;
+    mutable bool observedDismountOnline = false;
+    mutable bool observedDismountAlive = false;
     Guid startedDismountTargetGuid = 0;
     Guid startedDismountBotGuid = 0;
+    std::uint32_t startedDismountMapId = 0;
+    std::uint32_t startedDismountInstanceId = 0;
+    std::uint32_t startedDismountBotMapId = 0;
+    std::uint32_t startedDismountBotInstanceId = 0;
+    bool startedDismountOnline = false;
+    bool startedDismountAlive = false;
     mutable std::uint32_t cancelOwnCastInspectCalls = 0;
     std::uint32_t cancelOwnCastStartCalls = 0;
     ActionResult cancelOwnCastInspectResult = ActionResult::Success;
@@ -1943,9 +1963,19 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     assert(runtime.observedDismountTargetGuid == hostile.guid);
     assert(runtime.observedDismountBotGuid == bot.guid);
     assert(runtime.observedDismountMapId == snapshot.mapId);
-    assert(runtime.observedDismountNowMs == context.nowMs);
+    assert(runtime.observedDismountInstanceId == snapshot.instanceId);
+    assert(runtime.observedDismountBotMapId == bot.mapId);
+    assert(runtime.observedDismountBotInstanceId == bot.instanceId);
+    assert(runtime.observedDismountOnline == bot.online);
+    assert(runtime.observedDismountAlive == bot.alive);
     assert(runtime.startedDismountTargetGuid == hostile.guid);
     assert(runtime.startedDismountBotGuid == bot.guid);
+    assert(runtime.startedDismountMapId == snapshot.mapId);
+    assert(runtime.startedDismountInstanceId == snapshot.instanceId);
+    assert(runtime.startedDismountBotMapId == bot.mapId);
+    assert(runtime.startedDismountBotInstanceId == bot.instanceId);
+    assert(runtime.startedDismountOnline == bot.online);
+    assert(runtime.startedDismountAlive == bot.alive);
 
     runtime.dismountInspectResult = ActionResult::Useless;
     runtime.dismountInspectReason =

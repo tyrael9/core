@@ -212,7 +212,7 @@ public:
     // The owning-Map host re-resolves the GUID, repeats all live mount/target/
     // attackability/control/cast checks, and alone calls Player::Unmount().
     virtual CoreCommandResult InspectDismountForCombat(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -220,7 +220,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartDismountForCombat(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

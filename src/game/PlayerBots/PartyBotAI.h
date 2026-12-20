@@ -95,10 +95,10 @@ public:
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
         std::uint32_t pointId) const final;
     PartyBotEngine::CoreCommandResult InspectDismountForCombat(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) const final;
     PartyBotEngine::CoreCommandResult StartDismountForCombat(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) final;
     PartyBotEngine::CoreCommandResult InspectMovePoint(
         PartyBotEngine::CoreCommandContext const& context,

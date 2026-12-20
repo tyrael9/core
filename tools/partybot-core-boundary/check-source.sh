@@ -240,8 +240,28 @@ for action_file in "${command_action_files[@]}"; do
     fi
 done
 dismount_action="$ROOT/src/game/PlayerBots/Engine/DismountForCombatAction.h"
+production_dismount_block="$(sed -n '/PartyBotAI::InspectDismountForCombat(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(/p' "$partybot_ai_source")"
+dismount_test_adapter_block="$(sed -n '/CoreCommandResult InspectDismountForCombat(/,/CoreCommandResult InspectCancelOwnCast(/p' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp")"
 if ! grep -Fq "InspectDismountForCombat" "$command_runtime" ||
    ! grep -Fq "StartDismountForCombat" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$production_dismount_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$dismount_test_adapter_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_dismount_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_dismount_block" ||
+   ! grep -Fq "actor->GetSelectionGuid() != expectedTargetGuid" <<<"$production_dismount_block" ||
+   ! grep -Fq "actor->GetTargetGuid() != expectedTargetGuid" <<<"$production_dismount_block" ||
+   ! grep -Fq "actor->CanAttack(target)" <<<"$production_dismount_block" ||
+   ! grep -Fq "actor->GetCurrentSpell(CurrentSpellTypes(spellIndex))" <<<"$production_dismount_block" ||
+   ! grep -Fq "observedDismountBotMapId = actorIdentity.botMapId" <<<"$dismount_test_adapter_block" ||
+   ! grep -Fq "observedDismountBotInstanceId = actorIdentity.botInstanceId" <<<"$dismount_test_adapter_block" ||
+   ! grep -Fq "observedDismountOnline = actorIdentity.online" <<<"$dismount_test_adapter_block" ||
+   ! grep -Fq "observedDismountAlive = actorIdentity.alive" <<<"$dismount_test_adapter_block" ||
+   grep -Eq 'CoreCommandContext|context\.|HostileSnapshot' <<<"$production_dismount_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$dismount_test_adapter_block" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$dismount_action" ||
    ! grep -Fq "InspectDismountForCombat" "$partybot_ai_header" ||
    ! grep -Fq "StartDismountForCombat" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectDismountForCombat" "$partybot_ai_source" ||

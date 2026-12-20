@@ -240,11 +240,15 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actor,
         PartyBotEngine::Guid expectedSelectionGuid) final;
     PartyBotEngine::CoreCommandResult InspectClearStaleTarget(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid expectedSelectionGuid) const final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::Guid expectedSelectionGuid,
+        PartyBotEngine::Guid expectedVictimGuid,
+        bool expectedInCombat) const final;
     PartyBotEngine::CoreCommandResult StartClearStaleTarget(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid expectedSelectionGuid) final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::Guid expectedSelectionGuid,
+        PartyBotEngine::Guid expectedVictimGuid,
+        bool expectedInCombat) final;
     PartyBotEngine::CoreCommandResult InspectStopAutoAttack(
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) const final;

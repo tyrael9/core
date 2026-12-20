@@ -646,6 +646,7 @@ echo "[CoreBoundary] PASS: FaceTargetAction is resolver-free; production/simulat
 
 clear_stale_target_action="$ROOT/src/game/PlayerBots/Engine/ClearStaleTargetAction.h"
 production_clear_stale_target_block="$(sed -n '/PartyBotAI::InspectClearStaleTarget(/,/PartyBotAI::InspectStopAutoAttack(/p' "$partybot_ai_source")"
+simulator_clear_stale_target_block="$(sed -n '/CoreCommandResult InspectClearStaleTarget(/,/Match the production PartyBotAI host contract:/p' "$core_combat_simulator_source")"
 clear_stale_fixture_contexts="$(
     sed -n '/DecisionContext clearStaleContext(/,/PartyBotEngine clearStaleEngine/p' "$core_combat_simulator_source"
     sed -n '/DecisionContext clearStaleAcceptedContext(/,/DecisionReport clearStaleAcceptedReport/p' "$core_combat_simulator_source"
@@ -656,6 +657,26 @@ if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
    ! grep -Fq "StartClearStaleTarget" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectClearStaleTarget" "$partybot_ai_source" ||
    ! grep -Fq "PartyBotAI::StartClearStaleTarget" "$partybot_ai_source" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid expectedSelectionGuid" "$command_runtime" ||
+   ! grep -Fq "Guid expectedVictimGuid, bool expectedInCombat" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "Guid expectedVictimGuid" "$partybot_ai_header" ||
+   ! grep -Fq "bool expectedInCombat" "$partybot_ai_header" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "expectedVictimGuid" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "expectedInCombat" <<<"$production_clear_stale_target_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "Guid expectedVictimGuid" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "bool expectedInCombat" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_clear_stale_target_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$production_clear_stale_target_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_clear_stale_target_block" ||
+   ! grep -Fq "GetCoreCommandActorIdentity()" "$clear_stale_target_action" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$clear_stale_target_action" ||
+   ! grep -Fq "context.bot.victimGuid" "$clear_stale_target_action" ||
+   ! grep -Fq "context.bot.inCombat" "$clear_stale_target_action" ||
    ! grep -Fq "expectedSelection.IsUnit()" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "map->GetUnit(expectedSelection)" <<<"$production_clear_stale_target_block" ||
    ! grep -Fq "actor->SetSelectionGuid(ObjectGuid())" <<<"$production_clear_stale_target_block" ||

@@ -215,6 +215,26 @@ if [[ "$simulator_status" != "0" ]]; then
     exit "$simulator_status"
 fi
 
+clear_idle_host_line="$(grep -F '[PartyBotSimulator] ClearIdleTarget host fixture:' "$LOG_FILE" | tail -n 1)"
+for expected in \
+    "staleTargetMissing=1" "validClear=1" \
+    "wrongActor=1" "wrongActorNoSideEffect=1" \
+    "wrongMap=1" "wrongMapNoSideEffect=1" \
+    "wrongInstance=1" "wrongInstanceNoSideEffect=1" \
+    "selectionDrift=1" "selectionDriftNoSideEffect=1" \
+    "combatVeto=1" "combatNoSideEffect=1" \
+    "castVeto=1" "castNoSideEffect=1" "cleanup=1"; do
+    if [[ "$clear_idle_host_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] ClearIdleTarget real-host fixture assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/Map/instance, live selection drift, combat and an active Core Spell without side effects." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] ClearIdleTarget real-host PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+echo "[PartyBotSimulator] PASS: ClearIdleTarget real-host identity/race/combat/cast rejection and no-side-effect gates." | tee -a "$LOG_FILE"
+
 if ! grep -Fq "[PartyBotSimulator] PASS: real Creature updates, a Core-calculated applied-damage threat component matched the real ThreatManager increment, and Core retained its 110% melee target switching." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The Core applied-damage threat-impact parity assertion marker was not found." | tee -a "$LOG_FILE"
     exit 1

@@ -33437,6 +33437,223 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
     return passed && cleaned;
 }
 
+
+bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
+{
+    CreatureInfo const* info = FindSafeCreatureTemplate();
+    uint32 partyFaction = 0, hostileFaction = 0;
+    if (!info || !FindMutuallyHostileFactions(partyFaction, hostileFaction))
+        return false;
+
+    SimulatorActor hostile;
+    bool const hostileCreated =
+        CreateSimulatorActor(map, *info, hostileFaction, 10.0f, 6.0f, hostile);
+    WorldSession botSession(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* bot = nullptr;
+    bool const botCreated = hostileCreated &&
+        CreateSimulatorPlayer(map, partyFaction, botSession, bot, 0.0f, 6.0f, 4.0f);
+    if (!botCreated)
+    {
+        bool cleaned = true;
+        if (botSession.GetPlayer())
+            botSession.LogoutPlayer(false);
+        else if (bot)
+            delete bot;
+        cleaned = DestroySimulatorActor(map, hostile) && cleaned;
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] ClearIdleTarget host fixture creation failed (cleanup=%u).",
+                 cleaned ? 1u : 0u);
+        return false;
+    }
+
+    // Exercise the concrete production owning-Map host, not a fake runtime.
+    PartyBotAI host(
+        bot, map.GetId(), map.GetInstanceId(),
+        bot->GetPositionX(), bot->GetPositionY(),
+        bot->GetPositionZ(), bot->GetOrientation());
+    host.SetPlayer(bot);
+    host.m_initialized = true;
+    host.m_updateTimer.Reset(600000);
+
+    PartyBotEngine::CoreCommandActorIdentity actor;
+    actor.guid = bot->GetObjectGuid().GetRawValue();
+    actor.mapId = map.GetId();
+    actor.instanceId = map.GetInstanceId();
+    actor.online = bot->IsInWorld();
+    actor.alive = bot->IsAlive();
+
+    Guid const staleSelectionGuid = static_cast<Guid>(0xF430000000000003ull);
+    Guid const driftSelectionGuid = static_cast<Guid>(0xF430000000000004ull);
+    Guid const hostileGuid = hostile.creature->GetObjectGuid().GetRawValue();
+    bool const staleTargetMissing =
+        map.GetUnit(ObjectGuid(staleSelectionGuid)) == nullptr;
+
+    auto setStaleSelection = [&]() -> bool
+    {
+        bot->SetSelectionGuid(ObjectGuid(staleSelectionGuid));
+        return bot->GetSelectionGuid().GetRawValue() == staleSelectionGuid &&
+            bot->GetTargetGuid().GetRawValue() == staleSelectionGuid;
+    };
+    auto selectionUnchanged = [&](Guid expected) -> bool
+    {
+        return bot->GetSelectionGuid().GetRawValue() == expected &&
+            bot->GetTargetGuid().GetRawValue() == expected;
+    };
+    auto hasReason = [](char const* actual, char const* expected) -> bool
+    {
+        return actual && std::string(actual) == expected;
+    };
+
+    // Wrong actor identity must fail before touching either selection field.
+    bool const actorSetup = setStaleSelection();
+    PartyBotEngine::CoreCommandActorIdentity wrongActor = actor;
+    ++wrongActor.guid;
+    char const* const wrongActorReason =
+        host.GetClearIdleTargetPreflightRejectionReason(
+            wrongActor, staleSelectionGuid);
+    bool const wrongActorRejected =
+        actorSetup &&
+        hasReason(wrongActorReason, "clear_idle_target_actor_context_invalid") &&
+        !host.StartClearIdleTarget(wrongActor, staleSelectionGuid);
+    bool const wrongActorNoSideEffect =
+        selectionUnchanged(staleSelectionGuid) && bot->GetVictim() == nullptr &&
+        !bot->IsInCombat();
+
+    // Both Map and instance identity are independently authoritative.
+    PartyBotEngine::CoreCommandActorIdentity wrongMap = actor;
+    ++wrongMap.mapId;
+    char const* const wrongMapReason =
+        host.GetClearIdleTargetPreflightRejectionReason(wrongMap, staleSelectionGuid);
+    bool const wrongMapRejected =
+        hasReason(wrongMapReason, "clear_idle_target_snapshot_context_invalid") &&
+        !host.StartClearIdleTarget(wrongMap, staleSelectionGuid);
+    bool const wrongMapNoSideEffect = selectionUnchanged(staleSelectionGuid);
+
+    PartyBotEngine::CoreCommandActorIdentity wrongInstance = actor;
+    ++wrongInstance.instanceId;
+    char const* const wrongInstanceReason =
+        host.GetClearIdleTargetPreflightRejectionReason(
+            wrongInstance, staleSelectionGuid);
+    bool const wrongInstanceRejected =
+        hasReason(wrongInstanceReason, "clear_idle_target_snapshot_context_invalid") &&
+        !host.StartClearIdleTarget(wrongInstance, staleSelectionGuid);
+    bool const wrongInstanceNoSideEffect = selectionUnchanged(staleSelectionGuid);
+
+    // Evaluation-time selection is not authority: a live retarget between
+    // preflight and dispatch must retain the newer selection and target.
+    bool const selectionDriftSetup = setStaleSelection();
+    char const* const selectionPreflight =
+        host.GetClearIdleTargetPreflightRejectionReason(actor, staleSelectionGuid);
+    bot->SetSelectionGuid(ObjectGuid(driftSelectionGuid));
+    bool const selectionDriftRejected =
+        selectionDriftSetup && !selectionPreflight &&
+        !host.StartClearIdleTarget(actor, staleSelectionGuid);
+    char const* const selectionDriftReason =
+        host.GetClearIdleTargetPreflightRejectionReason(actor, staleSelectionGuid);
+    bool const selectionDriftNoSideEffect =
+        hasReason(selectionDriftReason,
+                  "clear_idle_target_live_selection_mismatch") &&
+        selectionUnchanged(driftSelectionGuid);
+
+    // In combat, even an existing selected hostile must not be cleared.
+    bool const combatAttackStarted = bot->Attack(hostile.creature, true);
+    bot->SetInCombatWith(hostile.creature);
+    bot->SetSelectionGuid(hostile.creature->GetObjectGuid());
+    Unit* const combatVictimBefore = bot->GetVictim();
+    bool const combatBefore = bot->IsInCombat();
+    bool const meleeBefore = bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+    bool const hostileReferenceBefore =
+        std::find(hostile.creature->GetAttackers().begin(),
+                  hostile.creature->GetAttackers().end(), bot) !=
+        hostile.creature->GetAttackers().end();
+    char const* const combatReason =
+        host.GetClearIdleTargetPreflightRejectionReason(actor, hostileGuid);
+    bool const combatVeto =
+        combatAttackStarted && combatVictimBefore == hostile.creature &&
+        combatBefore &&
+        hasReason(combatReason, "clear_idle_target_player_not_idle") &&
+        !host.StartClearIdleTarget(actor, hostileGuid);
+    bool const combatNoSideEffect =
+        selectionUnchanged(hostileGuid) &&
+        bot->GetVictim() == combatVictimBefore &&
+        bot->IsInCombat() == combatBefore &&
+        bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) == meleeBefore &&
+        std::find(hostile.creature->GetAttackers().begin(),
+                  hostile.creature->GetAttackers().end(), bot) !=
+            hostile.creature->GetAttackers().end() &&
+        hostileReferenceBefore;
+    bot->AttackStop();
+    bot->CombatStop(false);
+
+    // A stale snapshot must not clear selection while an ordinary Core Spell
+    // occupies a non-melee slot. The active Spell and resources must survive.
+    bot->SetHealth(std::max<uint32>(1u, bot->GetMaxHealth() / 2u));
+    bool const castSelectionSetup = setStaleSelection();
+    bool const castStarted =
+        bot->CastSpell(bot, SIMULATOR_HEAL_SPELL_ID, false) == SPELL_CAST_OK;
+    Spell* const liveSpellBefore = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    uint32 const castHealthBefore = bot->GetHealth();
+    uint32 const castManaBefore = bot->GetPower(POWER_MANA);
+    char const* const castReason =
+        host.GetClearIdleTargetPreflightRejectionReason(actor, staleSelectionGuid);
+    bool const castVeto =
+        castSelectionSetup && castStarted && liveSpellBefore &&
+        hasReason(castReason, "clear_idle_target_spell_in_progress") &&
+        !host.StartClearIdleTarget(actor, staleSelectionGuid);
+    bool const castNoSideEffect =
+        selectionUnchanged(staleSelectionGuid) &&
+        bot->GetCurrentSpell(CURRENT_GENERIC_SPELL) == liveSpellBefore &&
+        bot->GetHealth() == castHealthBefore &&
+        bot->GetPower(POWER_MANA) == castManaBefore;
+    bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+
+    // The valid idle path still clears only the captured stale selection.
+    bool const validSetup = setStaleSelection();
+    char const* const validReason =
+        host.GetClearIdleTargetPreflightRejectionReason(actor, staleSelectionGuid);
+    bool const validClear =
+        staleTargetMissing && validSetup && !validReason &&
+        host.StartClearIdleTarget(actor, staleSelectionGuid) &&
+        bot->GetSelectionGuid().IsEmpty() &&
+        bot->GetTargetGuid().IsEmpty() &&
+        bot->GetVictim() == nullptr && !bot->IsInCombat();
+
+    bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+    bot->AttackStop();
+    bot->CombatStop(false);
+    bot->SetAI(nullptr);
+    host.Remove();
+    botSession.LogoutPlayer(false);
+    bool const playerCleaned = botSession.GetPlayer() == nullptr;
+    bot = nullptr;
+    bool const hostileCleaned = DestroySimulatorActor(map, hostile);
+    bool const cleaned = playerCleaned && hostileCleaned;
+
+    bool const passed =
+        staleTargetMissing && validClear &&
+        wrongActorRejected && wrongActorNoSideEffect &&
+        wrongMapRejected && wrongMapNoSideEffect &&
+        wrongInstanceRejected && wrongInstanceNoSideEffect &&
+        selectionDriftRejected && selectionDriftNoSideEffect &&
+        combatVeto && combatNoSideEffect &&
+        castVeto && castNoSideEffect && cleaned;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] ClearIdleTarget host fixture: staleTargetMissing=%u validClear=%u wrongActor=%u wrongActorNoSideEffect=%u wrongMap=%u wrongMapNoSideEffect=%u wrongInstance=%u wrongInstanceNoSideEffect=%u selectionDrift=%u selectionDriftNoSideEffect=%u combatVeto=%u combatNoSideEffect=%u castVeto=%u castNoSideEffect=%u cleanup=%u.",
+        staleTargetMissing ? 1u : 0u, validClear ? 1u : 0u,
+        wrongActorRejected ? 1u : 0u, wrongActorNoSideEffect ? 1u : 0u,
+        wrongMapRejected ? 1u : 0u, wrongMapNoSideEffect ? 1u : 0u,
+        wrongInstanceRejected ? 1u : 0u, wrongInstanceNoSideEffect ? 1u : 0u,
+        selectionDriftRejected ? 1u : 0u, selectionDriftNoSideEffect ? 1u : 0u,
+        combatVeto ? 1u : 0u, combatNoSideEffect ? 1u : 0u,
+        castVeto ? 1u : 0u, castNoSideEffect ? 1u : 0u,
+        cleaned ? 1u : 0u);
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: ClearIdleTarget used the real PartyBotAI owning-Map host to clear a missing idle selection, and rejected wrong actor/Map/instance, live selection drift, combat and an active Core Spell without side effects.");
+    return passed;
+}
+
+
 bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
 {
     CreatureInfo const* info = FindSafeCreatureTemplate();
@@ -54175,6 +54392,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              "[PartyBotSimulator] Stage completed: Smite damage lifecycle=%u.",
              smiteDamagePassed ? 1u : 0u);
     bool const cancelOwnCastPassed = RunEngineCoreCancelOwnCastActionSmokeTest(*map);
+    bool const clearIdleTargetHostPassed = RunEngineCoreClearIdleTargetHostSmokeTest(*map);
     bool const selectHostileTargetPassed = RunEngineCoreSelectHostileTargetSmokeTest(*map);
     bool const chaseTargetPassed = RunEngineCoreChaseTargetSmokeTest(*map);
     bool const moveDistancePassed = RunEngineCoreMoveDistanceSmokeTest(*map);
@@ -54247,7 +54465,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     bool const combatPassed = registered && mapRetained &&
                               creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
                               creatureHealPassed && playerHealPassed && smiteDamagePassed &&
-                              cancelOwnCastPassed &&
+                              cancelOwnCastPassed && clearIdleTargetHostPassed &&
                               selectHostileTargetPassed && chaseTargetPassed &&
                               moveDistancePassed && stopStaleChasePassed && stopChasePassed &&
                               dpsAssistPassed && dpsAssistGroupSnapshotPassed &&
@@ -54275,7 +54493,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               groupRaidHealPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u groupRaidCoordination=%u groupRaidHeal=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u clearIdleTargetHost=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u groupRaidCoordination=%u groupRaidHeal=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
@@ -54288,6 +54506,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
              creatureHealPassed ? 1u : 0u, playerHealPassed ? 1u : 0u,
              smiteDamagePassed ? 1u : 0u,
              cancelOwnCastPassed ? 1u : 0u,
+             clearIdleTargetHostPassed ? 1u : 0u,
              selectHostileTargetPassed ? 1u : 0u,
              chaseTargetPassed ? 1u : 0u, moveDistancePassed ? 1u : 0u,
              stopStaleChasePassed ? 1u : 0u, stopChasePassed ? 1u : 0u,

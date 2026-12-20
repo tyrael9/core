@@ -358,6 +358,36 @@ if ! grep -Fq "CoreCommandActorIdentity const&" "$command_runtime" ||
     echo "::error::ClearIdleTarget must use only detached actor identity and expected selection GUID."
     exit 1
 fi
+# Require a separately named real-host fixture for stale-identity, race, combat
+# and active-Spell vetoes. The older combined action fixture is not a substitute.
+clear_idle_host_fixture="$(sed -n '/^bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)/,/^bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+for required in \
+    "PartyBotAI host(" \
+    "GetClearIdleTargetPreflightRejectionReason" \
+    "StartClearIdleTarget" \
+    "clear_idle_target_actor_context_invalid" \
+    "clear_idle_target_snapshot_context_invalid" \
+    "clear_idle_target_live_selection_mismatch" \
+    "clear_idle_target_player_not_idle" \
+    "clear_idle_target_spell_in_progress" \
+    "wrongActorNoSideEffect" \
+    "wrongMapNoSideEffect" \
+    "wrongInstanceNoSideEffect" \
+    "selectionDriftNoSideEffect" \
+    "combatNoSideEffect" \
+    "castNoSideEffect" \
+    "ClearIdleTarget host fixture:"; do
+    if [[ "$clear_idle_host_fixture" != *"$required"* ]]; then
+        echo "::error::ClearIdleTarget live-host fixture is missing $required."
+        exit 1
+    fi
+done
+if ! grep -Fq "RunEngineCoreClearIdleTargetHostSmokeTest(*map)" "$core_combat_simulator_source" ||
+   ! grep -Fq "clearIdleTargetHostPassed" "$core_combat_simulator_source"; then
+    echo "::error::ClearIdleTarget live-host fixture must be required by the aggregate simulator matrix."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ClearIdleTarget has a separately gated real-host fixture for actor/Map/instance identity, selection drift, combat and active-Spell no-side-effect rejection."
 stop_auto_attack_action="$ROOT/src/game/PlayerBots/Engine/StopAutoAttackAction.h"
 if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
    ! grep -Fq "StartStopAutoAttack" "$command_runtime" ||

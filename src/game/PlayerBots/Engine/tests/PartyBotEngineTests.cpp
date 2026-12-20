@@ -1104,30 +1104,37 @@ public:
         return result;
     }
     CoreCommandResult InspectCancelOwnCast(
-        CoreCommandContext const& context, std::uint32_t spellId) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandCastIdentity const& castIdentity) const override
     {
         ++cancelOwnCastInspectCalls;
-        observedCancelOwnCastSpellId = spellId;
-        observedCancelOwnCastBotGuid = context.bot.guid;
-        observedCancelOwnCastMapId = context.snapshot.mapId;
-        observedCancelOwnCastActionId = context.bot.currentSpellActionId;
-        observedCancelOwnCastEncounterId = context.bot.currentSpellEncounterId;
-        observedCancelOwnCastTargetGuid = context.bot.currentSpellTargetGuid;
-        observedCancelOwnCastTraceTargetGuid = context.bot.currentSpellTraceTargetGuid;
-        observedCancelOwnCastSpellType = context.bot.currentSpellType;
-        observedCancelOwnCastSpellState = context.bot.currentSpellState;
+        observedCancelOwnCastSpellId = castIdentity.spellId;
+        observedCancelOwnCastBotGuid = actorIdentity.guid;
+        observedCancelOwnCastMapId = actorIdentity.mapId;
+        observedCancelOwnCastActionId = castIdentity.actionId;
+        observedCancelOwnCastEncounterId = castIdentity.encounterId;
+        observedCancelOwnCastTargetGuid = castIdentity.spellTargetGuid;
+        observedCancelOwnCastTraceTargetGuid = castIdentity.traceTargetGuid;
+        observedCancelOwnCastSpellType = castIdentity.spellType;
+        observedCancelOwnCastSpellState = castIdentity.spellState;
+        observedCancelOwnCastEngineAction = castIdentity.engineAction;
+        observedCancelOwnCastOnline = actorIdentity.online;
+        observedCancelOwnCastAlive = actorIdentity.alive;
+        observedCancelOwnCastBotMapId = actorIdentity.botMapId;
+        observedCancelOwnCastBotInstanceId = actorIdentity.botInstanceId;
         CoreCommandResult result;
         result.result = cancelOwnCastInspectResult;
         result.reason = cancelOwnCastInspectReason;
         return result;
     }
     CoreCommandResult StartCancelOwnCast(
-        CoreCommandContext const& context, std::uint32_t spellId) override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandCastIdentity const& castIdentity) override
     {
         ++cancelOwnCastStartCalls;
-        startedCancelOwnCastSpellId = spellId;
-        startedCancelOwnCastBotGuid = context.bot.guid;
-        CoreCommandResult const current = InspectCancelOwnCast(context, spellId);
+        startedCancelOwnCastSpellId = castIdentity.spellId;
+        startedCancelOwnCastBotGuid = actorIdentity.guid;
+        CoreCommandResult const current = InspectCancelOwnCast(actorIdentity, castIdentity);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1512,6 +1519,11 @@ public:
     mutable Guid observedCancelOwnCastTraceTargetGuid = 0;
     mutable std::uint8_t observedCancelOwnCastSpellType = 0xff;
     mutable std::uint32_t observedCancelOwnCastSpellState = 0;
+    mutable bool observedCancelOwnCastEngineAction = false;
+    mutable bool observedCancelOwnCastOnline = false;
+    mutable bool observedCancelOwnCastAlive = false;
+    mutable std::uint32_t observedCancelOwnCastBotMapId = 0;
+    mutable std::uint32_t observedCancelOwnCastBotInstanceId = 0;
     std::uint32_t startedCancelOwnCastSpellId = 0;
     Guid startedCancelOwnCastBotGuid = 0;
     mutable std::uint32_t movePointInspectCalls = 0;
@@ -1879,6 +1891,11 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
         bot.currentSpellTraceTargetGuid);
     assert(runtime.observedCancelOwnCastSpellType == bot.currentSpellType);
     assert(runtime.observedCancelOwnCastSpellState == bot.currentSpellState);
+    assert(runtime.observedCancelOwnCastEngineAction == bot.currentSpellEngineAction);
+    assert(runtime.observedCancelOwnCastOnline == bot.online);
+    assert(runtime.observedCancelOwnCastAlive == bot.alive);
+    assert(runtime.observedCancelOwnCastBotMapId == bot.mapId);
+    assert(runtime.observedCancelOwnCastBotInstanceId == bot.instanceId);
     assert(runtime.startedCancelOwnCastSpellId == bot.currentSpellId);
     assert(runtime.startedCancelOwnCastBotGuid == bot.guid);
 

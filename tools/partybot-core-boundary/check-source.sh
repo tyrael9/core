@@ -433,7 +433,7 @@ if ! grep -Fq "InspectStopAutoAttack" "$command_runtime" ||
     exit 1
 fi
 stop_unattackable_action="$ROOT/src/game/PlayerBots/Engine/StopUnattackableTargetAction.h"
-stop_unattackable_test_adapter_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/bool OwnsPointMovementRequest(/p' "$engine_tests_source")"
+stop_unattackable_test_adapter_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/bool OwnsPointMovementRequest(/p' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp")"
 production_stop_unattackable_block="$(sed -n '/PartyBotAI::InspectStopUnattackableTarget(/,/PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(/p' "$partybot_ai_source")"
 simulator_stop_unattackable_block="$(sed -n '/CoreCommandResult InspectStopUnattackableTarget(/,/CoreCommandResult InspectMoveDistance(/p' "$core_combat_simulator_source")"
 if ! grep -Fq "InspectStopUnattackableTarget" "$command_runtime" ||

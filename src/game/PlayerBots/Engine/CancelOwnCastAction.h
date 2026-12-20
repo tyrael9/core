@@ -91,7 +91,7 @@ protected:
                           "cancel_own_cast_command_runtime_missing");
 
         return Convert(context.coreActionRuntime->InspectCancelOwnCast(
-            context.GetCoreCommandActorIdentity(),
+            context.GetCoreCommandActorIdentity(), candidate.spellId,
             context.GetCoreCommandCastIdentity()));
     }
 
@@ -103,7 +103,7 @@ protected:
                           "cancel_own_cast_command_runtime_missing");
 
         return Convert(context.coreActionRuntime->StartCancelOwnCast(
-            context.GetCoreCommandActorIdentity(),
+            context.GetCoreCommandActorIdentity(), candidate.spellId,
             context.GetCoreCommandCastIdentity()));
     }
 

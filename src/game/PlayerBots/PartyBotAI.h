@@ -262,12 +262,13 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreFollowActionResult InspectFollowPartyMember(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandGroupMemberIdentity const& memberIdentity,
+        std::uint8_t formationSlot) const final;
     PartyBotEngine::CoreFollowActionResult StartFollowPartyMember(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
-        float followDistance, float followAngle) final;
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandGroupMemberIdentity const& memberIdentity,
+        std::uint8_t formationSlot, float followDistance, float followAngle) final;
     PartyBotEngine::CoreCommandResult InspectMoveDistance(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, float distance) const final;

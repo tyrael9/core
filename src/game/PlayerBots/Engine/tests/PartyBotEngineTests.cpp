@@ -1105,10 +1105,10 @@ public:
     }
     CoreCommandResult InspectCancelOwnCast(
         CoreCommandActorIdentity const& actorIdentity,
-        CoreCommandCastIdentity const& castIdentity) const override
+        std::uint32_t spellId, CoreCommandCastIdentity const& castIdentity) const override
     {
         ++cancelOwnCastInspectCalls;
-        observedCancelOwnCastSpellId = castIdentity.spellId;
+        observedCancelOwnCastSpellId = spellId;
         observedCancelOwnCastBotGuid = actorIdentity.guid;
         observedCancelOwnCastMapId = actorIdentity.mapId;
         observedCancelOwnCastActionId = castIdentity.actionId;
@@ -1129,12 +1129,12 @@ public:
     }
     CoreCommandResult StartCancelOwnCast(
         CoreCommandActorIdentity const& actorIdentity,
-        CoreCommandCastIdentity const& castIdentity) override
+        std::uint32_t spellId, CoreCommandCastIdentity const& castIdentity) override
     {
         ++cancelOwnCastStartCalls;
-        startedCancelOwnCastSpellId = castIdentity.spellId;
+        startedCancelOwnCastSpellId = spellId;
         startedCancelOwnCastBotGuid = actorIdentity.guid;
-        CoreCommandResult const current = InspectCancelOwnCast(actorIdentity, castIdentity);
+        CoreCommandResult const current = InspectCancelOwnCast(actorIdentity, spellId, castIdentity);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;

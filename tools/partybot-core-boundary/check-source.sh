@@ -1709,8 +1709,8 @@ if ! grep -Fq "InspectStopPointMovement" "$command_runtime" ||
    ! grep -Fq "MovementExpired(false)" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetRuntimeRequestIdentity()" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetPointId()" <<<"$production_stop_point_block" ||
-   [[ "$(grep -Fc '&engineActionAI, nullptr);' <<<"$stop_point_fixture_contexts")" -ne 4 ]] ||
-   grep -Fq '&engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts" ||
+   [[ "$(grep -Fc '&engineActionAI, nullptr, &engineActionAI);' <<<"$stop_point_fixture_contexts")" -ne 4 ]] ||
+   grep -Fq '&engineActionAI, nullptr, &engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|PointMovementGenerator|MovementExpired|GetMotionMaster|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_point_action"; then
     echo "::error::StopPointMovementAction must be a resolver-free GUID/request command; owning-Map host owns exact generator validation/expiry, and Core fixtures must omit the object resolver."
     exit 1

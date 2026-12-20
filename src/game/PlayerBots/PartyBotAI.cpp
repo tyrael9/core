@@ -3852,8 +3852,9 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopUnattackableTarget(
 }
 
 PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot) const
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandGroupMemberIdentity const& memberIdentity,
+    std::uint8_t formationSlot) const
 {
     using PartyBotEngine::CoreFollowActionResult;
     using PartyBotEngine::CoreFollowActionStatus;
@@ -3871,27 +3872,26 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
     Unit* const targetUnit = map && targetGuid
         ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
     Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
-    PartyBotEngine::PartyMemberSnapshot const* targetSnapshot =
-        context.snapshot.FindMember(targetGuid);
+    PartyBotEngine::Guid const targetGuid = memberIdentity.guid;
     Group* const actorGroup = actor ? actor->GetGroup() : nullptr;
 
-    if (!actor || !motionMaster || !map || !target || !targetSnapshot ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        !context.bot.online || !actor->IsInWorld() || !target->IsInWorld() ||
+    if (!actor || !motionMaster || !map || !target ||
+        !actorIdentity.guid || actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actorIdentity.online || !actor->IsInWorld() || !target->IsInWorld() ||
         !actor->IsAlive() || !target->IsAlive() ||
-        !targetGuid || targetGuid == context.bot.guid ||
+        !targetGuid || targetGuid == actorIdentity.guid ||
+        !memberIdentity.guid || memberIdentity.guid != targetGuid ||
+        !memberIdentity.online || !memberIdentity.alive ||
+        memberIdentity.mapId != actorIdentity.mapId ||
+        memberIdentity.instanceId != actorIdentity.instanceId ||
         target->GetObjectGuid().GetRawValue() != targetGuid ||
-        !targetSnapshot->online || !targetSnapshot->alive ||
-        targetSnapshot->guid != targetGuid ||
-        targetSnapshot->mapId != context.snapshot.mapId ||
-        targetSnapshot->instanceId != context.snapshot.instanceId ||
         actor->GetMap() != map || target->GetMap() != map ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        target->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        target->GetInstanceId() != context.snapshot.instanceId ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        target->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetInstanceId() != actorIdentity.instanceId ||
         !actorGroup || actorGroup->isBGGroup() ||
-        actorGroup->GetId() != context.snapshot.groupId ||
+        !memberIdentity.groupId || actorGroup->GetId() != memberIdentity.groupId ||
         !actorGroup->IsMember(actor->GetObjectGuid()) ||
         target->GetGroup() != actorGroup ||
         !actorGroup->IsMember(target->GetObjectGuid()) ||
@@ -3934,14 +3934,14 @@ PartyBotEngine::CoreFollowActionResult PartyBotAI::InspectFollowPartyMember(
 }
 
 PartyBotEngine::CoreFollowActionResult PartyBotAI::StartFollowPartyMember(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint8_t formationSlot,
-    float followDistance, float followAngle)
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandGroupMemberIdentity const& memberIdentity,
+    std::uint8_t formationSlot, float followDistance, float followAngle)
 {
     using PartyBotEngine::CoreFollowActionResult;
     using PartyBotEngine::CoreFollowActionStatus;
     CoreFollowActionResult const preflight =
-        InspectFollowPartyMember(context, targetGuid, formationSlot);
+        InspectFollowPartyMember(actorIdentity, memberIdentity, formationSlot);
     if (preflight.status != CoreFollowActionStatus::Ready)
         return preflight;
 

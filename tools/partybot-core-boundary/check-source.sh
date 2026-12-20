@@ -279,6 +279,7 @@ fi
 cancel_own_cast_action="$ROOT/src/game/PlayerBots/Engine/CancelOwnCastAction.h"
 cancel_own_cast_host_block="$(sed -n '/PartyBotAI::InspectCancelOwnCast(/,/PartyBotAI::InspectAutoResurrectSelf(/p' "$partybot_ai_source")"
 cancel_own_cast_simulator_block="$(sed -n '/CoreCommandResult InspectCancelOwnCast(/,/CoreCommandResult InspectFaceTarget(/p' "$core_combat_simulator_source")"
+cancel_own_cast_identity_block="$(sed -n '/^struct CoreCommandCastIdentity$/,/^};/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 spell_snapshot_types="$ROOT/src/game/PlayerBots/Engine/SpellSnapshotTypes.h"
 spell_caster_header="$ROOT/src/game/Objects/SpellCaster.h"
 spell_header="$ROOT/src/game/Spells/Spell.h"
@@ -304,6 +305,29 @@ if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Fq "identity.encounterId = bot.currentSpellEncounterId" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
    ! grep -Fq "identity.spellTargetGuid = bot.currentSpellTargetGuid" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
    ! grep -Fq "identity.traceTargetGuid = bot.currentSpellTraceTargetGuid" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "std::uint32_t spellId = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "ActionId actionId = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "std::uint64_t encounterId = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "Guid spellTargetGuid = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "Guid traceTargetGuid = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "std::uint8_t spellType = 0xff" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "std::uint32_t spellState = 0" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "bool engineAction = false" <<<"$cancel_own_cast_identity_block" ||
+   ! grep -Fq "spellId != castIdentity.spellId" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "spellId != castIdentity.spellId" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "actor->GetMapId() != actorIdentity.mapId" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "actor->GetInstanceId() != actorIdentity.instanceId" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "actor->GetMapId() != actorIdentity.mapId" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "actor->GetInstanceId() != actorIdentity.instanceId" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "correlation.actionId != castIdentity.actionId" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "correlation.encounterId != castIdentity.encounterId" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "correlation.targetGuid != castIdentity.traceTargetGuid" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "castIdentity.spellTargetGuid" <<<"$cancel_own_cast_host_block" ||
+   ! grep -Fq "correlation.actionId != castIdentity.actionId" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "correlation.encounterId != castIdentity.encounterId" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "correlation.targetGuid != castIdentity.traceTargetGuid" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "castIdentity.spellTargetGuid" <<<"$cancel_own_cast_simulator_block" ||
+   ! grep -Fq "static_assert(std::is_standard_layout<CoreCommandCastIdentity>" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq "InspectCancelOwnCast" "$partybot_ai_header" ||
    ! grep -Fq "StartCancelOwnCast" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectCancelOwnCast" "$partybot_ai_source" ||

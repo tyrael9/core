@@ -220,10 +220,10 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actor,
         PartyBotEngine::Guid targetGuid) final;
     PartyBotEngine::CoreCommandResult InspectFaceTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) const final;
     PartyBotEngine::CoreCommandResult StartFaceTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) final;
     PartyBotEngine::CoreCommandResult InspectAttackTarget(
         PartyBotEngine::CoreCommandContext const& context,

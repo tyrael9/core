@@ -132,11 +132,11 @@ public:
         return result;
     }
 
-    // Face an already-selected hostile using Core's native orientation spline.
-    // Engine supplies only the hostile GUID; the owning-Map host resolves and
-    // revalidates live state before calling SetFacingToObject.
+    // Face the already-selected hostile using Core's native orientation spline.
+    // Engine supplies detached actor identity and the selected hostile GUID;
+    // the owning-Map host resolves and validates all live Core state.
     virtual CoreCommandResult InspectFaceTarget(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -144,7 +144,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartFaceTarget(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

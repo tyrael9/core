@@ -93,7 +93,7 @@ protected:
         if (snapshot.result != ActionResult::Success)
             return snapshot;
         return ToExecutionResult(context.coreActionRuntime->InspectFaceTarget(
-            context.GetCoreCommandContext(), candidate.targetGuid));
+            context.GetCoreCommandActorIdentity(), candidate.targetGuid));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -103,13 +103,14 @@ protected:
         if (snapshot.result != ActionResult::Success)
             return snapshot;
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         CoreCommandResult const inspected =
-            context.coreActionRuntime->InspectFaceTarget(commandContext, candidate.targetGuid);
+            context.coreActionRuntime->InspectFaceTarget(actorIdentity, candidate.targetGuid);
         if (inspected.result != ActionResult::Success)
             return ToExecutionResult(inspected);
         return ToExecutionResult(
-            context.coreActionRuntime->StartFaceTarget(commandContext, candidate.targetGuid));
+            context.coreActionRuntime->StartFaceTarget(actorIdentity, candidate.targetGuid));
     }
 
 private:

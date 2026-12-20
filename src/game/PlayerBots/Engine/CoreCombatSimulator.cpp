@@ -2661,7 +2661,7 @@ public:
     }
 
     CoreCommandResult InspectFaceTarget(
-        CoreCommandContext const& context, Guid targetGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) const override
     {
         auto reject = [](ActionResult result, char const* reason)
         {
@@ -2671,31 +2671,29 @@ public:
             return value;
         };
 
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive || !context.bot.guid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            !targetGuid || targetGuid == context.bot.guid)
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+            !targetGuid || targetGuid == actorIdentity.guid)
             return reject(ActionResult::Impossible, "face_target_actor_context_invalid");
 
-        if (context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId ||
-            context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+        if (actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible, "face_target_snapshot_map_context_invalid");
 
         Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
-        ::PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
         if (!target || !target->IsInWorld() || !target->IsAlive() ||
             target->GetObjectGuid().GetRawValue() != targetGuid ||
             target->GetMap() != &m_map ||
-            target->GetMapId() != context.snapshot.mapId ||
-            target->GetInstanceId() != context.snapshot.instanceId ||
-            !hostile || !hostile->alive || !hostile->positionValid)
+            target->GetMapId() != actorIdentity.mapId ||
+            target->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible, "face_target_live_context_invalid");
 
         if (actor->GetSelectionGuid().GetRawValue() != targetGuid ||
@@ -2728,18 +2726,30 @@ public:
     }
 
     CoreCommandResult StartFaceTarget(
-        CoreCommandContext const& context, Guid targetGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid targetGuid) override
     {
-        CoreCommandResult const preflight = InspectFaceTarget(context, targetGuid);
+        CoreCommandResult const preflight = InspectFaceTarget(actorIdentity, targetGuid);
         if (preflight.result != ActionResult::Success)
             return preflight;
 
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
-        if (!actor || !target || actor->GetMap() != &m_map ||
-            target->GetMap() != &m_map ||
-            target->GetObjectGuid().GetRawValue() != targetGuid)
+        if (!actor || !target || !actor->IsInWorld() || !actor->IsAlive() ||
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+            actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
+            actor->GetMap() != &m_map || actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
+            target->GetMap() != &m_map || !target->IsInWorld() || !target->IsAlive() ||
+            target->GetMapId() != actorIdentity.mapId ||
+            target->GetInstanceId() != actorIdentity.instanceId ||
+            target->GetObjectGuid().GetRawValue() != targetGuid ||
+            actor->GetSelectionGuid().GetRawValue() != targetGuid ||
+            actor->GetTargetGuid().GetRawValue() != targetGuid)
         {
             CoreCommandResult failed;
             failed.result = ActionResult::Failed;

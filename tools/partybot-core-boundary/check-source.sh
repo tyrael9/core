@@ -538,6 +538,7 @@ echo "[CoreBoundary] PASS: AttackTargetAction is resolver-free and production/si
 
 face_target_action="$ROOT/src/game/PlayerBots/Engine/FaceTargetAction.h"
 production_face_target_block="$(sed -n '/PartyBotAI::InspectFaceTarget(/,/PartyBotAI::GetSelectHostileTargetPreflightRejectionReason(/p' "$partybot_ai_source")"
+simulator_face_target_block="$(sed -n '/CoreCommandResult InspectFaceTarget(/,/CoreCommandResult InspectClearStaleTarget(/p' "$core_combat_simulator_source")"
 face_fixture_contexts="$(
     sed -n '/DecisionContext faceContext(/,/PartyBotEngine faceEngine/p' "$core_combat_simulator_source"
     sed -n '/DecisionContext faceFriendlyContext(/,/PartyBotEngine faceFriendlyEngine/p' "$core_combat_simulator_source"
@@ -545,6 +546,18 @@ face_fixture_contexts="$(
 )"
 if ! grep -Fq "InspectFaceTarget" "$command_runtime" ||
    ! grep -Fq "StartFaceTarget" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid) const" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$production_face_target_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$simulator_face_target_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_face_target_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_face_target_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_face_target_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_face_target_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$production_face_target_block" ||
+   grep -Eq 'CoreCommandContext|context\.' <<<"$simulator_face_target_block" ||
+   grep -Eq 'CoreCommandContext|GetCoreCommandContext' "$face_target_action" ||
    ! grep -Fq "InspectFaceTarget" "$partybot_ai_header" ||
    ! grep -Fq "StartFaceTarget" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectFaceTarget" "$partybot_ai_source" ||

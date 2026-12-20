@@ -3089,7 +3089,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartAutoResurrectSelf(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectFaceTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid targetGuid) const
 {
     using PartyBotEngine::ActionResult;
@@ -3104,27 +3104,26 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectFaceTarget(
 
     Player* const actor = me;
     if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-        !context.bot.online || !context.bot.alive || !context.bot.guid ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        !targetGuid || targetGuid == context.bot.guid)
+        !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !targetGuid || targetGuid == actorIdentity.guid)
         return reject(ActionResult::Impossible, "face_target_actor_context_invalid");
 
     Map* const map = actor->GetMap();
-    if (!map || context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId)
+    if (!map || actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        actor->GetMap() != map ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "face_target_snapshot_map_context_invalid");
 
     Unit* const target = map->GetUnit(ObjectGuid(targetGuid));
-    PartyBotEngine::HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
     if (!target || !target->IsInWorld() || !target->IsAlive() ||
         target->GetObjectGuid().GetRawValue() != targetGuid ||
-        target->GetMap() != map || target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId ||
-        !hostile || !hostile->alive || !hostile->positionValid)
+        target->GetMap() != map || target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible, "face_target_live_context_invalid");
 
     if (actor->GetSelectionGuid().GetRawValue() != targetGuid ||
@@ -3157,21 +3156,33 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectFaceTarget(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartFaceTarget(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid targetGuid)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight = InspectFaceTarget(context, targetGuid);
+    CoreCommandResult const preflight = InspectFaceTarget(actorIdentity, targetGuid);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
     Unit* const target = map ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
-    if (!actor || !map || !target || actor->GetMap() != map ||
-        target->GetMap() != map ||
-        target->GetObjectGuid().GetRawValue() != targetGuid)
+    if (!actor || !map || !target || !actor->IsInWorld() || !actor->IsAlive() ||
+        !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actor->GetMap() != map || actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetMap() != map || !target->IsInWorld() || !target->IsAlive() ||
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId ||
+        target->GetObjectGuid().GetRawValue() != targetGuid ||
+        actor->GetSelectionGuid().GetRawValue() != targetGuid ||
+        actor->GetTargetGuid().GetRawValue() != targetGuid)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Failed;

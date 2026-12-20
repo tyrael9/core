@@ -565,13 +565,17 @@ fi
 follow_party_member_action="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h"
 follow_party_member_host_block="$(sed -n '/PartyBotAI::InspectFollowPartyMember(/,/PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
 follow_party_member_runtime_block="$(sed -n '/virtual CoreFollowActionResult InspectFollowPartyMember(/,/\/\/ Stop only the current follow/p' "$command_runtime")"
-follow_party_member_decl_block="$(sed -n '/InspectFollowPartyMember(/,/InspectMovePoint(/p' "$partybot_ai_header")"
+follow_party_member_inspect_decl="$(sed -n '/InspectFollowPartyMember(/,+4p' "$partybot_ai_header")"
+follow_party_member_start_decl="$(sed -n '/StartFollowPartyMember(/,+4p' "$partybot_ai_header")"
 if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$follow_party_member_runtime_block" ||
    ! grep -Fq "CoreCommandGroupMemberIdentity const&" <<<"$follow_party_member_runtime_block" ||
    grep -Fq "CoreCommandContext" <<<"$follow_party_member_runtime_block" ||
-   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$follow_party_member_decl_block" ||
-   ! grep -Fq "CoreCommandGroupMemberIdentity const& memberIdentity" <<<"$follow_party_member_decl_block" ||
-   grep -Fq "CoreCommandContext" <<<"$follow_party_member_decl_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$follow_party_member_inspect_decl" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& memberIdentity" <<<"$follow_party_member_inspect_decl" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$follow_party_member_start_decl" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& memberIdentity" <<<"$follow_party_member_start_decl" ||
+   grep -Fq "CoreCommandContext" <<<"$follow_party_member_inspect_decl" ||
+   grep -Fq "CoreCommandContext" <<<"$follow_party_member_start_decl" ||
    ! grep -Fq "context.GetCoreCommandActorIdentity()" "$follow_party_member_action" ||
    ! grep -Fq "context.GetCoreCommandGroupMemberIdentity(candidate.targetGuid)" "$follow_party_member_action" ||
    grep -nE "CoreCommandContext|GetCoreCommandContext" "$follow_party_member_action" ||

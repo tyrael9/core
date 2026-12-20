@@ -363,6 +363,7 @@ fi
 clear_idle_host_fixture="$(sed -n '/^bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)/,/^bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
 for required in \
     "PartyBotAI host(" \
+    "CoreCommandActorIdentity actor;" \
     "GetClearIdleTargetPreflightRejectionReason" \
     "StartClearIdleTarget" \
     "clear_idle_target_actor_context_invalid" \

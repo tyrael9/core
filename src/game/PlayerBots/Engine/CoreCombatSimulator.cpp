@@ -33475,7 +33475,7 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
     host.m_initialized = true;
     host.m_updateTimer.Reset(600000);
 
-    PartyBotEngine::CoreCommandActorIdentity actor;
+    CoreCommandActorIdentity actor;
     actor.guid = bot->GetObjectGuid().GetRawValue();
     actor.mapId = map.GetId();
     actor.instanceId = map.GetInstanceId();
@@ -33506,7 +33506,7 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
 
     // Wrong actor identity must fail before touching either selection field.
     bool const actorSetup = setStaleSelection();
-    PartyBotEngine::CoreCommandActorIdentity wrongActor = actor;
+    CoreCommandActorIdentity wrongActor = actor;
     ++wrongActor.guid;
     char const* const wrongActorReason =
         host.GetClearIdleTargetPreflightRejectionReason(
@@ -33520,7 +33520,7 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
         !bot->IsInCombat();
 
     // Both Map and instance identity are independently authoritative.
-    PartyBotEngine::CoreCommandActorIdentity wrongMap = actor;
+    CoreCommandActorIdentity wrongMap = actor;
     ++wrongMap.mapId;
     char const* const wrongMapReason =
         host.GetClearIdleTargetPreflightRejectionReason(wrongMap, staleSelectionGuid);
@@ -33529,7 +33529,7 @@ bool RunEngineCoreClearIdleTargetHostSmokeTest(Map& map)
         !host.StartClearIdleTarget(wrongMap, staleSelectionGuid);
     bool const wrongMapNoSideEffect = selectionUnchanged(staleSelectionGuid);
 
-    PartyBotEngine::CoreCommandActorIdentity wrongInstance = actor;
+    CoreCommandActorIdentity wrongInstance = actor;
     ++wrongInstance.instanceId;
     char const* const wrongInstanceReason =
         host.GetClearIdleTargetPreflightRejectionReason(

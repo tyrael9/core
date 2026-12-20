@@ -204,8 +204,7 @@ public:
     virtual bool BindPointMovementRequest(
         CoreCommandContext const&, Guid, ActionId, std::uint64_t,
         std::uint64_t, std::uint32_t, float) { return false; }
-    virtual void CancelPointMovementRequest(
-        CoreCommandContext const&, std::uint64_t) {}
+    virtual void CancelPointMovementRequest(std::uint64_t) {}
     virtual bool OwnsPointMovementRequest(
         CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
     { return false; }

@@ -41821,6 +41821,11 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             if (snapshotValid && spellProfileValid && initialVictimSelected &&
                 actionRegistered)
             {
+                // This fixture isolates TankTauntAction rather than running the
+                // separate FaceTarget action. Establish the ordinary Core cast
+                // facing precondition so it tests Taunt effect/terminal behavior,
+                // not an omitted orientation command.
+                tank->SetFacingToObject(hostile.creature);
                 DecisionContext context(
                     *snapshot, *botSnapshot, coordinator, nowMs,
                     nullptr, nullptr, tankAI.get(), &engine, tankAI.get());

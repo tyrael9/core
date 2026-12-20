@@ -112,10 +112,11 @@ public:
         return result;
     }
 
-    // Expire a native Chase only when it still targets the captured stale GUID,
-    // distinct from the Bot's live victim. Engine transports only that GUID.
+    // Expire a native Chase only when it still targets the captured stale GUID
+    // and the Bot's live victim still matches the separately captured victim GUID.
+    // Engine transports detached actor identity plus those two snapshot GUIDs.
     virtual CoreCommandResult InspectStopStaleChase(
-        CoreCommandContext const&, Guid) const
+        CoreCommandActorIdentity const&, Guid, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -123,7 +124,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartStopStaleChase(
-        CoreCommandContext const&, Guid)
+        CoreCommandActorIdentity const&, Guid, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

@@ -3840,7 +3840,8 @@ public:
     }
 
     CoreCommandResult InspectStopStaleChase(
-        CoreCommandContext const& context, Guid expectedStaleChaseGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid,
+        Guid expectedStaleChaseGuid) const override
     {
         auto reject = [](ActionResult result, char const* reason)
         {
@@ -3850,31 +3851,30 @@ public:
             return value;
         };
         ObjectGuid const expected(expectedStaleChaseGuid);
-        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         if (!actor || !actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive || !context.bot.guid ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+            !actorIdentity.online || !actorIdentity.alive || !actorIdentity.guid ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
             !expectedStaleChaseGuid || !expected.IsUnit() ||
-            expectedStaleChaseGuid == context.bot.guid ||
-            expectedStaleChaseGuid != context.bot.chaseTargetGuid ||
-            expectedStaleChaseGuid == context.bot.victimGuid)
+            expectedStaleChaseGuid == actorIdentity.guid ||
+            expectedStaleChaseGuid == expectedVictimGuid)
             return reject(ActionResult::Impossible,
                           "stop_stale_chase_actor_or_snapshot_invalid");
-        if (context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId ||
-            context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+        if (actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "stop_stale_chase_actor_or_snapshot_invalid");
 
         Unit* const liveVictim = actor->GetVictim();
         Guid const liveVictimGuid = liveVictim
             ? liveVictim->GetObjectGuid().GetRawValue() : 0;
-        if (liveVictimGuid != context.bot.victimGuid)
+        if (liveVictimGuid != expectedVictimGuid)
             return reject(ActionResult::Impossible,
                           "stop_stale_chase_live_victim_snapshot_mismatch");
         if (liveVictimGuid == expectedStaleChaseGuid)
@@ -3892,8 +3892,8 @@ public:
         Unit* const chaseTarget = chase->GetTarget();
         if (!chaseTarget || !chaseTarget->IsInWorld() ||
             chaseTarget->GetMap() != &m_map ||
-            chaseTarget->GetMapId() != context.snapshot.mapId ||
-            chaseTarget->GetInstanceId() != context.snapshot.instanceId)
+            chaseTarget->GetMapId() != actorIdentity.mapId ||
+            chaseTarget->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "stop_stale_chase_live_target_unavailable");
         if (chaseTarget->GetObjectGuid() != expected)
@@ -3914,15 +3914,17 @@ public:
     }
 
     CoreCommandResult StartStopStaleChase(
-        CoreCommandContext const& context, Guid expectedStaleChaseGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid,
+        Guid expectedStaleChaseGuid) override
     {
         CoreCommandResult const preflight =
-            InspectStopStaleChase(context, expectedStaleChaseGuid);
+            InspectStopStaleChase(actorIdentity, expectedVictimGuid,
+                                  expectedStaleChaseGuid);
         if (preflight.result != ActionResult::Success)
             return preflight;
 
         ObjectGuid const expected(expectedStaleChaseGuid);
-        Unit* actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         MotionMaster* motion = actor ? actor->GetMotionMaster() : nullptr;
         MovementGenerator const* current =
@@ -3931,12 +3933,25 @@ public:
             current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
                 ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
         Unit* staleTarget = chase ? chase->GetTarget() : nullptr;
+        Unit* liveVictim = actor ? actor->GetVictim() : nullptr;
+        Guid const liveVictimGuid = liveVictim
+            ? liveVictim->GetObjectGuid().GetRawValue() : 0;
         if (!actor || !motion || !chase || !staleTarget ||
+            !actor->IsInWorld() || !actor->IsAlive() ||
+            !actorIdentity.online || !actorIdentity.alive ||
             actor->GetMap() != &m_map || staleTarget->GetMap() != &m_map ||
-            actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId ||
-            staleTarget->GetObjectGuid() != expected || chase->GetTarget() != staleTarget)
+            actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+            actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
+            liveVictimGuid != expectedVictimGuid ||
+            staleTarget->GetObjectGuid() != expected ||
+            staleTarget->GetMapId() != actorIdentity.mapId ||
+            staleTarget->GetInstanceId() != actorIdentity.instanceId ||
+            chase->GetTarget() != staleTarget)
         {
             CoreCommandResult failed;
             failed.result = ActionResult::Impossible;

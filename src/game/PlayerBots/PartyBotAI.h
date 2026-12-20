@@ -285,10 +285,12 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid expectedVictimGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopStaleChase(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::Guid expectedVictimGuid,
         PartyBotEngine::Guid expectedStaleChaseGuid) const final;
     PartyBotEngine::CoreCommandResult StartStopStaleChase(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::Guid expectedVictimGuid,
         PartyBotEngine::Guid expectedStaleChaseGuid) final;
     PartyBotEngine::CoreCommandResult InspectStopFollowing(
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,

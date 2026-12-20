@@ -1234,26 +1234,34 @@ public:
         return result;
     }
     CoreCommandResult InspectStopStaleChase(
-        CoreCommandContext const& context, Guid expectedStaleChaseGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid,
+        Guid expectedStaleChaseGuid) const override
     {
         ++stopStaleChaseInspectCalls;
         observedStopStaleChaseGuid = expectedStaleChaseGuid;
-        observedStopStaleChaseBotGuid = context.bot.guid;
-        observedStopStaleChaseMapId = context.snapshot.mapId;
-        observedStopStaleChaseNowMs = context.nowMs;
+        observedStopStaleChaseVictimGuid = expectedVictimGuid;
+        observedStopStaleChaseBotGuid = actorIdentity.guid;
+        observedStopStaleChaseMapId = actorIdentity.mapId;
+        observedStopStaleChaseInstanceId = actorIdentity.instanceId;
+        observedStopStaleChaseBotMapId = actorIdentity.botMapId;
+        observedStopStaleChaseBotInstanceId = actorIdentity.botInstanceId;
+        observedStopStaleChaseOnline = actorIdentity.online;
+        observedStopStaleChaseAlive = actorIdentity.alive;
         CoreCommandResult result;
         result.result = stopStaleChaseInspectResult;
         result.reason = stopStaleChaseInspectReason;
         return result;
     }
     CoreCommandResult StartStopStaleChase(
-        CoreCommandContext const& context, Guid expectedStaleChaseGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid,
+        Guid expectedStaleChaseGuid) override
     {
         ++stopStaleChaseStartCalls;
         startedStopStaleChaseGuid = expectedStaleChaseGuid;
-        startedStopStaleChaseBotGuid = context.bot.guid;
+        startedStopStaleChaseVictimGuid = expectedVictimGuid;
+        startedStopStaleChaseBotGuid = actorIdentity.guid;
         CoreCommandResult const current = InspectStopStaleChase(
-            context, expectedStaleChaseGuid);
+            actorIdentity, expectedVictimGuid, expectedStaleChaseGuid);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1264,10 +1272,16 @@ public:
     mutable std::uint32_t stopStaleChaseInspectCalls = 0;
     std::uint32_t stopStaleChaseStartCalls = 0;
     mutable Guid observedStopStaleChaseGuid = 0;
+    mutable Guid observedStopStaleChaseVictimGuid = 0;
     mutable Guid observedStopStaleChaseBotGuid = 0;
     mutable std::uint32_t observedStopStaleChaseMapId = 0;
-    mutable std::uint32_t observedStopStaleChaseNowMs = 0;
+    mutable std::uint32_t observedStopStaleChaseInstanceId = 0;
+    mutable std::uint32_t observedStopStaleChaseBotMapId = 0;
+    mutable std::uint32_t observedStopStaleChaseBotInstanceId = 0;
+    mutable bool observedStopStaleChaseOnline = false;
+    mutable bool observedStopStaleChaseAlive = false;
     Guid startedStopStaleChaseGuid = 0;
+    Guid startedStopStaleChaseVictimGuid = 0;
     Guid startedStopStaleChaseBotGuid = 0;
     ActionResult stopStaleChaseInspectResult = ActionResult::Success;
     char const* stopStaleChaseInspectReason = "stop_stale_chase_live_preflight_passed";
@@ -2267,10 +2281,16 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
     assert(runtime.stopStaleChaseInspectCalls == 3);
     assert(runtime.stopStaleChaseStartCalls == 1);
     assert(runtime.observedStopStaleChaseGuid == bot.chaseTargetGuid);
+    assert(runtime.observedStopStaleChaseVictimGuid == bot.victimGuid);
     assert(runtime.observedStopStaleChaseBotGuid == bot.guid);
     assert(runtime.observedStopStaleChaseMapId == snapshot.mapId);
-    assert(runtime.observedStopStaleChaseNowMs == context.nowMs);
+    assert(runtime.observedStopStaleChaseInstanceId == snapshot.instanceId);
+    assert(runtime.observedStopStaleChaseBotMapId == bot.mapId);
+    assert(runtime.observedStopStaleChaseBotInstanceId == bot.instanceId);
+    assert(runtime.observedStopStaleChaseOnline == bot.online);
+    assert(runtime.observedStopStaleChaseAlive == bot.alive);
     assert(runtime.startedStopStaleChaseGuid == bot.chaseTargetGuid);
+    assert(runtime.startedStopStaleChaseVictimGuid == bot.victimGuid);
     assert(runtime.startedStopStaleChaseBotGuid == bot.guid);
 
     candidate.actionId = 727;

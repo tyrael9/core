@@ -1943,31 +1943,43 @@ for stop_chase_required in \
 done
 
 stop_stale_chase_action="$ROOT/src/game/PlayerBots/Engine/StopStaleChaseAction.h"
+stop_stale_chase_pure_test="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 production_stop_stale_chase_block="$(sed -n '/PartyBotAI::InspectStopStaleChase(/,/PartyBotAI::InspectStopFollowing(/p' "$partybot_ai_source")"
 simulator_stop_stale_chase_block="$(sed -n '/CoreCommandResult InspectStopStaleChase(/,/CoreCommandResult InspectStopFollowing(/p' "$core_combat_simulator_source")"
 stop_stale_chase_fixture="$(sed -n '/bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)/,/bool RunEngineCoreStopChaseSmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+stop_stale_chase_pure_test_block="$(sed -n '/void TestStopStaleChaseActionUsesResolverFreeCommand()/,/void TestStopPointMovementActionUsesResolverFreeCommand()/p' "$stop_stale_chase_pure_test")"
 if ! grep -Fq "InspectStopStaleChase" "$command_runtime" ||
    ! grep -Fq "StartStopStaleChase" "$command_runtime" ||
-   ! grep -Fq "InspectStopStaleChase" "$partybot_ai_header" ||
-   ! grep -Fq "StartStopStaleChase" "$partybot_ai_header" ||
-   ! grep -Fq "PartyBotAI::InspectStopStaleChase" "$partybot_ai_source" ||
-   ! grep -Fq "PartyBotAI::StartStopStaleChase" "$partybot_ai_source" ||
-   ! grep -Fq "InspectStopStaleChase(" <<<"$simulator_stop_stale_chase_block" ||
-   ! grep -Fq "StartStopStaleChase(" <<<"$simulator_stop_stale_chase_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid, Guid) const" "$command_runtime" ||
+   ! grep -Fq "CoreCommandActorIdentity const&, Guid, Guid)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandActorIdentity const& actorIdentity" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity, Guid expectedVictimGuid" <<<"$simulator_stop_stale_chase_block" ||
+   ! grep -Fq "expectedStaleChaseGuid" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "expectedStaleChaseGuid" <<<"$simulator_stop_stale_chase_block" ||
+   ! grep -Fq "liveVictimGuid != expectedVictimGuid" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "liveVictimGuid != expectedVictimGuid" <<<"$simulator_stop_stale_chase_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "actorIdentity.botMapId != actorIdentity.mapId" <<<"$simulator_stop_stale_chase_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "actorIdentity.botInstanceId != actorIdentity.instanceId" <<<"$simulator_stop_stale_chase_block" ||
    ! grep -Fq "MovementExpired(false)" <<<"$production_stop_stale_chase_block" ||
    ! grep -Fq "MovementExpired(false)" <<<"$simulator_stop_stale_chase_block" ||
-   ! grep -Fq "liveVictimGuid != context.bot.victimGuid" <<<"$production_stop_stale_chase_block" ||
-   ! grep -Fq "liveVictimGuid != context.bot.victimGuid" <<<"$simulator_stop_stale_chase_block" ||
    ! grep -Fq "GetThreatManager()" <<<"$production_stop_stale_chase_block" ||
    ! grep -Fq "GetAttackers()" <<<"$production_stop_stale_chase_block" ||
    ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_stale_chase_block" ||
+   ! grep -Fq "observedStopStaleChaseVictimGuid == bot.victimGuid" <<<"$stop_stale_chase_pure_test_block" ||
+   ! grep -Fq "observedStopStaleChaseBotMapId == bot.mapId" <<<"$stop_stale_chase_pure_test_block" ||
+   ! grep -Fq "observedStopStaleChaseBotInstanceId == bot.instanceId" <<<"$stop_stale_chase_pure_test_block" ||
+   ! grep -Fq "observedStopStaleChaseOnline == bot.online" <<<"$stop_stale_chase_pure_test_block" ||
+   ! grep -Fq "observedStopStaleChaseAlive == bot.alive" <<<"$stop_stale_chase_pure_test_block" ||
    [[ "$(grep -Fc '&actionRuntime);' <<<"$stop_stale_chase_fixture")" -ne 4 ]] ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$stop_stale_chase_fixture" ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_stale_chase_action"; then
-    echo "::error::StopStaleChaseAction must be a resolver-free stale-GUID command; current victim and captured Chase target are distinct, and owning-Map hosts must revalidate live state before native expiry."
+   grep -nE 'CoreCommandContext|GetCoreCommandContext|CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_stale_chase_action"; then
+    echo "::error::StopStaleChaseAction must carry detached actor identity plus expected victim/stale-Chase GUIDs; production and simulator hosts must revalidate both live targets, identity, and movement/combat postconditions."
     exit 1
 fi
-echo "[CoreBoundary] PASS: StopStaleChaseAction is resolver-free; owning-Map hosts expire only the captured stale Chase and preserve live victim/combat state."
+echo "[CoreBoundary] PASS: StopStaleChaseAction uses detached actor identity plus two snapshot GUIDs; owning-Map hosts preserve the live victim while expiring only the stale Chase."
 
 chase_target_action="$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
 engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"

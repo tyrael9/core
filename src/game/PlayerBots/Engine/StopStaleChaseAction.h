@@ -63,7 +63,8 @@ protected:
             return Reject(ActionResult::Impossible,
                           "stop_stale_chase_command_runtime_missing");
         return Convert(context.coreActionRuntime->InspectStopStaleChase(
-            context.GetCoreCommandContext(), context.bot.chaseTargetGuid));
+            context.GetCoreCommandActorIdentity(), context.bot.victimGuid,
+            context.bot.chaseTargetGuid));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -76,15 +77,17 @@ protected:
             return Reject(ActionResult::Impossible,
                           "stop_stale_chase_command_runtime_missing");
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
+        Guid const expectedVictimGuid = context.bot.victimGuid;
         Guid const expectedStaleChaseGuid = context.bot.chaseTargetGuid;
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectStopStaleChase(
-                commandContext, expectedStaleChaseGuid);
+                actorIdentity, expectedVictimGuid, expectedStaleChaseGuid);
         if (inspected.result != ActionResult::Success)
             return Convert(inspected);
         return Convert(context.coreActionRuntime->StartStopStaleChase(
-            commandContext, expectedStaleChaseGuid));
+            actorIdentity, expectedVictimGuid, expectedStaleChaseGuid));
     }
 
 private:

@@ -6,8 +6,8 @@
 
 namespace PartyBotEngine
 {
-// Engine carries only the captured victim GUID. The owning-Map host verifies
-// the live Chase and its complete stack before invoking native movement expiry.
+// Engine carries detached actor identity plus the captured victim GUID. The
+// owning-Map host verifies the live Chase and its complete stack before expiry.
 // Expiry may also remove contiguous Follow/Chase generators below the current
 // Chase; unrelated movement is rejected before any Core side effect.
 class StopChaseAction final : public CoreCommandAction

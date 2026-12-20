@@ -94,7 +94,7 @@ public:
 
     // Cancel a native Chase only while it still targets the Bot's live victim.
     // The host owns Chase/Follow stack inspection, movement expiry and combat-state
-    // postconditions; Engine transports only the expected victim GUID.
+    // postconditions; Engine transports detached actor identity plus expected victim GUID.
     virtual CoreCommandResult InspectStopChase(
         CoreCommandActorIdentity const&, Guid) const
     {

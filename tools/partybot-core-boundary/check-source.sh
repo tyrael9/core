@@ -100,15 +100,42 @@ command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
 decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
 engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
+party_coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
+core_command_coordinator_block="$(sed -n '/^class CoreCommandCoordinator$/,/^};/p' "$party_coordinator_header")"
+required_core_command_coordinator_methods=(
+    "bool TryReserve("
+    "bool HasReservation("
+    "bool ReleaseReservation("
+    "void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid)"
+    "std::uint64_t GetEncounterId() const"
+    "std::uint32_t GetEncounterGroupId() const"
+    "std::uint32_t GetEncounterMapId() const"
+    "std::uint32_t GetEncounterInstanceId() const"
+    "bool HasActiveEncounter() const"
+    "void InvalidateSnapshot()"
+)
+if [[ -z "$core_command_coordinator_block" ]] ||
+   ! grep -Fq 'class PartyCoordinator : public CoreCommandCoordinator' "$party_coordinator_header" ||
+   grep -nE 'ObservedDamage|HostileAssignment|Formation|ObserveEncounter|NextActionId|GetReservations|GetReservedAmount|GetReservedThreatImpact|TryAssignHostile' <<<"$core_command_coordinator_block"; then
+    echo "::error::CoreCommandCoordinator must remain a narrow command capability, and PartyCoordinator must implement it."
+    exit 1
+fi
+for method in "${required_core_command_coordinator_methods[@]}"; do
+    if ! grep -Fq "$method" <<<"$core_command_coordinator_block"; then
+        echo "::error::CoreCommandCoordinator is missing method: $method"
+        exit 1
+    fi
+done
 required_command_context_fields=(
     "PartySnapshot const& snapshot"
     "PartyMemberSnapshot const& bot"
-    "PartyCoordinator& coordinator"
+    "CoreCommandCoordinator& coordinator"
     "std::uint32_t nowMs"
 )
 if [[ -z "$core_command_context_block" ]] ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|Player|Unit|Map|Creature|Spell|[*]' <<<"$core_command_context_block"; then
-    echo "::error::CoreCommandContext must not expose Core objects or the borrowed resolver."
+   grep -nE 'CoreActionResolver|CoreActionResolution|Player|Unit|Map|Creature|Spell|[*]' <<<"$core_command_context_block" ||
+   grep -Fq 'PartyCoordinator&' <<<"$core_command_context_block"; then
+    echo "::error::CoreCommandContext must expose only the narrow command coordinator capability, not Core objects or the full PartyCoordinator.";
     exit 1
 fi
 for field in "${required_command_context_fields[@]}"; do

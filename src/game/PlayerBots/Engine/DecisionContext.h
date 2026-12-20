@@ -80,7 +80,7 @@ struct CoreCommandContext
 {
     PartySnapshot const& snapshot;
     PartyMemberSnapshot const& bot;
-    PartyCoordinator& coordinator;
+    CoreCommandCoordinator& coordinator;
     std::uint32_t nowMs;
 };
 

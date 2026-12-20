@@ -1714,7 +1714,7 @@ bool PartyBotAI::StartDirectHeal(
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
         m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
-        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
+        !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
         !CanCastDirectHeal(context, targetGuid, spellId))
         return false;
 
@@ -2028,7 +2028,8 @@ bool PartyBotAI::StartDirectDamage(
         m_activeEngineActionId != actionId ||
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
-        m_pendingDirectDamageActionId)
+        m_pendingDirectDamageActionId || !m_partyCoordinator ||
+        &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()))
         return false;
 
     // Engine evaluation is advisory. Rebuild the complete owning-Map snapshot
@@ -2038,7 +2039,7 @@ bool PartyBotAI::StartDirectDamage(
     context.coordinator.InvalidateSnapshot();
     uint32 const dispatchNowMs = WorldTimer::getMSTime();
     PartySnapshot const* dispatchSnapshot = PartyBotHost::PartySnapshotBuilder::GetOrBuild(
-        me, context.coordinator, dispatchNowMs, 0u);
+        me, *m_partyCoordinator, dispatchNowMs, 0u);
     PartyMemberSnapshot const* dispatchBotSnapshot = dispatchSnapshot
         ? dispatchSnapshot->FindMember(ownerGuid) : nullptr;
     if (!dispatchSnapshot || !dispatchBotSnapshot ||
@@ -2046,7 +2047,7 @@ bool PartyBotAI::StartDirectDamage(
         return false;
 
     DecisionContext dispatchContext(
-        *dispatchSnapshot, *dispatchBotSnapshot, context.coordinator, dispatchNowMs);
+        *dispatchSnapshot, *dispatchBotSnapshot, *m_partyCoordinator, dispatchNowMs);
     if (!context.coordinator.HasActiveEncounter() ||
         context.coordinator.GetEncounterGroupId() !=
             dispatchContext.snapshot.groupId ||
@@ -2070,13 +2071,13 @@ bool PartyBotAI::StartDirectDamage(
         return false;
 
     ThreatImpactBudgetResult const budget = AssessThreatImpactBudget(
-        dispatchContext.snapshot, upperBound.threatImpact, context.coordinator,
+        dispatchContext.snapshot, upperBound.threatImpact, *m_partyCoordinator,
         dispatchContext.nowMs, 250u, nullptr, actionId);
     if (budget.status != ThreatImpactBudgetStatus::Safe)
         return false;
 
     if (!ReserveDirectDamageThreatRows(
-            context.coordinator, ownerGuid, actionId,
+            *m_partyCoordinator, ownerGuid, actionId,
             upperBound.threatImpact, dispatchContext.nowMs))
         return false;
 
@@ -2314,7 +2315,7 @@ bool PartyBotAI::CanCastCrowdControl(
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
         spellId != 118u || !targetGuid || !me->GetMap() ||
-        !m_partyCoordinator || &context.coordinator != m_partyCoordinator.get() ||
+        !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
         !m_partyCoordinator->HasActiveEncounter() ||
         m_partyCoordinatorMapId != me->GetMapId() ||
         m_partyCoordinatorInstanceId != me->GetInstanceId() ||

@@ -26,6 +26,33 @@ struct ThreatReservation {
     std::uint32_t expiresAtMs = 0;
 };
 
+// Narrow capability presented to synchronous Core command hosts. It exposes
+// only command-scoped reservation/lifecycle operations; observation history,
+// assignment, formation and encounter mutation stay private to Engine policy.
+class CoreCommandCoordinator
+{
+public:
+    virtual ~CoreCommandCoordinator() = default;
+
+    virtual bool TryReserve(Reservation const& reservation, std::uint32_t nowMs) = 0;
+    virtual bool HasReservation(ReservationType type, Guid targetGuid,
+                                Guid exceptOwner, std::uint32_t nowMs) = 0;
+    virtual bool ReleaseReservation(ReservationType type, Guid targetGuid,
+                                    Guid ownerGuid) = 0;
+    virtual bool ReleaseReservation(ReservationType type, Guid targetGuid,
+                                    Guid ownerGuid, ActionId actionId,
+                                    std::uint32_t spellId) = 0;
+    virtual void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid) = 0;
+
+    virtual std::uint64_t GetEncounterId() const = 0;
+    virtual std::uint32_t GetEncounterGroupId() const = 0;
+    virtual std::uint32_t GetEncounterMapId() const = 0;
+    virtual std::uint32_t GetEncounterInstanceId() const = 0;
+    virtual bool HasActiveEncounter() const = 0;
+    virtual void InvalidateSnapshot() = 0;
+};
+
+
 enum class EncounterTransitionKind : std::uint8_t { None, Started, Ended };
 
 struct PartyMemberStateChange
@@ -97,10 +124,10 @@ struct EncounterTransition {
     char const* reason = "none";
 };
 
-class PartyCoordinator {
+class PartyCoordinator : public CoreCommandCoordinator {
 public:
-    bool TryReserve(Reservation const& reservation, std::uint32_t nowMs);
-    bool HasReservation(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
+    bool TryReserve(Reservation const& reservation, std::uint32_t nowMs) override;
+    bool HasReservation(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs) override;
     std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
     static std::uint32_t const MaxObservedDamageEvents = 128;
     static std::uint32_t const MaxObservedDamageWindowMs = 8000;
@@ -118,9 +145,9 @@ public:
     bool ReleaseReservationsForTarget(Guid targetGuid);
     // Reconcile Heal rows against the live same-Map Group roster on the Map thread.
     bool ReconcileHealReservationsForMembers(std::vector<Guid> const& memberGuids);
-    bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid);
+    bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid) override;
     bool ReleaseReservation(ReservationType type, Guid targetGuid, Guid ownerGuid,
-                            ActionId actionId, std::uint32_t spellId);
+                            ActionId actionId, std::uint32_t spellId) override;
 
     // Explicit, encounter-scoped one-owner-per-hostile claims. Different
     // hostiles may be split across Tank owners; one hostile cannot be claimed
@@ -163,7 +190,7 @@ public:
     float GetReservedThreatImpact(Guid hostileGuid, Guid threatOwnerGuid,
                                   ThreatActionId exceptActionId, std::uint32_t nowMs) const;
     void ReleaseThreatAction(ThreatActionId actionId);
-    void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid);
+    void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid) override;
     std::size_t GetThreatReservationCount() const { return m_threatReservations.size(); }
 
     // One map/instance-scoped encounter lifecycle shared by every bot in the party.
@@ -188,18 +215,18 @@ public:
     static std::uint32_t const HardMaxImportantTraceEvents = 1024;
     void ConfigureEncounterTraceBudget(std::uint32_t detailLimit,
                                        std::uint32_t importantLimit);
-    std::uint64_t GetEncounterId() const { return m_encounterId; }
-    std::uint32_t GetEncounterGroupId() const { return m_encounterGroupId; }
-    std::uint32_t GetEncounterMapId() const { return m_encounterMapId; }
-    std::uint32_t GetEncounterInstanceId() const { return m_encounterInstanceId; }
+    std::uint64_t GetEncounterId() const override { return m_encounterId; }
+    std::uint32_t GetEncounterGroupId() const override { return m_encounterGroupId; }
+    std::uint32_t GetEncounterMapId() const override { return m_encounterMapId; }
+    std::uint32_t GetEncounterInstanceId() const override { return m_encounterInstanceId; }
     std::uint32_t GetEncounterElapsedMs(std::uint32_t nowMs) const {
         return m_encounterActive ? nowMs - m_encounterStartedAtMs : 0;
     }
-    bool HasActiveEncounter() const { return m_encounterActive; }
+    bool HasActiveEncounter() const override { return m_encounterActive; }
 
     std::uint32_t NextSnapshotEpoch();
     void SetSnapshot(PartySnapshot snapshot);
-    void InvalidateSnapshot() { m_hasSnapshot = false; }
+    void InvalidateSnapshot() override { m_hasSnapshot = false; }
     PartySnapshot const* GetSnapshotIfFresh(std::uint32_t nowMs, std::uint32_t maxAgeMs) const;
 
 private:

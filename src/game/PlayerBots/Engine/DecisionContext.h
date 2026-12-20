@@ -6,7 +6,6 @@
 
 namespace PartyBotEngine {
 class CoreCommandRuntime;
-class CoreActionResolver;
 struct DecisionContext;
 class ActionContinuationSink;
 class ValueCache;
@@ -74,7 +73,7 @@ public:
 };
 
 // Resolver-free host view of the current policy state. It deliberately omits
-// EngineActionObserver, continuation/cache internals and CoreActionResolver.
+// EngineActionObserver, continuation/cache internals or Core objects.
 // References are valid only for the synchronous command call; host code must
 // not retain this view or use it as a cross-Map object handle.
 struct CoreCommandContext
@@ -93,13 +92,12 @@ struct DecisionContext {
                     EngineActionObserver* actionObserver = nullptr,
                     ActionContinuationSink const* continuationSink = nullptr,
                     CoreCommandRuntime* actionRuntime = nullptr,
-                    CoreActionResolver* objectResolver = nullptr,
                     BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
                     std::uint32_t resolvedBehaviorStateElapsedMs = 0)
         : snapshot(partySnapshot), bot(botSnapshot), coordinator(partyCoordinator),
           nowMs(timeMs), reservationTrace(traceSink), valueCache(decisionValueCache),
           engineActionObserver(actionObserver), continuationSink(continuationSink),
-          coreActionRuntime(actionRuntime), coreActionResolver(objectResolver),
+          coreActionRuntime(actionRuntime),
           botBehaviorState(resolvedBehaviorState == BotBehaviorState::Unknown
               ? ResolveBotBehaviorState(partySnapshot, botSnapshot) : resolvedBehaviorState),
           botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
@@ -122,15 +120,12 @@ struct DecisionContext {
     ActionContinuationSink const* continuationSink;
     // Scalar command bridge. It never transports Core object pointers.
     CoreCommandRuntime* coreActionRuntime;
-    // Separate synchronous object resolver for the remaining object-dependent
-    // actions. Its borrowed result is scoped to Execute on the owning Map thread.
-    CoreActionResolver* coreActionResolver;
     CoreCommandContext GetCoreCommandContext() const
     {
         return CoreCommandContext{snapshot, bot, coordinator, nowMs};
     }
     // Convenience conversion for host calls; the resulting view never carries
-    // the object resolver or any other Engine execution plumbing.
+    // Core objects or other Engine execution plumbing.
     operator CoreCommandContext() const { return GetCoreCommandContext(); }
     BotBehaviorState botBehaviorState;
     std::uint32_t botBehaviorStateElapsedMs;

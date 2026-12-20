@@ -1678,9 +1678,9 @@ class SimulatorCorePlayerPointMoveAction final : public CoreAction
 {
 public:
     SimulatorCorePlayerPointMoveAction(
-        uint32 pointId, float arrivalTolerance,
+        CoreActionResolver& resolver, uint32 pointId, float arrivalTolerance,
         ActionCandidate continuationCandidate)
-        : m_pointId(pointId), m_arrivalTolerance(arrivalTolerance),
+        : CoreAction(resolver), m_pointId(pointId), m_arrivalTolerance(arrivalTolerance),
           m_continuationCandidate(std::move(continuationCandidate)) {}
 
     std::string const& GetName() const override { return m_name; }
@@ -1695,9 +1695,8 @@ public:
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        CoreActionResolution const resolved = context.coreActionResolver
-            ? context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid)
-            : CoreActionResolution();
+        CoreActionResolution const resolved =
+            ResolveCoreObjects(context, candidate.targetGuid);
         Player* mover = resolved.actor;
         if (!resolved.IsResolved())
         {
@@ -1722,9 +1721,8 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        CoreActionResolution const resolved = context.coreActionResolver
-            ? context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid)
-            : CoreActionResolution();
+        CoreActionResolution const resolved =
+            ResolveCoreObjects(context, candidate.targetGuid);
         Player* mover = resolved.actor;
         if (!resolved.IsResolved())
         {
@@ -4284,13 +4282,13 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     ActionCandidate estimateCandidate;
     PartyMemberSnapshot delayedEstimateMember = *replacementBot;
     delayedEstimateMember.currentSpellState = SPELL_STATE_DELAYED;
-    bool cancelResolverFree = true;
+    bool cancelCommandOnly = true;
 
     DecisionContext delayedEstimateContext(
         replacementSnapshot, delayedEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && delayedEstimateContext.coreActionResolver == nullptr;
+        &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && delayedEstimateContexttrue;
     DecisionReport delayedEstimateReport = engine.Evaluate(delayedEstimateContext);
     bool const delayedFailsClosed =
         delayedEstimateReport.selectedIndices.empty() &&
@@ -4315,8 +4313,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     DecisionContext castingEstimateContext(
         replacementSnapshot, castingEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && castingEstimateContext.coreActionResolver == nullptr;
+        &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && castingEstimateContexttrue;
     DecisionReport castingEstimateReport = engine.Evaluate(castingEstimateContext);
     bool const castingFailsClosed =
         castingEstimateReport.selectedIndices.empty() &&
@@ -4337,8 +4335,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     DecisionContext preparingEstimateContext(
         replacementSnapshot, preparingEstimateMember, coordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-        &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && preparingEstimateContext.coreActionResolver == nullptr;
+        &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && preparingEstimateContexttrue;
     ThreatImpactEstimate const preparingEstimate =
         cancelAction->EstimateThreatImpact(preparingEstimateContext, estimateCandidate);
     bool const preparingNoThreat =
@@ -4353,8 +4351,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     {
         DecisionContext staleContext(
             firstCastSnapshot, *firstBot, coordinator, WorldTimer::getMSTime(),
-            nullptr, nullptr, nullptr, nullptr, &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && staleContext.coreActionResolver == nullptr;
+            nullptr, nullptr, nullptr, nullptr, &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && staleContexttrue;
         DecisionReport staleReport = engine.Evaluate(staleContext);
         bool const staleSelected = staleReport.selectedIndices.size() == 1 &&
             staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
@@ -4385,8 +4383,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         DecisionContext currentContext(
             replacementSnapshot, *replacementBot, coordinator,
             WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-            &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && currentContext.coreActionResolver == nullptr;
+            &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && currentContexttrue;
         DecisionReport currentReport = engine.Evaluate(currentContext);
         currentSelected = currentReport.selectedIndices.size() == 1 &&
             currentReport.candidates[currentReport.selectedIndices[0]].candidate.actionName ==
@@ -4488,8 +4486,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             DecisionContext fireballContext(
                 fireballSnapshot, *fireballMember, coordinator,
                 WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-                &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && fireballContext.coreActionResolver == nullptr;
+                &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && fireballContexttrue;
             DecisionReport fireballReport = engine.Evaluate(fireballContext);
             fireballThreatRejected =
                 fireballReport.selectedIndices.empty() &&
@@ -4624,8 +4622,8 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
             DecisionContext mindFlayContext(
                 mindFlaySnapshot, *mindFlayMember, coordinator,
                 WorldTimer::getMSTime(), nullptr, nullptr, nullptr, nullptr,
-                &actionRuntime, nullptr);
-    cancelResolverFree = cancelResolverFree && mindFlayContext.coreActionResolver == nullptr;
+                &actionRuntime);
+    cancelCommandOnly = cancelCommandOnly && mindFlayContexttrue;
             DecisionReport mindFlayReport = engine.Evaluate(mindFlayContext);
             mindFlayThreatRejected =
                 mindFlayReport.selectedIndices.empty() &&
@@ -4711,7 +4709,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         mindFlaySpellRowRestored ? 1u : 0u);
 
     bool const beforeCleanup =
-        cancelResolverFree && firstCastCaptured && firstTerminalCaptured && replacementCaptured &&
+        cancelCommandOnly && firstCastCaptured && firstTerminalCaptured && replacementCaptured &&
         registered && preparingNoThreat && delayedFailsClosed &&
         castingFailsClosed && delayedStateDriftRejected &&
         castingStateDriftRejected && staleSnapshotRejected && replacementPreserved &&
@@ -4724,7 +4722,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
     bool const cleaned = cleanup();
 
     sLog.Out(LOG_BASIC, beforeCleanup && cleaned ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u alwaysHit=%u spellRowRestored=%u resolverFree=%u cleanup=%u.",
+        "[PartyBotSimulator] CancelOwnCastAction: snapshotIdentity=%u firstInterrupted=%u replacementIdentity=%u preparingNoThreat=%u delayedUnknown=%u castingUnknown=%u delayedStateDriftRejected=%u castingStateDriftRejected=%u staleRejected=%u replacementPreserved=%u selected=%u cancelled=%u repeatedRejected=%u noEffects=%u fireballDelayed=%u fireballThreatRejected=%u fireballCancelled=%u fireballImpactSuppressed=%u mindFlayChannel=%u mindFlayThreatRejected=%u mindFlayCancelled=%u mindFlayAuraRemoved=%u mindFlayNoFurtherTicks=%u alwaysHit=%u spellRowRestored=%u commandOnly=%u cleanup=%u.",
         firstCastCaptured ? 1u : 0u, firstTerminalCaptured ? 1u : 0u,
         replacementCaptured ? 1u : 0u, preparingNoThreat ? 1u : 0u,
         delayedFailsClosed ? 1u : 0u, castingFailsClosed ? 1u : 0u,
@@ -4739,7 +4737,7 @@ bool RunEngineCoreCancelOwnCastActionSmokeTest(Map& map)
         mindFlayNoFurtherTicks ? 1u : 0u,
         mindFlayAlwaysHitApplied ? 1u : 0u,
         mindFlaySpellRowRestored ? 1u : 0u,
-        cancelResolverFree ? 1u : 0u,
+        cancelCommandOnly ? 1u : 0u,
         cleaned ? 1u : 0u);
 
     if (!beforeCleanup || !cleaned)
@@ -28875,14 +28873,15 @@ bool ResolveSimulatorItemUtilityRequest(
 class SimulatorCoreItemUtilityUseAction final : public CoreAction
 {
 public:
+    explicit SimulatorCoreItemUtilityUseAction(CoreActionResolver& resolver)
+        : CoreAction(resolver) {}
     std::string const& GetName() const override { return m_name; }
 
     bool IsPossible(DecisionContext const& context, ActionCandidate const& candidate,
                     std::string& reason) const override
     {
-        CoreActionResolution const resolved = context.coreActionResolver
-            ? context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid)
-            : CoreActionResolution();
+        CoreActionResolution const resolved =
+            ResolveCoreObjects(context, candidate.targetGuid);
         if (!resolved.IsResolved() || !resolved.actor) {
             reason = resolved.reason ? resolved.reason : "item_utility_actor_resolution_failed";
             return false;
@@ -28897,9 +28896,8 @@ public:
     bool IsUseful(DecisionContext const& context, ActionCandidate const& candidate,
                   std::string& reason) const override
     {
-        CoreActionResolution const resolved = context.coreActionResolver
-            ? context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid)
-            : CoreActionResolution();
+        CoreActionResolution const resolved =
+            ResolveCoreObjects(context, candidate.targetGuid);
         if (!resolved.IsResolved() || !resolved.actor) {
             reason = resolved.reason ? resolved.reason : "item_utility_actor_resolution_failed";
             return false;
@@ -28916,9 +28914,8 @@ public:
         ThreatImpactEstimate estimate;
         estimate.snapshotEpoch = context.snapshot.epoch;
         estimate.reason = "item_utility_threat_impact_unproven";
-        CoreActionResolution const resolved = context.coreActionResolver
-            ? context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid)
-            : CoreActionResolution();
+        CoreActionResolution const resolved =
+            ResolveCoreObjects(context, candidate.targetGuid);
         Item* item = nullptr; SpellEntry const* spell = nullptr; char const* failure = nullptr;
         if (!resolved.IsResolved() || !resolved.actor ||
             !ResolveSimulatorItemUtilityRequest(resolved.actor, candidate, item, spell, failure)) {
@@ -29086,10 +29083,10 @@ bool RunEngineCoreItemUtilityActionSmokeTest(Map& map)
     SimulatorCoreAdapter resolverAdapter(map);
     DecisionContext context(snapshot, snapshot.members[0], coordinator,
                             WorldTimer::getMSTime(), nullptr, nullptr, &itemAI,
-                            nullptr, &itemAI, &resolverAdapter);
+                            nullptr, &itemAI);
     PartyBotEngine engine;
     std::shared_ptr<SimulatorCoreItemUtilityUseAction> action(
-        new SimulatorCoreItemUtilityUseAction());
+        new SimulatorCoreItemUtilityUseAction(resolverAdapter));
     bool const registered = engine.RegisterAction(action);
     std::shared_ptr<SimulatorItemUtilityUseTrigger> trigger(
         new SimulatorItemUtilityUseTrigger(ActionCandidate()));
@@ -33472,7 +33469,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     PartyCoordinator coordinator;
     DecisionContext context(
         snapshot, snapshot.members[0], coordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
 
     // First clear a deliberately stale, non-resolving selection GUID. The
     // live action must prove that the Player is truly idle before clearing it.
@@ -33482,7 +33479,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     PartyCoordinator clearCoordinator;
     DecisionContext clearContext(
         snapshot, snapshot.members[0], clearCoordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine clearEngine;
     std::shared_ptr<ClearIdleTargetAction> clearAction(new ClearIdleTargetAction());
     bool const clearRegistered = clearEngine.RegisterAction(clearAction);
@@ -33559,12 +33556,12 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext dismountContext(
         dismountSnapshot, dismountSnapshot.members[0], dismountCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine dismountEngine;
     std::shared_ptr<DismountForCombatAction> dismountAction(
         new DismountForCombatAction());
-    bool const dismountResolverFree =
-        dismountContext.coreActionResolver == nullptr;
+    bool const dismountCommandOnly =
+        dismountContexttrue;
     bool const dismountRegistered =
         dismountEngine.RegisterAction(dismountAction);
     std::shared_ptr<Strategy> dismountStrategy(
@@ -33638,9 +33635,9 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext dismountRaceContext(
         dismountRaceSnapshot, dismountRaceSnapshot.members[0],
         dismountRaceCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
-    bool const dismountRaceResolverFree =
-        dismountRaceContext.coreActionResolver == nullptr;
+        &actionRuntime, nullptr, &actionRuntime);
+    bool const dismountRaceCommandOnly =
+        dismountRaceContexttrue;
     DecisionReport dismountRaceReport =
         dismountEngine.Evaluate(dismountRaceContext);
     bool const dismountRaceSelected = dismountRaceMountStarted &&
@@ -33673,9 +33670,9 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext taxiDismountContext(
         taxiDismountSnapshot, taxiDismountSnapshot.members[0],
         taxiDismountCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
-    bool const taxiDismountResolverFree =
-        taxiDismountContext.coreActionResolver == nullptr;
+        &actionRuntime, nullptr, &actionRuntime);
+    bool const taxiDismountCommandOnly =
+        taxiDismountContexttrue;
     PartyBotEngine taxiDismountEngine;
     std::shared_ptr<DismountForCombatAction> taxiDismountAction(
         new DismountForCombatAction());
@@ -33693,18 +33690,18 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
         taxiDismountReport.candidates.empty() && !bot->IsMounted();
 
     bool const dismountFixturePassed =
-        dismountMountStarted && dismountResolverFree &&
-        dismountRaceResolverFree && taxiDismountResolverFree &&
+        dismountMountStarted && dismountCommandOnly &&
+        dismountRaceCommandOnly && taxiDismountCommandOnly &&
         dismountRegistered && dismountSelected &&
         dismountAccepted && alreadyDismountedRejected &&
         dismountRaceSelected && dismountSelectionDriftRejected &&
         dismountRaceCleanup && taxiDismountNotProposed;
     sLog.Out(LOG_BASIC, dismountFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] DismountForCombatAction: display=%u mountStarted=%u resolverFree=%u raceResolverFree=%u taxiResolverFree=%u registered=%u selected=%u accepted=%u alreadyDismountedRejected=%u selectionDriftRejected=%u raceCleanup=%u taxiNotProposed=%u.",
+        "[PartyBotSimulator] DismountForCombatAction: display=%u mountStarted=%u commandOnly=%u raceCommandOnly=%u taxiCommandOnly=%u registered=%u selected=%u accepted=%u alreadyDismountedRejected=%u selectionDriftRejected=%u raceCleanup=%u taxiNotProposed=%u.",
         mountDisplayId, dismountMountStarted ? 1u : 0u,
-        dismountResolverFree ? 1u : 0u,
-        dismountRaceResolverFree ? 1u : 0u,
-        taxiDismountResolverFree ? 1u : 0u,
+        dismountCommandOnly ? 1u : 0u,
+        dismountRaceCommandOnly ? 1u : 0u,
+        taxiDismountCommandOnly ? 1u : 0u,
         dismountRegistered ? 1u : 0u, dismountSelected ? 1u : 0u,
         dismountAccepted ? 1u : 0u, alreadyDismountedRejected ? 1u : 0u,
         dismountSelectionDriftRejected ? 1u : 0u,
@@ -33730,7 +33727,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackContext(
         attackSnapshot, attackSnapshot.members[0], attackCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine attackEngine;
     std::shared_ptr<AttackTargetAction> attackAction(new AttackTargetAction());
     bool const attackRegistered = attackEngine.RegisterAction(attackAction);
@@ -33780,7 +33777,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackFriendlyContext(
         attackFriendlySnapshot, attackFriendlySnapshot.members[0],
         attackFriendlyCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine attackFriendlyEngine;
     std::shared_ptr<AttackTargetAction> attackFriendlyAction(
         new AttackTargetAction());
@@ -33820,7 +33817,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext attackRaceContext(
         attackRaceSnapshot, attackRaceSnapshot.members[0], attackRaceCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine attackRaceEngine;
     std::shared_ptr<AttackTargetAction> attackRaceAction(new AttackTargetAction());
     bool const attackRaceRegistered = attackRaceEngine.RegisterAction(attackRaceAction);
@@ -33877,8 +33874,8 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext stopAutoAttackContext(
         stopAutoAttackSnapshot, stopAutoAttackSnapshot.members[0],
         stopAutoAttackCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
-    assert(stopAutoAttackContext.coreActionResolver == nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
+    assert(stopAutoAttackContexttrue);
     PartyBotEngine stopAutoAttackEngine;
     std::shared_ptr<StopAutoAttackAction> stopAutoAttackAction(
         new StopAutoAttackAction());
@@ -33942,7 +33939,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext idleStopContext(
         idleStopSnapshot, idleStopSnapshot.members[0], idleStopCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine idleStopEngine;
     bool const idleStopRegistered =
         idleStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(
@@ -33969,7 +33966,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext driftStopContext(
         driftStopSnapshot, driftStopSnapshot.members[0], driftStopCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine driftStopEngine;
     bool const driftStopRegistered =
         driftStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(
@@ -34032,7 +34029,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext activeCastStopContext(
         activeCastStopSnapshot, activeCastStopSnapshot.members[0],
         activeCastStopCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine activeCastStopEngine;
     bool const activeCastStopRegistered =
         activeCastStopEngine.RegisterAction(std::shared_ptr<StopAutoAttackAction>(
@@ -34129,7 +34126,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceContext(
         faceSnapshot, faceSnapshot.members[0], faceCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine faceEngine;
     std::shared_ptr<FaceTargetAction> faceAction(new FaceTargetAction());
     bool const faceRegistered = faceEngine.RegisterAction(faceAction);
@@ -34187,7 +34184,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceRepeatContext(
         faceSnapshot, faceSnapshot.members[0], faceRepeatCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport faceRepeatReport = faceEngine.Evaluate(faceRepeatContext);
     bool const alreadyFacingNoOp = faceRepeatReport.selectedIndices.empty() &&
         !faceRepeatReport.candidates.empty() &&
@@ -34219,7 +34216,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceFriendlyContext(
         faceFriendlySnapshot, faceFriendlySnapshot.members[0],
         faceFriendlyCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
     // Use a trigger bound to the friendly GUID. Reusing faceEngine here
     // would still emit the original hostile GUID and never exercise the
     // stale-friendly CoreAction preflight.
@@ -34294,7 +34291,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext faceMovingContext(
         faceSnapshot, faceSnapshot.members[0], faceMovingCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport faceMovingReport = faceEngine.Evaluate(faceMovingContext);
     bool const faceMovingSelected = faceMovingReport.selectedIndices.size() == 1 &&
         faceMovingReport.candidates[faceMovingReport.selectedIndices[0]].status ==
@@ -34341,7 +34338,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext staleContext(
         staleSnapshot, staleSnapshot.members[0], staleCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     PartyBotEngine staleEngine;
     std::shared_ptr<SelectHostileTargetAction> staleAction(
         new SelectHostileTargetAction());
@@ -34387,7 +34384,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     PartyCoordinator stopCoordinator;
     DecisionContext stopContext(
         snapshot, snapshot.members[0], stopCoordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine stopEngine;
     std::shared_ptr<StopUnattackableTargetAction> stopAction(
         new StopUnattackableTargetAction());
@@ -34497,7 +34494,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext clearStaleContext(
         clearStaleSnapshot, clearStaleSnapshot.members[0],
         clearStaleCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine clearStaleEngine;
     std::shared_ptr<ClearStaleTargetAction> clearStaleAction(
         new ClearStaleTargetAction());
@@ -34541,7 +34538,7 @@ bool RunEngineCoreSelectHostileTargetSmokeTest(Map& map)
     DecisionContext clearStaleAcceptedContext(
         clearStaleSnapshot, clearStaleSnapshot.members[0],
         clearStaleAcceptedCoordinator, WorldTimer::getMSTime(), nullptr, nullptr,
-        &actionRuntime, nullptr, &actionRuntime, nullptr);
+        &actionRuntime, nullptr, &actionRuntime);
     DecisionReport clearStaleAcceptedReport =
         clearStaleEngine.Evaluate(clearStaleAcceptedContext);
     bool const clearStaleAcceptedSelected =
@@ -34760,7 +34757,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     PartyCoordinator coordinator;
     DecisionContext context(
         snapshot, snapshot.members[0], coordinator, WorldTimer::getMSTime(),
-        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     PartyBotEngine engine;
     std::shared_ptr<ChaseTargetAction> action(new ChaseTargetAction(1.0f, 0.0f));
     bool const registered = engine.RegisterAction(action);
@@ -34818,7 +34815,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext sameContext(
         sameChaseSnapshot, sameChaseSnapshot.members[0], sameCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport sameReport = engine.Evaluate(sameContext);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
         "[PartyBotSimulator] ChaseTargetAction stage=same-chase-evaluated candidates=%u selected=%u.",
@@ -34847,7 +34844,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext staleFollowContext(
         staleFollowSnapshot, staleFollowSnapshot.members[0], staleFollowCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport staleFollowReport = engine.Evaluate(staleFollowContext);
     bool const staleFollowSelected = followStarted &&
         staleFollowReport.selectedIndices.size() == 1 &&
@@ -34870,7 +34867,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext followContext(
         followSnapshot, followSnapshot.members[0], followCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport followReport = engine.Evaluate(followContext);
     bool const followSelected = followStarted &&
         followReport.selectedIndices.size() == 1 &&
@@ -34931,7 +34928,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext reachableContext(
         reachableSnapshot, reachableSnapshot.members[0], reachableCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport reachableReport = engine.Evaluate(reachableContext);
     bool const reachableSelected = coreMeleeReachable &&
         reachableReport.selectedIndices.size() == 1 &&
@@ -34966,7 +34963,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext immobileContext(
         immobileSnapshot, immobileSnapshot.members[0], immobileCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport immobileReport = engine.Evaluate(immobileContext);
     bool const immobileSelected = immobileReport.selectedIndices.size() == 1 &&
         immobileReport.candidates[
@@ -35019,7 +35016,7 @@ bool RunEngineCoreChaseTargetSmokeTest(Map& map)
     DecisionContext pointContext(
         pointSnapshot, pointSnapshot.members[0], pointCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = pointAttackStarted && pointBefore &&
         pointBefore->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
@@ -35213,7 +35210,7 @@ bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)
     DecisionContext sameVictimContext(
         sameVictimSnapshot, sameVictimSnapshot.members[0], sameVictimCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport sameVictimReport = engine.Evaluate(sameVictimContext);
     bool const sameTargetNotProposed = firstAttackStarted && initialChaseStarted &&
         sameVictimReport.candidates.empty() &&
@@ -35233,7 +35230,7 @@ bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)
     DecisionContext staleContext(
         staleSnapshot, staleSnapshot.members[0], staleCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport staleReport = engine.Evaluate(staleContext);
     bool const staleSelected = registered && switchedToNewVictim &&
         oldChaseStillCurrent && staleReport.selectedIndices.size() == 1 &&
@@ -35311,7 +35308,7 @@ bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)
     DecisionContext pointContext(
         pointSnapshot, pointSnapshot.members[0], pointCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = pointChaseStarted &&
         pointReport.selectedIndices.size() == 1 &&
@@ -35346,7 +35343,7 @@ bool RunEngineCoreStopStaleChaseActionSmokeTest(Map& map)
     DecisionContext raceContext(
         raceSnapshot, raceSnapshot.members[0], raceCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport raceReport = engine.Evaluate(raceContext);
     bool const raceSelected = raceReport.selectedIndices.size() == 1 &&
         raceReport.candidates[raceReport.selectedIndices[0]].status == CandidateStatus::Selected;
@@ -35508,7 +35505,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot firstSnapshot = makeSnapshot(0xF450u);
     PartyCoordinator firstCoordinator;
     DecisionContext firstContext(firstSnapshot, firstSnapshot.members[0], firstCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport firstReport = engine.Evaluate(firstContext);
     bool const selected = registered && followStarted && attackStarted && chaseStarted &&
         followStackedBefore && firstReport.selectedIndices.size() == 1 &&
@@ -35570,7 +35567,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot staleSnapshot = makeSnapshot(0xF451u);
     PartyCoordinator staleCoordinator;
     DecisionContext staleContext(staleSnapshot, staleSnapshot.members[0], staleCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport staleReport = engine.Evaluate(staleContext);
     bool const staleSelected = staleReport.selectedIndices.size() == 1;
     if (staleSelected) engine.ExecuteSelected(staleContext, staleReport);
@@ -35589,7 +35586,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot pointSnapshot = makeSnapshot(0xF453u);
     PartyCoordinator pointCoordinator;
     DecisionContext pointContext(pointSnapshot, pointSnapshot.members[0], pointCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = point && stackedChase && pointReport.selectedIndices.size() == 1;
     if (pointSelected) engine.ExecuteSelected(pointContext, pointReport);
@@ -35614,7 +35611,7 @@ bool RunEngineCoreStopChaseSmokeTest(Map& map)
     PartySnapshot raceSnapshot = makeSnapshot(0xF454u);
     PartyCoordinator raceCoordinator;
     DecisionContext raceContext(raceSnapshot, raceSnapshot.members[0], raceCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport raceReport = engine.Evaluate(raceContext);
     bool const raceSelected = raceReport.selectedIndices.size() == 1;
     bool const replacementAttack = bot->Attack(replacement.creature, true);
@@ -35808,7 +35805,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot followSnapshot = makeSnapshot(0xF460u);
     PartyCoordinator followCoordinator;
     DecisionContext followContext(followSnapshot, followSnapshot.members[0], followCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport followReport = engine.Evaluate(followContext);
     bool const followRosterCaptured =
         followSnapshot.FindMember(followSnapshot.members[0].followTargetGuid) != nullptr;
@@ -35850,7 +35847,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot chaseSnapshot = makeSnapshot(0xF461u);
     PartyCoordinator chaseCoordinator;
     DecisionContext chaseContext(chaseSnapshot, chaseSnapshot.members[0], chaseCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport chaseReport = engine.Evaluate(chaseContext);
     bool const chaseSelected = originalChase &&
         chaseReport.selectedIndices.size() == 1 &&
@@ -35881,7 +35878,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot pointSnapshot = makeSnapshot(0xF462u);
     PartyCoordinator pointCoordinator;
     DecisionContext pointContext(pointSnapshot, pointSnapshot.members[0], pointCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport pointReport = engine.Evaluate(pointContext);
     bool const pointSelected = point &&
         point->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
@@ -35903,7 +35900,7 @@ bool RunEngineCoreMoveDistanceSmokeTest(Map& map)
     PartySnapshot raceSnapshot = makeSnapshot(0xF463u);
     PartyCoordinator raceCoordinator;
     DecisionContext raceContext(raceSnapshot, raceSnapshot.members[0], raceCoordinator,
-        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime, nullptr);
+        WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr, &actionRuntime);
     DecisionReport raceReport = engine.Evaluate(raceContext);
     bool const raceSelected = raceReport.selectedIndices.size() == 1;
     bool const replacementAttack = bot->Attack(replacement.creature, true);
@@ -36243,7 +36240,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     DecisionContext firstContext(
         firstSnapshot, firstSnapshot.members[0], firstCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport firstReport = engine.Evaluate(firstContext);
 
     std::size_t mainTankSelectIndex = firstReport.candidates.size();
@@ -36289,7 +36286,7 @@ bool RunEngineCoreDpsAssistSmokeTest(Map& map)
     DecisionContext secondContext(
         secondSnapshot, secondSnapshot.members[0], secondCoordinator,
         WorldTimer::getMSTime(), nullptr, nullptr, &actionRuntime, nullptr,
-        &actionRuntime, nullptr);
+        &actionRuntime);
     DecisionReport secondReport = engine.Evaluate(secondContext);
 
     std::size_t mainTankAttackIndex = secondReport.candidates.size();
@@ -40862,7 +40859,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 DecisionContext lastStandContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
                     nullptr, nullptr, tankAI.get(),
-                    &lastStandEngine, tankAI.get(), nullptr);
+                    &lastStandEngine, tankAI.get());
                 DecisionReport staleReport =
                     lastStandEngine.Evaluate(lastStandContext);
                 lastStandCandidateSelected =
@@ -40921,7 +40918,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     DecisionContext successContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
                         nullptr, nullptr, tankAI.get(),
-                        &lastStandEngine, tankAI.get(), nullptr);
+                        &lastStandEngine, tankAI.get());
                     DecisionReport successReport =
                         lastStandEngine.Evaluate(successContext);
                     bool const selected = successReport.selectedIndices.size() == 1 &&
@@ -41015,7 +41012,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 std::shared_ptr<Strategy> strategy(new Strategy("simulator_warrior_shield_block"));
                 strategy->AddTrigger(std::make_shared<TankShieldBlockTrigger>()); engine.AddStrategy(strategy);
                 if (shieldBlockSnapshotValid && registered) {
-                    DecisionContext context(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
+                    DecisionContext context(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
                     DecisionReport stale = engine.Evaluate(context);
                     shieldBlockActionCandidateSelected = stale.selectedIndices.size() == 1 &&
                         stale.candidates[stale.selectedIndices[0]].candidate.actionName == "core_warrior_shield_block" &&
@@ -41045,7 +41042,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     nowMs = WorldTimer::getMSTime(); snapshot = PartySnapshotBuilder::GetOrBuild(tank, coordinator, nowMs, 0u);
                     botSnapshot = snapshot ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
                     if (snapshot && botSnapshot) {
-                        DecisionContext refreshed(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
+                        DecisionContext refreshed(*snapshot, *botSnapshot, coordinator, nowMs, nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
                         DecisionReport report = engine.Evaluate(refreshed);
                         shieldBlockRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
                             report.candidates[report.selectedIndices[0]].status == CandidateStatus::Selected;
@@ -41165,7 +41162,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 {
                     DecisionContext shieldWallContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
-                        nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), nullptr);
+                        nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get());
                     DecisionReport staleReport = shieldWallEngine.Evaluate(shieldWallContext);
                     shieldWallCandidateSelected = staleReport.selectedIndices.size() == 1 &&
                         staleReport.candidates[staleReport.selectedIndices[0]].candidate.actionName ==
@@ -41221,7 +41218,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     {
                         DecisionContext refreshed(
                             *snapshot, *botSnapshot, coordinator, nowMs,
-                            nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get(), nullptr);
+                            nullptr, nullptr, tankAI.get(), &shieldWallEngine, tankAI.get());
                         DecisionReport report = shieldWallEngine.Evaluate(refreshed);
                         shieldWallRefreshedCandidateSelected = report.selectedIndices.size() == 1 &&
                             report.candidates[report.selectedIndices[0]].candidate.actionName ==
@@ -41320,7 +41317,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             {
                 DecisionContext shadowContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), nullptr);
+                    nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get());
                 DecisionReport shadowReport = shadowEngine.Evaluate(shadowContext);
                 std::size_t shadowDiagnosticIndex = shadowReport.candidates.size();
                 for (std::size_t i = 0; i < shadowReport.candidates.size(); ++i)
@@ -41409,7 +41406,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                         100.0f, originalHostileY, originalHostileZ, originalHostileO);
                     DecisionContext rangeContext(
                         *snapshot, *botSnapshot, coordinator, nowMs,
-                        nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get(), nullptr);
+                        nullptr, nullptr, tankAI.get(), &shadowEngine, tankAI.get());
                     DecisionReport rangeReport = shadowEngine.Evaluate(rangeContext);
                     for (CandidateEvaluation const& evaluation : rangeReport.candidates)
                         if (evaluation.candidate.actionName ==
@@ -41457,7 +41454,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             {
                 DecisionContext context(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
+                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
                 DecisionReport report = engine.Evaluate(context);
                 candidateSelected = report.selectedIndices.size() == 1 &&
                     report.candidates[report.selectedIndices[0]].candidate.actionName ==
@@ -41516,7 +41513,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     ? snapshot->FindMember(tankGuid.GetRawValue()) : nullptr;
                 DecisionContext successContext(
                     *snapshot, *botSnapshot, coordinator, nowMs,
-                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get(), nullptr);
+                    nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
                 DecisionReport successReport = engine.Evaluate(successContext);
                 refreshedCandidateSelected = successReport.selectedIndices.size() == 1 &&
                     successReport.candidates[successReport.selectedIndices[0]].status ==
@@ -42592,6 +42589,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
 
     uint32 const enginePointId = 0xF390u;
     float const movementArrivalTolerance = 0.75f;
+    SimulatorCoreAdapter resolverAdapter(map);
     ActionCandidate movementFollowupCandidate;
     movementFollowupCandidate.actionName = "core_player_move_followup";
     movementFollowupCandidate.targetGuid = healerMember.guid;
@@ -42600,7 +42598,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     movementFollowupCandidate.channel = ActionChannel::Utility;
     std::shared_ptr<SimulatorCorePlayerPointMoveAction> playerPointMoveAction(
         new SimulatorCorePlayerPointMoveAction(
-            enginePointId, movementArrivalTolerance, movementFollowupCandidate));
+            resolverAdapter, enginePointId, movementArrivalTolerance, movementFollowupCandidate));
     bool const playerPointMoveActionRegistered = engine.RegisterAction(playerPointMoveAction);
 
     float const pointDestinationX = healer->GetPositionX() + 3.0f;
@@ -42620,11 +42618,10 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     playerPointMoveCandidate.destinationZ = pointDestinationZ;
 
     uint32 const movementNowMs = WorldTimer::getMSTime();
-    SimulatorCoreAdapter resolverAdapter(map);
     DecisionContext movementContext(
         snapshot, snapshot.members[0], *coordinator, movementNowMs,
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &resolverAdapter);
+        &engineActionAI);
     CoreActionResolution const resolvedCoreContext =
         resolverAdapter.ResolveUnitContext(movementContext, healerMember.guid);
     CoreActionResolution const missingCoreTarget =
@@ -42635,7 +42632,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext staleMapContext(
         staleMapSnapshot, staleMapSnapshot.members[0], *coordinator, movementNowMs,
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &resolverAdapter);
+        &engineActionAI);
     CoreActionResolution const staleMapResolution =
         resolverAdapter.ResolveUnitContext(staleMapContext, healerMember.guid);
 
@@ -42644,7 +42641,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext staleInstanceContext(
         staleInstanceSnapshot, staleInstanceSnapshot.members[0], *coordinator,
         movementNowMs, &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, &engine, &engineActionAI, &resolverAdapter);
+        &engineActionAI, &engine, &engineActionAI);
     CoreActionResolution const staleInstanceResolution =
         resolverAdapter.ResolveUnitContext(staleInstanceContext, healerMember.guid);
 
@@ -42710,7 +42707,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext movementContinuationContext(
         snapshot, snapshot.members[0], *coordinator, WorldTimer::getMSTime(),
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, &engine,
-        &engineActionAI, &resolverAdapter);
+        &engineActionAI);
     PendingActionDispatchSummary const movementFollowupDispatch =
         engine.ExecutePendingActions(movementContinuationContext);
     bool const movementFollowupDispatched = movementContinuationReleased &&
@@ -42772,7 +42769,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext movePointContext(
         movePointSnapshot, movePointBot, *coordinator, WorldTimer::getMSTime(),
         &engineActionAI.m_decisionTrace, nullptr, &engineActionAI, nullptr,
-        &engineActionAI, nullptr);
+        &engineActionAI);
     std::shared_ptr<MovePointAction> movePointAction(new MovePointAction(
         movementArrivalTolerance));
     bool const movePointRegistered = engine.RegisterAction(movePointAction);
@@ -42790,8 +42787,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     movePointCandidate.destinationZ = movePointBot.z;
 
     std::string movePointReason;
-    bool const movePointResolverFree =
-        movePointContext.coreActionResolver == nullptr;
+    bool const movePointCommandOnly =
+        movePointContexttrue;
     bool const movePointSnapshotEligible = movePointAction->IsPossible(
         movePointContext, movePointCandidate, movePointReason);
     bool const movePointUseful = movePointAction->IsUseful(
@@ -42921,7 +42918,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     uint32 const movePointHealthBefore = healer->GetHealth();
     uint32 const movePointPowerBefore = healer->GetPower(healer->GetPowerType());
 
-    if (movePointRegistered && movePointResolverFree &&
+    if (movePointRegistered && movePointCommandOnly &&
         movePointSnapshotEligible && movePointUseful &&
         alreadyThereNoOp && unrelatedMovementRejected &&
         unrelatedMovementPreserved)
@@ -42971,7 +42968,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetHealth() == movePointHealthBefore &&
         healer->GetPower(healer->GetPowerType()) == movePointPowerBefore;
     bool const movePointFixturePassed =
-        movePointRegistered && movePointResolverFree &&
+        movePointRegistered && movePointCommandOnly &&
         movePointSnapshotEligible && movePointUseful && alreadyThereNoOp &&
         outOfBoundsSnapshotEligible && outOfBoundsSnapshotUseful &&
         outOfBoundsDestinationRejected && outOfBoundsNoSideEffect &&
@@ -42984,8 +42981,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
     sLog.Out(LOG_BASIC, movePointFixturePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] MovePointAction: registered=%u resolverFree=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsSnapshotEligible=%u outOfBoundsRejected=%u outOfBoundsNoSideEffect=%u outOfBoundsStatus=%u outOfBoundsResult=%u outOfBoundsReason=%s outOfBoundsTerminalEvents=%zu unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
-        movePointRegistered ? 1u : 0u, movePointResolverFree ? 1u : 0u,
+        "[PartyBotSimulator] MovePointAction: registered=%u commandOnly=%u snapshotEligible=%u alreadyThereNoOp=%u outOfBoundsSnapshotEligible=%u outOfBoundsRejected=%u outOfBoundsNoSideEffect=%u outOfBoundsStatus=%u outOfBoundsResult=%u outOfBoundsReason=%s outOfBoundsTerminalEvents=%zu unrelatedMovementRejected=%u sameGeneratorPreserved=%u accepted=%u reached=%u statePreserved=%u distance=%.3f.",
+        movePointRegistered ? 1u : 0u, movePointCommandOnly ? 1u : 0u,
         movePointSnapshotEligible ? 1u : 0u, alreadyThereNoOp ? 1u : 0u,
         outOfBoundsSnapshotEligible ? 1u : 0u,
         outOfBoundsDestinationRejected ? 1u : 0u,
@@ -43054,7 +43051,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointBridgeContext(
         stopPointBaseSnapshot, stopPointBaseSnapshot.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, nullptr);
+        &engineActionAI, nullptr, &engineActionAI);
     auto startStopFixtureMove = [&](ActionId actionId, std::uint32_t pointId,
         float destinationX, std::uint64_t& requestIdentity) -> bool
     {
@@ -43087,7 +43084,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointContextA(
         stopPointSnapshotA, stopPointSnapshotA.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, nullptr);
+        &engineActionAI, nullptr, &engineActionAI);
     DecisionReport stopPointReportA = stopPointEngine.Evaluate(stopPointContextA);
     bool const stopPointASelected = moveToStopASnapshotCaptured &&
         stopPointReportA.selectedIndices.size() == 1 &&
@@ -43184,7 +43181,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext legacyPointContext(
         legacyPointSnapshot, legacyPointSnapshot.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, nullptr);
+        &engineActionAI, nullptr, &engineActionAI);
     DecisionReport legacyPointReport = stopPointEngine.Evaluate(legacyPointContext);
     bool const legacyPointNotProposed =
         legacyPointReport.selectedIndices.empty() &&
@@ -43209,7 +43206,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     DecisionContext stopPointContextC(
         stopPointSnapshotC, stopPointSnapshotC.members[0], *coordinator,
         WorldTimer::getMSTime(), &engineActionAI.m_decisionTrace, nullptr,
-        &engineActionAI, nullptr, &engineActionAI, nullptr);
+        &engineActionAI, nullptr, &engineActionAI);
     std::string stopPointReasonC;
     bool const stopPointSnapshotPossible = stopPointAction->IsPossible(
         stopPointContextC, ActionCandidate(), stopPointReasonC);

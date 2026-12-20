@@ -22,7 +22,7 @@ Independent Group/Raid-coordinated AI for the pinned Vanilla 1.12.1 / build 5875
 
 **Current source increment — validation pending:** remove the composite `CoreActionRuntime` type and resolver implementation from production `PartyBotAI`. Simulator and pure-test adapters now explicitly compose `CoreCommandRuntime` plus `CoreActionResolver`, with F41's compatibility fixture using its own simulator adapter. New source ratchets enforce the production-host boundary.
 
-**Next decoupling target:** remove the legacy resolver pointer from general `DecisionContext` / `PartyBotEngine` plumbing by isolating the remaining `CoreAction` compatibility path inside simulator/test-only code. Do not add new production consumers. H3/H5, Tank, DPS, CC registration and Phase 8 remain paused until the Architecture Gate closes.
+**Next decoupling target:** General `DecisionContext` and all `PartyBotEngine` context copies carry no `CoreActionResolver`. The legacy `CoreAction` compatibility wrapper receives its resolver by explicit constructor reference in simulator/test fixtures; no production Bot action can reach it through the ordinary decision pipeline.
 
 See [CORE-BOUNDARY-AUDIT.md](CORE-BOUNDARY-AUDIT.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md).
 

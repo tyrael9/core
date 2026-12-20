@@ -15,6 +15,8 @@ namespace PartyBotEngine
 class CoreAction : public Action
 {
 public:
+    explicit CoreAction(CoreActionResolver& resolver) : m_resolver(resolver) {}
+
     ActionResult Execute(
         DecisionContext& context, ActionCandidate const& candidate) final
     {
@@ -26,11 +28,8 @@ public:
     {
         if (!candidate.actionId)
             return Reject(ActionResult::Impossible, "core_action_missing_action_id");
-        if (!context.coreActionResolver)
-            return Reject(ActionResult::Impossible, "core_action_resolver_missing");
-
         CoreActionResolution const resolved =
-            context.coreActionResolver->ResolveUnitContext(context, candidate.targetGuid);
+            m_resolver.ResolveUnitContext(context, candidate.targetGuid);
         if (!resolved.IsResolved() || !resolved.actor || !resolved.map ||
             (candidate.targetGuid && !resolved.target)) {
             char const* reason = resolved.reason
@@ -57,6 +56,12 @@ public:
     }
 
 protected:
+    CoreActionResolution ResolveCoreObjects(
+        DecisionContext const& context, Guid targetGuid) const
+    {
+        return m_resolver.ResolveUnitContext(context, targetGuid);
+    }
+
     virtual ActionExecutionResult ValidateCoreAction(
         DecisionContext const& context, ActionCandidate const& candidate,
         CoreActionResolution const& resolved) const = 0;
@@ -66,6 +71,8 @@ protected:
         CoreActionResolution const& resolved) = 0;
 
 private:
+    CoreActionResolver& m_resolver;
+
     static ActionExecutionResult Reject(ActionResult result, char const* reason)
     {
         ActionExecutionResult rejected;

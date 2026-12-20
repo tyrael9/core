@@ -6861,7 +6861,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     PartyBotEngine::DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
                                                nowMs, &m_decisionTrace, nullptr, this,
-                                               &m_partyBotEngine, this, nullptr,
+                                               &m_partyBotEngine, this,
                                                behaviorState.state, behaviorState.elapsedMs);
     PartyBotEngine::DecisionReport report = m_partyBotEngine.Evaluate(context);
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)

@@ -8,7 +8,7 @@
 
 **Current source increment — validation pending:** remove the composite `CoreActionRuntime` abstraction and borrowed resolver from the production PartyBot host. The simulator and pure compatibility tests explicitly compose `CoreCommandRuntime` with `CoreActionResolver`; F41's resolver assertions now use the simulator-owned adapter. The source ratchet forbids the deleted composite header, production resolver implementation and non-null production resolver injection.
 
-**Next decoupling target:** eliminate `CoreActionResolver` from general `DecisionContext` and `PartyBotEngine` evaluation/continuation plumbing by isolating the remaining legacy `CoreAction` path inside simulator/test-only compatibility code. Do not add new production consumers.
+**Next decoupling target:** `DecisionContext` and `PartyBotEngine` are now resolver-free. The legacy `CoreAction` wrapper requires an explicit `CoreActionResolver&` at construction; only two simulator actions and one pure-test action use this compatibility path. Production command actions cannot receive or propagate borrowed object resolution. Remaining cleanup is to move or retire the legacy wrapper once its historical simulator cases are replaced.
 
 **Feature work:** PAUSED. Continue only Core-boundary extraction and regression repair; do not extend H3/H5, Tank, DPS, CC combat registration or Phase 8 encounter behavior until the Architecture Gate is closed.
 

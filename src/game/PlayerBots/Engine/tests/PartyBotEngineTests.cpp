@@ -1593,7 +1593,8 @@ public:
 
 class TestCoreAction final : public CoreAction {
 public:
-    explicit TestCoreAction(std::string name) : m_name(std::move(name)) {}
+    TestCoreAction(std::string name, CoreActionResolver& resolver)
+        : CoreAction(resolver), m_name(std::move(name)) {}
     std::string const& GetName() const override { return m_name; }
     bool IsPossible(DecisionContext const& context, ActionCandidate const&,
                     std::string& reason) const override {
@@ -1751,16 +1752,15 @@ void TestPartyBotEnginePublishesItemUseRootAndIndependentMutation()
     assert(emitted.beforeCharges == -2 && emitted.afterCharges == -1);
     assert(!engine.PopItemUseMutationEvent(emitted));
 }
-void TestCoreAdapterIsPreservedAcrossDecisionAndPendingContexts()
+void TestCoreActionOwnsResolverAcrossDecisionAndPendingContexts()
 {
     Fixture f;
     TestCoreAdapter runtime;
     f.context.coreActionRuntime = &runtime;
-    f.context.coreActionResolver = &runtime;
-
+    
     // Evaluate() and ExecuteSelected() each make an internal context copy.
     PartyBotEngine::PartyBotEngine immediateEngine;
-    auto immediateAction = std::make_shared<TestCoreAction>("core_immediate");
+    auto immediateAction = std::make_shared<TestCoreAction>("core_immediate", runtime);
     assert(immediateEngine.RegisterAction(immediateAction));
     auto trigger = std::make_shared<TestTrigger>("core_action_trigger");
     trigger->generated.push_back(
@@ -1785,7 +1785,7 @@ void TestCoreAdapterIsPreservedAcrossDecisionAndPendingContexts()
     // QueuePendingAction() and ExecutePendingActions() also create internal
     // copies. Eligibility must be revalidated and execution must re-resolve.
     PartyBotEngine::PartyBotEngine pendingEngine;
-    auto pendingAction = std::make_shared<TestCoreAction>("core_pending");
+    auto pendingAction = std::make_shared<TestCoreAction>("core_pending", runtime);
     assert(pendingEngine.RegisterAction(pendingAction));
     ActionCandidate pendingCandidate =
         Candidate("core_pending", 15.0f, ActionChannel::Utility);
@@ -1832,7 +1832,6 @@ void TestClearIdleTargetActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1600);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     ClearIdleTargetAction action;
     ActionCandidate candidate;
@@ -1906,7 +1905,6 @@ void TestCancelOwnCastActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2400);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     CancelOwnCastAction action;
     ActionCandidate candidate;
@@ -2007,7 +2005,6 @@ void TestDismountForCombatActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2300);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     DismountForCombatAction action;
     ActionCandidate candidate;
@@ -2095,7 +2092,6 @@ void TestMovePointActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     MovePointAction action(1.75f, 6.5f, 1.25f);
     ActionCandidate candidate;
@@ -2190,7 +2186,6 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     MoveDistanceAction action(9.5f);
     ActionCandidate candidate;
@@ -2268,7 +2263,6 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2000);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     ChaseTargetAction action(1.75f, 0.35f);
     ActionCandidate candidate;
@@ -2346,7 +2340,6 @@ void TestStopChaseActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2100);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     StopChaseAction action;
     ActionCandidate candidate;
@@ -2421,7 +2414,6 @@ void TestStopStaleChaseActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 2200);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     StopStaleChaseAction action;
     ActionCandidate candidate;
@@ -2506,7 +2498,6 @@ void TestStopPointMovementActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1800);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     StopPointMovementAction action;
     ActionCandidate candidate;
@@ -2576,7 +2567,6 @@ void TestSelectHostileTargetActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1700);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     SelectHostileTargetAction action;
     ActionCandidate candidate;
@@ -2634,7 +2624,6 @@ void TestAttackTargetActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
 
     AttackTargetAction action;
     ActionCandidate candidate;
@@ -2709,7 +2698,6 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     bot.online=true; bot.alive=true; bot.isPlayerBot=true; bot.victimGuid=24; bot.selectionGuid=24;
     snapshot.members.push_back(bot);
     PartyCoordinator coordinator; DecisionContext context(snapshot,snapshot.members.front(),coordinator,1800);
-    TestCoreAdapter runtime; context.coreActionRuntime=&runtime; assert(context.coreActionResolver==nullptr);
     StopAutoAttackAction action; ActionCandidate candidate; candidate.actionId=707; std::string reason;
     assert(action.IsPossible(context,candidate,reason)); assert(action.IsUseful(context,candidate,reason));
     ActionExecutionResult const started=action.ExecuteDetailed(context,candidate);
@@ -2756,7 +2744,6 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     DecisionContext context(snapshot,snapshot.members.front(),coordinator,2000);
     TestCoreAdapter runtime;
     context.coreActionRuntime=&runtime;
-    assert(context.coreActionResolver==nullptr);
     StopFollowingAction action;
     ActionCandidate candidate;candidate.actionId=717;
     std::string reason;
@@ -2829,7 +2816,6 @@ void TestStopUnattackableTargetActionUsesResolverFreeCommand()
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1900);
     TestCoreAdapter runtime;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
     StopUnattackableTargetAction action;
     ActionCandidate candidate;
     candidate.actionId = 712;
@@ -2894,10 +2880,9 @@ void TestCoreActionPreflightVetoPreventsSideEffectAndPreservesReason()
     Fixture f;
     TestCoreAdapter runtime;
     f.context.coreActionRuntime = &runtime;
-    f.context.coreActionResolver = &runtime;
-
+    
     PartyBotEngine::PartyBotEngine engine;
-    auto action = std::make_shared<TestCoreAction>("core_preflight_veto");
+    auto action = std::make_shared<TestCoreAction>("core_preflight_veto", runtime);
     action->rejectPreflight = true;
     assert(engine.RegisterAction(action));
     auto trigger = std::make_shared<TestTrigger>("core_preflight_veto_trigger");
@@ -12928,7 +12913,6 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1000);
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
     AutoResurrectSelfAction action;
     ActionCandidate candidate;
     candidate.actionId = 0xacce5501ull;
@@ -12942,7 +12926,6 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
     assert(runtime.startCalls == 1);
     assert(runtime.inspectedBotGuid == ghost.guid);
     assert(runtime.startedBotGuid == ghost.guid);
-    assert(context.coreActionResolver == nullptr);
 }
 
 void TestResurrectGroupMemberTriggerAndActionEligibility() {
@@ -13004,7 +12987,6 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     TestCoreAdapter runtime;
     runtime.resurrectionSpellId = 2006;
     context.coreActionRuntime = &runtime;
-    assert(context.coreActionResolver == nullptr);
     ActionCandidate executable = candidates[0];
     executable.actionId = 701;
     ActionExecutionResult const started = action.ExecuteDetailed(context, executable);
@@ -13208,7 +13190,7 @@ void TestProductionFollowTriggersRetargetStopAndRecover() {
 
     snapshot.members[0].followTargetGuid = 99;
     DecisionContext staleMember(snapshot, snapshot.members[0], coordinator, 5000,
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, 1000);
     candidates.clear(); follow.CollectCandidates(staleMember, candidates);
     assert(candidates.size() == 1 && candidates[0].targetGuid == snapshot.groupLeaderGuid);
@@ -13216,14 +13198,14 @@ void TestProductionFollowTriggersRetargetStopAndRecover() {
 
     snapshot.members[2].online = false;
     DecisionContext noLeaderBeforeTimeout(snapshot, snapshot.members[0], coordinator, 6000,
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, InvalidFollowTargetTimeoutMs - 1);
     assert(follow.IsActive(noLeaderBeforeTimeout) && !stop.IsActive(noLeaderBeforeTimeout));
     candidates.clear();
     follow.CollectCandidates(noLeaderBeforeTimeout, candidates);
     assert(candidates.empty());
     DecisionContext noLeaderTimedOut(snapshot, snapshot.members[0], coordinator, 7000,
-        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr, nullptr, nullptr,
         BotBehaviorState::FollowingUnavailableTarget, InvalidFollowTargetTimeoutMs);
     assert(follow.IsActive(noLeaderTimedOut) && stop.IsActive(noLeaderTimedOut));
     candidates.clear();
@@ -14597,7 +14579,7 @@ int main() {
     TestItemUseAggregateNoChildrenDuplicateSlotsAndCapacity();
     TestItemUseAggregateExpiryAndClockWrap();
     TestItemUseAggregateLateChildCannotBeatDeadline();
-    TestCoreAdapterIsPreservedAcrossDecisionAndPendingContexts();
+    TestCoreActionOwnsResolverAcrossDecisionAndPendingContexts();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();

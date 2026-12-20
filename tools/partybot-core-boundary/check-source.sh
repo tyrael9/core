@@ -98,6 +98,8 @@ fi
 command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
 decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+core_action="$ROOT/src/game/PlayerBots/Engine/CoreAction.h"
+engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
 required_command_context_fields=(
     "PartySnapshot const& snapshot"
@@ -151,23 +153,24 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$command_action" ||
    grep -Fq '#include "CoreActionRuntime.h"' "$decision_context" ||
    ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||
-   ! grep -Fq 'CoreActionResolver* coreActionResolver' "$decision_context" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|coreActionResolver' "$decision_context" "$engine_source" ||
    [[ -e "$ROOT/src/game/PlayerBots/Engine/CoreActionRuntime.h" ]] ||
    grep -Fq '#include "CoreActionRuntime.h"' "$partybot_ai_header" ||
    grep -Fq 'public PartyBotEngine::CoreActionResolver' "$partybot_ai_header" ||
    grep -Fq 'PartyBotAI::ResolveUnitContext' "$partybot_ai_source" ||
+   grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$partybot_ai_header" "$partybot_ai_source" ||
    ! grep -Fq 'public PartyBotEngine::CoreCommandRuntime' "$partybot_ai_header" ||
+   ! grep -Fq 'CoreActionResolver& m_resolver' "$core_action" ||
+   ! grep -Fq 'm_resolver.ResolveUnitContext(context, candidate.targetGuid)' "$core_action" ||
    ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$core_combat_simulator_source" ||
    ! grep -Fq 'result.status = CoreActionResolveStatus::SnapshotInstanceMismatch' "$core_combat_simulator_source" ||
    ! grep -Fq 'simulator_core_action_snapshot_instance_mismatch' "$core_combat_simulator_source" ||
    ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime, public CoreActionResolver' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq 'SimulatorCoreAdapter resolverAdapter(map);' "$core_combat_simulator_source" ||
-   grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source" ||
-   ! grep -Fq '&itemAI, &resolverAdapter);' "$core_combat_simulator_source" ||
-   grep -Fq '&actionRuntime, &actionRuntime)' "$core_combat_simulator_source" ||
-   grep -Fq 'tankAI.get(), tankAI.get())' "$core_combat_simulator_source" ||
-   grep -Fq '&m_partyBotEngine, this, this,' "$partybot_ai_source" ||
-   ! grep -Fq '&m_partyBotEngine, this, nullptr,' "$partybot_ai_source"; then
+   ! grep -Fq 'resolverAdapter, enginePointId, movementArrivalTolerance' "$core_combat_simulator_source" ||
+   ! grep -Fq 'new SimulatorCoreItemUtilityUseAction(resolverAdapter)' "$core_combat_simulator_source" ||
+   ! grep -Fq 'std::make_shared<TestCoreAction>("core_immediate", runtime)' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source"; then
     echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
     exit 1
 fi
@@ -188,12 +191,9 @@ if ! grep -Fq "InspectDismountForCombat" "$command_runtime" ||
    ! grep -Fq "PartyBotAI::StartDismountForCombat" "$partybot_ai_source" ||
    ! grep -Fq "DismountForCombatAction" "$core_combat_simulator_source" ||
    ! grep -Fq "UnitDismountResult const dismountResult = actor->Unmount()" "$partybot_ai_source" ||
-   ! grep -Fq "dismountContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "dismountRaceContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "taxiDismountContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "dismountResolverFree" "$core_combat_simulator_source" ||
-   ! grep -Fq "dismountRaceResolverFree" "$core_combat_simulator_source" ||
-   ! grep -Fq "taxiDismountResolverFree" "$core_combat_simulator_source" ||
+   ! grep -Fq "dismountCommandOnly" "$core_combat_simulator_source" ||
+   ! grep -Fq "dismountRaceCommandOnly" "$core_combat_simulator_source" ||
+   ! grep -Fq "taxiDismountCommandOnly" "$core_combat_simulator_source" ||
    ! grep -Fq "TestDismountForCombatActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    grep -nE 'ObjectGuid|Unmount|CanAttack|GetSelectionGuid|GetTargetGuid|GetCurrentSpell|GetThreatManager|CoreActionResolver|CoreActionResolution' "$dismount_action"; then
     echo "::error::DismountForCombat must be a resolver-free GUID command with owning-Map live preflight and native Unmount/postcondition checks."
@@ -224,14 +224,7 @@ if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
    ! grep -Eq 'SPELL_STATE_CASTING[[:space:]]*=[[:space:]]*2' "$spell_header" ||
    ! grep -Eq 'SPELL_STATE_DELAYED[[:space:]]*=[[:space:]]*5' "$spell_header" ||
    ! grep -Fq "TestCancelOwnCastActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
-   ! grep -Fq "cancelResolverFree" "$core_combat_simulator_source" ||
-   ! grep -Fq "delayedEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "castingEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "preparingEstimateContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "staleContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "currentContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "fireballContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
-   ! grep -Fq "mindFlayContext.coreActionResolver == nullptr" "$core_combat_simulator_source" ||
+   ! grep -Fq "cancelCommandOnly" "$core_combat_simulator_source" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|SpellRuntimeId|GetCurrentSpell|InterruptSpell|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$cancel_own_cast_action"; then
     echo "::error::CancelOwnCast must be a spell-ID-only command; Core owns live Spell identity, canonical interruption and exact correlation checks."
     exit 1
@@ -437,7 +430,7 @@ if ! grep -Fq "InspectClearStaleTarget" "$command_runtime" ||
    ! grep -Fq 'actor->SetSelectionGuid(ObjectGuid())' <<<"$simulator_runtime_block" ||
    ! grep -Fq 'actor->GetCurrentSpell' <<<"$simulator_runtime_block" ||
    ! grep -Fq '"clear_stale_target_cleared_selection_preserving_combat"' <<<"$simulator_runtime_block" ||
-   ! grep -Fq '&actionRuntime, nullptr, &actionRuntime, nullptr);' <<<"$clear_stale_fixture_contexts" ||
+   ! grep -Fq '&actionRuntime, nullptr, &actionRuntime);' <<<"$clear_stale_fixture_contexts" ||
    grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime);' <<<"$clear_stale_fixture_contexts" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ObjectGuid|SetSelectionGuid|GetSelectionGuid|GetTargetGuid|GetVictim|GetCurrentSpell|HasUnitState|GetMap|#include "[^"]*(Player|Unit|Map|Creature|Spell)[.]h"' "$clear_stale_target_action"; then
     echo "::error::ClearStaleTargetAction must be a resolver-free GUID command; owning-Map host owns unit validation/selection mutation and simulator fixtures must omit the object resolver."
@@ -1743,7 +1736,7 @@ if ! grep -Fq "InspectStopChase" "$command_runtime" ||
    ! grep -Fq "GetAttackers()" <<<"$production_stop_chase_block" ||
    ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_chase_block" ||
    ! grep -Fq "CHASE_MOTION_TYPE" <<<"$simulator_stop_chase_block" ||
-   [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime, nullptr)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
+   [[ "$(grep -Fc '&actionRuntime, nullptr, &actionRuntime)' <<<"$stop_chase_fixture")" -ne 4 ]] ||
    grep -Fq '&actionRuntime, nullptr, &actionRuntime, &actionRuntime)' <<<"$stop_chase_fixture" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_chase_action"; then
     echo "::error::StopChaseAction must be a resolver-free GUID command; owning-Map hosts own Chase/Follow stack inspection, native expiry and full combat/threat/spell state-preservation checks."
@@ -1770,7 +1763,7 @@ if ! grep -Fq "InspectStopStaleChase" "$command_runtime" ||
    ! grep -Fq "GetThreatManager()" <<<"$production_stop_stale_chase_block" ||
    ! grep -Fq "GetAttackers()" <<<"$production_stop_stale_chase_block" ||
    ! grep -Fq "UNIT_STATE_MELEE_ATTACKING" <<<"$production_stop_stale_chase_block" ||
-   [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$stop_stale_chase_fixture")" -ne 4 ]] ||
+   [[ "$(grep -Fc '&actionRuntime);' <<<"$stop_stale_chase_fixture")" -ne 4 ]] ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$stop_stale_chase_fixture" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MovementExpired|GetMotionMaster|AttackStop|CombatStop|GetVictim|GetTargetGuid|GetThreatManager|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_stale_chase_action"; then
     echo "::error::StopStaleChaseAction must be a resolver-free stale-GUID command; current victim and captured Chase target are distinct, and owning-Map hosts must revalidate live state before native expiry."
@@ -1804,9 +1797,8 @@ if ! grep -Fq "InspectChaseTarget" "$command_runtime" ||
    ! grep -Fq "UNIT_STATE_CAN_NOT_MOVE" <<<"$simulator_chase_target_block" ||
    ! grep -Fq "GetCurrentSpell" <<<"$production_chase_target_block" ||
    ! grep -Fq "GetCurrentSpell" <<<"$simulator_chase_target_block" ||
-   [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$chase_target_fixture")" -lt 7 ]] ||
+   [[ "$(grep -Fc '&actionRuntime);' <<<"$chase_target_fixture")" -lt 7 ]] ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$chase_target_fixture" ||
-   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$chase_target_pure_test" ||
    ! grep -Fq "TestChaseTargetActionUsesResolverFreeCommand();" "$engine_tests" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|MoveChase|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$chase_target_action"; then
     echo "::error::ChaseTargetAction must be a resolver-free GUID/scalar command; production and simulator owning-Map hosts must preserve Chase/Follow, melee reach, movement and cast safety."
@@ -1846,9 +1838,8 @@ if ! grep -Fq "InspectMoveDistance" "$command_runtime" ||
    ! grep -Fq "move_distance_actor_position_invalid" <<<"$move_distance_simulator_block" ||
    ! grep -Fq "MaNGOS::IsValidMapCoord" <<<"$move_distance_production_block" ||
    ! grep -Fq "MaNGOS::IsValidMapCoord" <<<"$move_distance_simulator_block" ||
-   [[ "$(grep -Fc '&actionRuntime, nullptr);' <<<"$move_distance_fixture")" -ne 4 ]] ||
+   [[ "$(grep -Fc '&actionRuntime);' <<<"$move_distance_fixture")" -ne 4 ]] ||
    grep -Fq '&actionRuntime, &actionRuntime);' <<<"$move_distance_fixture" ||
-   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_distance_pure_test" ||
    ! grep -Fq "TestMoveDistanceActionUsesResolverFreeCommand();" "$engine_tests" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|ChaseMovementGenerator|FollowMovementGenerator|(^|[^[:alnum:]_])MoveDistance[[:space:]]*\(|GetMotionMaster|CanAttack|GetVictim|GetMap|GetCurrentSpell|HasUnitState|IsValidMapCoord|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$move_distance_action"; then
     echo "::error::MoveDistanceAction must be a resolver-free GUID/distance command; owning-Map hosts must preserve native Distancing stacking, exact underlying-generator restore and movement safety."
@@ -1882,14 +1873,12 @@ if ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "ownerBindingGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "mapLifetimeGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "NotifyPointMovementTerminal(event)" <<<"$move_point_terminal_block" ||
-   ! grep -Fq "movePointContext.coreActionResolver == nullptr" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "outOfBoundsReport" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "move_point_live_actor_or_destination_invalid" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "outOfBoundsNoSideEffect" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "AddPointMovementTerminalListener" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "movePointReached" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "movePointActionId" <<<"$move_point_sim_fixture" ||
-   ! grep -Fq "context.coreActionResolver == nullptr" <<<"$move_point_pure_test" ||
    ! grep -Fq "TestMovePointActionUsesResolverFreeCommand();" "$engine_tests" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|PointMovementGenerator|MovePointWithObservation|(^|[^[:alnum:]_])MovePoint[[:space:]]*\(|GetMotionMaster|BindPointMovementRequest|Player\.h|Unit\.h|Map\.h|Spell\.h' "$move_point_action"; then
     echo "::error::MovePointAction must be a resolver-free ActionId/PointId/value command; owning-Map host must bind an opaque Core request identity and preserve Action/Encounter, Map lifetime and Player binding correlation through its delayed typed terminal."

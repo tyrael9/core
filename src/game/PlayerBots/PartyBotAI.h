@@ -87,9 +87,7 @@ public:
         PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
         std::uint64_t encounterId, std::uint64_t requestIdentity,
         std::uint32_t pointId, float arrivalTolerance) final;
-    void CancelPointMovementRequest(
-        PartyBotEngine::CoreCommandContext const& context,
-        std::uint64_t requestIdentity) final;
+    void CancelPointMovementRequest(std::uint64_t requestIdentity) final;
     bool OwnsPointMovementRequest(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,

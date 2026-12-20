@@ -2822,14 +2822,15 @@ bool PartyBotAI::CopySpellActionCorrelation(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
-    PartyBotEngine::CoreCommandContext const& context,
-    std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandCastIdentity const& castIdentity) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     using PartyBotEngine::SpellActionCorrelation;
     using PartyBotEngine::IsCancellableSpellSnapshotState;
     using PartyBotEngine::IsSupportedSpellSnapshotSlot;
+    std::uint32_t const spellId = castIdentity.spellId;
     auto reject = [](ActionResult result, char const* reason)
     {
         CoreCommandResult value;
@@ -2840,56 +2841,56 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
 
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
-    if (!actor || !map || !context.bot.online || !context.bot.alive ||
-        !context.bot.guid ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+    if (!actor || !map || !actorIdentity.online || !actorIdentity.alive ||
+        !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
         !actor->IsInWorld() || !actor->IsAlive() ||
-        context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId)
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible,
                       "cancel_own_cast_live_actor_or_snapshot_invalid");
 
-    if (!spellId || spellId != context.bot.currentSpellId ||
-        !context.bot.currentSpellEngineAction ||
-        !context.bot.currentSpellActionId ||
-        !IsSupportedSpellSnapshotSlot(context.bot.currentSpellType))
+    if (!spellId || spellId != castIdentity.spellId ||
+        !castIdentity.engineAction ||
+        !castIdentity.actionId ||
+        !IsSupportedSpellSnapshotSlot(castIdentity.spellType))
         return reject(ActionResult::Impossible,
                       "cancel_own_cast_missing_engine_owned_spell_snapshot");
 
     CurrentSpellTypes const spellType =
-        static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
+        static_cast<CurrentSpellTypes>(castIdentity.spellType);
     Spell* const spell = actor->GetCurrentSpell(spellType);
     if (!spell || !spell->m_spellInfo ||
         spell->GetCaster() != actor || spell->m_spellInfo->Id != spellId)
         return reject(ActionResult::Impossible,
                       "cancel_own_cast_live_spell_identity_mismatch");
 
-    if (spell->getState() != context.bot.currentSpellState)
+    if (spell->getState() != castIdentity.spellState)
         return reject(ActionResult::Impossible,
                       "cancel_own_cast_live_spell_state_changed");
 
     SpellActionCorrelation correlation;
     CoreRuntime::SpellRuntimeId const runtimeId =
         spell->GetRuntimeIdentityGeneration();
-    if (!IsCancellableSpellSnapshotState(context.bot.currentSpellState) ||
+    if (!IsCancellableSpellSnapshotState(castIdentity.spellState) ||
         !runtimeId ||
         !CopySpellActionCorrelation(
-            runtimeId, context.bot.guid, correlation) ||
+            runtimeId, actorIdentity.guid, correlation) ||
         !correlation.engineAction ||
-        correlation.actorGuid != context.bot.guid ||
-        correlation.actionId != context.bot.currentSpellActionId ||
-        correlation.encounterId != context.bot.currentSpellEncounterId ||
-        correlation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
+        correlation.actorGuid != actorIdentity.guid ||
+        correlation.actionId != castIdentity.actionId ||
+        correlation.encounterId != castIdentity.encounterId ||
+        correlation.targetGuid != castIdentity.traceTargetGuid ||
         correlation.spellId != spell->m_spellInfo->Id ||
         correlation.mapId != map->GetId() ||
         correlation.instanceId != map->GetInstanceId() ||
         correlation.mapLifetimeGeneration != map->GetLifetimeGeneration() ||
         spell->m_targets.getUnitTargetGuid().GetRawValue() !=
-            context.bot.currentSpellTargetGuid)
+            castIdentity.spellTargetGuid)
         return reject(ActionResult::Impossible,
                       "cancel_own_cast_live_spell_identity_mismatch");
 
@@ -2898,23 +2899,29 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectCancelOwnCast(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
-    PartyBotEngine::CoreCommandContext const& context,
-    std::uint32_t spellId)
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandCastIdentity const& castIdentity)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
     using PartyBotEngine::SpellActionCorrelation;
+    std::uint32_t const spellId = castIdentity.spellId;
 
-    CoreCommandResult const preflight = InspectCancelOwnCast(context, spellId);
+    CoreCommandResult const preflight = InspectCancelOwnCast(actorIdentity, castIdentity);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
-    if (!actor || !map || actor->GetMap() != map ||
-        actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId)
+    if (!actor || !map || !actorIdentity.online || !actorIdentity.alive ||
+        !actorIdentity.guid || actor->GetMap() != map ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Impossible;
@@ -2923,11 +2930,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
     }
 
     CurrentSpellTypes const spellType =
-        static_cast<CurrentSpellTypes>(context.bot.currentSpellType);
+        static_cast<CurrentSpellTypes>(castIdentity.spellType);
     Spell* const current = actor->GetCurrentSpell(spellType);
     if (!current || !current->m_spellInfo ||
         current->m_spellInfo->Id != spellId ||
-        current->getState() != context.bot.currentSpellState)
+        current->getState() != castIdentity.spellState)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Impossible;
@@ -2938,11 +2945,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
     SpellActionCorrelation beforeCorrelation;
     if (!CopySpellActionCorrelation(
             current->GetRuntimeIdentityGeneration(),
-            context.bot.guid, beforeCorrelation) ||
+            actorIdentity.guid, beforeCorrelation) ||
         !beforeCorrelation.engineAction ||
-        beforeCorrelation.actionId != context.bot.currentSpellActionId ||
-        beforeCorrelation.encounterId != context.bot.currentSpellEncounterId ||
-        beforeCorrelation.targetGuid != context.bot.currentSpellTraceTargetGuid ||
+        beforeCorrelation.actionId != castIdentity.actionId ||
+        beforeCorrelation.encounterId != castIdentity.encounterId ||
+        beforeCorrelation.targetGuid != castIdentity.traceTargetGuid ||
         beforeCorrelation.spellId != spellId)
     {
         CoreCommandResult failed;
@@ -2951,7 +2958,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartCancelOwnCast(
         return failed;
     }
 
-    PartyBotEngine::ActionId const expectedActionId = context.bot.currentSpellActionId;
+    PartyBotEngine::ActionId const expectedActionId = castIdentity.actionId;
     // Use Core's canonical interruption path. It owns Spell slot references,
     // delayed-event cleanup and re-entrant cancellation behavior.
     actor->InterruptSpell(spellType, true);

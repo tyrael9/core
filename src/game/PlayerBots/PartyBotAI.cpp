@@ -4985,7 +4985,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopStaleChase(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid expectedFollowTargetGuid) const
 {
     using PartyBotEngine::ActionResult;
@@ -4995,25 +4995,22 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
     MotionMaster* const motion=actor?actor->GetMotionMaster():nullptr;
     Map* const map=actor?actor->GetMap():nullptr;
     if(!actor||!motion||!map||!actor->IsInWorld()||!actor->IsAlive()||
-       !context.bot.online||!context.bot.alive||!context.bot.guid||
-       context.bot.guid!=actor->GetObjectGuid().GetRawValue()||
-       !expectedFollowTargetGuid||expectedFollowTargetGuid!=context.bot.followTargetGuid||
-       expectedFollowTargetGuid==context.bot.guid)
+       !actorIdentity.online||!actorIdentity.alive||!actorIdentity.guid||
+       actorIdentity.guid!=actor->GetObjectGuid().GetRawValue()||
+       !expectedFollowTargetGuid||expectedFollowTargetGuid==actorIdentity.guid)
         return reject(ActionResult::Impossible,"stop_following_actor_or_snapshot_invalid");
-    if(context.bot.mapId!=context.snapshot.mapId||
-       context.bot.instanceId!=context.snapshot.instanceId||
-       actor->GetMapId()!=context.snapshot.mapId||
-       actor->GetInstanceId()!=context.snapshot.instanceId||
-       map->GetId()!=context.snapshot.mapId||
-       map->GetInstanceId()!=context.snapshot.instanceId)
+    if(actor->GetMapId()!=actorIdentity.mapId||
+       actor->GetInstanceId()!=actorIdentity.instanceId||
+       map->GetId()!=actorIdentity.mapId||
+       map->GetInstanceId()!=actorIdentity.instanceId)
         return reject(ActionResult::Impossible,"stop_following_snapshot_map_context_invalid");
     FollowMovementGenerator<Player> const* follow=GetCurrentPartyBotFollow(actor);
     if(!follow)
         return reject(ActionResult::Useless,"stop_following_not_currently_following");
     Unit* const target=follow->GetTarget();
     if(!target||!target->IsInWorld()||target->GetMap()!=map||
-       target->GetMapId()!=context.snapshot.mapId||
-       target->GetInstanceId()!=context.snapshot.instanceId)
+       target->GetMapId()!=actorIdentity.mapId||
+       target->GetInstanceId()!=actorIdentity.instanceId)
         return reject(ActionResult::Impossible,"stop_following_live_target_unavailable");
     if(target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid)
         return reject(ActionResult::Impossible,"stop_following_live_target_mismatch");
@@ -5021,18 +5018,21 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopFollowing(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartStopFollowing(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
     PartyBotEngine::Guid expectedFollowTargetGuid)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight=InspectStopFollowing(context,expectedFollowTargetGuid);
+    CoreCommandResult const preflight=InspectStopFollowing(actorIdentity,expectedFollowTargetGuid);
     if(preflight.result!=ActionResult::Success)return preflight;
     Player* const actor=me;
     MotionMaster* const motion=actor?actor->GetMotionMaster():nullptr;
     FollowMovementGenerator<Player> const* follow=GetCurrentPartyBotFollow(actor);
     Unit* const target=follow?follow->GetTarget():nullptr;
     if(!actor||!motion||!follow||!target||!target->IsInWorld()||
+       target->GetMap()!=actor->GetMap()||
+       target->GetMapId()!=actorIdentity.mapId||
+       target->GetInstanceId()!=actorIdentity.instanceId||
        target->GetObjectGuid().GetRawValue()!=expectedFollowTargetGuid){
         CoreCommandResult failed;failed.result=ActionResult::Failed;
         failed.reason="stop_following_live_target_lost_before_command";return failed;

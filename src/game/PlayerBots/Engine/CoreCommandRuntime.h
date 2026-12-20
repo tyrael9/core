@@ -39,14 +39,14 @@ public:
         CoreCommandContext const&, Guid, std::uint8_t, float, float) { return {}; }
 
     // Stop only the current follow whose live target matches the snapshot GUID.
-    virtual CoreCommandResult InspectStopFollowing(CoreCommandContext const&, Guid) const
+    virtual CoreCommandResult InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
         result.reason = "stop_following_host_capability_unavailable";
         return result;
     }
-    virtual CoreCommandResult StartStopFollowing(CoreCommandContext const&, Guid)
+    virtual CoreCommandResult StartStopFollowing(CoreCommandActorIdentity const&, Guid)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

@@ -36,8 +36,10 @@ protected:
             return Reject(ActionResult::Impossible, "stop_following_snapshot_intent_invalid");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_following_command_runtime_missing");
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         return ToExecutionResult(context.coreActionRuntime->InspectStopFollowing(
-            context.GetCoreCommandContext(), context.bot.followTargetGuid));
+            actorIdentity, context.bot.followTargetGuid));
     }
     ActionExecutionResult ExecuteCoreCommand(DecisionContext& context, ActionCandidate const& candidate) override
     {
@@ -45,14 +47,15 @@ protected:
             return Reject(ActionResult::Impossible, "stop_following_snapshot_intent_invalid");
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "stop_following_command_runtime_missing");
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
         Guid const expectedTargetGuid = context.bot.followTargetGuid;
         ActionExecutionResult const current = ToExecutionResult(
-            context.coreActionRuntime->InspectStopFollowing(commandContext, expectedTargetGuid));
+            context.coreActionRuntime->InspectStopFollowing(actorIdentity, expectedTargetGuid));
         if (current.result != ActionResult::Success)
             return current;
         return ToExecutionResult(context.coreActionRuntime->StartStopFollowing(
-            commandContext, expectedTargetGuid));
+            actorIdentity, expectedTargetGuid));
     }
 private:
     static ActionExecutionResult ToExecutionResult(CoreCommandResult const& command)

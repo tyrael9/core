@@ -90,6 +90,21 @@ struct CoreCommandActorIdentity
     bool alive = false;
 };
 
+// Scalar snapshot of the Engine-owned root cast being cancelled. It carries no
+// Spell pointer or Core runtime ID; the owning-Map host re-resolves the current
+// slot and verifies its live runtime correlation against these values.
+struct CoreCommandCastIdentity
+{
+    std::uint32_t spellId = 0;
+    ActionId actionId = 0;
+    std::uint64_t encounterId = 0;
+    Guid spellTargetGuid = 0;
+    Guid traceTargetGuid = 0;
+    std::uint8_t spellType = 0xff;
+    std::uint32_t spellState = 0;
+    bool engineAction = false;
+};
+
 struct CoreCommandContext
 {
     PartySnapshot const& snapshot;
@@ -142,6 +157,19 @@ struct DecisionContext {
     {
         return CoreCommandActorIdentity{bot.guid, snapshot.mapId,
             snapshot.instanceId, bot.mapId, bot.instanceId, bot.online, bot.alive};
+    }
+    CoreCommandCastIdentity GetCoreCommandCastIdentity() const
+    {
+        CoreCommandCastIdentity identity;
+        identity.spellId = bot.currentSpellId;
+        identity.actionId = bot.currentSpellActionId;
+        identity.encounterId = bot.currentSpellEncounterId;
+        identity.spellTargetGuid = bot.currentSpellTargetGuid;
+        identity.traceTargetGuid = bot.currentSpellTraceTargetGuid;
+        identity.spellType = bot.currentSpellType;
+        identity.spellState = bot.currentSpellState;
+        identity.engineAction = bot.currentSpellEngineAction;
+        return identity;
     }
     // Convenience conversion for host calls; the resulting view never carries
     // Core objects or other Engine execution plumbing.

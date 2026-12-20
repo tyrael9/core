@@ -4124,7 +4124,16 @@ public:
         }
         motion->MovementExpired(false);
         bool followGeneratorRemains=false;
-        for(MotionMaster::    char const* GetDpsMainTankAssistPreflightRejectionReason(
+        for(MotionMaster::const_iterator it=motion->begin();it!=motion->end();++it)
+            if((*it)->GetMovementGeneratorType()==FOLLOW_MOTION_TYPE){followGeneratorRemains=true;break;}
+        bool const followStateCleared=!actor->HasUnitState(UNIT_STATE_FOLLOW|UNIT_STATE_FOLLOW_MOVE);
+        bool const stopped=!followGeneratorRemains&&followStateCleared;
+        CoreCommandResult result;result.result=stopped?ActionResult::Success:ActionResult::Failed;
+        result.reason=stopped?"stop_following_stopped":"stop_following_postcondition_failed";
+        return result;
+    }
+
+    char const* GetDpsMainTankAssistPreflightRejectionReason(
         CoreCommandActorIdentity const& actorIdentity, std::uint32_t expectedGroupId,
         Guid mainTankGuid, Guid targetGuid) const override
     {
@@ -4159,19 +4168,6 @@ public:
             target->GetMap() != &m_map || target->GetMapId() != actorIdentity.mapId ||
             target->GetInstanceId() != actorIdentity.instanceId)
             return "dps_assist_main_tank_target_unavailable";
-        if (mainTank->GetVictim() != target)
-            return "dps_assist_main_tank_target_changed";
-        return nullptr;
-    }
-ainTank->GetGroup() != group || !group->IsMember(expectedMainTank))
-            return "dps_assist_main_tank_unavailable";
-
-        Unit* target = m_map.GetUnit(ObjectGuid(targetGuid));
-        if (!target || !target->IsInWorld() || !target->IsAlive() ||
-            target->GetMap() != &m_map ||
-            target->GetInstanceId() != context.snapshot.instanceId)
-            return "dps_assist_main_tank_target_unavailable";
-
         if (mainTank->GetVictim() != target)
             return "dps_assist_main_tank_target_changed";
         return nullptr;

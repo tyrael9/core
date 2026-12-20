@@ -105,6 +105,7 @@ core_command_coordinator_block="$(sed -n '/^class CoreCommandCoordinator$/,/^};/
 required_core_command_coordinator_methods=(
     "bool TryReserve("
     "bool HasReservation("
+    "std::uint32_t GetReservedAmount("
     "bool ReleaseReservation("
     "void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid)"
     "std::uint64_t GetEncounterId() const"

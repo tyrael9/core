@@ -37,6 +37,8 @@ public:
     virtual bool TryReserve(Reservation const& reservation, std::uint32_t nowMs) = 0;
     virtual bool HasReservation(ReservationType type, Guid targetGuid,
                                 Guid exceptOwner, std::uint32_t nowMs) = 0;
+    virtual std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid,
+                                            Guid exceptOwner, std::uint32_t nowMs) = 0;
     virtual bool ReleaseReservation(ReservationType type, Guid targetGuid,
                                     Guid ownerGuid) = 0;
     virtual bool ReleaseReservation(ReservationType type, Guid targetGuid,
@@ -128,7 +130,7 @@ class PartyCoordinator : public CoreCommandCoordinator {
 public:
     bool TryReserve(Reservation const& reservation, std::uint32_t nowMs) override;
     bool HasReservation(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs) override;
-    std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
+    std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs) override;
     static std::uint32_t const MaxObservedDamageEvents = 128;
     static std::uint32_t const MaxObservedDamageWindowMs = 8000;
     bool RecordObservedDamage(ObservedDamageEvent const& event, std::uint32_t nowMs);

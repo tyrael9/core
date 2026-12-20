@@ -2474,15 +2474,18 @@ void TestStopAutoAttackActionUsesResolverFreeCommand()
     runtime.stopAutoAttackInspectReason="stop_auto_attack_melee_already_stopped"; candidate.actionId=708;
     ActionExecutionResult const useless=action.ExecuteDetailed(context,candidate);
     assert(useless.result==ActionResult::Useless&&useless.reason=="stop_auto_attack_melee_already_stopped");
+    assert(runtime.stopAutoAttackStartCalls==1);
     runtime.stopAutoAttackInspectResult=ActionResult::Impossible;
     runtime.stopAutoAttackInspectReason="stop_auto_attack_live_victim_mismatch"; candidate.actionId=709;
     ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
     assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_auto_attack_live_victim_mismatch");
+    assert(runtime.stopAutoAttackStartCalls==1);
     runtime.stopAutoAttackInspectResult=ActionResult::Success;
     runtime.stopAutoAttackStartResult=ActionResult::Failed;
     runtime.stopAutoAttackStartReason="stop_auto_attack_postcondition_failed"; candidate.actionId=710;
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed&&failed.reason=="stop_auto_attack_postcondition_failed");
+    assert(runtime.stopAutoAttackStartCalls==2);
 }
 
 void TestStopFollowingActionUsesResolverFreeCommand()
@@ -2519,6 +2522,7 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     assert(malformed.result==ActionResult::Impossible);
     assert(malformed.reason=="stop_following_snapshot_intent_invalid");
     assert(runtime.stopFollowingInspectCalls==inspectionsBeforeMalformed);
+    assert(runtime.stopFollowingStartCalls==1);
 
     candidate.targetGuid=0;
     runtime.stopFollowingInspectResult=ActionResult::Impossible;
@@ -2526,6 +2530,7 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     candidate.actionId=719;
     ActionExecutionResult const stale=action.ExecuteDetailed(context,candidate);
     assert(stale.result==ActionResult::Impossible&&stale.reason=="stop_following_live_target_mismatch");
+    assert(runtime.stopFollowingStartCalls==1);
 
     runtime.stopFollowingInspectResult=ActionResult::Useless;
     runtime.stopFollowingInspectReason="stop_following_not_currently_following";
@@ -2533,6 +2538,7 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     ActionExecutionResult const noLongerFollowing=action.ExecuteDetailed(context,candidate);
     assert(noLongerFollowing.result==ActionResult::Useless);
     assert(noLongerFollowing.reason=="stop_following_not_currently_following");
+    assert(runtime.stopFollowingStartCalls==1);
 
     runtime.stopFollowingInspectResult=ActionResult::Success;
     runtime.stopFollowingStartResult=ActionResult::Failed;
@@ -2541,6 +2547,7 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     ActionExecutionResult const failed=action.ExecuteDetailed(context,candidate);
     assert(failed.result==ActionResult::Failed);
     assert(failed.reason=="stop_following_postcondition_failed");
+    assert(runtime.stopFollowingStartCalls==2);
 }
 
 void TestStopUnattackableTargetActionUsesResolverFreeCommand()

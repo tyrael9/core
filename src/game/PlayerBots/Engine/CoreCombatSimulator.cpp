@@ -1796,7 +1796,7 @@ private:
 
     ActionExecutionResult ValidateCoreAction(
         DecisionContext const& context, ActionCandidate const& candidate,
-        Player const& mover) const
+        Player& mover) const
     {
         ActionExecutionResult result;
         uint64 const encounterId = context.coordinator.GetEncounterId();
@@ -42617,7 +42617,6 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
 
     uint32 const enginePointId = 0xF390u;
     float const movementArrivalTolerance = 0.75f;
-    SimulatorCoreAdapter resolverAdapter(map);
     ActionCandidate movementFollowupCandidate;
     movementFollowupCandidate.actionName = "core_player_move_followup";
     movementFollowupCandidate.targetGuid = healerMember.guid;

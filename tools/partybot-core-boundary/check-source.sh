@@ -166,14 +166,13 @@ if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$partybot_ai_header" "$partybot_ai_source" ||
    ! grep -Fq 'public PartyBotEngine::CoreCommandRuntime' "$partybot_ai_header" ||
    ! grep -Fq 'class SimulatorCoreAdapter final : public CoreCommandRuntime' "$core_combat_simulator_source" ||
-   ! grep -Fq 'result.status = CoreActionResolveStatus::SnapshotInstanceMismatch' "$core_combat_simulator_source" ||
-   ! grep -Fq 'simulator_core_action_snapshot_instance_mismatch' "$core_combat_simulator_source" ||
    ! grep -Fq 'class TestCoreAdapter final : public CoreCommandRuntime' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
-   ! grep -Fq 'SimulatorCoreAdapter resolverAdapter(map);' "$core_combat_simulator_source" ||
-   ! grep -Fq 'resolverAdapter, enginePointId, movementArrivalTolerance' "$core_combat_simulator_source" ||
    ! grep -Fq 'new SimulatorCoreItemUtilityUseAction(map)' "$core_combat_simulator_source" ||
+   ! grep -Fq 'class SimulatorCorePlayerPointMoveAction final : public Action' "$core_combat_simulator_source" ||
+   ! grep -Fq 'new SimulatorCorePlayerPointMoveAction(' "$core_combat_simulator_source" ||
+   ! grep -Fq '            map, enginePointId, movementArrivalTolerance, movementFollowupCandidate' "$core_combat_simulator_source" ||
    grep -Fq '&itemAI, &itemAI);' "$core_combat_simulator_source"; then
-    echo "::error::Scalar command runtime and borrowed Core object resolver must remain separate interfaces."
+    echo "::error::Engine/simulator command boundaries must not reintroduce the retired borrowed Core object resolver."
     exit 1
 fi
 for action_file in "${command_action_files[@]}"; do
@@ -1075,9 +1074,9 @@ if ! grep -q 'CopySpellActionCorrelation' "$ROOT/src/game/PlayerBots/Engine/Core
 fi
 echo "[CoreBoundary] PASS: Engine cancel action obtains SpellRuntimeId correlation through its host interface."
 
-# The simulator host explicitly composes CoreCommandRuntime and CoreActionResolver for legacy CoreAction fixtures. Keep it on
-# the same typed, current-Map correlation contract instead of silently falling
-# back to CoreCommandRuntime's fail-closed default.
+# Simulator fixtures keep the generic spell-correlation contract on the current Map.
+# Live object access stays inside explicit Map-owned test actions; the bridge
+# itself implements only the scalar CoreCommandRuntime contract.
 simulator_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if ! grep -q 'bool CopySpellActionCorrelation(' "$simulator_runtime" ||
    ! grep -q 'CopyPartyBotSpellActionCorrelation(' "$simulator_runtime" ||

@@ -46804,7 +46804,9 @@ public:
 class SimulatorSessionOwnedAIProbe final : public PlayerAI
 {
 public:
-    SimulatorSessionOwnedAIProbe() : PlayerAI(nullptr), receivedPackets(0), lastOpcode(0) {}
+    SimulatorSessionOwnedAIProbe()
+        : PlayerAI(nullptr), receivedPackets(0), lastOpcode(0),
+          loginCallbackCalls(0), loginObservedPlayerAI(false) {}
 
     void OnPacketReceived(WorldPacket const* packet) override
     {
@@ -46814,8 +46816,17 @@ public:
         lastOpcode = packet->GetOpcode();
     }
 
+    void OnPlayerLogin() override
+    {
+        ++loginCallbackCalls;
+        loginObservedPlayerAI = me && me->AI() == this &&
+            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this;
+    }
+
     uint32 receivedPackets;
     uint16 lastOpcode;
+    uint32 loginCallbackCalls;
+    bool loginObservedPlayerAI;
 };
 
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
@@ -46844,7 +46855,7 @@ public:
     void AppendBodyTo(ByteBuffer& /*buffer*/) const override {}
 };
 
-bool RunWorldSessionPolicyBoundarySmokeTest()
+bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 {
     static uint32 const botAccount = 710001;
     static uint32 const temporaryAccount = 710002;
@@ -46935,15 +46946,45 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     packetSession.KickPlayer();
     bool const kickRemovalForwarded = packetContext->removalRequested;
 
+    // Create a real Player with its session-owned AI attached before Map::Add.
+    // Player::AddToWorld must call SetAI -> SetPlayer -> OnPlayerLogin; the
+    // callback verifies it observes the fully bound PlayerAI on that Player.
+    WorldSession loginSession(botAccount + 2, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> loginAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> loginContext(
+        new SimulatorSessionOwnedContextProbe(loginAI.get(), false));
+    loginSession.SetSessionOwnedContext(loginContext);
+    Player* loginPlayer = nullptr;
+    bool const loginPlayerCreated = CreateSimulatorPlayer(
+        map, 1, loginSession, loginPlayer, 24.0f, 6.0f, 4.0f,
+        CLASS_PRIEST, 0u);
+    if (!loginPlayerCreated || !loginPlayer)
+    {
+        if (loginSession.GetPlayer())
+            loginSession.LogoutPlayer(false);
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] WorldSession policy fixture could not add its session-owned Player to the Map.");
+        return false;
+    }
+    ObjectGuid const loginPlayerGuid = loginPlayer->GetObjectGuid();
+    bool const loginCallbackOrdered = loginAI->loginCallbackCalls == 1 &&
+        loginAI->loginObservedPlayerAI && loginPlayer->AI() == loginAI.get() &&
+        loginSession.GetSessionOwnedAI() == loginAI.get();
+    loginSession.LogoutPlayer(false);
+    bool const loginPlayerCleaned = loginSession.GetPlayer() == nullptr &&
+        map.GetPlayer(loginPlayerGuid) == nullptr;
+    loginAI->SetPlayer(nullptr);
+
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
         temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
         ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered &&
-        kickRemovalForwarded;
+        kickRemovalForwarded && loginCallbackOrdered && loginPlayerCleaned;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -46952,7 +46993,9 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
              chatBotSocketlessPacketsAllowed ? 1u : 0u,
              ordinarySocketlessPacketsRejected ? 1u : 0u,
              socketlessAIPacketDelivered ? 1u : 0u,
-             kickRemovalForwarded ? 1u : 0u);
+             kickRemovalForwarded ? 1u : 0u,
+             loginCallbackOrdered ? 1u : 0u,
+             loginPlayerCleaned ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -46961,7 +47004,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest()
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PASS: WorldSession save, session-owned AI, keep-alive lease, ChatBot socketless packet policy, AI packet handoff and KickPlayer owner-removal request remain behind neutral host interfaces.");
+             "[PartyBotSimulator] PASS: WorldSession policy, socketless KickPlayer removal handoff, and real Player::AddToWorld session-owned AI binding/OnPlayerLogin callback remain behind neutral host interfaces.");
     return true;
 }
 
@@ -54043,8 +54086,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
 
     if (!RunGroupLifetimeGenerationSmokeTest())
         return false;
-    if (!RunWorldSessionPolicyBoundarySmokeTest())
-        return false;
 
     // F58e owns an isolated map and tears it down before the larger combat
     // matrix creates its own test map for this mapId.
@@ -54076,6 +54117,12 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // exist; the first map tick belongs to Stage B, after actors have completed
     // the normal Creature::AIM_Initialize lifecycle above.
     bool const mapRetained = sMapMgr.FindMap(mapId, instanceId) == map;
+
+    if (!RunWorldSessionPolicyBoundarySmokeTest(*map))
+    {
+        sMapMgr.DeleteTestMap(map);
+        return false;
+    }
 
     // Run every stage independently so one failure does not suppress the
     // remaining diagnostics; the final result still requires every stage.

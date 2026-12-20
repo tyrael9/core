@@ -21,6 +21,20 @@ partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
+session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
+if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
+   ! grep -Fq 'loginObservedPlayerAI' <<<"$session_owned_ai_probe_block" ||
+   ! grep -Fq 'CreateSimulatorPlayer(' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.LogoutPlayer(false)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginCallbackOrdered' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginPlayerCleaned' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'RunWorldSessionPolicyBoundarySmokeTest(*map)' "$core_combat_simulator_source"; then
+    echo "::error::Session-owned OnPlayerLogin must be exercised through a real Map::Add/Player::AddToWorld lifecycle and cleaned up through LogoutPlayer(false)."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Session-owned AI receives OnPlayerLogin only after real Map::Add binds PlayerAI to its Player, with bounded logout cleanup."
+
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"
 if ! grep -Fq '*cmakelists.txt|*.cmake|*.cmake.in|.github/*|tools/*|*.yml|*.yaml|*.toml|*.ini)' "$simulator_workflow"; then

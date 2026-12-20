@@ -1267,24 +1267,26 @@ public:
     char const* stopStaleChaseStartReason =
         "stop_stale_chase_expired_targeted_generators_preserving_combat";
     CoreCommandResult InspectStopFollowing(
-        CoreCommandContext const& context, Guid expectedFollowTargetGuid) const override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedFollowTargetGuid) const override
     {
         ++stopFollowingInspectCalls;
         observedStopFollowingTargetGuid=expectedFollowTargetGuid;
-        observedStopFollowingBotGuid=context.bot.guid;
-        observedStopFollowingMapId=context.snapshot.mapId;
-        observedStopFollowingNowMs=context.nowMs;
+        observedStopFollowingBotGuid=actorIdentity.guid;
+        observedStopFollowingMapId=actorIdentity.mapId;
+        observedStopFollowingInstanceId=actorIdentity.instanceId;
+        observedStopFollowingOnline=actorIdentity.online;
+        observedStopFollowingAlive=actorIdentity.alive;
         CoreCommandResult result;
         result.result=stopFollowingInspectResult;
         result.reason=stopFollowingInspectReason;
         return result;
     }
     CoreCommandResult StartStopFollowing(
-        CoreCommandContext const& context, Guid expectedFollowTargetGuid) override
+        CoreCommandActorIdentity const& actorIdentity, Guid expectedFollowTargetGuid) override
     {
         ++stopFollowingStartCalls;
         startedStopFollowingTargetGuid=expectedFollowTargetGuid;
-        startedStopFollowingBotGuid=context.bot.guid;
+        startedStopFollowingBotGuid=actorIdentity.guid;
         CoreCommandResult result;
         result.result=stopFollowingStartResult;
         result.reason=stopFollowingStartReason;
@@ -1488,7 +1490,9 @@ public:
     mutable Guid observedStopFollowingTargetGuid = 0;
     mutable Guid observedStopFollowingBotGuid = 0;
     mutable std::uint32_t observedStopFollowingMapId = 0;
-    mutable std::uint32_t observedStopFollowingNowMs = 0;
+    mutable std::uint32_t observedStopFollowingInstanceId = 0;
+    mutable bool observedStopFollowingOnline = false;
+    mutable bool observedStopFollowingAlive = false;
     Guid startedStopFollowingTargetGuid = 0;
     Guid startedStopFollowingBotGuid = 0;
     mutable std::uint32_t stopPointOwnsCalls = 0;
@@ -2524,7 +2528,9 @@ void TestStopFollowingActionUsesResolverFreeCommand()
     assert(runtime.observedStopFollowingTargetGuid==bot.followTargetGuid);
     assert(runtime.observedStopFollowingBotGuid==bot.guid);
     assert(runtime.observedStopFollowingMapId==snapshot.mapId);
-    assert(runtime.observedStopFollowingNowMs==context.nowMs);
+    assert(runtime.observedStopFollowingInstanceId==snapshot.instanceId);
+    assert(runtime.observedStopFollowingOnline);
+    assert(runtime.observedStopFollowingAlive);
     assert(runtime.startedStopFollowingTargetGuid==bot.followTargetGuid);
     assert(runtime.startedStopFollowingBotGuid==bot.guid);
 

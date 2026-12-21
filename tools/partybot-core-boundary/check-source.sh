@@ -372,6 +372,8 @@ if ! grep -Fq "InspectAutoResurrectSelf(CoreCommandResurrectionIdentity const&)"
    ! grep -Fq "std::uint64_t groupLifetimeGeneration = 0;" <<<"$resurrection_identity_block" ||
    ! grep -Fq "bool releasedGhost = false;" <<<"$resurrection_identity_block" ||
    ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$resurrection_identity_getter" ||
+   ! grep -Fq "snapshot.groupIdentity.IsValid()" <<<"$resurrection_identity_getter" ||
+   ! grep -Fq "snapshot.groupIdentity.coreGroupId == snapshot.groupId" <<<"$resurrection_identity_getter" ||
    ! grep -Fq "identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;" <<<"$resurrection_identity_getter" ||
    ! grep -Fq "identity.releasedGhost" <<<"$resurrection_identity_getter" ||
    ! grep -Fq "GetCoreCommandResurrectionIdentity()" "$auto_resurrect_self_action" ||

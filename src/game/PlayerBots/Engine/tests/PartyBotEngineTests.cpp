@@ -13029,6 +13029,15 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
     assert(runtime.startedIdentity.groupLifetimeGeneration ==
         snapshot.groupIdentity.generation);
     assert(runtime.startedIdentity.releasedGhost);
+
+    PartySnapshot invalidGroupIdentity = snapshot;
+    invalidGroupIdentity.groupIdentity.coreGroupId = 0;
+    DecisionContext invalidIdentityContext(
+        invalidGroupIdentity, invalidGroupIdentity.members.front(), coordinator, 1001);
+    CoreCommandResurrectionIdentity const invalidIdentity =
+        invalidIdentityContext.GetCoreCommandResurrectionIdentity();
+    assert(!invalidIdentity.groupId);
+    assert(!invalidIdentity.groupLifetimeGeneration);
 }
 
 void TestResurrectGroupMemberTriggerAndActionEligibility() {

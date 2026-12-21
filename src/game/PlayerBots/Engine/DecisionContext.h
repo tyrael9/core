@@ -195,8 +195,11 @@ struct DecisionContext {
     {
         CoreCommandResurrectionIdentity identity;
         identity.actor = GetCoreCommandActorIdentity();
-        identity.groupId = snapshot.groupId;
-        identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
+        if (snapshot.groupIdentity.IsValid() &&
+            snapshot.groupIdentity.coreGroupId == snapshot.groupId) {
+            identity.groupId = snapshot.groupId;
+            identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
+        }
         identity.releasedGhost =
             bot.deathState == PartyMemberDeathState::ReleasedGhost;
         return identity;

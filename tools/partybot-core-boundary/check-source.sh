@@ -668,12 +668,16 @@ if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$move_distance_runtime_contr
    grep -nE "CoreCommandContext|context\." <<<"$move_distance_test_adapter_block" ||
    ! grep -Fq "movementIdentity.chaseTargetGuid" <<<"$move_distance_production_block" ||
    ! grep -Fq "movementIdentity.followTargetGuid" <<<"$move_distance_production_block" ||
-   ! grep -Fq "movementIdentity.followTarget.guid" <<<"$move_distance_production_block" ||
-   ! grep -Fq "movementIdentity.followTarget.online" <<<"$move_distance_production_block" ||
-   ! grep -Fq "movementIdentity.followTarget.alive" <<<"$move_distance_production_block" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$move_distance_production_block" ||
+   ! grep -Fq "followMember.guid != followGuid" <<<"$move_distance_production_block" ||
+   ! grep -Fq "followMember.online" <<<"$move_distance_production_block" ||
+   ! grep -Fq "followMember.alive" <<<"$move_distance_production_block" ||
    ! grep -Fq "movementIdentity.chaseTargetGuid" <<<"$move_distance_simulator_block" ||
    ! grep -Fq "movementIdentity.followTargetGuid" <<<"$move_distance_simulator_block" ||
-   ! grep -Fq "movementIdentity.followTarget.guid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "followMember.guid != followGuid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "followMember.online" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "followMember.alive" <<<"$move_distance_simulator_block" ||
    ! grep -Fq "motion->MoveDistance(target, distance)" <<<"$move_distance_production_block" ||
    ! grep -Fq "motion->MoveDistance(target, distance)" <<<"$move_distance_simulator_block" ||
    ! grep -Fq "observedMoveDistanceMovementIdentity.followTarget.groupId == snapshot.groupId" "$move_distance_tests" ||

@@ -18,9 +18,10 @@ inline std::uint32_t CountDueRandomBotRefreshes(
     std::uint32_t elapsedMs, std::uint32_t lastRefreshMs,
     std::uint32_t refreshIntervalMs) noexcept
 {
-    return refreshIntervalMs
-        ? (elapsedMs - lastRefreshMs) / refreshIntervalMs
-        : 0u;
+    if (!refreshIntervalMs)
+        return 0u;
+
+    return (elapsedMs - lastRefreshMs) / refreshIntervalMs;
 }
 } // namespace MaNGOS
 

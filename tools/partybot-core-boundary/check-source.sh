@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 6 || "$host_context_count" -ne 7 ]]; then
-    echo "::error::Warrior command decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 6/7."
+if [[ "$runtime_context_count" -ne 5 || "$host_context_count" -ne 5 ]]; then
+    echo "::error::DirectDamage preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 5/5."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,37 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 6 || "$host_context_count" -ne 7 ]]; then
-    echo "::error::Warrior Taunt decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 6/7."
+if [[ "$runtime_context_count" -ne 5 || "$host_context_count" -ne 5 ]]; then
+    echo "::error::DirectDamage preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 5/5."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 6/7."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 5/5."
+
+# DirectDamage live preflight must consume only a detached actor/Group/target DTO.
+direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+direct_damage_runtime_block="$(sed -n '/virtual bool CanCastDirectDamage(/,/virtual bool StartDirectDamage(/p' "$command_runtime")"
+direct_damage_preflight_block="$(sed -n '/PartyBotAI::GetDirectDamagePreflightRejectionReason(/,/^}/p' "$partybot_ai_source")"
+direct_damage_validate_block="$(sed -n '/ActionExecutionResult ValidateCoreCommand(/,/ActionExecutionResult ExecuteCoreCommand(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "struct CoreCommandDirectDamageIdentity" "$direct_damage_identity_header" ||
+   ! grep -Fq "CoreCommandGroupActorIdentity actor;" "$direct_damage_identity_header" ||
+   ! grep -Fq "Guid mainTankGuid = 0;" "$direct_damage_identity_header" ||
+   ! grep -Fq "Guid targetGuid = 0;" "$direct_damage_identity_header" ||
+   ! grep -Fq "GetCoreCommandDirectDamageIdentity(" "$direct_damage_identity_header" ||
+   ! grep -Fq "CoreCommandDirectDamageIdentity const&" <<<"$direct_damage_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageIdentity const& identity" "$ROOT/src/game/PlayerBots/PartyBotAI.h" ||
+   ! grep -Fq "CoreCommandDirectDamageIdentity const& identity" <<<"$direct_damage_preflight_block" ||
+   ! grep -Fq "group->GetLifetimeGeneration() != groupActor.groupLifetimeGeneration" <<<"$direct_damage_preflight_block" ||
+   ! grep -Fq "GetDpsMainTankAssistPreflightRejectionReason(" <<<"$direct_damage_preflight_block" ||
+   ! grep -Fq "IsLiveCrowdControlProtected(hostile)" <<<"$direct_damage_preflight_block" ||
+   ! grep -Fq "CanTryToCastSpell(hostile, spell)" <<<"$direct_damage_preflight_block" ||
+   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_damage_preflight_block" ||
+   ! grep -Fq "GetCoreCommandDirectDamageIdentity(" <<<"$direct_damage_validate_block" ||
+   grep -Fq "CoreCommandContext" <<<"$direct_damage_validate_block" ||
+   ! grep -Fq "context.GetCoreCommandDirectDamageIdentity(" "$core_combat_simulator_source"; then
+    echo "::error::DirectDamage live preflight must receive detached actor/Group/target identity; snapshot policy remains in Engine and live Core checks remain on the owning Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DirectDamage preflight consumes detached identity; Engine retains snapshot candidate policy and the owning-Map host retains live Group-generation, MainTank, target, CC and Core cast checks."
 
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"

@@ -50,6 +50,8 @@ public:
             candidate.spellId != SmiteRank1SpellId ||
             candidate.channel != ActionChannel::GlobalCooldown ||
             !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
+            !context.snapshot.groupIdentity.IsValid() ||
+            context.snapshot.groupIdentity.coreGroupId != context.snapshot.groupId ||
             context.snapshot.mapId != context.bot.mapId ||
             context.snapshot.instanceId != context.bot.instanceId)
         {
@@ -118,8 +120,9 @@ protected:
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastDirectDamage(
-                context, candidate.mainTankAssistGuid,
-                candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandDirectDamageIdentity(
+                    candidate.mainTankAssistGuid, candidate.targetGuid,
+                    candidate.spellId)))
             return Reject("priest_smite_direct_damage_live_preflight_rejected");
         return Success("priest_smite_direct_damage_live_preflight_passed");
     }

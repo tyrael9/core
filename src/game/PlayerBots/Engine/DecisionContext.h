@@ -142,6 +142,17 @@ struct CoreCommandCrowdControlIdentity
     std::uint64_t encounterId = 0;
 };
 
+// Detached preflight identity for the diagnostic Priest direct-damage command.
+// Engine owns snapshot candidate policy; the owning-Map host revalidates this
+// actor/Group generation and the exact MainTank/target/spell request.
+struct CoreCommandDirectDamageIdentity
+{
+    CoreCommandGroupActorIdentity actor;
+    Guid mainTankGuid = 0;
+    Guid targetGuid = 0;
+    std::uint32_t spellId = 0;
+};
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -274,6 +285,23 @@ struct DecisionContext {
             identity.groupId = snapshot.groupId;
             identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
         }
+        return identity;
+    }
+    CoreCommandDirectDamageIdentity GetCoreCommandDirectDamageIdentity(
+        Guid mainTankGuid, Guid targetGuid, std::uint32_t spellId) const
+    {
+        CoreCommandDirectDamageIdentity identity;
+        identity.actor = GetCoreCommandGroupActorIdentity();
+        identity.mainTankGuid = mainTankGuid;
+        identity.targetGuid = targetGuid;
+        identity.spellId = spellId;
+        if (!identity.actor.actor.guid || !identity.actor.actor.online ||
+            !identity.actor.actor.alive ||
+            identity.actor.actor.mapId != identity.actor.actor.botMapId ||
+            identity.actor.actor.instanceId != identity.actor.actor.botInstanceId ||
+            !identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
+            !identity.mainTankGuid || !identity.targetGuid || !identity.spellId)
+            return {};
         return identity;
     }
     CoreCommandResurrectionIdentity GetCoreCommandResurrectionIdentity() const

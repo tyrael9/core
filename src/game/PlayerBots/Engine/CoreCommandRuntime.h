@@ -7,6 +7,7 @@
 namespace PartyBotEngine
 {
 struct CoreCommandContext;
+struct CoreCommandDirectDamageIdentity;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
@@ -426,7 +427,7 @@ public:
         return estimate;
     }
     virtual bool CanCastDirectDamage(
-        CoreCommandContext const&, Guid, Guid, std::uint32_t) const { return false; }
+        CoreCommandDirectDamageIdentity const&) const { return false; }
     virtual bool StartDirectDamage(
         CoreCommandContext const&, Guid, Guid, std::uint32_t,
         ActionId, ThreatActionId) { return false; }

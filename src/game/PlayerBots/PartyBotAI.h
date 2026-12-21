@@ -156,13 +156,9 @@ public:
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
         std::uint32_t spellId) const final;
     char const* GetDirectDamagePreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
-        std::uint32_t spellId) const;
+        PartyBotEngine::CoreCommandDirectDamageIdentity const& identity) const;
     bool CanCastDirectDamage(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
-        std::uint32_t spellId) const final;
+        PartyBotEngine::CoreCommandDirectDamageIdentity const& identity) const final;
     bool StartDirectDamage(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,

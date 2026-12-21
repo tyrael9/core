@@ -45037,8 +45037,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     diagnosticAction.EstimateThreatImpact(
                         context, diagnosticCandidate);
                 bool const directCanCast = f66jAI->CanCastDirectDamage(
-                    context, diagnosticCandidate.mainTankAssistGuid,
-                    diagnosticCandidate.targetGuid, diagnosticCandidate.spellId);
+                    context.GetCoreCommandDirectDamageIdentity(
+                        diagnosticCandidate.mainTankAssistGuid,
+                        diagnosticCandidate.targetGuid, diagnosticCandidate.spellId));
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSimulator] F66j Engine selection diagnostics: triggers=%u candidates=%u selected=%u botPlayer=%u online=%u alive=%u class=%u role=%u currentSpell=%u snapshotEpoch=%u captureAgeMs=%u group=%u hostilesComplete=%u tankVictimMatch=%u targetVictimMatch=%u possible=%u possibleReason=%s useful=%u usefulReason=%s directCanCast=%u estimateCompleteness=%u estimateRows=%u estimateDuration=%u estimateEpoch=%u estimateReason=%s.",
                     static_cast<uint32>(report.triggerEvaluations.size()),
@@ -50575,10 +50576,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                             assistRejection ? assistRejection : "none";
                         char const* const directDamageRejection =
                             phase5BotAI->GetDirectDamagePreflightRejectionReason(
-                                actionDiagnosticContext,
-                                mainTank->GetObjectGuid().GetRawValue(),
-                                actionHostile->GetObjectGuid().GetRawValue(),
-                                PriestSmiteDirectDamageAction::SmiteRank1SpellId);
+                                actionDiagnosticContext.GetCoreCommandDirectDamageIdentity(
+                                    mainTank->GetObjectGuid().GetRawValue(),
+                                    actionHostile->GetObjectGuid().GetRawValue(),
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId));
                         phase5cDirectDamageRejection =
                             directDamageRejection ? directDamageRejection : "none";
                         if (actionSnapshotReady)
@@ -50607,10 +50608,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     actionReport.candidates[0].threatImpact.reason;
                             }
                             phase5cLiveCanCast = phase5BotAI->CanCastDirectDamage(
-                                actionContext,
-                                mainTank->GetObjectGuid().GetRawValue(),
-                                actionHostile->GetObjectGuid().GetRawValue(),
-                                PriestSmiteDirectDamageAction::SmiteRank1SpellId);
+                                actionContext.GetCoreCommandDirectDamageIdentity(
+                                    mainTank->GetObjectGuid().GetRawValue(),
+                                    actionHostile->GetObjectGuid().GetRawValue(),
+                                    PriestSmiteDirectDamageAction::SmiteRank1SpellId));
                             bool const selected = actionReport.selectedIndices.size() == 1u &&
                                 actionReport.selectedIndices[0] < actionReport.candidates.size();
                             if (selected)

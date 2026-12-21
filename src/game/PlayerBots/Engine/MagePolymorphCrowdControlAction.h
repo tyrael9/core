@@ -75,7 +75,8 @@ protected:
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastCrowdControl(
-                context, candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandCrowdControlIdentity(candidate.actionId),
+                candidate.targetGuid, candidate.spellId))
             return Reject("mage_polymorph_live_preflight_rejected");
         return Success("mage_polymorph_live_preflight_passed");
     }
@@ -83,11 +84,35 @@ protected:
     ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context, ActionCandidate const& candidate) override
     {
-        if (!context.coreActionRuntime || !candidate.actionId ||
-            !context.coreActionRuntime->StartCrowdControl(
-                context, candidate.targetGuid, candidate.spellId,
-                candidate.actionId))
+        if (!context.coreActionRuntime || !candidate.actionId)
+            return Reject("mage_polymorph_runtime_or_action_missing");
+
+        CoreCommandCrowdControlIdentity const identity =
+            context.GetCoreCommandCrowdControlIdentity(candidate.actionId);
+        if (!identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
+            !identity.encounterId)
+            return Reject("mage_polymorph_encounter_identity_invalid");
+
+        Reservation reservation;
+        reservation.type = ReservationType::CrowdControl;
+        reservation.targetGuid = candidate.targetGuid;
+        reservation.ownerGuid = context.bot.guid;
+        reservation.expiresAtMs = context.nowMs + 15000u;
+        reservation.spellId = candidate.spellId;
+        reservation.actionId = candidate.actionId;
+        if (!context.coordinator.TryReserve(reservation, context.nowMs))
+            return Reject("mage_polymorph_reservation_rejected");
+
+        if (!context.coreActionRuntime->StartCrowdControl(
+                identity, candidate.targetGuid, candidate.spellId))
+        {
+            context.coordinator.ReleaseReservation(
+                ReservationType::CrowdControl, candidate.targetGuid,
+                context.bot.guid, candidate.actionId, candidate.spellId);
             return Reject("mage_polymorph_core_cast_rejected");
+        }
+
+        context.coordinator.InvalidateSnapshot();
         return Success("mage_polymorph_core_cast_started");
     }
 

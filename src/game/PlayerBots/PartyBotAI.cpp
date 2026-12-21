@@ -2338,52 +2338,48 @@ void PartyBotAI::ClearPendingCrowdControlAction()
 }
 
 bool PartyBotAI::CanCastCrowdControl(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandCrowdControlIdentity const& identity,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
-        spellId != 118u || !targetGuid || !me->GetMap() ||
-        !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
+        spellId != 118u || !targetGuid || !identity.actionId ||
+        !identity.encounterId || !me->GetMap() || !m_partyCoordinator ||
         !m_partyCoordinator->HasActiveEncounter() ||
         m_partyCoordinatorMapId != me->GetMapId() ||
         m_partyCoordinatorInstanceId != me->GetInstanceId() ||
-        m_partyCoordinator->GetEncounterId() != context.coordinator.GetEncounterId() ||
-        m_pendingCrowdControlActionId ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.classId != CLASS_MAGE ||
-        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::RangedDamage) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        !context.snapshot.groupId || !context.snapshot.hostilesComplete ||
-        static_cast<std::uint32_t>(context.nowMs - context.snapshot.capturedAtMs) > 250u)
+        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
+        m_partyCoordinator->GetEncounterGroupId() != identity.actor.groupId ||
+        m_partyCoordinator->GetEncounterMapId() != identity.actor.actor.mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != identity.actor.actor.instanceId ||
+        m_pendingCrowdControlActionId)
         return false;
 
-    PartyMemberSnapshot const* botSnapshot =
-        context.snapshot.FindMember(me->GetObjectGuid().GetRawValue());
-    HostileSnapshot const* hostileSnapshot =
-        context.snapshot.FindHostile(targetGuid);
-    if (!botSnapshot || !hostileSnapshot || !hostileSnapshot->alive ||
-        hostileSnapshot->crowdControlProtected ||
-        context.coordinator.HasReservation(
-            ReservationType::CrowdControl, targetGuid, 0u, context.nowMs))
-        return false;
-
+    CoreCommandGroupActorIdentity const& actor = identity.actor;
     Map* const map = me->GetMap();
     Group* const group = me->GetGroup();
+    if (!actor.actor.guid || actor.actor.guid != me->GetObjectGuid().GetRawValue() ||
+        !actor.actor.online || !actor.actor.alive ||
+        actor.actor.mapId != map->GetId() ||
+        actor.actor.instanceId != map->GetInstanceId() ||
+        actor.actor.botMapId != actor.actor.mapId ||
+        actor.actor.botInstanceId != actor.actor.instanceId ||
+        !actor.groupId || !actor.groupLifetimeGeneration ||
+        !group || group->isBGGroup() ||
+        group->GetId() != actor.groupId ||
+        group->GetLifetimeGeneration() != actor.groupLifetimeGeneration ||
+        !group->IsMember(me->GetObjectGuid()))
+        return false;
+
     Unit* const targetUnit = map->GetUnit(ObjectGuid(targetGuid));
     Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
-    if (!group || group->isBGGroup() ||
-        group->GetId() != context.snapshot.groupId ||
-        group->GetId() != context.coordinator.GetEncounterGroupId() ||
-        !group->IsMember(me->GetObjectGuid()) ||
-        !hostile || targetUnit != hostile ||
+    if (!hostile || targetUnit != hostile ||
         !hostile->IsInWorld() || !hostile->IsAlive() ||
         hostile->GetMap() != map ||
-        hostile->GetInstanceId() != context.snapshot.instanceId ||
+        hostile->GetMapId() != actor.actor.mapId ||
+        hostile->GetInstanceId() != actor.actor.instanceId ||
         hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
         !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
         IsLiveCrowdControlProtected(hostile) ||
@@ -2430,16 +2426,15 @@ bool PartyBotAI::CanCastCrowdControl(
 }
 
 bool PartyBotAI::StartCrowdControl(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
-    PartyBotEngine::ActionId actionId)
+    PartyBotEngine::CoreCommandCrowdControlIdentity const& identity,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
-    using namespace PartyBotEngine;
-    if (!actionId || m_activeEngineActionId != actionId ||
+    if (!identity.actionId || m_activeEngineActionId != identity.actionId ||
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
+        m_activeEngineActionEncounterId != identity.encounterId ||
         m_pendingCrowdControlActionId ||
-        !CanCastCrowdControl(context, targetGuid, spellId))
+        !CanCastCrowdControl(identity, targetGuid, spellId))
         return false;
 
     Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
@@ -2448,25 +2443,13 @@ bool PartyBotAI::StartCrowdControl(
     if (!hostile || !spell)
         return false;
 
-    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
-    std::uint32_t const nowMs = WorldTimer::getMSTime();
-    Reservation reservation;
-    reservation.type = ReservationType::CrowdControl;
-    reservation.targetGuid = targetGuid;
-    reservation.ownerGuid = ownerGuid;
-    reservation.expiresAtMs = nowMs + 15000u;
-    reservation.spellId = spellId;
-    reservation.actionId = actionId;
-    if (!context.coordinator.TryReserve(reservation, nowMs))
-        return false;
-
-    m_pendingCrowdControlActionId = actionId;
+    m_pendingCrowdControlActionId = identity.actionId;
     m_pendingCrowdControlTargetGuid = targetGuid;
-    m_pendingCrowdControlEncounterId = context.coordinator.GetEncounterId();
+    m_pendingCrowdControlEncounterId = identity.encounterId;
     m_pendingCrowdControlSpellId = spellId;
-    m_pendingCrowdControlGroupId = context.snapshot.groupId;
-    m_pendingCrowdControlMapId = context.snapshot.mapId;
-    m_pendingCrowdControlInstanceId = context.snapshot.instanceId;
+    m_pendingCrowdControlGroupId = identity.actor.groupId;
+    m_pendingCrowdControlMapId = identity.actor.actor.mapId;
+    m_pendingCrowdControlInstanceId = identity.actor.actor.instanceId;
     m_pendingCrowdControlSpellBound = false;
 
     me->SetFacingToObject(hostile);
@@ -2477,22 +2460,17 @@ bool PartyBotAI::StartCrowdControl(
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotCrowdControl] Core DoCastSpell rejected: spell=%u result=%u actionId=%llu target=%llu spellReady=%u gcd=%u currentGeneric=%u pendingAction=%llu spellBound=%u.",
             spellId, static_cast<uint32>(castResult),
-            static_cast<unsigned long long>(actionId),
+            static_cast<unsigned long long>(identity.actionId),
             static_cast<unsigned long long>(targetGuid),
             me->IsSpellReady(spell) ? 1u : 0u,
             me->HasGCD(spell) ? 1u : 0u,
             me->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? 1u : 0u,
             static_cast<unsigned long long>(m_pendingCrowdControlActionId),
             m_pendingCrowdControlSpellBound ? 1u : 0u);
-        context.coordinator.ReleaseReservation(
-            ReservationType::CrowdControl, targetGuid, ownerGuid,
-            actionId, spellId);
         ClearPendingCrowdControlAction();
         return false;
     }
 
-    context.coordinator.InvalidateSnapshot();
-    m_partyBotEngine.InvalidateDecisionState();
     return true;
 }
 

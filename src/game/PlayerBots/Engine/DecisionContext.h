@@ -132,6 +132,16 @@ struct CoreCommandWarriorTauntIdentity
     CoreCommandGroupMemberIdentity expectedVictim;
 };
 
+// Detached actor/Group/encounter/action identity for one exclusive CC command.
+// Engine owns snapshot eligibility and reservation policy; the host revalidates
+// only the actor's current Group/encounter binding and live Core cast legality.
+struct CoreCommandCrowdControlIdentity
+{
+    CoreCommandGroupActorIdentity actor;
+    ActionId actionId = 0;
+    std::uint64_t encounterId = 0;
+};
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -316,6 +326,26 @@ struct DecisionContext {
             identity.expectedVictim.mapId != identity.actor.actor.mapId ||
             identity.expectedVictim.instanceId != identity.actor.actor.instanceId ||
             !identity.expectedVictim.online || !identity.expectedVictim.alive)
+            return {};
+        return identity;
+    }
+    CoreCommandCrowdControlIdentity GetCoreCommandCrowdControlIdentity(
+        ActionId actionId) const
+    {
+        CoreCommandCrowdControlIdentity identity;
+        identity.actor = GetCoreCommandGroupActorIdentity();
+        if (!actionId || !identity.actor.groupId ||
+            !identity.actor.groupLifetimeGeneration ||
+            !coordinator.HasActiveEncounter() ||
+            coordinator.GetEncounterGroupId() != identity.actor.groupId ||
+            coordinator.GetEncounterMapId() != snapshot.mapId ||
+            coordinator.GetEncounterInstanceId() != snapshot.instanceId ||
+            identity.actor.actor.mapId != snapshot.mapId ||
+            identity.actor.actor.instanceId != snapshot.instanceId)
+            return {};
+        identity.actionId = actionId;
+        identity.encounterId = coordinator.GetEncounterId();
+        if (!identity.encounterId)
             return {};
         return identity;
     }

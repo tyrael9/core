@@ -169,12 +169,11 @@ public:
         std::uint32_t spellId, PartyBotEngine::ActionId actionId,
         PartyBotEngine::ThreatActionId threatActionId) final;
     bool CanCastCrowdControl(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandCrowdControlIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartCrowdControl(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
-        PartyBotEngine::ActionId actionId) final;
+        PartyBotEngine::CoreCommandCrowdControlIdentity const& identity,
+        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorTauntPreflightRejectionReason(
         PartyBotEngine::CoreCommandWarriorTauntIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;

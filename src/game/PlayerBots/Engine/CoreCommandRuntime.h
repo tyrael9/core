@@ -432,12 +432,12 @@ public:
         ActionId, ThreatActionId) { return false; }
 
     // F66m: one explicitly supported, single-target Mage Polymorph action.
-    // Hosts that do not validate the live target and own an exact reservation
-    // remain fail-closed.
+    // Engine owns snapshot eligibility and the action-scoped reservation;
+    // the owning-Map host revalidates live actor/Group/encounter and Core cast state.
     virtual bool CanCastCrowdControl(
-        CoreCommandContext const&, Guid, std::uint32_t) const { return false; }
+        CoreCommandCrowdControlIdentity const&, Guid, std::uint32_t) const { return false; }
     virtual bool StartCrowdControl(
-        CoreCommandContext const&, Guid, std::uint32_t, ActionId) { return false; }
+        CoreCommandCrowdControlIdentity const&, Guid, std::uint32_t) { return false; }
 
     // F62b: the first class-specific Tank spell adapter is Vanilla Warrior
     // Taunt (355). Hosts that do not implement the live Core preflight remain

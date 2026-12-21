@@ -1086,11 +1086,37 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
-    echo "::error::Warrior command decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 8/9."
+if [[ "$runtime_context_count" -ne 6 || "$host_context_count" -ne 7 ]]; then
+    echo "::error::Warrior command decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 6/7."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
+
+# Crowd Control transports only detached actor/Group/encounter/action identity.
+# Snapshot eligibility and reservation acquisition/rollback remain in Engine.
+crowd_control_methods=(
+    "CanCastCrowdControl"
+    "StartCrowdControl"
+)
+for method in "${crowd_control_methods[@]}"; do
+    method_block="$(sed -n "/^.*PartyBotAI::${method}(/,/^}/p" "$party_bot_ai_source")"
+    if [[ -z "$method_block" ]] ||
+       ! grep -Fq "CoreCommandCrowdControlIdentity const& identity" <<<"$method_block" ||
+       grep -Eq 'CoreCommandContext|context\\.|coordinator\\.|snapshot\\.' <<<"$method_block"; then
+        echo "::error::${method} must use detached Crowd Control identity and must not access Engine snapshots or Coordinator."
+        exit 1
+    fi
+done
+
+cc_action="$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+if ! grep -Fq "GetCoreCommandCrowdControlIdentity(candidate.actionId)" "$cc_action" ||
+   ! grep -Fq "context.coordinator.TryReserve(reservation, context.nowMs)" "$cc_action" ||
+   ! grep -Fq "context.coordinator.ReleaseReservation(" "$cc_action" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" "$cc_action" ||
+   ! grep -Fq "struct CoreCommandCrowdControlIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"; then
+    echo "::error::Crowd Control identity/reservation/rollback must remain Engine-owned."
+    exit 1
+fi
 
 # Warrior Taunt transports only actor/Group and the snapshot-observed victim.
 # Engine retains role, hostile, CC and threat-budget policy.
@@ -1124,7 +1150,7 @@ if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
     echo "::error::Warrior Taunt decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 8/9."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 8/9."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 6/7."
 
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"

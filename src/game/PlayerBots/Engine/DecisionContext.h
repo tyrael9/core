@@ -235,18 +235,13 @@ inline CoreCommandDirectHealIdentity BuildCoreCommandDirectHealIdentity(
 
 inline CoreCommandDirectHealThreatEstimateIdentity
 BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
-    PartySnapshot const& snapshot, Guid actorGuid, Guid recipientGuid,
-    std::uint32_t spellId)
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& bot,
+    Guid recipientGuid, std::uint32_t spellId)
 {
     CoreCommandDirectHealThreatEstimateIdentity identity;
     identity.snapshotEpoch = snapshot.epoch;
-
-    PartyMemberSnapshot const* bot = snapshot.FindMember(actorGuid);
-    if (!bot)
-        return identity;
-
     identity.command = BuildCoreCommandDirectHealIdentity(
-        snapshot, *bot, recipientGuid, spellId);
+        snapshot, bot, recipientGuid, spellId);
     if (!identity.command.recipient.guid)
         return identity;
 
@@ -266,6 +261,20 @@ BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
         identity.hostiles.push_back(hostileIdentity);
     }
     return identity;
+}
+
+inline CoreCommandDirectHealThreatEstimateIdentity
+BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+    PartySnapshot const& snapshot, Guid actorGuid, Guid recipientGuid,
+    std::uint32_t spellId)
+{
+    CoreCommandDirectHealThreatEstimateIdentity identity;
+    identity.snapshotEpoch = snapshot.epoch;
+    PartyMemberSnapshot const* bot = snapshot.FindMember(actorGuid);
+    return bot
+        ? BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+              snapshot, *bot, recipientGuid, spellId)
+        : identity;
 }
 
 // Detached identity for one local Group corpse-resurrection command. Engine
@@ -460,7 +469,7 @@ struct DecisionContext {
         Guid recipientGuid, std::uint32_t spellId) const
     {
         return BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
-            snapshot, bot.guid, recipientGuid, spellId);
+            snapshot, bot, recipientGuid, spellId);
     }
     CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
         Guid hostileGuid) const

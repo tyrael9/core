@@ -1177,11 +1177,14 @@ direct_heal_estimate_action_block="$(sed -n '/    ThreatImpactEstimate EstimateT
 direct_heal_components_block="$(sed -n '/inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
 direct_heal_action_estimator_block="$(sed -n '/inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
 direct_heal_estimate_getter="$(sed -n '/GetCoreCommandDirectHealThreatEstimateIdentity(/,/^    }/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
+direct_heal_estimate_builder="$(sed -n '/BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 if ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const&" <<<"$direct_heal_estimate_runtime_block" ||
    ! grep -Fq "CoreCommandDirectHealThreatHostileIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
    ! grep -Fq "hasExactlyOneRecipientThreatEntry" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
-   ! grep -Fq "snapshot.hostiles" <<<"$direct_heal_estimate_getter" ||
-   ! grep -Fq "threat.unitGuid == identity.command.recipient.guid" <<<"$direct_heal_estimate_getter" ||
+   ! grep -Fq "BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(" <<<"$direct_heal_estimate_getter" ||
+   ! grep -Fq "PartyMemberSnapshot const& bot" <<<"$direct_heal_estimate_builder" ||
+   ! grep -Fq "snapshot.hostiles" <<<"$direct_heal_estimate_builder" ||
+   ! grep -Fq "threat.unitGuid == identity.command.recipient.guid" <<<"$direct_heal_estimate_builder" ||
    ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity" <<<"$direct_heal_estimate_host_block" ||
    grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_estimate_host_block" ||
    ! grep -Fq "GetCoreCommandDirectHealThreatEstimateIdentity(" <<<"$direct_heal_estimate_action_block" ||

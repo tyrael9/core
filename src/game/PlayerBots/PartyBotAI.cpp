@@ -4361,7 +4361,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
                       "move_distance_actor_position_invalid");
 
     Unit* const target = map->GetUnit(expected);
-            !target || !target->IsInWorld() || !target->IsAlive() ||
+    if (!target || !target->IsInWorld() || !target->IsAlive() ||
         target->GetObjectGuid() != expected || target->GetMap() != map ||
         target->GetMapId() != actorIdentity.mapId ||
         target->GetInstanceId() != actorIdentity.instanceId)
@@ -4412,7 +4412,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
         Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
         PartyBotEngine::Guid const followGuid = followPlayer
             ? followPlayer->GetObjectGuid().GetRawValue() : 0;
-        PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember = movementIdentity.followTarget;
+        PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember =
+            movementIdentity.followTarget;
         if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
             followPlayer->GetMap() != map ||
             followPlayer->GetMapId() != actorIdentity.mapId ||
@@ -4454,7 +4455,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMoveDistance(
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight = InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
+    CoreCommandResult const preflight =
+        InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
     if (preflight.result != ActionResult::Success)
         return preflight;
     Player* const actor = me;

@@ -3372,7 +3372,7 @@ public:
                       "move_distance_actor_position_invalid");
 
         Unit* const target = m_map.GetUnit(expected);
-                    !target || !target->IsInWorld() || !target->IsAlive() ||
+        if (!target || !target->IsInWorld() || !target->IsAlive() ||
             target->GetObjectGuid() != expected || target->GetMap() != &m_map ||
             target->GetMapId() != actorIdentity.mapId ||
             target->GetInstanceId() != actorIdentity.instanceId)
@@ -3424,14 +3424,15 @@ public:
             Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
             Guid const followGuid = followPlayer
                 ? followPlayer->GetObjectGuid().GetRawValue() : 0;
-            PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember = movementIdentity.followTarget;
+            PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember =
+                movementIdentity.followTarget;
             if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
                 followPlayer->GetMap() != &m_map ||
                 followPlayer->GetMapId() != actorIdentity.mapId ||
                 followPlayer->GetInstanceId() != actorIdentity.instanceId ||
                 movementIdentity.followTargetGuid != followGuid ||
                 !followMember.guid || followMember.guid != followGuid ||
-            !followMember.online || !followMember.alive ||
+                !followMember.online || !followMember.alive ||
                 followMember.mapId != actorIdentity.mapId ||
                 followMember.instanceId != actorIdentity.instanceId)
                 return reject(ActionResult::Useless, "move_distance_follow_target_stale");
@@ -3463,7 +3464,8 @@ public:
         CoreCommandActorIdentity const& actorIdentity,
         CoreCommandMovementIdentity const& movementIdentity, Guid targetGuid, float distance) override
     {
-        CoreCommandResult const preflight = InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
+        CoreCommandResult const preflight =
+            InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
         if (preflight.result != ActionResult::Success)
             return preflight;
         ObjectGuid const expected(targetGuid);

@@ -1046,6 +1046,52 @@ if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$moved_by_player_block" ||
 fi
 echo "[CoreBoundary] PASS: Unit::IsMovedByPlayer uses neutral Session-owned-context presence, not Bot identity."
 
+# Self-targeted Warrior defensive commands carry only detached actor/Group identity.
+party_bot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+party_bot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+warrior_self_methods=(
+    "GetWarriorLastStandPreflightRejectionReason"
+    "StartWarriorLastStand"
+    "GetWarriorShieldBlockPreflightRejectionReason"
+    "StartWarriorShieldBlock"
+    "GetWarriorShieldWallPreflightRejectionReason"
+    "StartWarriorShieldWall"
+)
+for method in "${warrior_self_methods[@]}"; do
+    method_block="$(sed -n "/^.*PartyBotAI::${method}(/,/^}/p" "$party_bot_ai_source")"
+    if [[ -z "$method_block" ]] ||
+       ! grep -Fq "CoreCommandGroupActorIdentity const& identity" <<<"$method_block" ||
+       grep -Eq 'CoreCommandContext|context\.|coordinator\.' <<<"$method_block"; then
+        echo "::error::${method} must receive detached Group actor identity and must not access Engine context or Coordinator."
+        exit 1
+    fi
+done
+
+if ! grep -Fq "CoreCommandGroupActorIdentity const&" "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" ||
+   ! grep -Fq "GetCoreCommandGroupActorIdentity()" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"; then
+    echo "::error::Warrior self-defensive commands are missing the detached Group actor identity contract."
+    exit 1
+fi
+
+for action_source in \
+    "$ROOT/src/game/PlayerBots/Engine/TankLastStandAction.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldBlockAction.h" \
+    "$ROOT/src/game/PlayerBots/Engine/TankShieldWallAction.h"; do
+    if ! grep -Fq "GetCoreCommandGroupActorIdentity()" "$action_source" ||
+       ! grep -Fq "context.coordinator.InvalidateSnapshot()" "$action_source"; then
+        echo "::error::Warrior self-action policy must construct detached identity and invalidate Engine snapshot after successful dispatch."
+        exit 1
+    fi
+done
+
+runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
+host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
+if [[ "$runtime_context_count" -ne 11 || "$host_context_count" -ne 12 ]]; then
+    echo "::error::Warrior self-action decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 11/12."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation; CoreCommandContext surface is 11/12."
+
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"

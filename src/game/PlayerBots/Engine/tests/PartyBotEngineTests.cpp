@@ -1860,6 +1860,43 @@ void TestCoreCommandActorIdentityPreservesRosterAndSnapshotMap()
     assert(identity.alive == bot.alive);
 }
 
+void TestCoreCommandGroupActorIdentityCarriesGroupLifetime()
+{
+    PartySnapshot snapshot;
+    snapshot.groupId = 54;
+    snapshot.mapId = 34;
+    snapshot.instanceId = 102;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 901;
+
+    PartyMemberSnapshot bot;
+    bot.guid = 14;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    snapshot.members.push_back(bot);
+
+    PartyCoordinator coordinator;
+    DecisionContext context(snapshot, snapshot.members.front(), coordinator, 1801);
+    CoreCommandGroupActorIdentity const identity =
+        context.GetCoreCommandGroupActorIdentity();
+    assert(identity.actor.guid == bot.guid);
+    assert(identity.actor.mapId == snapshot.mapId);
+    assert(identity.actor.instanceId == snapshot.instanceId);
+    assert(identity.groupId == snapshot.groupId);
+    assert(identity.groupLifetimeGeneration == 901);
+
+    PartySnapshot invalid = snapshot;
+    invalid.groupIdentity.coreGroupId = 0;
+    DecisionContext invalidContext(
+        invalid, invalid.members.front(), coordinator, 1802);
+    CoreCommandGroupActorIdentity const invalidIdentity =
+        invalidContext.GetCoreCommandGroupActorIdentity();
+    assert(invalidIdentity.groupId == 0);
+    assert(invalidIdentity.groupLifetimeGeneration == 0);
+}
+
 void TestClearIdleTargetActionUsesResolverFreeCommand()
 {
     PartySnapshot snapshot;
@@ -14777,6 +14814,7 @@ int main() {
     TestItemUseAggregateLateChildCannotBeatDeadline();
     TestFollowPartyMemberActionPassesEngineFormationGeometryToHost();
     TestCoreCommandActorIdentityPreservesRosterAndSnapshotMap();
+    TestCoreCommandGroupActorIdentityCarriesGroupLifetime();
     TestClearIdleTargetActionUsesResolverFreeCommand();
     TestSelectHostileTargetActionUsesResolverFreeCommand();
     TestAttackTargetActionUsesResolverFreeCommand();

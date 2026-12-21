@@ -101,7 +101,7 @@ namespace
             return false;
 
         Map* const map = player->GetMap();
-        Group* const group = player->GetGroup();
+        Group const* const group = player->GetGroup();
         return map && actor.botMapId == actor.mapId &&
             actor.botInstanceId == actor.instanceId &&
             actor.mapId == map->GetId() &&

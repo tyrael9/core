@@ -27,7 +27,7 @@ session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe fin
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
-   ! grep -Fq '!me->GetSession()->IsBot()' <<<"$session_owned_ai_probe_block" ||
+   ! grep -Fq 'me->GetSession()->HasSessionOwnedContext()' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq 'CreateSimulatorPlayer(' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'loginSession.LogoutPlayer(false)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'loginCallbackOrdered' <<<"$session_policy_fixture_block" ||
@@ -1027,10 +1027,9 @@ if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$p
     echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
 fi
-if ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
-   ! grep -Fq "bool IsBot() const { return m_session->IsBot(); }" "$player_header" ||
+if grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$player_source" "$player_header" "$session_header" "$session_source" "$session_context_header" ||
+   ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
    ! grep -Fq "PlayerAI* GetSessionOwnedAI() const;" "$session_header" ||
-   ! grep -Fq "bool IsBot() const;" "$session_header" ||
    ! grep -Fq "bool HasSessionOwnedContext() const" "$session_header" ||
    ! grep -Fq "std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;" "$session_header" ||
    ! grep -Fq "PlayerAI* WorldSession::GetSessionOwnedAI() const" "$session_source" ||
@@ -1070,6 +1069,16 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq "WorldSessionPolicy const* m_sessionPolicy;" "$session_header" ||
    ! grep -Fq "void SetSessionPolicy(WorldSessionPolicy const* policy);" "$session_header" ||
    ! grep -Fq "virtual bool CanSavePlayerData(bool hasSessionOwnedContext) const = 0;" "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool ShouldMarkItemUseSpellClientStarted(" "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool CanLoadCharacterForSession(" "$world_session_policy_header" ||
+   ! grep -Fq "virtual bool CanChangeCharacterRace(" "$world_session_policy_header" ||
+   ! grep -Fq "bool ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const;" "$session_header" ||
+   ! grep -Fq "bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId) const;" "$session_header" ||
+   ! grep -Fq "bool CanChangeCharacterRace(uint32 playerGuid) const;" "$session_header" ||
+   ! grep -Fq "bool WorldSession::ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const" "$session_source" ||
+   ! grep -Fq "bool WorldSession::CanLoadCharacterForSession(" "$session_source" ||
+   ! grep -Fq "bool WorldSession::CanChangeCharacterRace(uint32 playerGuid) const" "$session_source" ||
+   ! grep -Fq "bool PlayerBotMgr::CanLoadCharacterForSession(" "$session_policy_bot_mgr_source" ||
    ! grep -Fq "bool WorldSession::CanSavePlayerData() const" "$session_source" ||
    ! grep -Fq "m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())" "$session_source" ||
    ! grep -Fq "bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
@@ -1092,7 +1101,8 @@ if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$
    ! grep -Fq 'class SessionOwnedAIContext;' "$session_header" ||
    ! grep -Fq 'std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;' "$session_header" ||
    ! grep -Fq 'virtual PlayerAI* GetPlayerAI() const = 0;' "$session_context_header" ||
-   ! grep -Fq 'virtual bool IsBotSession() const = 0;' "$session_context_header" ||
+   grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$session_context_header" "$bot_mgr_header" ||
+   ! grep -Fq 'virtual bool IsOffline() const = 0;' "$session_context_header" ||
    ! grep -Fq 'virtual bool IsOffline() const = 0;' "$session_context_header" ||
    ! grep -Fq 'virtual void RequestRemoval() = 0;' "$session_context_header" ||
    ! grep -Fq 'struct PlayerBotEntry : public SessionOwnedAIContext' "$bot_mgr_header" ||
@@ -1109,8 +1119,14 @@ if grep -nE "GetBot\\(|SetBot\\(" "$core_combat_simulator_source"; then
 fi
 if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
    ! grep -Fq "GetSessionOwnedAI()" "$core_combat_simulator_source" ||
-   ! grep -Fq "IsBot()" "$core_combat_simulator_source"; then
-    echo "::error::CoreCombatSimulator must exercise the generic SessionOwnedAIContext identity and AI contract."
+   ! grep -Fq "HasSessionOwnedAIContext(Player const* player)" "$core_combat_simulator_source" ||
+   ! grep -Fq "exactBotAccountAuthorized" "$session_policy_fixture_block" ||
+   ! grep -Fq "unrelatedCharacterAccountDenied" "$session_policy_fixture_block" ||
+   ! grep -Fq "wrongSessionAccountDenied" "$session_policy_fixture_block" ||
+   ! grep -Fq "ordinaryItemClientOriginAllowed" "$session_policy_fixture_block" ||
+   ! grep -Fq "ordinaryRaceChangeAllowed" "$session_policy_fixture_block" ||
+   grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$core_combat_simulator_source"; then
+    echo "::error::CoreCombatSimulator must exercise neutral session-origin/mutability policy and exact GUID/account authorization without Bot identity helpers."
     exit 1
 fi
 echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic SessionOwnedAIContext API."
@@ -2505,6 +2521,8 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "m_partyCoordinator->GetEncounterId() != identity.encounterId" <<<"$move_point_bind_block" ||
    ! grep -Fq "m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId" <<<"$move_point_bind_block" ||
    ! grep -Fq "m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "(m_activeEngineActionTargetGuid &&" <<<"$move_point_bind_block" ||
+   ! grep -Fq "m_activeEngineActionTargetGuid != actorIdentity.guid" <<<"$move_point_bind_block" ||
    ! grep -Fq "map->GetLifetimeGeneration()" <<<"$move_point_bind_block" ||
    ! grep -Fq "GetMapBindingGeneration()" <<<"$move_point_bind_block" ||
    ! grep -Fq "ownerBindingGeneration" <<<"$move_point_terminal_block" ||

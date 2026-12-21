@@ -5302,7 +5302,8 @@ bool PartyBotAI::BindPointMovementRequest(
         !std::isfinite(identity.arrivalTolerance) || identity.arrivalTolerance <= 0.0f ||
         m_activeEngineActionId != identity.actionId ||
         m_activeEngineActionEncounterId != identity.encounterId ||
-        m_activeEngineActionTargetGuid != 0 ||
+        (m_activeEngineActionTargetGuid &&
+         m_activeEngineActionTargetGuid != actorIdentity.guid) ||
         m_activeEngineActionSpellId || m_activeEngineActionSpellBound ||
         m_pendingPointMovementRequests.size() >= 16 ||
         m_pendingPointMovementRequests.find(requestIdentity) !=

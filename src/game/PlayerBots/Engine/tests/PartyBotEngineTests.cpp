@@ -8173,9 +8173,9 @@ void TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure() {
     HostileSnapshot oneReferenceHostile;
     oneReferenceHostile.guid = 9101u;
     oneReferenceHostile.alive = true;
-    ThreatEntrySnapshot oneReference;
-    oneReference.unitGuid = target.guid;
-    oneReferenceHostile.threat.push_back(oneReference);
+    ThreatEntrySnapshot oneReferenceEntry;
+    oneReferenceEntry.unitGuid = target.guid;
+    oneReferenceHostile.threat.push_back(oneReferenceEntry);
     f.snapshot.hostiles.push_back(oneReferenceHostile);
 
     HostileSnapshot twoReferenceHostile;
@@ -8215,12 +8215,12 @@ void TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure() {
     assert(runtime.lastThreatEstimateIdentity.command.recipient.guid == target.guid);
     assert(runtime.lastThreatEstimateIdentity.command.spellId == candidate.spellId);
     assert(runtime.lastThreatEstimateIdentity.hostiles.size() == 2);
-    auto const* oneReference =
+    auto const* oneReferenceSummary =
         runtime.lastThreatEstimateIdentity.FindHostile(oneReferenceHostile.guid);
     auto const* twoReferences =
         runtime.lastThreatEstimateIdentity.FindHostile(twoReferenceHostile.guid);
-    assert(oneReference && oneReference->alive &&
-        oneReference->hasExactlyOneRecipientThreatEntry);
+    assert(oneReferenceSummary && oneReferenceSummary->alive &&
+        oneReferenceSummary->hasExactlyOneRecipientThreatEntry);
     assert(twoReferences && twoReferences->alive &&
         !twoReferences->hasExactlyOneRecipientThreatEntry);
 

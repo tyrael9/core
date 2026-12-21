@@ -11,7 +11,6 @@ class SessionOwnedAIContext
         virtual ~SessionOwnedAIContext() = default;
 
         virtual PlayerAI* GetPlayerAI() const = 0;
-        virtual bool IsBotSession() const = 0;
         virtual bool IsOffline() const = 0;
         virtual void RequestRemoval() = 0;
 };

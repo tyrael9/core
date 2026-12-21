@@ -412,7 +412,7 @@ void PlayerBotMgr::Update(uint32 diff)
                     else
                         ++queuedHordeCount[bgBracketId];
 
-                    if (!pPlayer->IsBot())
+                    if (!IsPermanentBot(pPlayer->GetGUIDLow()))
                         hasPlayerInQueue[bgBracketId] = true;
                 }
             }
@@ -721,6 +721,24 @@ void PlayerBotMgr::DeleteBattleBots()
 bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const
 {
     return !hasSessionOwnedContext || m_confAllowSaving;
+}
+
+bool PlayerBotMgr::CanLoadCharacterForSession(
+    uint32 playerGuid, uint32 databaseAccountId, uint32 sessionAccountId,
+    bool hasSessionOwnedContext) const
+{
+    if (databaseAccountId == sessionAccountId)
+        return true;
+
+    if (!hasSessionOwnedContext || !playerGuid || !databaseAccountId ||
+        !sessionAccountId)
+        return false;
+
+    auto const iter = m_bots.find(playerGuid);
+    return iter != m_bots.end() && iter->second &&
+        iter->second->playerGUID == playerGuid &&
+        iter->second->accountId == sessionAccountId &&
+        iter->second->state != PB_STATE_OFFLINE;
 }
 
 bool PlayerBotMgr::ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,

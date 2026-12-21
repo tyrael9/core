@@ -7393,7 +7393,8 @@ CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTar
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ITEM_USE_CANCELS, 0, false, spellInfo->HasAttribute(SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED));
         bool const triggered = count > 0;
         Spell* spell = new Spell(this, spellInfo, triggered);
-        spell->SetClientStarted(!IsBot());
+        spell->SetClientStarted(GetSession()->ShouldMarkItemUseSpellClientStarted(
+            GetGUIDLow()));
         spell->SetCastItem(item);
         NotifyPlayerItemUseChildPreparing(GetObjectGuid().GetRawValue(), dispatchId,
             spell->GetRuntimeIdentityGeneration(), slotIndex, spellInfo->Id, triggered);
@@ -14609,7 +14610,7 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
 
     // check if the character's account in the db and the logged in account match.
     // player should be able to load/delete character only with correct account!
-    if (!IsBot() && dbAccountId != GetSession()->GetAccountId())
+    if (!GetSession()->CanLoadCharacterForSession(guid.GetCounter(), dbAccountId))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s loading from wrong account (is: %u, should be: %u)",
                       guid.GetString().c_str(), GetSession()->GetAccountId(), dbAccountId);
@@ -21201,7 +21202,7 @@ void Player::SetControlledBy(Unit* pWho)
 
 bool Player::ChangeRace(uint8 newRace)
 {
-    if (IsSavingDisabled() || IsBot())
+    if (IsSavingDisabled() || !GetSession()->CanChangeCharacterRace(GetGUIDLow()))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Cannot change race of bot or temporary character!");
         return false;

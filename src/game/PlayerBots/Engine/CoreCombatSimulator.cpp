@@ -123,6 +123,12 @@ using ::PartyBotHost::PartySnapshotBuilder;
 
 namespace
 {
+bool HasSessionOwnedAIContext(Player const* player)
+{
+    return player && player->GetSession() &&
+        player->GetSession()->HasSessionOwnedContext();
+}
+
 class SimulatorSpellLifecycleProbe
 {
 public:
@@ -47107,6 +47113,15 @@ public:
         m_bots[playerGuid] = entry;
     }
 
+    void RegisterManagedBot(uint32 playerGuid, uint32 accountId)
+    {
+        std::shared_ptr<PlayerBotEntry> entry(new PlayerBotEntry());
+        entry->playerGUID = playerGuid;
+        entry->accountId = accountId;
+        entry->state = PB_STATE_ONLINE;
+        m_bots[playerGuid] = entry;
+    }
+
     void RemoveChatBot(uint32 playerGuid)
     {
         m_bots.erase(playerGuid);
@@ -47169,13 +47184,10 @@ public:
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
 {
 public:
-    SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline,
-                                      bool isBotSession = true)
-        : ai(playerAI), offline(isOffline), botSession(isBotSession),
-          removalRequested(false) {}
+    SimulatorSessionOwnedContextProbe(PlayerAI* playerAI, bool isOffline)
+        : ai(playerAI), offline(isOffline), removalRequested(false) {}
 
     PlayerAI* GetPlayerAI() const override { return ai; }
-    bool IsBotSession() const override { return botSession; }
     bool IsOffline() const override { return offline; }
     void RequestRemoval() override { removalRequested = true; }
 
@@ -47183,7 +47195,6 @@ public:
 
     PlayerAI* ai;
     bool offline;
-    bool botSession;
     bool removalRequested;
 };
 
@@ -47200,9 +47211,12 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     static uint32 const botAccount = 710001;
     static uint32 const temporaryAccount = 710002;
     static uint32 const chatAccount = 710003;
+    static uint32 const managedBotGuid = 710010;
+    static uint32 const ordinaryAccount = 710004;
 
     SimulatorSessionPolicyPlayerBotMgr policy;
     policy.SetSavingAllowed(false);
+    policy.RegisterManagedBot(managedBotGuid, botAccount);
 
     // The generic WorldSession delegates only scalar policy facts. The owner
     // remains a SessionOwnedAIContext rather than a Bot concrete type.
@@ -47215,9 +47229,34 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     botSession.SetSessionOwnedContext(context);
 
     bool const contextIdentity =
-        botSession.IsBot() && botSession.HasSessionOwnedContext() &&
+        botSession.HasSessionOwnedContext() &&
         botSession.GetSessionOwnedAI() == ai.get();
     bool const saveDenied = !botSession.CanSavePlayerData();
+    bool const botClientOriginSuppressed =
+        !botSession.ShouldMarkItemUseSpellClientStarted(managedBotGuid);
+    bool const botRaceChangeDenied =
+        !botSession.CanChangeCharacterRace(managedBotGuid);
+    bool const exactBotAccountAuthorized =
+        botSession.CanLoadCharacterForSession(managedBotGuid, botAccount + 100u);
+    bool const unrelatedCharacterAccountDenied =
+        !botSession.CanLoadCharacterForSession(managedBotGuid + 1u, botAccount + 100u);
+
+    WorldSession wrongAccountSession(botAccount + 1u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    wrongAccountSession.SetSessionPolicy(&policy);
+    wrongAccountSession.SetSessionOwnedContext(context);
+    bool const wrongSessionAccountDenied =
+        !wrongAccountSession.CanLoadCharacterForSession(managedBotGuid, botAccount + 100u);
+
+    WorldSession ordinarySession(ordinaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    ordinarySession.SetSessionPolicy(&policy);
+    bool const ordinaryAccountEqualityAllowed =
+        ordinarySession.CanLoadCharacterForSession(ordinaryAccount, ordinaryAccount);
+    bool const ordinaryAccountMismatchDenied =
+        !ordinarySession.CanLoadCharacterForSession(ordinaryAccount, ordinaryAccount + 1u);
+    bool const ordinaryItemClientOriginAllowed =
+        ordinarySession.ShouldMarkItemUseSpellClientStarted(ordinaryAccount);
+    bool const ordinaryRaceChangeAllowed =
+        ordinarySession.CanChangeCharacterRace(ordinaryAccount);
     bool const onlineKeepAlive = botSession.ShouldKeepSessionAlive();
 
     botSession.RequestSessionOwnedRemoval();
@@ -47293,7 +47332,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     std::shared_ptr<SimulatorSessionOwnedAIProbe> loginAI(
         new SimulatorSessionOwnedAIProbe());
     std::shared_ptr<SimulatorSessionOwnedContextProbe> loginContext(
-        new SimulatorSessionOwnedContextProbe(loginAI.get(), false, false));
+        new SimulatorSessionOwnedContextProbe(loginAI.get(), false));
+    loginSession.SetSessionPolicy(&policy);
     loginSession.SetSessionOwnedContext(loginContext);
     Player* loginPlayer = nullptr;
     bool const loginPlayerCreated = CreateSimulatorPlayer(
@@ -47308,25 +47348,36 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         return false;
     }
     ObjectGuid const loginPlayerGuid = loginPlayer->GetObjectGuid();
-    bool const loginCallbackOrdered = !loginSession.IsBot() &&
-        loginSession.HasSessionOwnedContext() &&
+    bool const loginCallbackOrdered = loginSession.HasSessionOwnedContext() &&
         loginAI->loginCallbackCalls == 1 && loginAI->loginObservedPlayerAI &&
         loginPlayer->AI() == loginAI.get() &&
         loginSession.GetSessionOwnedAI() == loginAI.get();
+    bool const genericContextClientOriginSuppressed =
+        !loginSession.ShouldMarkItemUseSpellClientStarted(loginPlayer->GetGUIDLow());
+    bool const genericContextRaceChangeDenied =
+        !loginSession.CanChangeCharacterRace(loginPlayer->GetGUIDLow());
     loginSession.LogoutPlayer(false);
     bool const loginPlayerCleaned = loginSession.GetPlayer() == nullptr &&
         map.GetPlayer(loginPlayerGuid) == nullptr;
     loginAI->SetPlayer(nullptr);
 
+    bool const sessionCapabilitiesPassed =
+        botClientOriginSuppressed && botRaceChangeDenied &&
+        exactBotAccountAuthorized && unrelatedCharacterAccountDenied &&
+        wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
+        ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
+        ordinaryRaceChangeAllowed && genericContextClientOriginSuppressed &&
+        genericContextRaceChangeDenied;
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
         temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
         ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered &&
-        kickRemovalForwarded && loginCallbackOrdered && loginPlayerCleaned;
+        kickRemovalForwarded && loginCallbackOrdered && loginPlayerCleaned &&
+        sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -47337,7 +47388,18 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              socketlessAIPacketDelivered ? 1u : 0u,
              kickRemovalForwarded ? 1u : 0u,
              loginCallbackOrdered ? 1u : 0u,
-             loginPlayerCleaned ? 1u : 0u);
+             loginPlayerCleaned ? 1u : 0u,
+             botClientOriginSuppressed ? 1u : 0u,
+             botRaceChangeDenied ? 1u : 0u,
+             exactBotAccountAuthorized ? 1u : 0u,
+             unrelatedCharacterAccountDenied ? 1u : 0u,
+             wrongSessionAccountDenied ? 1u : 0u,
+             ordinaryAccountEqualityAllowed ? 1u : 0u,
+             ordinaryAccountMismatchDenied ? 1u : 0u,
+             ordinaryItemClientOriginAllowed ? 1u : 0u,
+             ordinaryRaceChangeAllowed ? 1u : 0u,
+             genericContextClientOriginSuppressed ? 1u : 0u,
+             genericContextRaceChangeDenied ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
@@ -47394,7 +47456,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         if (!player || !player->GetSession())
             return false;
 
-        bool const hasBotContext = player->GetSession()->IsBot();
+        bool const hasBotContext = HasSessionOwnedAIContext(player);
         std::shared_ptr<PlayerBotEntry> retainedMarker;
         if (hasBotContext && !player->GetSession()->GetSessionOwnedAI())
         {
@@ -47758,7 +47820,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         // intentionally have no production AI attached. Clear the marker
         // before logout so normal disposable-player cleanup is used.
         for (std::unique_ptr<WorldSession>& session : sessions)
-            if (session && session->IsBot())
+            if (session && HasSessionOwnedAIContext(session))
                 session->SetSessionOwnedContext(
                     std::shared_ptr<SessionOwnedAIContext>());
 
@@ -47985,7 +48047,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             member.name = slot->name;
             member.subgroup = slot->group;
             member.assistant = slot->assistant;
-            member.participantKind = actor->IsBot()
+            member.participantKind = HasSessionOwnedAIContext(actor)
                 ? GroupParticipantKind::Bot : GroupParticipantKind::Human;
             member.participantProvenance =
                 GroupParticipantProvenance::LiveWorldSession;
@@ -48052,10 +48114,10 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     GroupParticipantProvenance::LiveWorldSession)
                 return false;
             if (member.participantKind == GroupParticipantKind::Bot &&
-                players[playerIndex]->IsBot())
+                HasSessionOwnedAIContext(players[playerIndex]))
                 ++botCount;
             else if (member.participantKind == GroupParticipantKind::Human &&
-                !players[playerIndex]->IsBot())
+                !HasSessionOwnedAIContext(players[playerIndex]))
                 ++humanCount;
             else
                 return false;
@@ -48494,7 +48556,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     players[0]->GetGroup() == group.get() &&
                     players[4]->GetGroup() == group.get() &&
                     players[12]->GetGroup() == group.get() &&
-                    players[4]->IsBot() && players[12]->IsBot())
+                    HasSessionOwnedAIContext(players[4]) && HasSessionOwnedAIContext(players[12]))
                 {
                     Player* const recipient20 = players[0];
                     Player* const firstHealer20 = players[4];
@@ -49308,7 +49370,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
             uint32 humans = 0, bots = 0;
             for (Player* player : players)
             {
-                if (player && player->IsBot())
+                if (player && HasSessionOwnedAIContext(player))
                     ++bots;
                 else if (player)
                     ++humans;
@@ -49322,7 +49384,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     // one real hostile victim, publish a fresh Group observation, and create
     // one assignment addressed to its exact current actor binding.
     if (reducer40 && mixedParticipants && players.size() == 40u &&
-        players[4] && players[4]->IsBot() && ownerMap[4] == 0u)
+        players[4] && HasSessionOwnedAIContext(players[4]) && ownerMap[4] == 0u)
     {
         Player* const owner = players[4];
         bool hostileCreated = CreateSimulatorHumanoidCrowdControlActor(
@@ -49426,7 +49488,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSimulator] Group/Raid owner scale slice preflight failed: members=%u expectedBots=%u ownerPresent=%u ownerBot=%u ownerInWorld=%u ownerMap=%u ownerAI=%u authority=%u baselineHostileAlive=%u groupMembers=%u.",
                     expectedMembers, expectedBots,
-                    owner ? 1u : 0u, owner && owner->IsBot() ? 1u : 0u,
+                    owner ? 1u : 0u, owner && HasSessionOwnedAIContext(owner) ? 1u : 0u,
                     owner && owner->IsInWorld() ? 1u : 0u,
                     owner && owner->GetMap() == maps[0] ? 1u : 0u,
                     phase5BotAI && owner && owner->AI() == phase5BotAI ? 1u : 0u,
@@ -49688,7 +49750,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                 sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                     "[PartyBotSimulator] Group/Raid owner scale slice failed: members=%u expectedBots=%u observedBots=%u stage=%u ownerBot=%u ownerVictim=%u targetCreated=%u targetAlive=%u cleanup=%u.",
                     expectedMembers, expectedBots, observedBots, failureStage,
-                    owner && owner->IsBot() ? 1u : 0u,
+                    owner && HasSessionOwnedAIContext(owner) ? 1u : 0u,
                     owner && owner->GetVictim() ? 1u : 0u,
                     targetCreated ? 1u : 0u,
                     phase5ScaleHostile.creature && phase5ScaleHostile.creature->IsAlive() ? 1u : 0u,
@@ -49697,7 +49759,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         };
 
         bool const scaleRosterReady = resizeOwnerScaleRoster(5u);
-        bool const scaleReady = phase5BotAI && owner && owner->IsBot() &&
+        bool const scaleReady = phase5BotAI && owner && HasSessionOwnedAIContext(owner) &&
             owner->GetMap() == maps[0] && owner->IsInWorld() &&
             phase5OwnerGuid != 0u && phase5OwnerBinding.value != 0u &&
             scaleRosterReady;
@@ -49706,7 +49768,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                 "[PartyBotSimulator] Group/Raid owner scale setup failed: rosterReady=%u groupMembers=%u ownerPresent=%u ownerBot=%u ownerInWorld=%u ownerMap=%u ownerAI=%u mapCount=%u.",
                 scaleRosterReady ? 1u : 0u,
                 group ? group->GetMembersCount() : 0u,
-                owner ? 1u : 0u, owner && owner->IsBot() ? 1u : 0u,
+                owner ? 1u : 0u, owner && HasSessionOwnedAIContext(owner) ? 1u : 0u,
                 owner && owner->IsInWorld() ? 1u : 0u,
                 owner && !maps.empty() && owner->GetMap() == maps[0] ? 1u : 0u,
                 phase5BotAI && owner && owner->AI() == phase5BotAI ? 1u : 0u,
@@ -51919,7 +51981,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         players[0]->IsInWorld() && players[12]->IsInWorld() &&
         players[0]->GetMap() == maps[0] && players[12]->GetMap() == maps[0] &&
         players[0]->GetGroup() == group.get() &&
-        players[12]->GetGroup() == group.get() && players[12]->IsBot())
+        players[12]->GetGroup() == group.get() && HasSessionOwnedAIContext(players[12]))
     {
         Player* const healerOwner = players[12];
         Player* const recipient = players[0];
@@ -51970,7 +52032,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                     secondHealerOwner->IsInWorld() &&
                     secondHealerOwner->GetMap() == maps[0] &&
                     secondHealerOwner->GetGroup() == group.get() &&
-                    secondHealerOwner->IsBot() &&
+                    HasSessionOwnedAIContext(secondHealerOwner) &&
                     secondHealerOwner->GetSession() &&
                     secondHealerOwner->GetSession()->GetSessionOwnedAI() ==
                         phase6fSecondHealerEntry->ai.get())

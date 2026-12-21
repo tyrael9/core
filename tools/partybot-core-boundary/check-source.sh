@@ -1028,6 +1028,9 @@ if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$p
     exit 1
 fi
 if grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$player_source" "$player_header" "$session_header" "$session_source" "$session_context_header" ||
+   ! grep -Fq "GetSession()->ShouldMarkItemUseSpellClientStarted(" "$player_source" ||
+   ! grep -Fq "GetSession()->CanLoadCharacterForSession(" "$player_source" ||
+   ! grep -Fq "GetSession()->CanChangeCharacterRace(" "$player_source" ||
    ! grep -Fq "GetSession()->GetSessionOwnedAI()" "$player_source" ||
    ! grep -Fq "PlayerAI* GetSessionOwnedAI() const;" "$session_header" ||
    ! grep -Fq "bool HasSessionOwnedContext() const" "$session_header" ||
@@ -1063,6 +1066,7 @@ world_session_policy_header="$ROOT/src/game/Server/WorldSessionPolicy.h"
 session_policy_world_header="$ROOT/src/game/World.h"
 session_policy_world_source="$ROOT/src/game/World.cpp"
 session_policy_bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+session_account_auth_block="$(sed -n '/^bool PlayerBotMgr::CanLoadCharacterForSession(/,/^}/p' "$session_policy_bot_mgr_source")"
 if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|IsChatBot" "$session_source" ||
    grep -nF 'PlayerBotMgr.h' "$session_source" ||
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$session_source" ||
@@ -1079,6 +1083,16 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq "bool WorldSession::CanLoadCharacterForSession(" "$session_source" ||
    ! grep -Fq "bool WorldSession::CanChangeCharacterRace(uint32 playerGuid) const" "$session_source" ||
    ! grep -Fq "bool PlayerBotMgr::CanLoadCharacterForSession(" "$session_policy_bot_mgr_source" ||
+   ! grep -Fq "auto const iter = m_bots.find(playerGuid);" <<<"$session_account_auth_block" ||
+   ! grep -Fq "iter->second->playerGUID == playerGuid" <<<"$session_account_auth_block" ||
+   ! grep -Fq "iter->second->accountId == sessionAccountId" <<<"$session_account_auth_block" ||
+   ! grep -Fq "iter->second->state != PB_STATE_OFFLINE" <<<"$session_account_auth_block" ||
+   ! grep -Fq "IsPermanentBot(pPlayer->GetGUIDLow())" "$session_policy_bot_mgr_source" ||
+   ! grep -Fq "return databaseAccountId == sessionAccountId;" "$world_session_policy_header" ||
+   ! grep -Fq "ShouldMarkItemUseSpellClientStarted(" "$session_source" ||
+   ! grep -Fq "CanLoadCharacterForSession(" "$session_source" ||
+   ! grep -Fq "CanChangeCharacterRace(" "$session_source" ||
+   ! grep -Fq "return !hasSessionOwnedContext;" "$world_session_policy_header" ||
    ! grep -Fq "bool WorldSession::CanSavePlayerData() const" "$session_source" ||
    ! grep -Fq "m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())" "$session_source" ||
    ! grep -Fq "bool PlayerBotMgr::CanSavePlayerData(bool hasSessionOwnedContext) const" "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||

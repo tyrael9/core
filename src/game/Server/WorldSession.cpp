@@ -112,11 +112,6 @@ PlayerAI* WorldSession::GetSessionOwnedAI() const
     return m_sessionOwnedContext ? m_sessionOwnedContext->GetPlayerAI() : nullptr;
 }
 
-bool WorldSession::IsBot() const
-{
-    return m_sessionOwnedContext && m_sessionOwnedContext->IsBotSession();
-}
-
 bool WorldSession::IsSessionOwnedContextOffline() const
 {
     return m_sessionOwnedContext && m_sessionOwnedContext->IsOffline();
@@ -142,6 +137,30 @@ bool WorldSession::CanSavePlayerData() const
 {
     return m_sessionPolicy
         ? m_sessionPolicy->CanSavePlayerData(HasSessionOwnedContext())
+        : !HasSessionOwnedContext();
+}
+
+bool WorldSession::ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const
+{
+    return m_sessionPolicy
+        ? m_sessionPolicy->ShouldMarkItemUseSpellClientStarted(
+            playerGuid, HasSessionOwnedContext())
+        : !HasSessionOwnedContext();
+}
+
+bool WorldSession::CanLoadCharacterForSession(
+    uint32 playerGuid, uint32 databaseAccountId) const
+{
+    return m_sessionPolicy
+        ? m_sessionPolicy->CanLoadCharacterForSession(
+            playerGuid, databaseAccountId, GetAccountId(), HasSessionOwnedContext())
+        : databaseAccountId == GetAccountId();
+}
+
+bool WorldSession::CanChangeCharacterRace(uint32 playerGuid) const
+{
+    return m_sessionPolicy
+        ? m_sessionPolicy->CanChangeCharacterRace(playerGuid, HasSessionOwnedContext())
         : !HasSessionOwnedContext();
 }
 

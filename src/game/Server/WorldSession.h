@@ -311,13 +311,15 @@ class WorldSession
 
         // Generic Player code sees only PlayerAI; session ownership is hidden behind a neutral context.
         PlayerAI* GetSessionOwnedAI() const;
-        bool IsBot() const;
         bool HasSessionOwnedContext() const { return static_cast<bool>(m_sessionOwnedContext); }
         bool IsSessionOwnedContextOffline() const;
         void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
         void RequestSessionOwnedRemoval();
         void SetSessionPolicy(WorldSessionPolicy const* policy);
         bool CanSavePlayerData() const;
+        bool ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const;
+        bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId) const;
+        bool CanChangeCharacterRace(uint32 playerGuid) const;
         bool ShouldKeepSessionAlive() const;
         bool ShouldIncludeSessionOwnedPlayersInWhoList() const;
 

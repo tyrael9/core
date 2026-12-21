@@ -50,7 +50,6 @@ struct PlayerBotEntry : public SessionOwnedAIContext
     {}
 
     PlayerAI* GetPlayerAI() const override { return ai.get(); }
-    bool IsBotSession() const override { return true; }
     bool IsOffline() const override { return state == PB_STATE_OFFLINE; }
     void RequestRemoval() override { requestRemoval = true; }
 };
@@ -117,6 +116,9 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         void RefreshTempBot(uint32 account);
 
         bool CanSavePlayerData(bool hasSessionOwnedContext) const override;
+        bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId,
+                                        uint32 sessionAccountId,
+                                        bool hasSessionOwnedContext) const override;
         bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
                                     bool sessionOwnedContextOffline) const override;
         bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;

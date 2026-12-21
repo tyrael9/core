@@ -18,6 +18,26 @@ class WorldSessionPolicy
                                             bool sessionOwnedContextOffline) const = 0;
         virtual bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const = 0;
 
+        // These are separate, domain-neutral capabilities: whether an item
+        // spell is client-originated, whether a character/account pair may be
+        // loaded, and whether character identity mutation is allowed.
+        virtual bool ShouldMarkItemUseSpellClientStarted(
+            uint32 /*playerGuid*/, bool hasSessionOwnedContext) const
+        {
+            return !hasSessionOwnedContext;
+        }
+        virtual bool CanLoadCharacterForSession(
+            uint32 /*playerGuid*/, uint32 databaseAccountId,
+            uint32 sessionAccountId, bool /*hasSessionOwnedContext*/) const
+        {
+            return databaseAccountId == sessionAccountId;
+        }
+        virtual bool CanChangeCharacterRace(
+            uint32 /*playerGuid*/, bool hasSessionOwnedContext) const
+        {
+            return !hasSessionOwnedContext;
+        }
+
         // Global visibility preference for players attached to a host-owned AI
         // context. Callers copy this scalar before dispatching async work.
         virtual bool ShouldIncludeSessionOwnedPlayersInWhoList() const { return false; }

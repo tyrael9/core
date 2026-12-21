@@ -89,9 +89,7 @@ public:
         std::uint32_t pointId, float arrivalTolerance) final;
     void CancelPointMovementRequest(std::uint64_t requestIdentity) final;
     bool OwnsPointMovementRequest(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-        std::uint32_t pointId) const final;
+        PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const final;
     PartyBotEngine::CoreCommandResult InspectDismountForCombat(
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) const final;
@@ -110,13 +108,9 @@ public:
         float arrivalTolerance, float speed, float finalOrientation) final;
 
     PartyBotEngine::CoreCommandResult InspectStopPointMovement(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-        std::uint32_t pointId) const final;
+        PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const final;
     PartyBotEngine::CoreCommandResult StartStopPointMovement(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-        std::uint32_t pointId) final;
+        PartyBotEngine::CoreCommandPointMovementIdentity const& identity) final;
     void OnPointMovementFinished(std::uint64_t requestIdentity,
         std::uint32_t pointId, bool naturalCompletion, float finalDistance);
     void OnAliveStateChanged(bool wasAlive, bool isAlive) final;

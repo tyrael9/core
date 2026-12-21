@@ -2222,32 +2222,43 @@ trap 'rm -rf "$observer_test_dir"' EXIT
 "$observer_test_dir/player-observer-contract-tests"
 
 stop_point_action="$ROOT/src/game/PlayerBots/Engine/StopPointMovementAction.h"
-production_stop_point_block="$(sed -n '/PartyBotAI::InspectStopPointMovement(/,/PartyBotAI::OnPointMovementFinished(/p' "$partybot_ai_source")"
+stop_point_dto="$(sed -n '/^struct CoreCommandPointMovementIdentity/,/^};/p' "$decision_context")"
+stop_point_getter="$(sed -n '/CoreCommandPointMovementIdentity GetCoreCommandPointMovementIdentity()/,/^    }/p' "$decision_context")"
+production_stop_point_block="$(sed -n '/bool PartyBotAI::OwnsPointMovementRequest(/,/void PartyBotAI::OnPointMovementFinished(/p' "$partybot_ai_source")"
+runtime_stop_point_block="$(sed -n '/virtual CoreCommandResult InspectStopPointMovement(/,/A direct MainTank-assist intent/p' "$command_runtime")"
 stop_point_fixture_contexts="$(
     sed -n '/DecisionContext stopPointBridgeContext(/,/ActionId const moveToStopActionA/p' "$core_combat_simulator_source"
     sed -n '/DecisionContext stopPointContextA(/,/DecisionReport stopPointReportA/p' "$core_combat_simulator_source"
     sed -n '/DecisionContext legacyPointContext(/,/DecisionReport legacyPointReport/p' "$core_combat_simulator_source"
     sed -n '/DecisionContext stopPointContextC(/,/DecisionReport stopPointReportC/p' "$core_combat_simulator_source"
 )"
-if ! grep -Fq "InspectStopPointMovement" "$command_runtime" ||
-   ! grep -Fq "StartStopPointMovement" "$command_runtime" ||
-   ! grep -Fq "InspectStopPointMovement" "$partybot_ai_header" ||
-   ! grep -Fq "StartStopPointMovement" "$partybot_ai_header" ||
-   ! grep -Fq "PartyBotAI::InspectStopPointMovement" "$partybot_ai_source" ||
-   ! grep -Fq "PartyBotAI::StartStopPointMovement" "$partybot_ai_source" ||
-   ! grep -Fq "OwnsPointMovementRequest" <<<"$production_stop_point_block" ||
-   ! grep -Fq "GetMotionMaster()" <<<"$production_stop_point_block" ||
+if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
+   ! grep -Fq "InspectStopPointMovement(" "$command_runtime" ||
+   ! grep -Fq "StartStopPointMovement(" "$command_runtime" ||
+   ! grep -Fq "CoreCommandPointMovementIdentity const&" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandPointMovementIdentity const& identity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity actor;" <<<"$stop_point_dto" ||
+   ! grep -Fq "std::uint64_t requestIdentity = 0;" <<<"$stop_point_dto" ||
+   ! grep -Fq "std::uint32_t pointId = 0;" <<<"$stop_point_dto" ||
+   ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$stop_point_dto" ||
+   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$stop_point_getter" ||
+   ! grep -Fq "GetCoreCommandPointMovementIdentity()" "$stop_point_action" ||
+   grep -nE 'CoreCommandContext|GetCoreCommandContext' "$stop_point_action" ||
+   grep -nE 'CoreCommandContext|context\.|CoreCommandCoordinator' <<<"$production_stop_point_block" ||
+   grep -nE 'CoreCommandContext|context\.' <<<"$runtime_stop_point_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterId()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "GetLifetimeGeneration()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "GetMapBindingGeneration()" <<<"$production_stop_point_block" ||
    ! grep -Fq "MovementExpired(false)" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetRuntimeRequestIdentity()" <<<"$production_stop_point_block" ||
-   ! grep -Fq "GetPointId()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "TestStopPointMovementActionUsesResolverFreeCommand" "$engine_tests" ||
    [[ "$(grep -Fc '&engineActionAI, nullptr, &engineActionAI);' <<<"$stop_point_fixture_contexts")" -ne 4 ]] ||
-   grep -Fq '&engineActionAI, nullptr, &engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts" ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|MotionMaster|MovementGenerator|PointMovementGenerator|MovementExpired|GetMotionMaster|#include "[^"]*(Player|Unit|Map|Spell|Creature)[.]h"' "$stop_point_action"; then
-    echo "::error::StopPointMovementAction must be a resolver-free GUID/request command; owning-Map host owns exact generator validation/expiry, and Core fixtures must omit the object resolver."
+   grep -Fq '&engineActionAI, nullptr, &engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts"; then
+    echo "::error::StopPointMovement must send a detached actor/request/encounter identity; the owning-Map host must retain request lifetime/binding checks and exact native generator expiry."
     exit 1
 fi
-echo "[CoreBoundary] PASS: StopPointMovementAction is resolver-free; owning-Map host revalidates exact request/generator identity and expires only the requested movement."
- 
+echo "[CoreBoundary] PASS: StopPointMovement uses detached request/encounter identity; the host retains live request, binding, Map lifetime and native expiry validation."
 
 stop_chase_action="$ROOT/src/game/PlayerBots/Engine/StopChaseAction.h"
 runtime_stop_chase_block="$(sed -n '/virtual CoreCommandResult InspectStopChase(/,/virtual CoreCommandResult InspectStopStaleChase(/p' "$command_runtime")"

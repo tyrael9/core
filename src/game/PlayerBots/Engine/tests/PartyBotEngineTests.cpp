@@ -1055,41 +1055,45 @@ public:
         return result;
     }
     bool OwnsPointMovementRequest(
-        CoreCommandContext const& context, Guid actorGuid,
-        std::uint64_t requestIdentity, std::uint32_t pointId) const override
+        CoreCommandPointMovementIdentity const& identity) const override
     {
         ++stopPointOwnsCalls;
-        observedStopPointBotGuid = context.bot.guid;
-        observedStopPointActorGuid = actorGuid;
-        observedStopPointRequestIdentity = requestIdentity;
-        observedStopPointId = pointId;
-        return stopPointRequestOwned && actorGuid == context.bot.guid;
+        observedStopPointBotGuid = identity.actor.guid;
+        observedStopPointActorGuid = identity.actor.guid;
+        observedStopPointRequestIdentity = identity.requestIdentity;
+        observedStopPointId = identity.pointId;
+        observedStopPointMapId = identity.actor.mapId;
+        observedStopPointInstanceId = identity.actor.instanceId;
+        observedStopPointEncounterId = identity.encounterId;
+        observedStopPointEncounterActive = identity.encounterActive;
+        return stopPointRequestOwned && identity.actor.guid != 0;
     }
     CoreCommandResult InspectStopPointMovement(
-        CoreCommandContext const& context, Guid actorGuid,
-        std::uint64_t requestIdentity, std::uint32_t pointId) const override
+        CoreCommandPointMovementIdentity const& identity) const override
     {
         ++stopPointInspectCalls;
-        observedStopPointBotGuid = context.bot.guid;
-        observedStopPointActorGuid = actorGuid;
-        observedStopPointRequestIdentity = requestIdentity;
-        observedStopPointId = pointId;
+        observedStopPointBotGuid = identity.actor.guid;
+        observedStopPointActorGuid = identity.actor.guid;
+        observedStopPointRequestIdentity = identity.requestIdentity;
+        observedStopPointId = identity.pointId;
+        observedStopPointMapId = identity.actor.mapId;
+        observedStopPointInstanceId = identity.actor.instanceId;
+        observedStopPointEncounterId = identity.encounterId;
+        observedStopPointEncounterActive = identity.encounterActive;
         CoreCommandResult result;
         result.result = stopPointInspectResult;
         result.reason = stopPointInspectReason;
         return result;
     }
     CoreCommandResult StartStopPointMovement(
-        CoreCommandContext const& context, Guid actorGuid,
-        std::uint64_t requestIdentity, std::uint32_t pointId) override
+        CoreCommandPointMovementIdentity const& identity) override
     {
         ++stopPointStartCalls;
-        startedStopPointBotGuid = context.bot.guid;
-        startedStopPointActorGuid = actorGuid;
-        startedStopPointRequestIdentity = requestIdentity;
-        startedStopPointId = pointId;
-        CoreCommandResult const current =
-            InspectStopPointMovement(context, actorGuid, requestIdentity, pointId);
+        startedStopPointBotGuid = identity.actor.guid;
+        startedStopPointActorGuid = identity.actor.guid;
+        startedStopPointRequestIdentity = identity.requestIdentity;
+        startedStopPointId = identity.pointId;
+        CoreCommandResult const current = InspectStopPointMovement(identity);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1703,6 +1707,10 @@ public:
     mutable Guid observedStopPointActorGuid = 0;
     mutable std::uint64_t observedStopPointRequestIdentity = 0;
     mutable std::uint32_t observedStopPointId = 0;
+    mutable std::uint32_t observedStopPointMapId = 0;
+    mutable std::uint32_t observedStopPointInstanceId = 0;
+    mutable std::uint64_t observedStopPointEncounterId = 0;
+    mutable bool observedStopPointEncounterActive = false;
     Guid startedStopPointBotGuid = 0;
     Guid startedStopPointActorGuid = 0;
     std::uint64_t startedStopPointRequestIdentity = 0;
@@ -2623,6 +2631,10 @@ void TestStopPointMovementActionUsesResolverFreeCommand()
     assert(runtime.observedStopPointRequestIdentity ==
            bot.pointMovementRequestIdentity);
     assert(runtime.observedStopPointId == bot.pointMovementPointId);
+    assert(runtime.observedStopPointMapId == snapshot.mapId);
+    assert(runtime.observedStopPointInstanceId == snapshot.instanceId);
+    assert(runtime.observedStopPointEncounterId == 0);
+    assert(!runtime.observedStopPointEncounterActive);
     assert(runtime.startedStopPointBotGuid == bot.guid);
     assert(runtime.startedStopPointActorGuid == bot.guid);
     assert(runtime.startedStopPointRequestIdentity ==

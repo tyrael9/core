@@ -32,9 +32,7 @@ public:
             !context.bot.pointMovementPointId ||
             !context.coreActionRuntime ||
             !context.coreActionRuntime->OwnsPointMovementRequest(
-                context.GetCoreCommandContext(), context.bot.guid,
-                context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId))
+                context.GetCoreCommandPointMovementIdentity()))
         {
             reason = "stop_point_movement_request_not_owned";
             return false;
@@ -49,9 +47,7 @@ public:
         if (candidate.targetGuid || !context.bot.pointMovementRequestIdentity ||
             !context.bot.pointMovementPointId || !context.coreActionRuntime ||
             !context.coreActionRuntime->OwnsPointMovementRequest(
-                context.GetCoreCommandContext(), context.bot.guid,
-                context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId))
+                context.GetCoreCommandPointMovementIdentity()))
         {
             reason = "stop_point_movement_no_owned_request";
             return false;
@@ -69,9 +65,7 @@ protected:
 
         CoreCommandResult const result =
             context.coreActionRuntime->InspectStopPointMovement(
-                context.GetCoreCommandContext(), context.bot.guid,
-                context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId);
+                context.GetCoreCommandPointMovementIdentity());
         return Convert(result);
     }
 
@@ -84,9 +78,7 @@ protected:
 
         CoreCommandResult const result =
             context.coreActionRuntime->StartStopPointMovement(
-                context.GetCoreCommandContext(), context.bot.guid,
-                context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId);
+                context.GetCoreCommandPointMovementIdentity());
         return Convert(result);
     }
 

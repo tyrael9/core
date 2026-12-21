@@ -11,6 +11,7 @@ struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
 struct CoreCommandGroupResurrectionIdentity;
+struct CoreCommandPointMovementIdentity;
 struct CoreCommandMovementIdentity;
 
 enum class CoreFollowActionStatus : std::uint8_t
@@ -218,8 +219,7 @@ public:
         std::uint64_t, std::uint32_t, float) { return false; }
     virtual void CancelPointMovementRequest(std::uint64_t) {}
     virtual bool OwnsPointMovementRequest(
-        CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
-    { return false; }
+        CoreCommandPointMovementIdentity const&) const { return false; }
 
     // Dismount only for the exact selected hostile captured by Engine policy.
     // The owning-Map host re-resolves the GUID, repeats all live mount/target/
@@ -267,7 +267,7 @@ public:
     // the current value snapshot. The owning-Map host revalidates request and
     // generator identity immediately before invoking native MotionMaster expiry.
     virtual CoreCommandResult InspectStopPointMovement(
-        CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t) const
+        CoreCommandPointMovementIdentity const&) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -275,7 +275,7 @@ public:
         return result;
     }
     virtual CoreCommandResult StartStopPointMovement(
-        CoreCommandContext const&, Guid, std::uint64_t, std::uint32_t)
+        CoreCommandPointMovementIdentity const&)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

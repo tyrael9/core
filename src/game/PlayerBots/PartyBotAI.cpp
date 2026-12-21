@@ -5342,36 +5342,50 @@ void PartyBotAI::CancelPointMovementRequest(std::uint64_t requestIdentity)
 }
 
 bool PartyBotAI::OwnsPointMovementRequest(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-    std::uint32_t pointId) const
+    PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const
 {
-    if (!me || !requestIdentity || !pointId || !actorGuid ||
-        actorGuid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.guid != actorGuid || !me->IsInWorld() || !me->IsAlive())
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity = identity.actor;
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    if (!actor || !map || !actorIdentity.online || !actorIdentity.alive ||
+        !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        actor->GetMap() != map ||
+        !identity.requestIdentity || !identity.pointId ||
+        !identity.encounterActive || !identity.encounterId ||
+        identity.encounterMapId != actorIdentity.mapId ||
+        identity.encounterInstanceId != actorIdentity.instanceId ||
+        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
+        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId)
         return false;
-    auto const it = m_pendingPointMovementRequests.find(requestIdentity);
-    if (it == m_pendingPointMovementRequests.end() || it->second.pointId != pointId)
+
+    auto const it = m_pendingPointMovementRequests.find(identity.requestIdentity);
+    if (it == m_pendingPointMovementRequests.end())
         return false;
-    Map* const map = me->GetMap();
     PendingPointMovementRequest const& request = it->second;
-    return map && me->GetMapBindingGeneration() == request.ownerBindingGeneration &&
+    return request.pointId == identity.pointId &&
+        actor->GetMapBindingGeneration() == request.ownerBindingGeneration &&
         map->GetId() == request.mapId &&
         map->GetInstanceId() == request.instanceId &&
         map->GetLifetimeGeneration() == request.mapLifetimeGeneration &&
-        context.snapshot.mapId == request.mapId &&
-        context.snapshot.instanceId == request.instanceId &&
-        context.bot.mapId == request.mapId &&
-        context.bot.instanceId == request.instanceId &&
-        context.coordinator.HasActiveEncounter() &&
-        context.coordinator.GetEncounterId() == request.encounterId;
+        actorIdentity.mapId == request.mapId &&
+        actorIdentity.instanceId == request.instanceId &&
+        actorIdentity.botMapId == request.mapId &&
+        actorIdentity.botInstanceId == request.instanceId &&
+        identity.encounterId == request.encounterId &&
+        identity.encounterMapId == request.mapId &&
+        identity.encounterInstanceId == request.instanceId;
 }
 
-
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopPointMovement(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-    std::uint32_t pointId) const
+    PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const
 {
     auto reject = [](PartyBotEngine::ActionResult result, char const* reason)
     {
@@ -5381,25 +5395,22 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopPointMovement(
         return value;
     };
 
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity = identity.actor;
     Map* const map = me ? me->GetMap() : nullptr;
-    if (!me || !map || !actorGuid || actorGuid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.guid != actorGuid || !me->IsInWorld() || !me->IsAlive() ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        context.bot.mapId != map->GetId() ||
-        context.bot.instanceId != map->GetInstanceId())
+    if (!me || !map || !actorIdentity.guid ||
+        actorIdentity.guid != me->GetObjectGuid().GetRawValue() ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        !me->IsInWorld() || !me->IsAlive() ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId())
         return reject(PartyBotEngine::ActionResult::Impossible,
                       "stop_point_movement_actor_or_snapshot_invalid");
 
-    if (!requestIdentity || !pointId ||
-        !OwnsPointMovementRequest(context, actorGuid, requestIdentity, pointId))
+    if (!OwnsPointMovementRequest(identity))
         return reject(PartyBotEngine::ActionResult::Impossible,
                       "stop_point_movement_request_not_owned");
-
-    if (context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
-        context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
-        return reject(PartyBotEngine::ActionResult::Impossible,
-                      "stop_point_movement_encounter_scope_mismatch");
 
     MotionMaster* const motion = me->GetMotionMaster();
     MovementGenerator const* const current = motion ? motion->GetCurrent() : nullptr;
@@ -5410,8 +5421,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopPointMovement(
     PointMovementGenerator<Player> const* const point =
         static_cast<PointMovementGenerator<Player> const*>(current);
     if (!point->GetRuntimeRequestIdentity() ||
-        point->GetRuntimeRequestIdentity() != requestIdentity ||
-        point->GetPointId() != pointId)
+        point->GetRuntimeRequestIdentity() != identity.requestIdentity ||
+        point->GetPointId() != identity.pointId)
         return reject(PartyBotEngine::ActionResult::Impossible,
                       "stop_point_movement_live_generator_identity_mismatch");
 
@@ -5420,17 +5431,17 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopPointMovement(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid actorGuid, std::uint64_t requestIdentity,
-    std::uint32_t pointId)
+    PartyBotEngine::CoreCommandPointMovementIdentity const& identity)
 {
     PartyBotEngine::CoreCommandResult const preflight =
-        InspectStopPointMovement(context, actorGuid, requestIdentity, pointId);
+        InspectStopPointMovement(identity);
     if (preflight.result != PartyBotEngine::ActionResult::Success)
         return preflight;
 
-    Map* const map = me ? me->GetMap() : nullptr;
-    if (!me || !map || me->GetObjectGuid().GetRawValue() != actorGuid)
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    if (!actor || !map ||
+        actor->GetObjectGuid().GetRawValue() != identity.actor.guid)
     {
         PartyBotEngine::CoreCommandResult failed;
         failed.result = PartyBotEngine::ActionResult::Failed;
@@ -5438,7 +5449,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
         return failed;
     }
 
-    MotionMaster* const motion = me->GetMotionMaster();
+    MotionMaster* const motion = actor->GetMotionMaster();
     MovementGenerator const* const current = motion ? motion->GetCurrent() : nullptr;
     if (!current || current->GetMovementGeneratorType() != POINT_MOTION_TYPE)
     {
@@ -5450,8 +5461,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
 
     PointMovementGenerator<Player> const* const point =
         static_cast<PointMovementGenerator<Player> const*>(current);
-    if (point->GetRuntimeRequestIdentity() != requestIdentity ||
-        point->GetPointId() != pointId)
+    if (point->GetRuntimeRequestIdentity() != identity.requestIdentity ||
+        point->GetPointId() != identity.pointId)
     {
         PartyBotEngine::CoreCommandResult failed;
         failed.result = PartyBotEngine::ActionResult::Impossible;
@@ -5459,17 +5470,17 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
         return failed;
     }
 
-    ObjectGuid const selectionBefore = me->GetSelectionGuid();
-    ObjectGuid const targetBefore = me->GetTargetGuid();
-    Unit* const victimBefore = me->GetVictim();
-    bool const combatBefore = me->IsInCombat();
-    uint32 const healthBefore = me->GetHealth();
-    Powers const powerType = me->GetPowerType();
-    uint32 const powerBefore = me->GetPower(powerType);
+    ObjectGuid const selectionBefore = actor->GetSelectionGuid();
+    ObjectGuid const targetBefore = actor->GetTargetGuid();
+    Unit* const victimBefore = actor->GetVictim();
+    bool const combatBefore = actor->IsInCombat();
+    uint32 const healthBefore = actor->GetHealth();
+    Powers const powerType = actor->GetPowerType();
+    uint32 const powerBefore = actor->GetPower(powerType);
     Spell* currentSpellsBefore[CURRENT_MAX_SPELL] = {};
     for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
         currentSpellsBefore[spellIndex] =
-            me->GetCurrentSpell(CurrentSpellTypes(spellIndex));
+            actor->GetCurrentSpell(CurrentSpellTypes(spellIndex));
 
     // Core owns expiry, deferred deletion during MotionMaster updates, and
     // the correlated Interrupted terminal emitted by PointMovementGenerator.
@@ -5482,8 +5493,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
             continue;
         PointMovementGenerator<Player> const* const activePoint =
             static_cast<PointMovementGenerator<Player> const*>(*it);
-        if (activePoint->GetRuntimeRequestIdentity() == requestIdentity &&
-            activePoint->GetPointId() == pointId)
+        if (activePoint->GetRuntimeRequestIdentity() == identity.requestIdentity &&
+            activePoint->GetPointId() == identity.pointId)
         {
             expectedGeneratorStillActive = true;
             break;
@@ -5493,16 +5504,16 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartStopPointMovement(
     bool spellsPreserved = true;
     for (uint32 spellIndex = 0; spellIndex < CURRENT_MAX_SPELL; ++spellIndex)
         spellsPreserved = spellsPreserved &&
-            me->GetCurrentSpell(CurrentSpellTypes(spellIndex)) ==
+            actor->GetCurrentSpell(CurrentSpellTypes(spellIndex)) ==
                 currentSpellsBefore[spellIndex];
 
     bool const actorStatePreserved =
-        me->GetSelectionGuid() == selectionBefore &&
-        me->GetTargetGuid() == targetBefore &&
-        me->GetVictim() == victimBefore &&
-        me->IsInCombat() == combatBefore &&
-        me->GetHealth() == healthBefore &&
-        me->GetPower(powerType) == powerBefore &&
+        actor->GetSelectionGuid() == selectionBefore &&
+        actor->GetTargetGuid() == targetBefore &&
+        actor->GetVictim() == victimBefore &&
+        actor->IsInCombat() == combatBefore &&
+        actor->GetHealth() == healthBefore &&
+        actor->GetPower(powerType) == powerBefore &&
         spellsPreserved;
 
     bool const stopped = !expectedGeneratorStillActive && actorStatePreserved;

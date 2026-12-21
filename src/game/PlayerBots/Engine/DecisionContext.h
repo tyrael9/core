@@ -123,6 +123,20 @@ struct CoreCommandGroupResurrectionIdentity
     std::uint64_t groupLifetimeGeneration = 0;
 };
 
+// Detached owner/encounter identity for stopping one previously accepted
+// Engine point-movement request. The host compares it with its bridge-owned
+// request record and current live Coordinator without receiving Engine context.
+struct CoreCommandPointMovementIdentity
+{
+    CoreCommandActorIdentity actor;
+    std::uint64_t requestIdentity = 0;
+    std::uint32_t pointId = 0;
+    std::uint64_t encounterId = 0;
+    std::uint32_t encounterMapId = 0;
+    std::uint32_t encounterInstanceId = 0;
+    bool encounterActive = false;
+};
+
 // Detached movement facts required to validate an existing Chase or Follow.
 // This is a small value contract, not a view of the complete party snapshot.
 struct CoreCommandMovementIdentity
@@ -234,6 +248,18 @@ struct DecisionContext {
             identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
         else
             identity.target = {};
+        return identity;
+    }
+    CoreCommandPointMovementIdentity GetCoreCommandPointMovementIdentity() const
+    {
+        CoreCommandPointMovementIdentity identity;
+        identity.actor = GetCoreCommandActorIdentity();
+        identity.requestIdentity = bot.pointMovementRequestIdentity;
+        identity.pointId = bot.pointMovementPointId;
+        identity.encounterId = coordinator.GetEncounterId();
+        identity.encounterMapId = coordinator.GetEncounterMapId();
+        identity.encounterInstanceId = coordinator.GetEncounterInstanceId();
+        identity.encounterActive = coordinator.HasActiveEncounter();
         return identity;
     }
     CoreCommandMovementIdentity GetCoreCommandMovementIdentity() const

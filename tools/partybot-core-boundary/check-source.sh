@@ -1184,12 +1184,10 @@ fi
 echo "[CoreBoundary] PASS: DirectDamage preflight consumes detached identity; Engine retains snapshot candidate policy and the owning-Map host retains live Group-generation, MainTank, target, CC and Core cast checks."
 
 # DirectHeal preflight transports detached actor/Group/recipient/spell identity.
-if grep -nE 'CanCastDirectHeal\\([[:space:]]*$' "$core_combat_simulator_source"; then
-    echo "::error::Core simulator must pass detached DirectHeal identity, not the former Context/Guid/Spell argument triplet."
-    exit 1
-fi
-if [[ "$(grep -c 'GetCoreCommandDirectHealIdentity(' "$core_combat_simulator_source")" -lt 10 ]]; then
-    echo "::error::Core simulator DirectHeal preflight fixtures were not all migrated to detached DTOs."
+direct_heal_simulator_call_count="$(grep -Fc 'CanCastDirectHeal(' "$core_combat_simulator_source" || true)"
+direct_heal_simulator_dto_count="$(grep -Fc 'GetCoreCommandDirectHealIdentity(' "$core_combat_simulator_source" || true)"
+if [[ "$direct_heal_simulator_call_count" -ne "$direct_heal_simulator_dto_count" ]]; then
+    echo "::error::Every Core simulator DirectHeal preflight must use the detached actor/Group/recipient/spell identity DTO."
     exit 1
 fi
 direct_heal_runtime_block="$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
@@ -2854,35 +2852,6 @@ if ! grep -Fq "NormalizeRandomBotRefreshInterval" "$random_bot_refresh_header" |
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr::Load reloads host config; nonpositive RandomBot.Refresh is disabled safely and covered by pure schedule tests."
- "$core_combat_simulator_source" | while IFS=: read -r line _; do
-    sed -n "$((line + 1))p" "$core_combat_simulator_source" | grep -Eq '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*,[[:space:]]*"$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
-direct_heal_preflight_block="$(sed -n '/^bool PartyBotAI::CanCastDirectHeal(/,/^}/p' "$partybot_ai_source")"
-direct_heal_estimate_block="$(sed -n '/^PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$partybot_ai_source")"
-direct_heal_start_block="$(sed -n '/^bool PartyBotAI::StartDirectHeal(/,/^}/p' "$partybot_ai_source")"
-direct_heal_validate_block="$(sed -n '/ActionExecutionResult ValidateCoreCommand(/,/ActionExecutionResult ExecuteCoreCommand(/p' "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h")"
-if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandGroupActorIdentity actor;" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandGroupMemberIdentity recipient;" "$direct_damage_identity_header" ||
-   ! grep -Fq "GetCoreCommandDirectHealIdentity(" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const&" <<<"$direct_heal_runtime_block" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" "$party_bot_ai_header" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "group->GetLifetimeGeneration() != groupActor.groupLifetimeGeneration" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "target->GetGroup() != group" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "target->GetMap() != map" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "IsSupportedSingleTargetDirectHealSpellShape(spell)" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "CanTryToCastSpell(target, spell)" <<<"$direct_heal_preflight_block" ||
-   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "GetCoreCommandDirectHealIdentity(" <<<"$direct_heal_validate_block" ||
-   grep -Fq "CoreCommandContext" <<<"$direct_heal_validate_block" ||
-   ! grep -Fq "BuildCoreCommandDirectHealIdentity(" <<<"$direct_heal_estimate_block" ||
-   ! grep -Fq "BuildCoreCommandDirectHealIdentity(" <<<"$direct_heal_start_block" ||
-   ! grep -Fq "healContext.GetCoreCommandDirectHealIdentity(" "$partybot_ai_source"; then
-    echo "::error::DirectHeal live preflight must consume detached actor/Group/recipient/spell identity while Engine owns snapshot eligibility and the owning-Map host owns live recipient and Core cast checks."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: DirectHeal preflight consumes detached identity; Engine owns snapshot role/health/affordability policy and the owning-Map host owns live Group-generation, recipient membership/Map, spell-shape, LOS/range and Core cast checks."
-
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"
@@ -4517,44 +4486,6 @@ if ! grep -Fq "NormalizeRandomBotRefreshInterval" "$random_bot_refresh_header" |
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr::Load reloads host config; nonpositive RandomBot.Refresh is disabled safely and covered by pure schedule tests."
-
-done; then
-    echo "::error::Core simulator must use detached DirectHeal identity for every live preflight call."
-    exit 1
-fi
-if [[ "$(grep -c 'GetCoreCommandDirectHealIdentity(' "$core_combat_simulator_source")" -lt 10 ]]; then
-    echo "::error::Core simulator DirectHeal preflight fixtures were not all migrated to detached DTOs."
-    exit 1
-fi
-
-direct_heal_runtime_block="$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
-direct_heal_preflight_block="$(sed -n '/^bool PartyBotAI::CanCastDirectHeal(/,/^}/p' "$partybot_ai_source")"
-direct_heal_estimate_block="$(sed -n '/^PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$partybot_ai_source")"
-direct_heal_start_block="$(sed -n '/^bool PartyBotAI::StartDirectHeal(/,/^}/p' "$partybot_ai_source")"
-direct_heal_validate_block="$(sed -n '/ActionExecutionResult ValidateCoreCommand(/,/ActionExecutionResult ExecuteCoreCommand(/p' "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h")"
-if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandGroupActorIdentity actor;" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandGroupMemberIdentity recipient;" "$direct_damage_identity_header" ||
-   ! grep -Fq "GetCoreCommandDirectHealIdentity(" "$direct_damage_identity_header" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const&" <<<"$direct_heal_runtime_block" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" "$party_bot_ai_header" ||
-   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "group->GetLifetimeGeneration() != groupActor.groupLifetimeGeneration" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "target->GetGroup() != group" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "target->GetMap() != map" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "IsSupportedSingleTargetDirectHealSpellShape(spell)" <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "CanTryToCastSpell(target, spell)" <<<"$direct_heal_preflight_block" ||
-   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_preflight_block" ||
-   ! grep -Fq "GetCoreCommandDirectHealIdentity(" <<<"$direct_heal_validate_block" ||
-   grep -Fq "CoreCommandContext" <<<"$direct_heal_validate_block" ||
-   ! grep -Fq "BuildCoreCommandDirectHealIdentity(" <<<"$direct_heal_estimate_block" ||
-   ! grep -Fq "BuildCoreCommandDirectHealIdentity(" <<<"$direct_heal_start_block" ||
-   ! grep -Fq "healContext.GetCoreCommandDirectHealIdentity(" "$partybot_ai_source"; then
-    echo "::error::DirectHeal live preflight must consume detached actor/Group/recipient/spell identity while Engine owns snapshot eligibility and the owning-Map host owns live recipient and Core cast checks."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: DirectHeal preflight consumes detached identity; Engine owns snapshot role/health/affordability policy and the owning-Map host owns live Group-generation, recipient membership/Map, spell-shape, LOS/range and Core cast checks."
-
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"

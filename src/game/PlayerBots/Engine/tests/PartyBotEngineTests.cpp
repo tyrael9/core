@@ -2358,6 +2358,7 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     assert(runtime.observedChaseTargetActorIdentity.botInstanceId == bot.instanceId);
     assert(runtime.observedChaseTargetActorIdentity.online == bot.online);
     assert(runtime.observedChaseTargetActorIdentity.alive == bot.alive);
+    assert(runtime.observedChaseTargetMovementIdentity.groupId == snapshot.groupId);
     assert(runtime.observedChaseTargetMovementIdentity.chaseTargetGuid == bot.chaseTargetGuid);
     assert(runtime.observedChaseTargetMovementIdentity.followTargetGuid == bot.followTargetGuid);
     assert(runtime.observedChaseTargetMovementIdentity.followTarget.guid == followMember.guid);

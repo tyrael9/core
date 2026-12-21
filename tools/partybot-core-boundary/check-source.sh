@@ -715,22 +715,27 @@ if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$chase_target_runtime_contra
    ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$chase_target_test_adapter_block" ||
    ! grep -Fq "context.GetCoreCommandActorIdentity()" "$chase_target_action" ||
    ! grep -Fq "context.GetCoreCommandMovementIdentity()" "$chase_target_action" ||
-   grep -nE "CoreCommandContext|GetCoreCommandContext|HostileSnapshot" "$chase_target_action" ||
+   grep -nE "CoreCommandContext|GetCoreCommandContext" "$chase_target_action" ||
+   ! grep -Fq "FindHostile(candidate.targetGuid)" "$chase_target_action" ||
+   ! grep -Fq "!hostile || !hostile->alive" "$chase_target_action" ||
    grep -nE "CoreCommandContext|context\.|HostileSnapshot" <<<"$chase_target_production_block" ||
    grep -nE "CoreCommandContext|context\.|HostileSnapshot" <<<"$chase_target_simulator_block" ||
    grep -nE "CoreCommandContext|context\." <<<"$chase_target_test_adapter_block" ||
    ! grep -Fq "movementIdentity.followTargetGuid != followGuid" <<<"$chase_target_production_block" ||
    ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$chase_target_production_block" ||
    ! grep -Fq "followMember.guid != followGuid" <<<"$chase_target_production_block" ||
+   ! grep -Fq "followMember.groupId != movementIdentity.groupId" <<<"$chase_target_production_block" ||
    ! grep -Fq "followMember.online" <<<"$chase_target_production_block" ||
    ! grep -Fq "followMember.alive" <<<"$chase_target_production_block" ||
    ! grep -Fq "movementIdentity.followTargetGuid != followGuid" <<<"$chase_target_simulator_block" ||
    ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$chase_target_simulator_block" ||
    ! grep -Fq "followMember.guid != followGuid" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "followMember.groupId != movementIdentity.groupId" <<<"$chase_target_simulator_block" ||
    ! grep -Fq "followMember.online" <<<"$chase_target_simulator_block" ||
    ! grep -Fq "followMember.alive" <<<"$chase_target_simulator_block" ||
    ! grep -Fq "motion->MoveChase(target, chaseDistance, chaseAngle)" <<<"$chase_target_production_block" ||
    ! grep -Fq "motion->MoveChase(target, chaseDistance, chaseAngle)" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "observedChaseTargetMovementIdentity.groupId == snapshot.groupId" "$chase_target_tests" ||
    ! grep -Fq "observedChaseTargetMovementIdentity.followTarget.groupId == snapshot.groupId" "$chase_target_tests"; then
     echo "::error::ChaseTarget must transport detached Actor/Movement identity; owning-Map production and simulator hosts must retain live target, Follow identity and native Chase postconditions."
     exit 1

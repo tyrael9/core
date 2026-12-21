@@ -106,6 +106,7 @@ struct CoreCommandGroupMemberIdentity
 // This is a small value contract, not a view of the complete party snapshot.
 struct CoreCommandMovementIdentity
 {
+    std::uint32_t groupId = 0;
     Guid chaseTargetGuid = 0;
     Guid followTargetGuid = 0;
     CoreCommandGroupMemberIdentity followTarget;
@@ -190,6 +191,7 @@ struct DecisionContext {
     CoreCommandMovementIdentity GetCoreCommandMovementIdentity() const
     {
         CoreCommandMovementIdentity identity;
+        identity.groupId = snapshot.groupId;
         identity.chaseTargetGuid = bot.chaseTargetGuid;
         identity.followTargetGuid = bot.followTargetGuid;
         identity.followTarget = GetCoreCommandGroupMemberIdentity(bot.followTargetGuid);

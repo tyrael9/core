@@ -4615,6 +4615,8 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectChaseTarget(
                 followTarget->GetMapId() != actorIdentity.mapId ||
                 followTarget->GetInstanceId() != actorIdentity.instanceId ||
                 movementIdentity.followTargetGuid != followGuid ||
+                !movementIdentity.groupId ||
+                followMember.groupId != movementIdentity.groupId ||
                 !followMember.guid || followMember.guid != followGuid ||
                 !followMember.online || !followMember.alive ||
                 followMember.mapId != actorIdentity.mapId ||

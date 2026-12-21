@@ -47720,6 +47720,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
     uint32 phase6gSavedSecondHealerMana = 0u;
     bool phase6gSecondHealerManaSaved = false;
     bool phase6eCasterStationary = false;
+    bool phase6eAuthorityObservationPublished = false;
+    uint32 phase6eActionStatus = 0u;
+    std::string phase6eActionReason = "not_attempted";
     bool phase6eActionDispatched = false;
     bool phase6eCoreActionBound = false;
     bool phase6eCoreTerminalSucceeded = false;
@@ -52387,6 +52390,15 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 afterHealReduction) &&
                             afterHealReduction ==
                                 GroupRaidReductionResult::AcceptedComplete;
+                        // The production Group/Raid publisher sends each reduced
+                        // observation epoch to the shared assignment authority before
+                        // addressed Bots may bind Core actions. This simulator builds
+                        // the registry view directly, so mirror that publication here;
+                        // keep BindInFlightHealAction's exact-epoch fence intact.
+                        phase6eAuthorityObservationPublished =
+                            afterHealObservationReady && phase4Authority &&
+                            phase4Authority->PublishObservation(afterHealObservation) ==
+                                AuthorityResult::Accepted;
                         GroupRaidObservationMember const* afterHealOwner = nullptr;
                         if (afterHealObservationReady)
                             for (GroupRaidObservationMember const& member :
@@ -52476,6 +52488,9 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 CandidateEvaluation const& executedHeal =
                                     healReport.candidates[0];
                                 phase6eActionId = executedHeal.actionId;
+                                phase6eActionStatus =
+                                    static_cast<uint32>(executedHeal.status);
+                                phase6eActionReason = executedHeal.reason;
                                 phase6eActionDispatched =
                                     phase6dStarted && phase6dNoCastSideEffects &&
                                     phase6eCasterStationary && phase6eActionId != 0u &&
@@ -54153,9 +54168,12 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
             "[PartyBotSimulator] PASS: 7C.6d delivered one exact-owner Priest Heal assignment to the owning Map; a real Core insufficient-power preflight veto left it Assigned, restoring Mana moved it to InFlight, and the receipt/preflight path did not cast, heal or spend Mana.");
     sLog.Out(LOG_BASIC, phase6ePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle: stationary=%u dispatched=%u exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u wrongActionRejected=%u duplicateTerminal=%u actionId=%llu.",
+        "[PartyBotSimulator] Group/Raid 7C.6e real Heal CoreAction lifecycle: stationary=%u authorityObservationPublished=%u dispatched=%u actionStatus=%u reason=%s exactCoreSpellBound=%u healEffect=%u succeededTerminal=%u wrongActionRejected=%u duplicateTerminal=%u actionId=%llu.",
         phase6eCasterStationary ? 1u : 0u,
+        phase6eAuthorityObservationPublished ? 1u : 0u,
         phase6eActionDispatched ? 1u : 0u,
+        phase6eActionStatus,
+        phase6eActionReason.empty() ? "none" : phase6eActionReason.c_str(),
         phase6eCoreActionBound ? 1u : 0u,
         phase6eHealEffectApplied ? 1u : 0u,
         phase6eCoreTerminalSucceeded ? 1u : 0u,

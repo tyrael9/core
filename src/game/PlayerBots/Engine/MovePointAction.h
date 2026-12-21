@@ -95,11 +95,12 @@ protected:
             return intent;
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "move_point_command_runtime_missing");
-        return Convert(context.coreActionRuntime->InspectMovePoint(
-            context.GetCoreCommandContext(), candidate.actionId,
-            PointIdForAction(candidate.actionId),
-            candidate.destinationX, candidate.destinationY, candidate.destinationZ,
-            m_arrivalTolerance, m_speed, m_finalOrientation));
+        CoreCommandMovePointIdentity const identity =
+            context.GetCoreCommandMovePointIdentity(
+                candidate.actionId, PointIdForAction(candidate.actionId),
+                candidate.destinationX, candidate.destinationY, candidate.destinationZ,
+                m_arrivalTolerance, m_speed, m_finalOrientation);
+        return Convert(context.coreActionRuntime->InspectMovePoint(identity));
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -111,20 +112,17 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "move_point_command_runtime_missing");
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
-        std::uint32_t const pointId = PointIdForAction(candidate.actionId);
-        CoreCommandResult const inspected =
-            context.coreActionRuntime->InspectMovePoint(
-                commandContext, candidate.actionId, pointId,
+        CoreCommandMovePointIdentity const identity =
+            context.GetCoreCommandMovePointIdentity(
+                candidate.actionId, PointIdForAction(candidate.actionId),
                 candidate.destinationX, candidate.destinationY, candidate.destinationZ,
                 m_arrivalTolerance, m_speed, m_finalOrientation);
+        CoreCommandResult const inspected =
+            context.coreActionRuntime->InspectMovePoint(identity);
         if (inspected.result != ActionResult::Success)
             return Convert(inspected);
 
-        return Convert(context.coreActionRuntime->StartMovePoint(
-            commandContext, candidate.actionId, pointId,
-            candidate.destinationX, candidate.destinationY, candidate.destinationZ,
-            m_arrivalTolerance, m_speed, m_finalOrientation));
+        return Convert(context.coreActionRuntime->StartMovePoint(identity));
     }
 
 private:

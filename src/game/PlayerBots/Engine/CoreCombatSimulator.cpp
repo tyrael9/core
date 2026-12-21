@@ -931,11 +931,12 @@ bool StartSimulatorTrackedPointMovement(
     context.engineActionObserver->OnEngineActionEvent(context, attempt);
 
     requestIdentity = MotionMaster::GenerateMovementRequestIdentity();
+    CoreCommandMovePointIdentity const movePointIdentity =
+        context.GetCoreCommandMovePointIdentity(
+            actionId, pointId, x, y, z, arrivalTolerance, 0.0f, -10.0f);
     bool const bound = requestIdentity &&
         context.coreActionRuntime->BindPointMovementRequest(
-            context, context.bot.guid, actionId,
-            context.coordinator.GetEncounterId(), requestIdentity,
-            pointId, arrivalTolerance);
+            movePointIdentity, requestIdentity);
     bool const started = bound && mover->GetMotionMaster() &&
         mover->GetMotionMaster()->MovePointWithObservation(
             pointId, x, y, z, MOVE_NONE, requestIdentity);
@@ -962,8 +963,7 @@ public:
         return context.bot.alive && context.bot.pointMovementRequestIdentity != 0 &&
             context.bot.pointMovementPointId != 0 && context.coreActionRuntime &&
             context.coreActionRuntime->OwnsPointMovementRequest(
-                context, context.bot.guid, context.bot.pointMovementRequestIdentity,
-                context.bot.pointMovementPointId);
+                context.GetCoreCommandPointMovementIdentity());
     }
 
     void CollectCandidates(DecisionContext const&,
@@ -1868,10 +1868,14 @@ private:
 
         std::uint64_t const requestIdentity =
             MotionMaster::GenerateMovementRequestIdentity();
+        CoreCommandMovePointIdentity const movePointIdentity =
+            context.GetCoreCommandMovePointIdentity(
+                candidate.actionId, m_pointId,
+                candidate.destinationX, candidate.destinationY, candidate.destinationZ,
+                m_arrivalTolerance, 0.0f, -10.0f);
         bool const bound = requestIdentity && context.coreActionRuntime &&
             context.coreActionRuntime->BindPointMovementRequest(
-                context, context.bot.guid, candidate.actionId, encounterId,
-                requestIdentity, m_pointId, m_arrivalTolerance);
+                movePointIdentity, requestIdentity);
         m_started = bound && mover.GetMotionMaster()->MovePointWithObservation(
             m_pointId, candidate.destinationX, candidate.destinationY,
             candidate.destinationZ, MOVE_NONE, requestIdentity);

@@ -83,10 +83,8 @@ public:
         uint32 beforeCount, uint32 afterCount, int32 beforeCharges,
         int32 afterCharges, bool itemExistsAfter);
     bool BindPointMovementRequest(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
-        std::uint64_t encounterId, std::uint64_t requestIdentity,
-        std::uint32_t pointId, float arrivalTolerance) final;
+        PartyBotEngine::CoreCommandMovePointIdentity const& identity,
+        std::uint64_t requestIdentity) final;
     void CancelPointMovementRequest(std::uint64_t requestIdentity) final;
     bool OwnsPointMovementRequest(
         PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const final;
@@ -97,15 +95,9 @@ public:
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         PartyBotEngine::Guid targetGuid) final;
     PartyBotEngine::CoreCommandResult InspectMovePoint(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::ActionId actionId, std::uint32_t pointId,
-        float destinationX, float destinationY, float destinationZ,
-        float arrivalTolerance, float speed, float finalOrientation) const final;
+        PartyBotEngine::CoreCommandMovePointIdentity const& identity) const final;
     PartyBotEngine::CoreCommandResult StartMovePoint(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::ActionId actionId, std::uint32_t pointId,
-        float destinationX, float destinationY, float destinationZ,
-        float arrivalTolerance, float speed, float finalOrientation) final;
+        PartyBotEngine::CoreCommandMovePointIdentity const& identity) final;
 
     PartyBotEngine::CoreCommandResult InspectStopPointMovement(
         PartyBotEngine::CoreCommandPointMovementIdentity const& identity) const final;

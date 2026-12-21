@@ -2440,11 +2440,19 @@ echo "[CoreBoundary] PASS: MoveDistanceAction is resolver-free; owning-Map hosts
 
 
 move_point_action="$ROOT/src/game/PlayerBots/Engine/MovePointAction.h"
+move_point_dto="$(sed -n '/^struct CoreCommandMovePointIdentity/,/^};/p' "$decision_context")"
+move_point_getter="$(sed -n '/CoreCommandMovePointIdentity GetCoreCommandMovePointIdentity(/,/^    }/p' "$decision_context")"
+move_point_runtime_block="$(sed -n '/virtual bool BindPointMovementRequest(/,/virtual CoreCommandResult InspectStopPointMovement(/p' "$command_runtime")"
+move_point_host_decl_block="$(sed -n '/bool BindPointMovementRequest(/,/CoreCommandResult InspectStopPointMovement(/p' "$partybot_ai_header")"
+move_point_bind_block="$(sed -n '/bool PartyBotAI::BindPointMovementRequest(/,/void PartyBotAI::ClearPendingPointMovementRequest(/p' "$partybot_ai_source")"
 move_point_production_block="$(sed -n '/PartyBotAI::InspectMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
 move_point_start_block="$(sed -n '/PartyBotAI::StartMovePoint(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(/p' "$partybot_ai_source")"
 move_point_terminal_block="$(sed -n '/void PartyBotAI::OnPointMovementFinished(/,/void PartyBotAI::OnEngineActionEvent(/p' "$partybot_ai_source")"
 move_point_sim_fixture="$(sed -n '/bool const movementTerminalListenerRegistered =/,/\/\/ F43: cancellation is bound to the exact Engine-owned point movement/p' "$core_combat_simulator_source")"
 move_point_pure_test="$(sed -n '/void TestMovePointActionUsesResolverFreeCommand()/,/void TestMoveDistanceActionUsesResolverFreeCommand()/p' "$engine_tests")"
+move_point_sim_bind_block="$(sed -n '/bool StartSimulatorTrackedPointMovement(/,/class SimulatorStopPointMovementTrigger/p' "$core_combat_simulator_source")"
+move_point_sim_stop_trigger_block="$(sed -n '/class SimulatorStopPointMovementTrigger/,/class SimulatorSelectHostileTargetTrigger/p' "$core_combat_simulator_source")"
+move_point_sim_player_block="$(sed -n '/class SimulatorCorePlayerPointMoveAction/,/class SimulatorCorePlayerHealAction/p' "$core_combat_simulator_source")"
 cancel_point_runtime_block="$(sed -n '/virtual void CancelPointMovementRequest(/,/virtual bool OwnsPointMovementRequest(/p' "$command_runtime")"
 cancel_point_host_decl_block="$(sed -n '/void CancelPointMovementRequest(/,/bool OwnsPointMovementRequest(/p' "$partybot_ai_header")"
 cancel_point_host_impl_block="$(sed -n '/void PartyBotAI::CancelPointMovementRequest(/,/bool PartyBotAI::OwnsPointMovementRequest(/p' "$partybot_ai_source")"
@@ -2459,20 +2467,46 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    [[ "$(grep -oF 'CancelPointMovementRequest(requestIdentity)' "$core_combat_simulator_source" | wc -l | tr -d ' ')" != "2" ]] ||
    ! grep -Fq "InspectMovePoint" "$command_runtime" ||
    ! grep -Fq "StartMovePoint" "$command_runtime" ||
+   ! grep -Fq "CoreCommandMovePointIdentity const&" <<<"$move_point_runtime_block" ||
+   grep -nE 'CoreCommandContext|context\.' <<<"$move_point_runtime_block" ||
    ! grep -Fq "InspectMovePoint" "$partybot_ai_header" ||
    ! grep -Fq "StartMovePoint" "$partybot_ai_header" ||
    ! grep -Fq "PartyBotAI::InspectMovePoint" "$partybot_ai_source" ||
    ! grep -Fq "PartyBotAI::StartMovePoint" "$partybot_ai_source" ||
+   ! grep -Fq "CoreCommandMovePointIdentity const&" <<<"$move_point_host_decl_block" ||
+   grep -nE 'CoreCommandContext|context\.' <<<"$move_point_host_decl_block" ||
+   grep -nE 'CoreCommandContext|context\.' <<<"$move_point_bind_block" ||
+   grep -nE 'CoreCommandContext|context\.' <<<"$move_point_production_block" ||
+   grep -nE 'CoreCommandContext|GetCoreCommandContext' "$move_point_action" ||
    ! grep -Fq "GenerateMovementRequestIdentity" <<<"$move_point_start_block" ||
    ! grep -Fq "BindPointMovementRequest" <<<"$move_point_start_block" ||
    ! grep -Fq "MovePointWithObservation" <<<"$move_point_start_block" ||
    ! grep -Fq "GetRuntimeRequestIdentity" <<<"$move_point_start_block" ||
    ! grep -Fq "GetPointId" <<<"$move_point_start_block" ||
    ! grep -Fq "CancelPointMovementRequest" <<<"$move_point_start_block" ||
-   ! grep -Fq "m_activeEngineActionId != actionId" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_activeEngineActionEncounterId != encounterId" <<<"$move_point_production_block" ||
+   ! grep -Fq "struct CoreCommandMovePointIdentity" <<<"$move_point_dto" ||
+   ! grep -Fq "CoreCommandActorIdentity actor;" <<<"$move_point_dto" ||
+   ! grep -Fq "ActionId actionId = 0;" <<<"$move_point_dto" ||
+   ! grep -Fq "std::uint32_t pointId = 0;" <<<"$move_point_dto" ||
+   ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$move_point_dto" ||
+   ! grep -Fq "float destinationX = 0.0f;" <<<"$move_point_dto" ||
+   ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$move_point_getter" ||
+   ! grep -Fq "GetCoreCommandMovePointIdentity(" "$move_point_action" ||
+   ! grep -Fq "m_activeEngineActionId != identity.actionId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_activeEngineActionEncounterId != identity.encounterId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionTargetGuid != 0" <<<"$move_point_production_block" ||
-   ! grep -Fq "MaNGOS::IsValidMapCoord(destinationX, destinationY, destinationZ)" <<<"$move_point_production_block" ||
+   ! grep -Fq "MaNGOS::IsValidMapCoord(identity.destinationX, identity.destinationY, identity.destinationZ)" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_partyCoordinator->HasActiveEncounter()" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterId() != identity.encounterId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId" <<<"$move_point_production_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterId() != identity.encounterId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "map->GetLifetimeGeneration()" <<<"$move_point_bind_block" ||
+   ! grep -Fq "GetMapBindingGeneration()" <<<"$move_point_bind_block" ||
    ! grep -Fq "ownerBindingGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "mapLifetimeGeneration" <<<"$move_point_terminal_block" ||
    ! grep -Fq "NotifyPointMovementTerminal(event)" <<<"$move_point_terminal_block" ||
@@ -2483,12 +2517,30 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "movePointReached" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "movePointActionId" <<<"$move_point_sim_fixture" ||
    ! grep -Fq "TestMovePointActionUsesResolverFreeCommand();" "$engine_tests" ||
+   ! grep -Fq "observedMovePointIdentity.actor.guid == bot.guid" <<<"$move_point_pure_test" ||
+   ! grep -Fq "observedMovePointIdentity.actor.mapId == snapshot.mapId" <<<"$move_point_pure_test" ||
+   ! grep -Fq "observedMovePointIdentity.encounterId == 0u" <<<"$move_point_pure_test" ||
+   ! grep -Fq "!runtime.observedMovePointIdentity.encounterActive" <<<"$move_point_pure_test" ||
+   ! grep -Fq "GetCoreCommandMovePointIdentity(" <<<"$move_point_sim_bind_block" ||
+   ! grep -Fq "BindPointMovementRequest(" <<<"$move_point_sim_bind_block" ||
+   ! grep -Fq "movePointIdentity, requestIdentity" <<<"$move_point_sim_bind_block" ||
+   ! grep -Fq "GetCoreCommandPointMovementIdentity()" <<<"$move_point_sim_stop_trigger_block" ||
+   ! grep -Fq "OwnsPointMovementRequest(" <<<"$move_point_sim_stop_trigger_block" ||
+   ! grep -Fq "GetCoreCommandMovePointIdentity(" <<<"$move_point_sim_player_block" ||
+   ! grep -Fq "BindPointMovementRequest(" <<<"$move_point_sim_player_block" ||
+   ! grep -Fq "movePointIdentity, requestIdentity" <<<"$move_point_sim_player_block" ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext|MotionMaster|MovementGenerator|PointMovementGenerator|MovePointWithObservation|(^|[^[:alnum:]_])MovePoint[[:space:]]*\(|GetMotionMaster|BindPointMovementRequest|Player\.h|Unit\.h|Map\.h|Spell\.h' "$move_point_action"; then
-    echo "::error::MovePointAction must be a resolver-free ActionId/PointId/value command; owning-Map host must bind an opaque Core request identity and preserve Action/Encounter, Map lifetime and Player binding correlation through its delayed typed terminal."
+    echo "::error::MovePointAction must send a detached Actor/Action/Point/Encounter/geometry DTO; the owning-Map host must retain live Coordinator/Map checks, bind the opaque Core request token and preserve Map lifetime/Player binding correlation through its delayed typed terminal."
     exit 1
 fi
 echo "[CoreBoundary] PASS: point-movement cancellation is keyed only by opaque request identity; Action/Encounter, Map lifetime and Player binding checks remain on bind/ownership/terminal paths."
-echo "[CoreBoundary] PASS: MovePointAction is resolver-free; host owns request identity, Action/Encounter binding, native MovePointWithObservation and delayed Map/Player-generation-fenced terminal correlation."
+move_point_runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$command_runtime" || true)"
+move_point_host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
+if (( move_point_runtime_context_count > 17 || move_point_host_context_count > 18 )); then
+    echo "::error::MovePoint decoupling ratchet regressed; CoreCommandRuntime and PartyBotAI context counts exceeded their post-slice ceilings."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: MovePoint transports detached Actor/Action/Point/Encounter/geometry identity; Engine owns snapshot intent, the owning-Map host owns live Coordinator/Map validation, request binding and delayed Map/Player-generation-fenced terminal correlation."
 
 
 # Group lifetime identities use a generic atomic monotonic counter. Exhaustion

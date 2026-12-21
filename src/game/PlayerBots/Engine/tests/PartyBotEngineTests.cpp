@@ -1179,45 +1179,40 @@ public:
         return result;
     }
     CoreCommandResult InspectMovePoint(
-        CoreCommandContext const& context, ActionId actionId,
-        std::uint32_t pointId, float x, float y, float z,
-        float arrivalTolerance, float speed, float finalOrientation) const override
+        CoreCommandMovePointIdentity const& identity) const override
     {
         ++movePointInspectCalls;
-        observedMovePointActionId = actionId;
-        observedMovePointPointId = pointId;
-        observedMovePointBotGuid = context.bot.guid;
-        observedMovePointMapId = context.snapshot.mapId;
-        observedMovePointNowMs = context.nowMs;
-        observedMovePointX = x;
-        observedMovePointY = y;
-        observedMovePointZ = z;
-        observedMovePointArrivalTolerance = arrivalTolerance;
-        observedMovePointSpeed = speed;
-        observedMovePointFinalOrientation = finalOrientation;
+        observedMovePointIdentity = identity;
+        observedMovePointActionId = identity.actionId;
+        observedMovePointPointId = identity.pointId;
+        observedMovePointBotGuid = identity.actor.guid;
+        observedMovePointMapId = identity.actor.mapId;
+        observedMovePointX = identity.destinationX;
+        observedMovePointY = identity.destinationY;
+        observedMovePointZ = identity.destinationZ;
+        observedMovePointArrivalTolerance = identity.arrivalTolerance;
+        observedMovePointSpeed = identity.speed;
+        observedMovePointFinalOrientation = identity.finalOrientation;
         CoreCommandResult result;
         result.result = movePointInspectResult;
         result.reason = movePointInspectReason;
         return result;
     }
     CoreCommandResult StartMovePoint(
-        CoreCommandContext const& context, ActionId actionId,
-        std::uint32_t pointId, float x, float y, float z,
-        float arrivalTolerance, float speed, float finalOrientation) override
+        CoreCommandMovePointIdentity const& identity) override
     {
         ++movePointStartCalls;
-        startedMovePointActionId = actionId;
-        startedMovePointPointId = pointId;
-        startedMovePointBotGuid = context.bot.guid;
-        startedMovePointX = x;
-        startedMovePointY = y;
-        startedMovePointZ = z;
-        startedMovePointArrivalTolerance = arrivalTolerance;
-        startedMovePointSpeed = speed;
-        startedMovePointFinalOrientation = finalOrientation;
-        CoreCommandResult const current = InspectMovePoint(
-            context, actionId, pointId, x, y, z,
-            arrivalTolerance, speed, finalOrientation);
+        startedMovePointIdentity = identity;
+        startedMovePointActionId = identity.actionId;
+        startedMovePointPointId = identity.pointId;
+        startedMovePointBotGuid = identity.actor.guid;
+        startedMovePointX = identity.destinationX;
+        startedMovePointY = identity.destinationY;
+        startedMovePointZ = identity.destinationZ;
+        startedMovePointArrivalTolerance = identity.arrivalTolerance;
+        startedMovePointSpeed = identity.speed;
+        startedMovePointFinalOrientation = identity.finalOrientation;
+        CoreCommandResult const current = InspectMovePoint(identity);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1606,11 +1601,12 @@ public:
     char const* movePointInspectReason = "move_point_live_preflight_passed";
     ActionResult movePointStartResult = ActionResult::Success;
     char const* movePointStartReason = "move_point_core_request_accepted";
+    mutable CoreCommandMovePointIdentity observedMovePointIdentity;
+    CoreCommandMovePointIdentity startedMovePointIdentity;
     mutable ActionId observedMovePointActionId = 0;
     mutable std::uint32_t observedMovePointPointId = 0;
     mutable Guid observedMovePointBotGuid = 0;
     mutable std::uint32_t observedMovePointMapId = 0;
-    mutable std::uint32_t observedMovePointNowMs = 0;
     mutable float observedMovePointX = 0.0f;
     mutable float observedMovePointY = 0.0f;
     mutable float observedMovePointZ = 0.0f;
@@ -2181,7 +2177,20 @@ void TestMovePointActionUsesResolverFreeCommand()
     assert(runtime.observedMovePointPointId == 42u);
     assert(runtime.observedMovePointBotGuid == bot.guid);
     assert(runtime.observedMovePointMapId == snapshot.mapId);
-    assert(runtime.observedMovePointNowMs == context.nowMs);
+    assert(runtime.observedMovePointIdentity.actor.guid == bot.guid);
+    assert(runtime.observedMovePointIdentity.actor.mapId == snapshot.mapId);
+    assert(runtime.observedMovePointIdentity.actor.instanceId == snapshot.instanceId);
+    assert(runtime.observedMovePointIdentity.actor.botMapId == snapshot.mapId);
+    assert(runtime.observedMovePointIdentity.actor.botInstanceId == snapshot.instanceId);
+    assert(runtime.observedMovePointIdentity.actor.online);
+    assert(runtime.observedMovePointIdentity.actor.alive);
+    assert(runtime.observedMovePointIdentity.actionId == candidate.actionId);
+    assert(runtime.observedMovePointIdentity.pointId == 42u);
+    assert(runtime.observedMovePointIdentity.encounterId == 0u);
+    assert(!runtime.observedMovePointIdentity.encounterActive);
+    assert(runtime.startedMovePointIdentity.actor.guid == bot.guid);
+    assert(runtime.startedMovePointIdentity.actionId == candidate.actionId);
+    assert(runtime.startedMovePointIdentity.pointId == 42u);
     assert(std::fabs(runtime.observedMovePointX - 12.0f) < 0.0001f);
     assert(std::fabs(runtime.observedMovePointY - 6.0f) < 0.0001f);
     assert(std::fabs(runtime.observedMovePointZ - 4.0f) < 0.0001f);

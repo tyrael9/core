@@ -12,6 +12,7 @@ struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
 struct CoreCommandGroupResurrectionIdentity;
 struct CoreCommandPointMovementIdentity;
+struct CoreCommandMovePointIdentity;
 struct CoreCommandMovementIdentity;
 
 enum class CoreFollowActionStatus : std::uint8_t
@@ -212,11 +213,10 @@ public:
         return result;
     }
 
-    // Bridge-owned correlation for a generic Core movement request. The Core
-    // receives only its opaque request identity, never Engine Action/Encounter IDs.
+    // The Engine supplies detached Action/Encounter intent; the owning-Map
+    // host owns only the opaque Core request token and pending-record lifetime.
     virtual bool BindPointMovementRequest(
-        CoreCommandContext const&, Guid, ActionId, std::uint64_t,
-        std::uint64_t, std::uint32_t, float) { return false; }
+        CoreCommandMovePointIdentity const&, std::uint64_t) { return false; }
     virtual void CancelPointMovementRequest(std::uint64_t) {}
     virtual bool OwnsPointMovementRequest(
         CoreCommandPointMovementIdentity const&) const { return false; }
@@ -241,21 +241,18 @@ public:
         return result;
     }
 
-    // Start native Core Point movement from a value-only request. The Bot host
-    // owns Action/Encounter/request correlation and binds the opaque Core request
-    // identity before invoking MovePointWithObservation.
+    // Start native Core Point movement from detached Action/Encounter intent.
+    // The owning-Map host repeats live checks, binds an opaque Core request token
+    // and invokes MovePointWithObservation through ordinary Core movement APIs.
     virtual CoreCommandResult InspectMovePoint(
-        CoreCommandContext const&, ActionId, std::uint32_t,
-        float, float, float, float, float, float) const
+        CoreCommandMovePointIdentity const&) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
         result.reason = "move_point_host_capability_unavailable";
         return result;
     }
-    virtual CoreCommandResult StartMovePoint(
-        CoreCommandContext const&, ActionId, std::uint32_t,
-        float, float, float, float, float, float)
+    virtual CoreCommandResult StartMovePoint(CoreCommandMovePointIdentity const&)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

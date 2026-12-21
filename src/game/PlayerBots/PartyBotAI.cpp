@@ -4125,10 +4125,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartDismountForCombat(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::ActionId actionId, std::uint32_t pointId,
-    float destinationX, float destinationY, float destinationZ,
-    float arrivalTolerance, float speed, float finalOrientation) const
+    PartyBotEngine::CoreCommandMovePointIdentity const& identity) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
@@ -4140,52 +4137,56 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
         return value;
     };
 
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity = identity.actor;
     Player* const actor = me;
     Map* const map = actor ? actor->GetMap() : nullptr;
     MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
     std::uint32_t expectedPointId = static_cast<std::uint32_t>(
-        actionId & static_cast<PartyBotEngine::ActionId>(0xffffffffu));
+        identity.actionId & static_cast<PartyBotEngine::ActionId>(0xffffffffu));
     if (!expectedPointId)
         expectedPointId = 1u;
 
-    if (!actor || !map || !motion || !actionId || !pointId ||
-        pointId != expectedPointId ||
-        !std::isfinite(arrivalTolerance) || arrivalTolerance <= 0.0f ||
-        !std::isfinite(speed) || speed < 0.0f ||
-        !std::isfinite(finalOrientation) ||
-        !std::isfinite(destinationX) || !std::isfinite(destinationY) ||
-        !std::isfinite(destinationZ))
+    if (!actor || !map || !motion || !identity.actionId || !identity.pointId ||
+        identity.pointId != expectedPointId ||
+        !std::isfinite(identity.arrivalTolerance) || identity.arrivalTolerance <= 0.0f ||
+        !std::isfinite(identity.speed) || identity.speed < 0.0f ||
+        !std::isfinite(identity.finalOrientation) ||
+        !std::isfinite(identity.destinationX) ||
+        !std::isfinite(identity.destinationY) ||
+        !std::isfinite(identity.destinationZ))
         return reject(ActionResult::Impossible,
                       "move_point_actor_or_command_invalid");
 
-    if (!context.bot.online || !context.bot.alive ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
+    if (!actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
         !actor->IsInWorld() || !actor->IsAlive() ||
         actor->GetMap() != map ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId ||
-        context.bot.mapId != map->GetId() ||
-        context.bot.instanceId != map->GetInstanceId() ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        actorIdentity.botMapId != map->GetId() ||
+        actorIdentity.botInstanceId != map->GetInstanceId() ||
         !MaNGOS::IsValidMapCoord(
             actor->GetPositionX(), actor->GetPositionY(), actor->GetPositionZ()) ||
-        !MaNGOS::IsValidMapCoord(destinationX, destinationY, destinationZ))
+        !MaNGOS::IsValidMapCoord(identity.destinationX, identity.destinationY, identity.destinationZ))
         return reject(ActionResult::Impossible,
                       "move_point_live_actor_or_destination_invalid");
 
-    std::uint64_t const encounterId = context.coordinator.GetEncounterId();
-    if (!context.coordinator.HasActiveEncounter() || !encounterId ||
-        context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
-        context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId ||
-        m_activeEngineActionId != actionId ||
-        m_activeEngineActionEncounterId != encounterId ||
+    if (!identity.encounterActive || !identity.encounterId ||
+        identity.encounterMapId != actorIdentity.mapId ||
+        identity.encounterInstanceId != actorIdentity.instanceId ||
+        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
+        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId ||
+        m_activeEngineActionId != identity.actionId ||
+        m_activeEngineActionEncounterId != identity.encounterId ||
         m_activeEngineActionTargetGuid != 0 ||
         m_activeEngineActionSpellId || m_activeEngineActionSpellBound)
         return reject(ActionResult::Impossible, "move_point_encounter_scope_invalid");
 
-    if (context.bot.inCombat || context.bot.victimGuid ||
-        context.bot.currentSpellId || actor->GetVictim() || actor->IsInCombat())
+    if (actor->GetVictim() || actor->IsInCombat())
         return reject(ActionResult::Useless, "move_point_actor_in_combat");
 
     for (std::uint32_t spellIndex = CURRENT_FIRST_NON_MELEE_SPELL;
@@ -4202,10 +4203,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
         return reject(ActionResult::Useless,
                       "move_point_would_replace_unrelated_movement");
 
-    float const dx = actor->GetPositionX() - destinationX;
-    float const dy = actor->GetPositionY() - destinationY;
-    float const dz = actor->GetPositionZ() - destinationZ;
-    if (dx * dx + dy * dy + dz * dz <= arrivalTolerance * arrivalTolerance)
+    float const dx = actor->GetPositionX() - identity.destinationX;
+    float const dy = actor->GetPositionY() - identity.destinationY;
+    float const dz = actor->GetPositionZ() - identity.destinationZ;
+    if (dx * dx + dy * dy + dz * dz <=
+        identity.arrivalTolerance * identity.arrivalTolerance)
         return reject(ActionResult::Useless,
                       "move_point_destination_already_reached");
 
@@ -4213,16 +4215,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::ActionId actionId, std::uint32_t pointId,
-    float destinationX, float destinationY, float destinationZ,
-    float arrivalTolerance, float speed, float finalOrientation)
+    PartyBotEngine::CoreCommandMovePointIdentity const& identity)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight = InspectMovePoint(
-        context, actionId, pointId, destinationX, destinationY, destinationZ,
-        arrivalTolerance, speed, finalOrientation);
+    CoreCommandResult const preflight = InspectMovePoint(identity);
     if (preflight.result != ActionResult::Success)
         return preflight;
 
@@ -4237,12 +4234,9 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
         return failed;
     }
 
-    std::uint64_t const encounterId = context.coordinator.GetEncounterId();
     std::uint64_t const requestIdentity =
         MotionMaster::GenerateMovementRequestIdentity();
-    if (!requestIdentity ||
-        !BindPointMovementRequest(context, context.bot.guid, actionId, encounterId,
-                                  requestIdentity, pointId, arrivalTolerance))
+    if (!requestIdentity || !BindPointMovementRequest(identity, requestIdentity))
     {
         if (requestIdentity)
             CancelPointMovementRequest(requestIdentity);
@@ -4261,15 +4255,16 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
     std::uint32_t const powerBefore = actor->GetPower(powerType);
 
     bool const accepted = motion->MovePointWithObservation(
-        pointId, destinationX, destinationY, destinationZ, MOVE_NONE,
-        requestIdentity, speed, finalOrientation);
+        identity.pointId, identity.destinationX, identity.destinationY,
+        identity.destinationZ, MOVE_NONE, requestIdentity,
+        identity.speed, identity.finalOrientation);
 
     PointMovementGenerator<Player> const* point =
         motion->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE
             ? static_cast<PointMovementGenerator<Player> const*>(motion->GetCurrent())
             : nullptr;
     bool const requestActive = point &&
-        point->GetPointId() == pointId &&
+        point->GetPointId() == identity.pointId &&
         point->GetRuntimeRequestIdentity() == requestIdentity;
     bool const statePreserved =
         actor->GetSelectionGuid() == selectionBefore &&
@@ -5290,38 +5285,42 @@ void PartyBotAI::OnItemUseMutation(
 }
 
 bool PartyBotAI::BindPointMovementRequest(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid actorGuid, PartyBotEngine::ActionId actionId,
-    std::uint64_t encounterId, std::uint64_t requestIdentity,
-    std::uint32_t pointId, float arrivalTolerance)
+    PartyBotEngine::CoreCommandMovePointIdentity const& identity,
+    std::uint64_t requestIdentity)
 {
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity = identity.actor;
     Map* const map = me ? me->GetMap() : nullptr;
-    if (!me || !map || !actorGuid || actorGuid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.guid != actorGuid || !actionId || !encounterId ||
-        !requestIdentity || !pointId || !std::isfinite(arrivalTolerance) ||
-        arrivalTolerance <= 0.0f ||
-        m_activeEngineActionId != actionId ||
-        m_activeEngineActionEncounterId != encounterId ||
-        (m_activeEngineActionTargetGuid &&
-         m_activeEngineActionTargetGuid != actorGuid) ||
+    if (!me || !map || !actorIdentity.guid ||
+        actorIdentity.guid != me->GetObjectGuid().GetRawValue() ||
+        !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        !identity.actionId || !identity.encounterActive || !identity.encounterId ||
+        !requestIdentity || !identity.pointId ||
+        !std::isfinite(identity.arrivalTolerance) || identity.arrivalTolerance <= 0.0f ||
+        m_activeEngineActionId != identity.actionId ||
+        m_activeEngineActionEncounterId != identity.encounterId ||
+        m_activeEngineActionTargetGuid != 0 ||
         m_activeEngineActionSpellId || m_activeEngineActionSpellBound ||
         m_pendingPointMovementRequests.size() >= 16 ||
         m_pendingPointMovementRequests.find(requestIdentity) !=
             m_pendingPointMovementRequests.end() ||
-        !context.coordinator.HasActiveEncounter() ||
-        context.coordinator.GetEncounterId() != encounterId ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        context.bot.mapId != map->GetId() ||
-        context.bot.instanceId != map->GetInstanceId() ||
+        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
+        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId ||
+        identity.encounterMapId != map->GetId() ||
+        identity.encounterInstanceId != map->GetInstanceId() ||
         !me->IsInWorld() || !me->IsAlive())
         return false;
 
     PendingPointMovementRequest request;
-    request.actionId = actionId;
-    request.encounterId = encounterId;
-    request.pointId = pointId;
-    request.arrivalTolerance = arrivalTolerance;
+    request.actionId = identity.actionId;
+    request.encounterId = identity.encounterId;
+    request.pointId = identity.pointId;
+    request.arrivalTolerance = identity.arrivalTolerance;
     request.mapId = map->GetId();
     request.instanceId = map->GetInstanceId();
     request.mapLifetimeGeneration = map->GetLifetimeGeneration();

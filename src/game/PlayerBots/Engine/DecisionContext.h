@@ -137,6 +137,26 @@ struct CoreCommandPointMovementIdentity
     bool encounterActive = false;
 };
 
+// Detached intent for starting one bounded Point movement request. It carries
+// only Actor/Map identity, Action/Point correlation, encounter scope and scalar
+// geometry; the host owns the opaque Core request token and all live checks.
+struct CoreCommandMovePointIdentity
+{
+    CoreCommandActorIdentity actor;
+    ActionId actionId = 0;
+    std::uint32_t pointId = 0;
+    std::uint64_t encounterId = 0;
+    std::uint32_t encounterMapId = 0;
+    std::uint32_t encounterInstanceId = 0;
+    bool encounterActive = false;
+    float destinationX = 0.0f;
+    float destinationY = 0.0f;
+    float destinationZ = 0.0f;
+    float arrivalTolerance = 0.0f;
+    float speed = 0.0f;
+    float finalOrientation = 0.0f;
+};
+
 // Detached movement facts required to validate an existing Chase or Follow.
 // This is a small value contract, not a view of the complete party snapshot.
 struct CoreCommandMovementIdentity
@@ -260,6 +280,27 @@ struct DecisionContext {
         identity.encounterMapId = coordinator.GetEncounterMapId();
         identity.encounterInstanceId = coordinator.GetEncounterInstanceId();
         identity.encounterActive = coordinator.HasActiveEncounter();
+        return identity;
+    }
+    CoreCommandMovePointIdentity GetCoreCommandMovePointIdentity(
+        ActionId actionId, std::uint32_t pointId,
+        float destinationX, float destinationY, float destinationZ,
+        float arrivalTolerance, float speed, float finalOrientation) const
+    {
+        CoreCommandMovePointIdentity identity;
+        identity.actor = GetCoreCommandActorIdentity();
+        identity.actionId = actionId;
+        identity.pointId = pointId;
+        identity.encounterId = coordinator.GetEncounterId();
+        identity.encounterMapId = coordinator.GetEncounterMapId();
+        identity.encounterInstanceId = coordinator.GetEncounterInstanceId();
+        identity.encounterActive = coordinator.HasActiveEncounter();
+        identity.destinationX = destinationX;
+        identity.destinationY = destinationY;
+        identity.destinationZ = destinationZ;
+        identity.arrivalTolerance = arrivalTolerance;
+        identity.speed = speed;
+        identity.finalOrientation = finalOrientation;
         return identity;
     }
     CoreCommandMovementIdentity GetCoreCommandMovementIdentity() const

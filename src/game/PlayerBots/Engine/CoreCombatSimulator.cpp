@@ -47157,7 +47157,7 @@ public:
         ++loginCallbackCalls;
         loginObservedPlayerAI = me && me->AI() == this &&
             me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this &&
-            !me->GetSession()->IsBot();
+            me->GetSession()->HasSessionOwnedContext();
     }
 
     uint32 receivedPackets;

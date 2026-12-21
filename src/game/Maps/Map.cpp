@@ -23,6 +23,7 @@
 #include "Maps/MapRuntimeObserver.h"
 #include "MapManager.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include "AI/PlayerAI.h"
 
 #include "GridNotifiers.h"
@@ -1851,8 +1852,12 @@ void Map::RemoveAllObjectsInRemoveList()
 bool Map::HaveRealPlayers() const
 {
     for (const auto& itr : m_mapRefManager)
-        if (!itr.getSource()->IsBot())
+    {
+        Player* const player = itr.getSource();
+        WorldSession* const session = player ? player->GetSession() : nullptr;
+        if (!session || !session->HasSessionOwnedContext())
             return true;
+    }
     return false;
 }
 

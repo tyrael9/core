@@ -1014,6 +1014,20 @@ for relative_path in "${generic_core_files[@]}"; do
     fi
 done
 
+# Map::HaveRealPlayers must use the neutral Session-owned-AI context contract;
+# generic Map code must never ask Player/WorldSession whether an actor is a Bot.
+map_source="$ROOT/src/game/Maps/Map.cpp"
+map_real_players_block="$(sed -n '/^bool Map::HaveRealPlayers() const/,/^}/p' "$map_source")"
+if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$map_real_players_block" ||
+   ! grep -Fq 'Player* const player = itr.getSource();' <<<"$map_real_players_block" ||
+   ! grep -Fq 'WorldSession* const session = player ? player->GetSession() : nullptr;' <<<"$map_real_players_block" ||
+   ! grep -Fq '!session || !session->HasSessionOwnedContext()' <<<"$map_real_players_block" ||
+   ! grep -Fq '#include "WorldSession.h"' "$map_source"; then
+    echo "::error::Map::HaveRealPlayers must use the null-safe, generic SessionOwnedAIContext contract rather than Bot identity."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Map::HaveRealPlayers uses neutral Session-owned-context presence, not Bot identity."
+
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"

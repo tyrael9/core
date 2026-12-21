@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 1 || "$host_context_count" -ne 1 ]]; then
-    echo "::error::DirectHeal start decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 1/1."
+if [[ "$runtime_context_count" -ne 0 || "$host_context_count" -ne 0 ]]; then
+    echo "::error::Detached Heal/DirectDamage Start boundary regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 0/0."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,11 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 1 || "$host_context_count" -ne 1 ]]; then
-    echo "::error::DirectHeal start decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 1/1."
+if [[ "$runtime_context_count" -ne 0 || "$host_context_count" -ne 0 ]]; then
+    echo "::error::Detached Heal/DirectDamage Start boundary regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 0/0."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 1/1."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; Heal and DirectDamage Start expose no CoreCommandContext parameter."
 
 # DirectDamage threat estimate consumes only detached action identity plus epoch.
 direct_damage_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(/,/virtual bool CanCastDirectDamage(/p' "$command_runtime")"
@@ -1895,25 +1895,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
@@ -2357,25 +2374,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
@@ -3529,25 +3563,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
@@ -3991,25 +4042,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
@@ -5163,25 +5231,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"
@@ -5625,25 +5710,42 @@ if grep -nE "$direct_damage_deferred_symbols" \
 fi
 echo "[CoreBoundary] PASS: direct damage has no generic Core deferred-admission or pre-impact policy path."
 
-# Engine evaluation can age between selection and execution. Direct-damage
-# dispatch must rebuild a fresh owning-Map snapshot and use it for every
-# snapshot/time-dependent decision before ordinary Core DoCastSpell.
-start_direct_damage="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp")"
-if ! grep -qF 'InvalidateSnapshot()' <<< "$start_direct_damage" ||
-   ! grep -qF 'PartySnapshotBuilder::GetOrBuild(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DecisionContext dispatchContext(' <<< "$start_direct_damage" ||
-   ! grep -qF 'CanCastDirectDamage(' <<< "$start_direct_damage" ||
-   ! grep -qF 'AssessThreatImpactBudget(' <<< "$start_direct_damage" ||
-   ! grep -qF 'ReserveDirectDamageThreatRows(' <<< "$start_direct_damage" ||
-   ! grep -qF 'DoCastSpell(hostile, spell)' <<< "$start_direct_damage"; then
-    echo "::error::Direct damage must rebuild and consume a fresh owning-Map snapshot before ordinary Core dispatch."
+# DirectDamage Start transports an Engine-produced identity/assignment receipt.
+# Threat budget and action-scoped reservation are handled by PartyBotEngine before
+# ExecuteCoreCommand; the action binds AddOwnership and rolls it back on rejection.
+direct_damage_start_runtime_block="$(sed -n '/virtual bool StartDirectDamage(/,/virtual bool CanCastCrowdControl(/p' "$command_runtime")"
+direct_damage_start_host_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_ai_source")"
+direct_damage_start_action_block="$(sed -n '/    ActionExecutionResult ExecuteCoreCommand(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_prepare_block="$(sed -n '/    static bool PrepareGroupRaidStartIdentity(/,/    static void RejectBoundAssignment(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+direct_damage_reject_block="$(sed -n '/    static void RejectBoundAssignment(/,/    static ActionExecutionResult Reject(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const& identity" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "AssignmentResponsibility::AddOwnership" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
+   ! grep -Fq "CanCastDirectDamage(command)" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "identity.ownerBinding.value != me->GetMapBindingGeneration()" <<< "$direct_damage_start_host_block" ||
+   ! grep -Fq "DoCastSpell(hostile, spell)" <<< "$direct_damage_start_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|snapshot\.|PartySnapshotBuilder|DecisionContext dispatchContext|AssessThreatImpactBudget|ReserveDirectDamageThreatRows|GroupRosterRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|BindAction' <<< "$direct_damage_start_host_block" ||
+   grep -Fq "AssessThreatImpactBudget(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "TryReserveThreatImpact(" <<< "$direct_damage_start_host_block" ||
+   grep -Fq "ReserveDirectDamageThreatRows" "$partybot_ai_source"; then
+    echo "::error::DirectDamage Start must receive an Engine-owned DTO; Engine owns threat reservations and AddOwnership bind/rejection, while the Core host keeps only live preflight and ordinary cast dispatch."
     exit 1
 fi
-if grep -nE 'context\.(snapshot|nowMs)' <<< "$start_direct_damage"; then
-    echo "::error::StartDirectDamage must not reuse the Engine-evaluation snapshot or time after the final dispatch refresh."
+if ! grep -Fq "AssessThreatImpactBudget(" "$engine_source" ||
+   ! grep -Fq "TryReserveThreatImpact(" "$engine_source" ||
+   ! grep -Fq "ReleaseThreatAction(actionId)" "$engine_source"; then
+    echo "::error::PartyBotEngine must retain centralized ThreatBudget, reservation acquisition and action-failure rollback before/after DirectDamage dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: direct-damage target/MainTank/CC/ThreatBudget and Group/Raid binding consume a fresh owning-Map snapshot before ordinary Core DoCastSpell."
+echo "[CoreBoundary] PASS: DirectDamage Start uses detached action/assignment identity; Engine owns threat budget/reservation and AddOwnership bind/rollback; owning-Map host retains live checks and ordinary Core DoCastSpell."
 
 # No alternate Spell transaction state or opaque handles may remain.
 deferred_state_refs="$(grep -RIlE 'SpellDeferredCastState|m_deferredCastState|HasDeferredSpellAdmission' "$ROOT/src/game" --include='*.h' --include='*.cpp' | sed "s#^$ROOT/##" | sort || true)"

@@ -1197,7 +1197,7 @@ if ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const&" <<<"$direct_h
     echo "::error::DirectHeal threat estimation must consume only detached command/epoch and minimal hostile threat-row projection; full CoreCommandContext/PartySnapshot must not cross the host boundary."
     exit 1
 fi
-echo "[CoreBoundary] PASS: DirectHeal threat estimate consumes detached command identity and minimal hostile projection; StartDirectHeal retains its explicit lifecycle context."
+echo "[CoreBoundary] PASS: DirectHeal estimate and Start consume detached DTOs; Engine owns Group/Raid assignment selection, action binding and synchronous rejection rollback."
 
 # Core-backed simulator estimator fixtures must use the same compact snapshot projection,
 # never pass full PartySnapshot into the direct-heal threat estimators.
@@ -1273,6 +1273,7 @@ if [[ "$direct_heal_simulator_call_count" -ne "$direct_heal_simulator_dto_count"
     exit 1
 fi
 direct_heal_runtime_block="$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
+direct_heal_start_runtime_block="$(sed -n '/virtual bool StartDirectHeal(/,/virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(/p' "$command_runtime")"
 direct_heal_preflight_block="$(sed -n '/^bool PartyBotAI::CanCastDirectHeal(/,/^}/p' "$partybot_ai_source")"
 direct_heal_estimate_block="$(sed -n '/^PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$partybot_ai_source")"
 direct_heal_start_block="$(sed -n '/^bool PartyBotAI::StartDirectHeal(/,/^}/p' "$partybot_ai_source")"
@@ -1294,7 +1295,7 @@ if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_he
    grep -Fq "CoreCommandContext" <<<"$direct_heal_validate_block" ||
    ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity" <<<"$direct_heal_estimate_block" ||
    grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_estimate_block" ||
-   ! grep -Fq "CoreCommandDirectHealStartIdentity const&" <<<"$direct_heal_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectHealStartIdentity const&" <<<"$direct_heal_start_runtime_block" ||
    ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" "$party_bot_ai_header" ||
    ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" <<<"$direct_heal_start_block" ||
    grep -Eq 'CoreCommandContext|context|snapshot|coordinator|GroupRosterRegistry|GroupRaidObservationRegistry|CopyInFlightAssignmentsForOwner|AssignmentEvent|BindAction' <<<"$direct_heal_start_block" ||

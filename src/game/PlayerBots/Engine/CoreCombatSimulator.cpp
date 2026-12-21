@@ -7214,10 +7214,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 tank->GetHealth();
                             std::uint32_t const manaBeforeUnaddressed =
                                 priest->GetPower(POWER_MANA);
-                            // Use the same observer bracket as Engine dispatch:
-                            // this ensures StartDirectHeal reaches its
-                            // Group/Raid assignment checks instead of failing
-                            // early for a missing active Engine ActionId.
+                            // Use the same observer bracket as Engine dispatch.
+                            // The Group/Raid assignment fence now runs in the
+                            // Engine action before the Core bridge is called;
+                            // this attempt verifies fail-closed rejection and
+                            // reservation rollback for a missing InFlight slot.
                             EngineActionTraceEvent unaddressedAttempt = attemptEvent;
                             unaddressedAttempt.actionId = candidate.actionId;
                             priestHealerAI->OnEngineActionEvent(
@@ -7234,7 +7235,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f53bPriestActionMissingAssignmentRejected =
                                 unaddressedExecution.result == ActionResult::Impossible &&
                                 unaddressedExecution.reason ==
-                                    "priest_direct_heal_core_cast_rejected" &&
+                                    "priest_direct_heal_group_raid_assignment_unavailable" &&
                                 priestHealerAI->m_activeEngineActionId == 0u &&
                                 !priestHealerAI->m_pendingGroupRaidActionBound &&
                                 // GetReservedAmount excludes its third-argument owner. Excluding
@@ -11971,7 +11972,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             f53bPriestActionSpellId);
         if (f53bPriestDirectHealRuntimePassed)
             sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-                "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed without a Group/Raid Heal assignment and rolled back its reservation; a separate legacy Core Spell observer fixture then cast a single-target direct heal, spent Core mana, and matched the exact action ID to its successful Core terminal while the heal threat budget remained Unknown.");
+                "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed in Engine before the Core bridge without a Group/Raid Heal assignment and rolled back its reservation; a separate legacy Core Spell observer fixture then cast a single-target direct heal, spent Core mana, and matched the exact action ID to its successful Core terminal while the heal threat budget remained Unknown.");
         bool const f53fPriestSuccessReservationPassed =
             f53bPriestActionTerminalMatched &&
             f53fPriestReservationListenerRegistered &&

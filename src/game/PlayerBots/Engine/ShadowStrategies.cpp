@@ -381,7 +381,8 @@ public:
         }
         char const* const rejection =
             context.coreActionRuntime->GetWarriorTauntPreflightRejectionReason(
-                context, candidate.targetGuid, candidate.spellId);
+                context.GetCoreCommandWarriorTauntIdentity(candidate.targetGuid),
+                candidate.targetGuid, candidate.spellId);
         if (rejection)
         {
             reason = rejection;

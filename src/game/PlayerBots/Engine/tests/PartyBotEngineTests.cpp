@@ -10750,10 +10750,10 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
 
     PartySnapshot duplicateTauntHostile = snapshot;
     duplicateTauntHostile.hostiles.push_back(duplicateTauntHostile.hostiles.front());
-    DecisionContext duplicateHostileContext(
+    DecisionContext duplicateDtoHostileContext(
         duplicateTauntHostile, duplicateTauntHostile.members.front(), coordinator, 1010);
     CoreCommandWarriorTauntIdentity const duplicateIdentity =
-        duplicateHostileContext.GetCoreCommandWarriorTauntIdentity(hostile.guid);
+        duplicateDtoHostileContext.GetCoreCommandWarriorTauntIdentity(hostile.guid);
     assert(!duplicateIdentity.actor.groupId && !duplicateIdentity.expectedVictim.guid);
 
     PartySnapshot missingVictimMember = snapshot;

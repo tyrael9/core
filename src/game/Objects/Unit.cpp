@@ -7006,9 +7006,11 @@ bool Unit::IsMovedByPlayer() const
         if (pPossessor->GetCharmGuid() == GetObjectGuid())
             return true;
 
-    return IsPlayer() &&
-           static_cast<Player const*>(this)->IsControlledByOwnClient() &&
-           !static_cast<Player const*>(this)->IsBot();
+    Player const* const player = IsPlayer()
+        ? static_cast<Player const*>(this) : nullptr;
+    WorldSession* const session = player ? player->GetSession() : nullptr;
+    return player && player->IsControlledByOwnClient() &&
+           (!session || !session->HasSessionOwnedContext());
 }
 
 PlayerMovementPendingChange::PlayerMovementPendingChange()

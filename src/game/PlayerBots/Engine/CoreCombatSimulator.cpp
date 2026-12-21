@@ -41862,10 +41862,13 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     liveGcdRejectedStatus = static_cast<std::uint32_t>(rejected.status);
                     liveGcdRejectedResult = static_cast<std::uint32_t>(rejected.actionResult);
                     liveGcdRejectedReason = rejected.reason;
+                    // The detached Core host exposes the stable live-gate
+                    // reason directly; preserve the exact GCD diagnostic instead
+                    // of the old generic full-context fallback reason.
                     liveGcdRejected = liveGcdInjected &&
                         rejected.status == CandidateStatus::ExecutionFailed &&
                         rejected.actionResult == ActionResult::Impossible &&
-                        rejected.reason == "warrior_taunt_live_preflight_rejected";
+                        rejected.reason == "warrior_taunt_gcd_active";
                 }
                 float const tankThreatAfterRejected =
                     hostile.creature->GetThreatManager().getThreat(tank);

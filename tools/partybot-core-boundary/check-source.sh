@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 4 || "$host_context_count" -ne 4 ]]; then
-    echo "::error::DirectHeal preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 4/4."
+if [[ "$runtime_context_count" -ne 3 || "$host_context_count" -ne 3 ]]; then
+    echo "::error::DirectDamage estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 3/3."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,28 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 4 || "$host_context_count" -ne 4 ]]; then
-    echo "::error::DirectHeal preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 4/4."
+if [[ "$runtime_context_count" -ne 3 || "$host_context_count" -ne 3 ]]; then
+    echo "::error::DirectDamage estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 3/3."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 4/4."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 3/3."
+
+# DirectDamage threat estimate consumes only detached action identity plus epoch.
+direct_damage_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(/,/virtual bool CanCastDirectDamage(/p' "$command_runtime")"
+direct_damage_estimate_host_block="$(sed -n '/PartyBotAI::EstimateDirectDamageThreatImpact(/,/^}/p' "$partybot_ai_source")"
+direct_damage_estimate_action_block="$(sed -n '/    ThreatImpactEstimate EstimateThreatImpact(/,/    bool IsPossible(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
+if ! grep -Fq "struct CoreCommandDirectDamageEstimateIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "CoreCommandDirectDamageIdentity command;" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "std::uint64_t snapshotEpoch = 0;" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "CoreCommandDirectDamageEstimateIdentity const&" <<<"$direct_damage_estimate_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectDamageEstimateIdentity const& estimateIdentity" <<<"$direct_damage_estimate_host_block" ||
+   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_damage_estimate_host_block" ||
+   ! grep -Fq "GetCoreCommandDirectDamageEstimateIdentity(" <<<"$direct_damage_estimate_action_block" ||
+   grep -Fq "CoreCommandContext" <<<"$direct_damage_estimate_action_block"; then
+    echo "::error::DirectDamage threat estimate must receive detached actor/Group/target/spell identity plus snapshot epoch, never the full CoreCommandContext."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DirectDamage threat estimate receives only detached action identity and snapshot epoch; live Core target/Spell resolution remains owning-Map local."
 
 # DirectDamage live preflight must consume only a detached actor/Group/target DTO.
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"

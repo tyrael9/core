@@ -28,8 +28,9 @@ public:
             return estimate;
 
         estimate = context.coreActionRuntime->EstimateDirectDamageThreatImpact(
-            context, candidate.mainTankAssistGuid,
-            candidate.targetGuid, candidate.spellId);
+            context.GetCoreCommandDirectDamageEstimateIdentity(
+                candidate.mainTankAssistGuid, candidate.targetGuid,
+                candidate.spellId));
         if (!estimate.snapshotEpoch)
             estimate.snapshotEpoch = context.snapshot.epoch;
         if (estimate.reason.empty())

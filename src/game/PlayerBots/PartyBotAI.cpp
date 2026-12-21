@@ -1977,26 +1977,12 @@ bool PartyBotAI::CanCastDirectDamage(
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpact(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid mainTankGuid,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandDirectDamageEstimateIdentity const& estimateIdentity) const
 {
     using namespace PartyBotEngine;
     ThreatImpactEstimate estimate;
-    estimate.snapshotEpoch = context.snapshot.epoch;
-    CoreCommandDirectDamageIdentity identity;
-    identity.actor.actor = CoreCommandActorIdentity{
-        context.bot.guid, context.snapshot.mapId, context.snapshot.instanceId,
-        context.bot.mapId, context.bot.instanceId, context.bot.online, context.bot.alive};
-    if (context.snapshot.groupIdentity.IsValid() &&
-        context.snapshot.groupIdentity.coreGroupId == context.snapshot.groupId)
-    {
-        identity.actor.groupId = context.snapshot.groupId;
-        identity.actor.groupLifetimeGeneration = context.snapshot.groupIdentity.generation;
-    }
-    identity.mainTankGuid = mainTankGuid;
-    identity.targetGuid = targetGuid;
-    identity.spellId = spellId;
+    estimate.snapshotEpoch = estimateIdentity.snapshotEpoch;
+    CoreCommandDirectDamageIdentity const& identity = estimateIdentity.command;
     char const* const preflightRejection =
         GetDirectDamagePreflightRejectionReason(identity);
     if (preflightRejection)
@@ -2005,10 +1991,11 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpac
         return estimate;
     }
 
-    Unit* const targetUnit =
-        me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Map* const map = me ? me->GetMap() : nullptr;
+    Unit* const targetUnit = map
+        ? map->GetUnit(ObjectGuid(identity.targetGuid)) : nullptr;
     Creature* const hostile = targetUnit ? targetUnit->ToCreature() : nullptr;
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(identity.spellId);
     if (!hostile || !spell)
     {
         estimate.reason = "priest_smite_core_target_or_spell_unresolved";
@@ -2016,7 +2003,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpac
     }
 
     return EstimateSupportedDirectDamageThreatUpperBound(
-        me, hostile, spell, context.snapshot.epoch).threatImpact;
+        me, hostile, spell, estimateIdentity.snapshotEpoch).threatImpact;
 }
 
 bool PartyBotAI::StartDirectDamage(

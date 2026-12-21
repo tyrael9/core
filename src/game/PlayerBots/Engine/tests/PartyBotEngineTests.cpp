@@ -279,23 +279,23 @@ class MockDirectDamageRuntime final : public CoreCommandRuntime
 public:
 
     ThreatImpactEstimate EstimateDirectDamageThreatImpact(
-        CoreCommandContext const& context, Guid, Guid targetGuid,
-        std::uint32_t spellId) const override
+        CoreCommandDirectDamageEstimateIdentity const& identity) const override
     {
         ++estimateCount;
+        lastEstimateIdentity = identity;
         ThreatImpactEstimate estimate;
         estimate.completeness = ThreatImpactCompleteness::Complete;
-        estimate.snapshotEpoch = context.snapshot.epoch;
+        estimate.snapshotEpoch = identity.snapshotEpoch;
         estimate.reservationDurationMs = 15000;
         estimate.reason = "mock_smite_upper_bound";
         ThreatImpactEntry impact;
-        impact.threatOwnerGuid = context.bot.guid;
-        impact.hostileGuid = targetGuid;
+        impact.threatOwnerGuid = identity.command.actor.actor.guid;
+        impact.hostileGuid = identity.command.targetGuid;
         impact.threatPoints = 15.0f;
         impact.source = ThreatImpactSource::DirectDamage;
         impact.bound = ThreatImpactBound::UpperBound;
         estimate.impacts.push_back(impact);
-        lastSpellId = spellId;
+        lastSpellId = identity.command.spellId;
         return estimate;
     }
 
@@ -328,6 +328,7 @@ public:
     std::uint32_t startCount = 0;
     mutable std::uint32_t lastSpellId = 0;
     mutable CoreCommandDirectDamageIdentity lastIdentity;
+    mutable CoreCommandDirectDamageEstimateIdentity lastEstimateIdentity;
     Guid lastMainTankGuid = 0;
     Guid lastTargetGuid = 0;
     ActionId lastActionId = 0;
@@ -8080,6 +8081,15 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
         action.EstimateThreatImpact(context, candidate);
     assert(estimate.completeness == ThreatImpactCompleteness::Complete);
     assert(estimate.snapshotEpoch == f.snapshot.epoch);
+    assert(runtime.lastEstimateIdentity.snapshotEpoch == f.snapshot.epoch);
+    assert(runtime.lastEstimateIdentity.command.actor.actor.guid == f.bot.guid);
+    assert(runtime.lastEstimateIdentity.command.actor.groupId == f.snapshot.groupId);
+    assert(runtime.lastEstimateIdentity.command.actor.groupLifetimeGeneration ==
+        f.snapshot.groupIdentity.generation);
+    assert(runtime.lastEstimateIdentity.command.mainTankGuid == tank.guid);
+    assert(runtime.lastEstimateIdentity.command.targetGuid == hostile.guid);
+    assert(runtime.lastEstimateIdentity.command.spellId ==
+        PriestSmiteDirectDamageAction::SmiteRank1SpellId);
     assert(estimate.impacts.size() == 1);
     assert(estimate.impacts[0].hostileGuid == hostile.guid);
     assert(estimate.impacts[0].threatOwnerGuid == f.bot.guid);

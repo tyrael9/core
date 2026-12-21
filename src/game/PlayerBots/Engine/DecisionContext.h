@@ -153,6 +153,15 @@ struct CoreCommandDirectDamageIdentity
     std::uint32_t spellId = 0;
 };
 
+// Detached inputs for the direct-damage threat upper-bound estimate.
+// The estimator needs the epoch tag and requested command identity only;
+// it does not need the complete PartySnapshot or Coordinator.
+struct CoreCommandDirectDamageEstimateIdentity
+{
+    CoreCommandDirectDamageIdentity command;
+    std::uint64_t snapshotEpoch = 0;
+};
+
 // Detached preflight identity for a single Group recipient heal.
 // Snapshot role/health/affordability policy stays in Engine; the owning-Map
 // host re-resolves the recipient and validates live Group/Map/Spell state.
@@ -349,6 +358,15 @@ struct DecisionContext {
             !identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
             !identity.mainTankGuid || !identity.targetGuid || !identity.spellId)
             return {};
+        return identity;
+    }
+    CoreCommandDirectDamageEstimateIdentity GetCoreCommandDirectDamageEstimateIdentity(
+        Guid mainTankGuid, Guid targetGuid, std::uint32_t spellId) const
+    {
+        CoreCommandDirectDamageEstimateIdentity identity;
+        identity.command = GetCoreCommandDirectDamageIdentity(
+            mainTankGuid, targetGuid, spellId);
+        identity.snapshotEpoch = snapshot.epoch;
         return identity;
     }
     CoreCommandResurrectionIdentity GetCoreCommandResurrectionIdentity() const

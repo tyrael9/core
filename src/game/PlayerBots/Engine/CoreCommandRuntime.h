@@ -8,6 +8,7 @@ namespace PartyBotEngine
 {
 struct CoreCommandContext;
 struct CoreCommandDirectDamageIdentity;
+struct CoreCommandDirectDamageEstimateIdentity;
 struct CoreCommandDirectHealIdentity;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
@@ -421,7 +422,7 @@ public:
     // Priest Smite (585) on the current Main Tank assist target. Hosts that do
     // not implement all live checks remain fail-closed.
     virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(
-        CoreCommandContext const&, Guid, Guid, std::uint32_t) const
+        CoreCommandDirectDamageEstimateIdentity const&) const
     {
         ThreatImpactEstimate estimate;
         estimate.reason = "core_direct_damage_threat_estimator_unavailable";

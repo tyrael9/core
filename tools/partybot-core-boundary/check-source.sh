@@ -127,10 +127,13 @@ command_runtime="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 command_action="$ROOT/src/game/PlayerBots/Engine/CoreCommandAction.h"
 decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
 engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
-core_command_context_block="$(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context")"
 party_coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
-core_command_coordinator_block="$(sed -n '/^class CoreCommandCoordinator$/,/^};/p' "$party_coordinator_header")"
-required_core_command_coordinator_methods=(
+if grep -nE 'CoreCommandContext|GetCoreCommandContext' "$decision_context" ||
+   grep -nE 'CoreCommandCoordinator|class PartyCoordinator[[:space:]]*:[[:space:]]' "$party_coordinator_header"; then
+    echo "::error::Legacy CoreCommandContext/CoreCommandCoordinator host facade was reintroduced; command hosts must receive detached value DTOs."
+    exit 1
+fi
+required_party_coordinator_methods=(
     "bool TryReserve("
     "bool HasReservation("
     "std::uint32_t GetReservedAmount("
@@ -143,33 +146,13 @@ required_core_command_coordinator_methods=(
     "bool HasActiveEncounter() const"
     "void InvalidateSnapshot()"
 )
-if [[ -z "$core_command_coordinator_block" ]] ||
-   ! grep -Fq 'class PartyCoordinator : public CoreCommandCoordinator' "$party_coordinator_header" ||
-   grep -nE 'ObservedDamage|HostileAssignment|Formation|ObserveEncounter|NextActionId|GetReservations|GetReservedThreatImpact|TryAssignHostile' <<<"$core_command_coordinator_block"; then
-    echo "::error::CoreCommandCoordinator must remain a narrow command capability, and PartyCoordinator must implement it."
+if ! grep -Fq 'class PartyCoordinator {' "$party_coordinator_header"; then
+    echo "::error::PartyCoordinator must remain a concrete Engine coordinator without a Core-host capability base."
     exit 1
 fi
-for method in "${required_core_command_coordinator_methods[@]}"; do
-    if ! grep -Fq "$method" <<<"$core_command_coordinator_block"; then
-        echo "::error::CoreCommandCoordinator is missing method: $method"
-        exit 1
-    fi
-done
-required_command_context_fields=(
-    "PartySnapshot const& snapshot"
-    "PartyMemberSnapshot const& bot"
-    "CoreCommandCoordinator& coordinator"
-    "std::uint32_t nowMs"
-)
-if [[ -z "$core_command_context_block" ]] ||
-   grep -nE 'CoreActionResolver|CoreActionResolution|Player|Unit|Map|Creature|Spell|[*]' <<<"$core_command_context_block" ||
-   grep -Fq 'PartyCoordinator&' <<<"$core_command_context_block"; then
-    echo "::error::CoreCommandContext must expose only the narrow command coordinator capability, not Core objects or the full PartyCoordinator.";
-    exit 1
-fi
-for field in "${required_command_context_fields[@]}"; do
-    if ! grep -Fq "$field" <<<"$core_command_context_block"; then
-        echo "::error::CoreCommandContext is missing required field: $field"
+for method in "${required_party_coordinator_methods[@]}"; do
+    if ! grep -Fq "$method" "$party_coordinator_header"; then
+        echo "::error::PartyCoordinator lost Engine-owned capability: $method"
         exit 1
     fi
 done
@@ -204,7 +187,6 @@ command_action_files=(
 if grep -nE '(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]' "$command_runtime" ||
    grep -n 'DecisionContext' "$command_runtime" ||
    grep -n 'CoreActionResolver' "$command_runtime" ||
-   grep -n 'CoreActionResolver\|CoreActionResolution' <(sed -n '/^struct CoreCommandContext$/,/^};/p' "$decision_context") ||
    grep -nE 'CoreActionResolver|CoreActionResolution|ResolveUnitContext' "$command_action" ||
    grep -Fq '#include "CoreActionRuntime.h"' "$decision_context" ||
    ! grep -Fq 'CoreCommandRuntime* coreActionRuntime' "$decision_context" ||

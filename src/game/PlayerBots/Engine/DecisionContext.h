@@ -421,14 +421,6 @@ struct CoreCommandCastIdentity
     bool engineAction = false;
 };
 
-struct CoreCommandContext
-{
-    PartySnapshot const& snapshot;
-    PartyMemberSnapshot const& bot;
-    CoreCommandCoordinator& coordinator;
-    std::uint32_t nowMs;
-};
-
 struct DecisionContext {
     DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
                     PartyCoordinator& partyCoordinator, std::uint32_t timeMs,
@@ -465,10 +457,6 @@ struct DecisionContext {
     ActionContinuationSink const* continuationSink;
     // Scalar command bridge. It never transports Core object pointers.
     CoreCommandRuntime* coreActionRuntime;
-    CoreCommandContext GetCoreCommandContext() const
-    {
-        return CoreCommandContext{snapshot, bot, coordinator, nowMs};
-    }
     CoreCommandActorIdentity GetCoreCommandActorIdentity() const
     {
         return CoreCommandActorIdentity{bot.guid, snapshot.mapId,
@@ -667,9 +655,6 @@ struct DecisionContext {
         identity.engineAction = bot.currentSpellEngineAction;
         return identity;
     }
-    // Convenience conversion for host calls; the resulting view never carries
-    // Core objects or other Engine execution plumbing.
-    operator CoreCommandContext() const { return GetCoreCommandContext(); }
     BotBehaviorState botBehaviorState;
     std::uint32_t botBehaviorStateElapsedMs;
 };

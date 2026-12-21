@@ -1297,7 +1297,7 @@ if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_he
    ! grep -Fq "CoreCommandDirectHealStartIdentity const&" <<<"$direct_heal_runtime_block" ||
    ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" "$party_bot_ai_header" ||
    ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" <<<"$direct_heal_start_block" ||
-   grep -Eq 'CoreCommandContext|context\\.|snapshot\\.|coordinator\\.|GroupRosterRegistry|GroupRaidObservationRegistry|CopyInFlightAssignmentsForOwner|ApplyEvent\\(bind' <<<"$direct_heal_start_block" ||
+   grep -Eq 'CoreCommandContext|context|snapshot|coordinator|GroupRosterRegistry|GroupRaidObservationRegistry|CopyInFlightAssignmentsForOwner|AssignmentEvent|BindAction' <<<"$direct_heal_start_block" ||
    ! grep -Fq "BindInFlightHealAction(" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
    ! grep -Fq "CoreActionRejected" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
@@ -1305,7 +1305,7 @@ if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_he
     echo "::error::DirectHeal live preflight must consume detached actor/Group/recipient/spell identity while Engine owns snapshot eligibility and the owning-Map host owns live recipient and Core cast checks."
     exit 1
 fi
-echo "[CoreBoundary] PASS: DirectHeal preflight consumes detached identity; Engine owns snapshot role/health/affordability policy and the owning-Map host owns live Group-generation, recipient membership/Map, spell-shape, LOS/range and Core cast checks."
+echo "[CoreBoundary] PASS: DirectHeal estimate/preflight/Start use detached DTOs; Engine owns snapshot eligibility, Group/Raid assignment selection, BindAction and rejection rollback; Core host owns live validation and ordinary cast dispatch."
 
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"

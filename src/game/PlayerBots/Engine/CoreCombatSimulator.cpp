@@ -3424,7 +3424,7 @@ public:
             Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
             Guid const followGuid = followPlayer
                 ? followPlayer->GetObjectGuid().GetRawValue() : 0;
-            PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember =
+            CoreCommandGroupMemberIdentity const& followMember =
                 movementIdentity.followTarget;
             if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
                 followPlayer->GetMap() != &m_map ||

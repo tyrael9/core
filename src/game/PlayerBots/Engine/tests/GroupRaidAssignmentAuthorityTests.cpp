@@ -158,6 +158,7 @@ void TestBindInFlightHealActionInGroupAuthority()
                 MemberFieldHealerIdentity | MemberFieldHealSpellProfiles;
             member.mapObservation.classId = 5u;
             member.mapObservation.isHealerBot = true;
+            member.mapObservation.alive = true;
             MapMemberDirectHealSpellProfile profile;
             profile.spellId = 2500u;
             profile.baseHealing = 100u;

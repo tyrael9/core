@@ -1134,11 +1134,11 @@ fi
 if ! grep -Fq "SetSessionOwnedContext" "$core_combat_simulator_source" ||
    ! grep -Fq "GetSessionOwnedAI()" "$core_combat_simulator_source" ||
    ! grep -Fq "HasSessionOwnedAIContext(Player const* player)" "$core_combat_simulator_source" ||
-   ! grep -Fq "exactBotAccountAuthorized" "$session_policy_fixture_block" ||
-   ! grep -Fq "unrelatedCharacterAccountDenied" "$session_policy_fixture_block" ||
-   ! grep -Fq "wrongSessionAccountDenied" "$session_policy_fixture_block" ||
-   ! grep -Fq "ordinaryItemClientOriginAllowed" "$session_policy_fixture_block" ||
-   ! grep -Fq "ordinaryRaceChangeAllowed" "$session_policy_fixture_block" ||
+   ! grep -Fq "exactBotAccountAuthorized" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "unrelatedCharacterAccountDenied" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "wrongSessionAccountDenied" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "ordinaryItemClientOriginAllowed" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "ordinaryRaceChangeAllowed" <<<"$session_policy_fixture_block" ||
    grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$core_combat_simulator_source"; then
     echo "::error::CoreCombatSimulator must exercise neutral session-origin/mutability policy and exact GUID/account authorization without Bot identity helpers."
     exit 1

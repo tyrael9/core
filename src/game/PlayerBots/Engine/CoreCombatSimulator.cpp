@@ -47816,11 +47816,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                 restored && cleanupRestoredDetachedPlayers;
         }
 
-        // These fixture sessions carry a Core bot-session identity only; they
+        // These fixture sessions carry a generic session-owned AI context; they
         // intentionally have no production AI attached. Clear the marker
         // before logout so normal disposable-player cleanup is used.
         for (std::unique_ptr<WorldSession>& session : sessions)
-            if (session && HasSessionOwnedAIContext(session))
+            if (session && session->HasSessionOwnedContext())
                 session->SetSessionOwnedContext(
                     std::shared_ptr<SessionOwnedAIContext>());
 

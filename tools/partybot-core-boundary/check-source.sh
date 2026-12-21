@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 2 || "$host_context_count" -ne 2 ]]; then
-    echo "::error::DirectHeal estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 2/2."
+if [[ "$runtime_context_count" -ne 1 || "$host_context_count" -ne 1 ]]; then
+    echo "::error::DirectHeal start decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 1/1."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,11 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 2 || "$host_context_count" -ne 2 ]]; then
-    echo "::error::DirectHeal estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 2/2."
+if [[ "$runtime_context_count" -ne 1 || "$host_context_count" -ne 1 ]]; then
+    echo "::error::DirectHeal start decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 1/1."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 2/2."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 1/1."
 
 # DirectDamage threat estimate consumes only detached action identity plus epoch.
 direct_damage_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(/,/virtual bool CanCastDirectDamage(/p' "$command_runtime")"
@@ -1212,6 +1212,28 @@ if [[ "$direct_heal_simulator_component_calls" -ne 9 ||
 fi
 echo "[CoreBoundary] PASS: all Core-backed simulator direct-heal threat fixtures use the detached projection DTO."
 
+# Group/Raid authority atomically selects exactly one current Heal assignment and
+# binds the exact action identity. The owning-Map host must not query assignment
+# state or read the Group/Raid registries to decide which responsibility to run.
+heal_authority_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+heal_engine_action_source="$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h"
+heal_start_dto_block="$(sed -n '/struct CoreCommandDirectHealStartIdentity/,/^};/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
+heal_bind_block="$(sed -n '/AuthorityResult BindInFlightHealAction(/,/^    }/p' "$heal_authority_source")"
+heal_engine_prepare_block="$(sed -n '/static bool PrepareGroupRaidStartIdentity(/,/^    }/p' "$heal_engine_action_source")"
+if ! grep -Fq "AssignmentEventKind::BindAction" <<<"$heal_bind_block" ||
+   ! grep -Fq "lifecycle.state != AssignmentState::InFlight" <<<"$heal_bind_block" ||
+   ! grep -Fq "matchingCount != 1u" <<<"$heal_bind_block" ||
+   ! grep -Fq "owner->mapObservation.bindingGeneration != ownerBinding" <<<"$heal_bind_block" ||
+   ! grep -Fq "CoreCommandDirectHealStartIdentity" <<<"$heal_start_dto_block" ||
+   ! grep -Fq "assignmentGeneration" <<<"$heal_start_dto_block" ||
+   ! grep -Fq "BindInFlightHealAction(" <<<"$heal_engine_prepare_block" ||
+   ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<<"$heal_engine_prepare_block" ||
+   ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<<"$heal_engine_prepare_block"; then
+    echo "::error::DirectHeal assignment selection/BindAction must remain an atomic Engine/GroupRaid-authority responsibility with a detached Start receipt."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DirectHeal assignment selection and BindAction are Engine/GroupRaid-authority owned; Core Start receives only the detached receipt."
+
 # DirectDamage live preflight must consume only a detached actor/Group/target DTO.
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
 direct_damage_runtime_block="$(sed -n '/virtual bool CanCastDirectDamage(/,/virtual bool StartDirectDamage(/p' "$command_runtime")"
@@ -1272,8 +1294,14 @@ if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_he
    grep -Fq "CoreCommandContext" <<<"$direct_heal_validate_block" ||
    ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity" <<<"$direct_heal_estimate_block" ||
    grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_estimate_block" ||
-   ! grep -Fq "BuildCoreCommandDirectHealIdentity(" <<<"$direct_heal_start_block" ||
-   ! grep -Fq "healContext.GetCoreCommandDirectHealIdentity(" "$partybot_ai_source"; then
+   ! grep -Fq "CoreCommandDirectHealStartIdentity const&" <<<"$direct_heal_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectHealStartIdentity const& identity" <<<"$direct_heal_start_block" ||
+   grep -Eq 'CoreCommandContext|context\\.|snapshot\\.|coordinator\\.|GroupRosterRegistry|GroupRaidObservationRegistry|CopyInFlightAssignmentsForOwner|ApplyEvent\\(bind' <<<"$direct_heal_start_block" ||
+   ! grep -Fq "BindInFlightHealAction(" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
+   ! grep -Fq "CoreActionRejected" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
+   ! grep -Fq "authority->ApplyEvent(rejected)" "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h" ||
+   ! grep -Fq "CoreCommandDirectHealStartIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"; then
     echo "::error::DirectHeal live preflight must consume detached actor/Group/recipient/spell identity while Engine owns snapshot eligibility and the owning-Map host owns live recipient and Core cast checks."
     exit 1
 fi

@@ -148,6 +148,148 @@ void TestHealAssignmentCancelledWhenTargetMovesToAnotherMap() {
           "a Heal assignment is cancelled when its recipient moves off the owner's Map");
 }
 
+void TestBindInFlightHealActionInGroupAuthority()
+{
+    GroupRaidObservation observation = MakeObservation(1);
+    for (GroupRaidObservationMember& member : observation.members)
+        if (member.rosterMember.guid == 100u)
+        {
+            member.mapObservation.validFields |=
+                MemberFieldHealerIdentity | MemberFieldHealSpellProfiles;
+            member.mapObservation.classId = 5u;
+            member.mapObservation.isHealerBot = true;
+            MapMemberDirectHealSpellProfile profile;
+            profile.spellId = 2500u;
+            profile.baseHealing = 100u;
+            profile.manaCost = 20u;
+            profile.castTimeMs = 0u;
+            profile.supportedSingleTargetDirect = true;
+            member.mapObservation.directHealSpellProfiles.push_back(profile);
+        }
+
+    GroupRaidAssignmentAuthority authority(MakeGroup());
+    Check(authority.PublishObservation(observation) == AuthorityResult::Accepted,
+          "Heal action binding requires a complete typed Group observation");
+
+    AssignmentCandidate candidate = MakeHealCandidate(100u, 200u, 0u, 50u);
+    candidate.healSpellId = 2500u;
+    candidate.ownerBinding.value = 1u;
+    std::vector<AuthorizedAssignment> accepted;
+    Check(authority.Arbitrate({candidate}, 100u, accepted) ==
+              AuthorityResult::Accepted && accepted.size() == 1u,
+          "global authority owns a unique Heal responsibility before dispatch");
+    if (accepted.empty())
+        return;
+
+    AuthorizedAssignment const assignment = accepted.front();
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assignment.lifecycle.group;
+    start.membership = assignment.lifecycle.membership;
+    start.id = assignment.lifecycle.id;
+    start.generation = assignment.lifecycle.generation;
+    start.actorGuid = 100u;
+    start.actorBinding.value = 1u;
+    start.nowMs = 101u;
+    Check(authority.ApplyEvent(start) == AuthorityResult::Accepted,
+          "the exact addressed owner moves its Heal responsibility to InFlight");
+
+    AuthorizedAssignment bound;
+    Check(authority.BindInFlightHealAction(
+              MakeGroup(), assignment.lifecycle.membership, observation.epoch,
+              100u, start.actorBinding, 200u, 2500u, 0xabc2500u,
+              102u, bound) == AuthorityResult::Accepted,
+          "authority atomically selects the unique owner/recipient/spell row and binds the Core action");
+    Check(bound.lifecycle.id == assignment.lifecycle.id &&
+          bound.lifecycle.generation == assignment.lifecycle.generation &&
+          bound.lifecycle.executionActionId == 0xabc2500u &&
+          bound.lifecycle.executionTargetGuid == 200u &&
+          bound.lifecycle.executionSpellId == 2500u &&
+          bound.ownerBinding == start.actorBinding,
+          "the detached receipt carries exact AssignmentId/Generation and Core action identity");
+
+    AuthorizedAssignment current;
+    Check(authority.CopyAssignment(assignment.lifecycle.id, current) &&
+          current.lifecycle.executionActionId == 0xabc2500u,
+          "assignment binding becomes visible as one authority transition");
+
+    MemberBindingGeneration staleBinding;
+    staleBinding.value = 2u;
+    AuthorizedAssignment ignored;
+    Check(authority.BindInFlightHealAction(
+              MakeGroup(), assignment.lifecycle.membership, observation.epoch,
+              100u, staleBinding, 200u, 2500u, 0xabc2501u,
+              103u, ignored) == AuthorityResult::StaleOwnerBinding,
+          "a stale Map/session binding cannot bind a Heal action");
+    Check(authority.BindInFlightHealAction(
+              MakeGroup(), assignment.lifecycle.membership, observation.epoch,
+              100u, start.actorBinding, 200u, 2501u, 0xabc2502u,
+              103u, ignored) == AuthorityResult::MissingAssignment,
+          "a spell different from the arbitrated Heal profile cannot bind");
+    ObservationEpoch staleEpoch;
+    staleEpoch.value = observation.epoch.value + 1u;
+    Check(authority.BindInFlightHealAction(
+              MakeGroup(), assignment.lifecycle.membership, staleEpoch,
+              100u, start.actorBinding, 200u, 2500u, 0xabc2503u,
+              103u, ignored) == AuthorityResult::StaleObservation,
+          "a stale observation cannot authorize a Heal action binding");
+
+    AssignmentEvent rejected;
+    rejected.kind = AssignmentEventKind::CoreActionRejected;
+    rejected.group = bound.lifecycle.group;
+    rejected.membership = bound.lifecycle.membership;
+    rejected.id = bound.lifecycle.id;
+    rejected.generation = bound.lifecycle.generation;
+    rejected.actorGuid = 100u;
+    rejected.actorBinding = start.actorBinding;
+    rejected.actionId = 0xabc2500u;
+    rejected.actionTargetGuid = 200u;
+    rejected.actionSpellId = 2500u;
+    rejected.nowMs = 104u;
+    Check(authority.ApplyEvent(rejected) == AuthorityResult::Accepted &&
+          authority.ApplyEvent(rejected) == AuthorityResult::Duplicate,
+          "synchronous Core rejection is recorded once against the exact bound action");
+    Check(authority.CopyAssignment(assignment.lifecycle.id, current) &&
+          current.lifecycle.state == AssignmentState::InFlight &&
+          !current.lifecycle.executionActionId &&
+          current.lifecycle.lastCoreActionId == 0xabc2500u &&
+          current.lifecycle.lastCoreActionOutcome == CoreActionOutcome::Rejected &&
+          authority.ActiveCount() == 1u,
+          "Core rejection clears only the nested action and preserves the long-lived Heal assignment");
+
+    GroupRaidAssignmentAuthority ambiguousAuthority(MakeGroup());
+    Check(ambiguousAuthority.PublishObservation(observation) == AuthorityResult::Accepted,
+          "ambiguous fixture has a fresh complete Group observation");
+    AssignmentCandidate first = MakeHealCandidate(100u, 200u, 0u, 50u);
+    first.healSpellId = 2500u;
+    AssignmentCandidate second = first;
+    second.slot.discriminator = 1u;
+    second.id.value = 88u;
+    std::vector<AuthorizedAssignment> multiple;
+    Check(ambiguousAuthority.Arbitrate({first, second}, 100u, multiple) ==
+              AuthorityResult::Accepted && multiple.size() == 2u,
+          "two independent additive coverage slots may address one recipient");
+    for (AuthorizedAssignment const& row : multiple)
+    {
+        AssignmentEvent rowStart;
+        rowStart.kind = AssignmentEventKind::Start;
+        rowStart.group = row.lifecycle.group;
+        rowStart.membership = row.lifecycle.membership;
+        rowStart.id = row.lifecycle.id;
+        rowStart.generation = row.lifecycle.generation;
+        rowStart.actorGuid = 100u;
+        rowStart.actorBinding.value = 1u;
+        rowStart.nowMs = 101u;
+        Check(ambiguousAuthority.ApplyEvent(rowStart) == AuthorityResult::Accepted,
+              "each additive Heal assignment has its own InFlight lifecycle");
+    }
+    Check(ambiguousAuthority.BindInFlightHealAction(
+              MakeGroup(), multiple.front().lifecycle.membership,
+              observation.epoch, 100u, start.actorBinding, 200u, 2500u,
+              0xabc2510u, 102u, ignored) == AuthorityResult::LifecycleRejected,
+          "ambiguous matching Heal rows fail closed instead of arbitrary selection");
+}
+
 void TestGroupIdentityAndGlobalConflict() {
     GroupRaidAssignmentAuthority authority(MakeGroup());
     Check(authority.PublishObservation(MakeObservation(1)) == AuthorityResult::Accepted,
@@ -1190,6 +1332,7 @@ void TestProcessWideRegistryAndLifetimeFencing() {
 int main() {
     TestHealAssignmentsAllowMultipleOwnersPerTarget();
     TestHealAssignmentCancelledWhenTargetMovesToAnotherMap();
+    TestBindInFlightHealActionInGroupAuthority();
     TestGroupIdentityAndGlobalConflict();
     TestPriorityAndAtomicTransferFencing();
     TestMembershipAndPartialFencing();

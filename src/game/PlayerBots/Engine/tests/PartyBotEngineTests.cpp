@@ -267,17 +267,22 @@ public:
         return canCast;
     }
     bool StartDirectHeal(
-        CoreCommandContext const& context, Guid targetGuid, std::uint32_t,
-        ActionId actionId) override
+        CoreCommandDirectHealStartIdentity const& identity) override
     {
-        observedActionId = actionId;
-        observedOwnReservation = context.coordinator.GetReservedAmount(
-            ReservationType::Heal, targetGuid, otherOwnerGuid, context.nowMs);
+        lastStartIdentity = identity;
+        observedActionId = identity.actionId;
+        if (coordinator)
+            observedOwnReservation = coordinator->GetReservedAmount(
+                ReservationType::Heal, identity.command.recipient.guid,
+                otherOwnerGuid, nowMs);
         return startSucceeds;
     }
     Guid otherOwnerGuid = 0;
+    PartyCoordinator* coordinator = nullptr;
+    std::uint32_t nowMs = 1000u;
     mutable CoreCommandDirectHealIdentity lastIdentity;
     mutable CoreCommandDirectHealThreatEstimateIdentity lastThreatEstimateIdentity;
+    CoreCommandDirectHealStartIdentity lastStartIdentity;
     ActionId observedActionId = 0;
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
@@ -559,6 +564,151 @@ struct Fixture {
 ActionCandidate Candidate(std::string name, float priority, ActionChannel channel) {
     ActionCandidate c; c.actionName = std::move(name); c.targetGuid = 22;
     c.basePriority = priority; c.channel = channel; return c;
+}
+
+bool PublishDirectHealAssignmentFixture(
+    Fixture& fixture, Guid targetGuid, std::uint32_t spellId,
+    std::uint32_t groupId, std::uint64_t groupGeneration,
+    std::uint64_t bindingGeneration, std::uint32_t nowMs,
+    std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>& authority,
+    PartyBotEngine::GroupRaid::AuthorizedAssignment& assigned)
+{
+    using namespace PartyBotEngine::GroupRaid;
+    fixture.snapshot.groupId = groupId;
+    fixture.snapshot.groupIdentity.coreGroupId = groupId;
+    fixture.snapshot.groupIdentity.generation = groupGeneration;
+    fixture.snapshot.capturedAtMs = nowMs;
+    fixture.bot.isPlayerBot = true;
+    fixture.bot.classId = 5u;
+    fixture.bot.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
+    fixture.bot.online = true;
+    fixture.bot.alive = true;
+    fixture.bot.mapId = fixture.snapshot.mapId;
+    fixture.bot.instanceId = fixture.snapshot.instanceId;
+    fixture.bot.directHealSpells = {{spellId, 120u, 25u}};
+
+    GroupRosterObservation roster;
+    roster.group = fixture.snapshot.groupIdentity;
+    roster.sampledAtMs = nowMs;
+    roster.completeness = ObservationCompleteness::Complete;
+    roster.rosterType = GroupRosterType::Party;
+    GroupRosterMember owner;
+    owner.guid = fixture.bot.guid;
+    owner.participantKind = GroupParticipantKind::Bot;
+    owner.participantProvenance = GroupParticipantProvenance::PlayerBotRegistry;
+    GroupRosterMember recipient;
+    recipient.guid = targetGuid;
+    recipient.participantKind = GroupParticipantKind::Human;
+    recipient.participantProvenance = GroupParticipantProvenance::LiveWorldSession;
+    roster.members = {owner, recipient};
+
+    GroupRosterRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
+    GroupRosterRegistry::Instance().PublishFrame({roster});
+    GroupRosterCursor rosterCursor;
+    if (!GroupRosterRegistry::Instance().CopyCurrentComplete(
+            fixture.snapshot.groupIdentity, rosterCursor))
+        return false;
+
+    MapMemberPartitionObservation partition;
+    partition.group = fixture.snapshot.groupIdentity;
+    partition.membership = rosterCursor.membership;
+    partition.partition.mapId = fixture.snapshot.mapId;
+    partition.partition.instanceId = fixture.snapshot.instanceId;
+    partition.partition.lifetimeGeneration = 1u;
+    partition.epoch.value = 1u;
+    partition.sampledAtMs = nowMs;
+    partition.completeness = ObservationCompleteness::Complete;
+
+    MapMemberObservation ownerObservation;
+    ownerObservation.memberGuid = fixture.bot.guid;
+    ownerObservation.bindingGeneration.value = bindingGeneration;
+    ownerObservation.validFields = MemberFieldHealthResources |
+        MemberFieldHealerIdentity | MemberFieldHealSpellProfiles;
+    ownerObservation.health = fixture.bot.health ? fixture.bot.health : 100u;
+    ownerObservation.maxHealth = fixture.bot.maxHealth ? fixture.bot.maxHealth : 100u;
+    ownerObservation.power = fixture.bot.power;
+    ownerObservation.maxPower = fixture.bot.maxPower ? fixture.bot.maxPower : 500u;
+    ownerObservation.classId = fixture.bot.classId;
+    ownerObservation.isHealerBot = true;
+    ownerObservation.alive = true;
+    MapMemberDirectHealSpellProfile profile;
+    profile.spellId = spellId;
+    profile.baseHealing = 120u;
+    profile.manaCost = 25u;
+    profile.castTimeMs = 0u;
+    profile.supportedSingleTargetDirect = true;
+    ownerObservation.directHealSpellProfiles.push_back(profile);
+
+    MapMemberObservation targetObservation;
+    targetObservation.memberGuid = targetGuid;
+    targetObservation.bindingGeneration.value = 1u;
+    targetObservation.validFields = MemberFieldHealthResources;
+    PartyMemberSnapshot const* target = fixture.snapshot.FindMember(targetGuid);
+    targetObservation.health = target ? target->health : 50u;
+    targetObservation.maxHealth = target ? target->maxHealth : 100u;
+    targetObservation.alive = true;
+    partition.members = {ownerObservation, targetObservation};
+
+    MapMemberPartitionCursor mapCursor;
+    if (ApplyMapMemberPartitionObservation(mapCursor, partition) !=
+        MapMemberPartitionApplyResult::AcceptedComplete)
+        return false;
+
+    GroupRaidObservationRegistry::Instance().BeginFrame();
+    std::vector<MapMemberPartitionCursor> partitions{mapCursor};
+    GroupRaidReductionResult const reduced =
+        GroupRaidObservationRegistry::Instance().ReduceAndPublish(
+            rosterCursor, partitions, nowMs);
+    GroupRaidObservationRegistry::Instance().EndFrame();
+    if (reduced != GroupRaidReductionResult::AcceptedComplete)
+        return false;
+
+    GroupRaidObservation observation;
+    if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+            fixture.snapshot.groupIdentity, rosterCursor.membership,
+            nowMs, GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            observation))
+        return false;
+    fixture.snapshot.groupRoster = rosterCursor;
+    fixture.snapshot.hasCompleteGroupRoster = true;
+    fixture.snapshot.groupRaidObservation = observation;
+    fixture.snapshot.hasGroupRaidObservation = true;
+
+    authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(
+        fixture.snapshot.groupIdentity);
+    if (!authority ||
+        authority->PublishObservation(observation) != AuthorityResult::Accepted)
+        return false;
+
+    AssignmentCandidate candidate;
+    candidate.slot.responsibility = AssignmentResponsibility::Healer;
+    candidate.slot.subjectGuid = targetGuid;
+    candidate.ownerGuid = fixture.bot.guid;
+    candidate.ownerBinding.value = bindingGeneration;
+    candidate.priority = 100u;
+    candidate.hasExpiry = true;
+    candidate.expiresAtMs = nowMs + 10000u;
+    candidate.healSpellId = spellId;
+    candidate.healCoverageAmount = 50u;
+    candidate.healManaCost = 25u;
+    candidate.healCastTimeMs = 0u;
+    std::vector<AuthorizedAssignment> accepted;
+    if (authority->Arbitrate({candidate}, nowMs, accepted) !=
+            AuthorityResult::Accepted || accepted.size() != 1u)
+        return false;
+    assigned = accepted.front();
+
+    AssignmentEvent start;
+    start.kind = AssignmentEventKind::Start;
+    start.group = assigned.lifecycle.group;
+    start.membership = assigned.lifecycle.membership;
+    start.id = assigned.lifecycle.id;
+    start.generation = assigned.lifecycle.generation;
+    start.actorGuid = fixture.bot.guid;
+    start.actorBinding = candidate.ownerBinding;
+    start.nowMs = nowMs + 1u;
+    return authority->ApplyEvent(start) == AuthorityResult::Accepted;
 }
 
 ItemUseRequestDescriptor ItemUseRequest(
@@ -5728,6 +5878,7 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     successful.snapshot.members.push_back(target);
 
     MockDirectHealRuntime successRuntime;
+    successRuntime.coordinator = &successful.coordinator;
     successRuntime.otherOwnerGuid = 33;
     Reservation other;
     other.type = ReservationType::Heal;
@@ -5739,6 +5890,11 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     other.actionId = successful.coordinator.NextActionId();
     assert(successful.coordinator.TryReserve(other, 1000));
 
+    GroupRaid::AuthorizedAssignment successfulHealAssignment;
+    std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> successfulHealAuthority;
+    assert(PublishDirectHealAssignmentFixture(
+        successful, 22u, 2050u, 7301u, 7301u, 1u, 1000u,
+        successfulHealAuthority, successfulHealAssignment));
     DecisionContext successContext(
         successful.snapshot, successful.bot, successful.coordinator, 1000,
         nullptr, nullptr, nullptr, nullptr, &successRuntime);
@@ -5780,6 +5936,15 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(started.reason == "priest_direct_heal_core_cast_started");
     assert(successRuntime.observedOwnReservation == 50);
     assert(successRuntime.observedActionId == candidate.actionId);
+    assert(successRuntime.lastStartIdentity.IsValid());
+    assert(successRuntime.lastStartIdentity.command.actor.actor.guid == successful.bot.guid);
+    assert(successRuntime.lastStartIdentity.group == successful.snapshot.groupIdentity);
+    assert(successRuntime.lastStartIdentity.membership == successful.snapshot.groupRoster.membership);
+    assert(successRuntime.lastStartIdentity.assignmentId == successfulHealAssignment.lifecycle.id);
+    assert(successRuntime.lastStartIdentity.assignmentGeneration == successfulHealAssignment.lifecycle.generation);
+    assert(successRuntime.lastStartIdentity.ownerBinding.value == 1u);
+    assert(successRuntime.lastStartIdentity.ownerGuid == successful.bot.guid);
+    assert(successRuntime.lastStartIdentity.actionId == candidate.actionId);
     assert(successRuntime.lastIdentity.actor.actor.guid == successful.bot.guid);
     assert(successRuntime.lastIdentity.actor.groupId == successful.snapshot.groupId);
     assert(successRuntime.lastIdentity.actor.groupLifetimeGeneration ==
@@ -5850,10 +6015,16 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     target.maxHealth = 100;
     failed.snapshot.members.push_back(target);
     MockDirectHealRuntime failRuntime;
+    failRuntime.coordinator = &failed.coordinator;
     failRuntime.otherOwnerGuid = 33;
     failRuntime.startSucceeds = false;
     other.actionId = failed.coordinator.NextActionId();
     assert(failed.coordinator.TryReserve(other, 1000));
+    GroupRaid::AuthorizedAssignment failedHealAssignment;
+    std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> failedHealAuthority;
+    assert(PublishDirectHealAssignmentFixture(
+        failed, 22u, 2050u, 7302u, 7302u, 1u, 1000u,
+        failedHealAuthority, failedHealAssignment));
     DecisionContext failedContext(
         failed.snapshot, failed.bot, failed.coordinator, 1000,
         nullptr, nullptr, nullptr, nullptr, &failRuntime);
@@ -5863,6 +6034,16 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(rejected.reason == "priest_direct_heal_core_cast_rejected");
     assert(failRuntime.observedOwnReservation == 50);
     assert(failRuntime.observedActionId == candidate.actionId);
+    assert(failRuntime.lastStartIdentity.assignmentId == failedHealAssignment.lifecycle.id);
+    assert(failRuntime.lastStartIdentity.actionId == candidate.actionId);
+    GroupRaid::AuthorizedAssignment failedHealAfterRollback;
+    assert(failedHealAuthority->CopyAssignment(
+        failedHealAssignment.lifecycle.id, failedHealAfterRollback));
+    assert(failedHealAfterRollback.lifecycle.state == GroupRaid::AssignmentState::InFlight);
+    assert(!failedHealAfterRollback.lifecycle.executionActionId);
+    assert(failedHealAfterRollback.lifecycle.lastCoreActionId == candidate.actionId);
+    assert(failedHealAfterRollback.lifecycle.lastCoreActionOutcome ==
+        GroupRaid::CoreActionOutcome::Rejected);
     assert(failRuntime.lastIdentity.actor.groupLifetimeGeneration ==
         failed.snapshot.groupIdentity.generation);
     assert(failRuntime.lastIdentity.recipient.guid == candidate.targetGuid);
@@ -5920,7 +6101,13 @@ void TestPriestDirectHealReservationSubtractsIncomingForecasts()
     assert(f.coordinator.TryReserve(other, 1000));
 
     MockDirectHealRuntime runtime;
+    runtime.coordinator = &f.coordinator;
     runtime.otherOwnerGuid = other.ownerGuid;
+    GroupRaid::AuthorizedAssignment healAssignment;
+    std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> healAuthority;
+    assert(PublishDirectHealAssignmentFixture(
+        f, target.guid, 2050u, 7303u, 7303u, 1u, 1000u,
+        healAuthority, healAssignment));
     DecisionContext context(
         f.snapshot, f.bot, f.coordinator, 1000,
         nullptr, nullptr, nullptr, nullptr, &runtime);

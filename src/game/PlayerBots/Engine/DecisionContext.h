@@ -163,6 +163,43 @@ struct CoreCommandDirectHealIdentity
     std::uint32_t spellId = 0;
 };
 
+inline CoreCommandDirectHealIdentity BuildCoreCommandDirectHealIdentity(
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& bot,
+    Guid recipientGuid, std::uint32_t spellId)
+{
+    CoreCommandDirectHealIdentity identity;
+    identity.actor.actor = CoreCommandActorIdentity{
+        bot.guid, snapshot.mapId, snapshot.instanceId,
+        bot.mapId, bot.instanceId, bot.online, bot.alive};
+    if (snapshot.groupIdentity.IsValid() &&
+        snapshot.groupIdentity.coreGroupId == snapshot.groupId)
+    {
+        identity.actor.groupId = snapshot.groupId;
+        identity.actor.groupLifetimeGeneration = snapshot.groupIdentity.generation;
+    }
+
+    PartyMemberSnapshot const* recipient = snapshot.FindMember(recipientGuid);
+    if (recipient)
+        identity.recipient = CoreCommandGroupMemberIdentity{
+            recipient->guid, snapshot.groupId, recipient->mapId,
+            recipient->instanceId, recipient->online, recipient->alive};
+    identity.spellId = spellId;
+
+    if (!identity.actor.actor.guid || !identity.actor.actor.online ||
+        !identity.actor.actor.alive ||
+        identity.actor.actor.mapId != identity.actor.actor.botMapId ||
+        identity.actor.actor.instanceId != identity.actor.actor.botInstanceId ||
+        !identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
+        !identity.recipient.guid || !identity.recipient.online ||
+        !identity.recipient.alive ||
+        identity.recipient.groupId != identity.actor.groupId ||
+        identity.recipient.mapId != identity.actor.actor.mapId ||
+        identity.recipient.instanceId != identity.actor.actor.instanceId ||
+        !identity.spellId)
+        return {};
+    return identity;
+}
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -338,23 +375,8 @@ struct DecisionContext {
     CoreCommandDirectHealIdentity GetCoreCommandDirectHealIdentity(
         Guid recipientGuid, std::uint32_t spellId) const
     {
-        CoreCommandDirectHealIdentity identity;
-        identity.actor = GetCoreCommandGroupActorIdentity();
-        identity.recipient = GetCoreCommandGroupMemberIdentity(recipientGuid);
-        identity.spellId = spellId;
-        if (!identity.actor.actor.guid || !identity.actor.actor.online ||
-            !identity.actor.actor.alive ||
-            identity.actor.actor.mapId != identity.actor.actor.botMapId ||
-            identity.actor.actor.instanceId != identity.actor.actor.botInstanceId ||
-            !identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
-            !identity.recipient.guid || !identity.recipient.online ||
-            !identity.recipient.alive ||
-            identity.recipient.groupId != identity.actor.groupId ||
-            identity.recipient.mapId != identity.actor.actor.mapId ||
-            identity.recipient.instanceId != identity.actor.actor.instanceId ||
-            !identity.spellId)
-            return {};
-        return identity;
+        return BuildCoreCommandDirectHealIdentity(
+            snapshot, bot, recipientGuid, spellId);
     }
     CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
         Guid hostileGuid) const

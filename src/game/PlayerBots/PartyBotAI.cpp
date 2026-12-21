@@ -1578,8 +1578,8 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
     estimate.snapshotEpoch = context.snapshot.epoch;
     estimate.reason = "priest_direct_heal_core_context_unresolved";
 
-    if (!CanCastDirectHeal(
-            context.GetCoreCommandDirectHealIdentity(targetGuid, spellId)))
+    if (!CanCastDirectHeal(BuildCoreCommandDirectHealIdentity(
+            context.snapshot, context.bot, targetGuid, spellId)))
     {
         estimate.reason = "priest_direct_heal_live_preflight_rejected";
         return estimate;
@@ -1747,8 +1747,8 @@ bool PartyBotAI::StartDirectHeal(
         m_activeEngineActionSpellId != spellId ||
         m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
         !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
-        !CanCastDirectHeal(
-            context.GetCoreCommandDirectHealIdentity(targetGuid, spellId)))
+        !CanCastDirectHeal(BuildCoreCommandDirectHealIdentity(
+            context.snapshot, context.bot, targetGuid, spellId)))
         return false;
 
     Group* const coreGroup = me->GetGroup();

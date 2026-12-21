@@ -1013,7 +1013,7 @@ for relative_path in "${generic_core_files[@]}"; do
         exit 1
     fi
 
-    if grep -nE '\\bIsBot(Session)?[[:space:]]*\\(' "$source_file"; then
+    if grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$source_file"; then
         echo "::error::Bot identity predicate found in migrated generic Core file: $relative_path"
         exit 1
     fi
@@ -1036,7 +1036,7 @@ echo "[CoreBoundary] PASS: Map::HaveRealPlayers uses neutral Session-owned-conte
 # Unit movement-origin classification is generic Session ownership, not Bot identity.
 unit_source="$ROOT/src/game/Objects/Unit.cpp"
 moved_by_player_block="$(sed -n '/^bool Unit::IsMovedByPlayer() const/,/^}/p' "$unit_source")"
-if grep -nE '\\bIsBot(Session)?[[:space:]]*\\(' <<<"$moved_by_player_block" ||
+if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$moved_by_player_block" ||
    ! grep -Fq 'Player const* const player = IsPlayer()' <<<"$moved_by_player_block" ||
    ! grep -Fq 'WorldSession* const session = player ? player->GetSession() : nullptr;' <<<"$moved_by_player_block" ||
    ! grep -Fq '(!session || !session->HasSessionOwnedContext())' <<<"$moved_by_player_block" ||

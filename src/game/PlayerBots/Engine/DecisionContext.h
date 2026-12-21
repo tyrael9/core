@@ -172,6 +172,30 @@ struct CoreCommandDirectHealIdentity
     std::uint32_t spellId = 0;
 };
 
+// Read-only threat estimation receives only the command identity, epoch and
+// the per-hostile facts actually consumed by the estimator.
+struct CoreCommandDirectHealThreatHostileIdentity
+{
+    Guid guid = 0;
+    bool alive = false;
+    bool hasExactlyOneRecipientThreatEntry = false;
+};
+
+struct CoreCommandDirectHealThreatEstimateIdentity
+{
+    CoreCommandDirectHealIdentity command;
+    std::uint32_t snapshotEpoch = 0;
+    std::vector<CoreCommandDirectHealThreatHostileIdentity> hostiles;
+
+    CoreCommandDirectHealThreatHostileIdentity const* FindHostile(Guid guid) const
+    {
+        for (CoreCommandDirectHealThreatHostileIdentity const& hostile : hostiles)
+            if (hostile.guid == guid)
+                return &hostile;
+        return nullptr;
+    }
+};
+
 inline CoreCommandDirectHealIdentity BuildCoreCommandDirectHealIdentity(
     PartySnapshot const& snapshot, PartyMemberSnapshot const& bot,
     Guid recipientGuid, std::uint32_t spellId)
@@ -395,6 +419,33 @@ struct DecisionContext {
     {
         return BuildCoreCommandDirectHealIdentity(
             snapshot, bot, recipientGuid, spellId);
+    }
+    CoreCommandDirectHealThreatEstimateIdentity
+    GetCoreCommandDirectHealThreatEstimateIdentity(
+        Guid recipientGuid, std::uint32_t spellId) const
+    {
+        CoreCommandDirectHealThreatEstimateIdentity identity;
+        identity.command = GetCoreCommandDirectHealIdentity(recipientGuid, spellId);
+        identity.snapshotEpoch = snapshot.epoch;
+        if (!identity.command.recipient.guid)
+            return identity;
+
+        for (HostileSnapshot const& hostile : snapshot.hostiles)
+        {
+            std::uint32_t recipientThreatEntryCount = 0;
+            for (ThreatEntrySnapshot const& threat : hostile.threat)
+                if (threat.unitGuid == identity.command.recipient.guid &&
+                    recipientThreatEntryCount < 2)
+                    ++recipientThreatEntryCount;
+
+            CoreCommandDirectHealThreatHostileIdentity hostileIdentity;
+            hostileIdentity.guid = hostile.guid;
+            hostileIdentity.alive = hostile.alive;
+            hostileIdentity.hasExactlyOneRecipientThreatEntry =
+                recipientThreatEntryCount == 1;
+            identity.hostiles.push_back(hostileIdentity);
+        }
+        return identity;
     }
     CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
         Guid hostileGuid) const

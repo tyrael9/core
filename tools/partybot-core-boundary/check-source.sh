@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 3 || "$host_context_count" -ne 3 ]]; then
-    echo "::error::DirectDamage estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 3/3."
+if [[ "$runtime_context_count" -ne 2 || "$host_context_count" -ne 2 ]]; then
+    echo "::error::DirectHeal estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 2/2."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,11 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 3 || "$host_context_count" -ne 3 ]]; then
-    echo "::error::DirectDamage estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 3/3."
+if [[ "$runtime_context_count" -ne 2 || "$host_context_count" -ne 2 ]]; then
+    echo "::error::DirectHeal estimate decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 2/2."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 3/3."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 2/2."
 
 # DirectDamage threat estimate consumes only detached action identity plus epoch.
 direct_damage_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectDamageThreatImpact(/,/virtual bool CanCastDirectDamage(/p' "$command_runtime")"
@@ -1168,6 +1168,33 @@ if ! grep -Fq "struct CoreCommandDirectDamageEstimateIdentity" "$ROOT/src/game/P
     exit 1
 fi
 echo "[CoreBoundary] PASS: DirectDamage threat estimate receives only detached action identity and snapshot epoch; live Core target/Spell resolution remains owning-Map local."
+
+# The read-only DirectHeal estimator receives only a detached identity and the
+# minimal per-hostile threat-row facts it actually consumes.
+direct_heal_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectHealThreatImpact(/,/virtual bool CanCastDirectHeal(/p' "$command_runtime")"
+direct_heal_estimate_host_block="$(sed -n '/PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$party_bot_ai_source")"
+direct_heal_estimate_action_block="$(sed -n '/    ThreatImpactEstimate EstimateThreatImpact(/,/    bool IsPossible(/p' "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h")"
+direct_heal_components_block="$(sed -n '/inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
+direct_heal_action_estimator_block="$(sed -n '/inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
+direct_heal_estimate_getter="$(sed -n '/GetCoreCommandDirectHealThreatEstimateIdentity(/,/^    }/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
+if ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const&" <<<"$direct_heal_estimate_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectHealThreatHostileIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "hasExactlyOneRecipientThreatEntry" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "snapshot.hostiles" <<<"$direct_heal_estimate_getter" ||
+   ! grep -Fq "threat.unitGuid == identity.command.recipient.guid" <<<"$direct_heal_estimate_getter" ||
+   ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity" <<<"$direct_heal_estimate_host_block" ||
+   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_estimate_host_block" ||
+   ! grep -Fq "GetCoreCommandDirectHealThreatEstimateIdentity(" <<<"$direct_heal_estimate_action_block" ||
+   grep -Fq "CoreCommandContext" <<<"$direct_heal_estimate_action_block" ||
+   grep -Fq "PartySnapshot const&" <<<"$direct_heal_components_block" ||
+   grep -Fq "snapshot.FindMember" <<<"$direct_heal_components_block" ||
+   grep -Fq "snapshot.FindHostile" <<<"$direct_heal_components_block" ||
+   ! grep -Fq "estimateIdentity.FindHostile(hostileGuid)" <<<"$direct_heal_components_block" ||
+   grep -Fq "PartySnapshot const&" <<<"$direct_heal_action_estimator_block"; then
+    echo "::error::DirectHeal threat estimation must consume only detached command/epoch and minimal hostile threat-row projection; full CoreCommandContext/PartySnapshot must not cross the host boundary."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DirectHeal threat estimate consumes detached command identity and minimal hostile projection; StartDirectHeal retains its explicit lifecycle context."
 
 # DirectDamage live preflight must consume only a detached actor/Group/target DTO.
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"

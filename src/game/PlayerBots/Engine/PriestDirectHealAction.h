@@ -29,7 +29,8 @@ public:
             return estimate;
 
         estimate = context.coreActionRuntime->EstimateDirectHealThreatImpact(
-            context, candidate.targetGuid, candidate.spellId);
+            context.GetCoreCommandDirectHealThreatEstimateIdentity(
+                candidate.targetGuid, candidate.spellId));
         if (!estimate.snapshotEpoch)
             estimate.snapshotEpoch = context.snapshot.epoch;
         if (estimate.reason.empty())

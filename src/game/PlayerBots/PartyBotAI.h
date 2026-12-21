@@ -142,8 +142,7 @@ public:
         PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity,
         std::uint32_t spellId) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectHealThreatImpact(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+        PartyBotEngine::CoreCommandDirectHealThreatEstimateIdentity const& identity) const final;
     bool CanCastDirectHeal(
         PartyBotEngine::CoreCommandDirectHealIdentity const& identity) const final;
     bool StartDirectHeal(

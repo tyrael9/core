@@ -1570,23 +1570,24 @@ bool PartyBotAI::StartGroupResurrection(
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity) const
 {
     using namespace PartyBotEngine;
     ThreatImpactEstimate estimate;
-    estimate.snapshotEpoch = context.snapshot.epoch;
-    estimate.reason = "priest_direct_heal_core_context_unresolved";
+    estimate.snapshotEpoch = estimateIdentity.snapshotEpoch;
+    estimate.reason = "priest_direct_heal_estimate_identity_unresolved";
 
-    if (!CanCastDirectHeal(BuildCoreCommandDirectHealIdentity(
-            context.snapshot, context.bot, targetGuid, spellId)))
+    CoreCommandDirectHealIdentity const& identity = estimateIdentity.command;
+    if (!estimateIdentity.snapshotEpoch || !CanCastDirectHeal(identity))
     {
         estimate.reason = "priest_direct_heal_live_preflight_rejected";
         return estimate;
     }
 
-    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    Map* const map = me ? me->GetMap() : nullptr;
+    Unit* const target = map
+        ? map->GetUnit(ObjectGuid(identity.recipient.guid)) : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(identity.spellId);
     if (!target || !target->IsPlayer() || !spell)
     {
         estimate.reason = "priest_direct_heal_target_or_spell_unresolved";
@@ -1594,7 +1595,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
     }
 
     return EstimateSupportedInstantDirectHealThreat(
-        me, target, spell, context.snapshot);
+        me, target, spell, estimateIdentity);
 }
 
 bool PartyBotAI::CanCastDirectHeal(

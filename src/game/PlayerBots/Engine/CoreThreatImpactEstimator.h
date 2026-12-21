@@ -4,6 +4,7 @@
 #include "Creature.h"
 #include "HostileRefManager.h"
 #include "Player.h"
+#include "PlayerBots/Engine/DecisionContext.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
 #include "PlayerBots/Engine/CoreHealObservation.h"
@@ -340,36 +341,40 @@ inline bool HasUnboundedDirectHealProcRisk(
 // not closed by a single-target component estimate.
 inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(
     Unit* realCaster, Unit* healedTarget, float maxEffectiveHealing,
-    SpellEntry const* spellInfo, PartySnapshot const& snapshot)
+    SpellEntry const* spellInfo,
+    CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity)
 {
     ThreatImpactEstimate estimate;
-    estimate.snapshotEpoch = snapshot.epoch;
+    estimate.snapshotEpoch = estimateIdentity.snapshotEpoch;
     estimate.reason = "direct_heal_threat_components_only";
 
-    if (!snapshot.epoch || !realCaster || !healedTarget || !spellInfo ||
+    CoreCommandGroupActorIdentity const& groupActor = estimateIdentity.command.actor;
+    CoreCommandActorIdentity const& actor = groupActor.actor;
+    CoreCommandGroupMemberIdentity const& recipient = estimateIdentity.command.recipient;
+    Guid const casterGuid = realCaster ? realCaster->GetObjectGuid().GetRawValue() : 0;
+    Guid const targetGuid = healedTarget ? healedTarget->GetObjectGuid().GetRawValue() : 0;
+
+    if (!estimateIdentity.snapshotEpoch || !realCaster || !healedTarget || !spellInfo ||
         !std::isfinite(maxEffectiveHealing) || maxEffectiveHealing < 0.0f ||
         realCaster->GetTypeId() != TYPEID_PLAYER ||
         healedTarget->GetTypeId() != TYPEID_PLAYER ||
         !realCaster->IsAlive() || !healedTarget->IsAlive() ||
         !realCaster->IsInWorld() || !healedTarget->IsInWorld() ||
         realCaster->GetMap() != healedTarget->GetMap() ||
-        realCaster->GetMapId() != snapshot.mapId ||
-        healedTarget->GetMapId() != snapshot.mapId ||
-        realCaster->GetInstanceId() != snapshot.instanceId ||
-        healedTarget->GetInstanceId() != snapshot.instanceId) {
+        !actor.guid || actor.guid != casterGuid || !actor.online || !actor.alive ||
+        !groupActor.groupId || !groupActor.groupLifetimeGeneration ||
+        !recipient.guid || recipient.guid != targetGuid ||
+        !recipient.online || !recipient.alive ||
+        recipient.groupId != groupActor.groupId ||
+        recipient.mapId != actor.mapId ||
+        recipient.instanceId != actor.instanceId ||
+        realCaster->GetMapId() != actor.mapId ||
+        healedTarget->GetMapId() != recipient.mapId ||
+        realCaster->GetInstanceId() != actor.instanceId ||
+        healedTarget->GetInstanceId() != recipient.instanceId ||
+        !estimateIdentity.command.spellId)
+    {
         estimate.reason = "direct_heal_assist_component_missing_or_ineligible_core_state";
-        return estimate;
-    }
-
-    Guid const casterGuid = realCaster->GetObjectGuid().GetRawValue();
-    Guid const targetGuid = healedTarget->GetObjectGuid().GetRawValue();
-    PartyMemberSnapshot const* casterMember = snapshot.FindMember(casterGuid);
-    PartyMemberSnapshot const* targetMember = snapshot.FindMember(targetGuid);
-    if (!casterGuid || !targetGuid || !snapshot.groupId ||
-        !casterMember || !targetMember ||
-        !casterMember->online || !casterMember->alive ||
-        !targetMember->online || !targetMember->alive) {
-        estimate.reason = "direct_heal_assist_component_party_members_unresolved";
         return estimate;
     }
 
@@ -440,18 +445,15 @@ inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(
         }
 
         Guid const hostileGuid = hostileUnit->GetObjectGuid().GetRawValue();
-        HostileSnapshot const* hostileSnapshot = snapshot.FindHostile(hostileGuid);
+        CoreCommandDirectHealThreatHostileIdentity const* hostileSnapshot =
+            estimateIdentity.FindHostile(hostileGuid);
         if (!hostileGuid || !hostileSnapshot || !hostileSnapshot->alive) {
             estimate.reason = "direct_heal_assist_component_hostile_missing_from_snapshot";
             estimate.impacts.clear();
             return estimate;
         }
 
-        std::size_t targetReferenceCount = 0;
-        for (ThreatEntrySnapshot const& threat : hostileSnapshot->threat)
-            if (threat.unitGuid == targetGuid)
-                ++targetReferenceCount;
-        if (targetReferenceCount != 1) {
+        if (!hostileSnapshot->hasExactlyOneRecipientThreatEntry) {
             estimate.reason = "direct_heal_assist_component_snapshot_reference_mismatch";
             estimate.impacts.clear();
             return estimate;
@@ -577,13 +579,13 @@ inline bool IsSupportedSingleTargetDirectHealSpellShape(
 // hook closes that recipient-set race, the whole action must remain Unknown.
 inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(
     Player* realCaster, Unit* healedTarget, SpellEntry const* spellInfo,
-    PartySnapshot const& snapshot)
+    CoreCommandDirectHealThreatEstimateIdentity const& estimateIdentity)
 {
     ThreatImpactEstimate estimate;
-    estimate.snapshotEpoch = snapshot.epoch;
+    estimate.snapshotEpoch = estimateIdentity.snapshotEpoch;
     estimate.reason = "direct_heal_action_shape_or_core_context_unresolved";
 
-    if (!snapshot.epoch || !realCaster || !healedTarget || !spellInfo ||
+    if (!estimateIdentity.snapshotEpoch || !realCaster || !healedTarget || !spellInfo ||
         !IsSupportedSingleTargetDirectHealSpellShape(spellInfo))
         return estimate;
 
@@ -626,7 +628,7 @@ inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(
             maxEffectiveHealing, std::numeric_limits<float>::infinity());
 
     estimate = EstimateDirectHealingThreatComponents(
-        realCaster, healedTarget, maxEffectiveHealing, spellInfo, snapshot);
+        realCaster, healedTarget, maxEffectiveHealing, spellInfo, estimateIdentity);
 
     // No hostile references at estimate time do not prove NoThreat at
     // impact time: SpellEvent is deferred and the target may acquire a new

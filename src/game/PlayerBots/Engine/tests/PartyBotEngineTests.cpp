@@ -251,6 +251,15 @@ public:
 class MockDirectHealRuntime final : public CoreCommandRuntime
 {
 public:
+    ThreatImpactEstimate EstimateDirectHealThreatImpact(
+        CoreCommandDirectHealThreatEstimateIdentity const& identity) const override
+    {
+        lastThreatEstimateIdentity = identity;
+        ThreatImpactEstimate estimate;
+        estimate.snapshotEpoch = identity.snapshotEpoch;
+        estimate.reason = "mock_direct_heal_threat_estimate_unknown";
+        return estimate;
+    }
     bool CanCastDirectHeal(
         CoreCommandDirectHealIdentity const& identity) const override
     {
@@ -268,6 +277,7 @@ public:
     }
     Guid otherOwnerGuid = 0;
     mutable CoreCommandDirectHealIdentity lastIdentity;
+    mutable CoreCommandDirectHealThreatEstimateIdentity lastThreatEstimateIdentity;
     ActionId observedActionId = 0;
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
@@ -8151,6 +8161,8 @@ void TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure() {
     f.bot.isPlayerBot = true;
     f.bot.power = 500;
     f.bot.directHealSpells = {{2050, 120, 25}};
+    f.snapshot.groupIdentity.coreGroupId = f.snapshot.groupId;
+    f.snapshot.groupIdentity.generation = 7401u;
 
     PartyMemberSnapshot target;
     ConfigureMember(target, 22, PartyRole::Tank, 30, 100, true);
@@ -8158,22 +8170,59 @@ void TestPriestDirectHealActionRemainsFailClosedUntilThreatClosure() {
     target.instanceId = f.snapshot.instanceId;
     f.snapshot.members.push_back(target);
 
+    HostileSnapshot oneReferenceHostile;
+    oneReferenceHostile.guid = 9101u;
+    oneReferenceHostile.alive = true;
+    ThreatEntrySnapshot oneReference;
+    oneReference.unitGuid = target.guid;
+    oneReferenceHostile.threat.push_back(oneReference);
+    f.snapshot.hostiles.push_back(oneReferenceHostile);
+
+    HostileSnapshot twoReferenceHostile;
+    twoReferenceHostile.guid = 9102u;
+    twoReferenceHostile.alive = true;
+    ThreatEntrySnapshot firstReference;
+    firstReference.unitGuid = target.guid;
+    ThreatEntrySnapshot secondReference;
+    secondReference.unitGuid = target.guid;
+    twoReferenceHostile.threat.push_back(firstReference);
+    twoReferenceHostile.threat.push_back(secondReference);
+    f.snapshot.hostiles.push_back(twoReferenceHostile);
+
     ActionCandidate candidate = Candidate(
         "core_priest_direct_heal", 75.0f, ActionChannel::GlobalCooldown);
     candidate.targetGuid = target.guid;
     candidate.spellId = 2050;
 
+    MockDirectHealRuntime runtime;
+    DecisionContext healContext(
+        f.snapshot, f.bot, f.coordinator, 1000,
+        nullptr, nullptr, nullptr, nullptr, &runtime);
     PriestDirectHealAction action;
     std::string reason;
-    assert(action.IsPossible(f.context, candidate, reason));
-    assert(action.IsUseful(f.context, candidate, reason));
+    assert(action.IsPossible(healContext, candidate, reason));
+    assert(action.IsUseful(healContext, candidate, reason));
 
     ThreatImpactEstimate const estimate =
-        action.EstimateThreatImpact(f.context, candidate);
+        action.EstimateThreatImpact(healContext, candidate);
     assert(estimate.completeness == ThreatImpactCompleteness::Unknown);
     assert(estimate.snapshotEpoch == f.snapshot.epoch);
     assert(estimate.impacts.empty());
     assert(!estimate.reason.empty());
+    assert(runtime.lastThreatEstimateIdentity.snapshotEpoch == f.snapshot.epoch);
+    assert(runtime.lastThreatEstimateIdentity.command.actor.actor.guid == f.bot.guid);
+    assert(runtime.lastThreatEstimateIdentity.command.actor.groupId == f.snapshot.groupId);
+    assert(runtime.lastThreatEstimateIdentity.command.recipient.guid == target.guid);
+    assert(runtime.lastThreatEstimateIdentity.command.spellId == candidate.spellId);
+    assert(runtime.lastThreatEstimateIdentity.hostiles.size() == 2);
+    auto const* oneReference =
+        runtime.lastThreatEstimateIdentity.FindHostile(oneReferenceHostile.guid);
+    auto const* twoReferences =
+        runtime.lastThreatEstimateIdentity.FindHostile(twoReferenceHostile.guid);
+    assert(oneReference && oneReference->alive &&
+        oneReference->hasExactlyOneRecipientThreatEntry);
+    assert(twoReferences && twoReferences->alive &&
+        !twoReferences->hasExactlyOneRecipientThreatEntry);
 
     // The action may be exercised in isolation, but the Engine must reject it
     // before any Core side effect until the entire heal threat envelope closes.

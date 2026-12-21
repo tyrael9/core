@@ -10,6 +10,7 @@ struct CoreCommandContext;
 struct CoreCommandDirectDamageIdentity;
 struct CoreCommandDirectDamageEstimateIdentity;
 struct CoreCommandDirectHealIdentity;
+struct CoreCommandDirectHealThreatEstimateIdentity;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
@@ -407,7 +408,7 @@ public:
     // The initial Priest direct-heal vertical slice is deliberately optional.
     // Hosts that do not implement it remain fail-closed.
     virtual ThreatImpactEstimate EstimateDirectHealThreatImpact(
-        CoreCommandContext const&, Guid, std::uint32_t) const
+        CoreCommandDirectHealThreatEstimateIdentity const&) const
     {
         ThreatImpactEstimate estimate;
         estimate.reason = "core_direct_heal_threat_estimator_unavailable";

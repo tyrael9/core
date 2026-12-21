@@ -1102,7 +1102,7 @@ for method in "${warrior_taunt_methods[@]}"; do
     method_block="$(sed -n "/^.*PartyBotAI::${method}(/,/^}/p" "$party_bot_ai_source")"
     if [[ -z "$method_block" ]] ||
        ! grep -Fq "CoreCommandWarriorTauntIdentity const& identity" <<<"$method_block" ||
-       grep -Eq 'CoreCommandContext|context\\.|coordinator\\.|snapshot\\.' <<<"$method_block"; then
+       grep -Eq 'CoreCommandContext|context\.|coordinator\.|snapshot\.' <<<"$method_block"; then
         echo "::error::${method} must use detached Warrior Taunt identity and must not access Engine snapshots or Coordinator."
         exit 1
     fi
@@ -1126,7 +1126,7 @@ if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
 fi
 echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 8/9."
 
-creature_source=""$ROOT/src/game/Objects/Creature.cpp"
+creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"
 session_source="$ROOT/src/game/Server/WorldSession.cpp"

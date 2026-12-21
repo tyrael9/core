@@ -2252,7 +2252,7 @@ if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
    ! grep -Fq "GetMapBindingGeneration()" <<<"$production_stop_point_block" ||
    ! grep -Fq "MovementExpired(false)" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetRuntimeRequestIdentity()" <<<"$production_stop_point_block" ||
-   ! grep -Fq "TestStopPointMovementActionUsesResolverFreeCommand" "$engine_tests" ||
+   ! grep -Fq "TestStopPointMovementActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    [[ "$(grep -Fc '&engineActionAI, nullptr, &engineActionAI);' <<<"$stop_point_fixture_contexts")" -ne 4 ]] ||
    grep -Fq '&engineActionAI, nullptr, &engineActionAI, &engineActionAI);' <<<"$stop_point_fixture_contexts"; then
     echo "::error::StopPointMovement must send a detached actor/request/encounter identity; the owning-Map host must retain request lifetime/binding checks and exact native generator expiry."

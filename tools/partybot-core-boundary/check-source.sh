@@ -1146,8 +1146,8 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
-    echo "::error::Warrior Taunt decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 8/9."
+if [[ "$runtime_context_count" -ne 6 || "$host_context_count" -ne 7 ]]; then
+    echo "::error::Warrior Taunt decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 6/7."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 6/7."

@@ -7,7 +7,7 @@ namespace PartyBotEngine
 {
 // Engine owns snapshot eligibility and the shared corpse reservation. The
 // owning-Map host receives detached identities and performs only live local
-// Group/corpse/range/LOS/spellbook checks plus ordinary Core CastSpell.
+// Group/corpse/range/LOS/spellbook checks plus ordinary Core spell dispatch.
 class ResurrectGroupMemberAction final : public CoreCommandAction
 {
 public:

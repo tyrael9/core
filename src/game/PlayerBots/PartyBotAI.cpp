@@ -4322,12 +4322,12 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMovePoint(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
     PartyBotEngine::Guid targetGuid, float distance) const
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    using PartyBotEngine::HostileSnapshot;
     auto reject = [](ActionResult result, char const* reason)
     {
         CoreCommandResult value;
@@ -4343,16 +4343,15 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
         !std::isfinite(distance) || distance <= 0.0f || distance > 40.0f)
         return reject(ActionResult::Impossible, "move_distance_actor_or_command_invalid");
     if (!actor->IsInWorld() || !actor->IsAlive() ||
-        !context.bot.online || !context.bot.alive ||
-        context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-        context.bot.mapId != context.snapshot.mapId ||
-        context.bot.instanceId != context.snapshot.instanceId ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
-        map->GetId() != context.snapshot.mapId ||
-        map->GetInstanceId() != context.snapshot.instanceId ||
-        !targetGuid || targetGuid == context.bot.guid ||
-        targetGuid != context.bot.victimGuid)
+        !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        map->GetId() != actorIdentity.mapId ||
+        map->GetInstanceId() != actorIdentity.instanceId ||
+        !targetGuid || targetGuid == actorIdentity.guid)
         return reject(ActionResult::Impossible,
                       "move_distance_actor_target_or_snapshot_invalid");
 
@@ -4361,13 +4360,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
         return reject(ActionResult::Impossible,
                       "move_distance_actor_position_invalid");
 
-    HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
     Unit* const target = map->GetUnit(expected);
-    if (!hostile || !hostile->alive || !hostile->positionValid ||
-        !target || !target->IsInWorld() || !target->IsAlive() ||
+            !target || !target->IsInWorld() || !target->IsAlive() ||
         target->GetObjectGuid() != expected || target->GetMap() != map ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+        target->GetMapId() != actorIdentity.mapId ||
+        target->GetInstanceId() != actorIdentity.instanceId)
         return reject(ActionResult::Impossible,
                       "move_distance_actor_target_or_snapshot_invalid");
     if (actor->GetVictim() != target || actor->GetTargetGuid() != expected)
@@ -4401,7 +4398,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
             current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
                 ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
         if (!chase || chase->GetTarget() != target ||
-            context.bot.chaseTargetGuid != targetGuid)
+            movementIdentity.chaseTargetGuid != targetGuid)
             return reject(ActionResult::Useless,
                           "move_distance_chase_does_not_match_current_victim");
     }
@@ -4415,16 +4412,16 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
         Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
         PartyBotEngine::Guid const followGuid = followPlayer
             ? followPlayer->GetObjectGuid().GetRawValue() : 0;
-        PartyBotEngine::PartyMemberSnapshot const* followMember =
-            followGuid ? context.snapshot.FindMember(followGuid) : nullptr;
+        PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember = movementIdentity.followTarget;
         if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
             followPlayer->GetMap() != map ||
-            followPlayer->GetMapId() != context.snapshot.mapId ||
-            followPlayer->GetInstanceId() != context.snapshot.instanceId ||
-            context.bot.followTargetGuid != followGuid ||
-            !followMember || !followMember->online || !followMember->alive ||
-            followMember->mapId != context.snapshot.mapId ||
-            followMember->instanceId != context.snapshot.instanceId)
+            followPlayer->GetMapId() != actorIdentity.mapId ||
+            followPlayer->GetInstanceId() != actorIdentity.instanceId ||
+            movementIdentity.followTargetGuid != followGuid ||
+            !followMember.guid || followMember.guid != followGuid ||
+            !followMember.online || !followMember.alive ||
+            followMember.mapId != actorIdentity.mapId ||
+            followMember.instanceId != actorIdentity.instanceId)
             return reject(ActionResult::Useless, "move_distance_follow_target_stale");
     }
     else if (currentType != IDLE_MOTION_TYPE || !motion->IsUsingIdleOrDefaultMovement())
@@ -4451,12 +4448,13 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMoveDistance(
 }
 
 PartyBotEngine::CoreCommandResult PartyBotAI::StartMoveDistance(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+    PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
     PartyBotEngine::Guid targetGuid, float distance)
 {
     using PartyBotEngine::ActionResult;
     using PartyBotEngine::CoreCommandResult;
-    CoreCommandResult const preflight = InspectMoveDistance(context, targetGuid, distance);
+    CoreCommandResult const preflight = InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
     if (preflight.result != ActionResult::Success)
         return preflight;
     Player* const actor = me;
@@ -4468,11 +4466,11 @@ PartyBotEngine::CoreCommandResult PartyBotAI::StartMoveDistance(
         motion && !motion->empty() ? motion->GetCurrent() : nullptr;
     if (!actor || !map || !target || !motion || !preservedMovement ||
         actor->GetMap() != map || target->GetMap() != map ||
-        actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
-        actor->GetMapId() != context.snapshot.mapId ||
-        actor->GetInstanceId() != context.snapshot.instanceId ||
+        actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
         target->GetObjectGuid() != expected || actor->GetVictim() != target ||
-        actor->GetTargetGuid() != expected || targetGuid != context.bot.victimGuid)
+        actor->GetTargetGuid() != expected)
     {
         CoreCommandResult failed;
         failed.result = ActionResult::Impossible;

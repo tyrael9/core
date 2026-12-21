@@ -9,6 +9,7 @@ namespace PartyBotEngine
 struct CoreCommandContext;
 struct CoreCommandActorIdentity;
 struct CoreCommandGroupMemberIdentity;
+struct CoreCommandMovementIdentity;
 
 enum class CoreFollowActionStatus : std::uint8_t
 {
@@ -60,14 +61,18 @@ public:
     // Request native Distancing away from the established current victim.
     // Engine supplies only the victim GUID and requested distance. Core remains
     // responsible for native destination pathing, generator stacking and restore.
-    virtual CoreCommandResult InspectMoveDistance(CoreCommandContext const&, Guid, float) const
+    virtual CoreCommandResult InspectMoveDistance(
+        CoreCommandActorIdentity const&, CoreCommandMovementIdentity const&,
+        Guid, float) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
         result.reason = "move_distance_host_capability_unavailable";
         return result;
     }
-    virtual CoreCommandResult StartMoveDistance(CoreCommandContext const&, Guid, float)
+    virtual CoreCommandResult StartMoveDistance(
+        CoreCommandActorIdentity const&, CoreCommandMovementIdentity const&,
+        Guid, float)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

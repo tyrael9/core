@@ -3335,7 +3335,8 @@ public:
 
 
     CoreCommandResult InspectMoveDistance(
-        CoreCommandContext const& context, Guid targetGuid, float distance) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity, Guid targetGuid, float distance) const override
     {
         auto reject = [](ActionResult result, char const* reason)
         {
@@ -3344,7 +3345,7 @@ public:
             value.reason = reason;
             return value;
         };
-        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         ObjectGuid const expected(targetGuid);
         MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
@@ -3352,17 +3353,16 @@ public:
             !std::isfinite(distance) || distance <= 0.0f || distance > 40.0f)
             return reject(ActionResult::Impossible, "move_distance_actor_or_command_invalid");
         if (!actor->IsInWorld() || !actor->IsAlive() ||
-            !context.bot.online || !context.bot.alive ||
-            context.bot.guid != actor->GetObjectGuid().GetRawValue() ||
-            context.bot.mapId != context.snapshot.mapId ||
-            context.bot.instanceId != context.snapshot.instanceId ||
-            context.snapshot.mapId != m_map.GetId() ||
-            context.snapshot.instanceId != m_map.GetInstanceId() ||
+            !actorIdentity.online || !actorIdentity.alive ||
+            actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+            actorIdentity.botMapId != actorIdentity.mapId ||
+            actorIdentity.botInstanceId != actorIdentity.instanceId ||
+            actorIdentity.mapId != m_map.GetId() ||
+            actorIdentity.instanceId != m_map.GetInstanceId() ||
             actor->GetMap() != &m_map ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId ||
-            !targetGuid || targetGuid == context.bot.guid ||
-            targetGuid != context.bot.victimGuid)
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
+            !targetGuid || targetGuid == actorIdentity.guid)
             return reject(ActionResult::Impossible,
                           "move_distance_actor_target_or_snapshot_invalid");
 
@@ -3371,13 +3371,11 @@ public:
         return reject(ActionResult::Impossible,
                       "move_distance_actor_position_invalid");
 
-    HostileSnapshot const* hostile = context.snapshot.FindHostile(targetGuid);
         Unit* const target = m_map.GetUnit(expected);
-        if (!hostile || !hostile->alive || !hostile->positionValid ||
-            !target || !target->IsInWorld() || !target->IsAlive() ||
+                    !target || !target->IsInWorld() || !target->IsAlive() ||
             target->GetObjectGuid() != expected || target->GetMap() != &m_map ||
-            target->GetMapId() != context.snapshot.mapId ||
-            target->GetInstanceId() != context.snapshot.instanceId)
+            target->GetMapId() != actorIdentity.mapId ||
+            target->GetInstanceId() != actorIdentity.instanceId)
             return reject(ActionResult::Impossible,
                           "move_distance_actor_target_or_snapshot_invalid");
         if (actor->GetVictim() != target || actor->GetTargetGuid() != expected)
@@ -3412,7 +3410,7 @@ public:
                 current && current->GetMovementGeneratorType() == CHASE_MOTION_TYPE
                     ? static_cast<ChaseMovementGenerator<Player> const*>(current) : nullptr;
             if (!chase || chase->GetTarget() != target ||
-                context.bot.chaseTargetGuid != targetGuid)
+                movementIdentity.chaseTargetGuid != targetGuid)
                 return reject(ActionResult::Useless,
                               "move_distance_chase_does_not_match_current_victim");
         }
@@ -3426,16 +3424,16 @@ public:
             Player* followPlayer = followUnit ? followUnit->ToPlayer() : nullptr;
             Guid const followGuid = followPlayer
                 ? followPlayer->GetObjectGuid().GetRawValue() : 0;
-            PartyMemberSnapshot const* followMember =
-                followGuid ? context.snapshot.FindMember(followGuid) : nullptr;
+            PartyBotEngine::CoreCommandGroupMemberIdentity const& followMember = movementIdentity.followTarget;
             if (!followPlayer || !followPlayer->IsInWorld() || !followPlayer->IsAlive() ||
                 followPlayer->GetMap() != &m_map ||
-                followPlayer->GetMapId() != context.snapshot.mapId ||
-                followPlayer->GetInstanceId() != context.snapshot.instanceId ||
-                context.bot.followTargetGuid != followGuid ||
-                !followMember || !followMember->online || !followMember->alive ||
-                followMember->mapId != context.snapshot.mapId ||
-                followMember->instanceId != context.snapshot.instanceId)
+                followPlayer->GetMapId() != actorIdentity.mapId ||
+                followPlayer->GetInstanceId() != actorIdentity.instanceId ||
+                movementIdentity.followTargetGuid != followGuid ||
+                !followMember.guid || followMember.guid != followGuid ||
+            !followMember.online || !followMember.alive ||
+                followMember.mapId != actorIdentity.mapId ||
+                followMember.instanceId != actorIdentity.instanceId)
                 return reject(ActionResult::Useless, "move_distance_follow_target_stale");
         }
         else if (currentType != IDLE_MOTION_TYPE || !motion->IsUsingIdleOrDefaultMovement())
@@ -3462,13 +3460,14 @@ public:
     }
 
     CoreCommandResult StartMoveDistance(
-        CoreCommandContext const& context, Guid targetGuid, float distance) override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity, Guid targetGuid, float distance) override
     {
-        CoreCommandResult const preflight = InspectMoveDistance(context, targetGuid, distance);
+        CoreCommandResult const preflight = InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
         if (preflight.result != ActionResult::Success)
             return preflight;
         ObjectGuid const expected(targetGuid);
-        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(context.bot.guid));
+        Unit* const actorUnit = m_map.GetUnit(ObjectGuid(actorIdentity.guid));
         Player* const actor = actorUnit ? actorUnit->ToPlayer() : nullptr;
         Unit* const target = m_map.GetUnit(expected);
         MotionMaster* const motion = actor ? actor->GetMotionMaster() : nullptr;
@@ -3476,11 +3475,11 @@ public:
             motion && !motion->empty() ? motion->GetCurrent() : nullptr;
         if (!actor || !target || !motion || !preservedMovement ||
             actor->GetMap() != &m_map || target->GetMap() != &m_map ||
-            actor->GetObjectGuid().GetRawValue() != context.bot.guid ||
-            actor->GetMapId() != context.snapshot.mapId ||
-            actor->GetInstanceId() != context.snapshot.instanceId ||
+            actor->GetObjectGuid().GetRawValue() != actorIdentity.guid ||
+            actor->GetMapId() != actorIdentity.mapId ||
+            actor->GetInstanceId() != actorIdentity.instanceId ||
             target->GetObjectGuid() != expected || actor->GetVictim() != target ||
-            actor->GetTargetGuid() != expected || targetGuid != context.bot.victimGuid)
+            actor->GetTargetGuid() != expected)
         {
             CoreCommandResult failed;
             failed.result = ActionResult::Impossible;

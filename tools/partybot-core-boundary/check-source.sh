@@ -644,6 +644,51 @@ if ! grep -Fq "InspectStopFollowing(CoreCommandActorIdentity const&, Guid) const
 fi
 echo "[CoreBoundary] PASS: StopFollowingAction is resolver-free; production and simulator hosts revalidate exact follow identity and preserve other movement."
 
+
+# MoveDistance transports only detached actor/movement facts; snapshot hostile
+# policy stays in Engine and owning-Map hosts own live Core validation.
+move_distance_action="$ROOT/src/game/PlayerBots/Engine/MoveDistanceAction.h"
+move_distance_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+move_distance_runtime_contract="$(sed -n '/virtual CoreCommandResult InspectMoveDistance(/,/virtual CoreCommandResult InspectChaseTarget(/p' "$command_runtime")"
+move_distance_production_block="$(sed -n '/PartyBotAI::InspectMoveDistance(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectChaseTarget(/p' "$partybot_ai_source")"
+move_distance_simulator_block="$(sed -n '/CoreCommandResult InspectMoveDistance(/,/CoreCommandResult InspectChaseTarget(/p' "$core_combat_simulator_source")"
+move_distance_test_adapter_block="$(sed -n '/CoreCommandResult InspectMoveDistance(/,/CoreCommandResult InspectChaseTarget(/p' "$move_distance_tests")"
+if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$move_distance_runtime_contract" ||
+   ! grep -Fq "CoreCommandMovementIdentity const&" <<<"$move_distance_runtime_contract" ||
+   grep -Fq "CoreCommandContext" <<<"$move_distance_runtime_contract" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$move_distance_production_block" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$move_distance_test_adapter_block" ||
+   ! grep -Fq "context.GetCoreCommandActorIdentity()" "$move_distance_action" ||
+   ! grep -Fq "context.GetCoreCommandMovementIdentity()" "$move_distance_action" ||
+   grep -nE "CoreCommandContext|GetCoreCommandContext" "$move_distance_action" ||
+   grep -nE "CoreCommandContext|context\." <<<"$move_distance_production_block" ||
+   grep -nE "CoreCommandContext|context\." <<<"$move_distance_simulator_block" ||
+   grep -nE "CoreCommandContext|context\." <<<"$move_distance_test_adapter_block" ||
+   ! grep -Fq "movementIdentity.chaseTargetGuid" <<<"$move_distance_production_block" ||
+   ! grep -Fq "movementIdentity.followTargetGuid" <<<"$move_distance_production_block" ||
+   ! grep -Fq "movementIdentity.followTarget.guid" <<<"$move_distance_production_block" ||
+   ! grep -Fq "movementIdentity.followTarget.online" <<<"$move_distance_production_block" ||
+   ! grep -Fq "movementIdentity.followTarget.alive" <<<"$move_distance_production_block" ||
+   ! grep -Fq "movementIdentity.chaseTargetGuid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "movementIdentity.followTargetGuid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "movementIdentity.followTarget.guid" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "motion->MoveDistance(target, distance)" <<<"$move_distance_production_block" ||
+   ! grep -Fq "motion->MoveDistance(target, distance)" <<<"$move_distance_simulator_block" ||
+   ! grep -Fq "observedMoveDistanceMovementIdentity.followTarget.groupId == snapshot.groupId" "$move_distance_tests" ||
+   ! grep -Fq "observedMoveDistanceActorIdentity.botMapId == bot.mapId" "$move_distance_tests"; then
+    echo "::error::MoveDistanceAction must send only detached actor/movement identities; production and simulator hosts must retain live owning-Map movement validation and native MoveDistance postconditions."
+    exit 1
+fi
+move_distance_runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$command_runtime" || true)"
+move_distance_host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
+if (( move_distance_runtime_context_count > 29 || move_distance_host_context_count > 30 )); then
+    echo "::error::MoveDistance decoupling ratchet regressed: CoreCommandRuntime=${move_distance_runtime_context_count}, PartyBotAI=${move_distance_host_context_count}."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: MoveDistanceAction transports detached Actor/Movement identity; Engine retains snapshot policy and owning-Map hosts retain live target/movement checks."
+
 # The Core-backed simulator host must implement the same GUID-only target
 # selection capability as PartyBotAI; the default fail-closed runtime methods
 # would otherwise make F64b and the MainTank handoff fixtures fail after the

@@ -61,8 +61,10 @@ protected:
         if (intent.result != ActionResult::Success) return intent;
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "move_distance_command_runtime_missing");
+        CoreCommandActorIdentity const actorIdentity = context.GetCoreCommandActorIdentity();
+        CoreCommandMovementIdentity const movementIdentity = context.GetCoreCommandMovementIdentity();
         return Convert(context.coreActionRuntime->InspectMoveDistance(
-            context.GetCoreCommandContext(), candidate.targetGuid, m_distance));
+            actorIdentity, movementIdentity, candidate.targetGuid, m_distance));
     }
     ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context, ActionCandidate const& candidate) override
@@ -71,13 +73,14 @@ protected:
         if (intent.result != ActionResult::Success) return intent;
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "move_distance_command_runtime_missing");
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity = context.GetCoreCommandActorIdentity();
+        CoreCommandMovementIdentity const movementIdentity = context.GetCoreCommandMovementIdentity();
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectMoveDistance(
-                commandContext, candidate.targetGuid, m_distance);
+                actorIdentity, movementIdentity, candidate.targetGuid, m_distance);
         if (inspected.result != ActionResult::Success) return Convert(inspected);
         return Convert(context.coreActionRuntime->StartMoveDistance(
-            commandContext, candidate.targetGuid, m_distance));
+            actorIdentity, movementIdentity, candidate.targetGuid, m_distance));
     }
 private:
     bool IsValidConfiguration() const

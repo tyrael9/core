@@ -102,6 +102,15 @@ struct CoreCommandGroupMemberIdentity
     bool alive = false;
 };
 
+// Detached movement facts required to validate an existing Chase or Follow.
+// This is a small value contract, not a view of the complete party snapshot.
+struct CoreCommandMovementIdentity
+{
+    Guid chaseTargetGuid = 0;
+    Guid followTargetGuid = 0;
+    CoreCommandGroupMemberIdentity followTarget;
+};
+
 // Scalar snapshot of the Engine-owned root cast being cancelled. It carries no
 // Spell pointer or Core runtime ID; the owning-Map host re-resolves the current
 // slot and verifies its live runtime correlation against these values.
@@ -177,6 +186,14 @@ struct DecisionContext {
             return {};
         return CoreCommandGroupMemberIdentity{member->guid, snapshot.groupId,
             member->mapId, member->instanceId, member->online, member->alive};
+    }
+    CoreCommandMovementIdentity GetCoreCommandMovementIdentity() const
+    {
+        CoreCommandMovementIdentity identity;
+        identity.chaseTargetGuid = bot.chaseTargetGuid;
+        identity.followTargetGuid = bot.followTargetGuid;
+        identity.followTarget = GetCoreCommandGroupMemberIdentity(bot.followTargetGuid);
+        return identity;
     }
     CoreCommandCastIdentity GetCoreCommandCastIdentity() const
     {

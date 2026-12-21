@@ -273,10 +273,12 @@ public:
         PartyBotEngine::CoreCommandGroupMemberIdentity const& memberIdentity,
         std::uint8_t formationSlot, float followDistance, float followAngle) final;
     PartyBotEngine::CoreCommandResult InspectMoveDistance(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
         PartyBotEngine::Guid targetGuid, float distance) const final;
     PartyBotEngine::CoreCommandResult StartMoveDistance(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
         PartyBotEngine::Guid targetGuid, float distance) final;
     PartyBotEngine::CoreCommandResult InspectChaseTarget(
         PartyBotEngine::CoreCommandContext const& context,

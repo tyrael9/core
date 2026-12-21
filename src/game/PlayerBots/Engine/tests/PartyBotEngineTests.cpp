@@ -1213,13 +1213,16 @@ public:
         return result;
     }
     CoreCommandResult InspectMoveDistance(
-        CoreCommandContext const& context, Guid targetGuid, float distance) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity,
+        Guid targetGuid, float distance) const override
     {
         ++moveDistanceInspectCalls;
         observedMoveDistanceGuid = targetGuid;
-        observedMoveDistanceBotGuid = context.bot.guid;
-        observedMoveDistanceMapId = context.snapshot.mapId;
-        observedMoveDistanceNowMs = context.nowMs;
+        observedMoveDistanceBotGuid = actorIdentity.guid;
+        observedMoveDistanceMapId = actorIdentity.mapId;
+        observedMoveDistanceActorIdentity = actorIdentity;
+        observedMoveDistanceMovementIdentity = movementIdentity;
         observedMoveDistanceDistance = distance;
         CoreCommandResult result;
         result.result = moveDistanceInspectResult;
@@ -1227,13 +1230,18 @@ public:
         return result;
     }
     CoreCommandResult StartMoveDistance(
-        CoreCommandContext const& context, Guid targetGuid, float distance) override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity,
+        Guid targetGuid, float distance) override
     {
         ++moveDistanceStartCalls;
         startedMoveDistanceGuid = targetGuid;
-        startedMoveDistanceBotGuid = context.bot.guid;
+        startedMoveDistanceBotGuid = actorIdentity.guid;
+        startedMoveDistanceActorIdentity = actorIdentity;
+        startedMoveDistanceMovementIdentity = movementIdentity;
         startedMoveDistanceDistance = distance;
-        CoreCommandResult const current = InspectMoveDistance(context, targetGuid, distance);
+        CoreCommandResult const current =
+            InspectMoveDistance(actorIdentity, movementIdentity, targetGuid, distance);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1605,10 +1613,13 @@ public:
     mutable Guid observedMoveDistanceGuid = 0;
     mutable Guid observedMoveDistanceBotGuid = 0;
     mutable std::uint32_t observedMoveDistanceMapId = 0;
-    mutable std::uint32_t observedMoveDistanceNowMs = 0;
+    mutable CoreCommandActorIdentity observedMoveDistanceActorIdentity;
+    mutable CoreCommandMovementIdentity observedMoveDistanceMovementIdentity;
     mutable float observedMoveDistanceDistance = 0.0f;
     Guid startedMoveDistanceGuid = 0;
     Guid startedMoveDistanceBotGuid = 0;
+    CoreCommandActorIdentity startedMoveDistanceActorIdentity;
+    CoreCommandMovementIdentity startedMoveDistanceMovementIdentity;
     float startedMoveDistanceDistance = 0.0f;
     mutable std::uint32_t chaseTargetInspectCalls = 0;
     std::uint32_t chaseTargetStartCalls = 0;
@@ -2195,10 +2206,19 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
     bot.alive = true;
     bot.isPlayerBot = true;
     bot.victimGuid = 27;
+    bot.chaseTargetGuid = 27;
+    bot.followTargetGuid = 18;
     bot.x = 0.0f;
     bot.y = 6.0f;
     bot.z = 4.0f;
     snapshot.members.push_back(bot);
+    PartyMemberSnapshot followMember;
+    followMember.guid = 18;
+    followMember.mapId = snapshot.mapId;
+    followMember.instanceId = snapshot.instanceId;
+    followMember.online = true;
+    followMember.alive = true;
+    snapshot.members.push_back(followMember);
     HostileSnapshot hostile;
     hostile.guid = 27;
     hostile.alive = true;
@@ -2229,10 +2249,28 @@ void TestMoveDistanceActionUsesResolverFreeCommand()
     assert(runtime.observedMoveDistanceGuid == hostile.guid);
     assert(runtime.observedMoveDistanceBotGuid == bot.guid);
     assert(runtime.observedMoveDistanceMapId == snapshot.mapId);
-    assert(runtime.observedMoveDistanceNowMs == context.nowMs);
+    assert(runtime.observedMoveDistanceActorIdentity.guid == bot.guid);
+    assert(runtime.observedMoveDistanceActorIdentity.mapId == snapshot.mapId);
+    assert(runtime.observedMoveDistanceActorIdentity.instanceId == snapshot.instanceId);
+    assert(runtime.observedMoveDistanceActorIdentity.botMapId == bot.mapId);
+    assert(runtime.observedMoveDistanceActorIdentity.botInstanceId == bot.instanceId);
+    assert(runtime.observedMoveDistanceActorIdentity.online);
+    assert(runtime.observedMoveDistanceActorIdentity.alive);
+    assert(runtime.observedMoveDistanceMovementIdentity.chaseTargetGuid == bot.chaseTargetGuid);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTargetGuid == bot.followTargetGuid);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.guid == followMember.guid);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.groupId == snapshot.groupId);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.mapId == snapshot.mapId);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.instanceId == snapshot.instanceId);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.online);
+    assert(runtime.observedMoveDistanceMovementIdentity.followTarget.alive);
     assert(std::fabs(runtime.observedMoveDistanceDistance - 9.5f) < 0.0001f);
     assert(runtime.startedMoveDistanceGuid == hostile.guid);
     assert(runtime.startedMoveDistanceBotGuid == bot.guid);
+    assert(runtime.startedMoveDistanceActorIdentity.guid == bot.guid);
+    assert(runtime.startedMoveDistanceMovementIdentity.chaseTargetGuid == bot.chaseTargetGuid);
+    assert(runtime.startedMoveDistanceMovementIdentity.followTargetGuid == bot.followTargetGuid);
+    assert(runtime.startedMoveDistanceMovementIdentity.followTarget.guid == followMember.guid);
     assert(std::fabs(runtime.startedMoveDistanceDistance - 9.5f) < 0.0001f);
 
     candidate.actionId = 723;

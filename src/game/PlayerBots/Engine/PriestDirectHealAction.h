@@ -265,6 +265,17 @@ private:
             observedRecipient->partition != observedOwner->partition)
             return false;
 
+        CoreCommandDirectHealIdentity const commandIdentity =
+            context.GetCoreCommandDirectHealIdentity(
+                candidate.targetGuid, candidate.spellId);
+        if (!commandIdentity.actor.actor.guid ||
+            !commandIdentity.actor.groupId ||
+            !commandIdentity.actor.groupLifetimeGeneration ||
+            !commandIdentity.recipient.guid ||
+            commandIdentity.recipient.groupId != group.coreGroupId ||
+            commandIdentity.spellId != candidate.spellId)
+            return false;
+
         MemberBindingGeneration const ownerBinding =
             observedOwner->mapObservation.bindingGeneration;
         authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(group);
@@ -278,8 +289,7 @@ private:
         if (bindResult != AuthorityResult::Accepted)
             return false;
 
-        identity.command = context.GetCoreCommandDirectHealIdentity(
-            candidate.targetGuid, candidate.spellId);
+        identity.command = commandIdentity;
         identity.group = group;
         identity.membership = boundAssignment.lifecycle.membership;
         identity.assignmentId = boundAssignment.lifecycle.id;
@@ -287,7 +297,28 @@ private:
         identity.ownerBinding = boundAssignment.ownerBinding;
         identity.ownerGuid = boundAssignment.lifecycle.ownerGuid;
         identity.actionId = candidate.actionId;
-        return identity.IsValid();
+        if (identity.IsValid())
+            return true;
+
+        // Do not strand a bound InFlight assignment if the detached receipt
+        // unexpectedly fails its own contract after the authority transition.
+        AssignmentEvent rejected;
+        rejected.kind = AssignmentEventKind::CoreActionRejected;
+        rejected.group = boundAssignment.lifecycle.group;
+        rejected.membership = boundAssignment.lifecycle.membership;
+        rejected.hasEncounter = boundAssignment.lifecycle.hasEncounter;
+        rejected.encounter = boundAssignment.lifecycle.encounter;
+        rejected.id = boundAssignment.lifecycle.id;
+        rejected.generation = boundAssignment.lifecycle.generation;
+        rejected.actorGuid = context.bot.guid;
+        rejected.actorBinding = boundAssignment.ownerBinding;
+        rejected.actionId = candidate.actionId;
+        rejected.actionTargetGuid = candidate.targetGuid;
+        rejected.actionSpellId = candidate.spellId;
+        rejected.nowMs = context.nowMs;
+        authority->ApplyEvent(rejected);
+        identity = CoreCommandDirectHealStartIdentity();
+        return false;
     }
 
     static ActionExecutionResult Reject(char const* reason)

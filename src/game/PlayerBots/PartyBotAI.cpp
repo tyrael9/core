@@ -1772,8 +1772,9 @@ bool PartyBotAI::StartDirectHeal(
         return false;
 
     Map* const map = me->GetMap();
-    Unit* const target = map
+    Unit* const targetUnit = map
         ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
     SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
     if (!target || !spell || target->GetGroup() != coreGroup ||
         target->GetMap() != map ||

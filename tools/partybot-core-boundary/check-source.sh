@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 11 || "$host_context_count" -ne 12 ]]; then
-    echo "::error::Warrior self-action decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 11/12."
+if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
+    echo "::error::Warrior command decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 8/9."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."

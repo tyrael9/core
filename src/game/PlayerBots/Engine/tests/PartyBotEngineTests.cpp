@@ -8019,6 +8019,14 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     assert(action.IsPossible(context, candidate, reason));
     assert(action.IsUseful(context, candidate, reason));
 
+    DecisionContext const freshnessBoundaryContext(
+        f.snapshot, f.bot, f.coordinator, 1250);
+    assert(action.IsPossible(freshnessBoundaryContext, candidate, reason));
+    DecisionContext const staleSnapshotContext(
+        f.snapshot, f.bot, f.coordinator, 1251);
+    assert(!action.IsPossible(staleSnapshotContext, candidate, reason));
+    assert(reason == "priest_smite_direct_damage_snapshot_stale");
+
     ThreatImpactEstimate const estimate =
         action.EstimateThreatImpact(context, candidate);
     assert(estimate.completeness == ThreatImpactCompleteness::Complete);

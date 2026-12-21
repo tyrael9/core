@@ -59,6 +59,13 @@ public:
             return false;
         }
 
+        if (static_cast<std::uint32_t>(
+                context.nowMs - context.snapshot.capturedAtMs) > 250u)
+        {
+            reason = "priest_smite_direct_damage_snapshot_stale";
+            return false;
+        }
+
         PartyMemberSnapshot const* mainTank = nullptr;
         std::size_t mainTankMatches = 0;
         for (PartyMemberSnapshot const& member : context.snapshot.members)

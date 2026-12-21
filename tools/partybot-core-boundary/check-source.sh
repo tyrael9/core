@@ -1156,6 +1156,7 @@ echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identi
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
 direct_damage_runtime_block="$(sed -n '/virtual bool CanCastDirectDamage(/,/virtual bool StartDirectDamage(/p' "$command_runtime")"
 direct_damage_preflight_block="$(sed -n '/PartyBotAI::GetDirectDamagePreflightRejectionReason(/,/^}/p' "$partybot_ai_source")"
+direct_damage_possible_block="$(sed -n '/    bool IsPossible(/,/    bool IsUseful(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
 direct_damage_validate_block="$(sed -n '/ActionExecutionResult ValidateCoreCommand(/,/ActionExecutionResult ExecuteCoreCommand(/p' "$ROOT/src/game/PlayerBots/Engine/PriestSmiteDirectDamageAction.h")"
 if ! grep -Fq "struct CoreCommandDirectDamageIdentity" "$direct_damage_identity_header" ||
    ! grep -Fq "CoreCommandGroupActorIdentity actor;" "$direct_damage_identity_header" ||
@@ -1172,6 +1173,10 @@ if ! grep -Fq "struct CoreCommandDirectDamageIdentity" "$direct_damage_identity_
    grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_damage_preflight_block" ||
    ! grep -Fq "GetCoreCommandDirectDamageIdentity(" <<<"$direct_damage_validate_block" ||
    grep -Fq "CoreCommandContext" <<<"$direct_damage_validate_block" ||
+   ! grep -Fq "static_cast<std::uint32_t>(" <<<"$direct_damage_possible_block" ||
+   ! grep -Fq "context.nowMs - context.snapshot.capturedAtMs) > 250u" <<<"$direct_damage_possible_block" ||
+   ! grep -Fq 'priest_smite_direct_damage_snapshot_stale' <<<"$direct_damage_possible_block" ||
+   grep -Fq "capturedAtMs" <<<"$direct_damage_preflight_block" ||
    ! grep -Fq "context.GetCoreCommandDirectDamageIdentity(" "$core_combat_simulator_source"; then
     echo "::error::DirectDamage live preflight must receive detached actor/Group/target identity; snapshot policy remains in Engine and live Core checks remain on the owning Map."
     exit 1

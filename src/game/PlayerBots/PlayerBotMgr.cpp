@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Policies/SingletonImp.h"
 #include "PlayerBotMgr.h"
+#include "RandomBotRefreshSchedule.h"
 #include "PartyBotDamageObserver.h"
 #include "PartyBotMapObserver.h"
 #include "ObjectMgr.h"
@@ -85,7 +86,9 @@ void PlayerBotMgr::LoadConfig()
     m_confEnableRandomBots = sConfig.GetBoolDefault("RandomBot.Enable", false);
     m_confMinRandomBots = sConfig.GetIntDefault("RandomBot.MinBots", 3);
     m_confMaxRandomBots = sConfig.GetIntDefault("RandomBot.MaxBots", 10);
-    m_confRandomBotsRefresh = sConfig.GetIntDefault("RandomBot.Refresh", 60000);
+    int32 const randomBotRefreshMs = sConfig.GetIntDefault("RandomBot.Refresh", 60000);
+    m_confRandomBotsRefresh = MaNGOS::NormalizeRandomBotRefreshInterval(randomBotRefreshMs);
+    m_lastBotsRefresh = m_elapsedTime;
     m_confAllowSaving = sConfig.GetBoolDefault("PlayerBot.AllowSaving", false);
     m_confDebug = sConfig.GetBoolDefault("PlayerBot.Debug", false);
     m_confUpdateDiff = sConfig.GetIntDefault("PlayerBot.UpdateMs", 10000);
@@ -140,6 +143,7 @@ void PlayerBotMgr::Load()
 
     // 2- Configuration
     LoadConfig();
+    LoadHostConfig();
 
     // 3- Load usable account ID
     std::unique_ptr<QueryResult> result = LoginDatabase.PQuery(
@@ -445,7 +449,8 @@ void PlayerBotMgr::Update(uint32 diff)
 
     if (m_confEnableRandomBots)
     {
-        uint32 updatesCount = (m_elapsedTime - m_lastBotsRefresh) / m_confRandomBotsRefresh;
+        uint32 updatesCount = MaNGOS::CountDueRandomBotRefreshes(
+            m_elapsedTime, m_lastBotsRefresh, m_confRandomBotsRefresh);
         for (uint32 i = 0; i < updatesCount; ++i)
         {
             AddOrRemoveBot();

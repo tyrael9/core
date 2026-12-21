@@ -3167,7 +3167,8 @@ AHBot.itemcount = 50
 #        Default: 0
 #
 #    RandomBot.Refresh
-#        How often the the server will check if there are enough bots spawned.
+#        How often the server will check if there are enough bots spawned.
+#        Set to 0 or a negative value to disable periodic random-Bot balancing.
 #        Default: 60000 (1 minute)
 #
 #    PlayerBot.AllowSaving

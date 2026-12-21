@@ -2406,3 +2406,34 @@ if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Group lifetime generation is atomic, monotonic, non-wrapping, zero-invalid on exhaustion, and covered by sequential/concurrent regression tests."
+
+
+# Reloaded PlayerBot host config treats a nonpositive RandomBot.Refresh as a
+# disabled periodic schedule; the pure helper prevents unsigned divide-by-zero.
+random_bot_refresh_header="$ROOT/src/game/PlayerBots/RandomBotRefreshSchedule.h"
+random_bot_refresh_test="$ROOT/src/game/PlayerBots/tests/RandomBotRefreshScheduleTests.cpp"
+random_bot_refresh_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+random_bot_refresh_config="$ROOT/src/mangosd/mangosd.conf.dist.in"
+random_bot_manager_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+random_bot_manager_load_block="$(sed -n '/void PlayerBotMgr::LoadConfig()/,/void PlayerBotMgr::LoadHostConfig()/p' "$random_bot_manager_source")"
+random_bot_manager_load_path="$(sed -n '/void PlayerBotMgr::Load()/,/void PlayerBotMgr::FlushEncounterTracesForShutdown()/p' "$random_bot_manager_source")"
+random_bot_manager_update_block="$(sed -n '/void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$random_bot_manager_source")"
+if ! grep -Fq "NormalizeRandomBotRefreshInterval" "$random_bot_refresh_header" ||
+   ! grep -Fq "configuredMs > 0" "$random_bot_refresh_header" ||
+   ! grep -Fq "CountDueRandomBotRefreshes" "$random_bot_refresh_header" ||
+   ! grep -Fq "refreshIntervalMs" "$random_bot_refresh_header" ||
+   ! grep -Fq "return 0u;" "$random_bot_refresh_header" ||
+   ! grep -Fq "NormalizeRandomBotRefreshInterval(randomBotRefreshMs)" <<<"$random_bot_manager_load_block" ||
+   ! grep -Fq "m_lastBotsRefresh = m_elapsedTime" <<<"$random_bot_manager_load_block" ||
+   ! grep -Fq "LoadHostConfig();" <<<"$random_bot_manager_load_path" ||
+   ! grep -Fq "CountDueRandomBotRefreshes(" <<<"$random_bot_manager_update_block" ||
+   grep -Fq "/ m_confRandomBotsRefresh" <<<"$random_bot_manager_update_block" ||
+   ! grep -Fq "0 or a negative value to disable periodic random-Bot balancing" "$random_bot_refresh_config" ||
+   ! grep -Fq "TestNonpositiveRefreshIntervalsDisablePeriodicBalancing" "$random_bot_refresh_test" ||
+   ! grep -Fq "TestPositiveRefreshIntervalsRemainMilliseconds" "$random_bot_refresh_test" ||
+   ! grep -Fq "TestRefreshSchedulePreservesUnsignedElapsedWrap" "$random_bot_refresh_test" ||
+   ! grep -Fq "RandomBotRefreshScheduleTests.cpp" "$random_bot_refresh_runner"; then
+    echo "::error::PlayerBotMgr reload must refresh host config; nonpositive RandomBot.Refresh must disable periodic balancing without division by zero and must be covered by pure tests."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr::Load reloads host config; nonpositive RandomBot.Refresh is disabled safely and covered by pure schedule tests."

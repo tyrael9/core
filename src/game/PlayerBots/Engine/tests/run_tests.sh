@@ -10,7 +10,8 @@ OUT_RAID_CANDIDATES="$(mktemp /tmp/partybot-raid-candidates-tests.XXXXXX)"
 OUT_DAMAGE_OBSERVER="$(mktemp /tmp/player-damage-observer-tests.XXXXXX)"
 OUT_DAMAGE_ADAPTER="$(mktemp /tmp/partybot-damage-adapter-tests.XXXXXX)"
 OUT_GROUP_LIFETIME="$(mktemp /tmp/group-lifetime-generation-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME"' EXIT
+OUT_RANDOM_REFRESH="$(mktemp /tmp/random-bot-refresh-schedule-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -65,3 +66,9 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     "$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp" \
     -o "$OUT_GROUP_LIFETIME"
 "$OUT_GROUP_LIFETIME"
+
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game/PlayerBots" \
+    "$ROOT/src/game/PlayerBots/tests/RandomBotRefreshScheduleTests.cpp" \
+    -o "$OUT_RANDOM_REFRESH"
+"$OUT_RANDOM_REFRESH"

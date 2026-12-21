@@ -73,8 +73,12 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible,
                           "chase_target_command_runtime_missing");
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
+        CoreCommandMovementIdentity const movementIdentity =
+            context.GetCoreCommandMovementIdentity();
         return Convert(context.coreActionRuntime->InspectChaseTarget(
-            context.GetCoreCommandContext(), candidate.targetGuid,
+            actorIdentity, movementIdentity, candidate.targetGuid,
             m_chaseDistance, m_chaseAngle));
     }
 
@@ -88,15 +92,18 @@ protected:
             return Reject(ActionResult::Impossible,
                           "chase_target_command_runtime_missing");
 
-        CoreCommandContext const commandContext = context.GetCoreCommandContext();
+        CoreCommandActorIdentity const actorIdentity =
+            context.GetCoreCommandActorIdentity();
+        CoreCommandMovementIdentity const movementIdentity =
+            context.GetCoreCommandMovementIdentity();
         CoreCommandResult const inspected =
             context.coreActionRuntime->InspectChaseTarget(
-                commandContext, candidate.targetGuid,
+                actorIdentity, movementIdentity, candidate.targetGuid,
                 m_chaseDistance, m_chaseAngle);
         if (inspected.result != ActionResult::Success)
             return Convert(inspected);
         return Convert(context.coreActionRuntime->StartChaseTarget(
-            commandContext, candidate.targetGuid,
+            actorIdentity, movementIdentity, candidate.targetGuid,
             m_chaseDistance, m_chaseAngle));
     }
 

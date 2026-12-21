@@ -84,7 +84,8 @@ public:
     // Engine supplies the victim GUID and scalar movement geometry only.
     // The owning-Map host owns live validation and the ordinary MoveChase call.
     virtual CoreCommandResult InspectChaseTarget(
-        CoreCommandContext const&, Guid, float, float) const
+        CoreCommandActorIdentity const&, CoreCommandMovementIdentity const&,
+        Guid, float, float) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
@@ -92,7 +93,8 @@ public:
         return result;
     }
     virtual CoreCommandResult StartChaseTarget(
-        CoreCommandContext const&, Guid, float, float)
+        CoreCommandActorIdentity const&, CoreCommandMovementIdentity const&,
+        Guid, float, float)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

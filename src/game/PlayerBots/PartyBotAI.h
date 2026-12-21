@@ -281,11 +281,13 @@ public:
         PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
         PartyBotEngine::Guid targetGuid, float distance) final;
     PartyBotEngine::CoreCommandResult InspectChaseTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
         PartyBotEngine::Guid targetGuid, float chaseDistance,
         float chaseAngle) const final;
     PartyBotEngine::CoreCommandResult StartChaseTarget(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
+        PartyBotEngine::CoreCommandMovementIdentity const& movementIdentity,
         PartyBotEngine::Guid targetGuid, float chaseDistance,
         float chaseAngle) final;
     PartyBotEngine::CoreCommandResult InspectStopChase(

@@ -693,6 +693,57 @@ if (( move_distance_runtime_context_count > 29 || move_distance_host_context_cou
 fi
 echo "[CoreBoundary] PASS: MoveDistanceAction transports detached Actor/Movement identity; Engine retains snapshot policy and owning-Map hosts retain live target/movement checks."
 
+# ChaseTarget uses the same narrow movement value as MoveDistance. Snapshot
+# hostility remains Engine policy; the hosts only consume detached actor/follow
+# identity, re-resolve live objects on their owning Map and invoke native Chase.
+chase_target_action="$ROOT/src/game/PlayerBots/Engine/ChaseTargetAction.h"
+chase_target_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+chase_target_runtime_contract="$(sed -n '/virtual CoreCommandResult InspectChaseTarget(/,/virtual CoreCommandResult InspectStopChase(/p' "$command_runtime")"
+chase_target_production_block="$(sed -n '/PartyBotAI::InspectChaseTarget(/,/PartyBotEngine::CoreCommandResult PartyBotAI::InspectStopChase(/p' "$partybot_ai_source")"
+chase_target_simulator_block="$(sed -n '/CoreCommandResult InspectChaseTarget(/,/CoreCommandResult InspectStopChase(/p' "$core_combat_simulator_source")"
+chase_target_test_adapter_block="$(sed -n '/CoreCommandResult InspectChaseTarget(/,/CoreCommandResult InspectStopChase(/p' "$chase_target_tests")"
+if ! grep -Fq "CoreCommandActorIdentity const&" <<<"$chase_target_runtime_contract" ||
+   ! grep -Fq "CoreCommandMovementIdentity const&" <<<"$chase_target_runtime_contract" ||
+   grep -Fq "CoreCommandContext" <<<"$chase_target_runtime_contract" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$chase_target_production_block" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$chase_target_production_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "CoreCommandActorIdentity const& actorIdentity" <<<"$chase_target_test_adapter_block" ||
+   ! grep -Fq "CoreCommandMovementIdentity const& movementIdentity" <<<"$chase_target_test_adapter_block" ||
+   ! grep -Fq "context.GetCoreCommandActorIdentity()" "$chase_target_action" ||
+   ! grep -Fq "context.GetCoreCommandMovementIdentity()" "$chase_target_action" ||
+   grep -nE "CoreCommandContext|GetCoreCommandContext|HostileSnapshot" "$chase_target_action" ||
+   grep -nE "CoreCommandContext|context\.|HostileSnapshot" <<<"$chase_target_production_block" ||
+   grep -nE "CoreCommandContext|context\.|HostileSnapshot" <<<"$chase_target_simulator_block" ||
+   grep -nE "CoreCommandContext|context\." <<<"$chase_target_test_adapter_block" ||
+   ! grep -Fq "movementIdentity.followTargetGuid != followGuid" <<<"$chase_target_production_block" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$chase_target_production_block" ||
+   ! grep -Fq "followMember.guid != followGuid" <<<"$chase_target_production_block" ||
+   ! grep -Fq "followMember.online" <<<"$chase_target_production_block" ||
+   ! grep -Fq "followMember.alive" <<<"$chase_target_production_block" ||
+   ! grep -Fq "movementIdentity.followTargetGuid != followGuid" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity const& followMember" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "followMember.guid != followGuid" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "followMember.online" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "followMember.alive" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "motion->MoveChase(target, chaseDistance, chaseAngle)" <<<"$chase_target_production_block" ||
+   ! grep -Fq "motion->MoveChase(target, chaseDistance, chaseAngle)" <<<"$chase_target_simulator_block" ||
+   ! grep -Fq "observedChaseTargetMovementIdentity.followTarget.groupId == snapshot.groupId" "$chase_target_tests"; then
+    echo "::error::ChaseTarget must transport detached Actor/Movement identity; owning-Map production and simulator hosts must retain live target, Follow identity and native Chase postconditions."
+    exit 1
+fi
+chase_target_runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$command_runtime" || true)"
+chase_target_host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
+if (( chase_target_runtime_context_count > 27 || chase_target_host_context_count > 28 )); then
+    echo "::error::ChaseTarget decoupling ratchet regressed: CoreCommandRuntime=${chase_target_runtime_context_count}, PartyBotAI=${chase_target_host_context_count}."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: ChaseTargetAction transports detached Actor/Movement identity; snapshot hostility stays in Engine and owning-Map hosts retain native Chase/follow validation."
+
+
 # The Core-backed simulator host must implement the same GUID-only target
 # selection capability as PartyBotAI; the default fail-closed runtime methods
 # would otherwise make F64b and the MainTank handoff fixtures fail after the

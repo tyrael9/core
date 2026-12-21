@@ -1250,14 +1250,14 @@ public:
         return result;
     }
     CoreCommandResult InspectChaseTarget(
-        CoreCommandContext const& context, Guid targetGuid,
-        float chaseDistance, float chaseAngle) const override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity,
+        Guid targetGuid, float chaseDistance, float chaseAngle) const override
     {
         ++chaseTargetInspectCalls;
         observedChaseTargetGuid = targetGuid;
-        observedChaseTargetBotGuid = context.bot.guid;
-        observedChaseTargetMapId = context.snapshot.mapId;
-        observedChaseTargetNowMs = context.nowMs;
+        observedChaseTargetActorIdentity = actorIdentity;
+        observedChaseTargetMovementIdentity = movementIdentity;
         observedChaseTargetDistance = chaseDistance;
         observedChaseTargetAngle = chaseAngle;
         CoreCommandResult result;
@@ -1266,16 +1266,19 @@ public:
         return result;
     }
     CoreCommandResult StartChaseTarget(
-        CoreCommandContext const& context, Guid targetGuid,
-        float chaseDistance, float chaseAngle) override
+        CoreCommandActorIdentity const& actorIdentity,
+        CoreCommandMovementIdentity const& movementIdentity,
+        Guid targetGuid, float chaseDistance, float chaseAngle) override
     {
         ++chaseTargetStartCalls;
         startedChaseTargetGuid = targetGuid;
-        startedChaseTargetBotGuid = context.bot.guid;
+        startedChaseTargetActorIdentity = actorIdentity;
+        startedChaseTargetMovementIdentity = movementIdentity;
         startedChaseTargetDistance = chaseDistance;
         startedChaseTargetAngle = chaseAngle;
         CoreCommandResult const current = InspectChaseTarget(
-            context, targetGuid, chaseDistance, chaseAngle);
+            actorIdentity, movementIdentity, targetGuid,
+            chaseDistance, chaseAngle);
         if (current.result != ActionResult::Success)
             return current;
         CoreCommandResult result;
@@ -1629,13 +1632,13 @@ public:
     char const* chaseTargetStartReason =
         "chase_target_core_movement_request_accepted";
     mutable Guid observedChaseTargetGuid = 0;
-    mutable Guid observedChaseTargetBotGuid = 0;
-    mutable std::uint32_t observedChaseTargetMapId = 0;
-    mutable std::uint32_t observedChaseTargetNowMs = 0;
+    mutable CoreCommandActorIdentity observedChaseTargetActorIdentity;
+    mutable CoreCommandMovementIdentity observedChaseTargetMovementIdentity;
     mutable float observedChaseTargetDistance = 0.0f;
     mutable float observedChaseTargetAngle = 0.0f;
     Guid startedChaseTargetGuid = 0;
-    Guid startedChaseTargetBotGuid = 0;
+    CoreCommandActorIdentity startedChaseTargetActorIdentity;
+    CoreCommandMovementIdentity startedChaseTargetMovementIdentity;
     float startedChaseTargetDistance = 0.0f;
     float startedChaseTargetAngle = 0.0f;
     mutable std::uint32_t stopChaseInspectCalls = 0;
@@ -2313,7 +2316,16 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     bot.alive = true;
     bot.isPlayerBot = true;
     bot.victimGuid = 26;
+    bot.chaseTargetGuid = 29;
+    bot.followTargetGuid = 28;
     snapshot.members.push_back(bot);
+    PartyMemberSnapshot followMember;
+    followMember.guid = 28;
+    followMember.mapId = snapshot.mapId;
+    followMember.instanceId = snapshot.instanceId;
+    followMember.online = true;
+    followMember.alive = true;
+    snapshot.members.push_back(followMember);
 
     HostileSnapshot hostile;
     hostile.guid = 26;
@@ -2339,13 +2351,27 @@ void TestChaseTargetActionUsesResolverFreeCommand()
     assert(runtime.chaseTargetInspectCalls == 3);
     assert(runtime.chaseTargetStartCalls == 1);
     assert(runtime.observedChaseTargetGuid == hostile.guid);
-    assert(runtime.observedChaseTargetBotGuid == bot.guid);
-    assert(runtime.observedChaseTargetMapId == snapshot.mapId);
-    assert(runtime.observedChaseTargetNowMs == context.nowMs);
+    assert(runtime.observedChaseTargetActorIdentity.guid == bot.guid);
+    assert(runtime.observedChaseTargetActorIdentity.mapId == snapshot.mapId);
+    assert(runtime.observedChaseTargetActorIdentity.instanceId == snapshot.instanceId);
+    assert(runtime.observedChaseTargetActorIdentity.botMapId == bot.mapId);
+    assert(runtime.observedChaseTargetActorIdentity.botInstanceId == bot.instanceId);
+    assert(runtime.observedChaseTargetActorIdentity.online == bot.online);
+    assert(runtime.observedChaseTargetActorIdentity.alive == bot.alive);
+    assert(runtime.observedChaseTargetMovementIdentity.chaseTargetGuid == bot.chaseTargetGuid);
+    assert(runtime.observedChaseTargetMovementIdentity.followTargetGuid == bot.followTargetGuid);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.guid == followMember.guid);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.groupId == snapshot.groupId);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.mapId == followMember.mapId);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.instanceId == followMember.instanceId);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.online == followMember.online);
+    assert(runtime.observedChaseTargetMovementIdentity.followTarget.alive == followMember.alive);
     assert(std::fabs(runtime.observedChaseTargetDistance - 1.75f) < 0.0001f);
     assert(std::fabs(runtime.observedChaseTargetAngle - 0.35f) < 0.0001f);
     assert(runtime.startedChaseTargetGuid == hostile.guid);
-    assert(runtime.startedChaseTargetBotGuid == bot.guid);
+    assert(runtime.startedChaseTargetActorIdentity.guid == bot.guid);
+    assert(runtime.startedChaseTargetMovementIdentity.followTarget.guid == followMember.guid);
+    assert(runtime.startedChaseTargetMovementIdentity.followTarget.groupId == snapshot.groupId);
     assert(std::fabs(runtime.startedChaseTargetDistance - 1.75f) < 0.0001f);
     assert(std::fabs(runtime.startedChaseTargetAngle - 0.35f) < 0.0001f);
 

@@ -367,25 +367,33 @@ public:
 class MockWarriorLastStandRuntime final : public CoreCommandRuntime
 {
 public:
-
     char const* GetWarriorLastStandPreflightRejectionReason(
-        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
-        if (!targetGuid || spellId != WarriorLastStandSpellId)
+        lastIdentity = identity;
+        if (!identity.actor.guid || !identity.groupId ||
+            !identity.groupLifetimeGeneration || targetGuid != identity.actor.guid ||
+            spellId != WarriorLastStandSpellId)
             return "warrior_last_stand_identity_invalid";
         return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
     }
 
     bool StartWarriorLastStand(
-        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) override
     {
         ++startCount;
-        return targetGuid && spellId == WarriorLastStandSpellId && startSucceeds;
+        lastIdentity = identity;
+        return identity.actor.guid && identity.groupId &&
+            identity.groupLifetimeGeneration && targetGuid == identity.actor.guid &&
+            spellId == WarriorLastStandSpellId && startSucceeds;
     }
 
     std::string rejectionReason;
     bool startSucceeds = true;
+    mutable CoreCommandGroupActorIdentity lastIdentity;
     mutable std::uint32_t preflightCount = 0;
     std::uint32_t startCount = 0;
 };
@@ -394,35 +402,69 @@ class MockWarriorShieldBlockRuntime final : public CoreCommandRuntime
 {
 public:
     char const* GetWarriorShieldBlockPreflightRejectionReason(
-        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
-        if (!targetGuid || spellId != WarriorShieldBlockSpellId) return "warrior_shield_block_identity_invalid";
+        lastIdentity = identity;
+        if (!identity.actor.guid || !identity.groupId ||
+            !identity.groupLifetimeGeneration || targetGuid != identity.actor.guid ||
+            spellId != WarriorShieldBlockSpellId)
+            return "warrior_shield_block_identity_invalid";
         return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
     }
-    bool StartWarriorShieldBlock(CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
-    { ++startCount; return targetGuid && spellId == WarriorShieldBlockSpellId && startSucceeds; }
-    std::string rejectionReason; bool startSucceeds = true;
-    mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
+
+    bool StartWarriorShieldBlock(
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) override
+    {
+        ++startCount;
+        lastIdentity = identity;
+        return identity.actor.guid && identity.groupId &&
+            identity.groupLifetimeGeneration && targetGuid == identity.actor.guid &&
+            spellId == WarriorShieldBlockSpellId && startSucceeds;
+    }
+
+    std::string rejectionReason;
+    bool startSucceeds = true;
+    mutable CoreCommandGroupActorIdentity lastIdentity;
+    mutable std::uint32_t preflightCount = 0;
+    std::uint32_t startCount = 0;
 };
 
 class MockWarriorShieldWallRuntime final : public CoreCommandRuntime
 {
 public:
     char const* GetWarriorShieldWallPreflightRejectionReason(
-        CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) const override
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
-        if (!targetGuid || spellId != WarriorShieldWallSpellId)
+        lastIdentity = identity;
+        if (!identity.actor.guid || !identity.groupId ||
+            !identity.groupLifetimeGeneration || targetGuid != identity.actor.guid ||
+            spellId != WarriorShieldWallSpellId)
             return "warrior_shield_wall_identity_invalid";
         return rejectionReason.empty() ? nullptr : rejectionReason.c_str();
     }
-    bool StartWarriorShieldWall(CoreCommandContext const&, Guid targetGuid, std::uint32_t spellId) override
-    { ++startCount; return targetGuid && spellId == WarriorShieldWallSpellId && startSucceeds; }
-    std::string rejectionReason; bool startSucceeds = true;
-    mutable std::uint32_t preflightCount = 0; std::uint32_t startCount = 0;
-};
 
+    bool StartWarriorShieldWall(
+        CoreCommandGroupActorIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) override
+    {
+        ++startCount;
+        lastIdentity = identity;
+        return identity.actor.guid && identity.groupId &&
+            identity.groupLifetimeGeneration && targetGuid == identity.actor.guid &&
+            spellId == WarriorShieldWallSpellId && startSucceeds;
+    }
+
+    std::string rejectionReason;
+    bool startSucceeds = true;
+    mutable CoreCommandGroupActorIdentity lastIdentity;
+    mutable std::uint32_t preflightCount = 0;
+    std::uint32_t startCount = 0;
+};
 
 class CapturePointMovementTerminalListener final : public PointMovementTerminalListener {
 public:
@@ -10364,6 +10406,8 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
 {
     PartySnapshot snapshot;
     snapshot.groupId = 904;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 9041;
     snapshot.mapId = 33;
     snapshot.instanceId = 101;
     snapshot.epoch = 9040;
@@ -10405,6 +10449,9 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
     std::string reason;
     assert(action.IsPossible(context, candidate, reason));
     assert(action.IsUseful(context, candidate, reason));
+    assert(runtime.lastIdentity.actor.guid == tank.guid);
+    assert(runtime.lastIdentity.groupId == snapshot.groupId);
+    assert(runtime.lastIdentity.groupLifetimeGeneration == 9041);
     ThreatImpactEstimate const estimate =
         action.EstimateThreatImpact(context, candidate);
     assert(estimate.completeness == ThreatImpactCompleteness::NoThreat);
@@ -10495,7 +10542,7 @@ void TestWarriorLastStandSnapshotPolicyAndCoreDispatchFailClosed()
 
 void TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed()
 {
-    PartySnapshot snapshot; snapshot.groupId = 905; snapshot.mapId = 33; snapshot.instanceId = 101; snapshot.epoch = 9050;
+    PartySnapshot snapshot; snapshot.groupId = 905; snapshot.groupIdentity.coreGroupId = 905; snapshot.groupIdentity.generation = 9051; snapshot.mapId = 33; snapshot.instanceId = 101; snapshot.epoch = 9050;
     PartyMemberSnapshot tank; ConfigureMember(tank, 12, PartyRole::Tank, 100, 100, false);
     tank.classId = 1u; tank.isPlayerBot = true; tank.inCombat = true; tank.powerType = 1u; tank.power = 100u;
     tank.mapId = snapshot.mapId; tank.instanceId = snapshot.instanceId;
@@ -10514,6 +10561,7 @@ void TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed()
     assert(candidate.channel == ActionChannel::GlobalCooldown && candidate.basePriority == 580.0f);
     TankShieldBlockAction action; std::string reason;
     assert(action.IsPossible(context, candidate, reason)); assert(action.IsUseful(context, candidate, reason));
+    assert(runtime.lastIdentity.actor.guid == tank.guid && runtime.lastIdentity.groupId == snapshot.groupId && runtime.lastIdentity.groupLifetimeGeneration == 9051);
     ThreatImpactEstimate const impact = action.EstimateThreatImpact(context, candidate);
     assert(impact.completeness == ThreatImpactCompleteness::NoThreat);
     assert(impact.snapshotEpoch == snapshot.epoch && impact.impacts.empty());
@@ -10543,7 +10591,7 @@ void TestWarriorShieldBlockSnapshotPolicyAndCoreDispatchFailClosed()
 void TestWarriorShieldWallSnapshotPolicyAndCoreDispatchFailClosed()
 {
     PartySnapshot snapshot;
-    snapshot.groupId = 906; snapshot.mapId = 33; snapshot.instanceId = 101;
+    snapshot.groupId = 906; snapshot.groupIdentity.coreGroupId = snapshot.groupId; snapshot.groupIdentity.generation = 9061; snapshot.mapId = 33; snapshot.instanceId = 101;
     snapshot.epoch = 9060; snapshot.hostilesComplete = true;
     PartyMemberSnapshot tank;
     ConfigureMember(tank, 13, PartyRole::Tank, 35, 100, false);
@@ -10581,6 +10629,9 @@ void TestWarriorShieldWallSnapshotPolicyAndCoreDispatchFailClosed()
     std::string reason;
     assert(action.IsPossible(context, candidate, reason));
     assert(action.IsUseful(context, candidate, reason));
+    assert(runtime.lastIdentity.actor.guid == tank.guid);
+    assert(runtime.lastIdentity.groupId == snapshot.groupId);
+    assert(runtime.lastIdentity.groupLifetimeGeneration == 9061);
     ThreatImpactEstimate const impact = action.EstimateThreatImpact(context, candidate);
     assert(impact.completeness == ThreatImpactCompleteness::NoThreat);
     assert(impact.snapshotEpoch == snapshot.epoch && impact.impacts.empty());

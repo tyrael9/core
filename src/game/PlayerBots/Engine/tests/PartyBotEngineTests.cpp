@@ -12958,6 +12958,8 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
         "AutoResurrectSelf must remain a resolver-free command action.");
     PartySnapshot snapshot;
     snapshot.groupId = 42;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 17;
     snapshot.mapId = 33;
     snapshot.instanceId = 101;
     PartyMemberSnapshot ghost;
@@ -12972,18 +12974,18 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
     class MockAutoResurrectRuntime final : public CoreCommandRuntime {
     public:
         CoreCommandResult InspectAutoResurrectSelf(
-            CoreCommandContext const& context) const override {
+            CoreCommandResurrectionIdentity const& identity) const override {
             ++inspectCalls;
-            inspectedBotGuid = context.bot.guid;
+            inspectedIdentity = identity;
             CoreCommandResult result;
             result.result = ActionResult::Success;
             result.reason = "mock_auto_resurrect_self_preflight";
             return result;
         }
         CoreCommandResult StartAutoResurrectSelf(
-            CoreCommandContext const& context) override {
+            CoreCommandResurrectionIdentity const& identity) override {
             ++startCalls;
-            startedBotGuid = context.bot.guid;
+            startedIdentity = identity;
             CoreCommandResult result;
             result.result = ActionResult::Success;
             result.reason = "mock_auto_resurrect_self_completed";
@@ -12991,8 +12993,8 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
         }
         mutable std::uint32_t inspectCalls = 0;
         std::uint32_t startCalls = 0;
-        mutable Guid inspectedBotGuid = 0;
-        Guid startedBotGuid = 0;
+        mutable CoreCommandResurrectionIdentity inspectedIdentity;
+        CoreCommandResurrectionIdentity startedIdentity;
     } runtime;
 
     PartyCoordinator coordinator;
@@ -13009,8 +13011,24 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
     assert(result.reason == "mock_auto_resurrect_self_completed");
     assert(runtime.inspectCalls == 1);
     assert(runtime.startCalls == 1);
-    assert(runtime.inspectedBotGuid == ghost.guid);
-    assert(runtime.startedBotGuid == ghost.guid);
+
+    assert(runtime.inspectedIdentity.actor.guid == ghost.guid);
+    assert(runtime.inspectedIdentity.actor.mapId == snapshot.mapId);
+    assert(runtime.inspectedIdentity.actor.instanceId == snapshot.instanceId);
+    assert(runtime.inspectedIdentity.actor.botMapId == ghost.mapId);
+    assert(runtime.inspectedIdentity.actor.botInstanceId == ghost.instanceId);
+    assert(runtime.inspectedIdentity.actor.online);
+    assert(!runtime.inspectedIdentity.actor.alive);
+    assert(runtime.inspectedIdentity.groupId == snapshot.groupId);
+    assert(runtime.inspectedIdentity.groupLifetimeGeneration ==
+        snapshot.groupIdentity.generation);
+    assert(runtime.inspectedIdentity.releasedGhost);
+
+    assert(runtime.startedIdentity.actor.guid == ghost.guid);
+    assert(runtime.startedIdentity.groupId == snapshot.groupId);
+    assert(runtime.startedIdentity.groupLifetimeGeneration ==
+        snapshot.groupIdentity.generation);
+    assert(runtime.startedIdentity.releasedGhost);
 }
 
 void TestResurrectGroupMemberTriggerAndActionEligibility() {

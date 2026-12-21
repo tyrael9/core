@@ -357,23 +357,34 @@ if ! grep -Fq "InspectCancelOwnCast" "$command_runtime" ||
 fi
 auto_resurrect_self_action="$ROOT/src/game/PlayerBots/Engine/AutoResurrectSelfAction.h"
 resurrection_policy="$ROOT/src/game/PlayerBots/Engine/ResurrectionPolicy.h"
+decision_context="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+resurrection_identity_block="$(sed -n '/^struct CoreCommandResurrectionIdentity/,/^};/p' "$decision_context")"
+resurrection_identity_getter="$(sed -n '/CoreCommandResurrectionIdentity GetCoreCommandResurrectionIdentity()/,/^    }/p' "$decision_context")"
 auto_resurrect_inspect_block="$(sed -n '/PartyBotAI::InspectAutoResurrectSelf(/,/^}/p' "$partybot_ai_source")"
 auto_resurrect_start_block="$(sed -n '/PartyBotAI::StartAutoResurrectSelf(/,/^}/p' "$partybot_ai_source")"
-if ! grep -Fq "InspectAutoResurrectSelf" "$command_runtime" ||
-   ! grep -Fq "StartAutoResurrectSelf" "$command_runtime" ||
-   ! grep -Fq "InspectAutoResurrectSelf" "$partybot_ai_header" ||
-   ! grep -Fq "StartAutoResurrectSelf" "$partybot_ai_header" ||
-   ! grep -Fq "PartyBotAI::InspectAutoResurrectSelf" "$partybot_ai_source" ||
-   ! grep -Fq "PartyBotAI::StartAutoResurrectSelf" "$partybot_ai_source" ||
-   ! grep -Fq "CopyCurrentComplete" <<<"$auto_resurrect_inspect_block" ||
-   ! grep -Fq "CopyCurrent" <<<"$auto_resurrect_inspect_block" ||
-   ! grep -Fq "ShouldAutoResurrectSelf" <<<"$auto_resurrect_inspect_block" ||
+if ! grep -Fq "InspectAutoResurrectSelf(CoreCommandResurrectionIdentity const&)" "$command_runtime" ||
+   ! grep -Fq "StartAutoResurrectSelf(CoreCommandResurrectionIdentity const&)" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandResurrectionIdentity const& identity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandResurrectionIdentity const& identity" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "CoreCommandResurrectionIdentity const& identity" <<<"$auto_resurrect_start_block" ||
+   ! grep -Fq "CoreCommandActorIdentity actor;" <<<"$resurrection_identity_block" ||
+   ! grep -Fq "std::uint32_t groupId = 0;" <<<"$resurrection_identity_block" ||
+   ! grep -Fq "std::uint64_t groupLifetimeGeneration = 0;" <<<"$resurrection_identity_block" ||
+   ! grep -Fq "bool releasedGhost = false;" <<<"$resurrection_identity_block" ||
+   ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$resurrection_identity_getter" ||
+   ! grep -Fq "identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;" <<<"$resurrection_identity_getter" ||
+   ! grep -Fq "identity.releasedGhost" <<<"$resurrection_identity_getter" ||
+   ! grep -Fq "GetCoreCommandResurrectionIdentity()" "$auto_resurrect_self_action" ||
+   grep -nE 'CoreCommandContext|GetCoreCommandContext' "$auto_resurrect_self_action" ||
+   ! grep -Fq "actor->GetDeathState()" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "group->GetLifetimeGeneration()" <<<"$auto_resurrect_inspect_block" ||
+   ! grep -Fq "group->IsMember(actor->GetObjectGuid())" <<<"$auto_resurrect_inspect_block" ||
    ! grep -Fq "actor->ResurrectPlayer(0.5f)" <<<"$auto_resurrect_start_block" ||
    ! grep -Fq "actor->SpawnCorpseBones()" <<<"$auto_resurrect_start_block" ||
    ! grep -Fq "TestAutoResurrectSelfActionUsesResolverFreeCommand" "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
-   grep -nE 'GroupReference|getFirstMember|getSource|IsWithinDistInMap|CoreActionResolver|CoreActionResolution|ResolveUnitContext|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell|Group)[.]h"' "$auto_resurrect_self_action" ||
-   grep -nE 'GroupReference|getFirstMember|getSource|IsWithinDistInMap' <<<"$auto_resurrect_inspect_block"; then
-    echo "::error::AutoResurrectSelf must be a resolver-free self command; corpse policy consumes complete Group/Raid values and the owning-Map host must not traverse remote Group Players."
+   grep -nE 'CopyCurrentComplete|GroupRosterRegistry|GroupRaidObservationRegistry|ShouldAutoResurrectSelf|PartySnapshot|PartyMemberSnapshot|CoreCommandContext|context\.' <<<"$auto_resurrect_inspect_block" ||
+   grep -nE 'GroupReference|getFirstMember|getSource|IsWithinDistInMap|CoreActionResolver|CoreActionResolution|ResolveUnitContext|(^|[^[:alnum:]_])(Player|Unit|Map|Creature|Spell)[[:space:]]*(const[[:space:]]*)?[*&]|#include "[^"]*(Player|Unit|Map|Creature|Spell|Group)[.]h"' "$auto_resurrect_self_action"; then
+    echo "::error::AutoResurrectSelf must pass only detached actor/Group-lifetime/death-state values; Engine owns complete Group/Raid corpse eligibility and the owning-Map host validates only local Core state."
     exit 1
 fi
 if grep -Fq "for (PartyMemberSnapshot const& member : snapshot.members)" "$resurrection_policy" ||
@@ -382,9 +393,10 @@ if grep -Fq "for (PartyMemberSnapshot const& member : snapshot.members)" "$resur
    ! grep -Fq "MemberFieldCombat" "$resurrection_policy" ||
    ! grep -Fq "MemberFieldHealerIdentity" "$resurrection_policy" ||
    ! grep -Fq "MemberFieldPosition" "$resurrection_policy"; then
-    echo "::error::Corpse resurrection policy must use complete Group/Raid observations and fail closed on missing fields."
+    echo "::error::Corpse resurrection policy must remain Engine-owned and use complete Group/Raid observations, failing closed on missing fields."
     exit 1
 fi
+
 select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
 if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime" ||
    ! grep -Fq "StartSelectHostileTarget" "$command_runtime" ||

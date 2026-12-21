@@ -140,9 +140,9 @@ public:
         std::uint32_t spellId,
         PartyBotEngine::CoreCommandCastIdentity const& castIdentity) final;
     PartyBotEngine::CoreCommandResult InspectAutoResurrectSelf(
-        PartyBotEngine::CoreCommandContext const& context) const final;
+        PartyBotEngine::CoreCommandResurrectionIdentity const& identity) const final;
     PartyBotEngine::CoreCommandResult StartAutoResurrectSelf(
-        PartyBotEngine::CoreCommandContext const& context) final;
+        PartyBotEngine::CoreCommandResurrectionIdentity const& identity) final;
     char const* GetDpsMainTankAssistPreflightRejectionReason(
         PartyBotEngine::CoreCommandActorIdentity const& actorIdentity,
         std::uint32_t expectedGroupId,

@@ -52,7 +52,7 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "auto_resurrect_self_command_runtime_missing");
         return Convert(context.coreActionRuntime->InspectAutoResurrectSelf(
-            context.GetCoreCommandContext()));
+            context.GetCoreCommandResurrectionIdentity()));
     }
     ActionExecutionResult ExecuteCoreCommand(
         DecisionContext& context, ActionCandidate const&) override
@@ -60,7 +60,7 @@ protected:
         if (!context.coreActionRuntime)
             return Reject(ActionResult::Impossible, "auto_resurrect_self_command_runtime_missing");
         return Convert(context.coreActionRuntime->StartAutoResurrectSelf(
-            context.GetCoreCommandContext()));
+            context.GetCoreCommandResurrectionIdentity()));
     }
 private:
     static ActionExecutionResult Convert(CoreCommandResult const& command)

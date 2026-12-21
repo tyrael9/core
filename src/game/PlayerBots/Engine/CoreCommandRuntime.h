@@ -8,6 +8,7 @@ namespace PartyBotEngine
 {
 struct CoreCommandContext;
 struct CoreCommandActorIdentity;
+struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
 struct CoreCommandMovementIdentity;
 
@@ -194,14 +195,14 @@ public:
 
     // Self-resurrection is a self-only command; Group/Raid corpse policy is
     // value-only, while the owning-Map host validates and invokes local Core APIs.
-    virtual CoreCommandResult InspectAutoResurrectSelf(CoreCommandContext const&) const
+    virtual CoreCommandResult InspectAutoResurrectSelf(CoreCommandResurrectionIdentity const&) const
     {
         CoreCommandResult result;
         result.result = ActionResult::Impossible;
         result.reason = "auto_resurrect_self_host_capability_unavailable";
         return result;
     }
-    virtual CoreCommandResult StartAutoResurrectSelf(CoreCommandContext const&)
+    virtual CoreCommandResult StartAutoResurrectSelf(CoreCommandResurrectionIdentity const&)
     {
         CoreCommandResult result;
         result.result = ActionResult::Failed;

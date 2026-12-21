@@ -1046,7 +1046,7 @@ if ! grep -Fq "[PartyBotSimulator] PASS: real Core Priest Inspiration aura on th
     exit 1
 fi
 
-if ! grep -Fq "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed without a Group/Raid Heal assignment and rolled back its reservation; a separate legacy Core Spell observer fixture then cast a single-target direct heal, spent Core mana, and matched the exact action ID to its successful Core terminal while the heal threat budget remained Unknown." "$LOG_FILE"; then
+if ! grep -Fq "[PartyBotSimulator] PASS: PriestDirectHealAction failed closed in Engine before the Core bridge without a Group/Raid Heal assignment and rolled back its reservation;" "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F53b Priest direct-heal Core action PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1
 fi

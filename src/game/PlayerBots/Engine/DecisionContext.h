@@ -233,6 +233,41 @@ inline CoreCommandDirectHealIdentity BuildCoreCommandDirectHealIdentity(
     return identity;
 }
 
+inline CoreCommandDirectHealThreatEstimateIdentity
+BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+    PartySnapshot const& snapshot, Guid actorGuid, Guid recipientGuid,
+    std::uint32_t spellId)
+{
+    CoreCommandDirectHealThreatEstimateIdentity identity;
+    identity.snapshotEpoch = snapshot.epoch;
+
+    PartyMemberSnapshot const* bot = snapshot.FindMember(actorGuid);
+    if (!bot)
+        return identity;
+
+    identity.command = BuildCoreCommandDirectHealIdentity(
+        snapshot, *bot, recipientGuid, spellId);
+    if (!identity.command.recipient.guid)
+        return identity;
+
+    for (HostileSnapshot const& hostile : snapshot.hostiles)
+    {
+        std::uint32_t recipientThreatEntryCount = 0;
+        for (ThreatEntrySnapshot const& threat : hostile.threat)
+            if (threat.unitGuid == identity.command.recipient.guid &&
+                recipientThreatEntryCount < 2)
+                ++recipientThreatEntryCount;
+
+        CoreCommandDirectHealThreatHostileIdentity hostileIdentity;
+        hostileIdentity.guid = hostile.guid;
+        hostileIdentity.alive = hostile.alive;
+        hostileIdentity.hasExactlyOneRecipientThreatEntry =
+            recipientThreatEntryCount == 1;
+        identity.hostiles.push_back(hostileIdentity);
+    }
+    return identity;
+}
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -424,28 +459,8 @@ struct DecisionContext {
     GetCoreCommandDirectHealThreatEstimateIdentity(
         Guid recipientGuid, std::uint32_t spellId) const
     {
-        CoreCommandDirectHealThreatEstimateIdentity identity;
-        identity.command = GetCoreCommandDirectHealIdentity(recipientGuid, spellId);
-        identity.snapshotEpoch = snapshot.epoch;
-        if (!identity.command.recipient.guid)
-            return identity;
-
-        for (HostileSnapshot const& hostile : snapshot.hostiles)
-        {
-            std::uint32_t recipientThreatEntryCount = 0;
-            for (ThreatEntrySnapshot const& threat : hostile.threat)
-                if (threat.unitGuid == identity.command.recipient.guid &&
-                    recipientThreatEntryCount < 2)
-                    ++recipientThreatEntryCount;
-
-            CoreCommandDirectHealThreatHostileIdentity hostileIdentity;
-            hostileIdentity.guid = hostile.guid;
-            hostileIdentity.alive = hostile.alive;
-            hostileIdentity.hasExactlyOneRecipientThreatEntry =
-                recipientThreatEntryCount == 1;
-            identity.hostiles.push_back(hostileIdentity);
-        }
-        return identity;
+        return BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+            snapshot, bot.guid, recipientGuid, spellId);
     }
     CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
         Guid hostileGuid) const

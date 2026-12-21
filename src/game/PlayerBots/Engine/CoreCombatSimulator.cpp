@@ -12514,7 +12514,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             ? EstimateDirectHealingThreatComponents(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() - patientHealthBeforeHeal),
-                  healSpell, *healAssistSnapshot)
+                  healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *healAssistSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      tank->GetObjectGuid().GetRawValue(), healSpell->Id))
             : ThreatImpactEstimate();
 
 
@@ -12541,7 +12543,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() -
                                        tank->GetHealth()),
-                    healSpell, *healAssistSnapshot);
+                    healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *healAssistSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      tank->GetObjectGuid().GetRawValue(), healSpell->Id));
             f53cInspirationAuraProcVetoed =
                 procRiskEstimate.completeness ==
                     ThreatImpactCompleteness::Unknown &&
@@ -12556,7 +12560,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() -
                                        tank->GetHealth()),
-                    healSpell, *healAssistSnapshot);
+                    healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *healAssistSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      tank->GetObjectGuid().GetRawValue(), healSpell->Id));
             f53cComponentEstimateRestored =
                 f53cInspirationAuraRemoved &&
                 restoredEstimate.reason ==
@@ -12608,7 +12614,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             ThreatImpactEstimate const recipientEstimate = recipientSnapshot
                 ? EstimateDirectHealingThreatComponents(
                     healer, tank, static_cast<float>(tank->GetMaxHealth() -
-                    tank->GetHealth()), healSpell, *recipientSnapshot)
+                    tank->GetHealth()), healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                          *recipientSnapshot, healer->GetObjectGuid().GetRawValue(),
+                          tank->GetObjectGuid().GetRawValue(), healSpell->Id))
                 : ThreatImpactEstimate();
             f54eRecipientProcVetoed =
                 recipientEstimate.completeness == ThreatImpactCompleteness::Unknown &&
@@ -12767,7 +12775,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             ? EstimateDirectHealingThreatComponents(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() - patientHealthBeforeHeal),
-                  healSpell, *healAssistSnapshot)
+                  healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *healAssistSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      tank->GetObjectGuid().GetRawValue(), healSpell->Id))
             : ThreatImpactEstimate();
 
     // F53d: a positive flat spell_threat row still yields NoThreat when
@@ -12805,7 +12815,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                   healer, f53dNoRefTarget,
                   static_cast<float>(f53dNoRefTarget->GetMaxHealth() -
                                      f53dNoRefTarget->GetHealth()),
-                  healSpell, *f53dNoRefSnapshot)
+                  healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *f53dNoRefSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      f53dNoRefTarget->GetObjectGuid().GetRawValue(), healSpell->Id))
             : ThreatImpactEstimate();
     ThreatImpactBudgetResult const f53dNoThreatBudget =
         f53dNoRefSnapshot
@@ -13058,7 +13070,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() -
                                      f53dZeroHealHealthBefore),
-                  healSpell, *f53dZeroHealSnapshot)
+                  healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                      *f53dZeroHealSnapshot, healer->GetObjectGuid().GetRawValue(),
+                      tank->GetObjectGuid().GetRawValue(), healSpell->Id))
             : ThreatImpactEstimate();
     uint32 f53dZeroAssistImpactCount = 0;
     uint32 f53dZeroFlatImpactCount = 0;
@@ -15148,7 +15162,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 ? EstimateDirectHealingThreatComponents(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() - tank->GetHealth()),
-                    healSpell, *snap)
+                    healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                        *snap, healer->GetObjectGuid().GetRawValue(),
+                        tank->GetObjectGuid().GetRawValue(), healSpell->Id))
                 : ThreatImpactEstimate();
             out.estimatorVetoed =
                 estimate.completeness == ThreatImpactCompleteness::Unknown &&
@@ -17687,7 +17703,9 @@ if (f54mPassed)
                     EstimateDirectHealingThreatComponents(
                         healer, healer,
                         static_cast<float>(healer->GetMaxHealth()),
-                        f54nDesperatePrayer, *f54nSnapshot);
+                        f54nDesperatePrayer, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                            *f54nSnapshot, healer->GetObjectGuid().GetRawValue(),
+                            healer->GetObjectGuid().GetRawValue(), f54nDesperatePrayer->Id));
                 f54nComponentImpactCount = static_cast<std::uint32_t>(
                     initialComponents.impacts.size());
                 std::vector<Guid> f54nUniqueHostiles;
@@ -17756,7 +17774,9 @@ if (f54mPassed)
                 ThreatImpactEstimate const castTimeEstimate =
                     f54nLesserHeal
                         ? EstimateSupportedInstantDirectHealThreat(
-                            healer, tank, f54nLesserHeal, *f54nSnapshot)
+                            healer, tank, f54nLesserHeal, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                                *f54nSnapshot, healer->GetObjectGuid().GetRawValue(),
+                                tank->GetObjectGuid().GetRawValue(), f54nLesserHeal->Id))
                         : ThreatImpactEstimate();
                 f54nCastTimeUnknown =
                     castTimeEstimate.completeness ==
@@ -19191,7 +19211,9 @@ if (f54mPassed)
             if (spell)
             {
                 estimate = EstimateSupportedInstantDirectHealThreat(
-                    f56aiPaladin, f56aiPaladin, spell, f56ajSnapshot);
+                    f56aiPaladin, f56aiPaladin, spell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                        f56ajSnapshot, f56aiPaladin->GetObjectGuid().GetRawValue(),
+                        f56aiPaladin->GetObjectGuid().GetRawValue(), spell->Id));
             }
             bool const noPartialImpact = estimate.impacts.empty();
             bool const noReservation = estimate.reservationDurationMs == 0;
@@ -21040,7 +21062,9 @@ if (f54mPassed)
                     ThreatImpactEstimate const f56anCastTimeEstimate =
                         EstimateSupportedInstantDirectHealThreat(
                             f56anRecipient, f56anPaladin,
-                            f56anLesserHeal, *f56anSnapshot);
+                            f56anLesserHeal, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
+                                *f56anSnapshot, f56anRecipient->GetObjectGuid().GetRawValue(),
+                                f56anPaladin->GetObjectGuid().GetRawValue(), f56anLesserHeal->Id));
                     f56anCastTimeEstimateUnknown =
                         f56anLesserHeal->GetCastTime(f56anRecipient) > 0 &&
                         f56anCastTimeEstimate.completeness ==

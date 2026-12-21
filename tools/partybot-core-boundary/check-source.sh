@@ -1196,6 +1196,19 @@ if ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const&" <<<"$direct_h
 fi
 echo "[CoreBoundary] PASS: DirectHeal threat estimate consumes detached command identity and minimal hostile projection; StartDirectHeal retains its explicit lifecycle context."
 
+# Core-backed simulator estimator fixtures must use the same compact snapshot projection,
+# never pass full PartySnapshot into the direct-heal threat estimators.
+direct_heal_simulator_component_calls="$(grep -Fc 'EstimateDirectHealingThreatComponents(' "$core_combat_simulator_source" || true)"
+direct_heal_simulator_action_calls="$(grep -Fc 'EstimateSupportedInstantDirectHealThreat(' "$core_combat_simulator_source" || true)"
+direct_heal_simulator_projection_calls="$(grep -Fc 'BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(' "$core_combat_simulator_source" || true)"
+if [[ "$direct_heal_simulator_component_calls" -ne 9 ||
+      "$direct_heal_simulator_action_calls" -ne 3 ||
+      "$direct_heal_simulator_projection_calls" -ne 12 ]]; then
+    echo "::error::All simulator direct-heal threat estimator fixtures must use the detached snapshot projection; components=${direct_heal_simulator_component_calls}, action=${direct_heal_simulator_action_calls}, projections=${direct_heal_simulator_projection_calls}."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: all Core-backed simulator direct-heal threat fixtures use the detached projection DTO."
+
 # DirectDamage live preflight must consume only a detached actor/Group/target DTO.
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
 direct_damage_runtime_block="$(sed -n '/virtual bool CanCastDirectDamage(/,/virtual bool StartDirectDamage(/p' "$command_runtime")"

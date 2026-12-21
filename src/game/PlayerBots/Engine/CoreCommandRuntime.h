@@ -6,9 +6,9 @@
 
 namespace PartyBotEngine
 {
-struct CoreCommandContext;
 struct CoreCommandDirectDamageIdentity;
 struct CoreCommandDirectDamageEstimateIdentity;
+struct CoreCommandDirectDamageStartIdentity;
 struct CoreCommandDirectHealIdentity;
 struct CoreCommandDirectHealStartIdentity;
 struct CoreCommandDirectHealThreatEstimateIdentity;
@@ -432,9 +432,11 @@ public:
     }
     virtual bool CanCastDirectDamage(
         CoreCommandDirectDamageIdentity const&) const { return false; }
+    // Engine supplies the exact action/assignment identity after applying its
+    // threat budget and action-scoped reservations. The host only validates
+    // live owning-Map state and starts the ordinary Core Spell.
     virtual bool StartDirectDamage(
-        CoreCommandContext const&, Guid, Guid, std::uint32_t,
-        ActionId, ThreatActionId) { return false; }
+        CoreCommandDirectDamageStartIdentity const&) { return false; }
 
     // F66m: one explicitly supported, single-target Mage Polymorph action.
     // Engine owns snapshot eligibility and the action-scoped reservation;

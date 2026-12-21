@@ -323,16 +323,15 @@ public:
     }
 
     bool StartDirectDamage(
-        CoreCommandContext const&, Guid mainTankGuid, Guid targetGuid,
-        std::uint32_t spellId, ActionId actionId,
-        ThreatActionId threatActionId) override
+        CoreCommandDirectDamageStartIdentity const& identity) override
     {
         ++startCount;
-        lastMainTankGuid = mainTankGuid;
-        lastTargetGuid = targetGuid;
-        lastSpellId = spellId;
-        lastActionId = actionId;
-        lastThreatActionId = threatActionId;
+        lastStartIdentity = identity;
+        lastMainTankGuid = identity.command.mainTankGuid;
+        lastTargetGuid = identity.command.targetGuid;
+        lastSpellId = identity.command.spellId;
+        lastActionId = identity.actionId;
+        lastThreatActionId = identity.threatActionId;
         return startSucceeds;
     }
 
@@ -344,6 +343,7 @@ public:
     mutable std::uint32_t lastSpellId = 0;
     mutable CoreCommandDirectDamageIdentity lastIdentity;
     mutable CoreCommandDirectDamageEstimateIdentity lastEstimateIdentity;
+    CoreCommandDirectDamageStartIdentity lastStartIdentity;
     Guid lastMainTankGuid = 0;
     Guid lastTargetGuid = 0;
     ActionId lastActionId = 0;
@@ -8311,6 +8311,15 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     assert(runtime.lastSpellId == PriestSmiteDirectDamageAction::SmiteRank1SpellId);
     assert(runtime.lastActionId == candidate.actionId);
     assert(runtime.lastThreatActionId == candidate.threatActionId);
+    assert(runtime.lastStartIdentity.IsValid());
+    assert(runtime.lastStartIdentity.command.mainTankGuid == tank.guid);
+    assert(runtime.lastStartIdentity.command.targetGuid == hostile.guid);
+    assert(runtime.lastStartIdentity.command.spellId ==
+        PriestSmiteDirectDamageAction::SmiteRank1SpellId);
+    assert(runtime.lastStartIdentity.ownerGuid == f.bot.guid);
+    assert(runtime.lastStartIdentity.actionId == candidate.actionId);
+    assert(runtime.lastStartIdentity.threatActionId == candidate.threatActionId);
+    assert(!runtime.lastStartIdentity.hasGroupRaidAssignment);
 
     // Main Tank target changes are not silently retargeted.
     f.snapshot.members[1].victimGuid = 23;

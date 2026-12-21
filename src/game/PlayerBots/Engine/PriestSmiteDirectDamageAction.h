@@ -2,6 +2,11 @@
 #define MANGOS_PARTYBOT_PRIEST_SMITE_DIRECT_DAMAGE_ACTION_H
 
 #include "CoreCommandAction.h"
+#include "GroupRaidAssignmentAuthority.h"
+#include "GroupRosterRegistry.h"
+#include "GroupRaidObservationRegistry.h"
+#include <memory>
+#include <vector>
 
 namespace PartyBotEngine
 {
@@ -145,16 +150,186 @@ protected:
             candidate.spellId != SmiteRank1SpellId)
             return Reject("priest_smite_direct_damage_action_identity_invalid");
 
-        if (!context.coreActionRuntime->StartDirectDamage(
-                context, candidate.mainTankAssistGuid, candidate.targetGuid,
-                candidate.spellId, candidate.actionId,
-                candidate.threatActionId))
-            return Reject("priest_smite_direct_damage_core_cast_rejected");
+        CoreCommandDirectDamageStartIdentity startIdentity;
+        std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> authority;
+        GroupRaid::AuthorizedAssignment boundAssignment;
+        if (!PrepareGroupRaidStartIdentity(
+                context, candidate, startIdentity, authority, boundAssignment))
+            return Reject("priest_smite_direct_damage_group_raid_assignment_unavailable");
 
+        if (!context.coreActionRuntime->StartDirectDamage(startIdentity))
+        {
+            RejectBoundAssignment(context, startIdentity, authority, boundAssignment);
+            return Reject("priest_smite_direct_damage_core_cast_rejected");
+        }
+
+        context.coordinator.InvalidateSnapshot();
         return Success("priest_smite_direct_damage_core_cast_started");
     }
 
 private:
+    static bool PrepareGroupRaidStartIdentity(
+        DecisionContext const& context, ActionCandidate const& candidate,
+        CoreCommandDirectDamageStartIdentity& identity,
+        std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority>& authority,
+        GroupRaid::AuthorizedAssignment& boundAssignment)
+    {
+        using namespace GroupRaid;
+        identity = CoreCommandDirectDamageStartIdentity();
+        authority.reset();
+        boundAssignment = AuthorizedAssignment();
+
+        identity.command = context.GetCoreCommandDirectDamageIdentity(
+            candidate.mainTankAssistGuid, candidate.targetGuid, candidate.spellId);
+        identity.ownerGuid = context.bot.guid;
+        identity.actionId = candidate.actionId;
+        identity.threatActionId = candidate.threatActionId;
+        identity.encounterId = context.coordinator.GetEncounterId();
+        identity.encounterGroupId = context.coordinator.GetEncounterGroupId();
+        identity.encounterMapId = context.coordinator.GetEncounterMapId();
+        identity.encounterInstanceId = context.coordinator.GetEncounterInstanceId();
+        if (!identity.IsValid())
+            return false;
+
+        // Missing/unknown Group/Raid observation must never become Bot-local
+        // production authorization. The owning-Map bridge has a simulator-only
+        // fixture escape hatch and rejects this DTO in normal operation.
+        if (!context.snapshot.hasGroupRaidObservation)
+            return true;
+
+        GroupIdentity const group = context.snapshot.groupIdentity;
+        if (!group.IsValid() || group.coreGroupId != context.snapshot.groupId ||
+            !context.snapshot.hasCompleteGroupRoster ||
+            context.snapshot.groupRaidObservation.group != group ||
+            context.snapshot.groupRaidObservation.completeness !=
+                ObservationCompleteness::Complete ||
+            context.snapshot.groupRoster.group != group ||
+            context.snapshot.groupRoster.membership !=
+                context.snapshot.groupRaidObservation.membership ||
+            !context.coordinator.HasActiveEncounter() ||
+            context.coordinator.GetEncounterGroupId() != group.coreGroupId ||
+            context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
+            context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
+            return false;
+
+        GroupRosterCursor currentRoster;
+        if (!GroupRosterRegistry::Instance().CopyCurrentComplete(group, currentRoster) ||
+            currentRoster.membership != context.snapshot.groupRoster.membership)
+            return false;
+
+        GroupRaidObservation currentObservation;
+        if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+                group, currentRoster.membership, context.nowMs,
+                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                currentObservation) ||
+            currentObservation.completeness != ObservationCompleteness::Complete ||
+            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch ||
+            currentObservation.membership != currentRoster.membership)
+            return false;
+
+        GroupRaidObservationMember const* observedOwner = nullptr;
+        std::size_t ownerMatches = 0;
+        for (GroupRaidObservationMember const& member : currentObservation.members)
+            if (member.rosterMember.guid == context.bot.guid)
+            {
+                observedOwner = &member;
+                ++ownerMatches;
+            }
+
+        if (ownerMatches != 1u || !observedOwner ||
+            observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            !observedOwner->hasMapObservation ||
+            !observedOwner->mapObservation.bindingGeneration.IsValid() ||
+            observedOwner->partition.mapId != context.snapshot.mapId ||
+            observedOwner->partition.instanceId != context.snapshot.instanceId ||
+            !observedOwner->mapObservation.inCombat ||
+            observedOwner->mapObservation.victimGuid != candidate.targetGuid)
+            return false;
+
+        MemberBindingGeneration const ownerBinding =
+            observedOwner->mapObservation.bindingGeneration;
+        std::vector<AuthorizedAssignment> inFlight;
+        authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(group);
+        if (!authority || !authority->CopyInFlightAssignmentsForOwner(
+                context.bot.guid, ownerBinding, context.nowMs, inFlight))
+            return false;
+
+        AuthorizedAssignment const* matchingAssignment = nullptr;
+        std::size_t matchingCount = 0;
+        for (AuthorizedAssignment const& assignment : inFlight)
+            if (assignment.slot.responsibility == AssignmentResponsibility::AddOwnership &&
+                assignment.slot.subjectGuid == candidate.targetGuid &&
+                assignment.lifecycle.group == group &&
+                assignment.lifecycle.membership == currentRoster.membership &&
+                assignment.lifecycle.ownerGuid == context.bot.guid &&
+                assignment.ownerBinding == ownerBinding &&
+                assignment.lifecycle.state == AssignmentState::InFlight &&
+                !assignment.lifecycle.executionActionId &&
+                assignment.lifecycle.sourceObservationEpoch.IsValid() &&
+                assignment.lifecycle.sourceObservationEpoch.value <=
+                    currentObservation.epoch.value)
+            {
+                matchingAssignment = &assignment;
+                ++matchingCount;
+            }
+
+        if (matchingCount != 1u || !matchingAssignment)
+            return false;
+
+        identity.group = group;
+        identity.membership = matchingAssignment->lifecycle.membership;
+        identity.assignmentId = matchingAssignment->lifecycle.id;
+        identity.assignmentGeneration = matchingAssignment->lifecycle.generation;
+        identity.ownerBinding = matchingAssignment->ownerBinding;
+        identity.ownerGuid = matchingAssignment->lifecycle.ownerGuid;
+        identity.hasGroupRaidAssignment = true;
+        if (!identity.IsValid())
+            return false;
+
+        AssignmentEvent bind;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.group = group;
+        bind.membership = currentRoster.membership;
+        bind.hasEncounter = matchingAssignment->lifecycle.hasEncounter;
+        bind.encounter = matchingAssignment->lifecycle.encounter;
+        bind.id = matchingAssignment->lifecycle.id;
+        bind.generation = matchingAssignment->lifecycle.generation;
+        bind.actorGuid = context.bot.guid;
+        bind.actorBinding = ownerBinding;
+        bind.actionId = candidate.actionId;
+        bind.actionTargetGuid = candidate.targetGuid;
+        bind.actionSpellId = candidate.spellId;
+        bind.nowMs = context.nowMs;
+        return authority->ApplyEvent(bind) == AuthorityResult::Accepted;
+    }
+
+    static void RejectBoundAssignment(
+        DecisionContext const& context,
+        CoreCommandDirectDamageStartIdentity const& identity,
+        std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> const& authority,
+        GroupRaid::AuthorizedAssignment const& boundAssignment)
+    {
+        using namespace GroupRaid;
+        if (!identity.hasGroupRaidAssignment || !authority)
+            return;
+
+        AssignmentEvent rejected;
+        rejected.kind = AssignmentEventKind::CoreActionRejected;
+        rejected.group = boundAssignment.lifecycle.group;
+        rejected.membership = boundAssignment.lifecycle.membership;
+        rejected.hasEncounter = boundAssignment.lifecycle.hasEncounter;
+        rejected.encounter = boundAssignment.lifecycle.encounter;
+        rejected.id = boundAssignment.lifecycle.id;
+        rejected.generation = boundAssignment.lifecycle.generation;
+        rejected.actorGuid = identity.ownerGuid;
+        rejected.actorBinding = identity.ownerBinding;
+        rejected.actionId = identity.actionId;
+        rejected.actionTargetGuid = identity.command.targetGuid;
+        rejected.actionSpellId = identity.command.spellId;
+        rejected.nowMs = context.nowMs;
+        authority->ApplyEvent(rejected);
+    }
+
     static ActionExecutionResult Reject(char const* reason)
     {
         ActionExecutionResult result;

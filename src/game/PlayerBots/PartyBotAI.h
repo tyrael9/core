@@ -154,10 +154,7 @@ public:
     bool CanCastDirectDamage(
         PartyBotEngine::CoreCommandDirectDamageIdentity const& identity) const final;
     bool StartDirectDamage(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid mainTankGuid, PartyBotEngine::Guid targetGuid,
-        std::uint32_t spellId, PartyBotEngine::ActionId actionId,
-        PartyBotEngine::ThreatActionId threatActionId) final;
+        PartyBotEngine::CoreCommandDirectDamageStartIdentity const& identity) final;
     bool CanCastCrowdControl(
         PartyBotEngine::CoreCommandCrowdControlIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;

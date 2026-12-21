@@ -153,6 +153,51 @@ struct CoreCommandDirectDamageIdentity
     std::uint32_t spellId = 0;
 };
 
+// Detached start identity for the diagnostic Priest direct-damage command.
+// Engine owns threat budget/reservations and exact Group/Raid AddOwnership binding;
+// the owning-Map host validates only current encounter/actor/Group/target/Spell state.
+struct CoreCommandDirectDamageStartIdentity
+{
+    CoreCommandDirectDamageIdentity command;
+    GroupRaid::GroupIdentity group;
+    GroupRaid::MembershipGeneration membership;
+    GroupRaid::AssignmentId assignmentId;
+    GroupRaid::AssignmentGeneration assignmentGeneration;
+    GroupRaid::MemberBindingGeneration ownerBinding;
+    Guid ownerGuid = 0;
+    ActionId actionId = 0;
+    ThreatActionId threatActionId = 0;
+    std::uint64_t encounterId = 0;
+    std::uint32_t encounterGroupId = 0;
+    std::uint32_t encounterMapId = 0;
+    std::uint32_t encounterInstanceId = 0;
+    bool hasGroupRaidAssignment = false;
+
+    bool IsValid() const
+    {
+        CoreCommandGroupActorIdentity const& actor = command.actor;
+        if (!actor.actor.guid || !actor.actor.online || !actor.actor.alive ||
+            !actor.groupId || !actor.groupLifetimeGeneration ||
+            actor.actor.mapId != actor.actor.botMapId ||
+            actor.actor.instanceId != actor.actor.botInstanceId ||
+            !command.mainTankGuid || !command.targetGuid || !command.spellId ||
+            ownerGuid != actor.actor.guid ||
+            !actionId || !threatActionId || threatActionId != actionId)
+            return false;
+
+        if (!hasGroupRaidAssignment)
+            return !group.IsValid() && !membership.IsValid() &&
+                !assignmentId.IsValid() && !assignmentGeneration.IsValid() &&
+                !ownerBinding.IsValid();
+
+        return group.IsValid() &&
+            group.coreGroupId == actor.groupId &&
+            group.generation == actor.groupLifetimeGeneration &&
+            membership.IsValid() && assignmentId.IsValid() &&
+            assignmentGeneration.IsValid() && ownerBinding.IsValid();
+    }
+};
+
 // Detached inputs for the direct-damage threat upper-bound estimate.
 // The estimator needs the epoch tag and requested command identity only;
 // it does not need the complete PartySnapshot or Coordinator.

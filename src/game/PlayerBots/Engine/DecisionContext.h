@@ -90,6 +90,16 @@ struct CoreCommandActorIdentity
     bool alive = false;
 };
 
+// Detached local Group actor identity for self-targeted Core commands.
+// Engine owns tactical eligibility; the owning-Map host revalidates only
+// the actor's live Map binding and the current Group object lifetime.
+struct CoreCommandGroupActorIdentity
+{
+    CoreCommandActorIdentity actor;
+    std::uint32_t groupId = 0;
+    std::uint64_t groupLifetimeGeneration = 0;
+};
+
 // Detached local identity for self-resurrection execution. Engine owns
 // corpse/ghost eligibility from Group/Raid observations; the owning-Map host
 // revalidates only local actor, Group lifetime and expected death-state facts.
@@ -234,6 +244,18 @@ struct DecisionContext {
     {
         return CoreCommandActorIdentity{bot.guid, snapshot.mapId,
             snapshot.instanceId, bot.mapId, bot.instanceId, bot.online, bot.alive};
+    }
+    CoreCommandGroupActorIdentity GetCoreCommandGroupActorIdentity() const
+    {
+        CoreCommandGroupActorIdentity identity;
+        identity.actor = GetCoreCommandActorIdentity();
+        if (snapshot.groupIdentity.IsValid() &&
+            snapshot.groupIdentity.coreGroupId == snapshot.groupId)
+        {
+            identity.groupId = snapshot.groupId;
+            identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
+        }
+        return identity;
     }
     CoreCommandResurrectionIdentity GetCoreCommandResurrectionIdentity() const
     {

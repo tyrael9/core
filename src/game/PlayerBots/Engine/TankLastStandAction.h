@@ -44,7 +44,7 @@ public:
         }
         char const* rejection =
             context.coreActionRuntime->GetWarriorLastStandPreflightRejectionReason(
-                context, candidate.targetGuid, candidate.spellId);
+                context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId);
         if (rejection)
         {
             reason = rejection;
@@ -69,7 +69,7 @@ protected:
             return Reject("warrior_last_stand_live_preflight_unavailable");
         char const* rejection =
             context.coreActionRuntime->GetWarriorLastStandPreflightRejectionReason(
-                context, candidate.targetGuid, candidate.spellId);
+                context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId);
         return rejection ? Reject(rejection) : Success("warrior_last_stand_live_preflight_passed");
     }
 
@@ -78,8 +78,9 @@ protected:
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->StartWarriorLastStand(
-                context, candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId))
             return Reject("warrior_last_stand_core_cast_rejected");
+        context.coordinator.InvalidateSnapshot();
         return Success("warrior_last_stand_core_cast_started");
     }
 

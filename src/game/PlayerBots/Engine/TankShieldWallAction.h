@@ -22,7 +22,7 @@ public:
         if (estimate.completeness != ThreatImpactCompleteness::NoThreat) { reason = estimate.reason; return false; }
         if (!context.coreActionRuntime) { reason = "warrior_shield_wall_live_preflight_unavailable"; return false; }
         char const* rejection = context.coreActionRuntime->GetWarriorShieldWallPreflightRejectionReason(
-            context, candidate.targetGuid, candidate.spellId);
+            context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId);
         if (rejection) { reason = rejection; return false; }
         return true;
     }
@@ -33,14 +33,15 @@ protected:
     {
         if (!context.coreActionRuntime) return Reject("warrior_shield_wall_live_preflight_unavailable");
         char const* rejection = context.coreActionRuntime->GetWarriorShieldWallPreflightRejectionReason(
-            context, candidate.targetGuid, candidate.spellId);
+            context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId);
         return rejection ? Reject(rejection) : Success("warrior_shield_wall_live_preflight_passed");
     }
     ActionExecutionResult ExecuteCoreCommand(DecisionContext& context, ActionCandidate const& candidate) override
     {
         if (!context.coreActionRuntime ||
-            !context.coreActionRuntime->StartWarriorShieldWall(context, candidate.targetGuid, candidate.spellId))
+            !context.coreActionRuntime->StartWarriorShieldWall(context.GetCoreCommandGroupActorIdentity(), candidate.targetGuid, candidate.spellId))
             return Reject("warrior_shield_wall_core_cast_rejected");
+        context.coordinator.InvalidateSnapshot();
         return Success("warrior_shield_wall_core_cast_started");
     }
 private:

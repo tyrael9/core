@@ -89,6 +89,32 @@ namespace
         return static_cast<FollowMovementGenerator<Player> const*>(current);
     }
 
+    bool IsCurrentWarriorGroupActor(
+        Player const* player,
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity)
+    {
+        using PartyBotEngine::CoreCommandActorIdentity;
+        CoreCommandActorIdentity const& actor = identity.actor;
+        if (!player || !player->IsInWorld() || !player->IsAlive() ||
+            !actor.online || !actor.alive || !actor.guid ||
+            actor.guid != player->GetObjectGuid().GetRawValue())
+            return false;
+
+        Map* const map = player->GetMap();
+        Group* const group = player->GetGroup();
+        return map && actor.botMapId == actor.mapId &&
+            actor.botInstanceId == actor.instanceId &&
+            actor.mapId == map->GetId() &&
+            actor.instanceId == map->GetInstanceId() &&
+            player->GetMapId() == actor.mapId &&
+            player->GetInstanceId() == actor.instanceId &&
+            identity.groupId && identity.groupLifetimeGeneration &&
+            group && !group->isBGGroup() &&
+            group->GetId() == identity.groupId &&
+            group->GetLifetimeGeneration() == identity.groupLifetimeGeneration &&
+            group->IsMember(player->GetObjectGuid());
+    }
+
     // Keep the DBC-only contract beside the owning-Map Bot preflight.
     // Spell retains only cast-instance and resolved-target checks; this profile
     // is evaluated before Engine dispatch can create a Core Spell.
@@ -2622,7 +2648,7 @@ bool PartyBotAI::StartWarriorTaunt(
 }
 
 char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
@@ -2632,31 +2658,12 @@ char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
         targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
         return "warrior_last_stand_actor_state_invalid";
 
-    Map* const map = me->GetMap();
-    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.classId != CLASS_WARRIOR ||
-        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
-         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        !context.snapshot.groupId ||
-        !IsWarriorLastStandSnapshotEligible(
-            context.snapshot, context.bot, spellId))
+    if (!IsCurrentWarriorGroupActor(me, identity))
         return "warrior_last_stand_snapshot_context_invalid";
-
-    if (!me->IsInCombat() || !context.bot.inCombat)
+    if (!me->IsInCombat())
         return "warrior_last_stand_not_in_combat";
-    if (context.bot.currentSpellId)
+    if (me->IsNonMeleeSpellCasted())
         return "warrior_last_stand_actor_busy";
-
-    Group* const group = me->GetGroup();
-    if (!group || group->isBGGroup() ||
-        group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()))
-        return "warrior_last_stand_group_unavailable";
 
     if (!me->GetMaxHealth() ||
         static_cast<std::uint64_t>(me->GetHealth()) * 5u >= me->GetMaxHealth())
@@ -2682,94 +2689,81 @@ char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartWarriorLastStand(
-    PartyBotEngine::CoreCommandContext const& context,
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
     PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
     if (GetWarriorLastStandPreflightRejectionReason(
-            context, targetGuid, spellId))
+            identity, targetGuid, spellId))
         return false;
 
     SpellEntry const* const spell = m_spells.warrior.pLastStand;
-    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK)
-        return false;
-
-    context.coordinator.InvalidateSnapshot();
-    return true;
+    return spell && DoCastSpell(me, spell) == SPELL_CAST_OK;
 }
 
 char const* PartyBotAI::GetWarriorShieldBlockPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
-    if (!me || !me->IsInWorld() || !me->IsAlive() || me->GetClass() != CLASS_WARRIOR ||
-        GetRole() != ROLE_TANK || spellId != WarriorShieldBlockSpellId || !targetGuid ||
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != WarriorShieldBlockSpellId || !targetGuid ||
         targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
         return "warrior_shield_block_actor_state_invalid";
-    Map* const map = me->GetMap();
-    if (context.bot.guid != me->GetObjectGuid().GetRawValue() || context.bot.classId != CLASS_WARRIOR ||
-        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
-         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.snapshot.mapId != me->GetMapId() || context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != map->GetId() || context.snapshot.instanceId != map->GetInstanceId() ||
-        !context.snapshot.groupId || !IsWarriorShieldBlockSnapshotEligible(context.snapshot, context.bot, spellId))
+    if (!IsCurrentWarriorGroupActor(me, identity))
         return "warrior_shield_block_snapshot_context_invalid";
-    if (!me->IsInCombat() || !context.bot.inCombat) return "warrior_shield_block_not_in_combat";
-    if (context.bot.currentSpellId) return "warrior_shield_block_actor_busy";
-    Group* const group = me->GetGroup();
-    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid())) return "warrior_shield_block_group_unavailable";
-    if (me->GetShapeshiftForm() != FORM_DEFENSIVESTANCE) return "warrior_shield_block_not_in_defensive_stance";
-    if (!IsWearingShield(me)) return "warrior_shield_block_shield_not_equipped";
+    if (!me->IsInCombat())
+        return "warrior_shield_block_not_in_combat";
+    if (me->IsNonMeleeSpellCasted())
+        return "warrior_shield_block_actor_busy";
+    if (me->GetShapeshiftForm() != FORM_DEFENSIVESTANCE)
+        return "warrior_shield_block_not_in_defensive_stance";
+    if (!IsWearingShield(me))
+        return "warrior_shield_block_shield_not_equipped";
     SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
-    if (!spell || spell->Id != spellId) return "warrior_shield_block_not_in_spellbook";
-    if (!IsSupportedWarriorShieldBlockProfile(spell)) return "warrior_shield_block_spell_shape_unsupported";
-    if (me->HasAura(WarriorShieldBlockSpellId)) return "warrior_shield_block_aura_already_active";
-    if (!me->IsSpellReady(spell)) return "warrior_shield_block_spell_not_ready";
-    if (me->HasGCD(spell)) return "warrior_shield_block_gcd_active";
-    if (!CanTryToCastSpell(me, spell)) return "warrior_shield_block_core_cast_not_ready";
+    if (!spell || spell->Id != spellId)
+        return "warrior_shield_block_not_in_spellbook";
+    if (!IsSupportedWarriorShieldBlockProfile(spell))
+        return "warrior_shield_block_spell_shape_unsupported";
+    if (me->HasAura(WarriorShieldBlockSpellId))
+        return "warrior_shield_block_aura_already_active";
+    if (!me->IsSpellReady(spell))
+        return "warrior_shield_block_spell_not_ready";
+    if (me->HasGCD(spell))
+        return "warrior_shield_block_gcd_active";
+    if (!CanTryToCastSpell(me, spell))
+        return "warrior_shield_block_core_cast_not_ready";
     return nullptr;
 }
+
 bool PartyBotAI::StartWarriorShieldBlock(
-    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
-    if (GetWarriorShieldBlockPreflightRejectionReason(context, targetGuid, spellId)) return false;
+    if (GetWarriorShieldBlockPreflightRejectionReason(
+            identity, targetGuid, spellId))
+        return false;
     SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
-    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK) return false;
-    context.coordinator.InvalidateSnapshot();
-    return true;
+    return spell && DoCastSpell(me, spell) == SPELL_CAST_OK;
 }
 
 char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
-    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid,
-    std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
 {
     using namespace PartyBotEngine;
-    if (!me || !me->IsInWorld() || !me->IsAlive() || me->GetClass() != CLASS_WARRIOR ||
-        GetRole() != ROLE_TANK || spellId != WarriorShieldWallSpellId || !targetGuid ||
+    if (!me || !me->IsInWorld() || !me->IsAlive() ||
+        me->GetClass() != CLASS_WARRIOR || GetRole() != ROLE_TANK ||
+        spellId != WarriorShieldWallSpellId || !targetGuid ||
         targetGuid != me->GetObjectGuid().GetRawValue() || !me->GetMap())
         return "warrior_shield_wall_actor_state_invalid";
-    Map* const map = me->GetMap();
-    if (context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.classId != CLASS_WARRIOR ||
-        (context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Tank) &&
-         context.bot.roleId != static_cast<std::uint8_t>(PartyRole::MainTank)) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != map->GetId() ||
-        context.snapshot.instanceId != map->GetInstanceId() ||
-        !IsWarriorShieldWallSnapshotEligible(context.snapshot, context.bot, spellId))
+    if (!IsCurrentWarriorGroupActor(me, identity))
         return "warrior_shield_wall_snapshot_context_invalid";
-    if (!me->IsInCombat() || !context.bot.inCombat)
+    if (!me->IsInCombat())
         return "warrior_shield_wall_not_in_combat";
-    if (me->GetHealthPercent() >= 40.0f ||
-        context.bot.currentSpellId || me->GetAttackers().empty())
+    if (me->GetHealthPercent() >= 40.0f || me->IsNonMeleeSpellCasted() ||
+        me->GetAttackers().empty())
         return "warrior_shield_wall_no_critical_incoming_pressure";
-    Group* const group = me->GetGroup();
-    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()))
-        return "warrior_shield_wall_group_unavailable";
     if (me->GetShapeshiftForm() != FORM_DEFENSIVESTANCE)
         return "warrior_shield_wall_not_in_defensive_stance";
     if (!IsWearingShield(me))
@@ -2791,16 +2785,14 @@ char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
 }
 
 bool PartyBotAI::StartWarriorShieldWall(
-    PartyBotEngine::CoreCommandContext const& context, PartyBotEngine::Guid targetGuid,
-    std::uint32_t spellId)
+    PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
+    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
 {
-    if (GetWarriorShieldWallPreflightRejectionReason(context, targetGuid, spellId))
+    if (GetWarriorShieldWallPreflightRejectionReason(
+            identity, targetGuid, spellId))
         return false;
     SpellEntry const* const spell = m_spells.warrior.pShieldWall;
-    if (!spell || DoCastSpell(me, spell) != SPELL_CAST_OK)
-        return false;
-    context.coordinator.InvalidateSnapshot();
-    return true;
+    return spell && DoCastSpell(me, spell) == SPELL_CAST_OK;
 }
 
 bool PartyBotAI::CopySpellActionCorrelation(

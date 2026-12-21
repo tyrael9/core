@@ -185,20 +185,22 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorLastStandPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorLastStand(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorShieldBlockPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
-    bool StartWarriorShieldBlock(PartyBotEngine::CoreCommandContext const& context,
+    bool StartWarriorShieldBlock(
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorShieldWallPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
-    bool StartWarriorShieldWall(PartyBotEngine::CoreCommandContext const& context,
+    bool StartWarriorShieldWall(
+        PartyBotEngine::CoreCommandGroupActorIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetSelectHostileTargetPreflightRejectionReason(
         PartyBotEngine::CoreCommandActorIdentity const& actor,

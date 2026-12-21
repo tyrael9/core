@@ -456,26 +456,25 @@ public:
     virtual bool StartWarriorTaunt(
         CoreCommandContext const&, Guid, std::uint32_t) { return false; }
 
-    // F63a: Vanilla Warrior Last Stand is a caster-self defensive action.
-    // Hosts without exact live Core validation remain fail-closed.
+    // Self-targeted Warrior defensive commands receive only detached actor/Group
+    // identity. Snapshot eligibility and invalidation remain in Engine.
     virtual char const* GetWarriorLastStandPreflightRejectionReason(
-        CoreCommandContext const&, Guid, std::uint32_t) const
-    {
-        return "warrior_last_stand_live_preflight_unavailable";
-    }
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) const
+    { return "warrior_last_stand_live_preflight_unavailable"; }
     virtual bool StartWarriorLastStand(
-        CoreCommandContext const&, Guid, std::uint32_t) { return false; }
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) { return false; }
 
-    // F63b2 Shield Block host capability; default remains fail-closed.
-    virtual char const* GetWarriorShieldBlockPreflightRejectionReason(CoreCommandContext const&, Guid, std::uint32_t) const
+    virtual char const* GetWarriorShieldBlockPreflightRejectionReason(
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) const
     { return "warrior_shield_block_live_preflight_unavailable"; }
-    virtual bool StartWarriorShieldBlock(CoreCommandContext const&, Guid, std::uint32_t) { return false; }
+    virtual bool StartWarriorShieldBlock(
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) { return false; }
 
-    // F63b3 Shield Wall host capability; default keeps unsupported hosts fail-closed.
     virtual char const* GetWarriorShieldWallPreflightRejectionReason(
-        CoreCommandContext const&, Guid, std::uint32_t) const
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) const
     { return "warrior_shield_wall_live_preflight_unavailable"; }
-    virtual bool StartWarriorShieldWall(CoreCommandContext const&, Guid, std::uint32_t) { return false; }
+    virtual bool StartWarriorShieldWall(
+        CoreCommandGroupActorIdentity const&, Guid, std::uint32_t) { return false; }
 };
 }
 

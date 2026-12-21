@@ -332,33 +332,41 @@ public:
 class MockWarriorTauntRuntime final : public CoreCommandRuntime
 {
 public:
-
-    bool CanCastWarriorTaunt(
-        CoreCommandContext const&, Guid, std::uint32_t) const override
+    char const* GetWarriorTauntPreflightRejectionReason(
+        CoreCommandWarriorTauntIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) const override
     {
         ++preflightCount;
-        return canCast;
-    }
-
-    char const* GetWarriorTauntPreflightRejectionReason(
-        CoreCommandContext const&, Guid, std::uint32_t) const override
-    {
         ++diagnosticPreflightCount;
+        lastIdentity = identity;
+        if (!identity.actor.actor.guid || !identity.actor.groupId ||
+            !identity.actor.groupLifetimeGeneration ||
+            !identity.expectedVictim.guid ||
+            identity.expectedVictim.groupId != identity.actor.groupId ||
+            !identity.expectedVictim.online || !identity.expectedVictim.alive ||
+            !targetGuid || spellId != WarriorTauntSpellId)
+            return "warrior_taunt_identity_invalid";
         if (!preflightRejectionReason.empty())
             return preflightRejectionReason.c_str();
         return canCast ? nullptr : "warrior_taunt_live_preflight_rejected";
     }
 
     bool StartWarriorTaunt(
-        CoreCommandContext const&, Guid, std::uint32_t) override
+        CoreCommandWarriorTauntIdentity const& identity,
+        Guid targetGuid, std::uint32_t spellId) override
     {
         ++startCount;
-        return startSucceeds;
+        lastIdentity = identity;
+        return identity.actor.actor.guid && identity.actor.groupId &&
+            identity.actor.groupLifetimeGeneration &&
+            identity.expectedVictim.guid && targetGuid &&
+            spellId == WarriorTauntSpellId && startSucceeds;
     }
 
     bool canCast = true;
     bool startSucceeds = true;
     std::string preflightRejectionReason;
+    mutable CoreCommandWarriorTauntIdentity lastIdentity;
     mutable std::uint32_t preflightCount = 0;
     mutable std::uint32_t diagnosticPreflightCount = 0;
     std::uint32_t startCount = 0;
@@ -10689,6 +10697,8 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
     snapshot.epoch = 9020;
     snapshot.capturedAtMs = 1000;
     snapshot.hostilesComplete = true;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 901;
 
     PartyMemberSnapshot tank, healer;
     ConfigureMember(tank, 11, PartyRole::Tank, 100, 100, false);
@@ -10727,6 +10737,41 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
 
     PartyCoordinator coordinator;
     DecisionContext context(snapshot, tank, coordinator, 1010);
+    CoreCommandWarriorTauntIdentity const detachedIdentity =
+        context.GetCoreCommandWarriorTauntIdentity(hostile.guid);
+    assert(detachedIdentity.actor.actor.guid == tank.guid);
+    assert(detachedIdentity.actor.groupId == snapshot.groupId);
+    assert(detachedIdentity.actor.groupLifetimeGeneration == 901);
+    assert(detachedIdentity.expectedVictim.guid == healer.guid);
+    assert(detachedIdentity.expectedVictim.groupId == snapshot.groupId);
+    assert(detachedIdentity.expectedVictim.mapId == snapshot.mapId);
+    assert(detachedIdentity.expectedVictim.instanceId == snapshot.instanceId);
+    assert(detachedIdentity.expectedVictim.online && detachedIdentity.expectedVictim.alive);
+
+    PartySnapshot duplicateTauntHostile = snapshot;
+    duplicateTauntHostile.hostiles.push_back(duplicateTauntHostile.hostiles.front());
+    DecisionContext duplicateHostileContext(
+        duplicateTauntHostile, duplicateTauntHostile.members.front(), coordinator, 1010);
+    CoreCommandWarriorTauntIdentity const duplicateIdentity =
+        duplicateHostileContext.GetCoreCommandWarriorTauntIdentity(hostile.guid);
+    assert(!duplicateIdentity.actor.groupId && !duplicateIdentity.expectedVictim.guid);
+
+    PartySnapshot missingVictimMember = snapshot;
+    missingVictimMember.members.pop_back();
+    DecisionContext missingVictimContext(
+        missingVictimMember, missingVictimMember.members.front(), coordinator, 1010);
+    CoreCommandWarriorTauntIdentity const missingVictimIdentity =
+        missingVictimContext.GetCoreCommandWarriorTauntIdentity(hostile.guid);
+    assert(!missingVictimIdentity.actor.groupId && !missingVictimIdentity.expectedVictim.guid);
+
+    PartySnapshot invalidGroupIdentity = snapshot;
+    invalidGroupIdentity.groupIdentity.generation = 0;
+    DecisionContext invalidGroupContext(
+        invalidGroupIdentity, invalidGroupIdentity.members.front(), coordinator, 1010);
+    CoreCommandWarriorTauntIdentity const invalidIdentity =
+        invalidGroupContext.GetCoreCommandWarriorTauntIdentity(hostile.guid);
+    assert(!invalidIdentity.actor.groupId && !invalidIdentity.expectedVictim.guid);
+
     TankTauntTrigger trigger;
     assert(trigger.GetName() == "tank_warrior_taunt");
     assert(trigger.IsActive(context));
@@ -10767,6 +10812,10 @@ void TestWarriorTauntSnapshotPolicyThreatBudgetAndCorePreflight()
         action.ExecuteDetailed(runtimeContext, candidate);
     assert(started.result == ActionResult::Success);
     assert(runtime.preflightCount == 1 && runtime.startCount == 1);
+    assert(runtime.lastIdentity.actor.actor.guid == tank.guid);
+    assert(runtime.lastIdentity.actor.groupId == snapshot.groupId);
+    assert(runtime.lastIdentity.actor.groupLifetimeGeneration == 901);
+    assert(runtime.lastIdentity.expectedVictim.guid == healer.guid);
 
     runtime.canCast = false;
     ActionExecutionResult const rejected =
@@ -10924,6 +10973,8 @@ void TestShadowWarriorTauntDiagnosticIsReadOnlyAndExplainsLiveGates()
     snapshot.epoch = 9030;
     snapshot.capturedAtMs = 1000;
     snapshot.hostilesComplete = true;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 902;
 
     PartyMemberSnapshot tank, healer;
     ConfigureMember(tank, 11, PartyRole::Tank, 100, 100, false);

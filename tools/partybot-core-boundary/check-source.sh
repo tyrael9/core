@@ -1090,9 +1090,43 @@ if [[ "$runtime_context_count" -ne 11 || "$host_context_count" -ne 12 ]]; then
     echo "::error::Warrior self-action decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 11/12."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation; CoreCommandContext surface is 11/12."
+echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
 
-creature_source="$ROOT/src/game/Objects/Creature.cpp"
+# Warrior Taunt transports only actor/Group and the snapshot-observed victim.
+# Engine retains role, hostile, CC and threat-budget policy.
+warrior_taunt_methods=(
+    "GetWarriorTauntPreflightRejectionReason"
+    "StartWarriorTaunt"
+)
+for method in "${warrior_taunt_methods[@]}"; do
+    method_block="$(sed -n "/^.*PartyBotAI::${method}(/,/^}/p" "$party_bot_ai_source")"
+    if [[ -z "$method_block" ]] ||
+       ! grep -Fq "CoreCommandWarriorTauntIdentity const& identity" <<<"$method_block" ||
+       grep -Eq 'CoreCommandContext|context\\.|coordinator\\.|snapshot\\.' <<<"$method_block"; then
+        echo "::error::${method} must use detached Warrior Taunt identity and must not access Engine snapshots or Coordinator."
+        exit 1
+    fi
+done
+
+taunt_action="$ROOT/src/game/PlayerBots/Engine/TankTauntAction.h"
+if ! grep -Fq "GetCoreCommandWarriorTauntIdentity(candidate.targetGuid)" "$taunt_action" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" "$taunt_action" ||
+   grep -Eq 'CanCastWarriorTaunt|GetCoreCommandContext' "$taunt_action" ||
+   ! grep -Fq "struct CoreCommandWarriorTauntIdentity" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h" ||
+   ! grep -Fq "GetCoreCommandWarriorTauntIdentity(" "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"; then
+    echo "::error::Warrior Taunt must pass a detached actor/Group/victim DTO and leave snapshot invalidation in Engine."
+    exit 1
+fi
+
+runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
+host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
+if [[ "$runtime_context_count" -ne 8 || "$host_context_count" -ne 9 ]]; then
+    echo "::error::Warrior Taunt decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 8/9."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 8/9."
+
+creature_source=""$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"
 session_header="$ROOT/src/game/Server/WorldSession.h"
 session_source="$ROOT/src/game/Server/WorldSession.cpp"

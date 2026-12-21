@@ -51,11 +51,13 @@ protected:
     ActionExecutionResult ValidateCoreCommand(
         DecisionContext const& context, ActionCandidate const& candidate) const override
     {
-        if (!context.coreActionRuntime ||
-            !context.coreActionRuntime->CanCastWarriorTaunt(
-                context, candidate.targetGuid, candidate.spellId))
-            return Reject("warrior_taunt_live_preflight_rejected");
-        return Success("warrior_taunt_live_preflight_passed");
+        if (!context.coreActionRuntime)
+            return Reject("warrior_taunt_live_preflight_unavailable");
+        char const* rejection =
+            context.coreActionRuntime->GetWarriorTauntPreflightRejectionReason(
+                context.GetCoreCommandWarriorTauntIdentity(candidate.targetGuid),
+                candidate.targetGuid, candidate.spellId);
+        return rejection ? Reject(rejection) : Success("warrior_taunt_live_preflight_passed");
     }
 
     ActionExecutionResult ExecuteCoreCommand(
@@ -63,8 +65,10 @@ protected:
     {
         if (!context.coreActionRuntime || !candidate.actionId ||
             !context.coreActionRuntime->StartWarriorTaunt(
-                context, candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandWarriorTauntIdentity(candidate.targetGuid),
+                candidate.targetGuid, candidate.spellId))
             return Reject("warrior_taunt_core_cast_rejected");
+        context.coordinator.InvalidateSnapshot();
         return Success("warrior_taunt_core_cast_started");
     }
 

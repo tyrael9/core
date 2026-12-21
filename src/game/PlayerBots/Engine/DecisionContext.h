@@ -123,6 +123,15 @@ struct CoreCommandGroupMemberIdentity
     bool alive = false;
 };
 
+// Detached identity for a Warrior Taunt against one observed Group member.
+// Engine owns hostile/role/threat policy; the owning-Map host re-resolves the
+// target and verifies that the hostile still has this exact live victim.
+struct CoreCommandWarriorTauntIdentity
+{
+    CoreCommandGroupActorIdentity actor;
+    CoreCommandGroupMemberIdentity expectedVictim;
+};
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -277,6 +286,38 @@ struct DecisionContext {
             return {};
         return CoreCommandGroupMemberIdentity{member->guid, snapshot.groupId,
             member->mapId, member->instanceId, member->online, member->alive};
+    }
+    CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
+        Guid hostileGuid) const
+    {
+        CoreCommandWarriorTauntIdentity identity;
+        if (!hostileGuid || !snapshot.hostilesComplete)
+            return identity;
+
+        HostileSnapshot const* hostile = nullptr;
+        for (HostileSnapshot const& candidate : snapshot.hostiles)
+        {
+            if (candidate.guid != hostileGuid)
+                continue;
+            if (hostile)
+                return {};
+            hostile = &candidate;
+        }
+
+        if (!hostile || !hostile->alive || !hostile->victimGuid)
+            return identity;
+
+        identity.actor = GetCoreCommandGroupActorIdentity();
+        identity.expectedVictim =
+            GetCoreCommandGroupMemberIdentity(hostile->victimGuid);
+        if (!identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
+            !identity.expectedVictim.guid ||
+            identity.expectedVictim.groupId != identity.actor.groupId ||
+            identity.expectedVictim.mapId != identity.actor.actor.mapId ||
+            identity.expectedVictim.instanceId != identity.actor.actor.instanceId ||
+            !identity.expectedVictim.online || !identity.expectedVictim.alive)
+            return {};
+        return identity;
     }
     CoreCommandGroupResurrectionIdentity GetCoreCommandGroupResurrectionIdentity(
         Guid targetGuid) const

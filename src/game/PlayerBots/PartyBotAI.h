@@ -175,14 +175,11 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
         PartyBotEngine::ActionId actionId) final;
-    bool CanCastWarriorTaunt(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     char const* GetWarriorTauntPreflightRejectionReason(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandWarriorTauntIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool StartWarriorTaunt(
-        PartyBotEngine::CoreCommandContext const& context,
+        PartyBotEngine::CoreCommandWarriorTauntIdentity const& identity,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
     char const* GetWarriorLastStandPreflightRejectionReason(
         PartyBotEngine::CoreCommandGroupActorIdentity const& identity,

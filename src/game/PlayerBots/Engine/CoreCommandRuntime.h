@@ -442,19 +442,15 @@ public:
     // F62b: the first class-specific Tank spell adapter is Vanilla Warrior
     // Taunt (355). Hosts that do not implement the live Core preflight remain
     // fail-closed; the snapshot alone can never authorize a cast.
-    virtual bool CanCastWarriorTaunt(
-        CoreCommandContext const&, Guid, std::uint32_t) const { return false; }
-    // Read-only diagnostic companion for Shadow mode. A null result means the
-    // same live Core preflight used by TankTauntAction currently passes.
-    // Hosts may return a stable reason code without performing any cast.
+    // Engine supplies only the observed actor/Group and expected victim.
+    // Snapshot hostility, role, threat and taunt policy remain Engine-owned.
+    // The owning-Map host re-resolves the live hostile/victim and performs
+    // only current Core legality checks before ordinary CastSpell dispatch.
     virtual char const* GetWarriorTauntPreflightRejectionReason(
-        CoreCommandContext const& context, Guid targetGuid, std::uint32_t spellId) const
-    {
-        return CanCastWarriorTaunt(context, targetGuid, spellId)
-            ? nullptr : "warrior_taunt_live_preflight_rejected";
-    }
+        CoreCommandWarriorTauntIdentity const&, Guid, std::uint32_t) const
+    { return "warrior_taunt_live_preflight_unavailable"; }
     virtual bool StartWarriorTaunt(
-        CoreCommandContext const&, Guid, std::uint32_t) { return false; }
+        CoreCommandWarriorTauntIdentity const&, Guid, std::uint32_t) { return false; }
 
     // Self-targeted Warrior defensive commands receive only detached actor/Group
     // identity. Snapshot eligibility and invalidation remain in Engine.

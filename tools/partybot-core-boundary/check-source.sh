@@ -1911,6 +1911,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
@@ -2390,6 +2391,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
@@ -3579,6 +3581,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
@@ -4058,6 +4061,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
@@ -5247,6 +5251,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||
@@ -5726,6 +5731,7 @@ if ! grep -Fq "CoreCommandDirectDamageStartIdentity const&" <<< "$direct_damage_
    ! grep -Fq "GroupRosterRegistry::Instance().CopyCurrentComplete" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "GroupRaidObservationRegistry::Instance().CopyCurrent" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "AssignmentEventKind::BindAction" <<< "$direct_damage_prepare_block" ||
+   ! grep -Fq "boundAssignment = *matchingAssignment;" <<< "$direct_damage_prepare_block" ||
    ! grep -Fq "CoreActionRejected" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "authority->ApplyEvent(rejected)" <<< "$direct_damage_reject_block" ||
    ! grep -Fq "context.coordinator.InvalidateSnapshot()" <<< "$direct_damage_start_action_block" ||

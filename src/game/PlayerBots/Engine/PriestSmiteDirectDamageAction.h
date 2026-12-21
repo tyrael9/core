@@ -276,6 +276,10 @@ private:
         if (matchingCount != 1u || !matchingAssignment)
             return false;
 
+        // Preserve the exact authorized row used for BindAction so a synchronous
+        // Core-host rejection can apply CoreActionRejected to that same generation.
+        boundAssignment = *matchingAssignment;
+
         identity.group = group;
         identity.membership = matchingAssignment->lifecycle.membership;
         identity.assignmentId = matchingAssignment->lifecycle.id;

@@ -153,6 +153,16 @@ struct CoreCommandDirectDamageIdentity
     std::uint32_t spellId = 0;
 };
 
+// Detached preflight identity for a single Group recipient heal.
+// Snapshot role/health/affordability policy stays in Engine; the owning-Map
+// host re-resolves the recipient and validates live Group/Map/Spell state.
+struct CoreCommandDirectHealIdentity
+{
+    CoreCommandGroupActorIdentity actor;
+    CoreCommandGroupMemberIdentity recipient;
+    std::uint32_t spellId = 0;
+};
+
 // Detached identity for one local Group corpse-resurrection command. Engine
 // owns eligibility and reservation policy; the owning-Map host re-resolves
 // both Players and validates live Group lifetime/membership before the cast.
@@ -324,6 +334,27 @@ struct DecisionContext {
             return {};
         return CoreCommandGroupMemberIdentity{member->guid, snapshot.groupId,
             member->mapId, member->instanceId, member->online, member->alive};
+    }
+    CoreCommandDirectHealIdentity GetCoreCommandDirectHealIdentity(
+        Guid recipientGuid, std::uint32_t spellId) const
+    {
+        CoreCommandDirectHealIdentity identity;
+        identity.actor = GetCoreCommandGroupActorIdentity();
+        identity.recipient = GetCoreCommandGroupMemberIdentity(recipientGuid);
+        identity.spellId = spellId;
+        if (!identity.actor.actor.guid || !identity.actor.actor.online ||
+            !identity.actor.actor.alive ||
+            identity.actor.actor.mapId != identity.actor.actor.botMapId ||
+            identity.actor.actor.instanceId != identity.actor.actor.botInstanceId ||
+            !identity.actor.groupId || !identity.actor.groupLifetimeGeneration ||
+            !identity.recipient.guid || !identity.recipient.online ||
+            !identity.recipient.alive ||
+            identity.recipient.groupId != identity.actor.groupId ||
+            identity.recipient.mapId != identity.actor.actor.mapId ||
+            identity.recipient.instanceId != identity.actor.actor.instanceId ||
+            !identity.spellId)
+            return {};
+        return identity;
     }
     CoreCommandWarriorTauntIdentity GetCoreCommandWarriorTauntIdentity(
         Guid hostileGuid) const

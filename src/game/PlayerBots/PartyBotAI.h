@@ -145,8 +145,7 @@ public:
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
     bool CanCastDirectHeal(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+        PartyBotEngine::CoreCommandDirectHealIdentity const& identity) const final;
     bool StartDirectHeal(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId,

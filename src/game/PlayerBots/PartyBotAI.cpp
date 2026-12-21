@@ -532,7 +532,8 @@ namespace
                     partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
                 progress.healPreflightCalled = 1u;
                 bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                    healContext, assignment.slot.subjectGuid, assignment.healSpellId);
+                    healContext.GetCoreCommandDirectHealIdentity(
+                        assignment.slot.subjectGuid, assignment.healSpellId));
                 progress.healCastPreflightStage = partyBotRuntime
                     ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
                 progress.healDecisionStage = 8u; // live virtual preflight returned
@@ -766,7 +767,8 @@ namespace
                 if (!sameHealAlreadyCasting &&
                     (botSnapshot.currentSpellId ||
                      !coreActionRuntime.CanCastDirectHeal(
-                        healContext, recipientGuid, assignment.healSpellId)))
+                        healContext.GetCoreCommandDirectHealIdentity(
+                            recipientGuid, assignment.healSpellId))))
                     continue;
 
                 healOwnerEvent.kind = AssignmentEventKind::RenewLease;
@@ -1576,7 +1578,8 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
     estimate.snapshotEpoch = context.snapshot.epoch;
     estimate.reason = "priest_direct_heal_core_context_unresolved";
 
-    if (!CanCastDirectHeal(context, targetGuid, spellId))
+    if (!CanCastDirectHeal(
+            context.GetCoreCommandDirectHealIdentity(targetGuid, spellId)))
     {
         estimate.reason = "priest_direct_heal_live_preflight_rejected";
         return estimate;
@@ -1595,8 +1598,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
 }
 
 bool PartyBotAI::CanCastDirectHeal(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandDirectHealIdentity const& identity) const
 {
     using namespace PartyBotEngine;
     auto setSimulatorPreflightStage = [this](std::uint32_t stage)
@@ -1606,45 +1608,48 @@ bool PartyBotAI::CanCastDirectHeal(
     };
     setSimulatorPreflightStage(1u); // entered live Core preflight
 
+    CoreCommandGroupActorIdentity const& groupActor = identity.actor;
+    CoreCommandActorIdentity const& actorIdentity = groupActor.actor;
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
-        me->GetClass() != CLASS_PRIEST || GetRole() != ROLE_HEALER ||
-        !targetGuid || !spellId || !me->GetMap() ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.classId != CLASS_PRIEST ||
-        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Healer) ||
-        !context.bot.isPlayerBot || !context.bot.online || !context.bot.alive ||
-        context.bot.currentSpellId ||
-        context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        context.snapshot.mapId != me->GetMap()->GetId() ||
-        context.snapshot.instanceId != me->GetMap()->GetInstanceId())
+        me->GetClass() != CLASS_PRIEST || !me->GetMap() ||
+        !actorIdentity.guid || !actorIdentity.online || !actorIdentity.alive ||
+        actorIdentity.guid != me->GetObjectGuid().GetRawValue() ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        !groupActor.groupId || !groupActor.groupLifetimeGeneration ||
+        !identity.spellId)
     {
-        setSimulatorPreflightStage(2u); // actor, role, cast-state or shard gate
+        setSimulatorPreflightStage(2u); // actor, Group identity or spell request gate
         return false;
     }
 
-    PartyMemberSnapshot const* targetSnapshot =
-        context.snapshot.FindMember(targetGuid);
-    if (!targetSnapshot || !targetSnapshot->online || !targetSnapshot->alive ||
-        !targetSnapshot->maxHealth ||
-        targetSnapshot->mapId != context.snapshot.mapId ||
-        targetSnapshot->instanceId != context.snapshot.instanceId ||
-        targetSnapshot->health >= targetSnapshot->maxHealth)
+    CoreCommandGroupMemberIdentity const& recipientIdentity = identity.recipient;
+    if (!recipientIdentity.guid || !recipientIdentity.online ||
+        !recipientIdentity.alive ||
+        recipientIdentity.groupId != groupActor.groupId ||
+        recipientIdentity.mapId != actorIdentity.mapId ||
+        recipientIdentity.instanceId != actorIdentity.instanceId)
     {
-        setSimulatorPreflightStage(3u); // recipient snapshot gate
+        setSimulatorPreflightStage(3u); // detached recipient identity gate
         return false;
     }
 
+    Map* const map = me->GetMap();
     Group* const group = me->GetGroup();
     if (!group || group->isBGGroup() ||
-        group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()))
+        group->GetId() != groupActor.groupId ||
+        group->GetLifetimeGeneration() != groupActor.groupLifetimeGeneration ||
+        !group->IsMember(me->GetObjectGuid()) ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        me->GetMapId() != actorIdentity.mapId ||
+        me->GetInstanceId() != actorIdentity.instanceId)
     {
         setSimulatorPreflightStage(4u); // live Group identity/membership gate
         return false;
     }
 
-    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(recipientIdentity.guid));
     Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
     if (!target || targetUnit != target)
     {
@@ -1666,15 +1671,15 @@ bool PartyBotAI::CanCastDirectHeal(
         return false;
     }
 
-    if (target->GetMap() != me->GetMap() ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId)
+    if (target->GetMap() != map ||
+        target->GetMapId() != recipientIdentity.mapId ||
+        target->GetInstanceId() != recipientIdentity.instanceId)
     {
         setSimulatorPreflightStage(8u); // recipient Map/instance gate
         return false;
     }
 
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(identity.spellId);
     if (!spell || spell->IsAreaOfEffectSpell() ||
         !spell->IsPositiveSpell() || spell->ScriptId != 0 ||
         spell->CanTriggerWeaponProcs() || spell->IsReflectableSpell() ||
@@ -1742,7 +1747,8 @@ bool PartyBotAI::StartDirectHeal(
         m_activeEngineActionSpellId != spellId ||
         m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
         !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
-        !CanCastDirectHeal(context, targetGuid, spellId))
+        !CanCastDirectHeal(
+            context.GetCoreCommandDirectHealIdentity(targetGuid, spellId)))
         return false;
 
     Group* const coreGroup = me->GetGroup();

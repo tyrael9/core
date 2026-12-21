@@ -1086,8 +1086,8 @@ done
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$party_bot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 5 || "$host_context_count" -ne 5 ]]; then
-    echo "::error::DirectDamage preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 5/5."
+if [[ "$runtime_context_count" -ne 4 || "$host_context_count" -ne 4 ]]; then
+    echo "::error::DirectHeal preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 4/4."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Warrior self-defensive commands use detached Group actor identity; Engine owns snapshot invalidation."
@@ -1146,11 +1146,11 @@ fi
 
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
-if [[ "$runtime_context_count" -ne 5 || "$host_context_count" -ne 5 ]]; then
-    echo "::error::DirectDamage preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 5/5."
+if [[ "$runtime_context_count" -ne 4 || "$host_context_count" -ne 4 ]]; then
+    echo "::error::DirectHeal preflight decoupling regressed: CoreCommandRuntime=${runtime_context_count}, PartyBotAI=${host_context_count}; expected 4/4."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 5/5."
+echo "[CoreBoundary] PASS: Warrior Taunt uses detached actor/Group/victim identity; CoreCommandContext surface is 4/4."
 
 # DirectDamage live preflight must consume only a detached actor/Group/target DTO.
 direct_damage_identity_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
@@ -1182,6 +1182,31 @@ if ! grep -Fq "struct CoreCommandDirectDamageIdentity" "$direct_damage_identity_
     exit 1
 fi
 echo "[CoreBoundary] PASS: DirectDamage preflight consumes detached identity; Engine retains snapshot candidate policy and the owning-Map host retains live Group-generation, MainTank, target, CC and Core cast checks."
+
+# DirectHeal preflight transports detached actor/Group/recipient/spell identity.
+direct_heal_runtime_block="$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
+direct_heal_preflight_block="$(sed -n '/^bool PartyBotAI::CanCastDirectHeal(/,/^}/p' "$partybot_ai_source")"
+direct_heal_validate_block="$(sed -n '/ActionExecutionResult ValidateCoreCommand(/,/ActionExecutionResult ExecuteCoreCommand(/p' "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h")"
+if ! grep -Fq "struct CoreCommandDirectHealIdentity" "$direct_damage_identity_header" ||
+   ! grep -Fq "CoreCommandGroupActorIdentity actor;" "$direct_damage_identity_header" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity recipient;" "$direct_damage_identity_header" ||
+   ! grep -Fq "GetCoreCommandDirectHealIdentity(" "$direct_damage_identity_header" ||
+   ! grep -Fq "CoreCommandDirectHealIdentity const&" <<<"$direct_heal_runtime_block" ||
+   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" "$party_bot_ai_header" ||
+   ! grep -Fq "CoreCommandDirectHealIdentity const& identity" <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "group->GetLifetimeGeneration() != groupActor.groupLifetimeGeneration" <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "target->GetGroup() != group" <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "target->GetMap() != map" <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "IsSupportedSingleTargetDirectHealSpellShape(spell)" <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "CanTryToCastSpell(target, spell)" <<<"$direct_heal_preflight_block" ||
+   grep -Eq 'CoreCommandContext|context\.|snapshot\.|coordinator\.' <<<"$direct_heal_preflight_block" ||
+   ! grep -Fq "GetCoreCommandDirectHealIdentity(" <<<"$direct_heal_validate_block" ||
+   grep -Fq "CoreCommandContext" <<<"$direct_heal_validate_block" ||
+   ! grep -Fq "healContext.GetCoreCommandDirectHealIdentity(" "$partybot_ai_source"; then
+    echo "::error::DirectHeal live preflight must consume detached actor/Group/recipient/spell identity while Engine owns snapshot eligibility and the owning-Map host owns live recipient and Core cast checks."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DirectHeal preflight consumes detached identity; Engine owns snapshot role/health/affordability policy and the owning-Map host owns live Group-generation, recipient membership/Map, spell-shape, LOS/range and Core cast checks."
 
 creature_source="$ROOT/src/game/Objects/Creature.cpp"
 player_header="$ROOT/src/game/Objects/Player.h"

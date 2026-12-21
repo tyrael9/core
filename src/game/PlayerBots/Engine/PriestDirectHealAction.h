@@ -109,7 +109,8 @@ protected:
     {
         if (!context.coreActionRuntime ||
             !context.coreActionRuntime->CanCastDirectHeal(
-                context, candidate.targetGuid, candidate.spellId))
+                context.GetCoreCommandDirectHealIdentity(
+                    candidate.targetGuid, candidate.spellId)))
             return Reject("priest_direct_heal_live_preflight_rejected");
 
         return Success("priest_direct_heal_live_preflight_passed");

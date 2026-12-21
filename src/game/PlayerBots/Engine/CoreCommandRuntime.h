@@ -8,6 +8,7 @@ namespace PartyBotEngine
 {
 struct CoreCommandContext;
 struct CoreCommandDirectDamageIdentity;
+struct CoreCommandDirectHealIdentity;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
@@ -412,7 +413,7 @@ public:
         return estimate;
     }
     virtual bool CanCastDirectHeal(
-        CoreCommandContext const&, Guid, std::uint32_t) const { return false; }
+        CoreCommandDirectHealIdentity const&) const { return false; }
     virtual bool StartDirectHeal(
         CoreCommandContext const&, Guid, std::uint32_t, ActionId) { return false; }
 

@@ -251,8 +251,10 @@ public:
 class MockDirectHealRuntime final : public CoreCommandRuntime
 {
 public:
-    bool CanCastDirectHeal(CoreCommandContext const&, Guid, std::uint32_t) const override
+    bool CanCastDirectHeal(
+        CoreCommandDirectHealIdentity const& identity) const override
     {
+        lastIdentity = identity;
         return canCast;
     }
     bool StartDirectHeal(
@@ -265,6 +267,7 @@ public:
         return startSucceeds;
     }
     Guid otherOwnerGuid = 0;
+    mutable CoreCommandDirectHealIdentity lastIdentity;
     ActionId observedActionId = 0;
     std::uint32_t observedOwnReservation = 0;
     bool canCast = true;
@@ -5699,6 +5702,8 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     successful.bot.isPlayerBot = true;
     successful.bot.power = 500;
     successful.bot.directHealSpells = {{2050, 120, 25}};
+    successful.snapshot.groupIdentity.coreGroupId = successful.snapshot.groupId;
+    successful.snapshot.groupIdentity.generation = 7301u;
     PartyMemberSnapshot target;
     target.guid = 22;
     target.roleId = static_cast<std::uint8_t>(PartyRole::Tank);
@@ -5726,6 +5731,29 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     DecisionContext successContext(
         successful.snapshot, successful.bot, successful.coordinator, 1000,
         nullptr, nullptr, nullptr, nullptr, &successRuntime);
+    CoreCommandDirectHealIdentity const directHealIdentity =
+        successContext.GetCoreCommandDirectHealIdentity(22, 2050u);
+    assert(directHealIdentity.actor.actor.guid == successful.bot.guid);
+    assert(directHealIdentity.actor.groupId == successful.snapshot.groupId);
+    assert(directHealIdentity.actor.groupLifetimeGeneration ==
+        successful.snapshot.groupIdentity.generation);
+    assert(directHealIdentity.recipient.guid == 22);
+    assert(directHealIdentity.recipient.groupId == successful.snapshot.groupId);
+    assert(directHealIdentity.recipient.mapId == successful.snapshot.mapId);
+    assert(directHealIdentity.recipient.instanceId == successful.snapshot.instanceId);
+    assert(directHealIdentity.spellId == 2050u);
+
+    PartySnapshot invalidGroupSnapshot = successful.snapshot;
+    invalidGroupSnapshot.groupIdentity.generation = 0;
+    DecisionContext invalidGroupContext(
+        invalidGroupSnapshot, successful.bot, successful.coordinator, 1000);
+    CoreCommandDirectHealIdentity const invalidDirectHealIdentity =
+        invalidGroupContext.GetCoreCommandDirectHealIdentity(22, 2050u);
+    assert(!invalidDirectHealIdentity.actor.groupId);
+    assert(!invalidDirectHealIdentity.actor.groupLifetimeGeneration);
+    assert(!invalidDirectHealIdentity.recipient.guid);
+    assert(!invalidDirectHealIdentity.spellId);
+
     ActionCandidate candidate = Candidate(
         "core_priest_direct_heal", 80.0f, ActionChannel::GlobalCooldown);
     candidate.targetGuid = 22;
@@ -5741,6 +5769,15 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(started.reason == "priest_direct_heal_core_cast_started");
     assert(successRuntime.observedOwnReservation == 50);
     assert(successRuntime.observedActionId == candidate.actionId);
+    assert(successRuntime.lastIdentity.actor.actor.guid == successful.bot.guid);
+    assert(successRuntime.lastIdentity.actor.groupId == successful.snapshot.groupId);
+    assert(successRuntime.lastIdentity.actor.groupLifetimeGeneration ==
+        successful.snapshot.groupIdentity.generation);
+    assert(successRuntime.lastIdentity.recipient.guid == 22);
+    assert(successRuntime.lastIdentity.recipient.groupId == successful.snapshot.groupId);
+    assert(successRuntime.lastIdentity.recipient.mapId == successful.snapshot.mapId);
+    assert(successRuntime.lastIdentity.recipient.instanceId == successful.snapshot.instanceId);
+    assert(successRuntime.lastIdentity.spellId == 2050u);
     assert(successful.coordinator.GetReservedAmount(
         ReservationType::Heal, 22, 0, 1000) == 70);
 
@@ -5795,6 +5832,8 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     failed.bot.isPlayerBot = true;
     failed.bot.power = 500;
     failed.bot.directHealSpells = {{2050, 120, 25}};
+    failed.snapshot.groupIdentity.coreGroupId = failed.snapshot.groupId;
+    failed.snapshot.groupIdentity.generation = 7302u;
     target.guid = 22;
     target.health = 30;
     target.maxHealth = 100;
@@ -5813,6 +5852,10 @@ void TestPriestHealReservationStartRollbackAndTerminalRelease()
     assert(rejected.reason == "priest_direct_heal_core_cast_rejected");
     assert(failRuntime.observedOwnReservation == 50);
     assert(failRuntime.observedActionId == candidate.actionId);
+    assert(failRuntime.lastIdentity.actor.groupLifetimeGeneration ==
+        failed.snapshot.groupIdentity.generation);
+    assert(failRuntime.lastIdentity.recipient.guid == candidate.targetGuid);
+    assert(failRuntime.lastIdentity.spellId == candidate.spellId);
     assert(failed.coordinator.GetReservedAmount(
         ReservationType::Heal, 22, 0, 1000) == 20);
 }
@@ -5825,6 +5868,8 @@ void TestPriestDirectHealReservationSubtractsIncomingForecasts()
     f.bot.isPlayerBot = true;
     f.bot.power = 500;
     f.bot.directHealSpells = {{2050, 120, 25}};
+    f.snapshot.groupIdentity.coreGroupId = f.snapshot.groupId;
+    f.snapshot.groupIdentity.generation = 7303u;
 
     PartyMemberSnapshot target;
     target.guid = 22;
@@ -5880,6 +5925,10 @@ void TestPriestDirectHealReservationSubtractsIncomingForecasts()
     assert(action.IsUseful(context, candidate, reason));
     ActionExecutionResult started = action.ExecuteDetailed(context, candidate);
     assert(started.result == ActionResult::Success);
+    assert(runtime.lastIdentity.actor.groupLifetimeGeneration ==
+        f.snapshot.groupIdentity.generation);
+    assert(runtime.lastIdentity.recipient.guid == target.guid);
+    assert(runtime.lastIdentity.spellId == candidate.spellId);
     assert(runtime.observedOwnReservation == 25);
     assert(f.coordinator.GetReservedAmount(
         ReservationType::Heal, target.guid, 0, 1000) == 45);

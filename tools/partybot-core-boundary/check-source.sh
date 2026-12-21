@@ -1184,8 +1184,15 @@ fi
 echo "[CoreBoundary] PASS: DirectDamage preflight consumes detached identity; Engine retains snapshot candidate policy and the owning-Map host retains live Group-generation, MainTank, target, CC and Core cast checks."
 
 # DirectHeal preflight transports detached actor/Group/recipient/spell identity.
-direct_heal_simulator_calls="$(grep -n -A3 'CanCastDirectHeal(' "$core_combat_simulator_source" || true)"
-if grep -nE 'CanCastDirectHeal\([[:space:]]*"$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
+if grep -nE 'CanCastDirectHeal\\([[:space:]]*$' "$core_combat_simulator_source"; then
+    echo "::error::Core simulator must pass detached DirectHeal identity, not the former Context/Guid/Spell argument triplet."
+    exit 1
+fi
+if [[ "$(grep -c 'GetCoreCommandDirectHealIdentity(' "$core_combat_simulator_source")" -lt 10 ]]; then
+    echo "::error::Core simulator DirectHeal preflight fixtures were not all migrated to detached DTOs."
+    exit 1
+fi
+direct_heal_runtime_block="$(sed -n '/virtual bool CanCastDirectHeal(/,/virtual bool StartDirectHeal(/p' "$command_runtime")"
 direct_heal_preflight_block="$(sed -n '/^bool PartyBotAI::CanCastDirectHeal(/,/^}/p' "$partybot_ai_source")"
 direct_heal_estimate_block="$(sed -n '/^PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$partybot_ai_source")"
 direct_heal_start_block="$(sed -n '/^bool PartyBotAI::StartDirectHeal(/,/^}/p' "$partybot_ai_source")"

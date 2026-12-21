@@ -172,6 +172,36 @@ struct CoreCommandDirectHealIdentity
     std::uint32_t spellId = 0;
 };
 
+// A Heal start carries the exact Engine-authorized Group/Raid assignment.
+// Core may validate the live Group/Map and dispatch the spell, but it cannot
+// discover, choose or bind assignments.
+struct CoreCommandDirectHealStartIdentity
+{
+    CoreCommandDirectHealIdentity command;
+    GroupRaid::GroupIdentity group;
+    GroupRaid::MembershipGeneration membership;
+    GroupRaid::AssignmentId assignmentId;
+    GroupRaid::AssignmentGeneration assignmentGeneration;
+    GroupRaid::MemberBindingGeneration ownerBinding;
+    Guid ownerGuid = 0;
+    ActionId actionId = 0;
+
+    bool IsValid() const
+    {
+        return command.actor.actor.guid && command.actor.actor.online &&
+            command.actor.actor.alive && command.actor.groupId &&
+            command.actor.groupLifetimeGeneration &&
+            command.recipient.guid &&
+            command.recipient.groupId == group.coreGroupId &&
+            command.spellId && group.IsValid() &&
+            command.actor.groupId == group.coreGroupId &&
+            command.actor.groupLifetimeGeneration == group.generation &&
+            membership.IsValid() && assignmentId.IsValid() &&
+            assignmentGeneration.IsValid() && ownerBinding.IsValid() &&
+            ownerGuid == command.actor.actor.guid && actionId != 0;
+    }
+};
+
 // Read-only threat estimation receives only the command identity, epoch and
 // the per-hostile facts actually consumed by the estimator.
 struct CoreCommandDirectHealThreatHostileIdentity

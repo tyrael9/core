@@ -10,6 +10,7 @@ struct CoreCommandContext;
 struct CoreCommandDirectDamageIdentity;
 struct CoreCommandDirectDamageEstimateIdentity;
 struct CoreCommandDirectHealIdentity;
+struct CoreCommandDirectHealStartIdentity;
 struct CoreCommandDirectHealThreatEstimateIdentity;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
@@ -417,7 +418,7 @@ public:
     virtual bool CanCastDirectHeal(
         CoreCommandDirectHealIdentity const&) const { return false; }
     virtual bool StartDirectHeal(
-        CoreCommandContext const&, Guid, std::uint32_t, ActionId) { return false; }
+        CoreCommandDirectHealStartIdentity const&) { return false; }
 
     // F66j: the first direct-damage CoreAction is deliberately limited to
     // Priest Smite (585) on the current Main Tank assist target. Hosts that do

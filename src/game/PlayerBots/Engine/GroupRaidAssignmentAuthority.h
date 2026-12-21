@@ -450,6 +450,140 @@ public:
         return true;
     }
 
+    AuthorityResult BindInFlightHealAction(
+        GroupIdentity const& group, MembershipGeneration membership,
+        ObservationEpoch observationEpoch, Guid ownerGuid,
+        MemberBindingGeneration ownerBinding, Guid targetGuid,
+        std::uint32_t spellId, std::uint64_t actionId,
+        std::uint32_t nowMs, AuthorizedAssignment& bound)
+    {
+        bound = AuthorizedAssignment();
+        if (!group.IsValid() || !membership.IsValid() ||
+            !observationEpoch.IsValid() || !ownerGuid ||
+            !ownerBinding.IsValid() || !targetGuid || !spellId || !actionId)
+            return AuthorityResult::InvalidCandidate;
+
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_retired)
+            return AuthorityResult::Retired;
+        if (group != m_group || !m_hasObservation)
+            return AuthorityResult::WrongGroup;
+        if (!m_observationUsable)
+            return AuthorityResult::IncompleteObservation;
+        if (m_observation.group != group)
+            return AuthorityResult::WrongGroup;
+        if (m_observation.membership != membership)
+            return AuthorityResult::StaleMembership;
+        if (m_observation.epoch != observationEpoch ||
+            m_observation.completeness != ObservationCompleteness::Complete)
+            return AuthorityResult::StaleObservation;
+        if (!OwnerIsCurrentBot(ownerGuid, ownerBinding))
+            return AuthorityResult::StaleOwnerBinding;
+
+        GroupRaidObservationMember const* owner = nullptr;
+        GroupRaidObservationMember const* target = nullptr;
+        std::size_t ownerMatches = 0;
+        std::size_t targetMatches = 0;
+        for (GroupRaidObservationMember const& member : m_observation.members)
+        {
+            if (member.rosterMember.guid == ownerGuid)
+            {
+                owner = &member;
+                ++ownerMatches;
+            }
+            if (member.rosterMember.guid == targetGuid)
+            {
+                target = &member;
+                ++targetMatches;
+            }
+        }
+        if (ownerMatches != 1u || targetMatches != 1u || !owner || !target ||
+            owner->rosterMember.participantKind != GroupParticipantKind::Bot ||
+            owner->completeness != ObservationCompleteness::Complete ||
+            !owner->hasMapObservation ||
+            owner->mapObservation.bindingGeneration != ownerBinding ||
+            !owner->mapObservation.alive || !owner->mapObservation.isHealerBot ||
+            !(owner->mapObservation.validFields & MemberFieldHealerIdentity) ||
+            !(owner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
+            target->completeness != ObservationCompleteness::Complete ||
+            !target->hasMapObservation ||
+            !(target->mapObservation.validFields & MemberFieldHealthResources) ||
+            owner->partition != target->partition)
+            return AuthorityResult::LifecycleRejected;
+
+        AuthorizedAssignment* matching = nullptr;
+        std::size_t matchingCount = 0;
+        for (auto& pair : m_records)
+        {
+            AuthorizedAssignment& assignment = pair.second;
+            AssignmentRecord const& lifecycle = assignment.lifecycle;
+            if (lifecycle.ownerGuid != ownerGuid ||
+                assignment.ownerBinding != ownerBinding ||
+                assignment.slot.responsibility != AssignmentResponsibility::Healer ||
+                assignment.slot.subjectGuid != targetGuid ||
+                assignment.healSpellId != spellId ||
+                lifecycle.group != group ||
+                lifecycle.membership != membership ||
+                lifecycle.state != AssignmentState::InFlight ||
+                lifecycle.executionActionId ||
+                !lifecycle.sourceObservationEpoch.IsValid() ||
+                lifecycle.sourceObservationEpoch.value > observationEpoch.value ||
+                !assignment.healCoverageAmount)
+                continue;
+            if (lifecycle.hasExpiry &&
+                AssignmentDeadlineReached(nowMs, lifecycle.expiresAtMs))
+            {
+                ExpireAssignmentLocked(assignment, nowMs);
+                continue;
+            }
+            matching = &assignment;
+            ++matchingCount;
+        }
+        if (matchingCount != 1u || !matching)
+            return matchingCount > 1u
+                ? AuthorityResult::LifecycleRejected
+                : AuthorityResult::MissingAssignment;
+
+        // Action IDs are process-wide. Reusing one for a different responsibility
+        // would make a later Core terminal ambiguous even if assignment IDs differ.
+        for (auto const& pair : m_records)
+            if (pair.second.lifecycle.executionActionId == actionId ||
+                pair.second.lifecycle.lastCoreActionId == actionId)
+                return AuthorityResult::LifecycleRejected;
+
+        AssignmentEvent bind;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.group = group;
+        bind.membership = membership;
+        bind.hasEncounter = matching->lifecycle.hasEncounter;
+        bind.encounter = matching->lifecycle.encounter;
+        bind.id = matching->lifecycle.id;
+        bind.generation = matching->lifecycle.generation;
+        bind.actorGuid = ownerGuid;
+        bind.actorBinding = ownerBinding;
+        bind.actionId = actionId;
+        bind.actionTargetGuid = targetGuid;
+        bind.actionSpellId = spellId;
+        bind.nowMs = nowMs;
+
+        AssignmentRecord next = matching->lifecycle;
+        AssignmentApplyResult const result = ApplyAssignmentEvent(next, bind);
+        if (result == AssignmentApplyResult::Duplicate)
+            return AuthorityResult::Duplicate;
+        if (result == AssignmentApplyResult::GenerationExhausted)
+            return AuthorityResult::GenerationExhausted;
+        if (result == AssignmentApplyResult::InvalidLease)
+            return AuthorityResult::InvalidLease;
+        if (result == AssignmentApplyResult::StaleLease)
+            return AuthorityResult::StaleLease;
+        if (result != AssignmentApplyResult::Applied)
+            return AuthorityResult::LifecycleRejected;
+
+        matching->lifecycle = next;
+        bound = *matching;
+        return AuthorityResult::Accepted;
+    }
+
     std::size_t ActiveCount() const
     {
         std::lock_guard<std::mutex> lock(m_mutex);

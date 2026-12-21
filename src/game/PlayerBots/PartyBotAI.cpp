@@ -1736,138 +1736,49 @@ bool PartyBotAI::CanCastDirectHeal(
 }
 
 bool PartyBotAI::StartDirectHeal(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
-    PartyBotEngine::ActionId actionId)
+    PartyBotEngine::CoreCommandDirectHealStartIdentity const& identity)
 {
     using namespace PartyBotEngine;
-    using namespace PartyBotEngine::GroupRaid;
-    if (!actionId || !me || !me->IsInWorld() ||
+    CoreCommandDirectHealIdentity const& command = identity.command;
+    Guid const targetGuid = command.recipient.guid;
+    std::uint32_t const spellId = command.spellId;
+    ActionId const actionId = identity.actionId;
+    Guid const ownerGuid = me ? me->GetObjectGuid().GetRawValue() : 0;
+
+    if (!identity.IsValid() || !actionId || !ownerGuid ||
+        !me->IsInWorld() || !me->IsAlive() ||
         m_activeEngineActionId != actionId ||
         m_activeEngineActionTargetGuid != targetGuid ||
         m_activeEngineActionSpellId != spellId ||
         m_activeEngineActionSpellBound || m_pendingGroupRaidActionBound ||
-        !m_partyCoordinator || &context.coordinator != static_cast<CoreCommandCoordinator*>(m_partyCoordinator.get()) ||
-        !CanCastDirectHeal(BuildCoreCommandDirectHealIdentity(
-            context.snapshot, context.bot, targetGuid, spellId)))
+        identity.ownerGuid != ownerGuid ||
+        identity.ownerBinding.value != me->GetMapBindingGeneration() ||
+        command.actor.actor.guid != ownerGuid ||
+        command.actor.actor.mapId != me->GetMapId() ||
+        command.actor.actor.instanceId != me->GetInstanceId() ||
+        command.actor.actor.botMapId != me->GetMapId() ||
+        command.actor.actor.botInstanceId != me->GetInstanceId() ||
+        !CanCastDirectHeal(command))
         return false;
 
+    // Engine has already selected the one authorized InFlight Heal row and
+    // atomically bound ActionId/AssignmentGeneration. The Core adapter only
+    // revalidates the live Group/recipient/Map and dispatches an ordinary cast.
     Group* const coreGroup = me->GetGroup();
-    if (!coreGroup || coreGroup->isBGGroup() || !coreGroup->GetId() ||
-        !context.snapshot.hasCompleteGroupRoster ||
-        !context.snapshot.hasGroupRaidObservation ||
-        context.snapshot.groupRaidObservation.completeness !=
-            ObservationCompleteness::Complete)
+    if (!coreGroup || coreGroup->isBGGroup() ||
+        coreGroup->GetId() != identity.group.coreGroupId ||
+        coreGroup->GetLifetimeGeneration() != identity.group.generation ||
+        !coreGroup->IsMember(me->GetObjectGuid()))
         return false;
 
-    GroupIdentity identity;
-    identity.coreGroupId = coreGroup->GetId();
-    identity.generation = coreGroup->GetLifetimeGeneration();
-    if (!identity.IsValid() || context.snapshot.groupIdentity != identity ||
-        context.snapshot.groupRoster.group != identity ||
-        context.snapshot.groupRaidObservation.group != identity ||
-        context.snapshot.groupRaidObservation.membership !=
-            context.snapshot.groupRoster.membership)
-        return false;
-
-    GroupRosterCursor currentRoster;
-    GroupRaidObservation currentObservation;
-    if (!GroupRosterRegistry::Instance().CopyCurrentComplete(identity, currentRoster) ||
-        currentRoster.membership != context.snapshot.groupRoster.membership ||
-        !GroupRaidObservationRegistry::Instance().CopyCurrent(
-            identity, currentRoster.membership, context.nowMs,
-            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-            currentObservation) ||
-        currentObservation.completeness != ObservationCompleteness::Complete ||
-        currentObservation.epoch != context.snapshot.groupRaidObservation.epoch)
-        return false;
-
-    MemberBindingGeneration ownerBinding;
-    ownerBinding.value = me->GetMapBindingGeneration();
-    Guid const ownerGuid = me->GetObjectGuid().GetRawValue();
-    if (!ownerBinding.IsValid() || context.bot.guid != ownerGuid ||
-        context.bot.classId != CLASS_PRIEST ||
-        context.bot.roleId != static_cast<std::uint8_t>(PartyRole::Healer) ||
-        !context.bot.isPlayerBot)
-        return false;
-
-    GroupRaidObservationMember const* observedOwner = nullptr;
-    GroupRaidObservationMember const* observedRecipient = nullptr;
-    for (GroupRaidObservationMember const& member : currentObservation.members)
-    {
-        if (member.rosterMember.guid == ownerGuid)
-            observedOwner = &member;
-        if (member.rosterMember.guid == targetGuid)
-            observedRecipient = &member;
-    }
-    if (!observedOwner || !observedRecipient ||
-        observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
-        observedOwner->completeness != ObservationCompleteness::Complete ||
-        !observedOwner->hasMapObservation ||
-        observedOwner->mapObservation.bindingGeneration != ownerBinding ||
-        !observedOwner->mapObservation.alive ||
-        !observedOwner->mapObservation.isHealerBot ||
-        !(observedOwner->mapObservation.validFields & MemberFieldHealerIdentity) ||
-        !(observedOwner->mapObservation.validFields & MemberFieldHealSpellProfiles) ||
-        !observedRecipient->hasMapObservation ||
-        observedRecipient->completeness != ObservationCompleteness::Complete ||
-        !(observedRecipient->mapObservation.validFields & MemberFieldHealthResources) ||
-        observedRecipient->partition.mapId != me->GetMapId() ||
-        observedRecipient->partition.instanceId != me->GetInstanceId() ||
-        observedRecipient->partition.lifetimeGeneration !=
-            observedOwner->partition.lifetimeGeneration ||
-        observedOwner->partition.mapId != me->GetMapId() ||
-        observedOwner->partition.instanceId != me->GetInstanceId())
-        return false;
-
-    std::shared_ptr<GroupRaidAssignmentAuthority> authority =
-        GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
-    if (!authority)
-        return false;
-
-    std::vector<AuthorizedAssignment> inFlight;
-    if (!authority->CopyInFlightAssignmentsForOwner(
-            ownerGuid, ownerBinding, context.nowMs, inFlight))
-        return false;
-
-    AuthorizedAssignment const* matchingAssignment = nullptr;
-    std::size_t matchingCount = 0;
-    for (AuthorizedAssignment const& assignment : inFlight)
-        if (assignment.slot.responsibility == AssignmentResponsibility::Healer &&
-            assignment.slot.subjectGuid == targetGuid &&
-            assignment.healSpellId == spellId &&
-            assignment.lifecycle.group == identity &&
-            assignment.lifecycle.membership == currentRoster.membership &&
-            assignment.lifecycle.ownerGuid == ownerGuid &&
-            assignment.ownerBinding == ownerBinding &&
-            assignment.lifecycle.state == AssignmentState::InFlight &&
-            !assignment.lifecycle.executionActionId &&
-            assignment.lifecycle.sourceObservationEpoch.IsValid() &&
-            assignment.lifecycle.sourceObservationEpoch.value <=
-                currentObservation.epoch.value &&
-            assignment.healCoverageAmount)
-        {
-            matchingAssignment = &assignment;
-            ++matchingCount;
-        }
-    if (matchingCount != 1u || !matchingAssignment)
-        return false;
-
-    AssignmentEvent bind;
-    bind.kind = AssignmentEventKind::BindAction;
-    bind.group = identity;
-    bind.membership = currentRoster.membership;
-    bind.hasEncounter = matchingAssignment->lifecycle.hasEncounter;
-    bind.encounter = matchingAssignment->lifecycle.encounter;
-    bind.id = matchingAssignment->lifecycle.id;
-    bind.generation = matchingAssignment->lifecycle.generation;
-    bind.actorGuid = ownerGuid;
-    bind.actorBinding = ownerBinding;
-    bind.actionId = actionId;
-    bind.actionTargetGuid = targetGuid;
-    bind.actionSpellId = spellId;
-    bind.nowMs = context.nowMs;
-    if (authority->ApplyEvent(bind) != AuthorityResult::Accepted)
+    Map* const map = me->GetMap();
+    Unit* const target = map
+        ? map->GetUnit(ObjectGuid(targetGuid)) : nullptr;
+    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
+    if (!target || !spell || target->GetGroup() != coreGroup ||
+        target->GetMap() != map ||
+        target->GetMapId() != me->GetMapId() ||
+        target->GetInstanceId() != me->GetInstanceId())
         return false;
 
     m_pendingGroupRaidActionBound = true;
@@ -1875,27 +1786,19 @@ bool PartyBotAI::StartDirectHeal(
     m_pendingGroupRaidActionTargetGuid = targetGuid;
     m_pendingGroupRaidActionSpellId = spellId;
     m_pendingGroupRaidActionSpellBound = false;
-    m_pendingGroupRaidCoreGroupId = identity.coreGroupId;
-    m_pendingGroupRaidGroupGeneration = identity.generation;
-    m_pendingGroupRaidMembershipGeneration = currentRoster.membership.value;
-    m_pendingGroupRaidAssignmentId = matchingAssignment->lifecycle.id.value;
-    m_pendingGroupRaidAssignmentGeneration =
-        matchingAssignment->lifecycle.generation.value;
-    m_pendingGroupRaidOwnerBindingGeneration = ownerBinding.value;
+    m_pendingGroupRaidCoreGroupId = identity.group.coreGroupId;
+    m_pendingGroupRaidGroupGeneration = identity.group.generation;
+    m_pendingGroupRaidMembershipGeneration = identity.membership.value;
+    m_pendingGroupRaidAssignmentId = identity.assignmentId.value;
+    m_pendingGroupRaidAssignmentGeneration = identity.assignmentGeneration.value;
+    m_pendingGroupRaidOwnerBindingGeneration = identity.ownerBinding.value;
 
-    Unit* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
-    SpellEntry const* const spell = sSpellMgr.GetSpellEntry(spellId);
-    if (!target || !spell || DoCastSpell(target, spell) != SPELL_CAST_OK)
+    if (DoCastSpell(target, spell) != SPELL_CAST_OK)
     {
-        AssignmentEvent rejected = bind;
-        rejected.kind = AssignmentEventKind::CoreActionRejected;
-        rejected.nowMs = WorldTimer::getMSTime();
-        authority->ApplyEvent(rejected);
         ClearPendingGroupRaidAction();
         return false;
     }
 
-    context.coordinator.InvalidateSnapshot();
     m_partyBotEngine.InvalidateDecisionState();
     return true;
 }

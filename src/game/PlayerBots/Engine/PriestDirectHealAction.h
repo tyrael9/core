@@ -3,6 +3,9 @@
 
 #include "CoreCommandAction.h"
 #include "PriestHealingPolicy.h"
+#include "GroupRaidAssignmentAuthority.h"
+#include "GroupRosterRegistry.h"
+#include "GroupRaidObservationRegistry.h"
 #include <algorithm>
 
 namespace PartyBotEngine
@@ -159,17 +162,134 @@ protected:
         if (!context.coordinator.TryReserve(reservation, context.nowMs))
             return Reject("priest_direct_heal_reservation_rejected");
 
-        if (!context.coreActionRuntime->StartDirectHeal(
-                context, candidate.targetGuid, candidate.spellId, candidate.actionId)) {
+        GroupRaid::AuthorizedAssignment boundAssignment;
+        std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> authority;
+        CoreCommandDirectHealStartIdentity startIdentity;
+        if (!PrepareGroupRaidStartIdentity(
+                context, candidate, startIdentity, authority, boundAssignment))
+        {
+            context.coordinator.ReleaseReservation(
+                ReservationType::Heal, candidate.targetGuid,
+                context.bot.guid, candidate.actionId, candidate.spellId);
+            return Reject("priest_direct_heal_group_raid_assignment_unavailable");
+        }
+
+        if (!context.coreActionRuntime->StartDirectHeal(startIdentity))
+        {
+            GroupRaid::AssignmentEvent rejected;
+            rejected.kind = GroupRaid::AssignmentEventKind::CoreActionRejected;
+            rejected.group = boundAssignment.lifecycle.group;
+            rejected.membership = boundAssignment.lifecycle.membership;
+            rejected.hasEncounter = boundAssignment.lifecycle.hasEncounter;
+            rejected.encounter = boundAssignment.lifecycle.encounter;
+            rejected.id = boundAssignment.lifecycle.id;
+            rejected.generation = boundAssignment.lifecycle.generation;
+            rejected.actorGuid = context.bot.guid;
+            rejected.actorBinding = boundAssignment.ownerBinding;
+            rejected.actionId = candidate.actionId;
+            rejected.actionTargetGuid = candidate.targetGuid;
+            rejected.actionSpellId = candidate.spellId;
+            rejected.nowMs = context.nowMs;
+            authority->ApplyEvent(rejected);
             context.coordinator.ReleaseReservation(
                 ReservationType::Heal, candidate.targetGuid,
                 context.bot.guid, candidate.actionId, candidate.spellId);
             return Reject("priest_direct_heal_core_cast_rejected");
         }
+
+        context.coordinator.InvalidateSnapshot();
         return Success("priest_direct_heal_core_cast_started");
     }
 
 private:
+    static bool PrepareGroupRaidStartIdentity(
+        DecisionContext const& context, ActionCandidate const& candidate,
+        CoreCommandDirectHealStartIdentity& identity,
+        std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority>& authority,
+        GroupRaid::AuthorizedAssignment& boundAssignment)
+    {
+        using namespace GroupRaid;
+        identity = CoreCommandDirectHealStartIdentity();
+        authority.reset();
+        boundAssignment = AuthorizedAssignment();
+
+        GroupIdentity const group = context.snapshot.groupIdentity;
+        if (!group.IsValid() ||
+            group.coreGroupId != context.snapshot.groupId ||
+            !context.snapshot.hasCompleteGroupRoster ||
+            !context.snapshot.hasGroupRaidObservation ||
+            context.snapshot.groupRaidObservation.group != group ||
+            context.snapshot.groupRaidObservation.completeness !=
+                ObservationCompleteness::Complete ||
+            context.snapshot.groupRoster.group != group ||
+            context.snapshot.groupRoster.membership !=
+                context.snapshot.groupRaidObservation.membership)
+            return false;
+
+        GroupRosterCursor currentRoster;
+        if (!GroupRosterRegistry::Instance().CopyCurrentComplete(group, currentRoster) ||
+            currentRoster.membership != context.snapshot.groupRoster.membership)
+            return false;
+
+        GroupRaidObservation currentObservation;
+        if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+                group, currentRoster.membership, context.nowMs,
+                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                currentObservation) ||
+            currentObservation.completeness != ObservationCompleteness::Complete ||
+            currentObservation.epoch != context.snapshot.groupRaidObservation.epoch ||
+            currentObservation.membership != currentRoster.membership)
+            return false;
+
+        GroupRaidObservationMember const* observedOwner = nullptr;
+        GroupRaidObservationMember const* observedRecipient = nullptr;
+        std::size_t ownerMatches = 0;
+        std::size_t recipientMatches = 0;
+        for (GroupRaidObservationMember const& member : currentObservation.members)
+        {
+            if (member.rosterMember.guid == context.bot.guid)
+            {
+                observedOwner = &member;
+                ++ownerMatches;
+            }
+            if (member.rosterMember.guid == candidate.targetGuid)
+            {
+                observedRecipient = &member;
+                ++recipientMatches;
+            }
+        }
+        if (ownerMatches != 1u || recipientMatches != 1u ||
+            !observedOwner || !observedRecipient ||
+            observedOwner->partition.mapId != context.snapshot.mapId ||
+            observedOwner->partition.instanceId != context.snapshot.instanceId ||
+            observedRecipient->partition != observedOwner->partition)
+            return false;
+
+        MemberBindingGeneration const ownerBinding =
+            observedOwner->mapObservation.bindingGeneration;
+        authority = GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(group);
+        if (!authority)
+            return false;
+
+        AuthorityResult const bindResult = authority->BindInFlightHealAction(
+            group, currentRoster.membership, currentObservation.epoch,
+            context.bot.guid, ownerBinding, candidate.targetGuid,
+            candidate.spellId, candidate.actionId, context.nowMs, boundAssignment);
+        if (bindResult != AuthorityResult::Accepted)
+            return false;
+
+        identity.command = context.GetCoreCommandDirectHealIdentity(
+            candidate.targetGuid, candidate.spellId);
+        identity.group = group;
+        identity.membership = boundAssignment.lifecycle.membership;
+        identity.assignmentId = boundAssignment.lifecycle.id;
+        identity.assignmentGeneration = boundAssignment.lifecycle.generation;
+        identity.ownerBinding = boundAssignment.ownerBinding;
+        identity.ownerGuid = boundAssignment.lifecycle.ownerGuid;
+        identity.actionId = candidate.actionId;
+        return identity.IsValid();
+    }
+
     static ActionExecutionResult Reject(char const* reason)
     {
         ActionExecutionResult result;

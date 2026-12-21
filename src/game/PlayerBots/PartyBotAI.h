@@ -146,9 +146,7 @@ public:
     bool CanCastDirectHeal(
         PartyBotEngine::CoreCommandDirectHealIdentity const& identity) const final;
     bool StartDirectHeal(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId,
-        PartyBotEngine::ActionId actionId) final;
+        PartyBotEngine::CoreCommandDirectHealStartIdentity const& identity) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectDamageThreatImpact(
         PartyBotEngine::CoreCommandDirectDamageEstimateIdentity const& identity) const final;
     char const* GetDirectDamagePreflightRejectionReason(

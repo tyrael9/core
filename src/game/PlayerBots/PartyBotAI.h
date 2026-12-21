@@ -150,11 +150,11 @@ public:
         PartyBotEngine::Guid targetGuid) const final;
     std::uint32_t GetResurrectionSpellId() const final;
     bool CanResurrectGroupMember(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;
+        PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity,
+        std::uint32_t spellId) const final;
     bool StartGroupResurrection(
-        PartyBotEngine::CoreCommandContext const& context,
-        PartyBotEngine::Guid targetGuid, std::uint32_t spellId) final;
+        PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity,
+        std::uint32_t spellId) final;
     PartyBotEngine::ThreatImpactEstimate EstimateDirectHealThreatImpact(
         PartyBotEngine::CoreCommandContext const& context,
         PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const final;

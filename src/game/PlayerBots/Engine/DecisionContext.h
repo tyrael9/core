@@ -113,6 +113,16 @@ struct CoreCommandGroupMemberIdentity
     bool alive = false;
 };
 
+// Detached identity for one local Group corpse-resurrection command. Engine
+// owns eligibility and reservation policy; the owning-Map host re-resolves
+// both Players and validates live Group lifetime/membership before the cast.
+struct CoreCommandGroupResurrectionIdentity
+{
+    CoreCommandActorIdentity actor;
+    CoreCommandGroupMemberIdentity target;
+    std::uint64_t groupLifetimeGeneration = 0;
+};
+
 // Detached movement facts required to validate an existing Chase or Follow.
 // This is a small value contract, not a view of the complete party snapshot.
 struct CoreCommandMovementIdentity
@@ -211,6 +221,20 @@ struct DecisionContext {
             return {};
         return CoreCommandGroupMemberIdentity{member->guid, snapshot.groupId,
             member->mapId, member->instanceId, member->online, member->alive};
+    }
+    CoreCommandGroupResurrectionIdentity GetCoreCommandGroupResurrectionIdentity(
+        Guid targetGuid) const
+    {
+        CoreCommandGroupResurrectionIdentity identity;
+        identity.actor = GetCoreCommandActorIdentity();
+        identity.target = GetCoreCommandGroupMemberIdentity(targetGuid);
+        if (snapshot.groupIdentity.IsValid() &&
+            snapshot.groupIdentity.coreGroupId == snapshot.groupId &&
+            identity.target.guid && identity.target.groupId == snapshot.groupId)
+            identity.groupLifetimeGeneration = snapshot.groupIdentity.generation;
+        else
+            identity.target = {};
+        return identity;
     }
     CoreCommandMovementIdentity GetCoreCommandMovementIdentity() const
     {

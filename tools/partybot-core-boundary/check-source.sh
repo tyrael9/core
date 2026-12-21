@@ -399,6 +399,40 @@ if grep -Fq "for (PartyMemberSnapshot const& member : snapshot.members)" "$resur
     exit 1
 fi
 
+group_resurrection_action="$ROOT/src/game/PlayerBots/Engine/ResurrectGroupMemberAction.h"
+group_resurrection_dto="$(sed -n '/^struct CoreCommandGroupResurrectionIdentity/,/^};/p' "$decision_context")"
+group_resurrection_getter="$(sed -n '/CoreCommandGroupResurrectionIdentity GetCoreCommandGroupResurrectionIdentity(/,/^    }/p' "$decision_context")"
+group_resurrection_host_block="$(sed -n '/bool PartyBotAI::CanResurrectGroupMember(/,/PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(/p' "$partybot_ai_source")"
+group_resurrection_test="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+if ! grep -Fq "CanResurrectGroupMember(" "$command_runtime" ||
+   ! grep -Fq "StartGroupResurrection(" "$command_runtime" ||
+   ! grep -Fq "CoreCommandGroupResurrectionIdentity const&" "$command_runtime" ||
+   ! grep -Fq "PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity" "$partybot_ai_header" ||
+   ! grep -Fq "CoreCommandGroupResurrectionIdentity const& identity" <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "CoreCommandActorIdentity actor;" <<<"$group_resurrection_dto" ||
+   ! grep -Fq "CoreCommandGroupMemberIdentity target;" <<<"$group_resurrection_dto" ||
+   ! grep -Fq "std::uint64_t groupLifetimeGeneration = 0;" <<<"$group_resurrection_dto" ||
+   ! grep -Fq "GetCoreCommandGroupMemberIdentity(targetGuid)" <<<"$group_resurrection_getter" ||
+   ! grep -Fq "snapshot.groupIdentity.coreGroupId == snapshot.groupId" <<<"$group_resurrection_getter" ||
+   ! grep -Fq "identity.groupLifetimeGeneration = snapshot.groupIdentity.generation" <<<"$group_resurrection_getter" ||
+   ! grep -Fq "GetCoreCommandGroupResurrectionIdentity(candidate.targetGuid)" "$group_resurrection_action" ||
+   grep -nE 'CoreCommandContext|GetCoreCommandContext|Player[[:space:]]*[*&]|Unit[[:space:]]*[*&]|Map[[:space:]]*[*&]|Group[[:space:]]*[*&]|CastSpell|GetMap|CanAttack' "$group_resurrection_action" ||
+   ! grep -Fq "context.coordinator.TryReserve(reservation, context.nowMs)" "$group_resurrection_action" ||
+   ! grep -Fq "context.coordinator.ReleaseReservation(" "$group_resurrection_action" ||
+   ! grep -Fq "context.coordinator.InvalidateSnapshot()" "$group_resurrection_action" ||
+   ! grep -Fq "target->GetDeathState() != CORPSE" <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "group->GetLifetimeGeneration() != identity.groupLifetimeGeneration" <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "group->IsMember(actor->GetObjectGuid())" <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "group->IsMember(target->GetObjectGuid())" <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "me->CastSpell(target, m_resurrectionSpell, false)" <<<"$group_resurrection_host_block" ||
+   grep -nE 'CoreCommandContext|context\.|TryReserve|HasReservation|ReleaseReservation|InvalidateSnapshot' <<<"$group_resurrection_host_block" ||
+   ! grep -Fq "synchronous Core cast rejection rolls back only this Bot's reservation" "$group_resurrection_test" ||
+   ! grep -Fq "observedResurrectionGroupGeneration" "$group_resurrection_test"; then
+    echo "::error::Group resurrection must send only detached actor/target/Group-lifetime values; Engine owns reservation acquire/rollback and the real Spell terminal releases the held row."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group resurrection uses detached values; Engine owns corpse reservation arbitration/rollback and the Map host only validates live Core state and dispatches CastSpell."
+
 select_target_action="$ROOT/src/game/PlayerBots/Engine/SelectHostileTargetAction.h"
 if ! grep -Fq "GetSelectHostileTargetPreflightRejectionReason" "$command_runtime" ||
    ! grep -Fq "StartSelectHostileTarget" "$command_runtime" ||

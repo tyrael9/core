@@ -864,21 +864,30 @@ public:
         return resurrectionSpellId;
     }
     bool CanResurrectGroupMember(
-        CoreCommandContext const& context, Guid targetGuid, std::uint32_t spellId) const override {
+        CoreCommandGroupResurrectionIdentity const& identity,
+        std::uint32_t spellId) const override {
         ++resurrectionPreflightCalls;
-        observedResurrectionTargetGuid = targetGuid;
+        observedResurrectionTargetGuid = identity.target.guid;
         observedResurrectionSpellId = spellId;
-        observedResurrectionBotGuid = context.bot.guid;
-        observedResurrectionGroupId = context.snapshot.groupId;
-        observedResurrectionNowMs = context.nowMs;
+        observedResurrectionBotGuid = identity.actor.guid;
+        observedResurrectionGroupId = identity.target.groupId;
+        observedResurrectionMapId = identity.target.mapId;
+        observedResurrectionInstanceId = identity.target.instanceId;
+        observedResurrectionGroupGeneration = identity.groupLifetimeGeneration;
+        observedResurrectionActorOnline = identity.actor.online;
+        observedResurrectionActorAlive = identity.actor.alive;
+        observedResurrectionTargetOnline = identity.target.online;
+        observedResurrectionTargetAlive = identity.target.alive;
         return canResurrectGroupMember && spellId == resurrectionSpellId;
     }
     bool StartGroupResurrection(
-        CoreCommandContext const& context, Guid targetGuid, std::uint32_t spellId) override {
+        CoreCommandGroupResurrectionIdentity const& identity,
+        std::uint32_t spellId) override {
         ++resurrectionStartCalls;
-        startedResurrectionTargetGuid = targetGuid;
+        startedResurrectionTargetGuid = identity.target.guid;
         startedResurrectionSpellId = spellId;
-        startedResurrectionBotGuid = context.bot.guid;
+        startedResurrectionBotGuid = identity.actor.guid;
+        startedResurrectionGroupGeneration = identity.groupLifetimeGeneration;
         return startResurrectionSucceeds && spellId == resurrectionSpellId;
     }
     char const* GetClearIdleTargetPreflightRejectionReason(
@@ -1434,10 +1443,17 @@ public:
     mutable std::uint32_t observedResurrectionSpellId = 0;
     mutable Guid observedResurrectionBotGuid = 0;
     mutable std::uint32_t observedResurrectionGroupId = 0;
-    mutable std::uint32_t observedResurrectionNowMs = 0;
+    mutable std::uint32_t observedResurrectionMapId = 0;
+    mutable std::uint32_t observedResurrectionInstanceId = 0;
+    mutable std::uint64_t observedResurrectionGroupGeneration = 0;
+    mutable bool observedResurrectionActorOnline = false;
+    mutable bool observedResurrectionActorAlive = false;
+    mutable bool observedResurrectionTargetOnline = false;
+    mutable bool observedResurrectionTargetAlive = false;
     Guid startedResurrectionTargetGuid = 0;
     std::uint32_t startedResurrectionSpellId = 0;
     Guid startedResurrectionBotGuid = 0;
+    std::uint64_t startedResurrectionGroupGeneration = 0;
     mutable std::uint32_t clearIdlePreflightCalls = 0;
     std::uint32_t clearIdleStartCalls = 0;
     char const* clearIdlePreflightReason = nullptr;
@@ -13043,6 +13059,8 @@ void TestAutoResurrectSelfActionUsesResolverFreeCommand()
 void TestResurrectGroupMemberTriggerAndActionEligibility() {
     PartySnapshot snapshot;
     snapshot.groupId = 51;
+    snapshot.groupIdentity.coreGroupId = snapshot.groupId;
+    snapshot.groupIdentity.generation = 23;
     snapshot.mapId = 33;
     snapshot.instanceId = 101;
     snapshot.groupLeaderGuid = 10;
@@ -13095,7 +13113,6 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(estimate.completeness == ThreatImpactCompleteness::NoThreat);
     assert(estimate.snapshotEpoch == snapshot.epoch);
 
-    // This action uses only a GUID-based host command and a resolver-free view.
     TestCoreAdapter runtime;
     runtime.resurrectionSpellId = 2006;
     context.coreActionRuntime = &runtime;
@@ -13111,17 +13128,50 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(runtime.observedResurrectionSpellId == 2006);
     assert(runtime.observedResurrectionBotGuid == caster.guid);
     assert(runtime.observedResurrectionGroupId == snapshot.groupId);
-    assert(runtime.observedResurrectionNowMs == context.nowMs);
+    assert(runtime.observedResurrectionMapId == snapshot.mapId);
+    assert(runtime.observedResurrectionInstanceId == snapshot.instanceId);
+    assert(runtime.observedResurrectionGroupGeneration ==
+        snapshot.groupIdentity.generation);
+    assert(runtime.observedResurrectionActorOnline &&
+        runtime.observedResurrectionActorAlive);
+    assert(runtime.observedResurrectionTargetOnline &&
+        !runtime.observedResurrectionTargetAlive);
     assert(runtime.startedResurrectionTargetGuid == corpse.guid);
     assert(runtime.startedResurrectionSpellId == 2006);
     assert(runtime.startedResurrectionBotGuid == caster.guid);
+    assert(runtime.startedResurrectionGroupGeneration ==
+        snapshot.groupIdentity.generation);
 
+    // The Engine owns the shared corpse reservation before command dispatch.
+    // It remains in-flight until the real Spell terminal, not the host return.
+    assert(coordinator.HasReservation(
+        ReservationType::Resurrection, corpse.guid, 0, context.nowMs));
+    assert(coordinator.GetReservations().size() == 1);
+    assert(coordinator.ReleaseReservation(
+        ReservationType::Resurrection, corpse.guid, caster.guid));
+    assert(!coordinator.HasReservation(
+        ReservationType::Resurrection, corpse.guid, 0, context.nowMs));
+
+    // The live host veto occurs before reserving or dispatching a Core cast.
     runtime.canResurrectGroupMember = false;
     executable.actionId = 702;
     ActionExecutionResult const vetoed = action.ExecuteDetailed(context, executable);
     assert(vetoed.result == ActionResult::Impossible);
     assert(vetoed.reason == "resurrect_group_member_live_preflight_rejected");
+    assert(runtime.resurrectionPreflightCalls == 3);
     assert(runtime.resurrectionStartCalls == 1);
+    assert(coordinator.GetReservations().empty());
+
+    // A synchronous Core cast rejection rolls back only this Bot's reservation.
+    runtime.canResurrectGroupMember = true;
+    runtime.startResurrectionSucceeds = false;
+    executable.actionId = 703;
+    ActionExecutionResult const rejected = action.ExecuteDetailed(context, executable);
+    assert(rejected.result == ActionResult::Failed);
+    assert(rejected.reason == "resurrect_group_member_core_cast_rejected");
+    assert(runtime.resurrectionPreflightCalls == 5);
+    assert(runtime.resurrectionStartCalls == 2);
+    assert(coordinator.GetReservations().empty());
 
     // Resurrection is only offered to a living same-shard Corpse, never a
     // released ghost, corpse-falling transition or target with a pending offer.
@@ -13140,7 +13190,6 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(candidates.empty());
     snapshot.members[2].resurrectionPending = false;
 
-    // Actor must have a live, known resurrection spell and be out of combat/cast.
     snapshot.members[1].resurrectionSpellId = 0;
     DecisionContext noSpell(snapshot, snapshot.members[1], coordinator, 1400);
     candidates.clear(); trigger.CollectCandidates(noSpell, candidates);
@@ -13162,15 +13211,31 @@ void TestResurrectGroupMemberTriggerAndActionEligibility() {
     assert(candidates.empty());
     snapshot.members[1].inCombat = false;
 
-    // A foreign-shard target cannot be selected even when its death state is CORPSE.
     snapshot.members[2].mapId = 34;
     DecisionContext foreignMap(snapshot, snapshot.members[1], coordinator, 1800);
     candidates.clear(); trigger.CollectCandidates(foreignMap, candidates);
     assert(candidates.empty());
     snapshot.members[2].mapId = snapshot.mapId;
 
-    // The shared coordinator reservation is the final arbitration guard
-    // against two Bot casters selecting the same corpse in one update window.
+    PartySnapshot invalidGroupIdentity = snapshot;
+    invalidGroupIdentity.groupIdentity.coreGroupId = 0;
+    DecisionContext invalidIdentityContext(
+        invalidGroupIdentity, invalidGroupIdentity.members[1], coordinator, 1850);
+    invalidIdentityContext.coreActionRuntime = &runtime;
+    std::uint32_t const preflightCallsBeforeInvalidIdentity =
+        runtime.resurrectionPreflightCalls;
+    ActionCandidate invalidIdentityCandidate;
+    invalidIdentityCandidate.actionId = 704;
+    invalidIdentityCandidate.targetGuid = corpse.guid;
+    invalidIdentityCandidate.spellId = 2006;
+    ActionExecutionResult const invalidIdentityResult =
+        action.ExecuteDetailed(invalidIdentityContext, invalidIdentityCandidate);
+    assert(invalidIdentityResult.result == ActionResult::Impossible);
+    assert(invalidIdentityResult.reason ==
+        "resurrect_group_member_live_preflight_rejected");
+    assert(runtime.resurrectionPreflightCalls == preflightCallsBeforeInvalidIdentity);
+    assert(coordinator.GetReservations().empty());
+
     Reservation reserved;
     reserved.type = ReservationType::Resurrection;
     reserved.targetGuid = corpse.guid;

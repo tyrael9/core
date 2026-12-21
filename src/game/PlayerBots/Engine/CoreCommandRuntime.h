@@ -10,6 +10,7 @@ struct CoreCommandContext;
 struct CoreCommandActorIdentity;
 struct CoreCommandResurrectionIdentity;
 struct CoreCommandGroupMemberIdentity;
+struct CoreCommandGroupResurrectionIdentity;
 struct CoreCommandMovementIdentity;
 
 enum class CoreFollowActionStatus : std::uint8_t
@@ -399,9 +400,9 @@ public:
     // action. Core/PartyBotAI owns spellbook and class-specific cast checks.
     virtual std::uint32_t GetResurrectionSpellId() const { return 0; }
     virtual bool CanResurrectGroupMember(
-        CoreCommandContext const&, Guid, std::uint32_t) const { return false; }
+        CoreCommandGroupResurrectionIdentity const&, std::uint32_t) const { return false; }
     virtual bool StartGroupResurrection(
-        CoreCommandContext const&, Guid, std::uint32_t) { return false; }
+        CoreCommandGroupResurrectionIdentity const&, std::uint32_t) { return false; }
 
     // The initial Priest direct-heal vertical slice is deliberately optional.
     // Hosts that do not implement it remain fail-closed.

@@ -5,9 +5,9 @@
 
 namespace PartyBotEngine
 {
-// Send a GUID-based native resurrection command to the host. Core/PartyBotAI
-// owns live Group, corpse, Map, range, LOS, spellbook and cast validation;
-// Engine owns snapshot eligibility and reservation-aware candidate policy.
+// Engine owns snapshot eligibility and the shared corpse reservation. The
+// owning-Map host receives detached identities and performs only live local
+// Group/corpse/range/LOS/spellbook checks plus ordinary Core CastSpell.
 class ResurrectGroupMemberAction final : public CoreCommandAction
 {
 public:
@@ -78,26 +78,40 @@ protected:
         if (result.result != ActionResult::Success)
             return result;
 
-        if (!context.coreActionRuntime->StartGroupResurrection(
-                context.GetCoreCommandContext(), candidate.targetGuid, candidate.spellId))
+        Reservation reservation;
+        reservation.type = ReservationType::Resurrection;
+        reservation.targetGuid = candidate.targetGuid;
+        reservation.ownerGuid = context.bot.guid;
+        reservation.spellId = candidate.spellId;
+        reservation.expiresAtMs = context.nowMs + 60000u;
+        if (!context.coordinator.TryReserve(reservation, context.nowMs))
+            return Reject(ActionResult::Useless,
+                          "resurrect_group_member_reservation_arbitration_lost");
+
+        CoreCommandGroupResurrectionIdentity const identity =
+            context.GetCoreCommandGroupResurrectionIdentity(candidate.targetGuid);
+        if (!context.coreActionRuntime->StartGroupResurrection(identity, candidate.spellId))
         {
-            result.result = ActionResult::Failed;
-            result.reason = "resurrect_group_member_core_cast_rejected";
-            return result;
+            // A failed synchronous Core cast never leaves a phantom in-flight
+            // reservation. A successful cast is released by its exact Bot/Core
+            // Spell terminal in PartyBotAI::OnSpellCastFinished.
+            context.coordinator.ReleaseReservation(
+                ReservationType::Resurrection, candidate.targetGuid, context.bot.guid);
+            return Reject(ActionResult::Failed,
+                          "resurrect_group_member_core_cast_rejected");
         }
 
-        // Host keeps the exact (caster,target) reservation until Core's Spell
-        // terminal callback; a 60-second expiry bounds missing events.
+        context.coordinator.InvalidateSnapshot();
         result.result = ActionResult::Success;
         result.reason = "resurrect_group_member_core_cast_started";
         return result;
     }
 
 private:
-    static ActionExecutionResult Reject(char const* reason)
+    static ActionExecutionResult Reject(ActionResult actionResult, char const* reason)
     {
         ActionExecutionResult result;
-        result.result = ActionResult::Impossible;
+        result.result = actionResult;
         result.reason = reason;
         return result;
     }
@@ -105,13 +119,21 @@ private:
     static ActionExecutionResult CheckLiveState(
         DecisionContext const& context, ActionCandidate const& candidate)
     {
+        CoreCommandGroupResurrectionIdentity const identity =
+            context.GetCoreCommandGroupResurrectionIdentity(candidate.targetGuid);
         if (!context.coreActionRuntime || !candidate.targetGuid ||
             candidate.targetGuid == context.bot.guid ||
             context.bot.resurrectionSpellId != candidate.spellId ||
             context.coreActionRuntime->GetResurrectionSpellId() != candidate.spellId ||
+            !identity.actor.guid || !identity.target.guid ||
+            identity.target.guid != candidate.targetGuid ||
+            !identity.groupLifetimeGeneration ||
+            context.coordinator.HasReservation(
+                ReservationType::Resurrection, candidate.targetGuid, 0, context.nowMs) ||
             !context.coreActionRuntime->CanResurrectGroupMember(
-                context.GetCoreCommandContext(), candidate.targetGuid, candidate.spellId))
-            return Reject("resurrect_group_member_live_preflight_rejected");
+                identity, candidate.spellId))
+            return Reject(ActionResult::Impossible,
+                          "resurrect_group_member_live_preflight_rejected");
 
         ActionExecutionResult result;
         result.result = ActionResult::Success;

@@ -1466,78 +1466,79 @@ std::uint32_t PartyBotAI::GetResurrectionSpellId() const
 }
 
 bool PartyBotAI::CanResurrectGroupMember(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId) const
+    PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity,
+    std::uint32_t spellId) const
 {
-    if (!me || !me->IsInWorld() || !me->IsAlive() || !targetGuid ||
-        targetGuid == me->GetObjectGuid().GetRawValue() ||
+    using PartyBotEngine::CoreCommandActorIdentity;
+    using PartyBotEngine::CoreCommandGroupMemberIdentity;
+    CoreCommandActorIdentity const& actorIdentity = identity.actor;
+    CoreCommandGroupMemberIdentity const& targetIdentity = identity.target;
+    Player* const actor = me;
+    Map* const map = actor ? actor->GetMap() : nullptr;
+    if (!actor || !map || !actorIdentity.online || !actorIdentity.alive ||
+        !actorIdentity.guid ||
+        actorIdentity.guid != actor->GetObjectGuid().GetRawValue() ||
+        !actor->IsInWorld() || !actor->IsAlive() ||
+        actorIdentity.botMapId != actorIdentity.mapId ||
+        actorIdentity.botInstanceId != actorIdentity.instanceId ||
+        actorIdentity.mapId != map->GetId() ||
+        actorIdentity.instanceId != map->GetInstanceId() ||
+        actor->GetMap() != map ||
+        actor->GetMapId() != actorIdentity.mapId ||
+        actor->GetInstanceId() != actorIdentity.instanceId ||
+        IsInDuel() || actor->InBattleGround() || actor->IsInCombat() ||
+        actor->GetVictim() || actor->IsNonMeleeSpellCasted() ||
         !m_resurrectionSpell || m_resurrectionSpell->Id != spellId ||
-        context.bot.guid != me->GetObjectGuid().GetRawValue() ||
-        context.bot.resurrectionSpellId != spellId ||
-        context.snapshot.mapId != me->GetMapId() ||
-        context.snapshot.instanceId != me->GetInstanceId() ||
-        !me->GetMap() || context.snapshot.mapId != me->GetMap()->GetId() ||
-        context.snapshot.instanceId != me->GetMap()->GetInstanceId() ||
-        IsInDuel() || me->InBattleGround() || me->IsInCombat() ||
-        me->GetVictim() || me->IsNonMeleeSpellCasted())
+        !targetIdentity.guid || targetIdentity.guid == actorIdentity.guid ||
+        !targetIdentity.online || targetIdentity.alive ||
+        targetIdentity.groupId == 0 ||
+        targetIdentity.mapId != actorIdentity.mapId ||
+        targetIdentity.instanceId != actorIdentity.instanceId ||
+        !identity.groupLifetimeGeneration)
         return false;
 
-    Group* const group = me->GetGroup();
-    Unit* const targetUnit = me->GetMap()->GetUnit(ObjectGuid(targetGuid));
+    Group* const group = actor->GetGroup();
+    Unit* const targetUnit = map->GetUnit(ObjectGuid(targetIdentity.guid));
     Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
-    if (!group || group->isBGGroup() || group->GetId() != context.snapshot.groupId ||
-        !group->IsMember(me->GetObjectGuid()) ||
+    if (!group || group->isBGGroup() ||
+        group->GetId() != targetIdentity.groupId ||
+        group->GetLifetimeGeneration() != identity.groupLifetimeGeneration ||
+        !group->IsMember(actor->GetObjectGuid()) ||
         !target || targetUnit != target || !target->IsInWorld() ||
         target->IsAlive() || target->GetDeathState() != CORPSE ||
         target->IsRessurectRequested() || target->GetGroup() != group ||
         !group->IsMember(target->GetObjectGuid()) ||
-        target->GetMap() != me->GetMap() ||
-        target->GetMapId() != context.snapshot.mapId ||
-        target->GetInstanceId() != context.snapshot.instanceId ||
-        !me->IsWithinLOSInMap(target) ||
-        !m_resurrectionSpell->IsTargetInRange(me, target) ||
-        !CanTryToCastSpell(target, m_resurrectionSpell) ||
-        context.coordinator.HasReservation(
-            PartyBotEngine::ReservationType::Resurrection, targetGuid, 0,
-            context.nowMs))
+        target->GetMap() != map ||
+        target->GetMapId() != targetIdentity.mapId ||
+        target->GetInstanceId() != targetIdentity.instanceId ||
+        !actor->IsWithinLOSInMap(target) ||
+        !m_resurrectionSpell->IsTargetInRange(actor, target) ||
+        !CanTryToCastSpell(target, m_resurrectionSpell))
         return false;
 
     return true;
 }
 
 bool PartyBotAI::StartGroupResurrection(
-    PartyBotEngine::CoreCommandContext const& context,
-    PartyBotEngine::Guid targetGuid, std::uint32_t spellId)
+    PartyBotEngine::CoreCommandGroupResurrectionIdentity const& identity,
+    std::uint32_t spellId)
 {
-    if (!CanResurrectGroupMember(context, targetGuid, spellId))
+    if (!CanResurrectGroupMember(identity, spellId))
         return false;
 
-    Player* const target = me->GetMap()->GetUnit(ObjectGuid(targetGuid))->ToPlayer();
-    PartyBotEngine::Reservation reservation;
-    reservation.type = PartyBotEngine::ReservationType::Resurrection;
-    reservation.targetGuid = targetGuid;
-    reservation.ownerGuid = me->GetObjectGuid().GetRawValue();
-    reservation.spellId = spellId;
-    reservation.expiresAtMs = context.nowMs + 60000u;
-    if (!context.coordinator.TryReserve(reservation, context.nowMs))
+    Map* const map = me ? me->GetMap() : nullptr;
+    Unit* const targetUnit =
+        map ? map->GetUnit(ObjectGuid(identity.target.guid)) : nullptr;
+    Player* const target = targetUnit ? targetUnit->ToPlayer() : nullptr;
+    if (!me || !target || targetUnit != target)
         return false;
 
-    // Match the established Bot spell helper's dismount/facing/target behavior,
-    // while retaining Engine action correlation through Core Spell prepare/finish.
+    // Reservation ownership is entirely Engine-side. This host only dispatches
+    // the ordinary Core cast; OnSpellCastFinished releases the pending row.
     me->RemoveSpellsCausingAura(SPELL_AURA_MOUNTED);
     me->SetFacingToObject(target);
     me->SetTargetGuid(target->GetObjectGuid());
-    SpellCastResult const castResult = me->CastSpell(target, m_resurrectionSpell, false);
-    if (castResult != SPELL_CAST_OK)
-    {
-        context.coordinator.ReleaseReservation(
-            PartyBotEngine::ReservationType::Resurrection, targetGuid,
-            me->GetObjectGuid().GetRawValue());
-        return false;
-    }
-
-    context.coordinator.InvalidateSnapshot();
-    return true;
+    return me->CastSpell(target, m_resurrectionSpell, false) == SPELL_CAST_OK;
 }
 
 PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(

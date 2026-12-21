@@ -297,9 +297,10 @@ public:
     }
 
     bool CanCastDirectDamage(
-        CoreCommandContext const&, Guid, Guid, std::uint32_t) const override
+        CoreCommandDirectDamageIdentity const& identity) const override
     {
         ++preflightCount;
+        lastIdentity = identity;
         return canCast;
     }
 
@@ -323,6 +324,7 @@ public:
     mutable std::uint32_t preflightCount = 0;
     std::uint32_t startCount = 0;
     mutable std::uint32_t lastSpellId = 0;
+    mutable CoreCommandDirectDamageIdentity lastIdentity;
     Guid lastMainTankGuid = 0;
     Guid lastTargetGuid = 0;
     ActionId lastActionId = 0;
@@ -7979,6 +7981,8 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     f.bot.isPlayerBot = true;
     f.snapshot.capturedAtMs = 1000;
     f.snapshot.hostilesComplete = true;
+    f.snapshot.groupIdentity.coreGroupId = f.snapshot.groupId;
+    f.snapshot.groupIdentity.generation = 6601u;
 
     PartyMemberSnapshot botMember;
     ConfigureMember(botMember, f.bot.guid, PartyRole::RangedDamage, 100, 100);
@@ -8031,6 +8035,13 @@ void TestPriestSmiteDirectDamageActionBindsExactMainTankAssistAndActionId()
     assert(execution.result == ActionResult::Success);
     assert(runtime.preflightCount == 1);
     assert(runtime.startCount == 1);
+    assert(runtime.lastIdentity.actor.actor.guid == f.bot.guid);
+    assert(runtime.lastIdentity.actor.groupId == f.snapshot.groupId);
+    assert(runtime.lastIdentity.actor.groupLifetimeGeneration ==
+        f.snapshot.groupIdentity.generation);
+    assert(runtime.lastIdentity.mainTankGuid == tank.guid);
+    assert(runtime.lastIdentity.targetGuid == hostile.guid);
+    assert(runtime.lastIdentity.spellId == PriestSmiteDirectDamageAction::SmiteRank1SpellId);
     assert(runtime.lastMainTankGuid == tank.guid);
     assert(runtime.lastTargetGuid == hostile.guid);
     assert(runtime.lastSpellId == PriestSmiteDirectDamageAction::SmiteRank1SpellId);

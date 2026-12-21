@@ -2374,3 +2374,35 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
 fi
 echo "[CoreBoundary] PASS: point-movement cancellation is keyed only by opaque request identity; Action/Encounter, Map lifetime and Player binding checks remain on bind/ownership/terminal paths."
 echo "[CoreBoundary] PASS: MovePointAction is resolver-free; host owns request identity, Action/Encounter binding, native MovePointWithObservation and delayed Map/Player-generation-fenced terminal correlation."
+
+
+# Group lifetime identities use a generic atomic monotonic counter. Exhaustion
+# reserves zero permanently; roster publication must reject that invalid token.
+group_lifetime_header="$ROOT/src/game/Group/GroupLifetimeGeneration.h"
+group_lifetime_source="$ROOT/src/game/Group/Group.cpp"
+group_lifetime_api="$ROOT/src/game/Group/Group.h"
+group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
+group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+group_lifetime_observer="$partybot_map_observer_source"
+group_lifetime_zero_guard_count="$(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true)"
+if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
+   ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
+   ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||
+   ! grep -Fq "std::numeric_limits<Value>::max()" "$group_lifetime_header" ||
+   ! grep -Fq "return 0;" "$group_lifetime_header" ||
+   ! grep -Fq "GroupLifetimeGenerationCounter s_groupLifetimeGenerationCounter" "$group_lifetime_source" ||
+   ! grep -Fq "m_lifetimeGeneration(s_groupLifetimeGenerationCounter.Next())" "$group_lifetime_source" ||
+   grep -Fq "NextGroupLifetimeGeneration" "$group_lifetime_source" ||
+   ! grep -Fq "GetLifetimeGeneration() const" "$group_lifetime_api" ||
+   ! grep -Fq "treat zero as invalid" "$group_lifetime_api" ||
+   (( group_lifetime_zero_guard_count < 2 )) ||
+   ! grep -Fq "TestGroupLifetimeGenerationStartsAtOneAndIsMonotonic" "$group_lifetime_test" ||
+   ! grep -Fq "TestGroupLifetimeGenerationExhaustionDoesNotWrapOrReuse" "$group_lifetime_test" ||
+   ! grep -Fq "TestGroupLifetimeGenerationConcurrentAllocationsAreUnique" "$group_lifetime_test" ||
+   ! grep -Fq 'src/game/Group/tests/GroupLifetimeGenerationTests.cpp' "$group_lifetime_runner" ||
+   ! grep -Fq -- '-std=c++14' "$group_lifetime_runner" ||
+   ! grep -Fq -- '-pthread' "$group_lifetime_runner"; then
+    echo "::error::Group lifetime generation must be monotonic, concurrency-safe, fail closed at uint64 exhaustion, and tested in the CI pure-test runner; Group roster publication must reject zero."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group lifetime generation is atomic, monotonic, non-wrapping, zero-invalid on exhaustion, and covered by sequential/concurrent regression tests."

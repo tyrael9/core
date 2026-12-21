@@ -38,28 +38,13 @@
 #include "LFGQueue.h"
 #include "UpdateMask.h"
 #include "Utilities/Random.h"
+#include "GroupLifetimeGeneration.h"
 
 #include <array>
-#include <atomic>
-#include <limits>
 
 namespace
 {
-std::atomic<uint64> s_nextGroupLifetimeGeneration(0);
-
-uint64 NextGroupLifetimeGeneration()
-{
-    uint64 current = s_nextGroupLifetimeGeneration.load(std::memory_order_relaxed);
-    while (current != std::numeric_limits<uint64>::max())
-    {
-        if (s_nextGroupLifetimeGeneration.compare_exchange_weak(
-                current, current + 1, std::memory_order_relaxed))
-            return current + 1;
-    }
-
-    // Exhaustion fails closed. A zero token is never a valid Group identity.
-    return 0;
-}
+MaNGOS::GroupLifetimeGenerationCounter s_groupLifetimeGenerationCounter;
 }
 
 
@@ -104,7 +89,7 @@ void Roll::targetObjectBuildLink()
 Group::Group() : m_Id(0), m_leaderLastOnline(0), m_groupType(GROUPTYPE_NORMAL),
                  m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
                  m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0),
-                 m_lifetimeGeneration(NextGroupLifetimeGeneration())
+                 m_lifetimeGeneration(s_groupLifetimeGenerationCounter.Next())
 {
 }
 

@@ -7158,9 +7158,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             healBudget.reason == "threat_impact_estimate_unknown";
                         f53bPriestActionLivePreflight =
                             f53bPriestActionCandidateUseful &&
-                            priestHealerAI->CanCastDirectHeal(
-                                f53bContext, candidate.targetGuid,
-                                candidate.spellId);
+                            priestHealerAI->CanCastDirectHeal(f53bContext.GetCoreCommandDirectHealIdentity(candidate.targetGuid, candidate.spellId));
 
                         // Prayer of Healing is a direct heal effect but its
                         // actual effect target set is group-wide. Inject it
@@ -7179,9 +7177,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                                 priestHealerAI->m_spellListDirectHeal.insert(
                                     prayerOfHealing);
                             f53bPriestAoeHealRejected =
-                                !priestHealerAI->CanCastDirectHeal(
-                                    f53bContext, tankGuid.GetRawValue(),
-                                    prayerOfHealing->Id);
+                                !priestHealerAI->CanCastDirectHeal(f53bContext.GetCoreCommandDirectHealIdentity(tankGuid.GetRawValue(), prayerOfHealing->Id));
                             if (!alreadyListed)
                                 priestHealerAI->m_spellListDirectHeal.erase(
                                     prayerOfHealing);
@@ -7287,9 +7283,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             SpellCastResult const f53bCoreCastResult =
                                 f53bPriestActionMissingAssignmentRejected &&
                                 f54bOwnReservationCreated && f53bCoreHealSpell &&
-                                priestHealerAI->CanCastDirectHeal(
-                                    f53bContext, candidate.targetGuid,
-                                    candidate.spellId)
+                                priestHealerAI->CanCastDirectHeal(f53bContext.GetCoreCommandDirectHealIdentity(candidate.targetGuid, candidate.spellId))
                                     ? priest->CastSpell(tank, f53bCoreHealSpell, false)
                                     : SPELL_FAILED_DONT_REPORT;
                             f53bPriestActionCastAccepted =
@@ -17665,9 +17659,7 @@ if (f54mPassed)
                 ThreatImpactEstimate const initialEstimate =
                     f54nAction.EstimateThreatImpact(
                         f54nContext, f54nCandidate);
-                f54nLivePreflight = f54nHealerAI->CanCastDirectHeal(
-                    f54nContext, f54nCandidate.targetGuid,
-                    f54nCandidate.spellId);
+                f54nLivePreflight = f54nHealerAI->CanCastDirectHeal(f54nContext.GetCoreCommandDirectHealIdentity(f54nCandidate.targetGuid, f54nCandidate.spellId));
                 // Desperate Prayer is caster-targeted: Bot preflight must
                 // reject another live Group member before Core sees a cast.
                 Guid const f54nOtherGroupRecipientGuid = tank
@@ -17676,9 +17668,7 @@ if (f54mPassed)
                     tank && tank != healer && tank->IsAlive() &&
                     tank->GetGroup() == group.get() &&
                     f54nSnapshot->FindMember(f54nOtherGroupRecipientGuid) &&
-                    !f54nHealerAI->CanCastDirectHeal(
-                        f54nContext, f54nOtherGroupRecipientGuid,
-                        f54nCandidate.spellId);
+                    !f54nHealerAI->CanCastDirectHeal(f54nContext.GetCoreCommandDirectHealIdentity(f54nOtherGroupRecipientGuid, f54nCandidate.spellId));
                 f54nEstimateUnknown =
                     initialEstimate.completeness ==
                         ThreatImpactCompleteness::Unknown &&
@@ -17803,9 +17793,7 @@ if (f54mPassed)
                     // directly; 7C.6e separately exercises the real assignment-
                     // bound StartDirectHeal host path.
                     f54nCastStarted =
-                        f54nHealerAI->CanCastDirectHeal(
-                            f54nContext, f54nCandidate.targetGuid,
-                            f54nCandidate.spellId) &&
+                        f54nHealerAI->CanCastDirectHeal(f54nContext.GetCoreCommandDirectHealIdentity(f54nCandidate.targetGuid, f54nCandidate.spellId)) &&
                         f54nHealerAI->DoCastSpell(
                             healer, f54nDesperatePrayer) == SPELL_CAST_OK;
                     f54nHealApplied =
@@ -18121,9 +18109,7 @@ if (f54mPassed)
             f54oCandidate.targetGuid = f54oWrongRecipientGuid;
             f54oWrongRecipientPreflightRejected =
                 f54oWrongGroupMemberInSnapshot &&
-                !f54nHealerAI->CanCastDirectHeal(
-                    f54oContext, f54oCandidate.targetGuid,
-                    f54oCandidate.spellId);
+                !f54nHealerAI->CanCastDirectHeal(f54oContext.GetCoreCommandDirectHealIdentity(f54oCandidate.targetGuid, f54oCandidate.spellId));
 
             f54oHealthAfterReject = healer->GetHealth();
             f54oManaAfterReject = healer->GetPower(POWER_MANA);
@@ -18159,9 +18145,7 @@ if (f54mPassed)
             f54oCandidate.targetGuid = f54oSelfGuid;
             f54oSelfPreflightAccepted =
                 f54oSelfRecipientInSnapshot &&
-                f54nHealerAI->CanCastDirectHeal(
-                    f54oContext, f54oCandidate.targetGuid,
-                    f54oCandidate.spellId);
+                f54nHealerAI->CanCastDirectHeal(f54oContext.GetCoreCommandDirectHealIdentity(f54oCandidate.targetGuid, f54oCandidate.spellId));
 
             if (f54oSelfPreflightAccepted)
             {
@@ -21048,16 +21032,10 @@ if (f54mPassed)
                         f56anPreflightAI.get());
                     f56anGroupPreflightAccepted =
                         f56anSameGroupRecipientInSnapshot &&
-                        f56anPreflightAI->CanCastDirectHeal(
-                            f56anContext,
-                            f56anPaladin->GetObjectGuid().GetRawValue(),
-                            f56anLesserHeal->Id);
+                        f56anPreflightAI->CanCastDirectHeal(f56anContext.GetCoreCommandDirectHealIdentity(f56anPaladin->GetObjectGuid().GetRawValue(), f56anLesserHeal->Id));
                     f56anOutsiderPreflightRejected =
                         f56anOutsiderAbsentFromSnapshot &&
-                        !f56anPreflightAI->CanCastDirectHeal(
-                            f56anContext,
-                            f56anOutsider->GetObjectGuid().GetRawValue(),
-                            f56anLesserHeal->Id);
+                        !f56anPreflightAI->CanCastDirectHeal(f56anContext.GetCoreCommandDirectHealIdentity(f56anOutsider->GetObjectGuid().GetRawValue(), f56anLesserHeal->Id));
 
                     ThreatImpactEstimate const f56anCastTimeEstimate =
                         EstimateSupportedInstantDirectHealThreat(

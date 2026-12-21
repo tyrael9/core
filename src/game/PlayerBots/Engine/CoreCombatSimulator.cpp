@@ -47257,6 +47257,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         ordinarySession.ShouldMarkItemUseSpellClientStarted(ordinaryAccount);
     bool const ordinaryRaceChangeAllowed =
         ordinarySession.CanChangeCharacterRace(ordinaryAccount);
+    bool const botBattlegroundRewardDenied =
+        !botSession.CanReceiveBattlegroundReward(managedBotGuid);
+    bool const ordinaryBattlegroundRewardAllowed =
+        ordinarySession.CanReceiveBattlegroundReward(ordinaryAccount);
     bool const onlineKeepAlive = botSession.ShouldKeepSessionAlive();
 
     botSession.RequestSessionOwnedRemoval();
@@ -47348,6 +47352,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         return false;
     }
     ObjectGuid const loginPlayerGuid = loginPlayer->GetObjectGuid();
+    bool const genericContextBattlegroundRewardAllowed =
+        loginSession.CanReceiveBattlegroundReward(loginPlayer->GetGUIDLow());
     bool const loginCallbackOrdered = loginSession.HasSessionOwnedContext() &&
         loginAI->loginCallbackCalls == 1 && loginAI->loginObservedPlayerAI &&
         loginPlayer->AI() == loginAI.get() &&
@@ -47367,7 +47373,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
         ordinaryRaceChangeAllowed && genericContextClientOriginSuppressed &&
-        genericContextRaceChangeDenied;
+        genericContextRaceChangeDenied && botBattlegroundRewardDenied &&
+        ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed;
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
@@ -47377,7 +47384,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -47399,7 +47406,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              ordinaryItemClientOriginAllowed ? 1u : 0u,
              ordinaryRaceChangeAllowed ? 1u : 0u,
              genericContextClientOriginSuppressed ? 1u : 0u,
-             genericContextRaceChangeDenied ? 1u : 0u);
+             genericContextRaceChangeDenied ? 1u : 0u,
+             botBattlegroundRewardDenied ? 1u : 0u,
+             ordinaryBattlegroundRewardAllowed ? 1u : 0u,
+             genericContextBattlegroundRewardAllowed ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

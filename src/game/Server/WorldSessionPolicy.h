@@ -37,6 +37,11 @@ class WorldSessionPolicy
         {
             return !hasSessionOwnedContext;
         }
+        virtual bool CanReceiveBattlegroundReward(
+            uint32 /*playerGuid*/, bool /*hasSessionOwnedContext*/) const
+        {
+            return true;
+        }
 
         // Global visibility preference for players attached to a host-owned AI
         // context. Callers copy this scalar before dispatching async work.

@@ -320,6 +320,7 @@ class WorldSession
         bool ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const;
         bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId) const;
         bool CanChangeCharacterRace(uint32 playerGuid) const;
+        bool CanReceiveBattlegroundReward(uint32 playerGuid) const;
         bool ShouldKeepSessionAlive() const;
         bool ShouldIncludeSessionOwnedPlayersInWhoList() const;
 

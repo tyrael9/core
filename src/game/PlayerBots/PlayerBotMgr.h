@@ -119,6 +119,8 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId,
                                         uint32 sessionAccountId,
                                         bool hasSessionOwnedContext) const override;
+        bool CanReceiveBattlegroundReward(uint32 playerGuid,
+                                          bool hasSessionOwnedContext) const override;
         bool ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
                                     bool sessionOwnedContextOffline) const override;
         bool CanProcessPacketsWithoutSocket(uint32 playerGuid) const override;

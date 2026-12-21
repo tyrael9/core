@@ -741,6 +741,16 @@ bool PlayerBotMgr::CanLoadCharacterForSession(
         iter->second->state != PB_STATE_OFFLINE;
 }
 
+bool PlayerBotMgr::CanReceiveBattlegroundReward(
+    uint32 playerGuid, bool hasSessionOwnedContext) const
+{
+    if (!hasSessionOwnedContext || !playerGuid)
+        return true;
+
+    auto const iter = m_bots.find(playerGuid);
+    return iter == m_bots.end() || !iter->second;
+}
+
 bool PlayerBotMgr::ShouldKeepSessionAlive(uint32 accountId, bool hasSessionOwnedContext,
                                           bool sessionOwnedContextOffline) const
 {

@@ -1023,6 +1023,8 @@ bot_ai_header="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 session_context_header="$ROOT/src/game/Server/SessionOwnedAIContext.h"
 bot_mgr_header="$ROOT/src/game/PlayerBots/PlayerBotMgr.h"
 character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
+battleground_source="$ROOT/src/game/Battlegrounds/BattleGround.cpp"
+battleground_reward_block="$(sed -n '/^void BattleGround::RewardMark(/,/^}/p' "$battleground_source")"
 if grep -nE 'PlayerBotMgr|PlayerBotAI|PlayerBotEntry|sPlayerBotMgr|GetBot\(' "$player_source" "$player_header"; then
     echo "::error::Generic Player code must not inspect PlayerBotEntry or depend on Bot manager/AI types."
     exit 1
@@ -1082,6 +1084,16 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq "bool WorldSession::ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const" "$session_source" ||
    ! grep -Fq "bool WorldSession::CanLoadCharacterForSession(" "$session_source" ||
    ! grep -Fq "bool WorldSession::CanChangeCharacterRace(uint32 playerGuid) const" "$session_source" ||
+   ! grep -Fq "virtual bool CanReceiveBattlegroundReward(" "$world_session_policy_header" ||
+   ! grep -Fq "bool CanReceiveBattlegroundReward(uint32 playerGuid) const;" "$session_header" ||
+   ! grep -Fq "bool WorldSession::CanReceiveBattlegroundReward(uint32 playerGuid) const" "$session_source" ||
+   ! grep -Fq "bool PlayerBotMgr::CanReceiveBattlegroundReward(" "$session_policy_bot_mgr_source" ||
+   ! grep -Fq "return iter == m_bots.end() || !iter->second;" "$session_policy_bot_mgr_source" ||
+   ! grep -Fq "CanReceiveBattlegroundReward(pPlayer->GetGUIDLow())" <<<"$battleground_reward_block" ||
+   grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$battleground_reward_block" ||
+   ! grep -Fq "botBattlegroundRewardDenied" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "ordinaryBattlegroundRewardAllowed" <<<"$session_policy_fixture_block" ||
+   ! grep -Fq "genericContextBattlegroundRewardAllowed" <<<"$session_policy_fixture_block" ||
    ! grep -Fq "bool PlayerBotMgr::CanLoadCharacterForSession(" "$session_policy_bot_mgr_source" ||
    ! grep -Fq "auto const iter = m_bots.find(playerGuid);" <<<"$session_account_auth_block" ||
    ! grep -Fq "iter->second->playerGUID == playerGuid" <<<"$session_account_auth_block" ||

@@ -164,6 +164,12 @@ bool WorldSession::CanChangeCharacterRace(uint32 playerGuid) const
         : !HasSessionOwnedContext();
 }
 
+bool WorldSession::CanReceiveBattlegroundReward(uint32 playerGuid) const
+{
+    return !m_sessionPolicy || m_sessionPolicy->CanReceiveBattlegroundReward(
+        playerGuid, HasSessionOwnedContext());
+}
+
 bool WorldSession::ShouldKeepSessionAlive() const
 {
     return m_sessionPolicy && m_sessionPolicy->ShouldKeepSessionAlive(

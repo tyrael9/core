@@ -39,9 +39,7 @@
 #include "Engine/DecisionContext.h"
 #include "Engine/ResurrectionPolicy.h"
 #include "Engine/SpellSnapshotTypes.h"
-#include "Engine/GroupRaidAssignmentAuthority.h"
-#include "Engine/GroupRaidObservationRegistry.h"
-#include "Engine/GroupRosterRegistry.h"
+#include "Engine/GroupRaidOwnerReceiptEngine.h"
 #include "Engine/DirectHealThreatComponents.h"
 #include "Engine/CoreThreatImpactEstimator.h"
 #include "Engine/ShadowStrategies.h"
@@ -242,21 +240,12 @@ namespace
         progress.receiptStage = 4;
 
         GroupRosterCursor currentRoster;
-        if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(
-                identity, currentRoster) ||
-            currentRoster.membership != snapshot.groupRoster.membership)
-        { progress.receiptStage = 4; return progress; }
-        progress.receiptStage = 5;
-
         GroupRaidObservation currentObservation;
-        if (!PartyBotEngine::GroupRaidObservationRegistry::Instance().CopyCurrent(
-                identity, currentRoster.membership, nowMs,
-                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-                currentObservation) ||
-            currentObservation.completeness != ObservationCompleteness::Complete ||
-            currentObservation.epoch != snapshot.groupRaidObservation.epoch)
-        { progress.receiptStage = 5; return progress; }
-        progress.receiptStage = 6;
+        if (!PartyBotEngine::CopyCurrentGroupRaidOwnerReceiptObservations(
+                identity, snapshot.groupRoster.membership,
+                snapshot.groupRaidObservation.epoch, nowMs,
+                currentRoster, currentObservation, progress.receiptStage))
+            return progress;
 
         MemberBindingGeneration currentBinding;
         currentBinding.value = actor->GetMapBindingGeneration();
@@ -265,14 +254,6 @@ namespace
         progress.receiptStage = 7;
 
         PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
-        GroupRaidAssignmentAuthorityRegistry& registry =
-            GroupRaidAssignmentAuthorityRegistry::Instance();
-        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
-            registry.Acquire(identity);
-        if (!authority)
-        { progress.receiptStage = 7; return progress; }
-        progress.receiptStage = 8;
-
         GroupRaidObservationMember const* observedOwner = nullptr;
         for (GroupRaidObservationMember const& member : currentObservation.members)
             if (member.rosterMember.guid == ownerGuid)
@@ -290,8 +271,8 @@ namespace
         progress.receiptStage = 9;
 
         std::vector<AuthorizedAssignment> pending;
-        if (!authority->CopyPendingAssignmentsForOwner(
-                ownerGuid, currentBinding, nowMs, pending))
+        if (!PartyBotEngine::CopyPendingGroupRaidAssignmentsForOwner(
+                identity, ownerGuid, currentBinding, nowMs, pending))
         { progress.receiptStage = 9; return progress; }
         progress.receiptStage = 10;
         progress.pendingCount = static_cast<std::uint32_t>(pending.size());
@@ -613,8 +594,8 @@ namespace
         // receives one bounded lease heartbeat. Missing/incomplete evidence
         // makes no terminal claim and lets the lease expire fail-closed.
         std::vector<AuthorizedAssignment> inFlight;
-        if (!authority->CopyInFlightAssignmentsForOwner(
-                ownerGuid, currentBinding, nowMs, inFlight))
+        if (!PartyBotEngine::CopyInFlightGroupRaidAssignmentsForOwner(
+                identity, ownerGuid, currentBinding, nowMs, inFlight))
             return progress;
 
         for (AuthorizedAssignment const& assignment : inFlight)

@@ -17,6 +17,7 @@
 #include <memory>
 #include <vector>
 namespace PartyBotEngine {
+struct OwnerAddOwnershipSnapshotEvidence;
 namespace GroupRaid {
 struct AssignmentEvent;
 struct AuthorizedAssignment;
@@ -105,12 +106,28 @@ enum class PendingAddOwnershipReceiptDecision : std::uint8_t
     Reject,
     Start
 };
+struct PendingAddOwnershipLiveEvidence
+{
+    bool targetResolved = false;
+    bool targetAlive = false;
+    bool targetInWorld = false;
+    bool targetOnOwningMap = false;
+    bool victimResolved = false;
+    bool victimMatchesTarget = false;
+    bool victimAlive = false;
+    bool victimInWorld = false;
+    bool victimOnOwningMap = false;
+    bool victimGuidMatchesSubject = false;
+};
 struct PendingAddOwnershipReceiptEvidence
 {
     bool ownsObservedVictim = false;
     bool completeOwnerPreflight = false;
     bool ownerOrTargetRefutesAssignment = false;
 };
+PendingAddOwnershipReceiptEvidence BuildPendingAddOwnershipReceiptEvidence(
+    OwnerAddOwnershipSnapshotEvidence const& snapshot,
+    PendingAddOwnershipLiveEvidence const& live);
 PendingAddOwnershipReceiptDecision EvaluatePendingAddOwnershipReceipt(
     PendingAddOwnershipReceiptEvidence const& evidence);
 
@@ -120,6 +137,17 @@ enum class InFlightAddOwnershipReceiptDecision : std::uint8_t
     Interrupt,
     Succeed,
     RenewLease
+};
+struct InFlightAddOwnershipLiveEvidence
+{
+    bool targetResolvedOnOwningMap = false;
+    bool targetAlive = false;
+    bool actorAlive = false;
+    bool victimResolved = false;
+    bool victimMatchesTarget = false;
+    bool victimAlive = false;
+    bool victimInWorld = false;
+    bool victimOnOwningMap = false;
 };
 struct InFlightAddOwnershipReceiptEvidence
 {
@@ -134,6 +162,9 @@ struct InFlightAddOwnershipReceiptEvidence
     bool mapOwnerInCombat = false;
     bool mapOwnerVictimMatches = false;
 };
+InFlightAddOwnershipReceiptEvidence BuildInFlightAddOwnershipReceiptEvidence(
+    OwnerAddOwnershipSnapshotEvidence const& snapshot,
+    InFlightAddOwnershipLiveEvidence const& live);
 InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
     InFlightAddOwnershipReceiptEvidence const& evidence);
 struct PendingActionDispatchSummary

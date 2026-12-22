@@ -6408,25 +6408,37 @@ if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
 fi
 echo "[CoreBoundary] PASS: Heal snapshot/profile/partition evidence is Engine-owned; live Core resolution, Group membership and cast preflight remain Map-local."
 
-# AddOwnership receipt snapshot evidence is composed once in Engine for both
-# Pending and InFlight. Host keeps only live Unit/Map victim and target checks;
-# it must not re-read PartySnapshot or copied Group/Raid owner scalar fields.
+# AddOwnership receipt snapshot facts and policy evidence are composed in Engine.
+# Host supplies only detached booleans sampled from live Core objects on the
+# owning Map; it must not reconstruct Start/Reject/Interrupt/lease predicates.
 add_owner_receipt_host_block="$addressed_owner_receipt_block"
 add_owner_snapshot_calls="$(grep -Fc 'BuildOwnerAddOwnershipSnapshotEvidence(' <<<"$add_owner_receipt_host_block" || true)"
-if [[ "$add_owner_snapshot_calls" != "2" ]] ||
-   grep -nE 'snapshot\.hostilesComplete|snapshot\.FindHostile\(|botSnapshot\.(online|alive|inCombat|victimGuid)|observedOwner->mapObservation\.(alive|inCombat|victimGuid)' <<<"$add_owner_receipt_host_block" ||
+pending_add_evidence_calls="$(grep -Fc 'BuildPendingAddOwnershipReceiptEvidence(' <<<"$add_owner_receipt_host_block" || true)"
+inflight_add_evidence_calls="$(grep -Fc 'BuildInFlightAddOwnershipReceiptEvidence(' <<<"$add_owner_receipt_host_block" || true)"
+if [[ "$add_owner_snapshot_calls" != "2" ||
+      "$pending_add_evidence_calls" != "1" ||
+      "$inflight_add_evidence_calls" != "1" ]] ||
+   grep -nE 'snapshot\.hostilesComplete|snapshot\.FindHostile\(|botSnapshot\.(online|alive|inCombat|victimGuid)|observedOwner->mapObservation\.(alive|inCombat|victimGuid)|ownsObservedVictim|completeOwnerPreflight|ownerOrTargetRefutesAssignment|victimDrifted[[:space:]]*=' <<<"$add_owner_receipt_host_block" ||
    ! grep -Fq 'struct OwnerAddOwnershipSnapshotEvidence' "$owner_receipt_engine_header" ||
    ! grep -Fq 'inline OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_header" ||
    ! grep -Fq 'snapshot.FindHostile(subjectGuid)' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'BuildPendingAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'BuildInFlightAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'PendingAddOwnershipReceiptEvidence BuildPendingAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
+   ! grep -Fq 'InFlightAddOwnershipReceiptEvidence BuildInFlightAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
    ! grep -Fq 'actor->GetMap()->GetUnit(' <<<"$add_owner_receipt_host_block" ||
    ! grep -Fq 'actor->GetVictim()' <<<"$add_owner_receipt_host_block" ||
    ! grep -Fq 'liveVictim->IsInWorld()' <<<"$add_owner_receipt_host_block" ||
    ! grep -Fq 'liveVictim->GetMap()' <<<"$add_owner_receipt_host_block" ||
-   ! grep -Fq 'TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests"; then
-    echo "::error::AddOwnership snapshot facts must be Engine-owned while live victim/target resolution stays in the owning-Map Host."
+   ! grep -Fq 'localSubject->IsInWorld()' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'localSubject->GetMap()' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests" ||
+   ! grep -Fq 'TestPendingAddOwnershipReceiptEvidenceIsComposedByEngine' "$partybot_engine_tests" ||
+   ! grep -Fq 'TestInFlightAddOwnershipReceiptEvidenceIsComposedByEngine' "$partybot_engine_tests"; then
+    echo "::error::AddOwnership receipt policy must be Engine-composed from detached facts while live Core resolution remains on the owning-Map Host."
     exit 1
 fi
-echo "[CoreBoundary] PASS: AddOwnership hostile/owner snapshot evidence is Engine-owned; live Core victim/target checks remain Map-local."
+echo "[CoreBoundary] PASS: AddOwnership snapshot and receipt-policy evidence is Engine-owned; Host supplies only live owning-Map facts."
 
 # Group/Raid receipt completeness, source epoch, group identity and membership
 # comparisons are pure snapshot policy and belong to Engine. The owning-Map

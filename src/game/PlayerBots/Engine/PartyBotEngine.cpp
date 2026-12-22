@@ -1,6 +1,7 @@
 #include "PartyBotEngine.h"
 #include "PartyCoordinator.h"
 #include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidOwnerReceiptEngine.h"
 #include "ThreatBudgetPolicy.h"
 #include <algorithm>
 #include <cmath>
@@ -72,6 +73,75 @@ InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
             return InFlightHealReceiptDecision::RenewLease;
     }
     return InFlightHealReceiptDecision::KeepPending;
+}
+
+PendingAddOwnershipReceiptEvidence BuildPendingAddOwnershipReceiptEvidence(
+    OwnerAddOwnershipSnapshotEvidence const& snapshot,
+    PendingAddOwnershipLiveEvidence const& live)
+{
+    PendingAddOwnershipReceiptEvidence evidence;
+    evidence.ownsObservedVictim =
+        snapshot.hostilesComplete &&
+        snapshot.snapshotOwnerOnline &&
+        snapshot.snapshotOwnerAlive &&
+        snapshot.snapshotOwnerInCombat &&
+        snapshot.snapshotOwnerVictimMatches &&
+        snapshot.mapOwnerAlive &&
+        snapshot.mapOwnerInCombat &&
+        snapshot.mapOwnerVictimMatches &&
+        snapshot.hostileFound &&
+        snapshot.hostileAlive &&
+        !snapshot.hostileCrowdControlProtected &&
+        live.victimResolved &&
+        live.victimMatchesTarget &&
+        live.victimAlive &&
+        live.victimInWorld &&
+        live.victimOnOwningMap &&
+        live.victimGuidMatchesSubject;
+    evidence.completeOwnerPreflight =
+        snapshot.hostilesComplete &&
+        snapshot.snapshotOwnerOnline &&
+        snapshot.snapshotOwnerAlive &&
+        snapshot.mapOwnerAlive;
+    evidence.ownerOrTargetRefutesAssignment =
+        !snapshot.snapshotOwnerInCombat ||
+        !snapshot.snapshotOwnerVictimMatches ||
+        !live.victimResolved ||
+        !live.victimMatchesTarget ||
+        !live.targetResolved ||
+        !live.targetAlive ||
+        !live.targetInWorld ||
+        !live.targetOnOwningMap ||
+        !snapshot.hostileFound ||
+        !snapshot.hostileAlive ||
+        snapshot.hostileCrowdControlProtected;
+    return evidence;
+}
+
+InFlightAddOwnershipReceiptEvidence BuildInFlightAddOwnershipReceiptEvidence(
+    OwnerAddOwnershipSnapshotEvidence const& snapshot,
+    InFlightAddOwnershipLiveEvidence const& live)
+{
+    InFlightAddOwnershipReceiptEvidence evidence;
+    evidence.targetResolvedOnOwningMap = live.targetResolvedOnOwningMap;
+    evidence.targetAlive = live.targetAlive;
+    evidence.victimDrifted =
+        !live.actorAlive ||
+        !snapshot.snapshotOwnerOnline ||
+        !snapshot.snapshotOwnerAlive ||
+        !live.victimResolved ||
+        !live.victimMatchesTarget ||
+        !live.victimAlive ||
+        !live.victimInWorld ||
+        !live.victimOnOwningMap;
+    evidence.hostilesComplete = snapshot.hostilesComplete;
+    evidence.hostileAlive = snapshot.hostileAlive;
+    evidence.hostileCrowdControlProtected = snapshot.hostileCrowdControlProtected;
+    evidence.snapshotOwnerInCombat = snapshot.snapshotOwnerInCombat;
+    evidence.snapshotOwnerVictimMatches = snapshot.snapshotOwnerVictimMatches;
+    evidence.mapOwnerInCombat = snapshot.mapOwnerInCombat;
+    evidence.mapOwnerVictimMatches = snapshot.mapOwnerVictimMatches;
+    return evidence;
 }
 
 PendingAddOwnershipReceiptDecision EvaluatePendingAddOwnershipReceipt(

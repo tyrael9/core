@@ -6973,6 +6973,65 @@ void TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics()
         InFlightHealReceiptDecision::Interrupt);
 }
 
+void TestPendingAddOwnershipReceiptEvidenceIsComposedByEngine()
+{
+    using namespace PartyBotEngine;
+
+    OwnerAddOwnershipSnapshotEvidence snapshot;
+    snapshot.hostilesComplete = true;
+    snapshot.hostileFound = true;
+    snapshot.hostileAlive = true;
+    snapshot.snapshotOwnerOnline = true;
+    snapshot.snapshotOwnerAlive = true;
+    snapshot.snapshotOwnerInCombat = true;
+    snapshot.snapshotOwnerVictimMatches = true;
+    snapshot.mapOwnerAlive = true;
+    snapshot.mapOwnerInCombat = true;
+    snapshot.mapOwnerVictimMatches = true;
+
+    PendingAddOwnershipLiveEvidence live;
+    live.targetResolved = true;
+    live.targetAlive = true;
+    live.targetInWorld = true;
+    live.targetOnOwningMap = true;
+    live.victimResolved = true;
+    live.victimMatchesTarget = true;
+    live.victimAlive = true;
+    live.victimInWorld = true;
+    live.victimOnOwningMap = true;
+    live.victimGuidMatchesSubject = true;
+
+    PendingAddOwnershipReceiptEvidence evidence =
+        BuildPendingAddOwnershipReceiptEvidence(snapshot, live);
+    assert(evidence.ownsObservedVictim);
+    assert(evidence.completeOwnerPreflight);
+    assert(!evidence.ownerOrTargetRefutesAssignment);
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::Start);
+
+    live.victimMatchesTarget = false;
+    evidence = BuildPendingAddOwnershipReceiptEvidence(snapshot, live);
+    assert(!evidence.ownsObservedVictim);
+    assert(evidence.ownerOrTargetRefutesAssignment);
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::Reject);
+
+    snapshot.hostilesComplete = false;
+    evidence = BuildPendingAddOwnershipReceiptEvidence(snapshot, live);
+    assert(!evidence.completeOwnerPreflight);
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::KeepPending);
+
+    snapshot.hostilesComplete = true;
+    live.victimMatchesTarget = true;
+    live.victimGuidMatchesSubject = false;
+    evidence = BuildPendingAddOwnershipReceiptEvidence(snapshot, live);
+    assert(!evidence.ownsObservedVictim);
+    assert(!evidence.ownerOrTargetRefutesAssignment);
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::KeepPending);
+}
+
 void TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject()
 {
     using namespace PartyBotEngine;
@@ -6988,6 +7047,70 @@ void TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject
     evidence.ownsObservedVictim = true;
     assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
         PendingAddOwnershipReceiptDecision::Start);
+}
+
+void TestInFlightAddOwnershipReceiptEvidenceIsComposedByEngine()
+{
+    using namespace PartyBotEngine;
+
+    OwnerAddOwnershipSnapshotEvidence snapshot;
+    snapshot.hostilesComplete = true;
+    snapshot.hostileFound = true;
+    snapshot.hostileAlive = true;
+    snapshot.snapshotOwnerOnline = true;
+    snapshot.snapshotOwnerAlive = true;
+    snapshot.snapshotOwnerInCombat = true;
+    snapshot.snapshotOwnerVictimMatches = true;
+    snapshot.mapOwnerAlive = true;
+    snapshot.mapOwnerInCombat = true;
+    snapshot.mapOwnerVictimMatches = true;
+
+    InFlightAddOwnershipLiveEvidence live;
+    live.targetResolvedOnOwningMap = true;
+    live.targetAlive = true;
+    live.actorAlive = true;
+    live.victimResolved = true;
+    live.victimMatchesTarget = true;
+    live.victimAlive = true;
+    live.victimInWorld = true;
+    live.victimOnOwningMap = true;
+
+    InFlightAddOwnershipReceiptEvidence evidence =
+        BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(!evidence.victimDrifted);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::RenewLease);
+
+    live.actorAlive = false;
+    evidence = BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(evidence.victimDrifted);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::Interrupt);
+
+    live.targetAlive = false;
+    evidence = BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::Succeed);
+
+    live.targetAlive = true;
+    live.targetResolvedOnOwningMap = false;
+    evidence = BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
+
+    live.targetResolvedOnOwningMap = true;
+    live.actorAlive = true;
+    snapshot.hostilesComplete = false;
+    evidence = BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(!evidence.hostilesComplete);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
+
+    snapshot.hostilesComplete = true;
+    snapshot.hostileCrowdControlProtected = true;
+    evidence = BuildInFlightAddOwnershipReceiptEvidence(snapshot, live);
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
 }
 
 void TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules()
@@ -16143,7 +16266,9 @@ int main() {
     TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
+    TestPendingAddOwnershipReceiptEvidenceIsComposedByEngine();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();
+    TestInFlightAddOwnershipReceiptEvidenceIsComposedByEngine();
     TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules();
     TestEngineOwnsGroupRaidOwnerAssignmentEventMutation();
     TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();

@@ -384,6 +384,7 @@ void PartyBotEngine::NotifyCoreSpellTerminal(CoreSpellTerminalEvent const& event
     // Group/Raid assignment lifecycle remains Engine policy and is revalidated
     // against the current Group authority before continuation dispatch.
     GroupRaidAssignmentTerminalReceipt const& receipt = event.groupRaidAssignment;
+    using namespace GroupRaid;
     bool terminalKindKnown = true;
     AssignmentEventKind terminalKind = AssignmentEventKind::CoreActionFailed;
     switch (event.status)
@@ -405,7 +406,6 @@ void PartyBotEngine::NotifyCoreSpellTerminal(CoreSpellTerminalEvent const& event
     if (receipt.IsValid() && event.actionId && event.targetGuid &&
         event.spellId && terminalKindKnown)
     {
-        using namespace GroupRaid;
         GroupIdentity identity;
         identity.coreGroupId = receipt.groupId;
         identity.generation = receipt.groupGeneration;

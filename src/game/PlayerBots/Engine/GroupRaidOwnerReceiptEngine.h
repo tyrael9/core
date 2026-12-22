@@ -15,7 +15,7 @@ inline bool IsCurrentOwnerAssignmentReceipt(
     GroupRaid::AuthorizedAssignment const& assignment,
     GroupRaid::GroupIdentity const& expectedGroup,
     GroupRaid::MembershipGeneration expectedMembership,
-    GroupRaid::Guid expectedOwnerGuid,
+    Guid expectedOwnerGuid,
     GroupRaid::MemberBindingGeneration expectedOwnerBinding,
     GroupRaid::ObservationEpoch currentObservationEpoch)
 {

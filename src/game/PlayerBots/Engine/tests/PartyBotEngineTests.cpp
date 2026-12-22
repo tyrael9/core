@@ -2,6 +2,7 @@
 #include "PartyCoordinator.h"
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
+#include "GroupRaidAssignmentAuthority.h"
 #include "GroupRosterRegistry.h"
 #include "MapMemberPartitionRegistry.h"
 #include "HostileOwnership.h"
@@ -6283,6 +6284,100 @@ void TestClosingEncounterClearsInFlightHealAndThreatReservations()
     lateTerminal.status = CoreSpellTerminalStatus::Succeeded;
     listener.OnCoreSpellTerminal(lateTerminal);
     assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1600) == 17);
+}
+
+void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    auto verify = [](std::uint32_t groupId,
+                     CoreSpellTerminalStatus status,
+                     CoreActionOutcome expectedOutcome,
+                     bool exerciseStaleReceipts)
+    {
+        Fixture fixture;
+        std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+        AuthorizedAssignment assigned;
+        Guid const targetGuid = 22001u;
+        std::uint32_t const spellId = 2061u;
+        std::uint64_t const bindingGeneration = 77u;
+        std::uint32_t const nowMs = 1000u;
+        assert(PublishDirectHealAssignmentFixture(
+            fixture, targetGuid, spellId, groupId, 51u, bindingGeneration,
+            nowMs, authority, assigned));
+        assert(authority);
+
+        std::uint64_t const actionId = 0xabc00000ull + groupId;
+        AssignmentEvent bind;
+        bind.kind = AssignmentEventKind::BindAction;
+        bind.group = assigned.lifecycle.group;
+        bind.membership = assigned.lifecycle.membership;
+        bind.id = assigned.lifecycle.id;
+        bind.generation = assigned.lifecycle.generation;
+        bind.actorGuid = fixture.bot.guid;
+        bind.actorBinding.value = bindingGeneration;
+        bind.actionId = actionId;
+        bind.actionTargetGuid = targetGuid;
+        bind.actionSpellId = spellId;
+        bind.nowMs = nowMs + 2u;
+        assert(authority->ApplyEvent(bind) == AuthorityResult::Accepted);
+
+        CoreSpellTerminalEvent terminal;
+        terminal.actionId = actionId;
+        terminal.targetGuid = targetGuid;
+        terminal.spellId = spellId;
+        terminal.occurredAtMs = nowMs + 3u;
+        terminal.status = status;
+        terminal.groupRaidAssignment.groupId = groupId;
+        terminal.groupRaidAssignment.groupGeneration = 51u;
+        terminal.groupRaidAssignment.membershipGeneration =
+            assigned.lifecycle.membership.value;
+        terminal.groupRaidAssignment.assignmentId = assigned.lifecycle.id.value;
+        terminal.groupRaidAssignment.assignmentGeneration =
+            assigned.lifecycle.generation.value;
+        terminal.groupRaidAssignment.ownerGuid = fixture.bot.guid;
+        terminal.groupRaidAssignment.ownerBindingGeneration = bindingGeneration;
+
+        PartyBotEngine engine;
+        if (exerciseStaleReceipts)
+        {
+            CoreSpellTerminalEvent staleBinding = terminal;
+            ++staleBinding.groupRaidAssignment.ownerBindingGeneration;
+            engine.NotifyCoreSpellTerminal(staleBinding);
+
+            CoreSpellTerminalEvent staleTarget = terminal;
+            ++staleTarget.targetGuid;
+            engine.NotifyCoreSpellTerminal(staleTarget);
+
+            AuthorizedAssignment unchanged;
+            assert(authority->CopyAssignment(assigned.lifecycle.id, unchanged));
+            assert(unchanged.lifecycle.executionActionId == actionId);
+            assert(unchanged.lifecycle.lastCoreActionOutcome ==
+                CoreActionOutcome::None);
+        }
+
+        engine.NotifyCoreSpellTerminal(terminal);
+        AuthorizedAssignment completed;
+        assert(authority->CopyAssignment(assigned.lifecycle.id, completed));
+        assert(completed.lifecycle.executionActionId == 0);
+        assert(completed.lifecycle.lastCoreActionId == actionId);
+        assert(completed.lifecycle.lastCoreActionOutcome == expectedOutcome);
+
+        // A duplicate native terminal must not change the completed outcome.
+        engine.NotifyCoreSpellTerminal(terminal);
+        AuthorizedAssignment duplicate;
+        assert(authority->CopyAssignment(assigned.lifecycle.id, duplicate));
+        assert(duplicate.lifecycle.lastCoreActionId == actionId);
+        assert(duplicate.lifecycle.lastCoreActionOutcome == expectedOutcome);
+    };
+
+    verify(930001u, CoreSpellTerminalStatus::Succeeded,
+        CoreActionOutcome::Succeeded, true);
+    verify(930002u, CoreSpellTerminalStatus::Failed,
+        CoreActionOutcome::Failed, false);
+    verify(930003u, CoreSpellTerminalStatus::Interrupted,
+        CoreActionOutcome::Interrupted, false);
 }
 
 void TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded()
@@ -15248,6 +15343,7 @@ int main() {
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
+    TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();
     TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation();
     TestRejectedContinuationIsTombstonedUntilQueueReset();

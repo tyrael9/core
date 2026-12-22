@@ -6428,3 +6428,29 @@ if [[ "$add_owner_snapshot_calls" != "2" ]] ||
 fi
 echo "[CoreBoundary] PASS: AddOwnership hostile/owner snapshot evidence is Engine-owned; live Core victim/target checks remain Map-local."
 
+# Group/Raid receipt completeness, source epoch, group identity and membership
+# comparisons are pure snapshot policy and belong to Engine. The owning-Map
+# Host must retain only live Core Group/lifetime acquisition and pass that
+# identity into the detached Engine check.
+group_snapshot_host_block="$addressed_owner_receipt_block"
+if grep -nE 'snapshot\\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIdentity|groupRoster|groupRaidObservation)' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot)' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'snapshotIdentity.membership' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'snapshotIdentity.observationEpoch' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'inline bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.epoch.IsValid()' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.groupIdentity != expectedGroup' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.groupRoster.group != expectedGroup' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.group != expectedGroup' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.membership != snapshot.groupRoster.membership' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests" ||
+   ! grep -Fq 'actor->GetGroup()' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'coreGroup->GetLifetimeGeneration()' <<<"$group_snapshot_host_block" ||
+   ! grep -Fq 'coreGroup->isBGGroup()' <<<"$group_snapshot_host_block"; then
+    echo "::error::Group/Raid snapshot completeness and identity policy must be Engine-owned while live Core Group acquisition and lifetime identity remain on the owning Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Group/Raid snapshot completeness/epoch/identity/membership gates are Engine-owned; live Group lifetime acquisition remains Map-local."
+
+

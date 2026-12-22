@@ -6338,3 +6338,24 @@ if ! grep -Fq 'PartyBotEngine::NotifyTargetRemovedFromMap(' "$partybot_map_obser
     exit 1
 fi
 echo "[CoreBoundary] PASS: target departure is forwarded as detached Group/Map/target values; Engine alone resolves the shard and releases reservations/leases."
+
+# Core Spell terminal assignment transitions are Engine policy. PartyBotAI
+# captures only detached assignment identity; the Engine resolves the global
+# Group authority and applies the exact terminal outcome before continuations.
+spell_terminal_host_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^std::uint32_t PartyBotAI::GetResurrectionSpellId/p' "$partybot_ai_source")"
+spell_terminal_engine_block="$(sed -n '/^void PartyBotEngine::NotifyCoreSpellTerminal(/,/^bool PartyBotEngine::AddItemUseTerminalListener/p' "$partybot_engine_source")"
+core_spell_terminal_header="$ROOT/src/game/PlayerBots/Engine/CoreSpellTerminalListener.h"
+if grep -nE 'GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|ApplyEvent\(' <<<"$spell_terminal_host_block"; then
+    echo "::error::PartyBotAI::OnSpellCastFinished must not resolve GroupRaid authority or mutate assignment lifecycle."
+    exit 1
+fi
+if ! grep -Fq 'struct GroupRaidAssignmentTerminalReceipt' "$core_spell_terminal_header" ||
+   ! grep -Fq 'event.groupRaidAssignment.groupId = m_pendingGroupRaidCoreGroupId' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'event.groupRaidAssignment.ownerBindingGeneration = m_pendingGroupRaidOwnerBindingGeneration' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity)' <<<"$spell_terminal_engine_block" ||
+   ! grep -Fq 'authority->ApplyEvent(terminal)' <<<"$spell_terminal_engine_block" ||
+   ! grep -Fq 'TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine' "$partybot_engine_tests"; then
+    echo "::error::Group/Raid spell terminal must cross the Host boundary as a detached receipt and be applied/tested by Engine."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment terminal receipt; Engine alone resolves Authority and applies the Core outcome."

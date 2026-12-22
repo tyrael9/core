@@ -6318,3 +6318,23 @@ if ! grep -Fq "NormalizeRandomBotRefreshInterval" "$random_bot_refresh_header" |
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerBotMgr::Load reloads host config; nonpositive RandomBot.Refresh is disabled safely and covered by pure schedule tests."
+
+# The Map observer is a Core lifecycle bridge: it forwards only detached shard
+# identity for target departure. Coordinator lookup and reservation/lease
+# mutation must remain inside the Engine API.
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+if grep -nE 'PartyCoordinatorRegistry|ReleaseReservationsForTarget|PartyCoordinator\.h' "$partybot_map_observer_source"; then
+    echo "::error::PartyBotMapObserver must not resolve or mutate PartyCoordinator state on a Core lifecycle callback."
+    exit 1
+fi
+if ! grep -Fq 'PartyBotEngine::NotifyTargetRemovedFromMap(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'bool NotifyTargetRemovedFromMap(' "$partybot_engine_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$partybot_engine_source" ||
+   ! grep -Fq 'coordinator->ReleaseReservationsForTarget(targetGuid)' "$partybot_engine_source" ||
+   ! grep -Fq 'TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard' "$partybot_engine_tests"; then
+    echo "::error::Target removal must cross the Core/Engine boundary as scalar Group/Map/target identity and be routed/tested by Engine."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: target departure is forwarded as detached Group/Map/target values; Engine alone resolves the shard and releases reservations/leases."

@@ -421,14 +421,20 @@ namespace
                     (!validLiveRecipient ? (1u << 3) : 0u);
                 progress.healCurrentSpellId = botSnapshot.currentSpellId;
 
-                // Complete, contradictory local evidence can reject the exact
-                // proposal. A busy Bot or a transient live readiness/range/LOS
-                // veto is not a terminal: leave it pending until a later Map
-                // tick or let its bounded assignment lease expire.
-                if (!supportedHealer || !validSpellProfile ||
-                    !validRecipientSnapshot || !validLiveRecipient)
+                // Core values are evidence; Engine decides whether they reject
+                // this proposal, keep it pending, or request the live cast veto.
+                PartyBotEngine::PendingHealReceiptEvidence healEvidence;
+                healEvidence.supportedHealer = supportedHealer;
+                healEvidence.validSpellProfile = validSpellProfile;
+                healEvidence.validRecipientSnapshot = validRecipientSnapshot;
+                healEvidence.validLiveRecipient = validLiveRecipient;
+                healEvidence.botBusy = botSnapshot.currentSpellId != 0;
+
+                PartyBotEngine::PendingHealReceiptDecision healDecision =
+                    PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
+                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::Reject)
                 {
-                    progress.healDecisionStage = 4u; // contradictory live proposal rejected
+                    progress.healDecisionStage = 4u; // Engine rejected contradictory local evidence
                     AssignmentEvent rejectEvent;
                     rejectEvent.kind = AssignmentEventKind::Reject;
                     rejectEvent.group = identity;
@@ -445,45 +451,54 @@ namespace
                     continue;
                 }
 
-                progress.healDecisionStage = 5u; // nonterminal evidence gates passed
-                if (botSnapshot.currentSpellId)
+                progress.healDecisionStage = 5u; // Engine accepted the nonterminal evidence gates
+                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::KeepPending)
                 {
-                    progress.healDecisionStage = 6u; // Bot is already casting
+                    progress.healDecisionStage = 6u; // Bot busy; retain the assignment
                     progress.healGateMask &= ~(1u << 5);
                     continue;
                 }
-                progress.healDecisionStage = 7u; // ready to invoke live Core preflight
-                // Simulator-only dispatch identity diagnostics. The sentinel
-                // proves whether the virtual call reaches this exact owning Bot
-                // override, rather than silently falling back to the fail-closed
-                // base capability or another Bot instance.
-                // Identify the exact owning host without RTTI. The expected
-                // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
-                // compare its CoreCommandRuntime base subobject with the actual
-                // interface reference passed into this receipt function.
-                PartyBotAI* const partyBotRuntime = expectedRuntime;
-                PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
-                    partyBotRuntime
-                        ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
-                        : nullptr;
-                progress.healRuntimeIsPartyBot =
-                    expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
-                progress.healRuntimeMatchesActor =
-                    partyBotRuntime &&
-                    static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
-                progress.healRuntimeAuthorityBefore = partyBotRuntime
-                    ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
-                if (partyBotRuntime &&
-                    partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
-                    partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
-                progress.healPreflightCalled = 1u;
-                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                    healContext.GetCoreCommandDirectHealIdentity(
-                        assignment.slot.subjectGuid, assignment.healSpellId));
-                progress.healCastPreflightStage = partyBotRuntime
-                    ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
-                progress.healDecisionStage = 8u; // live virtual preflight returned
-                if (!canCastAssignedHeal)
+
+                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::RequestCorePreflight)
+                {
+                    progress.healDecisionStage = 7u; // Engine requests owning-Map live Core preflight
+                    // Simulator-only dispatch identity diagnostics. The sentinel
+                    // proves whether the virtual call reaches this exact owning Bot
+                    // override, rather than silently falling back to the fail-closed
+                    // base capability or another Bot instance.
+                    // Identify the exact owning host without RTTI. The expected
+                    // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
+                    // compare its CoreCommandRuntime base subobject with the actual
+                    // interface reference passed into this receipt function.
+                    PartyBotAI* const partyBotRuntime = expectedRuntime;
+                    PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
+                        partyBotRuntime
+                            ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
+                            : nullptr;
+                    progress.healRuntimeIsPartyBot =
+                        expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
+                    progress.healRuntimeMatchesActor =
+                        partyBotRuntime &&
+                        static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
+                    progress.healRuntimeAuthorityBefore = partyBotRuntime
+                        ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
+                    if (partyBotRuntime &&
+                        partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
+                        partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+                    progress.healPreflightCalled = 1u;
+                    bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                        healContext.GetCoreCommandDirectHealIdentity(
+                            assignment.slot.subjectGuid, assignment.healSpellId));
+                    progress.healCastPreflightStage = partyBotRuntime
+                        ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                    progress.healDecisionStage = 8u; // live virtual preflight returned
+                    healEvidence.corePreflight = canCastAssignedHeal
+                        ? PartyBotEngine::PendingHealReceiptPreflight::Accepted
+                        : PartyBotEngine::PendingHealReceiptPreflight::Rejected;
+                    healDecision = PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
+                }
+
+                if (healDecision != PartyBotEngine::PendingHealReceiptDecision::Start)
                     continue;
                 progress.healGateMask |= (1u << 6);
 

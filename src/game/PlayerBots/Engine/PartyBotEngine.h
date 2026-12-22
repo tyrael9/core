@@ -49,6 +49,72 @@ struct PendingHealReceiptEvidence
 };
 PendingHealReceiptDecision EvaluatePendingHealReceipt(
     PendingHealReceiptEvidence const& evidence);
+
+enum class InFlightHealReceiptPreflight : std::uint8_t
+{
+    NotChecked,
+    Rejected,
+    Accepted
+};
+enum class InFlightHealReceiptDecision : std::uint8_t
+{
+    KeepPending,
+    Interrupt,
+    Succeed,
+    RequestCorePreflight,
+    RenewLease
+};
+struct InFlightHealReceiptEvidence
+{
+    bool recipientAlive = false;
+    bool recipientAtFullHealth = false;
+    bool hasExecutionAction = false;
+    bool supportedHealer = false;
+    bool matchingSpellProfile = false;
+    bool sameHealAlreadyCasting = false;
+    bool botBusy = false;
+    InFlightHealReceiptPreflight corePreflight = InFlightHealReceiptPreflight::NotChecked;
+};
+InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
+    InFlightHealReceiptEvidence const& evidence);
+
+enum class PendingAddOwnershipReceiptDecision : std::uint8_t
+{
+    KeepPending,
+    Reject,
+    Start
+};
+struct PendingAddOwnershipReceiptEvidence
+{
+    bool ownsObservedVictim = false;
+    bool completeOwnerPreflight = false;
+    bool ownerOrTargetRefutesAssignment = false;
+};
+PendingAddOwnershipReceiptDecision EvaluatePendingAddOwnershipReceipt(
+    PendingAddOwnershipReceiptEvidence const& evidence);
+
+enum class InFlightAddOwnershipReceiptDecision : std::uint8_t
+{
+    KeepPending,
+    Interrupt,
+    Succeed,
+    RenewLease
+};
+struct InFlightAddOwnershipReceiptEvidence
+{
+    bool targetResolvedOnOwningMap = false;
+    bool targetAlive = false;
+    bool victimDrifted = false;
+    bool hostilesComplete = false;
+    bool hostileAlive = false;
+    bool hostileCrowdControlProtected = false;
+    bool snapshotOwnerInCombat = false;
+    bool snapshotOwnerVictimMatches = false;
+    bool mapOwnerInCombat = false;
+    bool mapOwnerVictimMatches = false;
+};
+InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
+    InFlightAddOwnershipReceiptEvidence const& evidence);
 struct PendingActionDispatchSummary
 {
     std::size_t expired = 0;

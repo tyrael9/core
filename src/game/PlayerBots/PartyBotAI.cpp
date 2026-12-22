@@ -215,11 +215,7 @@ namespace
         AddressedAssignmentProgress progress;
         if (!actor || !actor->IsInWorld() || actor->IsBeingTeleported() ||
             !actor->GetMap() || !botSnapshot.isPlayerBot ||
-            !snapshot.hasCompleteGroupRoster ||
-            !snapshot.hasGroupRaidObservation ||
-            snapshot.groupRaidObservation.completeness !=
-                ObservationCompleteness::Complete ||
-            !snapshot.groupRaidObservation.epoch.IsValid())
+            !PartyBotEngine::HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot))
             { progress.receiptStage = 0; return progress; }
 
         progress.receiptStage = 1;
@@ -231,19 +227,20 @@ namespace
         GroupIdentity identity;
         identity.coreGroupId = coreGroup->GetId();
         identity.generation = coreGroup->GetLifetimeGeneration();
-        if (!identity.IsValid() || snapshot.groupIdentity != identity ||
-            snapshot.groupRoster.group != identity ||
-            snapshot.groupRaidObservation.group != identity ||
-            snapshot.groupRaidObservation.membership !=
-                snapshot.groupRoster.membership)
+        if (!identity.IsValid())
+        { progress.receiptStage = 3; return progress; }
+        PartyBotEngine::GroupRaidOwnerReceiptSnapshotIdentityEvidence const snapshotIdentity =
+            PartyBotEngine::BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+                snapshot, identity);
+        if (!snapshotIdentity.matchesExpectedGroup)
         { progress.receiptStage = 3; return progress; }
         progress.receiptStage = 4;
 
         GroupRosterCursor currentRoster;
         GroupRaidObservation currentObservation;
         if (!PartyBotEngine::CopyCurrentGroupRaidOwnerReceiptObservations(
-                identity, snapshot.groupRoster.membership,
-                snapshot.groupRaidObservation.epoch, nowMs,
+                identity, snapshotIdentity.membership,
+                snapshotIdentity.observationEpoch, nowMs,
                 currentRoster, currentObservation, progress.receiptStage))
             return progress;
 

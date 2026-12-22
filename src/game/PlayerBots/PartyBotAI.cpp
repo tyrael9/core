@@ -1333,42 +1333,6 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
             PartyBotEngine::ReservationType::Resurrection, targetGuid,
             me->GetObjectGuid().GetRawValue());
 
-    // Translate the genuine Core Spell terminal into the exact global owner row.
-    // The value identity was captured on the owning Map before cast dispatch;
-    // the authority rechecks Group lifetime, membership and actor binding.
-    if (engineAction && actionId && m_pendingGroupRaidActionBound &&
-        actionId == m_pendingGroupRaidCoreActionId &&
-        m_pendingGroupRaidActionSpellBound &&
-        targetGuid == m_pendingGroupRaidActionTargetGuid &&
-        spellId == m_pendingGroupRaidActionSpellId && me &&
-        me->GetMapBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
-    {
-        using namespace PartyBotEngine::GroupRaid;
-        GroupIdentity identity;
-        identity.coreGroupId = m_pendingGroupRaidCoreGroupId;
-        identity.generation = m_pendingGroupRaidGroupGeneration;
-        std::shared_ptr<GroupRaidAssignmentAuthority> authority =
-            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
-        if (authority)
-        {
-            AssignmentEvent terminal;
-            terminal.kind = interrupted ? AssignmentEventKind::CoreActionInterrupted
-                : (success ? AssignmentEventKind::CoreActionSucceeded
-                           : AssignmentEventKind::CoreActionFailed);
-            terminal.group = identity;
-            terminal.membership.value = m_pendingGroupRaidMembershipGeneration;
-            terminal.id.value = m_pendingGroupRaidAssignmentId;
-            terminal.generation.value = m_pendingGroupRaidAssignmentGeneration;
-            terminal.actorGuid = me->GetObjectGuid().GetRawValue();
-            terminal.actorBinding.value = m_pendingGroupRaidOwnerBindingGeneration;
-            terminal.actionId = actionId;
-            terminal.actionTargetGuid = targetGuid;
-            terminal.actionSpellId = spellId;
-            terminal.nowMs = WorldTimer::getMSTime();
-            authority->ApplyEvent(terminal);
-        }
-    }
-
     // Core terminal is separate from the synchronous Action::Execute result.
     // Notify before trace gates so listeners work with DecisionTrace disabled.
     if (engineAction && actionId)
@@ -1385,6 +1349,27 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
                        : PartyBotEngine::CoreSpellTerminalStatus::Failed);
         event.hasTargetMissCondition = hasTargetMissCondition;
         event.targetMissCondition = targetMissCondition;
+
+        // Preserve the exact owner/assignment correlation as values. Engine
+        // resolves GroupRaidAssignmentAuthority and applies the Core outcome.
+        if (m_pendingGroupRaidActionBound &&
+            actionId == m_pendingGroupRaidCoreActionId &&
+            m_pendingGroupRaidActionSpellBound &&
+            targetGuid == m_pendingGroupRaidActionTargetGuid &&
+            spellId == m_pendingGroupRaidActionSpellId && me &&
+            me->GetMapBindingGeneration() == m_pendingGroupRaidOwnerBindingGeneration)
+        {
+            PartyBotEngine::GroupRaidAssignmentTerminalReceipt& receipt =
+                event.groupRaidAssignment;
+            receipt.groupId = m_pendingGroupRaidCoreGroupId;
+            receipt.groupGeneration = m_pendingGroupRaidGroupGeneration;
+            receipt.membershipGeneration = m_pendingGroupRaidMembershipGeneration;
+            receipt.assignmentId = m_pendingGroupRaidAssignmentId;
+            receipt.assignmentGeneration = m_pendingGroupRaidAssignmentGeneration;
+            receipt.ownerGuid = me->GetObjectGuid().GetRawValue();
+            receipt.ownerBindingGeneration = m_pendingGroupRaidOwnerBindingGeneration;
+        }
+
         m_partyBotEngine.NotifyCoreSpellTerminal(event);
     }
 

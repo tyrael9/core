@@ -47,6 +47,60 @@ PendingHealReceiptDecision EvaluatePendingHealReceipt(
     return PendingHealReceiptDecision::KeepPending;
 }
 
+
+InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
+    InFlightHealReceiptEvidence const& evidence)
+{
+    if (!evidence.recipientAlive)
+        return InFlightHealReceiptDecision::Interrupt;
+    if (evidence.recipientAtFullHealth && !evidence.hasExecutionAction)
+        return InFlightHealReceiptDecision::Succeed;
+    if (!evidence.supportedHealer || !evidence.matchingSpellProfile)
+        return InFlightHealReceiptDecision::Interrupt;
+    if (evidence.sameHealAlreadyCasting)
+        return InFlightHealReceiptDecision::RenewLease;
+    if (evidence.botBusy)
+        return InFlightHealReceiptDecision::KeepPending;
+
+    switch (evidence.corePreflight)
+    {
+        case InFlightHealReceiptPreflight::NotChecked:
+            return InFlightHealReceiptDecision::RequestCorePreflight;
+        case InFlightHealReceiptPreflight::Rejected:
+            return InFlightHealReceiptDecision::KeepPending;
+        case InFlightHealReceiptPreflight::Accepted:
+            return InFlightHealReceiptDecision::RenewLease;
+    }
+    return InFlightHealReceiptDecision::KeepPending;
+}
+
+PendingAddOwnershipReceiptDecision EvaluatePendingAddOwnershipReceipt(
+    PendingAddOwnershipReceiptEvidence const& evidence)
+{
+    if (evidence.ownsObservedVictim)
+        return PendingAddOwnershipReceiptDecision::Start;
+    if (evidence.completeOwnerPreflight && evidence.ownerOrTargetRefutesAssignment)
+        return PendingAddOwnershipReceiptDecision::Reject;
+    return PendingAddOwnershipReceiptDecision::KeepPending;
+}
+
+InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
+    InFlightAddOwnershipReceiptEvidence const& evidence)
+{
+    if (!evidence.targetResolvedOnOwningMap)
+        return InFlightAddOwnershipReceiptDecision::KeepPending;
+    if (!evidence.targetAlive)
+        return InFlightAddOwnershipReceiptDecision::Succeed;
+    if (evidence.victimDrifted)
+        return InFlightAddOwnershipReceiptDecision::Interrupt;
+    if (!evidence.hostilesComplete || !evidence.hostileAlive ||
+        evidence.hostileCrowdControlProtected ||
+        !evidence.snapshotOwnerInCombat || !evidence.snapshotOwnerVictimMatches ||
+        !evidence.mapOwnerInCombat || !evidence.mapOwnerVictimMatches)
+        return InFlightAddOwnershipReceiptDecision::KeepPending;
+    return InFlightAddOwnershipReceiptDecision::RenewLease;
+}
+
 void PartyBotEngine::AddStrategy(std::shared_ptr<Strategy> strategy) {
     if (strategy) m_strategies.push_back(std::move(strategy));
 }

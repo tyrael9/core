@@ -33,6 +33,36 @@ inline bool IsCurrentOwnerAssignmentReceipt(
 // This adapter is the Engine-owned registry boundary for addressed owner
 // receipts. Hosts supply only Group/owner identity and the current tick; no
 // authority or registry handle escapes into the owning-Map host.
+// Copy one uniquely addressed member row from an already-reduced value observation.
+// This helper deliberately does not decide completeness, partition compatibility,
+// recipient health or live Core eligibility: Pending and InFlight Heal receipts
+// have different evidence gates, and those policy checks stay with their callers.
+inline bool CopyUniqueGroupRaidObservationMember(
+    GroupRaid::GroupRaidObservation const& observation,
+    std::uint64_t expectedMemberGuid,
+    GroupRaid::GroupRaidObservationMember& output)
+{
+    output = GroupRaid::GroupRaidObservationMember();
+    if (!expectedMemberGuid)
+        return false;
+
+    GroupRaid::GroupRaidObservationMember const* matched = nullptr;
+    for (GroupRaid::GroupRaidObservationMember const& member : observation.members)
+    {
+        if (member.rosterMember.guid != expectedMemberGuid)
+            continue;
+        if (matched)
+            return false;
+        matched = &member;
+    }
+
+    if (!matched)
+        return false;
+
+    output = *matched;
+    return true;
+}
+
 // Copy the addressed Bot's current owner row out of a Group/Raid value
 // observation. The host supplies only scalar owning-Map identity; no Core
 // object crosses this boundary. Duplicate, stale or contradictory rows fail

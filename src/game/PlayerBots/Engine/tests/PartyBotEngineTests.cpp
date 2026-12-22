@@ -6481,6 +6481,62 @@ void TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed()
     assert(copied.rosterMember.guid == 0u);
 }
 
+void TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    Fixture fixture;
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    AuthorizedAssignment assigned;
+    std::uint32_t const nowMs = 1600u;
+    assert(PublishDirectHealAssignmentFixture(
+        fixture, 22005u, 2061u, 73304u, 56u, 81u, nowMs,
+        authority, assigned));
+
+    GroupRaidObservation const current = fixture.snapshot.groupRaidObservation;
+    Guid const recipientGuid = assigned.slot.subjectGuid;
+    assert(recipientGuid != 0u && recipientGuid != fixture.bot.guid);
+
+    GroupRaidObservationMember copied;
+    assert(CopyUniqueGroupRaidObservationMember(current, recipientGuid, copied));
+    assert(copied.rosterMember.guid == recipientGuid);
+
+    // A duplicate for an unrelated member does not make the requested row ambiguous.
+    GroupRaidObservation unrelatedDuplicate = current;
+    auto owner = std::find_if(unrelatedDuplicate.members.begin(),
+        unrelatedDuplicate.members.end(),
+        [&fixture](GroupRaidObservationMember const& member)
+        { return member.rosterMember.guid == fixture.bot.guid; });
+    assert(owner != unrelatedDuplicate.members.end());
+    unrelatedDuplicate.members.push_back(*owner);
+    assert(CopyUniqueGroupRaidObservationMember(
+        unrelatedDuplicate, recipientGuid, copied));
+    assert(copied.rosterMember.guid == recipientGuid);
+
+    // Missing and duplicate requested rows must fail closed and clear output.
+    GroupRaidObservation missing = current;
+    missing.members.erase(
+        std::remove_if(missing.members.begin(), missing.members.end(),
+            [recipientGuid](GroupRaidObservationMember const& member)
+            { return member.rosterMember.guid == recipientGuid; }),
+        missing.members.end());
+    assert(!CopyUniqueGroupRaidObservationMember(missing, recipientGuid, copied));
+    assert(copied.rosterMember.guid == 0u);
+
+    GroupRaidObservation duplicate = current;
+    auto recipient = std::find_if(duplicate.members.begin(), duplicate.members.end(),
+        [recipientGuid](GroupRaidObservationMember const& member)
+        { return member.rosterMember.guid == recipientGuid; });
+    assert(recipient != duplicate.members.end());
+    duplicate.members.push_back(*recipient);
+    assert(!CopyUniqueGroupRaidObservationMember(duplicate, recipientGuid, copied));
+    assert(copied.rosterMember.guid == 0u);
+
+    assert(!CopyUniqueGroupRaidObservationMember(current, 0u, copied));
+    assert(copied.rosterMember.guid == 0u);
+}
+
 void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
 {
     using namespace PartyBotEngine;
@@ -15719,6 +15775,7 @@ int main() {
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
     TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();
     TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();
+    TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();

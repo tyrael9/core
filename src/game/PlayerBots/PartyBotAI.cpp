@@ -306,13 +306,10 @@ namespace
                 progress.receiptStage = 12;
                 progress.healDecisionStage = 2u; // assignment identity accepted
 
-                GroupRaidObservationMember const* observedRecipient = nullptr;
-                for (GroupRaidObservationMember const& member : currentObservation.members)
-                    if (member.rosterMember.guid == assignment.slot.subjectGuid)
-                    {
-                        observedRecipient = &member;
-                        break;
-                    }
+                GroupRaidObservationMember observedRecipient;
+                bool const foundObservedRecipient =
+                    PartyBotEngine::CopyUniqueGroupRaidObservationMember(
+                        currentObservation, assignment.slot.subjectGuid, observedRecipient);
 
                 PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
                     snapshot.FindMember(assignment.slot.subjectGuid);
@@ -321,16 +318,16 @@ namespace
                 Player* const recipient = recipientUnit
                     ? recipientUnit->ToPlayer() : nullptr;
 
-                bool const sameOwningPartition = observedRecipient &&
-                    observedRecipient->completeness == ObservationCompleteness::Complete &&
-                    observedRecipient->hasMapObservation &&
-                    observedRecipient->partition.mapId == observedOwner->partition.mapId &&
-                    observedRecipient->partition.instanceId == observedOwner->partition.instanceId &&
-                    observedRecipient->partition.lifetimeGeneration ==
+                bool const sameOwningPartition = foundObservedRecipient &&
+                    observedRecipient.completeness == ObservationCompleteness::Complete &&
+                    observedRecipient.hasMapObservation &&
+                    observedRecipient.partition.mapId == observedOwner->partition.mapId &&
+                    observedRecipient.partition.instanceId == observedOwner->partition.instanceId &&
+                    observedRecipient.partition.lifetimeGeneration ==
                         observedOwner->partition.lifetimeGeneration &&
-                    observedRecipient->partition.mapId == actor->GetMapId() &&
-                    observedRecipient->partition.instanceId == actor->GetInstanceId() &&
-                    (observedRecipient->mapObservation.validFields &
+                    observedRecipient.partition.mapId == actor->GetMapId() &&
+                    observedRecipient.partition.instanceId == actor->GetInstanceId() &&
+                    (observedRecipient.mapObservation.validFields &
                         PartyBotEngine::GroupRaid::MemberFieldHealthResources);
 
                 bool const supportedHealer =
@@ -562,21 +559,18 @@ namespace
                     !assignment.healSpellId || !assignment.healCoverageAmount)
                     continue;
 
-                GroupRaidObservationMember const* observedRecipient = nullptr;
-                for (GroupRaidObservationMember const& member : currentObservation.members)
-                    if (member.rosterMember.guid == recipientGuid)
-                    {
-                        observedRecipient = &member;
-                        break;
-                    }
-                if (!observedRecipient ||
-                    observedRecipient->completeness != ObservationCompleteness::Complete ||
-                    !observedRecipient->hasMapObservation ||
-                    observedRecipient->partition.mapId != observedOwner->partition.mapId ||
-                    observedRecipient->partition.instanceId != observedOwner->partition.instanceId ||
-                    observedRecipient->partition.lifetimeGeneration !=
+                GroupRaidObservationMember observedRecipient;
+                bool const foundObservedRecipient =
+                    PartyBotEngine::CopyUniqueGroupRaidObservationMember(
+                        currentObservation, recipientGuid, observedRecipient);
+                if (!foundObservedRecipient ||
+                    observedRecipient.completeness != ObservationCompleteness::Complete ||
+                    !observedRecipient.hasMapObservation ||
+                    observedRecipient.partition.mapId != observedOwner->partition.mapId ||
+                    observedRecipient.partition.instanceId != observedOwner->partition.instanceId ||
+                    observedRecipient.partition.lifetimeGeneration !=
                         observedOwner->partition.lifetimeGeneration ||
-                    !(observedRecipient->mapObservation.validFields &
+                    !(observedRecipient.mapObservation.validFields &
                         PartyBotEngine::GroupRaid::MemberFieldHealthResources))
                     continue; // the Group authority reconciles Map/instance/lifetime changes
 

@@ -1,5 +1,7 @@
 #ifndef MANGOS_PARTYBOT_DECISION_CONTEXT_H
 #define MANGOS_PARTYBOT_DECISION_CONTEXT_H
+
+#include <string>
 #include "PartyCoordinator.h"
 #include "PartySnapshot.h"
 #include "BotBehaviorState.h"
@@ -25,14 +27,15 @@ enum class EngineActionTraceStage : std::uint8_t {
 struct EngineActionTraceEvent {
     EngineActionTraceStage stage = EngineActionTraceStage::Attempt;
     ActionId actionId = 0;
-    char const* actionName = "none";
+    std::uint64_t encounterId = 0;
+    std::string actionName = "none";
     Guid targetGuid = 0;
     std::uint32_t spellId = 0;
     ActionChannel channel = ActionChannel::GlobalCooldown;
     float priority = 0.0f;
     ActionResult result = ActionResult::NotAttempted;
     bool attempted = false;
-    char const* reason = "none";
+    std::string reason = "none";
 };
 
 struct ReservationTraceEvent {
@@ -50,15 +53,12 @@ struct ReservationTraceEvent {
     char const* reason = "none";
 };
 
-// Optional observer. The Strategy/Shadow path leaves this null; the executor
-// reports only coordinator outcomes that actually happened.
+// Optional observer. Strategy/Shadow leaves this null. The host receives only
+// a detached action event and may bind its ActionId to a Core Spell lifecycle.
 class EngineActionObserver {
 public:
     virtual ~EngineActionObserver() {}
-    // Host callback runs synchronously around Action::Execute. It may bind the
-    // stable action ID to a Core spell lifecycle but must not perform gameplay.
-    virtual void OnEngineActionEvent(DecisionContext const& context,
-                                     EngineActionTraceEvent const& event) = 0;
+    virtual void OnEngineActionEvent(EngineActionTraceEvent const& event) = 0;
 };
 
 class ReservationTraceSink {

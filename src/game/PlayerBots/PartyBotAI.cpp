@@ -2092,7 +2092,10 @@ bool PartyBotAI::StartCrowdControl(
     me->SetFacingToObject(hostile);
     me->SetTargetGuid(hostile->GetObjectGuid());
     SpellCastResult const castResult = DoCastSpell(hostile, spell);
-    if (castResult != SPELL_CAST_OK)
+    // A successful Core return must synchronously bind this ActionId to the
+    // root Spell. Without that binding no exact terminal can own the
+    // reservation, so reject and let the Engine action roll it back.
+    if (castResult != SPELL_CAST_OK || !m_pendingCrowdControlSpellBound)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
             "[PartyBotCrowdControl] Core DoCastSpell rejected: spell=%u result=%u actionId=%llu target=%llu spellReady=%u gcd=%u currentGeneric=%u pendingAction=%llu spellBound=%u.",
@@ -5113,13 +5116,12 @@ void PartyBotAI::OnPointMovementFinished(
 }
 
 void PartyBotAI::OnEngineActionEvent(
-    PartyBotEngine::DecisionContext const& context,
     PartyBotEngine::EngineActionTraceEvent const& event)
 {
     if (event.stage == PartyBotEngine::EngineActionTraceStage::Attempt)
     {
         m_activeEngineActionId = event.actionId;
-        m_activeEngineActionEncounterId = context.coordinator.GetEncounterId();
+        m_activeEngineActionEncounterId = event.encounterId;
         m_activeEngineActionTargetGuid = event.targetGuid;
         m_activeEngineActionSpellId = event.spellId;
         m_activeEngineActionSpellBound = false;
@@ -5137,14 +5139,7 @@ void PartyBotAI::OnEngineActionEvent(
         ClearPendingDirectDamageAction();
     if (m_pendingCrowdControlActionId == event.actionId &&
         !m_pendingCrowdControlSpellBound)
-    {
-        context.coordinator.ReleaseReservation(
-            PartyBotEngine::ReservationType::CrowdControl,
-            m_pendingCrowdControlTargetGuid,
-            me ? me->GetObjectGuid().GetRawValue() : 0u,
-            m_pendingCrowdControlActionId, m_pendingCrowdControlSpellId);
         ClearPendingCrowdControlAction();
-    }
 
     // A Core cast can be rejected before Spell::prepare creates/binds a root
     // Spell object. Do not leave that unbound action in the one-slot pending

@@ -1014,7 +1014,8 @@ void PartyBotEngine::ExecuteSelected(DecisionContext& context, DecisionReport& r
             EngineActionTraceEvent event;
             event.stage = stage;
             event.actionId = actionId;
-            event.actionName = evaluation.candidate.actionName.c_str();
+            event.encounterId = executionContext.coordinator.GetEncounterId();
+            event.actionName = evaluation.candidate.actionName;
             event.targetGuid = evaluation.candidate.targetGuid;
             event.spellId = evaluation.candidate.spellId;
             event.channel = evaluation.candidate.channel;
@@ -1025,7 +1026,7 @@ void PartyBotEngine::ExecuteSelected(DecisionContext& context, DecisionReport& r
             if (executionContext.reservationTrace)
                 executionContext.reservationTrace->RecordEngineActionEvent(executionContext, event);
             if (executionContext.engineActionObserver)
-                executionContext.engineActionObserver->OnEngineActionEvent(executionContext, event);
+                executionContext.engineActionObserver->OnEngineActionEvent(event);
         }
 
         // Result listeners are policy hooks, not trace consumers: they receive

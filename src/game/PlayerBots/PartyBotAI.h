@@ -111,8 +111,8 @@ public:
                        uint32 spellId, uint8 damageType) final;
     void OnServerShutdown() final;
     void OnMapLeave(uint32 mapId, uint32 instanceId) final;
-    void OnEngineActionEvent(PartyBotEngine::DecisionContext const& context,
-                             PartyBotEngine::EngineActionTraceEvent const& event) final;
+    void OnEngineActionEvent(
+        PartyBotEngine::EngineActionTraceEvent const& event) final;
     bool CopySpellActionCorrelation(
         CoreRuntime::SpellRuntimeId spellRuntimeId,
         PartyBotEngine::Guid actorGuid,

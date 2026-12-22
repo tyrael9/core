@@ -44558,17 +44558,22 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jMutableSmite ? f66jMutableSmite->Internal : 0u;
     uint32 const f66jOriginalCastingTimeIndex =
         f66jMutableSmite ? f66jMutableSmite->CastingTimeIndex : 0u;
+    uint32 const f66jOriginalAttributesEx3 =
+        f66jMutableSmite ? f66jMutableSmite->AttributesEx3 : 0u;
     if (f66jMutableSmite)
     {
         // Same narrowly-scoped simulator-only mutation as the preceding Smite probe: the real
         // Smite spell is normally reflectable/delayable. Exercise this exact
         // CoreAction contract on the already-proven instant, non-reflected
-        // single-target shape, then restore the shared DBC row unconditionally.
+        // single-target shape. Fix hit outcome as well: this probe asserts the
+        // landed damage/threat path, not hit-chance RNG. Restore the shared DBC
+        // row unconditionally after the fixture.
         f66jMutableSmite->Internal &=
             ~(static_cast<uint32>(SPELL_INTERNAL_REFLECTABLE) |
               static_cast<uint32>(SPELL_INTERNAL_DELAYABLE_EFFECTS) |
               static_cast<uint32>(SPELL_INTERNAL_MUST_DELAY_EFFECTS));
         f66jMutableSmite->CastingTimeIndex = 1u;
+        f66jMutableSmite->AttributesEx3 |= SPELL_ATTR_EX3_ALWAYS_HIT;
     }
 
     // F66j owns fresh Core actors. The preceding F66e fixture has
@@ -45632,10 +45637,12 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
     {
         f66jMutableSmite->Internal = f66jOriginalInternal;
         f66jMutableSmite->CastingTimeIndex = f66jOriginalCastingTimeIndex;
+        f66jMutableSmite->AttributesEx3 = f66jOriginalAttributesEx3;
     }
     bool const f66jSpellRowRestored = f66jMutableSmite &&
         f66jMutableSmite->Internal == f66jOriginalInternal &&
-        f66jMutableSmite->CastingTimeIndex == f66jOriginalCastingTimeIndex;
+        f66jMutableSmite->CastingTimeIndex == f66jOriginalCastingTimeIndex &&
+        f66jMutableSmite->AttributesEx3 == f66jOriginalAttributesEx3;
     f66jPassed = f66jPassed && f66jSpellRowRestored;
     if (!f66jPassed)
     {

@@ -6411,6 +6411,45 @@ void TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules()
         InFlightAddOwnershipReceiptDecision::KeepPending);
 }
 
+void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+    Fixture fixture;
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    AuthorizedAssignment assigned;
+    Guid const targetGuid = 22002u;
+    std::uint32_t const spellId = 2061u;
+    std::uint64_t const bindingGeneration = 78u;
+    std::uint32_t const nowMs = 1200u;
+    assert(PublishDirectHealAssignmentFixture(
+        fixture, targetGuid, spellId, 73301u, 53u, bindingGeneration,
+        nowMs, authority, assigned));
+
+    AssignmentEvent renew;
+    renew.kind = AssignmentEventKind::RenewLease;
+    renew.group = assigned.lifecycle.group;
+    renew.membership = assigned.lifecycle.membership;
+    renew.hasEncounter = assigned.lifecycle.hasEncounter;
+    renew.encounter = assigned.lifecycle.encounter;
+    renew.id = assigned.lifecycle.id;
+    renew.generation = assigned.lifecycle.generation;
+    renew.actorGuid = fixture.bot.guid;
+    renew.actorBinding = assigned.ownerBinding;
+    renew.nowMs = nowMs + 10u;
+    renew.leaseUntilMs = nowMs + 3000u;
+
+    assert(ApplyGroupRaidOwnerAssignmentEvent(renew) == AuthorityResult::Accepted);
+    AuthorizedAssignment updated;
+    assert(authority->CopyAssignment(assigned.lifecycle.id, updated));
+    assert(updated.lifecycle.expiresAtMs == renew.leaseUntilMs);
+
+    // A stale Group identity fails closed rather than touching another shard.
+    AssignmentEvent stale = renew;
+    stale.group.generation++;
+    assert(ApplyGroupRaidOwnerAssignmentEvent(stale) == AuthorityResult::OwnerUnavailable);
+}
+
 void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()
 {
     using namespace PartyBotEngine;
@@ -15472,6 +15511,7 @@ int main() {
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();
     TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules();
+    TestEngineOwnsGroupRaidOwnerAssignmentEventMutation();
     TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();
     TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation();

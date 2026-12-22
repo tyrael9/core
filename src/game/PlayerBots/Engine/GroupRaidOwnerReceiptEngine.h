@@ -33,6 +33,52 @@ inline bool IsCurrentOwnerAssignmentReceipt(
 // This adapter is the Engine-owned registry boundary for addressed owner
 // receipts. Hosts supply only Group/owner identity and the current tick; no
 // authority or registry handle escapes into the owning-Map host.
+// Copy the addressed Bot's current owner row out of a Group/Raid value
+// observation. The host supplies only scalar owning-Map identity; no Core
+// object crosses this boundary. Duplicate, stale or contradictory rows fail
+// closed instead of selecting an arbitrary member.
+inline bool CopyCurrentGroupRaidOwnerObservation(
+    GroupRaid::GroupRaidObservation const& observation,
+    GroupRaid::GroupIdentity const& expectedGroup,
+    GroupRaid::MembershipGeneration expectedMembership,
+    Guid expectedOwnerGuid,
+    GroupRaid::MemberBindingGeneration expectedOwnerBinding,
+    std::uint32_t expectedMapId,
+    std::uint32_t expectedInstanceId,
+    GroupRaid::GroupRaidObservationMember& output)
+{
+    output = GroupRaid::GroupRaidObservationMember();
+
+    if (!expectedGroup.IsValid() || !expectedMembership.IsValid() ||
+        !expectedOwnerGuid || !expectedOwnerBinding.IsValid() ||
+        observation.completeness != GroupRaid::ObservationCompleteness::Complete ||
+        !observation.epoch.IsValid() ||
+        observation.group != expectedGroup ||
+        observation.membership != expectedMembership)
+        return false;
+
+    GroupRaid::GroupRaidObservationMember const* matched = nullptr;
+    for (GroupRaid::GroupRaidObservationMember const& member : observation.members)
+    {
+        if (member.rosterMember.guid != expectedOwnerGuid)
+            continue;
+        if (matched)
+            return false;
+        matched = &member;
+    }
+
+    if (!matched ||
+        matched->rosterMember.participantKind != GroupRaid::GroupParticipantKind::Bot ||
+        !matched->hasMapObservation ||
+        matched->mapObservation.bindingGeneration != expectedOwnerBinding ||
+        matched->partition.mapId != expectedMapId ||
+        matched->partition.instanceId != expectedInstanceId)
+        return false;
+
+    output = *matched;
+    return true;
+}
+
 inline bool CopyCurrentGroupRaidOwnerReceiptObservations(
     GroupRaid::GroupIdentity const& identity,
     GroupRaid::MembershipGeneration expectedMembership,

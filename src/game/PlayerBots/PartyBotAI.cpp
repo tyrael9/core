@@ -446,7 +446,7 @@ namespace
                     rejectEvent.actorGuid = ownerGuid;
                     rejectEvent.actorBinding = currentBinding;
                     rejectEvent.nowMs = nowMs;
-                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(rejectEvent) == AuthorityResult::Accepted)
                         ++progress.rejected;
                     continue;
                 }
@@ -513,7 +513,7 @@ namespace
                 startHeal.actorGuid = ownerGuid;
                 startHeal.actorBinding = currentBinding;
                 startHeal.nowMs = nowMs;
-                AuthorityResult const startResult = authority->ApplyEvent(startHeal);
+                AuthorityResult const startResult = PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(startHeal);
                 progress.healStartResult = static_cast<std::uint32_t>(startResult);
                 if (startResult == AuthorityResult::Accepted)
                 {
@@ -585,7 +585,7 @@ namespace
                 rejectEvent.actorGuid = ownerGuid;
                 rejectEvent.actorBinding = currentBinding;
                 rejectEvent.nowMs = nowMs;
-                if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(rejectEvent) == AuthorityResult::Accepted)
                     ++progress.rejected;
                 continue;
             }
@@ -603,7 +603,7 @@ namespace
             startEvent.actorGuid = ownerGuid;
             startEvent.actorBinding = currentBinding;
             startEvent.nowMs = nowMs;
-            if (authority->ApplyEvent(startEvent) == AuthorityResult::Accepted)
+            if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(startEvent) == AuthorityResult::Accepted)
                 ++progress.started;
         }
 
@@ -724,21 +724,21 @@ namespace
                 if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Interrupt)
                 {
                     healOwnerEvent.kind = AssignmentEventKind::Interrupt;
-                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
                         ++progress.interrupted;
                     continue;
                 }
                 if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Succeed)
                 {
                     healOwnerEvent.kind = AssignmentEventKind::Succeed;
-                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
                         ++progress.succeeded;
                     continue;
                 }
 
                 healOwnerEvent.kind = AssignmentEventKind::RenewLease;
                 healOwnerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
-                if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
                     ++progress.renewed;
                 continue;
             }
@@ -803,21 +803,21 @@ namespace
             if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed)
             {
                 ownerEvent.kind = AssignmentEventKind::Succeed;
-                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent) == AuthorityResult::Accepted)
                     ++progress.succeeded;
                 continue;
             }
             if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt)
             {
                 ownerEvent.kind = AssignmentEventKind::Interrupt;
-                if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent) == AuthorityResult::Accepted)
                     ++progress.interrupted;
                 continue;
             }
 
             ownerEvent.kind = AssignmentEventKind::RenewLease;
             ownerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
-            AuthorityResult const renewed = authority->ApplyEvent(ownerEvent);
+            AuthorityResult const renewed = PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent);
             if (renewed == AuthorityResult::Accepted)
                 ++progress.renewed;
         }

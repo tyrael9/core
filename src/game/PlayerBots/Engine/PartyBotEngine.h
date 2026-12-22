@@ -17,6 +17,14 @@
 #include <memory>
 #include <vector>
 namespace PartyBotEngine {
+namespace GroupRaid {
+struct AssignmentEvent;
+enum class AuthorityResult : std::uint8_t;
+}
+// Hosts submit detached owner-lifecycle events; Engine resolves the exact
+// Group authority and owns the state transition.
+GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
+    GroupRaid::AssignmentEvent const& event);
 // Core lifecycle adapters report target departure as detached identity values.
 // Engine resolves the exact Group/Map shard and owns reservation/lease cleanup.
 bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,

@@ -218,20 +218,11 @@ public:
     }
     void RecordEngineActionEvent(DecisionContext const&,
                                  EngineActionTraceEvent const& event) override {
-        actionNameStorage.push_back(std::make_shared<std::string>(
-            event.actionName ? event.actionName : "none"));
-        actionReasonStorage.push_back(std::make_shared<std::string>(
-            event.reason ? event.reason : "none"));
-        EngineActionTraceEvent captured = event;
-        captured.actionName = actionNameStorage.back()->c_str();
-        captured.reason = actionReasonStorage.back()->c_str();
-        actionEvents.push_back(captured);
+        // EngineActionTraceEvent owns its text; a normal value copy remains
+        // valid after the synchronous dispatcher callback has returned.
+        actionEvents.push_back(event);
     }
-    // Trace event strings are borrowed synchronously; retain backing strings
-    // so assertions can inspect the captured values after dispatch.
     std::vector<std::shared_ptr<std::string>> reasonStorage;
-    std::vector<std::shared_ptr<std::string>> actionNameStorage;
-    std::vector<std::shared_ptr<std::string>> actionReasonStorage;
     std::vector<ReservationTraceEvent> events;
     std::vector<EngineActionTraceEvent> actionEvents;
 };

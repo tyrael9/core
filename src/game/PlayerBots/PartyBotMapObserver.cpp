@@ -18,7 +18,6 @@
 #include "Engine/GroupRaidCandidateProducer.h"
 #include "Engine/CoreHealObservation.h"
 #include "PartySnapshotBuilder.h"
-#include "Engine/PartyCoordinator.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -554,13 +553,8 @@ public:
         }
         Group const* group = player.GetGroup();
         if (group && !group->isBGGroup())
-        {
-            std::shared_ptr<PartyBotEngine::PartyCoordinator> const coordinator =
-                PartyBotEngine::PartyCoordinatorRegistry::GetExisting(
-                    group->GetId(), map.GetId(), map.GetInstanceId());
-            if (coordinator)
-                coordinator->ReleaseReservationsForTarget(player.GetObjectGuid().GetRawValue());
-        }
+            PartyBotEngine::NotifyTargetRemovedFromMap(
+                group->GetId(), map.GetId(), map.GetInstanceId(), actorGuid);
     }
     void OnPointMovementFinished(
         PointMovementFinishedObservation const& observation) override

@@ -31,6 +31,47 @@ inline bool IsCurrentOwnerAssignmentReceipt(
         lifecycle.sourceObservationEpoch.value <= currentObservationEpoch.value;
 }
 
+// The initial receipt gate is snapshot-only. Keep it on the Engine side so
+// the owning-Map Host can preserve its early fail-closed ordering without
+// interpreting Group/Raid completeness or observation-epoch policy.
+inline bool HasCompleteGroupRaidOwnerReceiptSnapshot(PartySnapshot const& snapshot)
+{
+    return snapshot.hasCompleteGroupRoster &&
+        snapshot.hasGroupRaidObservation &&
+        snapshot.groupRaidObservation.completeness ==
+            GroupRaid::ObservationCompleteness::Complete &&
+        snapshot.groupRaidObservation.epoch.IsValid();
+}
+
+// Detached Group/Raid identity and cursor inputs copied from the snapshot.
+// The Host supplies only the identity read from the live Core Group; this
+// helper neither resolves nor validates any Core object.
+struct GroupRaidOwnerReceiptSnapshotIdentityEvidence
+{
+    bool matchesExpectedGroup = false;
+    GroupRaid::MembershipGeneration membership;
+    GroupRaid::ObservationEpoch observationEpoch;
+};
+
+inline GroupRaidOwnerReceiptSnapshotIdentityEvidence
+BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+    PartySnapshot const& snapshot,
+    GroupRaid::GroupIdentity const& expectedGroup)
+{
+    GroupRaidOwnerReceiptSnapshotIdentityEvidence evidence;
+    if (!expectedGroup.IsValid() ||
+        snapshot.groupIdentity != expectedGroup ||
+        snapshot.groupRoster.group != expectedGroup ||
+        snapshot.groupRaidObservation.group != expectedGroup ||
+        snapshot.groupRaidObservation.membership != snapshot.groupRoster.membership)
+        return evidence;
+
+    evidence.matchesExpectedGroup = true;
+    evidence.membership = snapshot.groupRoster.membership;
+    evidence.observationEpoch = snapshot.groupRaidObservation.epoch;
+    return evidence;
+}
+
 // This adapter is the Engine-owned registry boundary for addressed owner
 // receipts. Hosts supply only Group/owner identity and the current tick; no
 // authority or registry handle escapes into the owning-Map host.

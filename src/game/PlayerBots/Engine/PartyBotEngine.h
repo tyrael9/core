@@ -12,10 +12,15 @@
 #include "Strategy.h"
 #include "TriggerScheduler.h"
 #include "ValueCache.h"
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <vector>
 namespace PartyBotEngine {
+// Core lifecycle adapters report target departure as detached identity values.
+// Engine resolves the exact Group/Map shard and owns reservation/lease cleanup.
+bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
+                                std::uint32_t instanceId, std::uint64_t targetGuid);
 struct PendingActionDispatchSummary
 {
     std::size_t expired = 0;

@@ -20,6 +20,33 @@ bool NotifyTargetRemovedFromMap(
     return coordinator && coordinator->ReleaseReservationsForTarget(targetGuid);
 }
 
+PendingHealReceiptDecision EvaluatePendingHealReceipt(
+    PendingHealReceiptEvidence const& evidence)
+{
+    if (!evidence.supportedHealer || !evidence.validSpellProfile ||
+        !evidence.validRecipientSnapshot || !evidence.validLiveRecipient)
+        return PendingHealReceiptDecision::Reject;
+
+    if (evidence.botBusy)
+        return PendingHealReceiptDecision::KeepPending;
+
+    switch (evidence.corePreflight)
+    {
+        case PendingHealReceiptPreflight::NotChecked:
+            return PendingHealReceiptDecision::RequestCorePreflight;
+        case PendingHealReceiptPreflight::Rejected:
+            // Range, line-of-sight, mana and other live readiness vetoes are
+            // transient: keep the exact assignment pending until a later tick
+            // or lease expiry; they are not evidence to reject the proposal.
+            return PendingHealReceiptDecision::KeepPending;
+        case PendingHealReceiptPreflight::Accepted:
+            return PendingHealReceiptDecision::Start;
+    }
+
+    // An unknown preflight state must never start Core work.
+    return PendingHealReceiptDecision::KeepPending;
+}
+
 void PartyBotEngine::AddStrategy(std::shared_ptr<Strategy> strategy) {
     if (strategy) m_strategies.push_back(std::move(strategy));
 }

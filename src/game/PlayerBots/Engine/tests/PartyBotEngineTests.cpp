@@ -6339,7 +6339,7 @@ void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()
         terminal.groupRaidAssignment.ownerGuid = fixture.bot.guid;
         terminal.groupRaidAssignment.ownerBindingGeneration = bindingGeneration;
 
-        PartyBotEngine engine;
+        PartyBotEngine::PartyBotEngine engine;
         if (exerciseStaleReceipts)
         {
             CoreSpellTerminalEvent staleBinding = terminal;

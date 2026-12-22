@@ -6350,7 +6350,8 @@ if grep -nE 'GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|ApplyEvent\(' 
     exit 1
 fi
 if ! grep -Fq 'struct GroupRaidAssignmentTerminalReceipt' "$core_spell_terminal_header" ||
-   ! grep -Fq 'GroupRaidAssignmentTerminalReceipt& receipt = event.groupRaidAssignment' <<<"$spell_terminal_host_block" ||
+   ! grep -A1 -Fq 'PartyBotEngine::GroupRaidAssignmentTerminalReceipt& receipt =' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'event.groupRaidAssignment;' <<<"$spell_terminal_host_block" ||
    ! grep -Fq 'receipt.groupId = m_pendingGroupRaidCoreGroupId' <<<"$spell_terminal_host_block" ||
    ! grep -Fq 'receipt.ownerBindingGeneration = m_pendingGroupRaidOwnerBindingGeneration' <<<"$spell_terminal_host_block" ||
    ! grep -Fq 'GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity)' <<<"$spell_terminal_engine_block" ||

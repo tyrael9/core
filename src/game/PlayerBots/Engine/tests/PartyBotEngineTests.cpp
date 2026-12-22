@@ -6619,6 +6619,13 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.sameOwningPartition);
     assert(!evidence.validRecipientSnapshot);
+    GroupRaidObservationMember partialRecipient = recipientObservation;
+    partialRecipient.completeness = ObservationCompleteness::Partial;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, partialRecipient,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.sameOwningPartition);
     GroupRaidObservationMember staleLifetimeRecipient = recipientObservation;
     ++staleLifetimeRecipient.partition.lifetimeGeneration;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
@@ -6636,6 +6643,20 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     // all detached facts. None of these checks needs a live Core pointer.
     PartyMemberSnapshot invalidRecipient = recipientSnapshot;
     invalidRecipient.health = invalidRecipient.maxHealth;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &invalidRecipient, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validRecipientSnapshot);
+    invalidRecipient = recipientSnapshot;
+    invalidRecipient.online = false;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &invalidRecipient, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validRecipientSnapshot);
+    invalidRecipient = recipientSnapshot;
+    invalidRecipient.alive = false;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
         true, true, ownerObservation, true, recipientObservation,
         botSnapshot, &invalidRecipient, assignment,
@@ -6665,6 +6686,7 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.supportedHealer);
 
+    botSnapshot.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
     GroupRaidObservationMember incompleteOwner = ownerObservation;
     incompleteOwner.mapObservation.validFields &=
         ~static_cast<std::uint32_t>(MemberFieldHealSpellProfiles);

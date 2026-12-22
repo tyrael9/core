@@ -120,6 +120,10 @@ inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
         {
             uniqueProfile = &profile;
             ++matchingProfiles;
+            if (profile.manaCost == assignment.healManaCost &&
+                profile.castTimeMs == assignment.healCastTimeMs &&
+                assignment.healCoverageAmount <= profile.baseHealing)
+                evidence.matchingSpellProfile = true;
         }
 
     evidence.validSpellProfile = matchingProfiles == 1u && uniqueProfile &&
@@ -133,17 +137,6 @@ inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
         recipientSnapshot->health < recipientSnapshot->maxHealth &&
         recipientSnapshot->mapId == actorMapId &&
         recipientSnapshot->instanceId == actorInstanceId;
-
-    for (DirectHealSpellSnapshot const& profile : botSnapshot.directHealSpells)
-        if (profile.spellId == assignment.healSpellId && profile.baseHealing &&
-            profile.supportedSingleTargetDirect &&
-            profile.manaCost == assignment.healManaCost &&
-            profile.castTimeMs == assignment.healCastTimeMs &&
-            assignment.healCoverageAmount <= profile.baseHealing)
-        {
-            evidence.matchingSpellProfile = true;
-            break;
-        }
 
     evidence.sameHealAlreadyCasting =
         botSnapshot.currentSpellId == assignment.healSpellId &&

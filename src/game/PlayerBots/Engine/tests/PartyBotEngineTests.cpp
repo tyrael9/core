@@ -6706,6 +6706,110 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     assert(!evidence.matchingSpellProfile);
 }
 
+void TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    Guid const subjectGuid = 42002u;
+    PartySnapshot snapshot;
+    snapshot.hostilesComplete = true;
+    HostileSnapshot hostile;
+    hostile.guid = subjectGuid;
+    hostile.alive = true;
+    snapshot.hostiles.push_back(hostile);
+
+    PartyMemberSnapshot botSnapshot;
+    botSnapshot.online = true;
+    botSnapshot.alive = true;
+    botSnapshot.inCombat = true;
+    botSnapshot.victimGuid = subjectGuid;
+
+    GroupRaidObservationMember observedOwner;
+    observedOwner.hasMapObservation = true;
+    observedOwner.mapObservation.alive = true;
+    observedOwner.mapObservation.inCombat = true;
+    observedOwner.mapObservation.victimGuid = subjectGuid;
+
+    OwnerAddOwnershipSnapshotEvidence evidence =
+        BuildOwnerAddOwnershipSnapshotEvidence(
+            snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(evidence.hostilesComplete && evidence.hostileFound && evidence.hostileAlive);
+    assert(!evidence.hostileCrowdControlProtected);
+    assert(evidence.snapshotOwnerOnline && evidence.snapshotOwnerAlive);
+    assert(evidence.snapshotOwnerInCombat && evidence.snapshotOwnerVictimMatches);
+    assert(evidence.mapOwnerAlive && evidence.mapOwnerInCombat &&
+        evidence.mapOwnerVictimMatches);
+
+    // Incomplete or absent hostile observations never become positive hostile facts.
+    snapshot.hostilesComplete = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.hostilesComplete && evidence.hostileFound && evidence.hostileAlive);
+    snapshot.hostilesComplete = true;
+    snapshot.hostiles.clear();
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.hostileFound && !evidence.hostileAlive);
+
+    snapshot.hostiles.push_back(hostile);
+    snapshot.hostiles.front().alive = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(evidence.hostileFound && !evidence.hostileAlive);
+    snapshot.hostiles.front().alive = true;
+    snapshot.hostiles.front().crowdControlProtected = true;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(evidence.hostileCrowdControlProtected);
+    snapshot.hostiles.front().crowdControlProtected = false;
+
+    // Bot snapshot state and Map-published owner state remain distinct facts.
+    botSnapshot.online = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.snapshotOwnerOnline && evidence.snapshotOwnerAlive);
+    botSnapshot.online = true;
+    botSnapshot.alive = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(evidence.snapshotOwnerOnline && !evidence.snapshotOwnerAlive);
+    botSnapshot.alive = true;
+    botSnapshot.inCombat = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.snapshotOwnerInCombat);
+    botSnapshot.inCombat = true;
+    botSnapshot.victimGuid = subjectGuid + 1u;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.snapshotOwnerVictimMatches);
+    botSnapshot.victimGuid = subjectGuid;
+
+    observedOwner.mapObservation.alive = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.mapOwnerAlive);
+    observedOwner.mapObservation.alive = true;
+    observedOwner.mapObservation.inCombat = false;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.mapOwnerInCombat);
+    observedOwner.mapObservation.inCombat = true;
+    observedOwner.mapObservation.victimGuid = subjectGuid + 1u;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, subjectGuid);
+    assert(!evidence.mapOwnerVictimMatches);
+
+    // A zero subject GUID cannot match a zero owner victim and cannot resolve a hostile.
+    botSnapshot.victimGuid = 0u;
+    observedOwner.mapObservation.victimGuid = 0u;
+    evidence = BuildOwnerAddOwnershipSnapshotEvidence(
+        snapshot, botSnapshot, observedOwner, 0u);
+    assert(!evidence.hostileFound && !evidence.snapshotOwnerVictimMatches &&
+        !evidence.mapOwnerVictimMatches);
+}
+
 void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
 {
     using namespace PartyBotEngine;
@@ -15946,6 +16050,7 @@ int main() {
     TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();
     TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();
     TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed();
+    TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();

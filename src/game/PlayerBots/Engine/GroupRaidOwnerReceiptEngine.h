@@ -145,6 +145,50 @@ inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
     return evidence;
 }
 
+// Detached AddOwnership receipt facts copied from the Map-local PartySnapshot and
+// published Group/Raid owner observation. The host combines these values with
+// live victim/target resolution on the owning Map; no Core object crosses here.
+struct OwnerAddOwnershipSnapshotEvidence
+{
+    bool hostilesComplete = false;
+    bool hostileFound = false;
+    bool hostileAlive = false;
+    bool hostileCrowdControlProtected = false;
+    bool snapshotOwnerOnline = false;
+    bool snapshotOwnerAlive = false;
+    bool snapshotOwnerInCombat = false;
+    bool snapshotOwnerVictimMatches = false;
+    bool mapOwnerAlive = false;
+    bool mapOwnerInCombat = false;
+    bool mapOwnerVictimMatches = false;
+};
+
+inline OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(
+    PartySnapshot const& snapshot,
+    PartyMemberSnapshot const& botSnapshot,
+    GroupRaid::GroupRaidObservationMember const& observedOwner,
+    Guid subjectGuid)
+{
+    OwnerAddOwnershipSnapshotEvidence evidence;
+    evidence.hostilesComplete = snapshot.hostilesComplete;
+    HostileSnapshot const* hostile = subjectGuid
+        ? snapshot.FindHostile(subjectGuid) : nullptr;
+    evidence.hostileFound = hostile != nullptr;
+    evidence.hostileAlive = hostile && hostile->alive;
+    evidence.hostileCrowdControlProtected =
+        hostile && hostile->crowdControlProtected;
+    evidence.snapshotOwnerOnline = botSnapshot.online;
+    evidence.snapshotOwnerAlive = botSnapshot.alive;
+    evidence.snapshotOwnerInCombat = botSnapshot.inCombat;
+    evidence.snapshotOwnerVictimMatches =
+        subjectGuid && botSnapshot.victimGuid == subjectGuid;
+    evidence.mapOwnerAlive = observedOwner.mapObservation.alive;
+    evidence.mapOwnerInCombat = observedOwner.mapObservation.inCombat;
+    evidence.mapOwnerVictimMatches =
+        subjectGuid && observedOwner.mapObservation.victimGuid == subjectGuid;
+    return evidence;
+}
+
 // Copy the addressed Bot's current owner row out of a Group/Raid value
 // observation. The host supplies only scalar owning-Map identity; no Core
 // object crosses this boundary. Duplicate, stale or contradictory rows fail

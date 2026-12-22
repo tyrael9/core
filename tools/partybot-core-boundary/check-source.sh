@@ -6403,3 +6403,24 @@ if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Heal snapshot/profile/partition evidence is Engine-owned; live Core resolution, Group membership and cast preflight remain Map-local."
+
+# AddOwnership receipt snapshot evidence is composed once in Engine for both
+# Pending and InFlight. Host keeps only live Unit/Map victim and target checks;
+# it must not re-read PartySnapshot or copied Group/Raid owner scalar fields.
+add_owner_receipt_host_block="$addressed_owner_receipt_block"
+add_owner_snapshot_calls="$(grep -Fc 'BuildOwnerAddOwnershipSnapshotEvidence(' <<<"$add_owner_receipt_host_block" || true)"
+if [[ "$add_owner_snapshot_calls" != "2" ]] ||
+   grep -nE 'snapshot\.hostilesComplete|snapshot\.FindHostile\(|botSnapshot\.(online|alive|inCombat|victimGuid)|observedOwner->mapObservation\.(alive|inCombat|victimGuid)' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'struct OwnerAddOwnershipSnapshotEvidence' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'inline OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.FindHostile(subjectGuid)' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'actor->GetMap()->GetUnit(' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'actor->GetVictim()' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'liveVictim->IsInWorld()' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'liveVictim->GetMap()' <<<"$add_owner_receipt_host_block" ||
+   ! grep -Fq 'TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests"; then
+    echo "::error::AddOwnership snapshot facts must be Engine-owned while live victim/target resolution stays in the owning-Map Host."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: AddOwnership hostile/owner snapshot evidence is Engine-owned; live Core victim/target checks remain Map-local."
+

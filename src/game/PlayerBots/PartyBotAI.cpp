@@ -448,33 +448,40 @@ namespace
                 continue;
 
             PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
-            PartyBotEngine::HostileSnapshot const* hostile = snapshot.FindHostile(subjectGuid);
+            PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
+                PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
+                    snapshot, botSnapshot, *observedOwner, subjectGuid);
             Unit* const liveVictim = actor->GetVictim();
             Unit* const localSubject = actor->GetMap()->GetUnit(
                 ObjectGuid(subjectGuid));
             bool const ownsObservedVictim =
-                snapshot.hostilesComplete && botSnapshot.online &&
-                botSnapshot.alive && botSnapshot.inCombat &&
-                botSnapshot.victimGuid == subjectGuid &&
-                observedOwner->mapObservation.alive &&
-                observedOwner->mapObservation.inCombat &&
-                observedOwner->mapObservation.victimGuid == subjectGuid &&
-                hostile && hostile->alive && !hostile->crowdControlProtected &&
+                snapshotEvidence.hostilesComplete &&
+                snapshotEvidence.snapshotOwnerOnline &&
+                snapshotEvidence.snapshotOwnerAlive &&
+                snapshotEvidence.snapshotOwnerInCombat &&
+                snapshotEvidence.snapshotOwnerVictimMatches &&
+                snapshotEvidence.mapOwnerAlive &&
+                snapshotEvidence.mapOwnerInCombat &&
+                snapshotEvidence.mapOwnerVictimMatches &&
+                snapshotEvidence.hostileFound && snapshotEvidence.hostileAlive &&
+                !snapshotEvidence.hostileCrowdControlProtected &&
                 liveVictim && liveVictim == localSubject &&
                 liveVictim->IsAlive() && liveVictim->IsInWorld() &&
                 liveVictim->GetMap() == actor->GetMap() &&
                 liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
             bool const completeOwnerPreflight =
-                snapshot.hostilesComplete && botSnapshot.online &&
-                botSnapshot.alive && observedOwner->mapObservation.alive;
+                snapshotEvidence.hostilesComplete &&
+                snapshotEvidence.snapshotOwnerOnline &&
+                snapshotEvidence.snapshotOwnerAlive && snapshotEvidence.mapOwnerAlive;
             bool const ownerOrTargetRefutesAssignment =
-                !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                !snapshotEvidence.snapshotOwnerInCombat ||
+                !snapshotEvidence.snapshotOwnerVictimMatches ||
                 !liveVictim || liveVictim != localSubject ||
                 !localSubject || !localSubject->IsAlive() ||
                 !localSubject->IsInWorld() ||
                 localSubject->GetMap() != actor->GetMap() ||
-                !hostile || !hostile->alive ||
-                hostile->crowdControlProtected;
+                !snapshotEvidence.hostileFound || !snapshotEvidence.hostileAlive ||
+                snapshotEvidence.hostileCrowdControlProtected;
             PartyBotEngine::PendingAddOwnershipReceiptEvidence addEvidence;
             addEvidence.ownsObservedVictim = ownsObservedVictim;
             addEvidence.completeOwnerPreflight = completeOwnerPreflight;
@@ -617,29 +624,30 @@ namespace
                 localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
                 continue;
 
+            PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
+                PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
+                    snapshot, botSnapshot, *observedOwner, subjectGuid);
             PartyBotEngine::InFlightAddOwnershipReceiptEvidence addEvidence;
             addEvidence.targetResolvedOnOwningMap = true;
             addEvidence.targetAlive = localSubject->IsAlive();
 
             Unit* const liveVictim = actor->GetVictim();
             addEvidence.victimDrifted =
-                !actor->IsAlive() || !botSnapshot.online || !botSnapshot.alive ||
+                !actor->IsAlive() || !snapshotEvidence.snapshotOwnerOnline ||
+                !snapshotEvidence.snapshotOwnerAlive ||
                 !liveVictim || liveVictim != localSubject ||
                 !liveVictim->IsAlive() || !liveVictim->IsInWorld() ||
                 liveVictim->GetMap() != actor->GetMap();
 
-            PartyBotEngine::HostileSnapshot const* hostile =
-                snapshot.FindHostile(subjectGuid);
-            addEvidence.hostilesComplete = snapshot.hostilesComplete;
-            addEvidence.hostileAlive = hostile && hostile->alive;
+            addEvidence.hostilesComplete = snapshotEvidence.hostilesComplete;
+            addEvidence.hostileAlive = snapshotEvidence.hostileAlive;
             addEvidence.hostileCrowdControlProtected =
-                hostile && hostile->crowdControlProtected;
-            addEvidence.snapshotOwnerInCombat = botSnapshot.inCombat;
+                snapshotEvidence.hostileCrowdControlProtected;
+            addEvidence.snapshotOwnerInCombat = snapshotEvidence.snapshotOwnerInCombat;
             addEvidence.snapshotOwnerVictimMatches =
-                botSnapshot.victimGuid == subjectGuid;
-            addEvidence.mapOwnerInCombat = observedOwner->mapObservation.inCombat;
-            addEvidence.mapOwnerVictimMatches =
-                observedOwner->mapObservation.victimGuid == subjectGuid;
+                snapshotEvidence.snapshotOwnerVictimMatches;
+            addEvidence.mapOwnerInCombat = snapshotEvidence.mapOwnerInCombat;
+            addEvidence.mapOwnerVictimMatches = snapshotEvidence.mapOwnerVictimMatches;
             PartyBotEngine::InFlightAddOwnershipReceiptDecision const addDecision =
                 PartyBotEngine::EvaluateInFlightAddOwnershipReceipt(addEvidence);
             if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::KeepPending)

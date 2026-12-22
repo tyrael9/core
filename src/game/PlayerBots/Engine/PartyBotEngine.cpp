@@ -109,7 +109,7 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
         return AuthorityResult::InvalidGroup;
 
     std::shared_ptr<GroupRaidAssignmentAuthority> const authority =
-        GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(event.group);
+        GroupRaidAssignmentAuthorityRegistry::Instance().GetExisting(event.group);
     if (!authority)
         return AuthorityResult::OwnerUnavailable;
     return authority->ApplyEvent(event);

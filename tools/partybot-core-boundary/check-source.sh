@@ -6363,23 +6363,23 @@ if ! grep -Fq 'struct GroupRaidAssignmentTerminalReceipt' "$core_spell_terminal_
 fi
 echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment terminal receipt; Engine alone resolves Authority and applies the Core outcome."
 
-# Recipient-row lookup is an Engine-owned value-copy helper. The owning-Map host
-# retains the distinct Pending and InFlight completeness/partition gates and all
-# live Core recipient resolution; it must not rescan Group/Raid member rows.
+# Recipient-row lookup and snapshot-only completeness/partition/health evidence
+# are Engine-owned. The owning-Map host must not rescan rows or duplicate those
+# facts; it retains live Core recipient resolution and Group membership checks.
 addressed_owner_receipt_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
    grep -Fq 'for (GroupRaidObservationMember const& member : currentObservation.members)' <<<"$addressed_owner_receipt_block" ||
    ! grep -Fq 'inline bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'observedRecipient.completeness == ObservationCompleteness::Complete' <<<"$addressed_owner_receipt_block" ||
-   ! grep -Fq 'observedRecipient.completeness != ObservationCompleteness::Complete' <<<"$addressed_owner_receipt_block" ||
-   ! grep -Fq 'MemberFieldHealthResources' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'observedRecipient.completeness == GroupRaid::ObservationCompleteness::Complete' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'GroupRaid::MemberFieldHealthResources' "$owner_receipt_engine_header" ||
    ! grep -Fq 'TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed' "$partybot_engine_tests"; then
-    echo "::error::Owner receipt recipient-row lookup must be a unique Engine value copy while Pending/InFlight evidence gates remain Map-local and tested."
+    echo "::error::Owner receipt recipient-row and snapshot-evidence gates must be Engine-owned and covered by pure tests."
     exit 1
 fi
-echo "[CoreBoundary] PASS: recipient-row copies are Engine-owned; Pending/InFlight evidence gates and owning-Map Core checks remain in the host."
+echo "[CoreBoundary] PASS: recipient-row copies and snapshot completeness/partition/health gates are Engine-owned; live Core and Group checks remain Map-local."
 
 # Pending and InFlight Heal receipts consume one Engine-owned composition of
 # snapshot/profile/partition facts. Core Host retains live Player/Group checks

@@ -554,43 +554,43 @@ namespace
                 liveVictim->IsAlive() && liveVictim->IsInWorld() &&
                 liveVictim->GetMap() == actor->GetMap() &&
                 liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
-            if (!ownsObservedVictim)
+            bool const completeOwnerPreflight =
+                snapshot.hostilesComplete && botSnapshot.online &&
+                botSnapshot.alive && observedOwner->mapObservation.alive;
+            bool const ownerOrTargetRefutesAssignment =
+                !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
+                !liveVictim || liveVictim != localSubject ||
+                !localSubject || !localSubject->IsAlive() ||
+                !localSubject->IsInWorld() ||
+                localSubject->GetMap() != actor->GetMap() ||
+                !hostile || !hostile->alive ||
+                hostile->crowdControlProtected;
+            PartyBotEngine::PendingAddOwnershipReceiptEvidence addEvidence;
+            addEvidence.ownsObservedVictim = ownsObservedVictim;
+            addEvidence.completeOwnerPreflight = completeOwnerPreflight;
+            addEvidence.ownerOrTargetRefutesAssignment =
+                ownerOrTargetRefutesAssignment;
+            PartyBotEngine::PendingAddOwnershipReceiptDecision const addDecision =
+                PartyBotEngine::EvaluatePendingAddOwnershipReceipt(addEvidence);
+            if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Reject)
             {
-                // The assignment was produced from a complete Group/Raid
-                // observation. If the owning Map now has complete hostile
-                // evidence and the Bot's live victim/subject no longer matches,
-                // the exact owner can decline this work before Start. Missing
-                // or incomplete observations remain fail-closed and are not
-                // converted into a speculative terminal.
-                bool const completeOwnerPreflight =
-                    snapshot.hostilesComplete && botSnapshot.online &&
-                    botSnapshot.alive && observedOwner->mapObservation.alive;
-                bool const ownerOrTargetRefutesAssignment =
-                    !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
-                    !liveVictim || liveVictim != localSubject ||
-                    !localSubject || !localSubject->IsAlive() ||
-                    !localSubject->IsInWorld() ||
-                    localSubject->GetMap() != actor->GetMap() ||
-                    !hostile || !hostile->alive ||
-                    hostile->crowdControlProtected;
-                if (completeOwnerPreflight && ownerOrTargetRefutesAssignment)
-                {
-                    AssignmentEvent rejectEvent;
-                    rejectEvent.kind = AssignmentEventKind::Reject;
-                    rejectEvent.group = identity;
-                    rejectEvent.membership = assignment.lifecycle.membership;
-                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-                    rejectEvent.encounter = assignment.lifecycle.encounter;
-                    rejectEvent.id = assignment.lifecycle.id;
-                    rejectEvent.generation = assignment.lifecycle.generation;
-                    rejectEvent.actorGuid = ownerGuid;
-                    rejectEvent.actorBinding = currentBinding;
-                    rejectEvent.nowMs = nowMs;
-                    if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
-                        ++progress.rejected;
-                }
+                AssignmentEvent rejectEvent;
+                rejectEvent.kind = AssignmentEventKind::Reject;
+                rejectEvent.group = identity;
+                rejectEvent.membership = assignment.lifecycle.membership;
+                rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
+                rejectEvent.encounter = assignment.lifecycle.encounter;
+                rejectEvent.id = assignment.lifecycle.id;
+                rejectEvent.generation = assignment.lifecycle.generation;
+                rejectEvent.actorGuid = ownerGuid;
+                rejectEvent.actorBinding = currentBinding;
+                rejectEvent.nowMs = nowMs;
+                if (authority->ApplyEvent(rejectEvent) == AuthorityResult::Accepted)
+                    ++progress.rejected;
                 continue;
             }
+            if (addDecision != PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
+                continue;
 
             AssignmentEvent startEvent;
             startEvent.kind = AssignmentEventKind::Start;
@@ -675,24 +675,13 @@ namespace
                 healOwnerEvent.actorBinding = currentBinding;
                 healOwnerEvent.nowMs = nowMs;
 
-                if (!recipient->IsAlive())
-                {
-                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
-                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
-                        ++progress.interrupted;
-                    continue;
-                }
-
-                if (recipient->GetHealth() >= recipient->GetMaxHealth() &&
-                    !assignment.lifecycle.executionActionId)
-                {
-                    healOwnerEvent.kind = AssignmentEventKind::Succeed;
-                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
-                        ++progress.succeeded;
-                    continue;
-                }
-
-                bool const supportedHealer =
+                PartyBotEngine::InFlightHealReceiptEvidence healEvidence;
+                healEvidence.recipientAlive = recipient->IsAlive();
+                healEvidence.recipientAtFullHealth =
+                    recipient->GetHealth() >= recipient->GetMaxHealth();
+                healEvidence.hasExecutionAction =
+                    static_cast<bool>(assignment.lifecycle.executionActionId);
+                healEvidence.supportedHealer =
                     actor->GetClass() == CLASS_PRIEST &&
                     botSnapshot.classId == CLASS_PRIEST &&
                     botSnapshot.roleId == static_cast<std::uint8_t>(
@@ -702,7 +691,6 @@ namespace
                         PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
                     (observedOwner->mapObservation.validFields &
                         PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
-                bool matchingProfile = false;
                 for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
                          botSnapshot.directHealSpells)
                     if (profile.spellId == assignment.healSpellId &&
@@ -711,26 +699,42 @@ namespace
                         profile.castTimeMs == assignment.healCastTimeMs &&
                         assignment.healCoverageAmount <= profile.baseHealing)
                     {
-                        matchingProfile = true;
+                        healEvidence.matchingSpellProfile = true;
                         break;
                     }
-                if (!supportedHealer || !matchingProfile)
+                healEvidence.sameHealAlreadyCasting =
+                    botSnapshot.currentSpellId == assignment.healSpellId &&
+                    botSnapshot.currentSpellTargetGuid == recipientGuid;
+                healEvidence.botBusy = botSnapshot.currentSpellId != 0;
+                PartyBotEngine::InFlightHealReceiptDecision healDecision =
+                    PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
+                if (healDecision ==
+                    PartyBotEngine::InFlightHealReceiptDecision::RequestCorePreflight)
+                {
+                    bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                        healContext.GetCoreCommandDirectHealIdentity(
+                            recipientGuid, assignment.healSpellId));
+                    healEvidence.corePreflight = canCastAssignedHeal
+                        ? PartyBotEngine::InFlightHealReceiptPreflight::Accepted
+                        : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
+                    healDecision = PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
+                }
+                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::KeepPending)
+                    continue;
+                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Interrupt)
                 {
                     healOwnerEvent.kind = AssignmentEventKind::Interrupt;
                     if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
                         ++progress.interrupted;
                     continue;
                 }
-
-                bool const sameHealAlreadyCasting =
-                    botSnapshot.currentSpellId == assignment.healSpellId &&
-                    botSnapshot.currentSpellTargetGuid == recipientGuid;
-                if (!sameHealAlreadyCasting &&
-                    (botSnapshot.currentSpellId ||
-                     !coreActionRuntime.CanCastDirectHeal(
-                        healContext.GetCoreCommandDirectHealIdentity(
-                            recipientGuid, assignment.healSpellId))))
+                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Succeed)
+                {
+                    healOwnerEvent.kind = AssignmentEventKind::Succeed;
+                    if (authority->ApplyEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                        ++progress.succeeded;
                     continue;
+                }
 
                 healOwnerEvent.kind = AssignmentEventKind::RenewLease;
                 healOwnerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
@@ -769,36 +773,47 @@ namespace
             ownerEvent.actorBinding = currentBinding;
             ownerEvent.nowMs = nowMs;
 
-            if (!localSubject->IsAlive())
+            PartyBotEngine::InFlightAddOwnershipReceiptEvidence addEvidence;
+            addEvidence.targetResolvedOnOwningMap = true;
+            addEvidence.targetAlive = localSubject->IsAlive();
+
+            Unit* const liveVictim = actor->GetVictim();
+            addEvidence.victimDrifted =
+                !actor->IsAlive() || !botSnapshot.online || !botSnapshot.alive ||
+                !liveVictim || liveVictim != localSubject ||
+                !liveVictim->IsAlive() || !liveVictim->IsInWorld() ||
+                liveVictim->GetMap() != actor->GetMap();
+
+            PartyBotEngine::HostileSnapshot const* hostile =
+                snapshot.FindHostile(subjectGuid);
+            addEvidence.hostilesComplete = snapshot.hostilesComplete;
+            addEvidence.hostileAlive = hostile && hostile->alive;
+            addEvidence.hostileCrowdControlProtected =
+                hostile && hostile->crowdControlProtected;
+            addEvidence.snapshotOwnerInCombat = botSnapshot.inCombat;
+            addEvidence.snapshotOwnerVictimMatches =
+                botSnapshot.victimGuid == subjectGuid;
+            addEvidence.mapOwnerInCombat = observedOwner->mapObservation.inCombat;
+            addEvidence.mapOwnerVictimMatches =
+                observedOwner->mapObservation.victimGuid == subjectGuid;
+            PartyBotEngine::InFlightAddOwnershipReceiptDecision const addDecision =
+                PartyBotEngine::EvaluateInFlightAddOwnershipReceipt(addEvidence);
+            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::KeepPending)
+                continue;
+            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed)
             {
                 ownerEvent.kind = AssignmentEventKind::Succeed;
                 if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
                     ++progress.succeeded;
                 continue;
             }
-
-            Unit* const liveVictim = actor->GetVictim();
-            bool const victimDrifted =
-                !actor->IsAlive() || !botSnapshot.online || !botSnapshot.alive ||
-                !liveVictim || liveVictim != localSubject ||
-                !liveVictim->IsAlive() || !liveVictim->IsInWorld() ||
-                liveVictim->GetMap() != actor->GetMap();
-            if (victimDrifted)
+            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt)
             {
                 ownerEvent.kind = AssignmentEventKind::Interrupt;
                 if (authority->ApplyEvent(ownerEvent) == AuthorityResult::Accepted)
                     ++progress.interrupted;
                 continue;
             }
-
-            PartyBotEngine::HostileSnapshot const* hostile =
-                snapshot.FindHostile(subjectGuid);
-            if (!snapshot.hostilesComplete || !hostile || !hostile->alive ||
-                hostile->crowdControlProtected ||
-                !botSnapshot.inCombat || botSnapshot.victimGuid != subjectGuid ||
-                !observedOwner->mapObservation.inCombat ||
-                observedOwner->mapObservation.victimGuid != subjectGuid)
-                continue;
 
             ownerEvent.kind = AssignmentEventKind::RenewLease;
             ownerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;

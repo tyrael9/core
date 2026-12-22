@@ -6346,6 +6346,141 @@ void TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed()
         missingSubject, group, membership, ownerGuid, binding, sourceEpoch));
 }
 
+void TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    Fixture fixture;
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    AuthorizedAssignment assigned;
+    std::uint32_t const nowMs = 1500u;
+    assert(PublishDirectHealAssignmentFixture(
+        fixture, 22004u, 2061u, 73303u, 55u, 80u, nowMs,
+        authority, assigned));
+
+    GroupRaidObservation const current = fixture.snapshot.groupRaidObservation;
+    GroupIdentity const group = fixture.snapshot.groupIdentity;
+    MembershipGeneration const membership = fixture.snapshot.groupRoster.membership;
+    Guid const ownerGuid = fixture.bot.guid;
+    MemberBindingGeneration const binding = assigned.ownerBinding;
+    GroupRaidObservationMember copied;
+    assert(CopyCurrentGroupRaidOwnerObservation(
+        current, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+    assert(copied.rosterMember.guid == ownerGuid);
+    assert(copied.rosterMember.participantKind == GroupParticipantKind::Bot);
+    assert(copied.hasMapObservation);
+    assert(copied.mapObservation.bindingGeneration == binding);
+    assert(copied.partition.mapId == fixture.snapshot.mapId);
+    assert(copied.partition.instanceId == fixture.snapshot.instanceId);
+
+    auto findOwner = [ownerGuid](GroupRaidObservation& observation)
+        -> GroupRaidObservationMember*
+    {
+        for (GroupRaidObservationMember& member : observation.members)
+            if (member.rosterMember.guid == ownerGuid)
+                return &member;
+        return nullptr;
+    };
+
+    GroupIdentity wrongGroup = group;
+    ++wrongGroup.generation;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        current, wrongGroup, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    MembershipGeneration wrongMembership = membership;
+    ++wrongMembership.value;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        current, group, wrongMembership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        current, group, membership, ownerGuid + 1u, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    MemberBindingGeneration invalidBinding;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        current, group, membership, ownerGuid, invalidBinding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation invalidEpoch = current;
+    invalidEpoch.epoch.value = 0u;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        invalidEpoch, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation partial = current;
+    partial.completeness = ObservationCompleteness::Partial;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        partial, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation nonBot = current;
+    GroupRaidObservationMember* row = findOwner(nonBot);
+    assert(row);
+    row->rosterMember.participantKind = GroupParticipantKind::Human;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        nonBot, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation noMapObservation = current;
+    row = findOwner(noMapObservation);
+    assert(row);
+    row->hasMapObservation = false;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        noMapObservation, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation staleBinding = current;
+    row = findOwner(staleBinding);
+    assert(row);
+    ++row->mapObservation.bindingGeneration.value;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        staleBinding, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation wrongMap = current;
+    row = findOwner(wrongMap);
+    assert(row);
+    ++row->partition.mapId;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        wrongMap, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation wrongInstance = current;
+    row = findOwner(wrongInstance);
+    assert(row);
+    ++row->partition.instanceId;
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        wrongInstance, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation missingOwner = current;
+    missingOwner.members.erase(
+        std::remove_if(missingOwner.members.begin(), missingOwner.members.end(),
+            [ownerGuid](GroupRaidObservationMember const& member)
+            {
+                return member.rosterMember.guid == ownerGuid;
+            }),
+        missingOwner.members.end());
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        missingOwner, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    GroupRaidObservation duplicateOwner = current;
+    row = findOwner(duplicateOwner);
+    assert(row);
+    GroupRaidObservationMember duplicate = *row;
+    duplicateOwner.members.push_back(duplicate);
+    assert(!CopyCurrentGroupRaidOwnerObservation(
+        duplicateOwner, group, membership, ownerGuid, binding,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId, copied));
+
+    assert(copied.rosterMember.guid == 0u);
+}
+
 void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
 {
     using namespace PartyBotEngine;
@@ -15583,6 +15718,7 @@ int main() {
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
     TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();
+    TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();

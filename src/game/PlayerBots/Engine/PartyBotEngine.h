@@ -21,6 +21,34 @@ namespace PartyBotEngine {
 // Engine resolves the exact Group/Map shard and owns reservation/lease cleanup.
 bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
                                 std::uint32_t instanceId, std::uint64_t targetGuid);
+
+// The owning-Map host supplies live facts and performs the Core preflight;
+// Engine policy decides whether a pending Heal assignment is rejected, left
+// pending, or may enter its Start transition.
+enum class PendingHealReceiptPreflight : std::uint8_t
+{
+    NotChecked,
+    Rejected,
+    Accepted
+};
+enum class PendingHealReceiptDecision : std::uint8_t
+{
+    Reject,
+    KeepPending,
+    RequestCorePreflight,
+    Start
+};
+struct PendingHealReceiptEvidence
+{
+    bool supportedHealer = false;
+    bool validSpellProfile = false;
+    bool validRecipientSnapshot = false;
+    bool validLiveRecipient = false;
+    bool botBusy = false;
+    PendingHealReceiptPreflight corePreflight = PendingHealReceiptPreflight::NotChecked;
+};
+PendingHealReceiptDecision EvaluatePendingHealReceipt(
+    PendingHealReceiptEvidence const& evidence);
 struct PendingActionDispatchSummary
 {
     std::size_t expired = 0;

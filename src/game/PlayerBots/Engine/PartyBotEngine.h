@@ -19,10 +19,23 @@
 namespace PartyBotEngine {
 namespace GroupRaid {
 struct AssignmentEvent;
+struct AuthorizedAssignment;
 enum class AuthorityResult : std::uint8_t;
 }
-// Hosts submit detached owner-lifecycle events; Engine resolves the exact
-// Group authority and owns the state transition.
+// Hosts submit an authorized owner row plus a typed lifecycle transition.
+// Engine derives the exact event identity, lease deadline and authority target.
+enum class OwnerAssignmentTransition : std::uint8_t
+{
+    Reject,
+    Start,
+    Succeed,
+    Interrupt,
+    RenewLease
+};
+GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentTransition(
+    GroupRaid::AuthorizedAssignment const& assignment,
+    std::uint32_t nowMs, OwnerAssignmentTransition transition);
+// Lower-level detached event entrypoint retained for Engine lifecycle adapters.
 GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
     GroupRaid::AssignmentEvent const& event);
 // Core lifecycle adapters report target departure as detached identity values.

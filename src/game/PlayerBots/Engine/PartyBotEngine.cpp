@@ -384,26 +384,28 @@ void PartyBotEngine::NotifyCoreSpellTerminal(CoreSpellTerminalEvent const& event
     // Group/Raid assignment lifecycle remains Engine policy and is revalidated
     // against the current Group authority before continuation dispatch.
     GroupRaidAssignmentTerminalReceipt const& receipt = event.groupRaidAssignment;
-    if (receipt.IsValid() && event.actionId && event.targetGuid && event.spellId)
+    bool terminalKindKnown = true;
+    AssignmentEventKind terminalKind = AssignmentEventKind::CoreActionFailed;
+    switch (event.status)
+    {
+        case CoreSpellTerminalStatus::Succeeded:
+            terminalKind = AssignmentEventKind::CoreActionSucceeded;
+            break;
+        case CoreSpellTerminalStatus::Failed:
+            terminalKind = AssignmentEventKind::CoreActionFailed;
+            break;
+        case CoreSpellTerminalStatus::Interrupted:
+            terminalKind = AssignmentEventKind::CoreActionInterrupted;
+            break;
+        default:
+            terminalKindKnown = false;
+            break;
+    }
+
+    if (receipt.IsValid() && event.actionId && event.targetGuid &&
+        event.spellId && terminalKindKnown)
     {
         using namespace GroupRaid;
-        AssignmentEventKind terminalKind;
-        switch (event.status)
-        {
-            case CoreSpellTerminalStatus::Succeeded:
-                terminalKind = AssignmentEventKind::CoreActionSucceeded;
-                break;
-            case CoreSpellTerminalStatus::Failed:
-                terminalKind = AssignmentEventKind::CoreActionFailed;
-                break;
-            case CoreSpellTerminalStatus::Interrupted:
-                terminalKind = AssignmentEventKind::CoreActionInterrupted;
-                break;
-            default:
-                terminalKind = AssignmentEventKind::CoreActionFailed;
-                break;
-        }
-
         GroupIdentity identity;
         identity.coreGroupId = receipt.groupId;
         identity.generation = receipt.groupGeneration;

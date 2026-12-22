@@ -462,8 +462,8 @@ void DecisionTrace::RecordEngineActionEvent(
         case ActionResult::Skipped: resultName = "skipped"; break;
     }
 
-    std::string const safeAction = SafeTraceToken(event.actionName);
-    std::string const safeReason = SafeTraceToken(event.reason);
+    std::string const safeAction = SafeTraceToken(event.actionName.c_str());
+    std::string const safeReason = SafeTraceToken(event.reason.c_str());
     bool const priorityValid = std::isfinite(event.priority);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s source=partybot_engine_execute group=%u map=%u instance=%u bot=%llu elapsed_ms=%u action_id=%llu action=%s target=%llu spell=%u channel=%u priority=%.2f priority_valid=%u attempted=%u result=%s reason=%s",

@@ -932,9 +932,10 @@ bool StartSimulatorTrackedPointMovement(
     attempt.stage = EngineActionTraceStage::Attempt;
     attempt.actionId = actionId;
     attempt.actionName = "simulator_point_movement";
+    attempt.encounterId = context.coordinator.GetEncounterId();
     attempt.channel = ActionChannel::Movement;
     attempt.reason = "simulator_point_movement_attempt";
-    context.engineActionObserver->OnEngineActionEvent(context, attempt);
+    context.engineActionObserver->OnEngineActionEvent(attempt);
 
     requestIdentity = MotionMaster::GenerateMovementRequestIdentity();
     CoreCommandMovePointIdentity const movePointIdentity =
@@ -956,7 +957,7 @@ bool StartSimulatorTrackedPointMovement(
     result.reason = started
         ? "simulator_point_movement_started"
         : "simulator_point_movement_start_rejected";
-    context.engineActionObserver->OnEngineActionEvent(context, result);
+    context.engineActionObserver->OnEngineActionEvent(result);
     return started;
 }
 
@@ -7191,7 +7192,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         EngineActionTraceEvent attemptEvent;
                         attemptEvent.stage = EngineActionTraceStage::Attempt;
                         attemptEvent.actionId = candidate.actionId;
-                        attemptEvent.actionName = candidate.actionName.c_str();
+                        attemptEvent.encounterId = f53bCoordinator->GetEncounterId();
+                        attemptEvent.actionName = candidate.actionName;
                         attemptEvent.targetGuid = candidate.targetGuid;
                         attemptEvent.spellId = candidate.spellId;
                         attemptEvent.channel = candidate.channel;
@@ -7221,8 +7223,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             // reservation rollback for a missing InFlight slot.
                             EngineActionTraceEvent unaddressedAttempt = attemptEvent;
                             unaddressedAttempt.actionId = candidate.actionId;
-                            priestHealerAI->OnEngineActionEvent(
-                                f53bContext, unaddressedAttempt);
+                            priestHealerAI->OnEngineActionEvent(unaddressedAttempt);
                             ActionExecutionResult const unaddressedExecution =
                                 action.ExecuteDetailed(f53bContext, candidate);
                             EngineActionTraceEvent unaddressedResult = unaddressedAttempt;
@@ -7230,8 +7231,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             unaddressedResult.result = unaddressedExecution.result;
                             unaddressedResult.reason =
                                 unaddressedExecution.reason.c_str();
-                            priestHealerAI->OnEngineActionEvent(
-                                f53bContext, unaddressedResult);
+                            priestHealerAI->OnEngineActionEvent(unaddressedResult);
                             f53bPriestActionMissingAssignmentRejected =
                                 unaddressedExecution.result == ActionResult::Impossible &&
                                 unaddressedExecution.reason ==
@@ -7276,8 +7276,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             attemptEvent.attempted = f54bOwnReservationCreated;
                             if (f53bPriestActionMissingAssignmentRejected &&
                                 f54bOwnReservationCreated)
-                                priestHealerAI->OnEngineActionEvent(
-                                    f53bContext, attemptEvent);
+                                priestHealerAI->OnEngineActionEvent(attemptEvent);
 
                             SpellEntry const* const f53bCoreHealSpell =
                                 sSpellMgr.GetSpellEntry(candidate.spellId);
@@ -7301,8 +7300,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             resultEvent.reason = f53bPriestActionCastAccepted
                                 ? "simulator_direct_core_heal_started"
                                 : "simulator_direct_core_heal_rejected";
-                            priestHealerAI->OnEngineActionEvent(
-                                f53bContext, resultEvent);
+                            priestHealerAI->OnEngineActionEvent(resultEvent);
 
                             uint32 const f54bObserveNow = WorldTimer::getMSTime();
                             // GetReservedAmount excludes its third-argument owner.
@@ -8886,13 +8884,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             EngineActionTraceEvent event;
                             event.stage = EngineActionTraceStage::Attempt;
                             event.actionId = actionId;
+                            event.encounterId = f53bCoordinator->GetEncounterId();
                             event.actionName = actionName;
                             event.targetGuid = f55gPriestGuid;
                             event.spellId = f55gSpell->Id;
                             event.channel = ActionChannel::GlobalCooldown;
                             event.priority = 100.0f;
                             event.attempted = true;
-                            priestHealerAI->OnEngineActionEvent(f53bContext, event);
+                            priestHealerAI->OnEngineActionEvent(event);
                         };
                         auto f55gResult =
                             [&](ActionId actionId, char const* reason)
@@ -8900,6 +8899,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             EngineActionTraceEvent event;
                             event.stage = EngineActionTraceStage::Result;
                             event.actionId = actionId;
+                            event.encounterId = f53bCoordinator->GetEncounterId();
                             event.actionName = "F55g_HealReservation";
                             event.targetGuid = f55gPriestGuid;
                             event.spellId = f55gSpell->Id;
@@ -8907,7 +8907,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             event.priority = 100.0f;
                             event.result = ActionResult::Success;
                             event.reason = reason;
-                            priestHealerAI->OnEngineActionEvent(f53bContext, event);
+                            priestHealerAI->OnEngineActionEvent(event);
                         };
                         auto f55gClearResources = [&]()
                         {

@@ -133,6 +133,24 @@ if grep -nE 'CoreCommandContext|GetCoreCommandContext' "$decision_context" ||
     echo "::error::Legacy CoreCommandContext/CoreCommandCoordinator host facade was reintroduced; command hosts must receive detached value DTOs."
     exit 1
 fi
+
+engine_action_observer_block="$(sed -n '/class EngineActionObserver/,/^};/p' "$decision_context")"
+partybot_action_observer_decl="$(sed -n '/void OnEngineActionEvent(/,/);/p' "$partybot_ai_header")"
+partybot_action_observer_impl="$(sed -n '/void PartyBotAI::OnEngineActionEvent(/,/^}/p' "$partybot_ai_source")"
+crowd_control_start_block="$(sed -n '/bool PartyBotAI::StartCrowdControl(/,/char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason/p' "$partybot_ai_source")"
+crowd_control_action="$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
+if grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$engine_action_observer_block" ||
+   grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$partybot_action_observer_decl" ||
+   grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$partybot_action_observer_impl" ||
+   ! grep -Fq 'std::uint64_t encounterId = 0;' "$decision_context" ||
+   ! grep -Fq 'event.encounterId = executionContext.coordinator.GetEncounterId();' "$engine_source" ||
+   ! grep -Fq 'm_activeEngineActionEncounterId = event.encounterId;' <<<"$partybot_action_observer_impl" ||
+   ! grep -Fq 'if (castResult != SPELL_CAST_OK || !m_pendingCrowdControlSpellBound)' <<<"$crowd_control_start_block" ||
+   ! grep -Fq 'context.coordinator.ReleaseReservation(' "$crowd_control_action"; then
+    echo "::error::EngineActionObserver must receive only a detached action event; CC success must require exact Core Spell binding so Engine owns synchronous reservation rollback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: EngineActionObserver receives a self-contained action event only; Core Host has no DecisionContext/Coordinator access and CC reservation rollback remains Engine-owned."
 required_party_coordinator_methods=(
     "bool TryReserve("
     "bool HasReservation("

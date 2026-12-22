@@ -302,15 +302,9 @@ namespace
                 progress.healDecisionStage = 1u; // entered the pending Heal row
                 progress.receiptStage = 11;
                 progress.healAssignmentId = assignment.lifecycle.id.value;
-                if (!assignment.slot.subjectGuid ||
-                    assignment.lifecycle.group != identity ||
-                    assignment.lifecycle.membership != currentRoster.membership ||
-                    assignment.ownerBinding != currentBinding ||
-                    !assignment.lifecycle.id.IsValid() ||
-                    !assignment.lifecycle.generation.IsValid() ||
-                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
-                    assignment.lifecycle.sourceObservationEpoch.value >
-                        currentObservation.epoch.value ||
+                if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                        assignment, identity, currentRoster.membership,
+                        ownerGuid, currentBinding, currentObservation.epoch) ||
                     !assignment.healSpellId || !assignment.healCoverageAmount)
                 {
                     progress.healGateMask |= 1u << 31;
@@ -493,13 +487,9 @@ namespace
 
             if (assignment.slot.responsibility !=
                     AssignmentResponsibility::AddOwnership ||
-                !assignment.slot.subjectGuid ||
-                assignment.lifecycle.group != identity ||
-                assignment.lifecycle.membership != currentRoster.membership ||
-                assignment.ownerBinding != currentBinding ||
-                !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
-                assignment.lifecycle.sourceObservationEpoch.value >
-                    currentObservation.epoch.value)
+                !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                    assignment, identity, currentRoster.membership,
+                    ownerGuid, currentBinding, currentObservation.epoch))
                 continue;
 
             PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
@@ -573,13 +563,9 @@ namespace
             {
                 PartyBotEngine::Guid const recipientGuid =
                     assignment.slot.subjectGuid;
-                if (!recipientGuid ||
-                    assignment.lifecycle.group != identity ||
-                    assignment.lifecycle.membership != currentRoster.membership ||
-                    assignment.ownerBinding != currentBinding ||
-                    !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
-                    assignment.lifecycle.sourceObservationEpoch.value >
-                        currentObservation.epoch.value ||
+                if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                        assignment, identity, currentRoster.membership,
+                        ownerGuid, currentBinding, currentObservation.epoch) ||
                     !assignment.healSpellId || !assignment.healCoverageAmount)
                     continue;
 
@@ -688,13 +674,9 @@ namespace
 
             if (assignment.slot.responsibility !=
                     AssignmentResponsibility::AddOwnership ||
-                !assignment.slot.subjectGuid ||
-                assignment.lifecycle.group != identity ||
-                assignment.lifecycle.membership != currentRoster.membership ||
-                assignment.ownerBinding != currentBinding ||
-                !assignment.lifecycle.sourceObservationEpoch.IsValid() ||
-                assignment.lifecycle.sourceObservationEpoch.value >
-                    currentObservation.epoch.value)
+                !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                    assignment, identity, currentRoster.membership,
+                    ownerGuid, currentBinding, currentObservation.epoch))
                 continue;
 
             PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;

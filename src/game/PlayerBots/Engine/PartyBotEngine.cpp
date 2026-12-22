@@ -1,5 +1,6 @@
 #include "PartyBotEngine.h"
 #include "PartyCoordinator.h"
+#include "GroupRaidAssignmentAuthority.h"
 #include "ThreatBudgetPolicy.h"
 #include <algorithm>
 #include <cmath>
@@ -379,6 +380,53 @@ ActionContinuationEnqueueResult PartyBotEngine::QueueActionContinuation(
 }
 
 void PartyBotEngine::NotifyCoreSpellTerminal(CoreSpellTerminalEvent const& event) const {
+    // Core owns Spell execution and reports only a detached terminal receipt.
+    // Group/Raid assignment lifecycle remains Engine policy and is revalidated
+    // against the current Group authority before continuation dispatch.
+    GroupRaidAssignmentTerminalReceipt const& receipt = event.groupRaidAssignment;
+    if (receipt.IsValid() && event.actionId && event.targetGuid && event.spellId)
+    {
+        using namespace GroupRaid;
+        AssignmentEventKind terminalKind;
+        switch (event.status)
+        {
+            case CoreSpellTerminalStatus::Succeeded:
+                terminalKind = AssignmentEventKind::CoreActionSucceeded;
+                break;
+            case CoreSpellTerminalStatus::Failed:
+                terminalKind = AssignmentEventKind::CoreActionFailed;
+                break;
+            case CoreSpellTerminalStatus::Interrupted:
+                terminalKind = AssignmentEventKind::CoreActionInterrupted;
+                break;
+            default:
+                terminalKind = AssignmentEventKind::CoreActionFailed;
+                break;
+        }
+
+        GroupIdentity identity;
+        identity.coreGroupId = receipt.groupId;
+        identity.generation = receipt.groupGeneration;
+        std::shared_ptr<GroupRaidAssignmentAuthority> const authority =
+            GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity);
+        if (authority)
+        {
+            AssignmentEvent terminal;
+            terminal.kind = terminalKind;
+            terminal.group = identity;
+            terminal.membership.value = receipt.membershipGeneration;
+            terminal.id.value = receipt.assignmentId;
+            terminal.generation.value = receipt.assignmentGeneration;
+            terminal.actorGuid = receipt.ownerGuid;
+            terminal.actorBinding.value = receipt.ownerBindingGeneration;
+            terminal.actionId = event.actionId;
+            terminal.actionTargetGuid = event.targetGuid;
+            terminal.actionSpellId = event.spellId;
+            terminal.nowMs = event.occurredAtMs;
+            (void)authority->ApplyEvent(terminal);
+        }
+    }
+
     RememberCoreSpellTerminal(event);
     m_actionContinuationQueue.PruneExpired(event.occurredAtMs);
     m_actionContinuationQueue.ObserveTerminal(event);

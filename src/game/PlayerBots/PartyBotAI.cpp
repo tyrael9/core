@@ -416,18 +416,10 @@ namespace
                 if (healDecision == PartyBotEngine::PendingHealReceiptDecision::Reject)
                 {
                     progress.healDecisionStage = 4u; // Engine rejected contradictory local evidence
-                    AssignmentEvent rejectEvent;
-                    rejectEvent.kind = AssignmentEventKind::Reject;
-                    rejectEvent.group = identity;
-                    rejectEvent.membership = assignment.lifecycle.membership;
-                    rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-                    rejectEvent.encounter = assignment.lifecycle.encounter;
-                    rejectEvent.id = assignment.lifecycle.id;
-                    rejectEvent.generation = assignment.lifecycle.generation;
-                    rejectEvent.actorGuid = ownerGuid;
-                    rejectEvent.actorBinding = currentBinding;
-                    rejectEvent.nowMs = nowMs;
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(rejectEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                            assignment, nowMs,
+                            PartyBotEngine::OwnerAssignmentTransition::Reject) ==
+                        AuthorityResult::Accepted)
                         ++progress.rejected;
                     continue;
                 }
@@ -483,18 +475,10 @@ namespace
                     continue;
                 progress.healGateMask |= (1u << 6);
 
-                AssignmentEvent startHeal;
-                startHeal.kind = AssignmentEventKind::Start;
-                startHeal.group = identity;
-                startHeal.membership = assignment.lifecycle.membership;
-                startHeal.hasEncounter = assignment.lifecycle.hasEncounter;
-                startHeal.encounter = assignment.lifecycle.encounter;
-                startHeal.id = assignment.lifecycle.id;
-                startHeal.generation = assignment.lifecycle.generation;
-                startHeal.actorGuid = ownerGuid;
-                startHeal.actorBinding = currentBinding;
-                startHeal.nowMs = nowMs;
-                AuthorityResult const startResult = PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(startHeal);
+                AuthorityResult const startResult =
+                    PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                        assignment, nowMs,
+                        PartyBotEngine::OwnerAssignmentTransition::Start);
                 progress.healStartResult = static_cast<std::uint32_t>(startResult);
                 if (startResult == AuthorityResult::Accepted)
                 {
@@ -555,36 +539,20 @@ namespace
                 PartyBotEngine::EvaluatePendingAddOwnershipReceipt(addEvidence);
             if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Reject)
             {
-                AssignmentEvent rejectEvent;
-                rejectEvent.kind = AssignmentEventKind::Reject;
-                rejectEvent.group = identity;
-                rejectEvent.membership = assignment.lifecycle.membership;
-                rejectEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-                rejectEvent.encounter = assignment.lifecycle.encounter;
-                rejectEvent.id = assignment.lifecycle.id;
-                rejectEvent.generation = assignment.lifecycle.generation;
-                rejectEvent.actorGuid = ownerGuid;
-                rejectEvent.actorBinding = currentBinding;
-                rejectEvent.nowMs = nowMs;
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(rejectEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                        assignment, nowMs,
+                        PartyBotEngine::OwnerAssignmentTransition::Reject) ==
+                    AuthorityResult::Accepted)
                     ++progress.rejected;
                 continue;
             }
             if (addDecision != PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
                 continue;
 
-            AssignmentEvent startEvent;
-            startEvent.kind = AssignmentEventKind::Start;
-            startEvent.group = identity;
-            startEvent.membership = assignment.lifecycle.membership;
-            startEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-            startEvent.encounter = assignment.lifecycle.encounter;
-            startEvent.id = assignment.lifecycle.id;
-            startEvent.generation = assignment.lifecycle.generation;
-            startEvent.actorGuid = ownerGuid;
-            startEvent.actorBinding = currentBinding;
-            startEvent.nowMs = nowMs;
-            if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(startEvent) == AuthorityResult::Accepted)
+            if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                    assignment, nowMs,
+                    PartyBotEngine::OwnerAssignmentTransition::Start) ==
+                AuthorityResult::Accepted)
                 ++progress.started;
         }
 
@@ -645,17 +613,6 @@ namespace
                     !coreGroup->IsMember(recipient->GetObjectGuid()))
                     continue; // absent local evidence is not a terminal fact
 
-                AssignmentEvent healOwnerEvent;
-                healOwnerEvent.group = identity;
-                healOwnerEvent.membership = assignment.lifecycle.membership;
-                healOwnerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-                healOwnerEvent.encounter = assignment.lifecycle.encounter;
-                healOwnerEvent.id = assignment.lifecycle.id;
-                healOwnerEvent.generation = assignment.lifecycle.generation;
-                healOwnerEvent.actorGuid = ownerGuid;
-                healOwnerEvent.actorBinding = currentBinding;
-                healOwnerEvent.nowMs = nowMs;
-
                 PartyBotEngine::InFlightHealReceiptEvidence healEvidence;
                 healEvidence.recipientAlive = recipient->IsAlive();
                 healEvidence.recipientAtFullHealth =
@@ -704,22 +661,27 @@ namespace
                     continue;
                 if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Interrupt)
                 {
-                    healOwnerEvent.kind = AssignmentEventKind::Interrupt;
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                            assignment, nowMs,
+                            PartyBotEngine::OwnerAssignmentTransition::Interrupt) ==
+                        AuthorityResult::Accepted)
                         ++progress.interrupted;
                     continue;
                 }
                 if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Succeed)
                 {
-                    healOwnerEvent.kind = AssignmentEventKind::Succeed;
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                            assignment, nowMs,
+                            PartyBotEngine::OwnerAssignmentTransition::Succeed) ==
+                        AuthorityResult::Accepted)
                         ++progress.succeeded;
                     continue;
                 }
 
-                healOwnerEvent.kind = AssignmentEventKind::RenewLease;
-                healOwnerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(healOwnerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                        assignment, nowMs,
+                        PartyBotEngine::OwnerAssignmentTransition::RenewLease) ==
+                    AuthorityResult::Accepted)
                     ++progress.renewed;
                 continue;
             }
@@ -742,17 +704,6 @@ namespace
                 localSubject->GetMap() != actor->GetMap() ||
                 localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
                 continue;
-
-            AssignmentEvent ownerEvent;
-            ownerEvent.group = identity;
-            ownerEvent.membership = assignment.lifecycle.membership;
-            ownerEvent.hasEncounter = assignment.lifecycle.hasEncounter;
-            ownerEvent.encounter = assignment.lifecycle.encounter;
-            ownerEvent.id = assignment.lifecycle.id;
-            ownerEvent.generation = assignment.lifecycle.generation;
-            ownerEvent.actorGuid = ownerGuid;
-            ownerEvent.actorBinding = currentBinding;
-            ownerEvent.nowMs = nowMs;
 
             PartyBotEngine::InFlightAddOwnershipReceiptEvidence addEvidence;
             addEvidence.targetResolvedOnOwningMap = true;
@@ -783,22 +734,27 @@ namespace
                 continue;
             if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed)
             {
-                ownerEvent.kind = AssignmentEventKind::Succeed;
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                        assignment, nowMs,
+                        PartyBotEngine::OwnerAssignmentTransition::Succeed) ==
+                    AuthorityResult::Accepted)
                     ++progress.succeeded;
                 continue;
             }
             if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt)
             {
-                ownerEvent.kind = AssignmentEventKind::Interrupt;
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent) == AuthorityResult::Accepted)
+                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                        assignment, nowMs,
+                        PartyBotEngine::OwnerAssignmentTransition::Interrupt) ==
+                    AuthorityResult::Accepted)
                     ++progress.interrupted;
                 continue;
             }
 
-            ownerEvent.kind = AssignmentEventKind::RenewLease;
-            ownerEvent.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
-            AuthorityResult const renewed = PartyBotEngine::ApplyGroupRaidOwnerAssignmentEvent(ownerEvent);
+            AuthorityResult const renewed =
+                PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
+                    assignment, nowMs,
+                    PartyBotEngine::OwnerAssignmentTransition::RenewLease);
             if (renewed == AuthorityResult::Accepted)
                 ++progress.renewed;
         }

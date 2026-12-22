@@ -3,6 +3,7 @@
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
 #include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidOwnerReceiptEngine.h"
 #include "GroupRosterRegistry.h"
 #include "MapMemberPartitionRegistry.h"
 #include "HostileOwnership.h"
@@ -6425,6 +6426,26 @@ void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
     assert(PublishDirectHealAssignmentFixture(
         fixture, targetGuid, spellId, 73301u, 53u, bindingGeneration,
         nowMs, authority, assigned));
+
+    GroupRosterCursor currentRoster;
+    GroupRaidObservation currentObservation;
+    std::uint32_t failureStage = 0;
+    assert(CopyCurrentGroupRaidOwnerReceiptObservations(
+        assigned.lifecycle.group, assigned.lifecycle.membership,
+        assigned.lifecycle.sourceObservationEpoch, nowMs,
+        currentRoster, currentObservation, failureStage));
+    assert(failureStage == 6u);
+
+    std::vector<AuthorizedAssignment> pendingRows;
+    std::vector<AuthorizedAssignment> inFlightRows;
+    assert(CopyPendingGroupRaidAssignmentsForOwner(
+        assigned.lifecycle.group, fixture.bot.guid, assigned.ownerBinding,
+        nowMs, pendingRows));
+    assert(pendingRows.empty());
+    assert(CopyInFlightGroupRaidAssignmentsForOwner(
+        assigned.lifecycle.group, fixture.bot.guid, assigned.ownerBinding,
+        nowMs, inFlightRows));
+    assert(inFlightRows.size() == 1u);
 
     AssignmentEvent renew;
     renew.kind = AssignmentEventKind::RenewLease;

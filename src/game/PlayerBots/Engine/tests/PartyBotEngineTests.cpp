@@ -6286,6 +6286,43 @@ void TestClosingEncounterClearsInFlightHealAndThreatReservations()
     assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1600) == 17);
 }
 
+void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
+{
+    using namespace PartyBotEngine;
+    PendingHealReceiptEvidence evidence;
+
+    // Incomplete or contradictory owner-side evidence is a terminal rejection.
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::Reject);
+    evidence.supportedHealer = true;
+    evidence.validSpellProfile = true;
+    evidence.validRecipientSnapshot = true;
+    evidence.validLiveRecipient = true;
+
+    // A ready assignment asks its owning-Map host for live Core preflight.
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::RequestCorePreflight);
+
+    // Busy Bot and transient Core readiness vetoes leave the exact row pending.
+    evidence.botBusy = true;
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::KeepPending);
+    evidence.botBusy = false;
+    evidence.corePreflight = PendingHealReceiptPreflight::Rejected;
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::KeepPending);
+
+    // Only positive live preflight can advance this exact pending proposal.
+    evidence.corePreflight = PendingHealReceiptPreflight::Accepted;
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::Start);
+
+    // A contradictory fact always dominates a stale/positive preflight result.
+    evidence.validLiveRecipient = false;
+    assert(EvaluatePendingHealReceipt(evidence) ==
+        PendingHealReceiptDecision::Reject);
+}
+
 void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()
 {
     using namespace PartyBotEngine;
@@ -15343,6 +15380,7 @@ int main() {
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
+    TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();
     TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation();

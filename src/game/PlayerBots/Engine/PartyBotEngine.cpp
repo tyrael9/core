@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "PartyCoordinator.h"
 #include "ThreatBudgetPolicy.h"
 #include <algorithm>
 #include <cmath>
@@ -6,6 +7,18 @@
 #include <limits>
 #include <utility>
 namespace PartyBotEngine {
+bool NotifyTargetRemovedFromMap(
+    std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t targetGuid)
+{
+    if (!groupId || !targetGuid)
+        return false;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    return coordinator && coordinator->ReleaseReservationsForTarget(targetGuid);
+}
+
 void PartyBotEngine::AddStrategy(std::shared_ptr<Strategy> strategy) {
     if (strategy) m_strategies.push_back(std::move(strategy));
 }

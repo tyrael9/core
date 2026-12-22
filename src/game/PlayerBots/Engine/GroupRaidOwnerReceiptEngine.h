@@ -7,6 +7,29 @@
 
 namespace PartyBotEngine {
 
+// Pure value fence shared by Pending and InFlight owner receipt paths. This
+// verifies that a copied authority row still belongs to the exact current
+// Group membership, owner binding and source-observation horizon. It never
+// resolves Core objects or treats absent Map facts as a terminal result.
+inline bool IsCurrentOwnerAssignmentReceipt(
+    GroupRaid::AuthorizedAssignment const& assignment,
+    GroupRaid::GroupIdentity const& expectedGroup,
+    GroupRaid::MembershipGeneration expectedMembership,
+    GroupRaid::Guid expectedOwnerGuid,
+    GroupRaid::MemberBindingGeneration expectedOwnerBinding,
+    GroupRaid::ObservationEpoch currentObservationEpoch)
+{
+    GroupRaid::AssignmentRecord const& lifecycle = assignment.lifecycle;
+    return expectedGroup.IsValid() && expectedMembership.IsValid() &&
+        expectedOwnerGuid && expectedOwnerBinding.IsValid() &&
+        currentObservationEpoch.IsValid() && assignment.slot.subjectGuid &&
+        lifecycle.IsValid() && lifecycle.ownerGuid == expectedOwnerGuid &&
+        lifecycle.group == expectedGroup &&
+        lifecycle.membership == expectedMembership &&
+        assignment.ownerBinding == expectedOwnerBinding &&
+        lifecycle.sourceObservationEpoch.value <= currentObservationEpoch.value;
+}
+
 // This adapter is the Engine-owned registry boundary for addressed owner
 // receipts. Hosts supply only Group/owner identity and the current tick; no
 // authority or registry handle escapes into the owning-Map host.

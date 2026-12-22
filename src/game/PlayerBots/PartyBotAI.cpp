@@ -528,6 +528,8 @@ namespace
                 bool const foundObservedRecipient =
                     PartyBotEngine::CopyUniqueGroupRaidObservationMember(
                         currentObservation, recipientGuid, observedRecipient);
+                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
+                    snapshot.FindMember(recipientGuid);
                 PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
                     PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
                         actor->GetClass() == CLASS_PRIEST,
@@ -538,8 +540,6 @@ namespace
                 if (!snapshotEvidence.sameOwningPartition)
                     continue; // the Group authority reconciles Map/instance/lifetime changes
 
-                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
-                    snapshot.FindMember(recipientGuid);
                 Unit* const recipientUnit = actor->GetMap()->GetUnit(
                     ObjectGuid(recipientGuid));
                 Player* const recipient = recipientUnit

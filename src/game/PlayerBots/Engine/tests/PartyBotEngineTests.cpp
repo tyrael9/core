@@ -6287,6 +6287,65 @@ void TestClosingEncounterClearsInFlightHealAndThreatReservations()
     assert(coordinator->GetReservedAmount(ReservationType::Heal, targetGuid, 0, 1600) == 17);
 }
 
+void TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    Fixture fixture;
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    AuthorizedAssignment assigned;
+    std::uint32_t const nowMs = 1400u;
+    assert(PublishDirectHealAssignmentFixture(
+        fixture, 22003u, 2061u, 73302u, 54u, 79u, nowMs,
+        authority, assigned));
+
+    GroupIdentity const group = assigned.lifecycle.group;
+    MembershipGeneration const membership = assigned.lifecycle.membership;
+    Guid const ownerGuid = fixture.bot.guid;
+    MemberBindingGeneration const binding = assigned.ownerBinding;
+    ObservationEpoch const sourceEpoch = assigned.lifecycle.sourceObservationEpoch;
+    assert(IsCurrentOwnerAssignmentReceipt(
+        assigned, group, membership, ownerGuid, binding, sourceEpoch));
+
+    GroupIdentity wrongGroup = group;
+    ++wrongGroup.generation;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        assigned, wrongGroup, membership, ownerGuid, binding, sourceEpoch));
+
+    MembershipGeneration wrongMembership = membership;
+    ++wrongMembership.value;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        assigned, group, wrongMembership, ownerGuid, binding, sourceEpoch));
+
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        assigned, group, membership, ownerGuid + 1u, binding, sourceEpoch));
+
+    MemberBindingGeneration wrongBinding = binding;
+    ++wrongBinding.value;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        assigned, group, membership, ownerGuid, wrongBinding, sourceEpoch));
+
+    ObservationEpoch invalidEpoch;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        assigned, group, membership, ownerGuid, binding, invalidEpoch));
+
+    AuthorizedAssignment futureSource = assigned;
+    ++futureSource.lifecycle.sourceObservationEpoch.value;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        futureSource, group, membership, ownerGuid, binding, sourceEpoch));
+
+    AuthorizedAssignment invalidAssignment = assigned;
+    invalidAssignment.lifecycle.id.value = 0;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        invalidAssignment, group, membership, ownerGuid, binding, sourceEpoch));
+
+    AuthorizedAssignment missingSubject = assigned;
+    missingSubject.slot.subjectGuid = 0;
+    assert(!IsCurrentOwnerAssignmentReceipt(
+        missingSubject, group, membership, ownerGuid, binding, sourceEpoch));
+}
+
 void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
 {
     using namespace PartyBotEngine;
@@ -15523,6 +15582,7 @@ int main() {
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
+    TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();

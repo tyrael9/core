@@ -5393,6 +5393,8 @@ void TestEngineActionAttemptAndResultTrace()
     assert(firstAttempt.stage == EngineActionTraceStage::Attempt);
     assert(firstAttempt.actionId != 0);
     assert(firstAttempt.actionId == firstResult.actionId);
+    assert(firstAttempt.encounterId == started.encounterId);
+    assert(firstResult.encounterId == started.encounterId);
     assert(firstAttempt.actionName == std::string("engine_heal"));
     assert(firstAttempt.targetGuid == 22 && firstAttempt.spellId == 2050);
     assert(firstAttempt.attempted && firstAttempt.result == ActionResult::NotAttempted);
@@ -5403,6 +5405,8 @@ void TestEngineActionAttemptAndResultTrace()
     assert(secondAttempt.stage == EngineActionTraceStage::Attempt);
     assert(secondAttempt.actionId != 0 && secondAttempt.actionId != firstAttempt.actionId);
     assert(secondAttempt.actionId == secondResult.actionId);
+    assert(secondAttempt.encounterId == started.encounterId);
+    assert(secondResult.encounterId == started.encounterId);
     assert(secondAttempt.actionName == std::string("engine_move"));
     assert(secondAttempt.targetGuid == 44);
     assert(secondAttempt.attempted);

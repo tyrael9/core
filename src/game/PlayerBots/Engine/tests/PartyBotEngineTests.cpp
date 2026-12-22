@@ -6447,26 +6447,25 @@ void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
         nowMs, inFlightRows));
     assert(inFlightRows.size() == 1u);
 
-    AssignmentEvent renew;
-    renew.kind = AssignmentEventKind::RenewLease;
-    renew.group = assigned.lifecycle.group;
-    renew.membership = assigned.lifecycle.membership;
-    renew.hasEncounter = assigned.lifecycle.hasEncounter;
-    renew.encounter = assigned.lifecycle.encounter;
-    renew.id = assigned.lifecycle.id;
-    renew.generation = assigned.lifecycle.generation;
-    renew.actorGuid = fixture.bot.guid;
-    renew.actorBinding = assigned.ownerBinding;
-    renew.nowMs = nowMs + 10u;
-    renew.leaseUntilMs = nowMs + 3000u;
+    AssignmentEvent interrupt;
+    interrupt.kind = AssignmentEventKind::Interrupt;
+    interrupt.group = assigned.lifecycle.group;
+    interrupt.membership = assigned.lifecycle.membership;
+    interrupt.hasEncounter = assigned.lifecycle.hasEncounter;
+    interrupt.encounter = assigned.lifecycle.encounter;
+    interrupt.id = assigned.lifecycle.id;
+    interrupt.generation = assigned.lifecycle.generation;
+    interrupt.actorGuid = fixture.bot.guid;
+    interrupt.actorBinding = assigned.ownerBinding;
+    interrupt.nowMs = nowMs + 10u;
 
-    assert(ApplyGroupRaidOwnerAssignmentEvent(renew) == AuthorityResult::Accepted);
+    assert(ApplyGroupRaidOwnerAssignmentEvent(interrupt) == AuthorityResult::Accepted);
     AuthorizedAssignment updated;
     assert(authority->CopyAssignment(assigned.lifecycle.id, updated));
-    assert(updated.lifecycle.expiresAtMs == renew.leaseUntilMs);
+    assert(updated.lifecycle.state == AssignmentState::Interrupted);
 
     // A stale Group identity fails closed rather than touching another shard.
-    AssignmentEvent stale = renew;
+    AssignmentEvent stale = interrupt;
     stale.group.generation++;
     assert(ApplyGroupRaidOwnerAssignmentEvent(stale) == AuthorityResult::OwnerUnavailable);
     // A stale higher generation must not retire/replace the active authority.

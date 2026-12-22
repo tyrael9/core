@@ -6447,27 +6447,20 @@ void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
         nowMs, inFlightRows));
     assert(inFlightRows.size() == 1u);
 
-    AssignmentEvent interrupt;
-    interrupt.kind = AssignmentEventKind::Interrupt;
-    interrupt.group = assigned.lifecycle.group;
-    interrupt.membership = assigned.lifecycle.membership;
-    interrupt.hasEncounter = assigned.lifecycle.hasEncounter;
-    interrupt.encounter = assigned.lifecycle.encounter;
-    interrupt.id = assigned.lifecycle.id;
-    interrupt.generation = assigned.lifecycle.generation;
-    interrupt.actorGuid = fixture.bot.guid;
-    interrupt.actorBinding = assigned.ownerBinding;
-    interrupt.nowMs = nowMs + 10u;
-
-    assert(ApplyGroupRaidOwnerAssignmentEvent(interrupt) == AuthorityResult::Accepted);
+    assert(ApplyGroupRaidOwnerAssignmentTransition(
+        assigned, nowMs + 10u, OwnerAssignmentTransition::Interrupt) ==
+        AuthorityResult::Accepted);
     AuthorizedAssignment updated;
     assert(authority->CopyAssignment(assigned.lifecycle.id, updated));
     assert(updated.lifecycle.state == AssignmentState::Interrupted);
 
-    // A stale Group identity fails closed rather than touching another shard.
-    AssignmentEvent stale = interrupt;
-    stale.group.generation++;
-    assert(ApplyGroupRaidOwnerAssignmentEvent(stale) == AuthorityResult::OwnerUnavailable);
+    // The Engine derives every event identity from the authorized row. A stale
+    // Group lifetime therefore fails closed without touching the live authority.
+    AuthorizedAssignment stale = assigned;
+    ++stale.lifecycle.group.generation;
+    assert(ApplyGroupRaidOwnerAssignmentTransition(
+        stale, nowMs + 11u, OwnerAssignmentTransition::Interrupt) ==
+        AuthorityResult::OwnerUnavailable);
     // A stale higher generation must not retire/replace the active authority.
     assert(GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(
         assigned.lifecycle.group) == authority);

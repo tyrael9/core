@@ -101,6 +101,20 @@ InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
     return InFlightAddOwnershipReceiptDecision::RenewLease;
 }
 
+GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
+    GroupRaid::AssignmentEvent const& event)
+{
+    using namespace GroupRaid;
+    if (!event.group.IsValid())
+        return AuthorityResult::InvalidGroup;
+
+    std::shared_ptr<GroupRaidAssignmentAuthority> const authority =
+        GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(event.group);
+    if (!authority)
+        return AuthorityResult::OwnerUnavailable;
+    return authority->ApplyEvent(event);
+}
+
 void PartyBotEngine::AddStrategy(std::shared_ptr<Strategy> strategy) {
     if (strategy) m_strategies.push_back(std::move(strategy));
 }

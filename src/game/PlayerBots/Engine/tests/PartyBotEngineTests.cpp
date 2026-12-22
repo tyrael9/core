@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "PartyCoordinator.h"
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
 #include "GroupRosterRegistry.h"
@@ -5613,6 +5614,60 @@ void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
     assert(!coordinator.ReleaseReservationsForTarget(0));
 }
 
+
+void TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard()
+{
+    std::uint32_t const groupId = 900101u;
+    std::uint32_t const otherGroupId = 900102u;
+    std::uint32_t const mapId = 33u;
+    std::uint32_t const otherMapId = 34u;
+    std::uint32_t const instanceId = 101u;
+    std::uint32_t const otherInstanceId = 102u;
+    Guid const targetGuid = 990001u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto reserveTarget = [targetGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator, Guid ownerGuid)
+    {
+        Reservation reservation;
+        reservation.type = ReservationType::CrowdControl;
+        reservation.targetGuid = targetGuid;
+        reservation.ownerGuid = ownerGuid;
+        reservation.expiresAtMs = 5000u;
+        reservation.spellId = 118u;
+        reservation.actionId = coordinator->NextActionId();
+        assert(reservation.actionId);
+        assert(coordinator->TryReserve(reservation, 1000u));
+    };
+
+    reserveTarget(exact, 990011u);
+    reserveTarget(otherMap, 990012u);
+    reserveTarget(otherInstance, 990013u);
+    reserveTarget(otherGroup, 990014u);
+
+    assert(NotifyTargetRemovedFromMap(groupId, mapId, instanceId, targetGuid));
+    assert(!exact->HasReservation(
+        ReservationType::CrowdControl, targetGuid, 0, 1100u));
+    assert(otherMap->HasReservation(
+        ReservationType::CrowdControl, targetGuid, 0, 1100u));
+    assert(otherInstance->HasReservation(
+        ReservationType::CrowdControl, targetGuid, 0, 1100u));
+    assert(otherGroup->HasReservation(
+        ReservationType::CrowdControl, targetGuid, 0, 1100u));
+
+    assert(!NotifyTargetRemovedFromMap(0, mapId, instanceId, targetGuid));
+    assert(!NotifyTargetRemovedFromMap(groupId, mapId, instanceId, 0));
+    assert(!NotifyTargetRemovedFromMap(900103u, mapId, instanceId, targetGuid));
+}
 
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
@@ -15189,6 +15244,7 @@ int main() {
     TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast();
     TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
+    TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

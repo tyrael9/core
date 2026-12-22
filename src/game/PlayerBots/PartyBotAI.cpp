@@ -254,20 +254,13 @@ namespace
         progress.receiptStage = 7;
 
         PartyBotEngine::Guid const ownerGuid = actor->GetObjectGuid().GetRawValue();
-        GroupRaidObservationMember const* observedOwner = nullptr;
-        for (GroupRaidObservationMember const& member : currentObservation.members)
-            if (member.rosterMember.guid == ownerGuid)
-            {
-                observedOwner = &member;
-                break;
-            }
-        if (!observedOwner ||
-            observedOwner->rosterMember.participantKind != GroupParticipantKind::Bot ||
-            !observedOwner->hasMapObservation ||
-            observedOwner->mapObservation.bindingGeneration != currentBinding ||
-            observedOwner->partition.mapId != actor->GetMapId() ||
-            observedOwner->partition.instanceId != actor->GetInstanceId())
+        GroupRaidObservationMember ownerObservation;
+        if (!PartyBotEngine::CopyCurrentGroupRaidOwnerObservation(
+                currentObservation, identity, currentRoster.membership,
+                ownerGuid, currentBinding, actor->GetMapId(),
+                actor->GetInstanceId(), ownerObservation))
         { progress.receiptStage = 8; return progress; }
+        GroupRaidObservationMember const* observedOwner = &ownerObservation;
         progress.receiptStage = 9;
 
         std::vector<AuthorizedAssignment> pending;

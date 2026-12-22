@@ -6323,6 +6323,94 @@ void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
         PendingHealReceiptDecision::Reject);
 }
 
+void TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics()
+{
+    using namespace PartyBotEngine;
+    InFlightHealReceiptEvidence evidence;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::Interrupt);
+
+    evidence.recipientAlive = true;
+    evidence.recipientAtFullHealth = true;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::Succeed);
+    evidence.hasExecutionAction = true;
+    evidence.supportedHealer = true;
+    evidence.matchingSpellProfile = true;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::RequestCorePreflight);
+
+    evidence.sameHealAlreadyCasting = true;
+    evidence.botBusy = true;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::RenewLease);
+    evidence.sameHealAlreadyCasting = false;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::KeepPending);
+    evidence.botBusy = false;
+    evidence.corePreflight = InFlightHealReceiptPreflight::Rejected;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::KeepPending);
+    evidence.corePreflight = InFlightHealReceiptPreflight::Accepted;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::RenewLease);
+
+    evidence.supportedHealer = false;
+    assert(EvaluateInFlightHealReceipt(evidence) ==
+        InFlightHealReceiptDecision::Interrupt);
+}
+
+void TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject()
+{
+    using namespace PartyBotEngine;
+    PendingAddOwnershipReceiptEvidence evidence;
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::KeepPending);
+    evidence.ownerOrTargetRefutesAssignment = true;
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::KeepPending);
+    evidence.completeOwnerPreflight = true;
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::Reject);
+    evidence.ownsObservedVictim = true;
+    assert(EvaluatePendingAddOwnershipReceipt(evidence) ==
+        PendingAddOwnershipReceiptDecision::Start);
+}
+
+void TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules()
+{
+    using namespace PartyBotEngine;
+    InFlightAddOwnershipReceiptEvidence evidence;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
+    evidence.targetResolvedOnOwningMap = true;
+    evidence.targetAlive = false;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::Succeed);
+
+    evidence.targetAlive = true;
+    evidence.victimDrifted = true;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::Interrupt);
+    evidence.victimDrifted = false;
+    evidence.hostilesComplete = true;
+    evidence.hostileAlive = true;
+    evidence.hostileCrowdControlProtected = true;
+    evidence.snapshotOwnerInCombat = true;
+    evidence.snapshotOwnerVictimMatches = true;
+    evidence.mapOwnerInCombat = true;
+    evidence.mapOwnerVictimMatches = true;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
+    evidence.hostileCrowdControlProtected = false;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::RenewLease);
+
+    evidence.mapOwnerVictimMatches = false;
+    assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
+        InFlightAddOwnershipReceiptDecision::KeepPending);
+}
+
 void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()
 {
     using namespace PartyBotEngine;
@@ -15381,6 +15469,9 @@ int main() {
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
+    TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
+    TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();
+    TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules();
     TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();
     TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation();

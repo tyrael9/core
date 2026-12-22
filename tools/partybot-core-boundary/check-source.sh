@@ -6350,10 +6350,12 @@ if grep -nE 'GroupRaidAssignmentAuthorityRegistry|AssignmentEvent|ApplyEvent\(' 
     exit 1
 fi
 if ! grep -Fq 'struct GroupRaidAssignmentTerminalReceipt' "$core_spell_terminal_header" ||
-   ! grep -Fq 'event.groupRaidAssignment.groupId = m_pendingGroupRaidCoreGroupId' <<<"$spell_terminal_host_block" ||
-   ! grep -Fq 'event.groupRaidAssignment.ownerBindingGeneration = m_pendingGroupRaidOwnerBindingGeneration' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'GroupRaidAssignmentTerminalReceipt& receipt = event.groupRaidAssignment' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'receipt.groupId = m_pendingGroupRaidCoreGroupId' <<<"$spell_terminal_host_block" ||
+   ! grep -Fq 'receipt.ownerBindingGeneration = m_pendingGroupRaidOwnerBindingGeneration' <<<"$spell_terminal_host_block" ||
    ! grep -Fq 'GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(identity)' <<<"$spell_terminal_engine_block" ||
    ! grep -Fq 'authority->ApplyEvent(terminal)' <<<"$spell_terminal_engine_block" ||
+   ! grep -Fq 'terminalKindKnown = false' <<<"$spell_terminal_engine_block" ||
    ! grep -Fq 'TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine' "$partybot_engine_tests"; then
     echo "::error::Group/Raid spell terminal must cross the Host boundary as a detached receipt and be applied/tested by Engine."
     exit 1

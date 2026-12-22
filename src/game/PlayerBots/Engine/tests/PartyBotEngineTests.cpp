@@ -6537,6 +6537,153 @@ void TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed()
     assert(copied.rosterMember.guid == 0u);
 }
 
+void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    Fixture fixture;
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority;
+    AuthorizedAssignment assignment;
+    std::uint32_t const nowMs = 1700u;
+    Guid const recipientGuid = 22006u;
+    assert(PublishDirectHealAssignmentFixture(
+        fixture, recipientGuid, 2061u, 22007u, 82u, 57u, nowMs,
+        authority, assignment));
+
+    GroupRaidObservation const observation = fixture.snapshot.groupRaidObservation;
+    GroupRaidObservationMember ownerObservation;
+    GroupRaidObservationMember recipientObservation;
+    assert(CopyUniqueGroupRaidObservationMember(
+        observation, fixture.bot.guid, ownerObservation));
+    assert(CopyUniqueGroupRaidObservationMember(
+        observation, recipientGuid, recipientObservation));
+
+    PartyMemberSnapshot botSnapshot = fixture.bot;
+    botSnapshot.roleId = static_cast<std::uint8_t>(PartyRole::Healer);
+    PartyMemberSnapshot recipientSnapshot;
+    recipientSnapshot.guid = recipientGuid;
+    recipientSnapshot.mapId = fixture.snapshot.mapId;
+    recipientSnapshot.instanceId = fixture.snapshot.instanceId;
+    recipientSnapshot.health = 50u;
+    recipientSnapshot.maxHealth = 100u;
+    recipientSnapshot.online = true;
+    recipientSnapshot.alive = true;
+
+    OwnerHealReceiptSnapshotEvidence evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(evidence.sameOwningPartition);
+    assert(evidence.supportedHealer);
+    assert(evidence.validSpellProfile);
+    assert(evidence.validRecipientSnapshot);
+    assert(evidence.matchingSpellProfile);
+    assert(!evidence.sameHealAlreadyCasting);
+    assert(!evidence.botBusy);
+
+    // A repeated spell row is not safe for Pending receipt, but the InFlight
+    // exact-profile predicate retains its historical any-matching-row semantics.
+    botSnapshot.directHealSpells.push_back(botSnapshot.directHealSpells.front());
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validSpellProfile);
+    assert(evidence.matchingSpellProfile);
+
+    // The two snapshot-derived busy facts are independent and exact-target aware.
+    botSnapshot.currentSpellId = assignment.healSpellId;
+    botSnapshot.currentSpellTargetGuid = recipientGuid;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(evidence.botBusy);
+    assert(evidence.sameHealAlreadyCasting);
+    botSnapshot.currentSpellTargetGuid = recipientGuid + 1u;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(evidence.botBusy);
+    assert(!evidence.sameHealAlreadyCasting);
+
+    // Partition freshness and identity are fail-closed; no snapshot health fact
+    // may compensate for an absent, partial, cross-Map or stale-lifetime row.
+    GroupRaidObservationMember crossMapRecipient = recipientObservation;
+    ++crossMapRecipient.partition.mapId;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, crossMapRecipient,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.sameOwningPartition);
+    assert(!evidence.validRecipientSnapshot);
+    GroupRaidObservationMember staleLifetimeRecipient = recipientObservation;
+    ++staleLifetimeRecipient.partition.lifetimeGeneration;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, staleLifetimeRecipient,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.sameOwningPartition);
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, false, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.sameOwningPartition);
+
+    // Recipient snapshot health/online/alive and class/role/profile identity are
+    // all detached facts. None of these checks needs a live Core pointer.
+    PartyMemberSnapshot invalidRecipient = recipientSnapshot;
+    invalidRecipient.health = invalidRecipient.maxHealth;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &invalidRecipient, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validRecipientSnapshot);
+    invalidRecipient = recipientSnapshot;
+    invalidRecipient.mapId += 1u;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &invalidRecipient, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validRecipientSnapshot);
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        false, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.supportedHealer);
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, false, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.supportedHealer);
+    botSnapshot.roleId = static_cast<std::uint8_t>(PartyRole::Tank);
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.supportedHealer);
+
+    GroupRaidObservationMember incompleteOwner = ownerObservation;
+    incompleteOwner.mapObservation.validFields &=
+        ~static_cast<std::uint32_t>(MemberFieldHealSpellProfiles);
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, incompleteOwner, true, recipientObservation,
+        botSnapshot, &recipientSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.supportedHealer);
+
+    AuthorizedAssignment oversizedCoverage = assignment;
+    oversizedCoverage.healCoverageAmount = 1000u;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        true, true, ownerObservation, true, recipientObservation,
+        fixture.bot, &recipientSnapshot, oversizedCoverage,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.validSpellProfile);
+    assert(!evidence.matchingSpellProfile);
+}
+
 void TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes()
 {
     using namespace PartyBotEngine;
@@ -15776,6 +15923,7 @@ int main() {
     TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();
     TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();
     TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();
+    TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();

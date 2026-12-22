@@ -6380,3 +6380,26 @@ if [[ "$recipient_copy_calls" != "2" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: recipient-row copies are Engine-owned; Pending/InFlight evidence gates and owning-Map Core checks remain in the host."
+
+# Pending and InFlight Heal receipts consume one Engine-owned composition of
+# snapshot/profile/partition facts. Core Host retains live Player/Group checks
+# and authoritative CanCastDirectHeal preflight only.
+heal_receipt_host_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
+heal_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+heal_snapshot_fact_calls="$(grep -Fc 'BuildOwnerHealReceiptSnapshotEvidence(' <<<"$heal_receipt_host_block" || true)"
+if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
+   grep -Fq 'for (PartyBotEngine::DirectHealSpellSnapshot const& profile :' <<<"$heal_receipt_host_block" ||
+   grep -Fq 'observedOwner->mapObservation.isHealerBot' <<<"$heal_receipt_host_block" ||
+   grep -Fq 'MemberFieldHealSpellProfiles' <<<"$heal_receipt_host_block" ||
+   grep -Fq 'MemberFieldHealerIdentity' <<<"$heal_receipt_host_block" ||
+   grep -Fq 'observedRecipient.partition.' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'struct OwnerHealReceiptSnapshotEvidence' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'PartyMemberSnapshot const* recipientSnapshot' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'CanCastDirectHeal(' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'recipient->GetGroup() != coreGroup' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'coreGroup->IsMember(' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests"; then
+    echo "::error::Heal receipt snapshot facts must be composed in Engine while live owning-Map recipient/Group checks and Core preflight remain in Host."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Heal snapshot/profile/partition evidence is Engine-owned; live Core resolution, Group membership and cast preflight remain Map-local."

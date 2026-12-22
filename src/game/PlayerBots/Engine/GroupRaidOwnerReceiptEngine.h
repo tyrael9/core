@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_GROUP_RAID_OWNER_RECEIPT_ENGINE_H
 
 #include "GroupRaidAssignmentAuthority.h"
+#include "PartySnapshot.h"
 #include "GroupRaidObservationRegistry.h"
 #include "GroupRosterRegistry.h"
 
@@ -61,6 +62,94 @@ inline bool CopyUniqueGroupRaidObservationMember(
 
     output = *matched;
     return true;
+}
+
+// Detached evidence derived only from the published Group/Raid and Bot snapshots.
+// The caller remains responsible for live Core recipient resolution, actual Group
+// membership, and owning-Map Core preflight. No Core objects cross this helper.
+struct OwnerHealReceiptSnapshotEvidence
+{
+    bool sameOwningPartition = false;
+    bool supportedHealer = false;
+    bool validSpellProfile = false;
+    bool validRecipientSnapshot = false;
+    bool matchingSpellProfile = false;
+    bool sameHealAlreadyCasting = false;
+    bool botBusy = false;
+};
+
+inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
+    bool actorIsPriestClass,
+    bool botSnapshotIsPriestClass,
+    GroupRaid::GroupRaidObservationMember const& observedOwner,
+    bool foundObservedRecipient,
+    GroupRaid::GroupRaidObservationMember const& observedRecipient,
+    PartyMemberSnapshot const& botSnapshot,
+    PartyMemberSnapshot const* recipientSnapshot,
+    GroupRaid::AuthorizedAssignment const& assignment,
+    std::uint32_t actorMapId,
+    std::uint32_t actorInstanceId)
+{
+    OwnerHealReceiptSnapshotEvidence evidence;
+
+    evidence.sameOwningPartition = foundObservedRecipient &&
+        observedRecipient.completeness == GroupRaid::ObservationCompleteness::Complete &&
+        observedRecipient.hasMapObservation &&
+        observedRecipient.partition.mapId == observedOwner.partition.mapId &&
+        observedRecipient.partition.instanceId == observedOwner.partition.instanceId &&
+        observedRecipient.partition.lifetimeGeneration ==
+            observedOwner.partition.lifetimeGeneration &&
+        observedRecipient.partition.mapId == actorMapId &&
+        observedRecipient.partition.instanceId == actorInstanceId &&
+        (observedRecipient.mapObservation.validFields &
+            GroupRaid::MemberFieldHealthResources);
+
+    evidence.supportedHealer = actorIsPriestClass && botSnapshotIsPriestClass &&
+        botSnapshot.roleId == static_cast<std::uint8_t>(PartyRole::Healer) &&
+        observedOwner.mapObservation.isHealerBot &&
+        (observedOwner.mapObservation.validFields &
+            GroupRaid::MemberFieldHealerIdentity) &&
+        (observedOwner.mapObservation.validFields &
+            GroupRaid::MemberFieldHealSpellProfiles);
+
+    DirectHealSpellSnapshot const* uniqueProfile = nullptr;
+    std::size_t matchingProfiles = 0;
+    for (DirectHealSpellSnapshot const& profile : botSnapshot.directHealSpells)
+        if (profile.spellId == assignment.healSpellId && profile.baseHealing &&
+            profile.supportedSingleTargetDirect)
+        {
+            uniqueProfile = &profile;
+            ++matchingProfiles;
+        }
+
+    evidence.validSpellProfile = matchingProfiles == 1u && uniqueProfile &&
+        uniqueProfile->manaCost == assignment.healManaCost &&
+        uniqueProfile->castTimeMs == assignment.healCastTimeMs &&
+        assignment.healCoverageAmount <= uniqueProfile->baseHealing;
+
+    evidence.validRecipientSnapshot = evidence.sameOwningPartition &&
+        recipientSnapshot && recipientSnapshot->online && recipientSnapshot->alive &&
+        recipientSnapshot->maxHealth &&
+        recipientSnapshot->health < recipientSnapshot->maxHealth &&
+        recipientSnapshot->mapId == actorMapId &&
+        recipientSnapshot->instanceId == actorInstanceId;
+
+    for (DirectHealSpellSnapshot const& profile : botSnapshot.directHealSpells)
+        if (profile.spellId == assignment.healSpellId && profile.baseHealing &&
+            profile.supportedSingleTargetDirect &&
+            profile.manaCost == assignment.healManaCost &&
+            profile.castTimeMs == assignment.healCastTimeMs &&
+            assignment.healCoverageAmount <= profile.baseHealing)
+        {
+            evidence.matchingSpellProfile = true;
+            break;
+        }
+
+    evidence.sameHealAlreadyCasting =
+        botSnapshot.currentSpellId == assignment.healSpellId &&
+        botSnapshot.currentSpellTargetGuid == assignment.slot.subjectGuid;
+    evidence.botBusy = botSnapshot.currentSpellId != 0;
+    return evidence;
 }
 
 // Copy the addressed Bot's current owner row out of a Group/Raid value

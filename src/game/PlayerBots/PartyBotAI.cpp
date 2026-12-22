@@ -318,52 +318,17 @@ namespace
                 Player* const recipient = recipientUnit
                     ? recipientUnit->ToPlayer() : nullptr;
 
-                bool const sameOwningPartition = foundObservedRecipient &&
-                    observedRecipient.completeness == ObservationCompleteness::Complete &&
-                    observedRecipient.hasMapObservation &&
-                    observedRecipient.partition.mapId == observedOwner->partition.mapId &&
-                    observedRecipient.partition.instanceId == observedOwner->partition.instanceId &&
-                    observedRecipient.partition.lifetimeGeneration ==
-                        observedOwner->partition.lifetimeGeneration &&
-                    observedRecipient.partition.mapId == actor->GetMapId() &&
-                    observedRecipient.partition.instanceId == actor->GetInstanceId() &&
-                    (observedRecipient.mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealthResources);
-
-                bool const supportedHealer =
-                    actor->GetClass() == CLASS_PRIEST &&
-                    botSnapshot.classId == CLASS_PRIEST &&
-                    botSnapshot.roleId == static_cast<std::uint8_t>(
-                        PartyBotEngine::PartyRole::Healer) &&
-                    observedOwner->mapObservation.isHealerBot &&
-                    (observedOwner->mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
-                    (observedOwner->mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
-
-                PartyBotEngine::DirectHealSpellSnapshot const* assignedSpell = nullptr;
-                std::size_t matchingSpells = 0;
-                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
-                         botSnapshot.directHealSpells)
-                    if (profile.spellId == assignment.healSpellId &&
-                        profile.baseHealing && profile.supportedSingleTargetDirect)
-                    {
-                        assignedSpell = &profile;
-                        ++matchingSpells;
-                    }
-
-                bool const validSpellProfile = matchingSpells == 1u &&
-                    assignedSpell &&
-                    assignedSpell->manaCost == assignment.healManaCost &&
-                    assignedSpell->castTimeMs == assignment.healCastTimeMs &&
-                    assignment.healCoverageAmount <= assignedSpell->baseHealing;
-
-                bool const validRecipientSnapshot = sameOwningPartition &&
-                    recipientSnapshot && recipientSnapshot->online &&
-                    recipientSnapshot->alive && recipientSnapshot->maxHealth &&
-                    recipientSnapshot->health < recipientSnapshot->maxHealth &&
-                    recipientSnapshot->mapId == actor->GetMapId() &&
-                    recipientSnapshot->instanceId == actor->GetInstanceId();
+                PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
+                    PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
+                        actor->GetClass() == CLASS_PRIEST,
+                        botSnapshot.classId == CLASS_PRIEST,
+                        *observedOwner, foundObservedRecipient, observedRecipient,
+                        botSnapshot, recipientSnapshot, assignment,
+                        actor->GetMapId(), actor->GetInstanceId());
+                bool const sameOwningPartition = snapshotEvidence.sameOwningPartition;
+                bool const supportedHealer = snapshotEvidence.supportedHealer;
+                bool const validSpellProfile = snapshotEvidence.validSpellProfile;
+                bool const validRecipientSnapshot = snapshotEvidence.validRecipientSnapshot;
 
                 bool const validLiveRecipient = recipient && recipientUnit == recipient &&
                     recipient->IsInWorld() && recipient->IsAlive() &&
@@ -377,7 +342,7 @@ namespace
                     (validSpellProfile ? (1u << 2) : 0u) |
                     (validRecipientSnapshot ? (1u << 3) : 0u) |
                     (validLiveRecipient ? (1u << 4) : 0u) |
-                    (botSnapshot.currentSpellId ? 0u : (1u << 5));
+                    (snapshotEvidence.botBusy ? 0u : (1u << 5));
                 progress.healDecisionStage = 3u; // all local evidence evaluated
                 progress.healRejectEvidenceMask =
                     (!supportedHealer ? (1u << 0) : 0u) |
@@ -393,7 +358,7 @@ namespace
                 healEvidence.validSpellProfile = validSpellProfile;
                 healEvidence.validRecipientSnapshot = validRecipientSnapshot;
                 healEvidence.validLiveRecipient = validLiveRecipient;
-                healEvidence.botBusy = botSnapshot.currentSpellId != 0;
+                healEvidence.botBusy = snapshotEvidence.botBusy;
 
                 PartyBotEngine::PendingHealReceiptDecision healDecision =
                     PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
@@ -563,15 +528,14 @@ namespace
                 bool const foundObservedRecipient =
                     PartyBotEngine::CopyUniqueGroupRaidObservationMember(
                         currentObservation, recipientGuid, observedRecipient);
-                if (!foundObservedRecipient ||
-                    observedRecipient.completeness != ObservationCompleteness::Complete ||
-                    !observedRecipient.hasMapObservation ||
-                    observedRecipient.partition.mapId != observedOwner->partition.mapId ||
-                    observedRecipient.partition.instanceId != observedOwner->partition.instanceId ||
-                    observedRecipient.partition.lifetimeGeneration !=
-                        observedOwner->partition.lifetimeGeneration ||
-                    !(observedRecipient.mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealthResources))
+                PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
+                    PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
+                        actor->GetClass() == CLASS_PRIEST,
+                        botSnapshot.classId == CLASS_PRIEST,
+                        *observedOwner, foundObservedRecipient, observedRecipient,
+                        botSnapshot, recipientSnapshot, assignment,
+                        actor->GetMapId(), actor->GetInstanceId());
+                if (!snapshotEvidence.sameOwningPartition)
                     continue; // the Group authority reconciles Map/instance/lifetime changes
 
                 PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
@@ -592,31 +556,10 @@ namespace
                     recipient->GetHealth() >= recipient->GetMaxHealth();
                 healEvidence.hasExecutionAction =
                     static_cast<bool>(assignment.lifecycle.executionActionId);
-                healEvidence.supportedHealer =
-                    actor->GetClass() == CLASS_PRIEST &&
-                    botSnapshot.classId == CLASS_PRIEST &&
-                    botSnapshot.roleId == static_cast<std::uint8_t>(
-                        PartyBotEngine::PartyRole::Healer) &&
-                    observedOwner->mapObservation.isHealerBot &&
-                    (observedOwner->mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealerIdentity) &&
-                    (observedOwner->mapObservation.validFields &
-                        PartyBotEngine::GroupRaid::MemberFieldHealSpellProfiles);
-                for (PartyBotEngine::DirectHealSpellSnapshot const& profile :
-                         botSnapshot.directHealSpells)
-                    if (profile.spellId == assignment.healSpellId &&
-                        profile.baseHealing && profile.supportedSingleTargetDirect &&
-                        profile.manaCost == assignment.healManaCost &&
-                        profile.castTimeMs == assignment.healCastTimeMs &&
-                        assignment.healCoverageAmount <= profile.baseHealing)
-                    {
-                        healEvidence.matchingSpellProfile = true;
-                        break;
-                    }
-                healEvidence.sameHealAlreadyCasting =
-                    botSnapshot.currentSpellId == assignment.healSpellId &&
-                    botSnapshot.currentSpellTargetGuid == recipientGuid;
-                healEvidence.botBusy = botSnapshot.currentSpellId != 0;
+                healEvidence.supportedHealer = snapshotEvidence.supportedHealer;
+                healEvidence.matchingSpellProfile = snapshotEvidence.matchingSpellProfile;
+                healEvidence.sameHealAlreadyCasting = snapshotEvidence.sameHealAlreadyCasting;
+                healEvidence.botBusy = snapshotEvidence.botBusy;
                 PartyBotEngine::InFlightHealReceiptDecision healDecision =
                     PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
                 if (healDecision ==

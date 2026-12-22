@@ -310,9 +310,6 @@ namespace
                 bool const foundObservedRecipient =
                     PartyBotEngine::CopyUniqueGroupRaidObservationMember(
                         currentObservation, assignment.slot.subjectGuid, observedRecipient);
-
-                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
-                    snapshot.FindMember(assignment.slot.subjectGuid);
                 Unit* const recipientUnit = actor->GetMap()->GetUnit(
                     ObjectGuid(assignment.slot.subjectGuid));
                 Player* const recipient = recipientUnit
@@ -320,10 +317,10 @@ namespace
 
                 PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
                     PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
-                        actor->GetClass() == CLASS_PRIEST,
+                        snapshot, actor->GetClass() == CLASS_PRIEST,
                         botSnapshot.classId == CLASS_PRIEST,
                         *observedOwner, foundObservedRecipient, observedRecipient,
-                        botSnapshot, recipientSnapshot, assignment,
+                        botSnapshot, assignment,
                         actor->GetMapId(), actor->GetInstanceId());
                 bool const sameOwningPartition = snapshotEvidence.sameOwningPartition;
                 bool const supportedHealer = snapshotEvidence.supportedHealer;
@@ -535,14 +532,12 @@ namespace
                 bool const foundObservedRecipient =
                     PartyBotEngine::CopyUniqueGroupRaidObservationMember(
                         currentObservation, recipientGuid, observedRecipient);
-                PartyBotEngine::PartyMemberSnapshot const* recipientSnapshot =
-                    snapshot.FindMember(recipientGuid);
                 PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
                     PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
-                        actor->GetClass() == CLASS_PRIEST,
+                        snapshot, actor->GetClass() == CLASS_PRIEST,
                         botSnapshot.classId == CLASS_PRIEST,
                         *observedOwner, foundObservedRecipient, observedRecipient,
-                        botSnapshot, recipientSnapshot, assignment,
+                        botSnapshot, assignment,
                         actor->GetMapId(), actor->GetInstanceId());
                 if (!snapshotEvidence.sameOwningPartition)
                     continue; // the Group authority reconciles Map/instance/lifetime changes
@@ -551,7 +546,7 @@ namespace
                     ObjectGuid(recipientGuid));
                 Player* const recipient = recipientUnit
                     ? recipientUnit->ToPlayer() : nullptr;
-                if (!recipientSnapshot || !recipient || recipientUnit != recipient ||
+                if (!snapshotEvidence.foundRecipientSnapshot || !recipient || recipientUnit != recipient ||
                     !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
                     recipient->GetGroup() != coreGroup ||
                     !coreGroup->IsMember(recipient->GetObjectGuid()))

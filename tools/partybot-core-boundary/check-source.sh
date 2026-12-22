@@ -6393,8 +6393,12 @@ if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
    grep -Fq 'MemberFieldHealSpellProfiles' <<<"$heal_receipt_host_block" ||
    grep -Fq 'MemberFieldHealerIdentity' <<<"$heal_receipt_host_block" ||
    grep -Fq 'observedRecipient.partition.' <<<"$heal_receipt_host_block" ||
+   grep -Fq 'snapshot.FindMember(' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'struct OwnerHealReceiptSnapshotEvidence' "$heal_receipt_engine_header" ||
-   ! grep -Fq 'PartyMemberSnapshot const* recipientSnapshot' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'bool foundRecipientSnapshot = false' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'PartySnapshot const& snapshot' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.FindMember(assignment.slot.subjectGuid)' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'snapshotEvidence.foundRecipientSnapshot' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'CanCastDirectHeal(' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'recipient->GetGroup() != coreGroup' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'coreGroup->IsMember(' <<<"$heal_receipt_host_block" ||

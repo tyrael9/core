@@ -72,6 +72,7 @@ struct OwnerHealReceiptSnapshotEvidence
     bool sameOwningPartition = false;
     bool supportedHealer = false;
     bool validSpellProfile = false;
+    bool foundRecipientSnapshot = false;
     bool validRecipientSnapshot = false;
     bool matchingSpellProfile = false;
     bool sameHealAlreadyCasting = false;
@@ -79,13 +80,13 @@ struct OwnerHealReceiptSnapshotEvidence
 };
 
 inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
+    PartySnapshot const& snapshot,
     bool actorIsPriestClass,
     bool botSnapshotIsPriestClass,
     GroupRaid::GroupRaidObservationMember const& observedOwner,
     bool foundObservedRecipient,
     GroupRaid::GroupRaidObservationMember const& observedRecipient,
     PartyMemberSnapshot const& botSnapshot,
-    PartyMemberSnapshot const* recipientSnapshot,
     GroupRaid::AuthorizedAssignment const& assignment,
     std::uint32_t actorMapId,
     std::uint32_t actorInstanceId)
@@ -131,6 +132,9 @@ inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
         uniqueProfile->castTimeMs == assignment.healCastTimeMs &&
         assignment.healCoverageAmount <= uniqueProfile->baseHealing;
 
+    PartyMemberSnapshot const* recipientSnapshot =
+        snapshot.FindMember(assignment.slot.subjectGuid);
+    evidence.foundRecipientSnapshot = recipientSnapshot != nullptr;
     evidence.validRecipientSnapshot = evidence.sameOwningPartition &&
         recipientSnapshot && recipientSnapshot->online && recipientSnapshot->alive &&
         recipientSnapshot->maxHealth &&

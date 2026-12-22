@@ -6569,25 +6569,45 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     recipientSnapshot.maxHealth = 100u;
     recipientSnapshot.online = true;
     recipientSnapshot.alive = true;
+    PartySnapshot snapshotWithRecipient = fixture.snapshot;
+    snapshotWithRecipient.members.push_back(recipientSnapshot);
 
     OwnerHealReceiptSnapshotEvidence evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(evidence.sameOwningPartition);
     assert(evidence.supportedHealer);
     assert(evidence.validSpellProfile);
     assert(evidence.validRecipientSnapshot);
+    assert(evidence.foundRecipientSnapshot);
     assert(evidence.matchingSpellProfile);
     assert(!evidence.sameHealAlreadyCasting);
     assert(!evidence.botBusy);
+
+    // Engine owns the GUID lookup. Full-health remains "found" even though it
+    // is not a Pending-valid recipient, preserving InFlight's existing success gate.
+    PartySnapshot missingRecipientSnapshot = snapshotWithRecipient;
+    missingRecipientSnapshot.members.clear();
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        missingRecipientSnapshot, true, true, ownerObservation, true,
+        recipientObservation, botSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(!evidence.foundRecipientSnapshot && !evidence.validRecipientSnapshot);
+    PartySnapshot fullHealthSnapshot = snapshotWithRecipient;
+    fullHealthSnapshot.members.front().health = fullHealthSnapshot.members.front().maxHealth;
+    evidence = BuildOwnerHealReceiptSnapshotEvidence(
+        fullHealthSnapshot, true, true, ownerObservation, true,
+        recipientObservation, botSnapshot, assignment,
+        fixture.snapshot.mapId, fixture.snapshot.instanceId);
+    assert(evidence.foundRecipientSnapshot && !evidence.validRecipientSnapshot);
 
     // A repeated spell row is not safe for Pending receipt, but the InFlight
     // exact-profile predicate retains its historical any-matching-row semantics.
     botSnapshot.directHealSpells.push_back(botSnapshot.directHealSpells.front());
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validSpellProfile);
     assert(evidence.matchingSpellProfile);
@@ -6596,15 +6616,15 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     botSnapshot.currentSpellId = assignment.healSpellId;
     botSnapshot.currentSpellTargetGuid = recipientGuid;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(evidence.botBusy);
     assert(evidence.sameHealAlreadyCasting);
     botSnapshot.currentSpellTargetGuid = recipientGuid + 1u;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(evidence.botBusy);
     assert(!evidence.sameHealAlreadyCasting);
@@ -6614,28 +6634,28 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     GroupRaidObservationMember crossMapRecipient = recipientObservation;
     ++crossMapRecipient.partition.mapId;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, crossMapRecipient,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, crossMapRecipient,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.sameOwningPartition);
     assert(!evidence.validRecipientSnapshot);
     GroupRaidObservationMember partialRecipient = recipientObservation;
     partialRecipient.completeness = ObservationCompleteness::Partial;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, partialRecipient,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, partialRecipient,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.sameOwningPartition);
     GroupRaidObservationMember staleLifetimeRecipient = recipientObservation;
     ++staleLifetimeRecipient.partition.lifetimeGeneration;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, staleLifetimeRecipient,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, staleLifetimeRecipient,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.sameOwningPartition);
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, false, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, false, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.sameOwningPartition);
 
@@ -6643,46 +6663,50 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     // all detached facts. None of these checks needs a live Core pointer.
     PartyMemberSnapshot invalidRecipient = recipientSnapshot;
     invalidRecipient.health = invalidRecipient.maxHealth;
+    snapshotWithRecipient.members[0] = invalidRecipient;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &invalidRecipient, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validRecipientSnapshot);
     invalidRecipient = recipientSnapshot;
     invalidRecipient.online = false;
+    snapshotWithRecipient.members[0] = invalidRecipient;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &invalidRecipient, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validRecipientSnapshot);
     invalidRecipient = recipientSnapshot;
     invalidRecipient.alive = false;
+    snapshotWithRecipient.members[0] = invalidRecipient;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &invalidRecipient, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validRecipientSnapshot);
     invalidRecipient = recipientSnapshot;
     invalidRecipient.mapId += 1u;
+    snapshotWithRecipient.members[0] = invalidRecipient;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &invalidRecipient, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validRecipientSnapshot);
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        false, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, false, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.supportedHealer);
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, false, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, false, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.supportedHealer);
     botSnapshot.roleId = static_cast<std::uint8_t>(PartyRole::Tank);
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.supportedHealer);
 
@@ -6691,16 +6715,16 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     incompleteOwner.mapObservation.validFields &=
         ~static_cast<std::uint32_t>(MemberFieldHealSpellProfiles);
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, incompleteOwner, true, recipientObservation,
-        botSnapshot, &recipientSnapshot, assignment,
+        snapshotWithRecipient, true, true, incompleteOwner, true, recipientObservation,
+        botSnapshot, assignment,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.supportedHealer);
 
     AuthorizedAssignment oversizedCoverage = assignment;
     oversizedCoverage.healCoverageAmount = 1000u;
     evidence = BuildOwnerHealReceiptSnapshotEvidence(
-        true, true, ownerObservation, true, recipientObservation,
-        fixture.bot, &recipientSnapshot, oversizedCoverage,
+        snapshotWithRecipient, true, true, ownerObservation, true, recipientObservation,
+        fixture.bot, oversizedCoverage,
         fixture.snapshot.mapId, fixture.snapshot.instanceId);
     assert(!evidence.validSpellProfile);
     assert(!evidence.matchingSpellProfile);

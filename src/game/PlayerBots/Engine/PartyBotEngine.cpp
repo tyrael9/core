@@ -101,6 +101,49 @@ InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
     return InFlightAddOwnershipReceiptDecision::RenewLease;
 }
 
+GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentTransition(
+    GroupRaid::AuthorizedAssignment const& assignment,
+    std::uint32_t nowMs, OwnerAssignmentTransition transition)
+{
+    using namespace GroupRaid;
+
+    AssignmentEvent event;
+    switch (transition)
+    {
+        case OwnerAssignmentTransition::Reject:
+            event.kind = AssignmentEventKind::Reject;
+            break;
+        case OwnerAssignmentTransition::Start:
+            event.kind = AssignmentEventKind::Start;
+            break;
+        case OwnerAssignmentTransition::Succeed:
+            event.kind = AssignmentEventKind::Succeed;
+            break;
+        case OwnerAssignmentTransition::Interrupt:
+            event.kind = AssignmentEventKind::Interrupt;
+            break;
+        case OwnerAssignmentTransition::RenewLease:
+            event.kind = AssignmentEventKind::RenewLease;
+            event.leaseUntilMs = nowMs + MaxAssignmentLeaseDurationMs;
+            break;
+        default:
+            return AuthorityResult::LifecycleRejected;
+    }
+
+    // The authority-issued row is the only source for assignment and owner
+    // identity. The Host cannot mix fields from a different Group or binding.
+    event.group = assignment.lifecycle.group;
+    event.membership = assignment.lifecycle.membership;
+    event.hasEncounter = assignment.lifecycle.hasEncounter;
+    event.encounter = assignment.lifecycle.encounter;
+    event.id = assignment.lifecycle.id;
+    event.generation = assignment.lifecycle.generation;
+    event.actorGuid = assignment.lifecycle.ownerGuid;
+    event.actorBinding = assignment.ownerBinding;
+    event.nowMs = nowMs;
+    return ApplyGroupRaidOwnerAssignmentEvent(event);
+}
+
 GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
     GroupRaid::AssignmentEvent const& event)
 {

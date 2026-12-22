@@ -137,7 +137,7 @@ fi
 engine_action_observer_block="$(sed -n '/class EngineActionObserver/,/^};/p' "$decision_context")"
 partybot_action_observer_decl="$(sed -n '/void OnEngineActionEvent(/,/);/p' "$partybot_ai_header")"
 partybot_action_observer_impl="$(sed -n '/void PartyBotAI::OnEngineActionEvent(/,/^}/p' "$partybot_ai_source")"
-crowd_control_start_block="$(sed -n '/bool PartyBotAI::StartCrowdControl(/,/char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason/p' "$partybot_ai_source")"
+crowd_control_start_block="$(sed -n '/^bool PartyBotAI::StartCrowdControl(/,/^char const\* PartyBotAI::GetWarriorTauntPreflightRejectionReason/p' "$partybot_ai_source")"
 crowd_control_action="$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
 if grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$engine_action_observer_block" ||
    grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$partybot_action_observer_decl" ||

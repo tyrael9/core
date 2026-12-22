@@ -6537,6 +6537,71 @@ void TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed()
     assert(copied.rosterMember.guid == 0u);
 }
 
+void TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    PartySnapshot snapshot;
+    GroupIdentity expectedGroup;
+    expectedGroup.coreGroupId = 73u;
+    expectedGroup.generation = 19u;
+
+    snapshot.hasCompleteGroupRoster = true;
+    snapshot.hasGroupRaidObservation = true;
+    snapshot.groupIdentity = expectedGroup;
+    snapshot.groupRoster.group = expectedGroup;
+    snapshot.groupRoster.membership.value = 5u;
+    snapshot.groupRaidObservation.group = expectedGroup;
+    snapshot.groupRaidObservation.membership = snapshot.groupRoster.membership;
+    snapshot.groupRaidObservation.epoch.value = 11u;
+    snapshot.groupRaidObservation.completeness = ObservationCompleteness::Complete;
+
+    assert(HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot));
+    GroupRaidOwnerReceiptSnapshotIdentityEvidence evidence =
+        BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(snapshot, expectedGroup);
+    assert(evidence.matchesExpectedGroup);
+    assert(evidence.membership == snapshot.groupRoster.membership);
+    assert(evidence.observationEpoch == snapshot.groupRaidObservation.epoch);
+
+    // The early gate fails closed on absent or partial inputs before the Host
+    // attempts to resolve the live Group.
+    snapshot.hasCompleteGroupRoster = false;
+    assert(!HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot));
+    snapshot.hasCompleteGroupRoster = true;
+    snapshot.hasGroupRaidObservation = false;
+    assert(!HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot));
+    snapshot.hasGroupRaidObservation = true;
+    snapshot.groupRaidObservation.completeness = ObservationCompleteness::Partial;
+    assert(!HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot));
+    snapshot.groupRaidObservation.completeness = ObservationCompleteness::Complete;
+    snapshot.groupRaidObservation.epoch.value = 0u;
+    assert(!HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot));
+    snapshot.groupRaidObservation.epoch.value = 11u;
+
+    // Each published identity component is independently fenced against the
+    // exact live Group identity, including membership-generation equality.
+    snapshot.groupIdentity.generation += 1u;
+    assert(!BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+        snapshot, expectedGroup).matchesExpectedGroup);
+    snapshot.groupIdentity = expectedGroup;
+    snapshot.groupRoster.group.coreGroupId += 1u;
+    assert(!BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+        snapshot, expectedGroup).matchesExpectedGroup);
+    snapshot.groupRoster.group = expectedGroup;
+    snapshot.groupRaidObservation.group.generation += 1u;
+    assert(!BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+        snapshot, expectedGroup).matchesExpectedGroup);
+    snapshot.groupRaidObservation.group = expectedGroup;
+    snapshot.groupRaidObservation.membership.value += 1u;
+    assert(!BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+        snapshot, expectedGroup).matchesExpectedGroup);
+
+    GroupIdentity invalidGroup;
+    assert(!BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
+        snapshot, invalidGroup).matchesExpectedGroup);
+}
+
 void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
 {
     using namespace PartyBotEngine;
@@ -16073,6 +16138,7 @@ int main() {
     TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();
     TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();
     TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();
+    TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed();
     TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();

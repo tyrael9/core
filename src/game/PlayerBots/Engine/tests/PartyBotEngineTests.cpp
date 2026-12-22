@@ -6448,6 +6448,9 @@ void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
     AssignmentEvent stale = renew;
     stale.group.generation++;
     assert(ApplyGroupRaidOwnerAssignmentEvent(stale) == AuthorityResult::OwnerUnavailable);
+    // A stale higher generation must not retire/replace the active authority.
+    assert(GroupRaidAssignmentAuthorityRegistry::Instance().Acquire(
+        assigned.lifecycle.group) == authority);
 }
 
 void TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine()

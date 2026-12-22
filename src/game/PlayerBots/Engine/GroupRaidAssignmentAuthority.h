@@ -823,6 +823,19 @@ public:
         return entry.authority;
     }
 
+    // Read-only lookup for event delivery. Unlike Acquire(), it never creates
+    // an authority or advances the Group lifetime high-water mark.
+    std::shared_ptr<GroupRaidAssignmentAuthority> GetExisting(GroupIdentity group)
+    {
+        if (!group.IsValid())
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(group.coreGroupId);
+        if (it == m_entries.end() || it->second.generation != group.generation)
+            return std::shared_ptr<GroupRaidAssignmentAuthority>();
+        return it->second.authority;
+    }
+
     bool Retire(GroupIdentity group)
     {
         if (!group.IsValid())

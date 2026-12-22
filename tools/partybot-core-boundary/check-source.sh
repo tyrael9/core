@@ -139,9 +139,9 @@ partybot_action_observer_decl="$(sed -n '/void OnEngineActionEvent(/,/);/p' "$pa
 partybot_action_observer_impl="$(sed -n '/void PartyBotAI::OnEngineActionEvent(/,/^}/p' "$partybot_ai_source")"
 crowd_control_start_block="$(sed -n '/bool PartyBotAI::StartCrowdControl(/,/char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason/p' "$partybot_ai_source")"
 crowd_control_action="$ROOT/src/game/PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
-if grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$engine_action_observer_block" ||
-   grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$partybot_action_observer_decl" ||
-   grep -Eq 'DecisionContext|context\\.|coordinator\\.' <<<"$partybot_action_observer_impl" ||
+if grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$engine_action_observer_block" ||
+   grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$partybot_action_observer_decl" ||
+   grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$partybot_action_observer_impl" ||
    ! grep -Fq 'std::uint64_t encounterId = 0;' "$decision_context" ||
    ! grep -Fq 'event.encounterId = executionContext.coordinator.GetEncounterId();' "$engine_source" ||
    ! grep -Fq 'm_activeEngineActionEncounterId = event.encounterId;' <<<"$partybot_action_observer_impl" ||

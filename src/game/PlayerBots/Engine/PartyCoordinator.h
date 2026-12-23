@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #define MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #include "PartySnapshot.h"
+#include "ObservedDamageEvent.h"
 #include "HostileOwnership.h"
 #include "Formation.h"
 #include <memory>
@@ -34,32 +35,6 @@ struct PartyMemberStateChange
     std::uint32_t healthBefore = 0, healthAfter = 0;
     std::uint32_t maxHealthBefore = 0, maxHealthAfter = 0;
     bool wasAlive = false, isAlive = false;
-};
-
-// Actual post-mitigation health loss from Unit::DealDamage; historical only.
-struct ObservedDamageEvent
-{
-    Guid targetGuid = 0;
-    Guid attackerGuid = 0;
-    std::uint32_t damageAmount = 0;
-    std::uint32_t healthBefore = 0;
-    std::uint32_t healthAfter = 0;
-    std::uint32_t spellId = 0;
-    std::uint32_t occurredAtMs = 0;
-    std::uint8_t damageType = 0;
-    // Present only for ordinary melee DIRECT_DAMAGE events carrying Core CleanDamage.
-    std::uint32_t physicalMitigationAmount = 0, absorbedAmount = 0;
-    std::int32_t resistedAmount = 0;
-    bool mitigationDetailsKnown = false;
-    // Spell-direct CleanDamage carries absorb/resist, but no physical mitigation.
-    std::uint32_t spellAbsorbedAmount = 0;
-    std::int32_t spellResistedAmount = 0;
-    bool spellMitigationDetailsKnown = false;
-    // Real Aura::PeriodicTick CleanDamage absorb/resist, separate from direct spells.
-    std::uint32_t periodicAbsorbedAmount = 0;
-    std::int32_t periodicResistedAmount = 0;
-    bool periodicMitigationDetailsKnown = false;
-    std::uint32_t groupId = 0, mapId = 0, instanceId = 0;
 };
 
 struct EncounterHeartbeat

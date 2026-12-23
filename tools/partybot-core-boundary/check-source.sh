@@ -1693,6 +1693,137 @@ for relative_path in "${item_use_generic_files[@]}"; do
     fi
 done
 
+# The generic ItemUse event family transports only copied identities/scalars.
+# Keep the six callbacks and their Notify relays complete, strongly typed and
+# free of borrowed Player/Spell objects.
+item_use_runtime_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
+item_use_runtime_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+item_use_partybot_bridge="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+item_use_partybot_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+item_use_observer_interface="$(sed -n '/^class MapRuntimeObserver$/,/^};/p' "$item_use_runtime_header")"
+required_item_use_callbacks=(
+    "virtual void OnPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint64_t, std::uint32_t, std::uint32_t, std::uint8_t, std::uint8_t, std::uint8_t) {}"
+    "virtual void OnPlayerItemUseChildPreparing(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, CoreRuntime::SpellRuntimeId, std::uint8_t, std::uint32_t, bool) {}"
+    "virtual void OnPlayerItemUseSlotSkipped(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId, std::uint8_t) {}"
+    "virtual void OnPlayerItemUseDispatchFinished(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId) {}"
+    "virtual void OnPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool) {}"
+    "virtual void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&) {}"
+)
+for required in "\${required_item_use_callbacks[@]}"; do
+    if ! grep -Fq "$required" <<<"$item_use_observer_interface"; then
+        echo "::error::Generic MapRuntimeObserver is missing a value-only ItemUse callback: $required"
+        exit 1
+    fi
+done
+if grep -nE 'OnPlayerItemUse[^;]*(Player|Spell)[[:space:]]*[*&]' <<<"$item_use_observer_interface"; then
+    echo "::error::Generic ItemUse observer callbacks must not borrow Player or Spell objects."
+    exit 1
+fi
+
+required_item_use_notify_relays=(
+    "o.OnPlayerItemUseStarted(actorGuid,d,itemGuid,itemEntry,count,bag,slot,requestedSlot);"
+    "o.OnPlayerItemUseChildPreparing(actorGuid,d,identity,slot,spellId,triggered);"
+    "o.OnPlayerItemUseSlotSkipped(actorGuid,d,slot);"
+    "o.OnPlayerItemUseDispatchFinished(actorGuid,d);"
+    "o.OnPlayerItemUseChildFinished(actorGuid,identity,spellId,success,interrupted);"
+    "o.OnPlayerItemUseMutation(actorGuid,identity,event);"
+)
+for required in "\${required_item_use_notify_relays[@]}"; do
+    if ! grep -Fq "$required" "$item_use_runtime_source"; then
+        echo "::error::Generic MapRuntimeObserver Notify path is missing its ItemUse value relay: $required"
+        exit 1
+    fi
+done
+
+# Bridge correlation belongs to the Bot host. Every terminal/mutation must
+# re-resolve the actor GUID and validate the exact Map/Instance/lifetime/binding.
+item_use_started_block="$(sed -n '/^    void OnPlayerItemUseStarted(/,/^    void OnPlayerItemUseChildPreparing(/p' "$item_use_partybot_bridge")"
+item_use_child_prepare_block="$(sed -n '/^    void OnPlayerItemUseChildPreparing(/,/^    void OnPlayerItemUseSlotSkipped(/p' "$item_use_partybot_bridge")"
+item_use_slot_skipped_block="$(sed -n '/^    void OnPlayerItemUseSlotSkipped(/,/^    void OnPlayerItemUseDispatchFinished(/p' "$item_use_partybot_bridge")"
+item_use_dispatch_finished_block="$(sed -n '/^    void OnPlayerItemUseDispatchFinished(/,/^    void OnPlayerItemUseChildFinished(/p' "$item_use_partybot_bridge")"
+item_use_child_finished_block="$(sed -n '/^    void OnPlayerItemUseChildFinished(/,/^    void OnPlayerItemUseMutation(/p' "$item_use_partybot_bridge")"
+item_use_mutation_block="$(sed -n '/^    void OnPlayerItemUseMutation(/,/^    void OnWorldMapUpdateStarting(/p' "$item_use_partybot_bridge")"
+item_use_binding_helper="$(sed -n '/^    static bool IsCurrentItemUseBinding(/,/^    }/p' "$item_use_partybot_bridge")"
+for callback_block in \
+    "$item_use_started_block" \
+    "$item_use_child_prepare_block" \
+    "$item_use_slot_skipped_block" \
+    "$item_use_dispatch_finished_block" \
+    "$item_use_child_finished_block" \
+    "$item_use_mutation_block"; do
+    if [[ -z "$callback_block" ]] || ! grep -Fq "FindItemUseObserverActor(actorGuid)" <<<"$callback_block"; then
+        echo "::error::Every ItemUse bridge callback must resolve the actor from its detached GUID."
+        exit 1
+    fi
+done
+for callback_block in \
+    "$item_use_child_prepare_block" \
+    "$item_use_slot_skipped_block" \
+    "$item_use_dispatch_finished_block" \
+    "$item_use_child_finished_block" \
+    "$item_use_mutation_block"; do
+    if ! grep -Fq "IsCurrentItemUseBinding(player," <<<"$callback_block"; then
+        echo "::error::Every ItemUse child/terminal/mutation callback must verify its captured owner binding."
+        exit 1
+    fi
+done
+if [[ -z "$item_use_binding_helper" ]] ||
+   ! grep -Fq "player->GetObjectGuid().GetRawValue()!=value.actorGuid" <<<"$item_use_binding_helper" ||
+   ! grep -Fq "player->GetMapBindingGeneration()==value.mapBindingGeneration" <<<"$item_use_binding_helper" ||
+   ! grep -Fq "map->GetId()==value.mapId" <<<"$item_use_binding_helper" ||
+   ! grep -Fq "map->GetInstanceId()==value.instanceId" <<<"$item_use_binding_helper" ||
+   ! grep -Fq "map->GetLifetimeGeneration()==value.mapLifetimeGeneration" <<<"$item_use_binding_helper" ||
+   ! grep -Fq "value.mapBindingGeneration" <<<"$item_use_started_block" ||
+   ! grep -Fq "map->GetLifetimeGeneration()" <<<"$item_use_started_block"; then
+    echo "::error::ItemUse correlation must capture and revalidate actor, Map, Instance, Map lifetime and Player binding generations."
+    exit 1
+fi
+
+# Removing the Player from its Map must retire both dispatch and child rows for
+# that exact actor/Map lifetime; stale terminal events cannot bind after re-add.
+item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$item_use_partybot_bridge")"
+if [[ -z "$item_use_map_remove_block" ]] ||
+   ! grep -Fq "m_itemUseDispatches.begin()" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "m_itemUseChildren.begin()" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "it->second.actorGuid==actorGuid" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()" <<<"$item_use_map_remove_block"; then
+    echo "::error::Map removal must retire ItemUse dispatch/child correlation for the exact actor and Map lifetime."
+    exit 1
+fi
+
+# PartyBotAI consumes these callbacks as Engine tracker observations only.
+item_use_ai_preparing="$(sed -n '/^PartyBotEngine::ItemUseId PartyBotAI::OnItemUsePreparing(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_child_preparing="$(sed -n '/^PartyBotEngine::ItemUseChildId PartyBotAI::OnItemUseChildPreparing(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_slot_skipped="$(sed -n '/^void PartyBotAI::OnItemUseSlotSkipped(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_dispatch_finished="$(sed -n '/^void PartyBotAI::OnItemUseDispatchComplete(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_child_finished="$(sed -n '/^void PartyBotAI::OnItemUseChildFinished(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_mutation="$(sed -n '/^void PartyBotAI::OnItemUseMutation(/,/^}/p' "$item_use_partybot_ai")"
+item_use_ai_blocks=(
+    "$item_use_ai_preparing"
+    "$item_use_ai_child_preparing"
+    "$item_use_ai_slot_skipped"
+    "$item_use_ai_dispatch_finished"
+    "$item_use_ai_child_finished"
+    "$item_use_ai_mutation"
+)
+item_use_ai_calls=(
+    "m_partyBotEngine.BeginItemUse"
+    "m_partyBotEngine.RegisterItemUseChild"
+    "m_partyBotEngine.MarkItemUseSlotSkipped"
+    "m_partyBotEngine.CloseItemUseDispatch"
+    "m_partyBotEngine.RecordItemUseChildTerminal"
+    "m_partyBotEngine.RecordItemUseMutation"
+)
+for index in "\${!item_use_ai_blocks[@]}"; do
+    if [[ -z "\${item_use_ai_blocks[$index]}" ]] ||
+       ! grep -Fq "\${item_use_ai_calls[$index]}" <<<"\${item_use_ai_blocks[$index]}" ||
+       grep -nE 'DoCastSpell|CastSpell[[:space:]]*\(|Attack[[:space:]]*\(|MoveChase|MovePoint' <<<"\${item_use_ai_blocks[$index]}"; then
+        echo "::error::PartyBotAI ItemUse callbacks must update Engine tracker state without dispatching gameplay commands."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: all six ItemUse events are value-only, owner-binding fenced, and routed to Engine tracker state without Core command dispatch."
+
 # Live Core snapshot capture belongs to the host adapter, not the policy module.
 engine_snapshot_builder_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.h"
 engine_snapshot_builder_source="$ROOT/src/game/PlayerBots/Engine/PartySnapshotBuilder.cpp"

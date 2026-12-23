@@ -359,10 +359,9 @@ namespace
                 if (healDecision == PartyBotEngine::PendingHealReceiptDecision::Reject)
                 {
                     progress.healDecisionStage = 4u; // Engine rejected contradictory local evidence
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                            assignment, nowMs,
-                            PartyBotEngine::OwnerAssignmentTransition::Reject) ==
-                        AuthorityResult::Accepted)
+                    PartyBotEngine::OwnerReceiptTransitionResult const receiptTransition =
+                        PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+                    if (receiptTransition.authorityResult == AuthorityResult::Accepted)
                         ++progress.rejected;
                     continue;
                 }
@@ -418,12 +417,11 @@ namespace
                     continue;
                 progress.healGateMask |= (1u << 6);
 
-                AuthorityResult const startResult =
-                    PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                        assignment, nowMs,
-                        PartyBotEngine::OwnerAssignmentTransition::Start);
-                progress.healStartResult = static_cast<std::uint32_t>(startResult);
-                if (startResult == AuthorityResult::Accepted)
+                PartyBotEngine::OwnerReceiptTransitionResult const startTransition =
+                    PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+                progress.healStartResult =
+                    static_cast<std::uint32_t>(startTransition.authorityResult);
+                if (startTransition.authorityResult == AuthorityResult::Accepted)
                 {
                     progress.healGateMask |= (1u << 7);
                     ++progress.started;
@@ -468,22 +466,14 @@ namespace
                     snapshotEvidence, liveEvidence);
             PartyBotEngine::PendingAddOwnershipReceiptDecision const addDecision =
                 PartyBotEngine::EvaluatePendingAddOwnershipReceipt(addEvidence);
+            PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
+                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
+            if (!addTransition.transitionAttempted ||
+                addTransition.authorityResult != AuthorityResult::Accepted)
+                continue;
             if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Reject)
-            {
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                        assignment, nowMs,
-                        PartyBotEngine::OwnerAssignmentTransition::Reject) ==
-                    AuthorityResult::Accepted)
-                    ++progress.rejected;
-                continue;
-            }
-            if (addDecision != PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
-                continue;
-
-            if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                    assignment, nowMs,
-                    PartyBotEngine::OwnerAssignmentTransition::Start) ==
-                AuthorityResult::Accepted)
+                ++progress.rejected;
+            else if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
                 ++progress.started;
         }
 
@@ -557,32 +547,25 @@ namespace
                         : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
                     healDecision = PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
                 }
-                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::KeepPending)
+                PartyBotEngine::OwnerReceiptTransitionResult const healTransition =
+                    PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+                if (!healTransition.transitionAttempted ||
+                    healTransition.authorityResult != AuthorityResult::Accepted)
                     continue;
-                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Interrupt)
+                switch (healDecision)
                 {
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                            assignment, nowMs,
-                            PartyBotEngine::OwnerAssignmentTransition::Interrupt) ==
-                        AuthorityResult::Accepted)
+                    case PartyBotEngine::InFlightHealReceiptDecision::Interrupt:
                         ++progress.interrupted;
-                    continue;
-                }
-                if (healDecision == PartyBotEngine::InFlightHealReceiptDecision::Succeed)
-                {
-                    if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                            assignment, nowMs,
-                            PartyBotEngine::OwnerAssignmentTransition::Succeed) ==
-                        AuthorityResult::Accepted)
+                        break;
+                    case PartyBotEngine::InFlightHealReceiptDecision::Succeed:
                         ++progress.succeeded;
-                    continue;
+                        break;
+                    case PartyBotEngine::InFlightHealReceiptDecision::RenewLease:
+                        ++progress.renewed;
+                        break;
+                    default:
+                        break;
                 }
-
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                        assignment, nowMs,
-                        PartyBotEngine::OwnerAssignmentTransition::RenewLease) ==
-                    AuthorityResult::Accepted)
-                    ++progress.renewed;
                 continue;
             }
 
@@ -620,33 +603,25 @@ namespace
                     snapshotEvidence, liveEvidence);
             PartyBotEngine::InFlightAddOwnershipReceiptDecision const addDecision =
                 PartyBotEngine::EvaluateInFlightAddOwnershipReceipt(addEvidence);
-            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::KeepPending)
+            PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
+                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
+            if (!addTransition.transitionAttempted ||
+                addTransition.authorityResult != AuthorityResult::Accepted)
                 continue;
-            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed)
+            switch (addDecision)
             {
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                        assignment, nowMs,
-                        PartyBotEngine::OwnerAssignmentTransition::Succeed) ==
-                    AuthorityResult::Accepted)
+                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed:
                     ++progress.succeeded;
-                continue;
-            }
-            if (addDecision == PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt)
-            {
-                if (PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                        assignment, nowMs,
-                        PartyBotEngine::OwnerAssignmentTransition::Interrupt) ==
-                    AuthorityResult::Accepted)
+                    break;
+                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt:
                     ++progress.interrupted;
-                continue;
+                    break;
+                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::RenewLease:
+                    ++progress.renewed;
+                    break;
+                default:
+                    break;
             }
-
-            AuthorityResult const renewed =
-                PartyBotEngine::ApplyGroupRaidOwnerAssignmentTransition(
-                    assignment, nowMs,
-                    PartyBotEngine::OwnerAssignmentTransition::RenewLease);
-            if (renewed == AuthorityResult::Accepted)
-                ++progress.renewed;
         }
         return progress;
     }

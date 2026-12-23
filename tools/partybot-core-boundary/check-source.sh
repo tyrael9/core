@@ -6440,6 +6440,28 @@ if [[ "$add_owner_snapshot_calls" != "2" ||
 fi
 echo "[CoreBoundary] PASS: AddOwnership snapshot and receipt-policy evidence is Engine-owned; Host supplies only live owning-Map facts."
 
+# Decision-to-transition mapping and Authority application are Engine-owned for
+# all four owner receipt flows. The Host submits the typed decision and
+# accounts for the returned result; it cannot select a generic transition.
+owner_receipt_dispatch_calls="$(grep -Fc 'ApplyOwnerReceiptDecision(' <<<"$addressed_owner_receipt_block" || true)"
+engine_dispatch_declarations="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" || true)"
+engine_dispatch_definitions="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" || true)"
+if [[ "$owner_receipt_dispatch_calls" != "5" ||
+      "$engine_dispatch_declarations" != "4" ||
+      "$engine_dispatch_definitions" != "4" ]] ||
+   grep -Fq 'ApplyGroupRaidOwnerAssignmentTransition(' <<<"$addressed_owner_receipt_block" ||
+   grep -Fq 'OwnerAssignmentTransition::' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'struct OwnerReceiptTransitionResult' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'ApplyOwnerReceiptTransition(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
+   ! grep -Fq 'TestOwnerReceiptDecisionDispatchOwnsTypedLifecycleTransitions' "$partybot_engine_tests" ||
+   ! grep -Fq 'CanCastDirectHeal(' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'actor->GetMap()->GetUnit(' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'actor->GetVictim()' <<<"$addressed_owner_receipt_block"; then
+    echo "::error::Owner receipt decision-to-transition dispatch must be Engine-owned while real Core preflight and owning-Map resolution remain Host-owned."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: all four typed receipt-decision flows dispatch transitions in Engine; Host retains live owning-Map Core checks."
+
 # Group/Raid receipt completeness, source epoch, group identity and membership
 # comparisons are pure snapshot policy and belong to Engine. The owning-Map
 # Host must retain only live Core Group/lifetime acquisition and pass that

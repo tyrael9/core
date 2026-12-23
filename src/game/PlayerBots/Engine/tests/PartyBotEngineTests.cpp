@@ -565,7 +565,8 @@ bool PublishDirectHealAssignmentFixture(
     std::uint32_t groupId, std::uint64_t groupGeneration,
     std::uint64_t bindingGeneration, std::uint32_t nowMs,
     std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>& authority,
-    PartyBotEngine::GroupRaid::AuthorizedAssignment& assigned)
+    PartyBotEngine::GroupRaid::AuthorizedAssignment& assigned,
+    bool startAssignment = true)
 {
     using namespace PartyBotEngine::GroupRaid;
     fixture.snapshot.groupId = groupId;
@@ -692,6 +693,8 @@ bool PublishDirectHealAssignmentFixture(
             AuthorityResult::Accepted || accepted.size() != 1u)
         return false;
     assigned = accepted.front();
+    if (!startAssignment)
+        return true;
 
     AssignmentEvent start;
     start.kind = AssignmentEventKind::Start;
@@ -7145,6 +7148,170 @@ void TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules()
     evidence.mapOwnerVictimMatches = false;
     assert(EvaluateInFlightAddOwnershipReceipt(evidence) ==
         InFlightAddOwnershipReceiptDecision::KeepPending);
+}
+
+void TestOwnerReceiptDecisionDispatchOwnsTypedLifecycleTransitions()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    auto assertState = [](std::shared_ptr<GroupRaidAssignmentAuthority> const& authority,
+                          AuthorizedAssignment const& assignment,
+                          AssignmentState expected)
+    {
+        AuthorizedAssignment current;
+        assert(authority->CopyAssignment(assignment.lifecycle.id, current));
+        assert(current.lifecycle.state == expected);
+    };
+
+    Fixture pendingHealReject;
+    std::shared_ptr<GroupRaidAssignmentAuthority> pendingHealRejectAuthority;
+    AuthorizedAssignment pendingHealRejectAssignment;
+    std::uint32_t const pendingHealRejectNow = 1800u;
+    assert(PublishDirectHealAssignmentFixture(
+        pendingHealReject, 23001u, 2061u, 73401u, 91u, 101u,
+        pendingHealRejectNow, pendingHealRejectAuthority,
+        pendingHealRejectAssignment, false));
+    assert(!ApplyOwnerReceiptDecision(pendingHealRejectAssignment, pendingHealRejectNow + 1u,
+        PendingHealReceiptDecision::KeepPending).transitionAttempted);
+    assert(!ApplyOwnerReceiptDecision(pendingHealRejectAssignment, pendingHealRejectNow + 1u,
+        PendingHealReceiptDecision::RequestCorePreflight).transitionAttempted);
+    OwnerReceiptTransitionResult const pendingHealRejectResult =
+        ApplyOwnerReceiptDecision(pendingHealRejectAssignment, pendingHealRejectNow + 2u,
+            PendingHealReceiptDecision::Reject);
+    assert(pendingHealRejectResult.transitionAttempted);
+    assert(pendingHealRejectResult.transition == OwnerAssignmentTransition::Reject);
+    assert(pendingHealRejectResult.authorityResult == AuthorityResult::Accepted);
+    assertState(pendingHealRejectAuthority, pendingHealRejectAssignment, AssignmentState::Rejected);
+
+    Fixture pendingHealStart;
+    std::shared_ptr<GroupRaidAssignmentAuthority> pendingHealStartAuthority;
+    AuthorizedAssignment pendingHealStartAssignment;
+    std::uint32_t const pendingHealStartNow = 1900u;
+    assert(PublishDirectHealAssignmentFixture(
+        pendingHealStart, 23002u, 2061u, 73402u, 92u, 102u,
+        pendingHealStartNow, pendingHealStartAuthority, pendingHealStartAssignment, false));
+    OwnerReceiptTransitionResult const pendingHealStartResult =
+        ApplyOwnerReceiptDecision(pendingHealStartAssignment, pendingHealStartNow + 2u,
+            PendingHealReceiptDecision::Start);
+    assert(pendingHealStartResult.transitionAttempted);
+    assert(pendingHealStartResult.transition == OwnerAssignmentTransition::Start);
+    assert(pendingHealStartResult.authorityResult == AuthorityResult::Accepted);
+    assertState(pendingHealStartAuthority, pendingHealStartAssignment, AssignmentState::InFlight);
+
+    Fixture inFlightHeal;
+    std::shared_ptr<GroupRaidAssignmentAuthority> inFlightHealAuthority;
+    AuthorizedAssignment inFlightHealAssignment;
+    std::uint32_t const inFlightHealNow = 2000u;
+    assert(PublishDirectHealAssignmentFixture(
+        inFlightHeal, 23003u, 2061u, 73403u, 93u, 103u,
+        inFlightHealNow, inFlightHealAuthority, inFlightHealAssignment));
+    assert(!ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 2u,
+        InFlightHealReceiptDecision::KeepPending).transitionAttempted);
+    assert(!ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 2u,
+        InFlightHealReceiptDecision::RequestCorePreflight).transitionAttempted);
+    OwnerReceiptTransitionResult const healRenew =
+        ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 3u,
+            InFlightHealReceiptDecision::RenewLease);
+    assert(healRenew.transitionAttempted);
+    assert(healRenew.transition == OwnerAssignmentTransition::RenewLease);
+    assert(healRenew.authorityResult == AuthorityResult::Accepted);
+    assertState(inFlightHealAuthority, inFlightHealAssignment, AssignmentState::InFlight);
+    OwnerReceiptTransitionResult const healSucceed =
+        ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 4u,
+            InFlightHealReceiptDecision::Succeed);
+    assert(healSucceed.transitionAttempted);
+    assert(healSucceed.transition == OwnerAssignmentTransition::Succeed);
+    assert(healSucceed.authorityResult == AuthorityResult::Accepted);
+    assertState(inFlightHealAuthority, inFlightHealAssignment, AssignmentState::Satisfied);
+
+    Fixture inFlightHealInterrupt;
+    std::shared_ptr<GroupRaidAssignmentAuthority> inFlightHealInterruptAuthority;
+    AuthorizedAssignment inFlightHealInterruptAssignment;
+    std::uint32_t const inFlightHealInterruptNow = 2100u;
+    assert(PublishDirectHealAssignmentFixture(
+        inFlightHealInterrupt, 23004u, 2061u, 73404u, 94u, 104u,
+        inFlightHealInterruptNow, inFlightHealInterruptAuthority,
+        inFlightHealInterruptAssignment));
+    OwnerReceiptTransitionResult const healInterrupt =
+        ApplyOwnerReceiptDecision(inFlightHealInterruptAssignment,
+            inFlightHealInterruptNow + 2u, InFlightHealReceiptDecision::Interrupt);
+    assert(healInterrupt.transitionAttempted);
+    assert(healInterrupt.transition == OwnerAssignmentTransition::Interrupt);
+    assert(healInterrupt.authorityResult == AuthorityResult::Accepted);
+    assertState(inFlightHealInterruptAuthority, inFlightHealInterruptAssignment,
+        AssignmentState::Interrupted);
+
+    Fixture pendingAddReject;
+    std::shared_ptr<GroupRaidAssignmentAuthority> pendingAddRejectAuthority;
+    AuthorizedAssignment pendingAddRejectAssignment;
+    std::uint32_t const pendingAddRejectNow = 2200u;
+    assert(PublishDirectHealAssignmentFixture(
+        pendingAddReject, 23005u, 2061u, 73405u, 95u, 105u,
+        pendingAddRejectNow, pendingAddRejectAuthority, pendingAddRejectAssignment, false));
+    assert(!ApplyOwnerReceiptDecision(pendingAddRejectAssignment, pendingAddRejectNow + 1u,
+        PendingAddOwnershipReceiptDecision::KeepPending).transitionAttempted);
+    OwnerReceiptTransitionResult const pendingAddRejectResult =
+        ApplyOwnerReceiptDecision(pendingAddRejectAssignment, pendingAddRejectNow + 2u,
+            PendingAddOwnershipReceiptDecision::Reject);
+    assert(pendingAddRejectResult.transitionAttempted);
+    assert(pendingAddRejectResult.transition == OwnerAssignmentTransition::Reject);
+    assert(pendingAddRejectResult.authorityResult == AuthorityResult::Accepted);
+    assertState(pendingAddRejectAuthority, pendingAddRejectAssignment, AssignmentState::Rejected);
+
+    Fixture pendingAddStart;
+    std::shared_ptr<GroupRaidAssignmentAuthority> pendingAddStartAuthority;
+    AuthorizedAssignment pendingAddStartAssignment;
+    std::uint32_t const pendingAddStartNow = 2300u;
+    assert(PublishDirectHealAssignmentFixture(
+        pendingAddStart, 23006u, 2061u, 73406u, 96u, 106u,
+        pendingAddStartNow, pendingAddStartAuthority, pendingAddStartAssignment, false));
+    OwnerReceiptTransitionResult const pendingAddStartResult =
+        ApplyOwnerReceiptDecision(pendingAddStartAssignment, pendingAddStartNow + 2u,
+            PendingAddOwnershipReceiptDecision::Start);
+    assert(pendingAddStartResult.transitionAttempted);
+    assert(pendingAddStartResult.transition == OwnerAssignmentTransition::Start);
+    assert(pendingAddStartResult.authorityResult == AuthorityResult::Accepted);
+    assertState(pendingAddStartAuthority, pendingAddStartAssignment, AssignmentState::InFlight);
+
+    Fixture inFlightAdd;
+    std::shared_ptr<GroupRaidAssignmentAuthority> inFlightAddAuthority;
+    AuthorizedAssignment inFlightAddAssignment;
+    std::uint32_t const inFlightAddNow = 2400u;
+    assert(PublishDirectHealAssignmentFixture(
+        inFlightAdd, 23007u, 2061u, 73407u, 97u, 107u,
+        inFlightAddNow, inFlightAddAuthority, inFlightAddAssignment));
+    assert(!ApplyOwnerReceiptDecision(inFlightAddAssignment, inFlightAddNow + 2u,
+        InFlightAddOwnershipReceiptDecision::KeepPending).transitionAttempted);
+    OwnerReceiptTransitionResult const addRenew =
+        ApplyOwnerReceiptDecision(inFlightAddAssignment, inFlightAddNow + 3u,
+            InFlightAddOwnershipReceiptDecision::RenewLease);
+    assert(addRenew.transitionAttempted);
+    assert(addRenew.transition == OwnerAssignmentTransition::RenewLease);
+    assert(addRenew.authorityResult == AuthorityResult::Accepted);
+    OwnerReceiptTransitionResult const addSucceed =
+        ApplyOwnerReceiptDecision(inFlightAddAssignment, inFlightAddNow + 4u,
+            InFlightAddOwnershipReceiptDecision::Succeed);
+    assert(addSucceed.transitionAttempted);
+    assert(addSucceed.transition == OwnerAssignmentTransition::Succeed);
+    assert(addSucceed.authorityResult == AuthorityResult::Accepted);
+    assertState(inFlightAddAuthority, inFlightAddAssignment, AssignmentState::Satisfied);
+
+    Fixture inFlightAddInterrupt;
+    std::shared_ptr<GroupRaidAssignmentAuthority> inFlightAddInterruptAuthority;
+    AuthorizedAssignment inFlightAddInterruptAssignment;
+    std::uint32_t const inFlightAddInterruptNow = 2500u;
+    assert(PublishDirectHealAssignmentFixture(
+        inFlightAddInterrupt, 23008u, 2061u, 73408u, 98u, 108u,
+        inFlightAddInterruptNow, inFlightAddInterruptAuthority, inFlightAddInterruptAssignment));
+    OwnerReceiptTransitionResult const addInterrupt =
+        ApplyOwnerReceiptDecision(inFlightAddInterruptAssignment,
+            inFlightAddInterruptNow + 2u, InFlightAddOwnershipReceiptDecision::Interrupt);
+    assert(addInterrupt.transitionAttempted);
+    assert(addInterrupt.transition == OwnerAssignmentTransition::Interrupt);
+    assert(addInterrupt.authorityResult == AuthorityResult::Accepted);
+    assertState(inFlightAddInterruptAuthority, inFlightAddInterruptAssignment,
+        AssignmentState::Interrupted);
 }
 
 void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
@@ -16270,6 +16437,7 @@ int main() {
     TestPendingAddOwnershipReceiptRequiresCompleteContradictoryEvidenceToReject();
     TestInFlightAddOwnershipReceiptEvidenceIsComposedByEngine();
     TestInFlightAddOwnershipReceiptPreservesFailClosedEvidenceRules();
+    TestOwnerReceiptDecisionDispatchOwnsTypedLifecycleTransitions();
     TestEngineOwnsGroupRaidOwnerAssignmentEventMutation();
     TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine();
     TestCoreSpellTerminalListenersDeliverOwnedEventsAndAreBounded();

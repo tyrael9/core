@@ -214,6 +214,88 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentTransition(
     return ApplyGroupRaidOwnerAssignmentEvent(event);
 }
 
+static OwnerReceiptTransitionResult ApplyOwnerReceiptTransition(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    OwnerAssignmentTransition transition)
+{
+    OwnerReceiptTransitionResult result;
+    result.transitionAttempted = true;
+    result.transition = transition;
+    result.authorityResult =
+        ApplyGroupRaidOwnerAssignmentTransition(assignment, nowMs, transition);
+    return result;
+}
+
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    PendingHealReceiptDecision decision)
+{
+    switch (decision)
+    {
+        case PendingHealReceiptDecision::Reject:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Reject);
+        case PendingHealReceiptDecision::Start:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Start);
+        case PendingHealReceiptDecision::KeepPending:
+        case PendingHealReceiptDecision::RequestCorePreflight:
+            return OwnerReceiptTransitionResult();
+    }
+    return OwnerReceiptTransitionResult();
+}
+
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    InFlightHealReceiptDecision decision)
+{
+    switch (decision)
+    {
+        case InFlightHealReceiptDecision::Interrupt:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Interrupt);
+        case InFlightHealReceiptDecision::Succeed:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Succeed);
+        case InFlightHealReceiptDecision::RenewLease:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::RenewLease);
+        case InFlightHealReceiptDecision::KeepPending:
+        case InFlightHealReceiptDecision::RequestCorePreflight:
+            return OwnerReceiptTransitionResult();
+    }
+    return OwnerReceiptTransitionResult();
+}
+
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    PendingAddOwnershipReceiptDecision decision)
+{
+    switch (decision)
+    {
+        case PendingAddOwnershipReceiptDecision::Reject:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Reject);
+        case PendingAddOwnershipReceiptDecision::Start:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Start);
+        case PendingAddOwnershipReceiptDecision::KeepPending:
+            return OwnerReceiptTransitionResult();
+    }
+    return OwnerReceiptTransitionResult();
+}
+
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    InFlightAddOwnershipReceiptDecision decision)
+{
+    switch (decision)
+    {
+        case InFlightAddOwnershipReceiptDecision::Interrupt:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Interrupt);
+        case InFlightAddOwnershipReceiptDecision::Succeed:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::Succeed);
+        case InFlightAddOwnershipReceiptDecision::RenewLease:
+            return ApplyOwnerReceiptTransition(assignment, nowMs, OwnerAssignmentTransition::RenewLease);
+        case InFlightAddOwnershipReceiptDecision::KeepPending:
+            return OwnerReceiptTransitionResult();
+    }
+    return OwnerReceiptTransitionResult();
+}
+
 GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
     GroupRaid::AssignmentEvent const& event)
 {

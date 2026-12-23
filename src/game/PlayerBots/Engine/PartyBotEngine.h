@@ -33,6 +33,12 @@ enum class OwnerAssignmentTransition : std::uint8_t
     Interrupt,
     RenewLease
 };
+struct OwnerReceiptTransitionResult
+{
+    bool transitionAttempted = false;
+    OwnerAssignmentTransition transition = OwnerAssignmentTransition::Reject;
+    GroupRaid::AuthorityResult authorityResult{};
+};
 GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentTransition(
     GroupRaid::AuthorizedAssignment const& assignment,
     std::uint32_t nowMs, OwnerAssignmentTransition transition);
@@ -71,6 +77,9 @@ struct PendingHealReceiptEvidence
 };
 PendingHealReceiptDecision EvaluatePendingHealReceipt(
     PendingHealReceiptEvidence const& evidence);
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    PendingHealReceiptDecision decision);
 
 enum class InFlightHealReceiptPreflight : std::uint8_t
 {
@@ -99,6 +108,9 @@ struct InFlightHealReceiptEvidence
 };
 InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
     InFlightHealReceiptEvidence const& evidence);
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    InFlightHealReceiptDecision decision);
 
 enum class PendingAddOwnershipReceiptDecision : std::uint8_t
 {
@@ -130,6 +142,9 @@ PendingAddOwnershipReceiptEvidence BuildPendingAddOwnershipReceiptEvidence(
     PendingAddOwnershipLiveEvidence const& live);
 PendingAddOwnershipReceiptDecision EvaluatePendingAddOwnershipReceipt(
     PendingAddOwnershipReceiptEvidence const& evidence);
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    PendingAddOwnershipReceiptDecision decision);
 
 enum class InFlightAddOwnershipReceiptDecision : std::uint8_t
 {
@@ -167,6 +182,9 @@ InFlightAddOwnershipReceiptEvidence BuildInFlightAddOwnershipReceiptEvidence(
     InFlightAddOwnershipLiveEvidence const& live);
 InFlightAddOwnershipReceiptDecision EvaluateInFlightAddOwnershipReceipt(
     InFlightAddOwnershipReceiptEvidence const& evidence);
+OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
+    GroupRaid::AuthorizedAssignment const& assignment, std::uint32_t nowMs,
+    InFlightAddOwnershipReceiptDecision decision);
 struct PendingActionDispatchSummary
 {
     std::size_t expired = 0;

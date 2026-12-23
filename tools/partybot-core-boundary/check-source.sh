@@ -6975,6 +6975,7 @@ echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engi
 trace_header="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.h"
 trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
 trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+trace_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\.h"|class (Player|Unit|SpellEntry);|Player[[:space:]]+const[[:space:]]*\*|Unit[[:space:]]+const[[:space:]]*\*|SpellEntry[[:space:]]+const[[:space:]]*\*|bot->Get(GUIDLow|Class|Health|MaxHealth)|target->GetGUIDLow|spell->(Id|SpellName)' "$trace_header" "$trace_source"; then
     echo "::error::DecisionTrace must consume detached actor/target/spell values, not Core gameplay objects."
     exit 1
@@ -6995,4 +6996,12 @@ if grep -nE 'm_decisionTrace[.][A-Za-z]+[(][[:space:]]*me[[:space:]]*,' "$trace_
     echo "::error::PartyBotAI must project Core Player data before calling DecisionTrace."
     exit 1
 fi
-echo "[CoreBoundary] PASS: DecisionTrace receives detached Player/target/spell facts; Core object sampling remains in PartyBotAI Host."
+if [[ "$(grep -Fc 'MakeSimulatorDecisionTraceActor(' "$trace_simulator" || true)" != "11" ]] ||
+   ! grep -Fq '#include "PlayerBots/Engine/DecisionTrace.h"' "$trace_simulator" ||
+   ! grep -Fq 'MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank)' "$trace_simulator" ||
+   ! grep -Fq 'MakeSimulatorDecisionTraceActor(engineActionAI.m_decisionTrace, healer)' "$trace_simulator" ||
+   grep -nE 'm_decisionTrace[.][A-Za-z]+[(][[:space:]]*(tank|healer)[[:space:]]*,' "$trace_simulator"; then
+    echo "::error::CoreCombatSimulator must project Player facts in its test Host before calling DecisionTrace."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionTrace receives detached Player/target/spell facts; Core object sampling remains in PartyBotAI and simulator Hosts."

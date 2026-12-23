@@ -65,6 +65,7 @@
 #include "PlayerBots/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/DecisionContext.h"
+#include "PlayerBots/Engine/DecisionTrace.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
 #include "PlayerBots/Engine/MapMemberPartitionRegistry.h"
@@ -123,6 +124,17 @@ using ::PartyBotHost::PartySnapshotBuilder;
 
 namespace
 {
+PartyBotEngine::DecisionTraceActor MakeSimulatorDecisionTraceActor(
+    PartyBotEngine::DecisionTrace const& trace, Player const* bot)
+{
+    PartyBotEngine::DecisionTraceActor actor = {};
+    if (!trace.IsEnabled() || !bot)
+        return actor;
+    actor.guidLow = bot->GetGUIDLow();
+    actor.classId = static_cast<uint32>(bot->GetClass());
+    return actor;
+}
+
 bool HasSessionOwnedAIContext(Player const* player)
 {
     return player && player->GetSession() &&
@@ -13897,7 +13909,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         partyTraceNow, 2000, f21Heartbeat);
     if (f21HeartbeatReady)
         partyTraceAI.m_decisionTrace.RecordPartyHeartbeat(
-            tank, f21CastStateTraceSnapshot, f21Heartbeat);
+            MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), f21CastStateTraceSnapshot, f21Heartbeat);
     bool const f21BotStateTracePassed = f21HeartbeatReady &&
         partyTraceAI.m_decisionTrace.IsEnabled() && initialFormCopied &&
         currentCastSnapshotValid && hostileIdentityCopied &&
@@ -13936,7 +13948,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     secondPartyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
     if (traceBudgetStarted.kind == EncounterTransitionKind::Started)
         partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
-            tank, "encounter_start", traceBudgetStarted.groupId,
+            MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), "encounter_start", traceBudgetStarted.groupId,
             traceBudgetStarted.mapId, traceBudgetStarted.instanceId,
             traceBudgetStarted.encounterId, traceBudgetStarted.sequence,
             traceBudgetStarted.elapsedMs, traceBudgetStarted.reason);
@@ -14012,7 +14024,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             traceBudgetEnded.encounterId, EncounterTraceEventClass::Terminal) ==
             EncounterTraceAdmission::Accepted)
         partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
-            tank, "encounter_end", traceBudgetEnded.groupId, traceBudgetEnded.mapId,
+            MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), "encounter_end", traceBudgetEnded.groupId, traceBudgetEnded.mapId,
             traceBudgetEnded.instanceId, traceBudgetEnded.encounterId,
             traceBudgetEnded.sequence, traceBudgetEnded.elapsedMs, traceBudgetEnded.reason);
     partyTraceAI.m_partyCoordinator = partyTraceCoordinator;
@@ -14041,7 +14053,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         uint32 recorded = 0;
         for (PartyMemberStateChange const& change : changes)
             if (partyTraceAI.m_decisionTrace.RecordEncounterPartyMemberState(
-                    tank, unmanagedCoordinator, group->GetId(), map.GetId(),
+                    MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), unmanagedCoordinator, group->GetId(), map.GetId(),
                     map.GetInstanceId(), unmanagedStarted.encounterId,
                     unmanagedCoordinator.GetEncounterElapsedMs(WorldTimer::getMSTime()),
                     change))
@@ -14227,7 +14239,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 unmanagedEnded.encounterId, EncounterTraceEventClass::Terminal) ==
                 EncounterTraceAdmission::Accepted)
             partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
-                tank, "encounter_end", unmanagedEnded.groupId, unmanagedEnded.mapId,
+                MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), "encounter_end", unmanagedEnded.groupId, unmanagedEnded.mapId,
                 unmanagedEnded.instanceId, unmanagedEnded.encounterId,
                 unmanagedEnded.sequence, unmanagedEnded.elapsedMs,
                 unmanagedEnded.reason);
@@ -14651,7 +14663,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         {
             uint32 const sequence = triggerTraceCoordinator->NextEncounterSequence();
             partyTraceAI.m_decisionTrace.RecordEncounterTriggerSummary(
-                tank, triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
+                MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
                 triggerTraceSnapshot.instanceId, encounterId, sequence, elapsed,
                 static_cast<uint32>(triggerReport.triggerEvaluations.size()),
                 triggerActiveCount + triggerInactiveCount,
@@ -14675,7 +14687,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 ? "active" : (observation.status == TriggerEvaluationStatus::Inactive
                     ? "inactive" : "cadence_skipped");
             partyTraceAI.m_decisionTrace.RecordEncounterTrigger(
-                tank, triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
+                MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
                 triggerTraceSnapshot.instanceId, encounterId, sequence, elapsed,
                 "healer", observation.strategyName.c_str(),
                 observation.triggerName.c_str(), observation.intervalMs,
@@ -14694,7 +14706,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             char const* status = evaluation.status == CandidateStatus::RejectedThreatUnknown
                 ? "rejected_threat_unknown" : "candidate";
             partyTraceAI.m_decisionTrace.RecordEncounterCandidate(
-                tank, triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
+                MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), triggerTraceSnapshot.groupId, triggerTraceSnapshot.mapId,
                 triggerTraceSnapshot.instanceId, triggerTraceSnapshot.epoch,
                 encounterId, sequence, elapsed, "healer",
                 candidate.strategyName.c_str(), candidate.triggerName.c_str(),
@@ -43661,7 +43673,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
                 ? "executed" : (evaluation.status == CandidateStatus::RejectedMissingAction
                     ? "rejected_missing_action" : "candidate");
             engineActionAI.m_decisionTrace.RecordEncounterCandidate(
-                healer, snapshot.groupId, snapshot.mapId, snapshot.instanceId,
+                MakeSimulatorDecisionTraceActor(engineActionAI.m_decisionTrace, healer), snapshot.groupId, snapshot.mapId, snapshot.instanceId,
                 snapshot.epoch, coordinator->GetEncounterId(), sequence,
                 coordinator->GetEncounterElapsedMs(3000), "healer",
                 candidate.strategyName.c_str(), candidate.triggerName.c_str(),
@@ -43690,7 +43702,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
             ? coordinator->NextEncounterSequence() : 0;
         if (sequence)
             engineActionAI.m_decisionTrace.RecordEncounterDecisionSummary(
-                healer, snapshot.groupId, snapshot.mapId, snapshot.instanceId,
+                MakeSimulatorDecisionTraceActor(engineActionAI.m_decisionTrace, healer), snapshot.groupId, snapshot.mapId, snapshot.instanceId,
                 snapshot.epoch, coordinator->GetEncounterId(), sequence,
                 coordinator->GetEncounterElapsedMs(3000), "healer", decisionSummary);
         else

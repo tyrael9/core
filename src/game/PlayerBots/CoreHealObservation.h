@@ -47,7 +47,7 @@ inline bool IsSupportedSingleTargetDirectHealSpellShape(
     bool const targetAIsSupportedFriendlyUnit = PartyBotEngine::IsSupportedDirectHealTargetMode(
         targetA, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
         TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
-    bool const targetBIsSupportedFriendlyUnit = IsSupportedDirectHealTargetMode(
+    bool const targetBIsSupportedFriendlyUnit = PartyBotEngine::IsSupportedDirectHealTargetMode(
         targetB, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
         TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
     return healEffect < MAX_SPELL_EFFECTS &&

@@ -1862,6 +1862,7 @@ fi
 if ! grep -Fq 'namespace PartyBotHost' "$core_threat_estimator_host" ||
    ! grep -Fq 'namespace PartyBotHost' "$core_heal_observation_host" ||
    ! grep -Fq '#include "CoreHealObservation.h"' "$core_threat_estimator_host" ||
+   [[ "$(grep -Fc 'PartyBotEngine::IsSupportedDirectHealTargetMode(' "$core_heal_observation_host")" -ne 2 ]] ||
    ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
    ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp" ||
    ! grep -Fq '#include "CoreHealObservation.h"' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||

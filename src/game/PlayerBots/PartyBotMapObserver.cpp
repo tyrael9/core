@@ -13,9 +13,7 @@
 #include "Spell.h"
 #include "Engine/GroupRosterRegistry.h"
 #include "Engine/MapMemberPartitionRegistry.h"
-#include "Engine/GroupRaidObservationRegistry.h"
-#include "Engine/GroupRaidAssignmentAuthority.h"
-#include "Engine/GroupRaidCandidateProducer.h"
+#include "Engine/GroupRaidWorldCoordinator.h"
 #include "Engine/CoreHealObservation.h"
 #include "PartySnapshotBuilder.h"
 #include <algorithm>
@@ -613,80 +611,13 @@ public:
     }
     void OnWorldMapUpdateFinished() override
     {
-        // All Map::DoUpdate workers, instance switches and delayed far teleports
-        // have completed. Reduce every current Map partition exactly once on the
-        // World thread and publish one shared Group/Raid value for the next fan-out.
-        std::vector<PartyBotEngine::GroupRaid::GroupRosterCursor> currentGroupRosters;
-        PartyBotEngine::GroupRosterRegistry::Instance().CopyAllCurrentComplete(
-            currentGroupRosters);
-    
-        PartyBotEngine::GroupRaidObservationRegistry& groupObservationRegistry =
-            PartyBotEngine::GroupRaidObservationRegistry::Instance();
-        groupObservationRegistry.BeginFrame();
-        uint32 const groupObservationSampledAtMs = WorldTimer::getMSTime();
-        for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
-             currentGroupRosters)
-        {
-            std::vector<PartyBotEngine::GroupRaid::MapMemberPartitionCursor> partitions;
-            PartyBotEngine::MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
-                roster.group, partitions);
-            groupObservationRegistry.ReduceAndPublish(
-                roster, partitions, groupObservationSampledAtMs,
-                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-                PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
-        }
-        groupObservationRegistry.EndFrame();
-    
-        // One World-thread producer builds one complete candidate batch from all
-        // Map partitions and submits it once to the process-wide Group authority.
-        std::vector<PartyBotEngine::GroupRaid::GroupIdentity> activeGroupIdentities;
-        activeGroupIdentities.reserve(currentGroupRosters.size());
-        PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry& assignmentRegistry =
-            PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthorityRegistry::Instance();
-        for (PartyBotEngine::GroupRaid::GroupRosterCursor const& roster :
-             currentGroupRosters)
-        {
-            activeGroupIdentities.push_back(roster.group);
-            std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>
-                authority = assignmentRegistry.Acquire(roster.group);
-            if (!authority)
-                continue;
-            uint32 const arbitrationNowMs = WorldTimer::getMSTime();
-            PartyBotEngine::GroupRaid::GroupRaidObservation observation;
-            if (!groupObservationRegistry.CopyCurrent(
-                    roster.group, roster.membership, arbitrationNowMs,
-                    PartyBotEngine::GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-                    observation))
-                continue;
-            PartyBotEngine::GroupRaid::AuthorityResult const published =
-                authority->PublishObservation(observation);
-            if (published != PartyBotEngine::GroupRaid::AuthorityResult::Accepted)
-                continue; // Partial/Unknown closes and cancels the gate.
-            PartyBotEngine::GroupRaid::GroupRaidCandidateBatch batch;
-            PartyBotEngine::GroupRaid::CandidateProductionResult const produced =
-                PartyBotEngine::GroupRaid::BuildGroupRaidCandidateBatch(
-                    observation, arbitrationNowMs, 5000u, batch);
-            if (produced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
-                produced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
-                continue;
-            // Include active Group-wide Heal reservations before deriving new
-            // coverage. The same batch is arbitrated once; no Map owns a planner.
-            std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment>
-                activeHealAssignments;
-            if (!authority->CopyActiveHealAssignments(
-                    arbitrationNowMs, activeHealAssignments))
-                continue;
-            PartyBotEngine::GroupRaid::CandidateProductionResult const healProduced =
-                PartyBotEngine::GroupRaid::AppendGroupRaidHealCandidates(
-                    observation, activeHealAssignments, arbitrationNowMs, 5000u, batch);
-            if (healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::Produced &&
-                healProduced != PartyBotEngine::GroupRaid::CandidateProductionResult::NoCandidates)
-                continue;
-    
-            std::vector<PartyBotEngine::GroupRaid::AuthorizedAssignment> accepted;
-            authority->Arbitrate(batch.candidates, arbitrationNowMs, accepted);
-        }
-        assignmentRegistry.RetireAbsentGroups(activeGroupIdentities);
+        // All Map workers have joined. The generic Core bridge supplies only
+        // detached clock values; Engine owns Group/Raid reduction, candidate
+        // production, Heal coverage composition and global arbitration.
+        std::uint32_t const observationSampledAtMs = WorldTimer::getMSTime();
+        std::uint32_t const arbitrationNowMs = WorldTimer::getMSTime();
+        PartyBotEngine::GroupRaid::ProcessGroupRaidWorldFrame(
+            observationSampledAtMs, arbitrationNowMs);
     }
 public:
     bool RecordSpellCorrelation(

@@ -6979,7 +6979,8 @@ if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\.h"|class (Player|Uni
     echo "::error::DecisionTrace must consume detached actor/target/spell values, not Core gameplay objects."
     exit 1
 fi
-if ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
+if ! grep -Fq '#include "Log.h"' "$trace_source" ||
+   ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
    ! grep -Fq 'std::is_trivially_copyable<DecisionTraceActor>::value' "$trace_header" ||
    ! grep -Fq 'DecisionTraceActor const& actor' "$trace_header" ||
    ! grep -Fq 'MakeDecisionTraceActor(' "$trace_host" ||

@@ -8,6 +8,7 @@
 #include "Engine/DecisionTrace.h"
 
 #include "Config/Config.h"
+#include "Log.h"
 #include "World.h"
 
 #include "Engine/PartyCoordinator.h"

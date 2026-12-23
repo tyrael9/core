@@ -39,6 +39,7 @@ public:
     PartyBotAI(Player* pLeader, Player* pClone, CombatBotRoles role, uint8 race, uint8 class_, uint8 level, uint32 mapId, uint32 instanceId, float x, float y, float z, float o)
         : CombatBotBaseAI(), m_race(race), m_class(class_), m_level(level), m_mapId(mapId), m_instanceId(instanceId), m_x(x), m_y(y), m_z(z), m_o(o)
     {
+        InitializeDecisionTraceOutput();
         m_role = role;
         m_leaderGuid = pLeader->GetObjectGuid();
         m_cloneGuid = pClone ? pClone->GetObjectGuid() : ObjectGuid();
@@ -47,10 +48,14 @@ public:
     PartyBotAI(Player* pLeader, uint32 mapId, uint32 instanceId, float x, float y, float z, float o)
         : CombatBotBaseAI(), m_mapId(mapId), m_instanceId(instanceId), m_x(x), m_y(y), m_z(z), m_o(o)
     {
+        InitializeDecisionTraceOutput();
         m_role = ROLE_INVALID;
         m_leaderGuid = pLeader->GetObjectGuid();
         m_updateTimer.Reset(2000);
     }
+
+    void InitializeDecisionTraceOutput();
+    void BeginDecisionTraceTick();
 
     bool OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess) final;
     void OnPlayerLogin() final;

@@ -6980,7 +6980,31 @@ if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\.h"|class (Player|Uni
     echo "::error::DecisionTrace must consume detached actor/target/spell values, not Core gameplay objects."
     exit 1
 fi
-if ! grep -Fq '#include "Log.h"' "$trace_source" ||
+if grep -nE '#include[[:space:]]+"(Config/Config|Log|World)\.h"|sConfig|sLog|LOG_BASIC|LOG_LVL_MINIMAL' "$trace_source"; then
+    echo "::error::DecisionTrace Engine implementation must not read Core Config or Log services."
+    exit 1
+fi
+if ! grep -Fq 'using OutputSink = void (*)(char const* line);' "$trace_header" ||
+   ! grep -Fq 'void BeginTick(bool enabled) const;' "$trace_header" ||
+   ! grep -Fq 'std::vsnprintf(message, sizeof(message), format, args)' "$trace_source" ||
+   ! grep -Fq 'm_outputSink(message);' "$trace_source" ||
+   ! grep -Fq '#include "Log.h"' "$trace_host" ||
+   ! grep -Fq 'void WritePartyBotDecisionTraceLog(char const* line)' "$trace_host" ||
+   ! grep -Fq 'sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%s", line);' "$trace_host" ||
+   ! grep -Fq 'm_decisionTrace.SetOutputSink(&WritePartyBotDecisionTraceLog);' "$trace_host" ||
+   ! grep -Fq 'm_decisionTrace.BeginTick(sConfig.GetBoolDefault("PlayerBot.DecisionTrace", false));' "$trace_host" ||
+   [[ "$(grep -Fc 'InitializeDecisionTraceOutput();' "$ROOT/src/game/PlayerBots/PartyBotAI.h" || true)" != "2" ]] ||
+   ! grep -Fq 'void PartyBotAI::BeginDecisionTraceTick()' "$trace_host" ||
+   ! grep -Fq 'BeginDecisionTraceTick();' "$trace_host"; then
+    echo "::error::DecisionTrace enablement and output must be injected by the owning-Map PartyBotAI Host."
+    exit 1
+fi
+if [[ "$(grep -Fc '.BeginDecisionTraceTick();' "$trace_simulator" || true)" != "9" ]] ||
+   grep -nE '\.m_decisionTrace[.]BeginTick[(]' "$trace_simulator"; then
+    echo "::error::CoreCombatSimulator must route all DecisionTrace tick setup through the PartyBotAI Host."
+    exit 1
+fi
+
    ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
    ! grep -Fq 'std::is_trivially_copyable<DecisionTraceActor>::value' "$trace_header" ||
    ! grep -Fq 'DecisionTraceActor const& actor' "$trace_header" ||
@@ -7009,4 +7033,4 @@ if [[ "$(grep -Fc 'MakeSimulatorDecisionTraceActor(' "$trace_simulator" || true)
     echo "::error::CoreCombatSimulator must project Player facts in its test Host before calling DecisionTrace."
     exit 1
 fi
-echo "[CoreBoundary] PASS: DecisionTrace receives detached Player/target/spell facts; Core object sampling remains in PartyBotAI and simulator Hosts."
+echo "[CoreBoundary] PASS: DecisionTrace receives detached values and Host-injected config/log services; production and simulator Hosts own Core access."

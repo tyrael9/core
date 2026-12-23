@@ -7,14 +7,12 @@
 
 #include "Engine/DecisionTrace.h"
 
-#include "Config/Config.h"
-#include "Log.h"
-#include "World.h"
-
 #include "Engine/PartyCoordinator.h"
 #include "Engine/PartySnapshot.h"
 
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -29,14 +27,33 @@ namespace PartyBotEngine
 {
 
 DecisionTrace::DecisionTrace()
-    : m_recordsThisTick(0), m_enabled(false)
+    : m_recordsThisTick(0), m_enabled(false), m_outputSink(nullptr)
 {
 }
 
-void DecisionTrace::BeginTick() const
+void DecisionTrace::BeginTick(bool enabled) const
 {
     m_recordsThisTick = 0;
-    m_enabled = sConfig.GetBoolDefault("PlayerBot.DecisionTrace", false);
+    m_enabled = enabled;
+}
+
+void DecisionTrace::WriteLog(char const* format, ...) const
+{
+    if (!m_outputSink || !format)
+        return;
+
+    // Trace snapshots are bounded; format into a fixed stack buffer and hand
+    // only the finished line to the Core-owned output sink.
+    char message[16384] = {};
+    va_list args;
+    va_start(args, format);
+    int const written = std::vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    if (written < 0)
+        return;
+
+    message[sizeof(message) - 1] = 0;
+    m_outputSink(message);
 }
 
 void DecisionTrace::Record(DecisionTraceActor const& actor, char const* event,
@@ -54,13 +71,13 @@ void DecisionTrace::Record(DecisionTraceActor const& actor, char const* event,
 
     if (m_recordsThisTick == MAX_RECORDS_PER_TICK)
     {
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        WriteLog(
                  "[PartyBotDecision] bot=%u trace_limit=%u further_records_suppressed=1",
                  actor.guidLow, MAX_RECORDS_PER_TICK);
         return;
     }
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotDecision] bot=%u class=%u event=%s target=%u spell=%u name=%s reason=%s detail=%u",
              actor.guidLow,
              static_cast<uint32>(actor.classId),
@@ -83,7 +100,7 @@ void DecisionTrace::RecordEncounterBoundary(DecisionTraceActor const& actor, cha
     if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              event ? event : "unknown", groupId, mapId, instanceId,
@@ -194,7 +211,7 @@ void DecisionTrace::RecordPartyHeartbeat(DecisionTraceActor const& actor,
         truncated = true;
     }
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=party_snapshot group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u member_count=%u companion_count=%u hostile_count=%u members_omitted=%u companions_omitted=%u hostiles_omitted=%u facts=%s truncated=%u",
              static_cast<unsigned long long>(heartbeat.encounterId),
              heartbeat.sequence, heartbeat.groupId, heartbeat.mapId,
@@ -226,7 +243,7 @@ void DecisionTrace::RecordEncounterAliveState(
 
     // Death and resurrection are low-frequency, high-value events. They bypass
     // the ordinary per-tick detail budgets so a wipe cannot disappear in noise.
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u alive_before=%u alive_after=%u health=%u max_health=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              isAlive ? "resurrect" : "death", groupId, mapId, instanceId,
@@ -244,7 +261,7 @@ void DecisionTrace::RecordEncounterDamageTaken(
         !damage || healthBefore <= healthAfter)
         return;
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=damage_taken group=%u map=%u instance=%u bot=%u elapsed_ms=%u attacker=%llu damage=%u health_before=%u health_after=%u spell=%u damage_type=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -282,7 +299,7 @@ bool DecisionTrace::RecordEncounterPartyMemberState(
     char const* event = lifecycle
         ? (change.isAlive ? "party_member_resurrect" : "party_member_death")
         : "party_member_health";
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u member_guid=%llu health_before=%u health_after=%u max_health_before=%u max_health_after=%u alive_before=%u alive_after=%u",
              static_cast<unsigned long long>(encounterId), sequence, event,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -303,7 +320,7 @@ void DecisionTrace::RecordEncounterTargetChange(
         return;
 
     std::string const safeSource = SafeTraceToken(source);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=target_change source=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u old_victim=%llu new_victim=%llu",
              static_cast<unsigned long long>(encounterId), sequence,
              safeSource.c_str(), groupId, mapId, instanceId,
@@ -354,7 +371,7 @@ void DecisionTrace::RecordReservationEvent(
     {
         uint32 const markerSequence = context.coordinator.NextEncounterSequence();
         if (markerSequence)
-            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            WriteLog(
                      "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trace_limit group=%u map=%u instance=%u bot=%llu elapsed_ms=%u reason=important_budget_exhausted",
                      static_cast<unsigned long long>(encounterId), markerSequence,
                      groupId, mapId, instanceId,
@@ -395,7 +412,7 @@ void DecisionTrace::RecordReservationEvent(
     bool const threatValid = std::isfinite(event.threatPoints);
     bool const headroomValid = std::isfinite(event.rawHeadroom);
     bool const reservedValid = std::isfinite(event.alreadyReserved);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s source=partybot_engine_execute group=%u map=%u instance=%u bot=%llu elapsed_ms=%u action_id=%llu owner=%llu threat_owner=%llu hostile=%llu threat_tenths=%d threat_valid=%u headroom_tenths=%d headroom_valid=%u reserved_tenths=%d reserved_valid=%u expires_at_ms=%u rows=%u accepted=%u reason=%s",
              static_cast<unsigned long long>(encounterId), sequence, eventName,
              groupId, mapId, instanceId,
@@ -434,7 +451,7 @@ void DecisionTrace::RecordEngineActionEvent(
     {
         uint32 const markerSequence = context.coordinator.NextEncounterSequence();
         if (markerSequence)
-            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            WriteLog(
                      "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trace_limit group=%u map=%u instance=%u bot=%llu elapsed_ms=%u reason=important_budget_exhausted",
                      static_cast<unsigned long long>(encounterId), markerSequence,
                      groupId, mapId, instanceId,
@@ -462,7 +479,7 @@ void DecisionTrace::RecordEngineActionEvent(
     std::string const safeAction = SafeTraceToken(event.actionName.c_str());
     std::string const safeReason = SafeTraceToken(event.reason.c_str());
     bool const priorityValid = std::isfinite(event.priority);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s source=partybot_engine_execute group=%u map=%u instance=%u bot=%llu elapsed_ms=%u action_id=%llu action=%s target=%llu spell=%u channel=%u priority=%.2f priority_valid=%u attempted=%u result=%s reason=%s",
              static_cast<unsigned long long>(encounterId), sequence, eventName,
              groupId, mapId, instanceId,
@@ -486,7 +503,7 @@ void DecisionTrace::RecordEncounterDecisionSummary(
         return;
 
     std::string const safeRole = SafeTraceToken(role);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=decision_summary group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u role=%s candidates=%u selected=%u executed=%u execution_failed=%u channel_losers=%u missing_action=%u impossible=%u useless=%u multiplier_veto=%u invalid_priority=%u threat_unknown=%u threat_budget_veto=%u pending_queued=%u candidate_detail_limit=%u candidate_detail_omitted=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -511,7 +528,7 @@ void DecisionTrace::RecordEncounterTriggerSummary(
     if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trigger_summary group=%u map=%u instance=%u bot=%u elapsed_ms=%u total=%u evaluated=%u active=%u inactive=%u cadence_skipped=%u omitted=%u detail_limit=%u detail_omitted=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -532,7 +549,7 @@ void DecisionTrace::RecordEncounterTrigger(
     std::string const safeStrategy = SafeTraceToken(strategy);
     std::string const safeTrigger = SafeTraceToken(trigger);
     std::string const safeStatus = SafeTraceToken(status);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trigger group=%u map=%u instance=%u bot=%u elapsed_ms=%u role=%s strategy=%s trigger_name=%s interval_ms=%u status=%s candidates=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -561,7 +578,7 @@ void DecisionTrace::RecordEncounterCandidate(
     std::string const safeStatus = SafeTraceToken(status);
     std::string const safeReason = SafeTraceToken(reason);
     bool const priorityValid = std::isfinite(priority);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=candidate group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u role=%s strategy=%s trigger_name=%s action=%s spell=%u channel=%u target=%llu priority=%.2f priority_valid=%u status=%s reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              groupId, mapId, instanceId, actor.guidLow, elapsedMs,
@@ -580,7 +597,7 @@ bool DecisionTrace::RecordEncounterCastAttempt(
     if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || !actionId)
         return false;
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_request_attempt source=legacy executor=DoCastSpell action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u target=%llu spell=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
@@ -599,7 +616,7 @@ void DecisionTrace::RecordEncounterCastResult(
         return;
 
     std::string const safeReason = SafeTraceToken(reason);
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_request_result source=legacy executor=DoCastSpell action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u target=%llu spell=%u result_code=%u accepted=%u reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
@@ -619,7 +636,7 @@ void DecisionTrace::RecordEncounterCastTerminal(
 
     char const* outcome = interrupted ? "interrupted" :
                           (success ? "completed" : "failed");
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_terminal source=core_spell_finish action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u spell=%u target=%llu success=%u interrupted=%u outcome=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
@@ -635,7 +652,7 @@ void DecisionTrace::RecordShadowStatus(DecisionTraceActor const& actor, char con
         return;
 
     ++m_recordsThisTick;
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotShadowStatus] bot=%u group=%u map=%u instance=%u status=%s",
              actor.guidLow, groupId, mapId, instanceId, status ? status : "unknown");
 }
@@ -650,7 +667,7 @@ void DecisionTrace::RecordShadowDecision(DecisionTraceActor const& actor, uint32
         return;
 
     ++m_recordsThisTick;
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotShadowDecision] bot=%u group=%u map=%u instance=%u epoch=%u role=%s strategy=%s action=%s target=%llu priority=%.2f status=%s reason=%s",
              actor.guidLow, groupId, mapId, instanceId, snapshotEpoch,
              role ? role : "unknown", strategy ? strategy : "unknown",
@@ -669,13 +686,13 @@ void DecisionTrace::RecordShadowSummary(DecisionTraceActor const& actor, uint32 
     ++m_recordsThisTick;
     if (m_recordsThisTick == MAX_RECORDS_PER_TICK)
     {
-        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        WriteLog(
                  "[PartyBotDecision] bot=%u trace_limit=%u further_records_suppressed=1",
                  actor.guidLow, MAX_RECORDS_PER_TICK);
         return;
     }
 
-    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+    WriteLog(
              "[PartyBotShadow] bot=%u group=%u map=%u instance=%u epoch=%u members=%u hostiles=%u candidates=%u selected=%u",
              actor.guidLow, groupId, mapId, instanceId, snapshotEpoch,
              memberCount, hostileCount, candidateCount, selectedCount);

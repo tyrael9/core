@@ -13874,7 +13874,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     partyTraceAI.m_partyCoordinator = partyTraceCoordinator;
     partyTraceAI.m_partyCoordinatorMapId = map.GetId();
     partyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
-    partyTraceAI.m_decisionTrace.BeginTick();
+    partyTraceAI.BeginDecisionTraceTick();
     PlayerAI* const previousTankAIForPartyTrace = tank->AI();
     tank->SetAI(&partyTraceAI);
 
@@ -13930,7 +13930,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     secondPartyTraceAI.m_partyCoordinator = partyTraceCoordinator;
     secondPartyTraceAI.m_partyCoordinatorMapId = map.GetId();
     secondPartyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
-    secondPartyTraceAI.m_decisionTrace.BeginTick();
+    secondPartyTraceAI.BeginDecisionTraceTick();
     PlayerAI* const previousDpsAIForPartyTrace = dps->AI();
     dps->SetAI(&secondPartyTraceAI);
 
@@ -14310,8 +14310,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         destinationMap->GetInstanceId() &&
         destinationMap->GetInstanceId() != map.GetInstanceId())
     {
-        partyTraceAI.m_decisionTrace.BeginTick();
-        secondPartyTraceAI.m_decisionTrace.BeginTick();
+        partyTraceAI.BeginDecisionTraceTick();
+        secondPartyTraceAI.BeginDecisionTraceTick();
         tank->SetInCombatState();
         partyTraceAI.UpdatePartyBotEngineShadow();
         secondPartyTraceAI.UpdatePartyBotEngineShadow();
@@ -14375,8 +14375,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 // This is the same entry point used by the normal PartyBotAI
                 // map update. No test-only coordinator injection is performed.
                 tank->SetInCombatState();
-                partyTraceAI.m_decisionTrace.BeginTick();
-                secondPartyTraceAI.m_decisionTrace.BeginTick();
+                partyTraceAI.BeginDecisionTraceTick();
+                secondPartyTraceAI.BeginDecisionTraceTick();
                 partyTraceAI.UpdatePartyBotEngineShadow();
                 secondPartyTraceAI.UpdatePartyBotEngineShadow();
 
@@ -14590,7 +14590,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             triggerName, 1000));
         partyTraceAI.m_partyBotEngine.AddStrategy(cadenceStrategy);
     }
-    partyTraceAI.m_decisionTrace.BeginTick();
+    partyTraceAI.BeginDecisionTraceTick();
 
     PartyMemberSnapshot const* triggerBotSnapshot =
         triggerTraceSnapshot.FindMember(triggerTraceBot.guid);
@@ -42620,7 +42620,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     engineActionAI.m_partyCoordinator = coordinator;
     engineActionAI.m_partyCoordinatorMapId = map.GetId();
     engineActionAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
-    engineActionAI.m_decisionTrace.BeginTick();
+    engineActionAI.BeginDecisionTraceTick();
     healer->SetAI(&engineActionAI);
     DecisionContext context(snapshot, snapshot.members[0], *coordinator, engineActionNowMs,
                             &engineActionAI.m_decisionTrace, nullptr, &engineActionAI);
@@ -42776,7 +42776,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         actionResultAndSpellCandidate.channel = ActionChannel::Utility;
         healAction->SetActionResultAndSpellDependencyCandidate(
             actionResultAndSpellCandidate);
-        engineActionAI.m_decisionTrace.BeginTick();
+        engineActionAI.BeginDecisionTraceTick();
         DecisionContext secondCastContext(
             snapshot, snapshot.members[0], *coordinator, WorldTimer::getMSTime(),
             &engineActionAI.m_decisionTrace, nullptr, &engineActionAI);

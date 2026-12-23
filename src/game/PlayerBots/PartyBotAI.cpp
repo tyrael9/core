@@ -17,6 +17,7 @@
 #include "PartyBotAI.h"
 #include "PartyBotMapObserver.h"
 #include "Config/Config.h"
+#include "Log.h"
 #include "Player.h"
 #include "Creature.h"
 #include "Map.h"
@@ -77,6 +78,12 @@ enum PartyBotSpells
 
 namespace
 {
+    void WritePartyBotDecisionTraceLog(char const* line)
+    {
+        if (line)
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%s", line);
+    }
+
     FollowMovementGenerator<Player> const* GetCurrentPartyBotFollow(Player* actor)
     {
         if (!actor || !actor->GetMotionMaster())
@@ -891,6 +898,16 @@ namespace
         }
         return progress;
     }
+}
+
+void PartyBotAI::InitializeDecisionTraceOutput()
+{
+    m_decisionTrace.SetOutputSink(&WritePartyBotDecisionTraceLog);
+}
+
+void PartyBotAI::BeginDecisionTraceTick()
+{
+    m_decisionTrace.BeginTick(sConfig.GetBoolDefault("PlayerBot.DecisionTrace", false));
 }
 
 bool PartyBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
@@ -5778,7 +5795,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
     if (m_updateTimer.Passed())
     {
         m_updateTimer.Reset(PB_UPDATE_INTERVAL);
-        m_decisionTrace.BeginTick();
+        BeginDecisionTraceTick();
         if (m_simulatorExecutionAuthorityOverride >= 0)
             m_simulatorGroupRaidUpdateStage = 2u; // timer admitted this AI tick
     }

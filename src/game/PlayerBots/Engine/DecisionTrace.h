@@ -37,10 +37,13 @@ struct PartyMemberStateChange;
 class DecisionTrace : public ReservationTraceSink
 {
 public:
-    DecisionTrace();
+    using OutputSink = void (*)(char const* line);
 
-    // Begin a bounded trace window for one PartyBot AI update.
-    void BeginTick() const;
+    DecisionTrace();
+    void SetOutputSink(OutputSink outputSink) { m_outputSink = outputSink; }
+
+    // Begin a bounded trace window using enablement sampled by the owning-Map Host.
+    void BeginTick(bool enabled) const;
     bool IsEnabled() const { return m_enabled; }
     void RecordReservationEvent(DecisionContext const& context,
                                 ReservationTraceEvent const& event) override;
@@ -149,8 +152,11 @@ public:
                               char const* status, char const* reason) const;
 
 private:
+    void WriteLog(char const* format, ...) const;
+
     mutable uint32 m_recordsThisTick;
     mutable bool m_enabled;
+    OutputSink m_outputSink;
 };
 
 } // namespace PartyBotEngine

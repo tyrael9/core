@@ -6366,7 +6366,9 @@ echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment 
 # Recipient-row lookup and snapshot-only completeness/partition/health evidence
 # are Engine-owned. The owning-Map host must not rescan rows or duplicate those
 # facts; it retains live Core recipient resolution and Group membership checks.
-addressed_owner_receipt_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
+# Cover the shared orchestrator and all four owning-Map responsibility handlers.
+addressed_owner_receipt_block="$(sed -n '/^    struct AddressedAssignmentProgress/,/^}$/p' "$partybot_ai_source")"
+addressed_owner_receipt_orchestrator_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
@@ -6384,7 +6386,7 @@ echo "[CoreBoundary] PASS: recipient-row copies and snapshot completeness/partit
 # Pending and InFlight Heal receipts consume one Engine-owned composition of
 # snapshot/profile/partition facts. Core Host retains live Player/Group checks
 # and authoritative CanCastDirectHeal preflight only.
-heal_receipt_host_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
+heal_receipt_host_block="$addressed_owner_receipt_block"
 heal_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 heal_snapshot_fact_calls="$(grep -Fc 'BuildOwnerHealReceiptSnapshotEvidence(' <<<"$heal_receipt_host_block" || true)"
 if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
@@ -6446,9 +6448,25 @@ echo "[CoreBoundary] PASS: AddOwnership snapshot and receipt-policy evidence is 
 owner_receipt_dispatch_calls="$(grep -Fc 'ApplyOwnerReceiptDecision(' <<<"$addressed_owner_receipt_block" || true)"
 engine_dispatch_declarations="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" || true)"
 engine_dispatch_definitions="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" || true)"
+pending_heal_handler_count="$(grep -Fc 'void ProcessPendingHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+pending_add_handler_count="$(grep -Fc 'void ProcessPendingAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+inflight_heal_handler_count="$(grep -Fc 'void ProcessInFlightHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+inflight_add_handler_count="$(grep -Fc 'void ProcessInFlightAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$owner_receipt_dispatch_calls" != "5" ||
       "$engine_dispatch_declarations" != "4" ||
-      "$engine_dispatch_definitions" != "4" ]] ||
+      "$engine_dispatch_definitions" != "4" ||
+      "$pending_heal_handler_count" != "1" ||
+      "$pending_add_handler_count" != "1" ||
+      "$inflight_heal_handler_count" != "1" ||
+      "$inflight_add_handler_count" != "1" ]] ||
+   ! grep -Fq 'ProcessPendingHealOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'ProcessPendingAddOwnershipOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'ProcessInFlightHealOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'ProcessInFlightAddOwnershipOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   grep -Fq 'ApplyOwnerReceiptDecision(' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   grep -Fq 'GetUnit(' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   grep -Fq 'GetVictim()' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   grep -Fq 'CanCastDirectHeal(' <<<"$addressed_owner_receipt_orchestrator_block" ||
    grep -Fq 'ApplyGroupRaidOwnerAssignmentTransition(' <<<"$addressed_owner_receipt_block" ||
    grep -Fq 'OwnerAssignmentTransition::' <<<"$addressed_owner_receipt_block" ||
    ! grep -Fq 'struct OwnerReceiptTransitionResult' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||

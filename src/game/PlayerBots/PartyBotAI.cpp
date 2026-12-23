@@ -202,6 +202,434 @@ namespace
         std::uint64_t healAssignmentId = 0;
     };
 
+    // Core-facing values and references are scoped to the owning-Map Host.
+    // Engine receives only detached evidence/decisions built from this context.
+    struct AddressedOwnerReceiptHostContext
+    {
+        Player* actor;
+        Group* coreGroup;
+        PartyBotEngine::PartySnapshot const& snapshot;
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot;
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime;
+        PartyBotAI* expectedRuntime;
+        PartyBotEngine::GroupRaid::GroupIdentity const& identity;
+        PartyBotEngine::GroupRaid::GroupRosterCursor const& currentRoster;
+        PartyBotEngine::GroupRaid::GroupRaidObservation const& currentObservation;
+        PartyBotEngine::GroupRaid::GroupRaidObservationMember const& observedOwner;
+        PartyBotEngine::GroupRaid::MemberBindingGeneration const& currentBinding;
+        PartyBotEngine::Guid ownerGuid;
+        PartyBotEngine::DecisionContext const& healContext;
+        std::uint32_t nowMs;
+    };
+
+    void ProcessPendingHealOwnerReceipt(
+        AddressedOwnerReceiptHostContext const& context,
+        PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
+        AddressedAssignmentProgress& progress)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        Player* const actor = context.actor;
+        Group* const coreGroup = context.coreGroup;
+        PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
+        PartyBotAI* const expectedRuntime = context.expectedRuntime;
+        GroupIdentity const& identity = context.identity;
+        GroupRosterCursor const& currentRoster = context.currentRoster;
+        GroupRaidObservation const& currentObservation = context.currentObservation;
+        GroupRaidObservationMember const& observedOwner = context.observedOwner;
+        MemberBindingGeneration const& currentBinding = context.currentBinding;
+        PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
+        PartyBotEngine::DecisionContext const& healContext = context.healContext;
+        std::uint32_t const nowMs = context.nowMs;
+        if (assignment.slot.responsibility ==
+                AssignmentResponsibility::Healer)
+        {
+            progress.healDecisionStage = 1u; // entered the pending Heal row
+            progress.receiptStage = 11;
+            progress.healAssignmentId = assignment.lifecycle.id.value;
+            if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                    assignment, identity, currentRoster.membership,
+                    ownerGuid, currentBinding, currentObservation.epoch) ||
+                !assignment.healSpellId || !assignment.healCoverageAmount)
+            {
+                progress.healGateMask |= 1u << 31;
+                return;
+            }
+            progress.receiptStage = 12;
+            progress.healDecisionStage = 2u; // assignment identity accepted
+
+            GroupRaidObservationMember observedRecipient;
+            bool const foundObservedRecipient =
+                PartyBotEngine::CopyUniqueGroupRaidObservationMember(
+                    currentObservation, assignment.slot.subjectGuid, observedRecipient);
+            Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                ObjectGuid(assignment.slot.subjectGuid));
+            Player* const recipient = recipientUnit
+                ? recipientUnit->ToPlayer() : nullptr;
+
+            PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
+                PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
+                    snapshot, actor->GetClass() == CLASS_PRIEST,
+                    botSnapshot.classId == CLASS_PRIEST,
+                    observedOwner, foundObservedRecipient, observedRecipient,
+                    botSnapshot, assignment,
+                    actor->GetMapId(), actor->GetInstanceId());
+            bool const sameOwningPartition = snapshotEvidence.sameOwningPartition;
+            bool const supportedHealer = snapshotEvidence.supportedHealer;
+            bool const validSpellProfile = snapshotEvidence.validSpellProfile;
+            bool const validRecipientSnapshot = snapshotEvidence.validRecipientSnapshot;
+
+            bool const validLiveRecipient = recipient && recipientUnit == recipient &&
+                recipient->IsInWorld() && recipient->IsAlive() &&
+                recipient->GetGroup() == coreGroup &&
+                coreGroup->IsMember(recipient->GetObjectGuid()) &&
+                recipient->GetMap() == actor->GetMap() &&
+                recipient->GetHealth() < recipient->GetMaxHealth();
+            progress.healGateMask =
+                (sameOwningPartition ? (1u << 0) : 0u) |
+                (supportedHealer ? (1u << 1) : 0u) |
+                (validSpellProfile ? (1u << 2) : 0u) |
+                (validRecipientSnapshot ? (1u << 3) : 0u) |
+                (validLiveRecipient ? (1u << 4) : 0u) |
+                (snapshotEvidence.botBusy ? 0u : (1u << 5));
+            progress.healDecisionStage = 3u; // all local evidence evaluated
+            progress.healRejectEvidenceMask =
+                (!supportedHealer ? (1u << 0) : 0u) |
+                (!validSpellProfile ? (1u << 1) : 0u) |
+                (!validRecipientSnapshot ? (1u << 2) : 0u) |
+                (!validLiveRecipient ? (1u << 3) : 0u);
+            progress.healCurrentSpellId = botSnapshot.currentSpellId;
+
+            // Core values are evidence; Engine decides whether they reject
+            // this proposal, keep it pending, or request the live cast veto.
+            PartyBotEngine::PendingHealReceiptEvidence healEvidence;
+            healEvidence.supportedHealer = supportedHealer;
+            healEvidence.validSpellProfile = validSpellProfile;
+            healEvidence.validRecipientSnapshot = validRecipientSnapshot;
+            healEvidence.validLiveRecipient = validLiveRecipient;
+            healEvidence.botBusy = snapshotEvidence.botBusy;
+
+            PartyBotEngine::PendingHealReceiptDecision healDecision =
+                PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
+            if (healDecision == PartyBotEngine::PendingHealReceiptDecision::Reject)
+            {
+                progress.healDecisionStage = 4u; // Engine rejected contradictory local evidence
+                PartyBotEngine::OwnerReceiptTransitionResult const receiptTransition =
+                    PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+                if (receiptTransition.authorityResult == AuthorityResult::Accepted)
+                    ++progress.rejected;
+                return;
+            }
+
+            progress.healDecisionStage = 5u; // Engine accepted the nonterminal evidence gates
+            if (healDecision == PartyBotEngine::PendingHealReceiptDecision::KeepPending)
+            {
+                progress.healDecisionStage = 6u; // Bot busy; retain the assignment
+                progress.healGateMask &= ~(1u << 5);
+                return;
+            }
+
+            if (healDecision == PartyBotEngine::PendingHealReceiptDecision::RequestCorePreflight)
+            {
+                progress.healDecisionStage = 7u; // Engine requests owning-Map live Core preflight
+                // Simulator-only dispatch identity diagnostics. The sentinel
+                // proves whether the virtual call reaches this exact owning Bot
+                // override, rather than silently falling back to the fail-closed
+                // base capability or another Bot instance.
+                // Identify the exact owning host without RTTI. The expected
+                // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
+                // compare its CoreCommandRuntime base subobject with the actual
+                // interface reference passed into this receipt function.
+                PartyBotAI* const partyBotRuntime = expectedRuntime;
+                PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
+                    partyBotRuntime
+                        ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
+                        : nullptr;
+                progress.healRuntimeIsPartyBot =
+                    expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
+                progress.healRuntimeMatchesActor =
+                    partyBotRuntime &&
+                    static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
+                progress.healRuntimeAuthorityBefore = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
+                if (partyBotRuntime &&
+                    partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
+                    partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+                progress.healPreflightCalled = 1u;
+                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                    healContext.GetCoreCommandDirectHealIdentity(
+                        assignment.slot.subjectGuid, assignment.healSpellId));
+                progress.healCastPreflightStage = partyBotRuntime
+                    ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                progress.healDecisionStage = 8u; // live virtual preflight returned
+                healEvidence.corePreflight = canCastAssignedHeal
+                    ? PartyBotEngine::PendingHealReceiptPreflight::Accepted
+                    : PartyBotEngine::PendingHealReceiptPreflight::Rejected;
+                healDecision = PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
+            }
+
+            if (healDecision != PartyBotEngine::PendingHealReceiptDecision::Start)
+                return;
+            progress.healGateMask |= (1u << 6);
+
+            PartyBotEngine::OwnerReceiptTransitionResult const startTransition =
+                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+            progress.healStartResult =
+                static_cast<std::uint32_t>(startTransition.authorityResult);
+            if (startTransition.authorityResult == AuthorityResult::Accepted)
+            {
+                progress.healGateMask |= (1u << 7);
+                ++progress.started;
+                progress.receiptStage = 13;
+            }
+            else
+                progress.receiptStage = 14;
+            return;
+        }
+    }
+
+    void ProcessPendingAddOwnershipOwnerReceipt(
+        AddressedOwnerReceiptHostContext const& context,
+        PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
+        AddressedAssignmentProgress& progress)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        Player* const actor = context.actor;
+        Group* const coreGroup = context.coreGroup;
+        PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
+        PartyBotAI* const expectedRuntime = context.expectedRuntime;
+        GroupIdentity const& identity = context.identity;
+        GroupRosterCursor const& currentRoster = context.currentRoster;
+        GroupRaidObservation const& currentObservation = context.currentObservation;
+        GroupRaidObservationMember const& observedOwner = context.observedOwner;
+        MemberBindingGeneration const& currentBinding = context.currentBinding;
+        PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
+        PartyBotEngine::DecisionContext const& healContext = context.healContext;
+        std::uint32_t const nowMs = context.nowMs;
+        if (assignment.slot.responsibility !=
+                AssignmentResponsibility::AddOwnership ||
+            !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                assignment, identity, currentRoster.membership,
+                ownerGuid, currentBinding, currentObservation.epoch))
+            return;
+
+        PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+        PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
+            PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
+                snapshot, botSnapshot, observedOwner, subjectGuid);
+        Unit* const liveVictim = actor->GetVictim();
+        Unit* const localSubject = actor->GetMap()->GetUnit(
+            ObjectGuid(subjectGuid));
+        PartyBotEngine::PendingAddOwnershipLiveEvidence liveEvidence;
+        liveEvidence.targetResolved = localSubject != nullptr;
+        liveEvidence.targetAlive = localSubject && localSubject->IsAlive();
+        liveEvidence.targetInWorld = localSubject && localSubject->IsInWorld();
+        liveEvidence.targetOnOwningMap =
+            localSubject && localSubject->GetMap() == actor->GetMap();
+        liveEvidence.victimResolved = liveVictim != nullptr;
+        liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
+        liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
+        liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
+        liveEvidence.victimOnOwningMap =
+            liveVictim && liveVictim->GetMap() == actor->GetMap();
+        liveEvidence.victimGuidMatchesSubject =
+            liveVictim &&
+            liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
+        PartyBotEngine::PendingAddOwnershipReceiptEvidence const addEvidence =
+            PartyBotEngine::BuildPendingAddOwnershipReceiptEvidence(
+                snapshotEvidence, liveEvidence);
+        PartyBotEngine::PendingAddOwnershipReceiptDecision const addDecision =
+            PartyBotEngine::EvaluatePendingAddOwnershipReceipt(addEvidence);
+        PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
+            PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
+        if (!addTransition.transitionAttempted ||
+            addTransition.authorityResult != AuthorityResult::Accepted)
+            return;
+        if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Reject)
+            ++progress.rejected;
+        else if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
+            ++progress.started;
+    }
+
+    void ProcessInFlightHealOwnerReceipt(
+        AddressedOwnerReceiptHostContext const& context,
+        PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
+        AddressedAssignmentProgress& progress)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        Player* const actor = context.actor;
+        Group* const coreGroup = context.coreGroup;
+        PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
+        PartyBotAI* const expectedRuntime = context.expectedRuntime;
+        GroupIdentity const& identity = context.identity;
+        GroupRosterCursor const& currentRoster = context.currentRoster;
+        GroupRaidObservation const& currentObservation = context.currentObservation;
+        GroupRaidObservationMember const& observedOwner = context.observedOwner;
+        MemberBindingGeneration const& currentBinding = context.currentBinding;
+        PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
+        PartyBotEngine::DecisionContext const& healContext = context.healContext;
+        std::uint32_t const nowMs = context.nowMs;
+        if (assignment.slot.responsibility ==
+                AssignmentResponsibility::Healer)
+        {
+            PartyBotEngine::Guid const recipientGuid =
+                assignment.slot.subjectGuid;
+            if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                    assignment, identity, currentRoster.membership,
+                    ownerGuid, currentBinding, currentObservation.epoch) ||
+                !assignment.healSpellId || !assignment.healCoverageAmount)
+                return;
+
+            GroupRaidObservationMember observedRecipient;
+            bool const foundObservedRecipient =
+                PartyBotEngine::CopyUniqueGroupRaidObservationMember(
+                    currentObservation, recipientGuid, observedRecipient);
+            PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
+                PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
+                    snapshot, actor->GetClass() == CLASS_PRIEST,
+                    botSnapshot.classId == CLASS_PRIEST,
+                    observedOwner, foundObservedRecipient, observedRecipient,
+                    botSnapshot, assignment,
+                    actor->GetMapId(), actor->GetInstanceId());
+            if (!snapshotEvidence.sameOwningPartition)
+                return; // the Group authority reconciles Map/instance/lifetime changes
+
+            Unit* const recipientUnit = actor->GetMap()->GetUnit(
+                ObjectGuid(recipientGuid));
+            Player* const recipient = recipientUnit
+                ? recipientUnit->ToPlayer() : nullptr;
+            if (!snapshotEvidence.foundRecipientSnapshot || !recipient || recipientUnit != recipient ||
+                !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
+                recipient->GetGroup() != coreGroup ||
+                !coreGroup->IsMember(recipient->GetObjectGuid()))
+                return; // absent local evidence is not a terminal fact
+
+            PartyBotEngine::InFlightHealReceiptEvidence healEvidence;
+            healEvidence.recipientAlive = recipient->IsAlive();
+            healEvidence.recipientAtFullHealth =
+                recipient->GetHealth() >= recipient->GetMaxHealth();
+            healEvidence.hasExecutionAction =
+                static_cast<bool>(assignment.lifecycle.executionActionId);
+            healEvidence.supportedHealer = snapshotEvidence.supportedHealer;
+            healEvidence.matchingSpellProfile = snapshotEvidence.matchingSpellProfile;
+            healEvidence.sameHealAlreadyCasting = snapshotEvidence.sameHealAlreadyCasting;
+            healEvidence.botBusy = snapshotEvidence.botBusy;
+            PartyBotEngine::InFlightHealReceiptDecision healDecision =
+                PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
+            if (healDecision ==
+                PartyBotEngine::InFlightHealReceiptDecision::RequestCorePreflight)
+            {
+                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
+                    healContext.GetCoreCommandDirectHealIdentity(
+                        recipientGuid, assignment.healSpellId));
+                healEvidence.corePreflight = canCastAssignedHeal
+                    ? PartyBotEngine::InFlightHealReceiptPreflight::Accepted
+                    : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
+                healDecision = PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
+            }
+            PartyBotEngine::OwnerReceiptTransitionResult const healTransition =
+                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
+            if (!healTransition.transitionAttempted ||
+                healTransition.authorityResult != AuthorityResult::Accepted)
+                return;
+            switch (healDecision)
+            {
+                case PartyBotEngine::InFlightHealReceiptDecision::Interrupt:
+                    ++progress.interrupted;
+                    break;
+                case PartyBotEngine::InFlightHealReceiptDecision::Succeed:
+                    ++progress.succeeded;
+                    break;
+                case PartyBotEngine::InFlightHealReceiptDecision::RenewLease:
+                    ++progress.renewed;
+                    break;
+                default:
+                    break;
+            }
+            return;
+        }
+    }
+
+    void ProcessInFlightAddOwnershipOwnerReceipt(
+        AddressedOwnerReceiptHostContext const& context,
+        PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
+        AddressedAssignmentProgress& progress)
+    {
+        using namespace PartyBotEngine::GroupRaid;
+        Player* const actor = context.actor;
+        Group* const coreGroup = context.coreGroup;
+        PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
+        PartyBotAI* const expectedRuntime = context.expectedRuntime;
+        GroupIdentity const& identity = context.identity;
+        GroupRosterCursor const& currentRoster = context.currentRoster;
+        GroupRaidObservation const& currentObservation = context.currentObservation;
+        GroupRaidObservationMember const& observedOwner = context.observedOwner;
+        MemberBindingGeneration const& currentBinding = context.currentBinding;
+        PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
+        PartyBotEngine::DecisionContext const& healContext = context.healContext;
+        std::uint32_t const nowMs = context.nowMs;
+        if (assignment.slot.responsibility !=
+                AssignmentResponsibility::AddOwnership ||
+            !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
+                assignment, identity, currentRoster.membership,
+                ownerGuid, currentBinding, currentObservation.epoch))
+            return;
+
+        PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
+        Unit* const localSubject = actor->GetMap()->GetUnit(
+            ObjectGuid(subjectGuid));
+        if (!localSubject || !localSubject->IsInWorld() ||
+            localSubject->GetMap() != actor->GetMap() ||
+            localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
+            return;
+
+        PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
+            PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
+                snapshot, botSnapshot, observedOwner, subjectGuid);
+        Unit* const liveVictim = actor->GetVictim();
+        PartyBotEngine::InFlightAddOwnershipLiveEvidence liveEvidence;
+        liveEvidence.targetResolvedOnOwningMap = true; // exact live target passed the guard above
+        liveEvidence.targetAlive = localSubject->IsAlive();
+        liveEvidence.actorAlive = actor->IsAlive();
+        liveEvidence.victimResolved = liveVictim != nullptr;
+        liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
+        liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
+        liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
+        liveEvidence.victimOnOwningMap =
+            liveVictim && liveVictim->GetMap() == actor->GetMap();
+        PartyBotEngine::InFlightAddOwnershipReceiptEvidence const addEvidence =
+            PartyBotEngine::BuildInFlightAddOwnershipReceiptEvidence(
+                snapshotEvidence, liveEvidence);
+        PartyBotEngine::InFlightAddOwnershipReceiptDecision const addDecision =
+            PartyBotEngine::EvaluateInFlightAddOwnershipReceipt(addEvidence);
+        PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
+            PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
+        if (!addTransition.transitionAttempted ||
+            addTransition.authorityResult != AuthorityResult::Accepted)
+            return;
+        switch (addDecision)
+        {
+            case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed:
+                ++progress.succeeded;
+                break;
+            case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt:
+                ++progress.interrupted;
+                break;
+            case PartyBotEngine::InFlightAddOwnershipReceiptDecision::RenewLease:
+                ++progress.renewed;
+                break;
+            default:
+                break;
+        }
+    }
+
     AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(
         Player* actor,
         PartyBotEngine::PartySnapshot const& snapshot,
@@ -280,201 +708,29 @@ namespace
             snapshot, botSnapshot, coordinator, nowMs,
             nullptr, nullptr, nullptr, nullptr, &coreActionRuntime);
 
+        AddressedOwnerReceiptHostContext const receiptContext = {
+            actor, coreGroup, snapshot, botSnapshot, coreActionRuntime,
+            expectedRuntime, identity, currentRoster, currentObservation,
+            *observedOwner, currentBinding, ownerGuid, healContext, nowMs
+        };
+
         // Receipt/Start is deliberately not a target-selection action. It is
         // accepted only while the Bot already owns the exact live same-Map
         // victim represented by the Group/Raid observation. Heal assignments
         // follow their own exact-recipient contract.
         for (AuthorizedAssignment const& assignment : pending)
         {
-            if (assignment.slot.responsibility ==
-                    AssignmentResponsibility::Healer)
+            switch (assignment.slot.responsibility)
             {
-                progress.healDecisionStage = 1u; // entered the pending Heal row
-                progress.receiptStage = 11;
-                progress.healAssignmentId = assignment.lifecycle.id.value;
-                if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
-                        assignment, identity, currentRoster.membership,
-                        ownerGuid, currentBinding, currentObservation.epoch) ||
-                    !assignment.healSpellId || !assignment.healCoverageAmount)
-                {
-                    progress.healGateMask |= 1u << 31;
-                    continue;
-                }
-                progress.receiptStage = 12;
-                progress.healDecisionStage = 2u; // assignment identity accepted
-
-                GroupRaidObservationMember observedRecipient;
-                bool const foundObservedRecipient =
-                    PartyBotEngine::CopyUniqueGroupRaidObservationMember(
-                        currentObservation, assignment.slot.subjectGuid, observedRecipient);
-                Unit* const recipientUnit = actor->GetMap()->GetUnit(
-                    ObjectGuid(assignment.slot.subjectGuid));
-                Player* const recipient = recipientUnit
-                    ? recipientUnit->ToPlayer() : nullptr;
-
-                PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
-                    PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
-                        snapshot, actor->GetClass() == CLASS_PRIEST,
-                        botSnapshot.classId == CLASS_PRIEST,
-                        *observedOwner, foundObservedRecipient, observedRecipient,
-                        botSnapshot, assignment,
-                        actor->GetMapId(), actor->GetInstanceId());
-                bool const sameOwningPartition = snapshotEvidence.sameOwningPartition;
-                bool const supportedHealer = snapshotEvidence.supportedHealer;
-                bool const validSpellProfile = snapshotEvidence.validSpellProfile;
-                bool const validRecipientSnapshot = snapshotEvidence.validRecipientSnapshot;
-
-                bool const validLiveRecipient = recipient && recipientUnit == recipient &&
-                    recipient->IsInWorld() && recipient->IsAlive() &&
-                    recipient->GetGroup() == coreGroup &&
-                    coreGroup->IsMember(recipient->GetObjectGuid()) &&
-                    recipient->GetMap() == actor->GetMap() &&
-                    recipient->GetHealth() < recipient->GetMaxHealth();
-                progress.healGateMask =
-                    (sameOwningPartition ? (1u << 0) : 0u) |
-                    (supportedHealer ? (1u << 1) : 0u) |
-                    (validSpellProfile ? (1u << 2) : 0u) |
-                    (validRecipientSnapshot ? (1u << 3) : 0u) |
-                    (validLiveRecipient ? (1u << 4) : 0u) |
-                    (snapshotEvidence.botBusy ? 0u : (1u << 5));
-                progress.healDecisionStage = 3u; // all local evidence evaluated
-                progress.healRejectEvidenceMask =
-                    (!supportedHealer ? (1u << 0) : 0u) |
-                    (!validSpellProfile ? (1u << 1) : 0u) |
-                    (!validRecipientSnapshot ? (1u << 2) : 0u) |
-                    (!validLiveRecipient ? (1u << 3) : 0u);
-                progress.healCurrentSpellId = botSnapshot.currentSpellId;
-
-                // Core values are evidence; Engine decides whether they reject
-                // this proposal, keep it pending, or request the live cast veto.
-                PartyBotEngine::PendingHealReceiptEvidence healEvidence;
-                healEvidence.supportedHealer = supportedHealer;
-                healEvidence.validSpellProfile = validSpellProfile;
-                healEvidence.validRecipientSnapshot = validRecipientSnapshot;
-                healEvidence.validLiveRecipient = validLiveRecipient;
-                healEvidence.botBusy = snapshotEvidence.botBusy;
-
-                PartyBotEngine::PendingHealReceiptDecision healDecision =
-                    PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
-                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::Reject)
-                {
-                    progress.healDecisionStage = 4u; // Engine rejected contradictory local evidence
-                    PartyBotEngine::OwnerReceiptTransitionResult const receiptTransition =
-                        PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
-                    if (receiptTransition.authorityResult == AuthorityResult::Accepted)
-                        ++progress.rejected;
-                    continue;
-                }
-
-                progress.healDecisionStage = 5u; // Engine accepted the nonterminal evidence gates
-                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::KeepPending)
-                {
-                    progress.healDecisionStage = 6u; // Bot busy; retain the assignment
-                    progress.healGateMask &= ~(1u << 5);
-                    continue;
-                }
-
-                if (healDecision == PartyBotEngine::PendingHealReceiptDecision::RequestCorePreflight)
-                {
-                    progress.healDecisionStage = 7u; // Engine requests owning-Map live Core preflight
-                    // Simulator-only dispatch identity diagnostics. The sentinel
-                    // proves whether the virtual call reaches this exact owning Bot
-                    // override, rather than silently falling back to the fail-closed
-                    // base capability or another Bot instance.
-                    // Identify the exact owning host without RTTI. The expected
-                    // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
-                    // compare its CoreCommandRuntime base subobject with the actual
-                    // interface reference passed into this receipt function.
-                    PartyBotAI* const partyBotRuntime = expectedRuntime;
-                    PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
-                        partyBotRuntime
-                            ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
-                            : nullptr;
-                    progress.healRuntimeIsPartyBot =
-                        expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
-                    progress.healRuntimeMatchesActor =
-                        partyBotRuntime &&
-                        static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
-                    progress.healRuntimeAuthorityBefore = partyBotRuntime
-                        ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
-                    if (partyBotRuntime &&
-                        partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
-                        partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
-                    progress.healPreflightCalled = 1u;
-                    bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                        healContext.GetCoreCommandDirectHealIdentity(
-                            assignment.slot.subjectGuid, assignment.healSpellId));
-                    progress.healCastPreflightStage = partyBotRuntime
-                        ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
-                    progress.healDecisionStage = 8u; // live virtual preflight returned
-                    healEvidence.corePreflight = canCastAssignedHeal
-                        ? PartyBotEngine::PendingHealReceiptPreflight::Accepted
-                        : PartyBotEngine::PendingHealReceiptPreflight::Rejected;
-                    healDecision = PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
-                }
-
-                if (healDecision != PartyBotEngine::PendingHealReceiptDecision::Start)
-                    continue;
-                progress.healGateMask |= (1u << 6);
-
-                PartyBotEngine::OwnerReceiptTransitionResult const startTransition =
-                    PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
-                progress.healStartResult =
-                    static_cast<std::uint32_t>(startTransition.authorityResult);
-                if (startTransition.authorityResult == AuthorityResult::Accepted)
-                {
-                    progress.healGateMask |= (1u << 7);
-                    ++progress.started;
-                    progress.receiptStage = 13;
-                }
-                else
-                    progress.receiptStage = 14;
-                continue;
+                case AssignmentResponsibility::Healer:
+                    ProcessPendingHealOwnerReceipt(receiptContext, assignment, progress);
+                    break;
+                case AssignmentResponsibility::AddOwnership:
+                    ProcessPendingAddOwnershipOwnerReceipt(receiptContext, assignment, progress);
+                    break;
+                default:
+                    break;
             }
-
-            if (assignment.slot.responsibility !=
-                    AssignmentResponsibility::AddOwnership ||
-                !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
-                    assignment, identity, currentRoster.membership,
-                    ownerGuid, currentBinding, currentObservation.epoch))
-                continue;
-
-            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
-            PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
-                PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
-                    snapshot, botSnapshot, *observedOwner, subjectGuid);
-            Unit* const liveVictim = actor->GetVictim();
-            Unit* const localSubject = actor->GetMap()->GetUnit(
-                ObjectGuid(subjectGuid));
-            PartyBotEngine::PendingAddOwnershipLiveEvidence liveEvidence;
-            liveEvidence.targetResolved = localSubject != nullptr;
-            liveEvidence.targetAlive = localSubject && localSubject->IsAlive();
-            liveEvidence.targetInWorld = localSubject && localSubject->IsInWorld();
-            liveEvidence.targetOnOwningMap =
-                localSubject && localSubject->GetMap() == actor->GetMap();
-            liveEvidence.victimResolved = liveVictim != nullptr;
-            liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
-            liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
-            liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
-            liveEvidence.victimOnOwningMap =
-                liveVictim && liveVictim->GetMap() == actor->GetMap();
-            liveEvidence.victimGuidMatchesSubject =
-                liveVictim &&
-                liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
-            PartyBotEngine::PendingAddOwnershipReceiptEvidence const addEvidence =
-                PartyBotEngine::BuildPendingAddOwnershipReceiptEvidence(
-                    snapshotEvidence, liveEvidence);
-            PartyBotEngine::PendingAddOwnershipReceiptDecision const addDecision =
-                PartyBotEngine::EvaluatePendingAddOwnershipReceipt(addEvidence);
-            PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
-                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
-            if (!addTransition.transitionAttempted ||
-                addTransition.authorityResult != AuthorityResult::Accepted)
-                continue;
-            if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Reject)
-                ++progress.rejected;
-            else if (addDecision == PartyBotEngine::PendingAddOwnershipReceiptDecision::Start)
-                ++progress.started;
         }
 
         // Every later Map-local tick rechecks the exact InFlight work. A live
@@ -489,135 +745,13 @@ namespace
 
         for (AuthorizedAssignment const& assignment : inFlight)
         {
-            if (assignment.slot.responsibility ==
-                    AssignmentResponsibility::Healer)
+            switch (assignment.slot.responsibility)
             {
-                PartyBotEngine::Guid const recipientGuid =
-                    assignment.slot.subjectGuid;
-                if (!PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
-                        assignment, identity, currentRoster.membership,
-                        ownerGuid, currentBinding, currentObservation.epoch) ||
-                    !assignment.healSpellId || !assignment.healCoverageAmount)
-                    continue;
-
-                GroupRaidObservationMember observedRecipient;
-                bool const foundObservedRecipient =
-                    PartyBotEngine::CopyUniqueGroupRaidObservationMember(
-                        currentObservation, recipientGuid, observedRecipient);
-                PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
-                    PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
-                        snapshot, actor->GetClass() == CLASS_PRIEST,
-                        botSnapshot.classId == CLASS_PRIEST,
-                        *observedOwner, foundObservedRecipient, observedRecipient,
-                        botSnapshot, assignment,
-                        actor->GetMapId(), actor->GetInstanceId());
-                if (!snapshotEvidence.sameOwningPartition)
-                    continue; // the Group authority reconciles Map/instance/lifetime changes
-
-                Unit* const recipientUnit = actor->GetMap()->GetUnit(
-                    ObjectGuid(recipientGuid));
-                Player* const recipient = recipientUnit
-                    ? recipientUnit->ToPlayer() : nullptr;
-                if (!snapshotEvidence.foundRecipientSnapshot || !recipient || recipientUnit != recipient ||
-                    !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
-                    recipient->GetGroup() != coreGroup ||
-                    !coreGroup->IsMember(recipient->GetObjectGuid()))
-                    continue; // absent local evidence is not a terminal fact
-
-                PartyBotEngine::InFlightHealReceiptEvidence healEvidence;
-                healEvidence.recipientAlive = recipient->IsAlive();
-                healEvidence.recipientAtFullHealth =
-                    recipient->GetHealth() >= recipient->GetMaxHealth();
-                healEvidence.hasExecutionAction =
-                    static_cast<bool>(assignment.lifecycle.executionActionId);
-                healEvidence.supportedHealer = snapshotEvidence.supportedHealer;
-                healEvidence.matchingSpellProfile = snapshotEvidence.matchingSpellProfile;
-                healEvidence.sameHealAlreadyCasting = snapshotEvidence.sameHealAlreadyCasting;
-                healEvidence.botBusy = snapshotEvidence.botBusy;
-                PartyBotEngine::InFlightHealReceiptDecision healDecision =
-                    PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
-                if (healDecision ==
-                    PartyBotEngine::InFlightHealReceiptDecision::RequestCorePreflight)
-                {
-                    bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                        healContext.GetCoreCommandDirectHealIdentity(
-                            recipientGuid, assignment.healSpellId));
-                    healEvidence.corePreflight = canCastAssignedHeal
-                        ? PartyBotEngine::InFlightHealReceiptPreflight::Accepted
-                        : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
-                    healDecision = PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
-                }
-                PartyBotEngine::OwnerReceiptTransitionResult const healTransition =
-                    PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, healDecision);
-                if (!healTransition.transitionAttempted ||
-                    healTransition.authorityResult != AuthorityResult::Accepted)
-                    continue;
-                switch (healDecision)
-                {
-                    case PartyBotEngine::InFlightHealReceiptDecision::Interrupt:
-                        ++progress.interrupted;
-                        break;
-                    case PartyBotEngine::InFlightHealReceiptDecision::Succeed:
-                        ++progress.succeeded;
-                        break;
-                    case PartyBotEngine::InFlightHealReceiptDecision::RenewLease:
-                        ++progress.renewed;
-                        break;
-                    default:
-                        break;
-                }
-                continue;
-            }
-
-            if (assignment.slot.responsibility !=
-                    AssignmentResponsibility::AddOwnership ||
-                !PartyBotEngine::IsCurrentOwnerAssignmentReceipt(
-                    assignment, identity, currentRoster.membership,
-                    ownerGuid, currentBinding, currentObservation.epoch))
-                continue;
-
-            PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
-            Unit* const localSubject = actor->GetMap()->GetUnit(
-                ObjectGuid(subjectGuid));
-            if (!localSubject || !localSubject->IsInWorld() ||
-                localSubject->GetMap() != actor->GetMap() ||
-                localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
-                continue;
-
-            PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
-                PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
-                    snapshot, botSnapshot, *observedOwner, subjectGuid);
-            Unit* const liveVictim = actor->GetVictim();
-            PartyBotEngine::InFlightAddOwnershipLiveEvidence liveEvidence;
-            liveEvidence.targetResolvedOnOwningMap = true; // exact live target passed the guard above
-            liveEvidence.targetAlive = localSubject->IsAlive();
-            liveEvidence.actorAlive = actor->IsAlive();
-            liveEvidence.victimResolved = liveVictim != nullptr;
-            liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
-            liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
-            liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
-            liveEvidence.victimOnOwningMap =
-                liveVictim && liveVictim->GetMap() == actor->GetMap();
-            PartyBotEngine::InFlightAddOwnershipReceiptEvidence const addEvidence =
-                PartyBotEngine::BuildInFlightAddOwnershipReceiptEvidence(
-                    snapshotEvidence, liveEvidence);
-            PartyBotEngine::InFlightAddOwnershipReceiptDecision const addDecision =
-                PartyBotEngine::EvaluateInFlightAddOwnershipReceipt(addEvidence);
-            PartyBotEngine::OwnerReceiptTransitionResult const addTransition =
-                PartyBotEngine::ApplyOwnerReceiptDecision(assignment, nowMs, addDecision);
-            if (!addTransition.transitionAttempted ||
-                addTransition.authorityResult != AuthorityResult::Accepted)
-                continue;
-            switch (addDecision)
-            {
-                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Succeed:
-                    ++progress.succeeded;
+                case AssignmentResponsibility::Healer:
+                    ProcessInFlightHealOwnerReceipt(receiptContext, assignment, progress);
                     break;
-                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::Interrupt:
-                    ++progress.interrupted;
-                    break;
-                case PartyBotEngine::InFlightAddOwnershipReceiptDecision::RenewLease:
-                    ++progress.renewed;
+                case AssignmentResponsibility::AddOwnership:
+                    ProcessInFlightAddOwnershipOwnerReceipt(receiptContext, assignment, progress);
                     break;
                 default:
                     break;

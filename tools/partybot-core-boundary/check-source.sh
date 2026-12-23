@@ -6896,8 +6896,8 @@ if [[ ! -f "$cc_host_policy" || ! -f "$cc_engine_compat" ]] ||
    ! grep -Fq 'using PartyBotHost::IsLiveCrowdControlProtected;' "$cc_engine_compat" ||
    ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_partybot_ai" ||
    ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_snapshot_builder" ||
-   "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_partybot_ai" || true)" != "4" ||
-   "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_snapshot_builder" || true)" != "1" ||
+   [[ "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_partybot_ai" || true)" != "4" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_snapshot_builder" || true)" != "1" ]] ||
    ! grep -Fq 'hostile.crowdControlProtected = PartyBotHost::IsLiveCrowdControlProtected(hostileUnit);' "$cc_snapshot_builder" ||
    grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_partybot_ai" ||
    grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_snapshot_builder"; then

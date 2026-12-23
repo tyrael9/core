@@ -2,7 +2,7 @@
 #define MANGOS_PARTYBOT_DAMAGE_OBSERVATION_ADAPTER_H
 
 #include "AI/PlayerDamageObserver.h"
-#include "Engine/PartyCoordinator.h"
+#include "Engine/ObservedDamageEvent.h"
 
 // Convert a generic Core damage fact into the Engine's historical value model.
 // The Core event uses -1 for unknown resist values; Engine events use zeroed
@@ -20,6 +20,9 @@ inline PartyBotEngine::ObservedDamageEvent MakePartyBotObservedDamageEvent(
     observed.spellId = event.spellId;
     observed.damageType = event.damageType;
     observed.occurredAtMs = event.occurredAtMs;
+    observed.groupId = event.groupId;
+    observed.mapId = event.mapId;
+    observed.instanceId = event.instanceId;
 
     observed.mitigationDetailsKnown = event.mitigationDetailsKnown;
     observed.physicalMitigationAmount = event.mitigationDetailsKnown

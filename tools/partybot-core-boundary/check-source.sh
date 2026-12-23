@@ -6367,14 +6367,14 @@ echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment 
 # are Engine-owned. The owning-Map host must not rescan rows or duplicate those
 # facts; it retains live Core recipient resolution and Group membership checks.
 # Cover the shared orchestrator and all four owning-Map responsibility handlers.
-addressed_owner_receipt_block="$(sed -n '/^    struct AddressedAssignmentProgress/,/^}$/p' "$partybot_ai_source")"
+addressed_owner_receipt_block="$(sed -n '/^    enum class AddressedAssignmentEvent/,/^}$/p' "$partybot_ai_source")"
 addressed_owner_receipt_orchestrator_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
 owner_pending_heal_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_pending_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessPendingAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_inflight_heal_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessInFlightHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_inflight_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessInFlightAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    struct OwnerHealCorePreflightResult/p' "$partybot_ai_source")"
-owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    void ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
+owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||

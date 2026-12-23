@@ -6997,6 +6997,9 @@ if grep -nE 'm_decisionTrace[.][A-Za-z]+[(][[:space:]]*me[[:space:]]*,' "$trace_
     exit 1
 fi
 if [[ "$(grep -Fc 'MakeSimulatorDecisionTraceActor(' "$trace_simulator" || true)" != "11" ]] ||
+   ! grep -Fq 'DecisionTraceActor MakeSimulatorDecisionTraceActor(' "$trace_simulator" ||
+   ! grep -Fq 'DecisionTrace const& trace' "$trace_simulator" ||
+   ! grep -Fq 'if (!trace.IsEnabled() || !bot)' "$trace_simulator" ||
    ! grep -Fq '#include "PlayerBots/Engine/DecisionTrace.h"' "$trace_simulator" ||
    ! grep -Fq 'MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank)' "$trace_simulator" ||
    ! grep -Fq 'MakeSimulatorDecisionTraceActor(engineActionAI.m_decisionTrace, healer)' "$trace_simulator" ||

@@ -124,8 +124,8 @@ using ::PartyBotHost::PartySnapshotBuilder;
 
 namespace
 {
-PartyBotEngine::DecisionTraceActor MakeSimulatorDecisionTraceActor(
-    PartyBotEngine::DecisionTrace const& trace, Player const* bot)
+DecisionTraceActor MakeSimulatorDecisionTraceActor(
+    DecisionTrace const& trace, Player const* bot)
 {
     PartyBotEngine::DecisionTraceActor actor = {};
     if (!trace.IsEnabled() || !bot)

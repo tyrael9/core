@@ -322,10 +322,19 @@ Trusted [#6963](https://github.com/tyrael9/core/actions/runs/51291408896) at sou
 
 This accepts the bounded estimator migration and unchanged formulas only. It neither closes the complete Core dependency inventory nor authorizes new spell profiles, timed-cast admission or production healer strategies.
 
-## 16. Live Core crowd-control check — Host ownership migration (source-integrated; Trusted runtime pending)
+
+## 16. Live Core crowd-control check — Host ownership migration (aggregate Trusted-runtime accepted)
 
 `Engine/CrowdControlPolicy.h` formerly exposed `IsLiveCrowdControlProtected(Unit const*)`, which queried live Core breakable CC and Confuse/Fear/Stun/Root/Polymorph Auras. The live check now resides in `PlayerBots/CoreCrowdControlPolicy.h` in namespace `PartyBotHost`.
 
 Production `PartyBotAI.cpp` uses the Host helper for its four final owning-Map validations. `PartySnapshotBuilder.cpp` uses it when projecting the live hostile's Aura state into the detached `HostileSnapshot::crowdControlProtected` fact. Engine strategy/actions consume only that snapshot value and do not receive a Core Unit pointer. The old Engine-path header is a thin compatibility bridge used only by the Core-backed simulator, protected by the source ratchet.
 
-The exact Aura set and null behavior are unchanged. Commit [`5595b9d`](https://github.com/tyrael9/core/commit/5595b9d53bdd3981162103be4a6e5753f55468af) contains the code migration and ratchet correction. Trusted [#51294981217](https://github.com/tyrael9/core/actions/runs/51294981217) has passed pure tests, the Core-boundary ratchet, report collector, Configure and ARM64/5875 build; the Core-backed simulator remains in progress. No runtime acceptance is claimed.
+The exact Aura set and null behavior are unchanged. Trusted [#51294981217](https://github.com/tyrael9/core/actions/runs/51294981217) passed the complete Core-backed simulator with aggregate Runtime PASS at source head [`5595b9d`](https://github.com/tyrael9/core/commit/5595b9d53bdd3981162103be4a6e5753f55468af); artifact [#17646797661](https://github.com/tyrael9/core/actions/runs/51294981217/artifacts/17646797661). This accepts the bounded live-CC Host ownership migration only, not the complete Engine/Core audit.
+
+## 17. Warrior DBC spell-profile inspection — Host ownership migration (source-integrated; Trusted runtime pending)
+
+The original `Engine/WarriorDefensiveSpellProfile.h` included `Spell.h` and exposed three Core `SpellEntry*` profile validators. They verify the exact Vanilla DBC shapes for Last Stand's Dummy wrapper/child pair, Shield Block's caster-self Block Aura and Shield Wall's damage-reduction Aura. The six production calls were all in owning-Map code: three final `PartyBotAI` preflight checks and three `PartySnapshotBuilder` snapshot projections.
+
+The functions now live under `PlayerBots/CoreWarriorDefensiveSpellProfile.h` in namespace `PartyBotHost`. Host callers invoke them explicitly; Engine actions receive only detached support booleans. The scalar Warrior spell ID values remain Engine-owned. The original Engine header is a simulator-only compatibility bridge and no longer exposes Core spell types.
+
+All DBC predicates are preserved. PR-safe [#51297749691](https://github.com/tyrael9/core/actions/runs/51297749691) passed pure tests, ratchet, Configure and ARM64/Vanilla 5875 build; Trusted [#51297741995](https://github.com/tyrael9/core/actions/runs/51297741995) has passed the same steps and is running the Core-backed simulator. Runtime acceptance is pending.

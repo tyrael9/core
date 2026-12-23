@@ -396,18 +396,14 @@ namespace
     {
         using namespace PartyBotEngine::GroupRaid;
         Player* const actor = context.actor;
-        Group* const coreGroup = context.coreGroup;
         PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
-        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
-        PartyBotAI* const expectedRuntime = context.expectedRuntime;
         GroupIdentity const& identity = context.identity;
         GroupRosterCursor const& currentRoster = context.currentRoster;
         GroupRaidObservation const& currentObservation = context.currentObservation;
         GroupRaidObservationMember const& observedOwner = context.observedOwner;
         MemberBindingGeneration const& currentBinding = context.currentBinding;
         PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
-        PartyBotEngine::DecisionContext const& healContext = context.healContext;
         std::uint32_t const nowMs = context.nowMs;
         if (assignment.slot.responsibility !=
                 AssignmentResponsibility::AddOwnership ||
@@ -465,7 +461,6 @@ namespace
         PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
         PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
-        PartyBotAI* const expectedRuntime = context.expectedRuntime;
         GroupIdentity const& identity = context.identity;
         GroupRosterCursor const& currentRoster = context.currentRoster;
         GroupRaidObservation const& currentObservation = context.currentObservation;
@@ -562,18 +557,14 @@ namespace
     {
         using namespace PartyBotEngine::GroupRaid;
         Player* const actor = context.actor;
-        Group* const coreGroup = context.coreGroup;
         PartyBotEngine::PartySnapshot const& snapshot = context.snapshot;
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot = context.botSnapshot;
-        PartyBotEngine::CoreCommandRuntime& coreActionRuntime = context.coreActionRuntime;
-        PartyBotAI* const expectedRuntime = context.expectedRuntime;
         GroupIdentity const& identity = context.identity;
         GroupRosterCursor const& currentRoster = context.currentRoster;
         GroupRaidObservation const& currentObservation = context.currentObservation;
         GroupRaidObservationMember const& observedOwner = context.observedOwner;
         MemberBindingGeneration const& currentBinding = context.currentBinding;
         PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
-        PartyBotEngine::DecisionContext const& healContext = context.healContext;
         std::uint32_t const nowMs = context.nowMs;
         if (assignment.slot.responsibility !=
                 AssignmentResponsibility::AddOwnership ||

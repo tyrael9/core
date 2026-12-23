@@ -760,7 +760,7 @@ public:
         // effect and no proc, pet, periodic, flat-spell or assist side effects.
         // Use the pinned Core ThreatCalcHelper for the forecast; the runtime
         // test applies the same DealDamage input and compares actual threat.
-        ThreatImpactEstimate estimate = EstimateAppliedDirectDamageComponent(
+        ThreatImpactEstimate estimate = PartyBotHost::EstimateAppliedDirectDamageComponent(
             attacker, hostile, candidate.spellId, SPELL_SCHOOL_MASK_NORMAL,
             context.snapshot.epoch, ThreatImpactBound::Exact);
         if (estimate.impacts.size() != 1)
@@ -12512,7 +12512,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         PartySnapshotBuilder::GetOrBuild(tank, coordinator, 15600, 250);
     ThreatImpactEstimate const healThreatComponents =
         healAssistSnapshot && healSpell
-            ? EstimateDirectHealingThreatComponents(
+            ? PartyBotHost::EstimateDirectHealingThreatComponents(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() - patientHealthBeforeHeal),
                   healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
@@ -12540,7 +12540,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         if (f53cInspirationAuraAttached)
         {
             ThreatImpactEstimate const procRiskEstimate =
-                EstimateDirectHealingThreatComponents(
+                PartyBotHost::EstimateDirectHealingThreatComponents(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() -
                                        tank->GetHealth()),
@@ -12557,7 +12557,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             f53cInspirationAuraRemoved =
                 healer->GetSpellAuraHolder(inspirationSpell->Id) == nullptr;
             ThreatImpactEstimate const restoredEstimate =
-                EstimateDirectHealingThreatComponents(
+                PartyBotHost::EstimateDirectHealingThreatComponents(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() -
                                        tank->GetHealth()),
@@ -12613,7 +12613,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             PartySnapshot const* recipientSnapshot =
                 PartySnapshotBuilder::GetOrBuild(healer, coordinator, 26500, 250);
             ThreatImpactEstimate const recipientEstimate = recipientSnapshot
-                ? EstimateDirectHealingThreatComponents(
+                ? PartyBotHost::EstimateDirectHealingThreatComponents(
                     healer, tank, static_cast<float>(tank->GetMaxHealth() -
                     tank->GetHealth()), healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
                           *recipientSnapshot, healer->GetObjectGuid().GetRawValue(),
@@ -12773,7 +12773,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
 
     ThreatImpactEstimate const flatHealThreatComponents =
         f53cFlatThreatRowInstalled && healAssistSnapshot && healSpell
-            ? EstimateDirectHealingThreatComponents(
+            ? PartyBotHost::EstimateDirectHealingThreatComponents(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() - patientHealthBeforeHeal),
                   healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
@@ -12812,7 +12812,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     ThreatImpactEstimate const f53dNoThreatHealEstimate =
         f53dNoRefsBeforeCast && f53cFlatThreatRowInstalled &&
                 f53dNoRefSnapshot && healSpell
-            ? EstimateDirectHealingThreatComponents(
+            ? PartyBotHost::EstimateDirectHealingThreatComponents(
                   healer, f53dNoRefTarget,
                   static_cast<float>(f53dNoRefTarget->GetMaxHealth() -
                                      f53dNoRefTarget->GetHealth()),
@@ -13067,7 +13067,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             tank, coordinator, WorldTimer::getMSTime(), 0);
     ThreatImpactEstimate const f53dZeroFlatEstimate =
         f53dZeroFlatRowUpdated && f53dZeroHealSnapshot && healSpell
-            ? EstimateDirectHealingThreatComponents(
+            ? PartyBotHost::EstimateDirectHealingThreatComponents(
                   healer, tank,
                   static_cast<float>(tank->GetMaxHealth() -
                                      f53dZeroHealHealthBefore),
@@ -15160,7 +15160,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             PartySnapshot const* snap = PartySnapshotBuilder::GetOrBuild(
                 tank, coordinator, WorldTimer::getMSTime(), 0);
             ThreatImpactEstimate const estimate = snap
-                ? EstimateDirectHealingThreatComponents(
+                ? PartyBotHost::EstimateDirectHealingThreatComponents(
                     healer, tank,
                     static_cast<float>(tank->GetMaxHealth() - tank->GetHealth()),
                     healSpell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
@@ -17701,7 +17701,7 @@ if (f54mPassed)
                 // Preserve the currently observed Core threat components for
                 // diagnostics only. These partial rows are not an action estimate.
                 ThreatImpactEstimate const initialComponents =
-                    EstimateDirectHealingThreatComponents(
+                    PartyBotHost::EstimateDirectHealingThreatComponents(
                         healer, healer,
                         static_cast<float>(healer->GetMaxHealth()),
                         f54nDesperatePrayer, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
@@ -44273,7 +44273,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             SPELL_AURA_REFLECT_SPELLS) == 0 &&
         f66ePlayer->SpellBaseDamageBonusDone(f66eSchoolMask) == 0;
 
-    DirectDamageThreatUpperBound f66hUpperBound;
+    PartyBotHost::DirectDamageThreatUpperBound f66hUpperBound;
     bool f66hEffectBoundValid = false;
     bool f66hDamageWithinBound = false;
     bool f66hThreatWithinBound = false;
@@ -45147,7 +45147,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             }
             else if (preDispatchMutation == 3u)
             {
-                DirectDamageThreatUpperBound const upperBound =
+                PartyBotHost::DirectDamageThreatUpperBound const upperBound =
                     PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(
                         f66jPriest, f66jHostile.creature, f66eSmite,
                         context.snapshot.epoch);
@@ -45849,7 +45849,7 @@ bool RunCoreCombatThreatSmokeTest(Map& map)
     if (hostilePair && aiUpdated)
     {
         initialHealth = boss.creature->GetHealth();
-        ThreatImpactEstimate const tankDamageImpact = EstimateAppliedDirectDamageComponent(
+        ThreatImpactEstimate const tankDamageImpact = PartyBotHost::EstimateAppliedDirectDamageComponent(
             tank.creature, boss.creature, 100, SPELL_SCHOOL_MASK_NORMAL, 1,
             ThreatImpactBound::Exact);
         bool const tankImpactShapeValid =
@@ -46040,7 +46040,7 @@ bool RunPeriodicDamageThreatFixture(Map& map)
         ? healthBefore - healthAfter : 0;
     float const actualThreatDelta = threatAfter - threatBefore;
 
-    ThreatImpactEstimate const estimate = EstimateAppliedPeriodicDamageComponent(
+    ThreatImpactEstimate const estimate = PartyBotHost::EstimateAppliedPeriodicDamageComponent(
         caster.creature, hostile.creature, appliedDamage, spell, 88001);
     bool const estimateShape = estimate.completeness == ThreatImpactCompleteness::Unknown &&
         estimate.impacts.size() == 1 &&
@@ -46204,7 +46204,7 @@ bool RunPeriodicHealingAssistThreatFixture(Map& map)
     float const actualDeltaA = threatAAfter - threatABefore;
     float const actualDeltaB = threatBAfter - threatBBefore;
 
-    ThreatImpactEstimate const estimate = EstimateAppliedPeriodicHealingAssistComponent(
+    ThreatImpactEstimate const estimate = PartyBotHost::EstimateAppliedPeriodicHealingAssistComponent(
         healer.creature, healedTarget.creature, effectiveHealing, spell, 88002);
     bool rowA = false, rowB = false;
     float estimatedA = -1.0f, estimatedB = -1.0f;
@@ -46439,7 +46439,7 @@ bool RunPeriodicPowerAssistThreatFixture(Map& map)
         result.actualB =
             hostileB.creature->GetThreatManager().getThreat(energizedTarget.creature) - threatBBefore;
 
-        ThreatImpactEstimate const estimate = EstimateAppliedPeriodicPowerAssistComponent(
+        ThreatImpactEstimate const estimate = PartyBotHost::EstimateAppliedPeriodicPowerAssistComponent(
             energizedTarget.creature, energizedTarget.creature, result.effectiveGain,
             powerType, selectedSpell, EFFECT_INDEX_0, 88003);
         bool rowA = false, rowB = false;
@@ -46675,7 +46675,7 @@ bool RunPeriodicManaLeechThreatFixture(Map& map)
     float const actualThreatDelta =
         hostile.creature->GetThreatManager().getThreat(caster.creature) - threatBefore;
 
-    ThreatImpactEstimate const estimate = EstimateAppliedPeriodicManaLeechComponent(
+    ThreatImpactEstimate const estimate = PartyBotHost::EstimateAppliedPeriodicManaLeechComponent(
         caster.creature, hostile.creature, effectiveCasterGain, POWER_MANA,
         selectedSpell, EFFECT_INDEX_0, 88004);
     bool const estimateShape =
@@ -46851,9 +46851,9 @@ bool RunPeriodicLeechThreatFixture(Map& map)
     float const actualDeltaB =
         hostileB.creature->GetThreatManager().getThreat(caster.creature) - threatBBefore;
 
-    ThreatImpactEstimate const damageEstimate = EstimateAppliedPeriodicDamageComponent(
+    ThreatImpactEstimate const damageEstimate = PartyBotHost::EstimateAppliedPeriodicDamageComponent(
         caster.creature, hostileA.creature, appliedDamage, selectedSpell, 88005);
-    ThreatImpactEstimate const healEstimate = EstimateAppliedPeriodicHealingAssistComponent(
+    ThreatImpactEstimate const healEstimate = PartyBotHost::EstimateAppliedPeriodicHealingAssistComponent(
         caster.creature, caster.creature, effectiveHealing, selectedSpell, 88006);
 
     bool damageShape =
@@ -46978,9 +46978,9 @@ bool RunNegativeFlatSpellThreatFixture(Map& map)
             !threatEntry->CanCauseThreatOnMask(0x01))
             continue;
 
-        std::vector<NegativeFlatSpellThreatTarget> successfulTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> successfulTargets;
         successfulTargets.push_back({hostile.creature, 0x01});
-        ThreatImpactEstimate const estimate = EstimateNegativeFlatSpellThreatComponent(
+        ThreatImpactEstimate const estimate = PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
             caster.creature, spell, threatEntry, successfulTargets, true, 77001);
         if (estimate.completeness != ThreatImpactCompleteness::Unknown ||
             estimate.impacts.size() != 1 ||
@@ -46998,38 +46998,38 @@ bool RunNegativeFlatSpellThreatFixture(Map& map)
             return value.completeness == ThreatImpactCompleteness::Unknown &&
                    value.impacts.empty();
         };
-        std::vector<NegativeFlatSpellThreatTarget> incompleteTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> incompleteTargets;
         incompleteTargets.push_back({hostile.creature, 0x01});
         bool const incompleteRejected = isUnknownWithoutRows(
-            EstimateNegativeFlatSpellThreatComponent(
+            PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
                 caster.creature, spell, threatEntry, incompleteTargets, false, 77001));
 
-        std::vector<NegativeFlatSpellThreatTarget> invalidMaskTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> invalidMaskTargets;
         invalidMaskTargets.push_back({hostile.creature, 0x80});
         bool const invalidMaskRejected = isUnknownWithoutRows(
-            EstimateNegativeFlatSpellThreatComponent(
+            PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
                 caster.creature, spell, threatEntry, invalidMaskTargets, true, 77001));
 
-        std::vector<NegativeFlatSpellThreatTarget> duplicateTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> duplicateTargets;
         duplicateTargets.push_back({hostile.creature, 0x01});
         duplicateTargets.push_back({hostile.creature, 0x01});
         bool const duplicateRejected = isUnknownWithoutRows(
-            EstimateNegativeFlatSpellThreatComponent(
+            PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
                 caster.creature, spell, threatEntry, duplicateTargets, true, 77001));
 
-        std::vector<NegativeFlatSpellThreatTarget> unresolvedTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> unresolvedTargets;
         unresolvedTargets.push_back({nullptr, 0x01});
         bool const unresolvedRejected = isUnknownWithoutRows(
-            EstimateNegativeFlatSpellThreatComponent(
+            PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
                 caster.creature, spell, threatEntry, unresolvedTargets, true, 77001));
 
         SpellEntry mixedSignSpell = *spell;
         mixedSignSpell.Effect[1] = SPELL_EFFECT_HEAL;
         mixedSignSpell.EffectImplicitTargetA[1] = TARGET_UNIT_CASTER;
-        std::vector<NegativeFlatSpellThreatTarget> mixedSignTargets;
+        std::vector<PartyBotHost::NegativeFlatSpellThreatTarget> mixedSignTargets;
         mixedSignTargets.push_back({hostile.creature, 0x03});
         ThreatImpactEstimate const mixedSignEstimate =
-            EstimateNegativeFlatSpellThreatComponent(
+            PartyBotHost::EstimateNegativeFlatSpellThreatComponent(
                 caster.creature, &mixedSignSpell, threatEntry,
                 mixedSignTargets, true, 77001);
         bool const mixedSignRejected =

@@ -1883,6 +1883,26 @@ if [[ -n "$engine_estimator_references" ]]; then
     exit 1
 fi
 echo "[CoreBoundary] PASS: Core-backed threat/Heal runtime estimation is Host-owned; Engine consumes detached estimates."
+# CoreCombatSimulator is test infrastructure under the Engine directory, but
+# Core-backed estimator symbols must still be called through the Host ABI.
+simulator_core_threat_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+required_simulator_host_estimator_symbols=(
+    "PartyBotHost::EstimateAppliedDirectDamageComponent("
+    "PartyBotHost::DirectDamageThreatUpperBound"
+    "PartyBotHost::EstimateDirectHealingThreatComponents("
+    "PartyBotHost::EstimateNegativeFlatSpellThreatComponent("
+    "PartyBotHost::NegativeFlatSpellThreatTarget"
+    "PartyBotHost::EstimateAppliedPeriodicDamageComponent("
+    "PartyBotHost::EstimateAppliedPeriodicHealingAssistComponent("
+    "PartyBotHost::EstimateAppliedPeriodicPowerAssistComponent("
+    "PartyBotHost::EstimateAppliedPeriodicManaLeechComponent("
+)
+for required in "${required_simulator_host_estimator_symbols[@]}"; do
+    if ! grep -Fq "$required" "$simulator_core_threat_source"; then
+        echo "::error::CoreCombatSimulator must call the moved Core estimator explicitly through PartyBotHost: $required"
+        exit 1
+    fi
+done
 
 # Movement correlation is a generic Core request identity and terminal value;
 # Engine Action/Encounter identity must stay in the PlayerBots bridge.

@@ -222,6 +222,89 @@ namespace
         std::uint32_t nowMs;
     };
 
+    // These adapters are the only place where owner-receipt code reads live
+    // recipient/target/victim objects. They return detached facts only; all
+    // policy composition and lifecycle decisions remain in PartyBotEngine.
+    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(
+        Player* actor,
+        Group* coreGroup,
+        PartyBotEngine::Guid recipientGuid)
+    {
+        PartyBotEngine::OwnerHealRecipientLiveEvidence evidence;
+        if (!actor || !actor->GetMap() || !coreGroup || !recipientGuid)
+            return evidence;
+
+        Unit* const recipientUnit = actor->GetMap()->GetUnit(ObjectGuid(recipientGuid));
+        evidence.resolvedOnOwningMap = recipientUnit != nullptr;
+        Player* const recipient = recipientUnit
+            ? recipientUnit->ToPlayer() : nullptr;
+        evidence.isPlayer = recipient != nullptr;
+        if (!recipient)
+            return evidence;
+
+        evidence.inWorld = recipient->IsInWorld();
+        evidence.alive = recipient->IsAlive();
+        evidence.sameGroup = recipient->GetGroup() == coreGroup;
+        evidence.groupMember = coreGroup->IsMember(recipient->GetObjectGuid());
+        evidence.sameMap = recipient->GetMap() == actor->GetMap();
+        evidence.injured = recipient->GetHealth() < recipient->GetMaxHealth();
+        evidence.atFullHealth = recipient->GetHealth() >= recipient->GetMaxHealth();
+        return evidence;
+    }
+
+    PartyBotEngine::PendingAddOwnershipLiveEvidence CapturePendingAddOwnershipLiveEvidence(
+        Player* actor,
+        PartyBotEngine::Guid subjectGuid)
+    {
+        PartyBotEngine::PendingAddOwnershipLiveEvidence evidence;
+        if (!actor || !actor->GetMap() || !subjectGuid)
+            return evidence;
+
+        Unit* const liveVictim = actor->GetVictim();
+        Unit* const localSubject = actor->GetMap()->GetUnit(ObjectGuid(subjectGuid));
+        evidence.targetResolved = localSubject != nullptr;
+        evidence.targetAlive = localSubject && localSubject->IsAlive();
+        evidence.targetInWorld = localSubject && localSubject->IsInWorld();
+        evidence.targetOnOwningMap =
+            localSubject && localSubject->GetMap() == actor->GetMap();
+        evidence.victimResolved = liveVictim != nullptr;
+        evidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
+        evidence.victimAlive = liveVictim && liveVictim->IsAlive();
+        evidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
+        evidence.victimOnOwningMap =
+            liveVictim && liveVictim->GetMap() == actor->GetMap();
+        evidence.victimGuidMatchesSubject =
+            liveVictim && liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
+        return evidence;
+    }
+
+    PartyBotEngine::InFlightAddOwnershipLiveEvidence CaptureInFlightAddOwnershipLiveEvidence(
+        Player* actor,
+        PartyBotEngine::Guid subjectGuid)
+    {
+        PartyBotEngine::InFlightAddOwnershipLiveEvidence evidence;
+        if (!actor || !actor->GetMap() || !subjectGuid)
+            return evidence;
+
+        Unit* const localSubject = actor->GetMap()->GetUnit(ObjectGuid(subjectGuid));
+        if (!localSubject || !localSubject->IsInWorld() ||
+            localSubject->GetMap() != actor->GetMap() ||
+            localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
+            return evidence;
+
+        evidence.targetResolvedOnOwningMap = true;
+        evidence.targetAlive = localSubject->IsAlive();
+        evidence.actorAlive = actor->IsAlive();
+        Unit* const liveVictim = actor->GetVictim();
+        evidence.victimResolved = liveVictim != nullptr;
+        evidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
+        evidence.victimAlive = liveVictim && liveVictim->IsAlive();
+        evidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
+        evidence.victimOnOwningMap =
+            liveVictim && liveVictim->GetMap() == actor->GetMap();
+        return evidence;
+    }
+
     void ProcessPendingHealOwnerReceipt(
         AddressedOwnerReceiptHostContext const& context,
         PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
@@ -263,10 +346,9 @@ namespace
             bool const foundObservedRecipient =
                 PartyBotEngine::CopyUniqueGroupRaidObservationMember(
                     currentObservation, assignment.slot.subjectGuid, observedRecipient);
-            Unit* const recipientUnit = actor->GetMap()->GetUnit(
-                ObjectGuid(assignment.slot.subjectGuid));
-            Player* const recipient = recipientUnit
-                ? recipientUnit->ToPlayer() : nullptr;
+            PartyBotEngine::OwnerHealRecipientLiveEvidence const liveRecipientEvidence =
+                CaptureOwnerHealRecipientLiveEvidence(
+                    actor, coreGroup, assignment.slot.subjectGuid);
 
             PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
                 PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
@@ -275,17 +357,14 @@ namespace
                     observedOwner, foundObservedRecipient, observedRecipient,
                     botSnapshot, assignment,
                     actor->GetMapId(), actor->GetInstanceId());
+            PartyBotEngine::PendingHealReceiptEvidence healEvidence =
+                PartyBotEngine::BuildPendingHealReceiptEvidence(
+                    snapshotEvidence, liveRecipientEvidence);
             bool const sameOwningPartition = snapshotEvidence.sameOwningPartition;
-            bool const supportedHealer = snapshotEvidence.supportedHealer;
-            bool const validSpellProfile = snapshotEvidence.validSpellProfile;
-            bool const validRecipientSnapshot = snapshotEvidence.validRecipientSnapshot;
-
-            bool const validLiveRecipient = recipient && recipientUnit == recipient &&
-                recipient->IsInWorld() && recipient->IsAlive() &&
-                recipient->GetGroup() == coreGroup &&
-                coreGroup->IsMember(recipient->GetObjectGuid()) &&
-                recipient->GetMap() == actor->GetMap() &&
-                recipient->GetHealth() < recipient->GetMaxHealth();
+            bool const supportedHealer = healEvidence.supportedHealer;
+            bool const validSpellProfile = healEvidence.validSpellProfile;
+            bool const validRecipientSnapshot = healEvidence.validRecipientSnapshot;
+            bool const validLiveRecipient = healEvidence.validLiveRecipient;
             progress.healGateMask =
                 (sameOwningPartition ? (1u << 0) : 0u) |
                 (supportedHealer ? (1u << 1) : 0u) |
@@ -300,15 +379,6 @@ namespace
                 (!validRecipientSnapshot ? (1u << 2) : 0u) |
                 (!validLiveRecipient ? (1u << 3) : 0u);
             progress.healCurrentSpellId = botSnapshot.currentSpellId;
-
-            // Core values are evidence; Engine decides whether they reject
-            // this proposal, keep it pending, or request the live cast veto.
-            PartyBotEngine::PendingHealReceiptEvidence healEvidence;
-            healEvidence.supportedHealer = supportedHealer;
-            healEvidence.validSpellProfile = validSpellProfile;
-            healEvidence.validRecipientSnapshot = validRecipientSnapshot;
-            healEvidence.validLiveRecipient = validLiveRecipient;
-            healEvidence.botBusy = snapshotEvidence.botBusy;
 
             PartyBotEngine::PendingHealReceiptDecision healDecision =
                 PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
@@ -416,24 +486,8 @@ namespace
         PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
             PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
                 snapshot, botSnapshot, observedOwner, subjectGuid);
-        Unit* const liveVictim = actor->GetVictim();
-        Unit* const localSubject = actor->GetMap()->GetUnit(
-            ObjectGuid(subjectGuid));
-        PartyBotEngine::PendingAddOwnershipLiveEvidence liveEvidence;
-        liveEvidence.targetResolved = localSubject != nullptr;
-        liveEvidence.targetAlive = localSubject && localSubject->IsAlive();
-        liveEvidence.targetInWorld = localSubject && localSubject->IsInWorld();
-        liveEvidence.targetOnOwningMap =
-            localSubject && localSubject->GetMap() == actor->GetMap();
-        liveEvidence.victimResolved = liveVictim != nullptr;
-        liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
-        liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
-        liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
-        liveEvidence.victimOnOwningMap =
-            liveVictim && liveVictim->GetMap() == actor->GetMap();
-        liveEvidence.victimGuidMatchesSubject =
-            liveVictim &&
-            liveVictim->GetObjectGuid().GetRawValue() == subjectGuid;
+        PartyBotEngine::PendingAddOwnershipLiveEvidence const liveEvidence =
+            CapturePendingAddOwnershipLiveEvidence(actor, subjectGuid);
         PartyBotEngine::PendingAddOwnershipReceiptEvidence const addEvidence =
             PartyBotEngine::BuildPendingAddOwnershipReceiptEvidence(
                 snapshotEvidence, liveEvidence);
@@ -494,26 +548,12 @@ namespace
             if (!snapshotEvidence.sameOwningPartition)
                 return; // the Group authority reconciles Map/instance/lifetime changes
 
-            Unit* const recipientUnit = actor->GetMap()->GetUnit(
-                ObjectGuid(recipientGuid));
-            Player* const recipient = recipientUnit
-                ? recipientUnit->ToPlayer() : nullptr;
-            if (!snapshotEvidence.foundRecipientSnapshot || !recipient || recipientUnit != recipient ||
-                !recipient->IsInWorld() || recipient->GetMap() != actor->GetMap() ||
-                recipient->GetGroup() != coreGroup ||
-                !coreGroup->IsMember(recipient->GetObjectGuid()))
-                return; // absent local evidence is not a terminal fact
-
-            PartyBotEngine::InFlightHealReceiptEvidence healEvidence;
-            healEvidence.recipientAlive = recipient->IsAlive();
-            healEvidence.recipientAtFullHealth =
-                recipient->GetHealth() >= recipient->GetMaxHealth();
-            healEvidence.hasExecutionAction =
-                static_cast<bool>(assignment.lifecycle.executionActionId);
-            healEvidence.supportedHealer = snapshotEvidence.supportedHealer;
-            healEvidence.matchingSpellProfile = snapshotEvidence.matchingSpellProfile;
-            healEvidence.sameHealAlreadyCasting = snapshotEvidence.sameHealAlreadyCasting;
-            healEvidence.botBusy = snapshotEvidence.botBusy;
+            PartyBotEngine::OwnerHealRecipientLiveEvidence const liveRecipientEvidence =
+                CaptureOwnerHealRecipientLiveEvidence(actor, coreGroup, recipientGuid);
+            PartyBotEngine::InFlightHealReceiptEvidence healEvidence =
+                PartyBotEngine::BuildInFlightHealReceiptEvidence(
+                    snapshotEvidence, liveRecipientEvidence,
+                    static_cast<bool>(assignment.lifecycle.executionActionId));
             PartyBotEngine::InFlightHealReceiptDecision healDecision =
                 PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);
             if (healDecision ==
@@ -574,27 +614,11 @@ namespace
             return;
 
         PartyBotEngine::Guid const subjectGuid = assignment.slot.subjectGuid;
-        Unit* const localSubject = actor->GetMap()->GetUnit(
-            ObjectGuid(subjectGuid));
-        if (!localSubject || !localSubject->IsInWorld() ||
-            localSubject->GetMap() != actor->GetMap() ||
-            localSubject->GetObjectGuid().GetRawValue() != subjectGuid)
-            return;
-
         PartyBotEngine::OwnerAddOwnershipSnapshotEvidence const snapshotEvidence =
             PartyBotEngine::BuildOwnerAddOwnershipSnapshotEvidence(
                 snapshot, botSnapshot, observedOwner, subjectGuid);
-        Unit* const liveVictim = actor->GetVictim();
-        PartyBotEngine::InFlightAddOwnershipLiveEvidence liveEvidence;
-        liveEvidence.targetResolvedOnOwningMap = true; // exact live target passed the guard above
-        liveEvidence.targetAlive = localSubject->IsAlive();
-        liveEvidence.actorAlive = actor->IsAlive();
-        liveEvidence.victimResolved = liveVictim != nullptr;
-        liveEvidence.victimMatchesTarget = liveVictim && liveVictim == localSubject;
-        liveEvidence.victimAlive = liveVictim && liveVictim->IsAlive();
-        liveEvidence.victimInWorld = liveVictim && liveVictim->IsInWorld();
-        liveEvidence.victimOnOwningMap =
-            liveVictim && liveVictim->GetMap() == actor->GetMap();
+        PartyBotEngine::InFlightAddOwnershipLiveEvidence const liveEvidence =
+            CaptureInFlightAddOwnershipLiveEvidence(actor, subjectGuid);
         PartyBotEngine::InFlightAddOwnershipReceiptEvidence const addEvidence =
             PartyBotEngine::BuildInFlightAddOwnershipReceiptEvidence(
                 snapshotEvidence, liveEvidence);

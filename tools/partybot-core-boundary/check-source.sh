@@ -1163,7 +1163,7 @@ for method in "${crowd_control_methods[@]}"; do
     method_block="$(sed -n "/^.*PartyBotAI::${method}(/,/^}/p" "$party_bot_ai_source")"
     if [[ -z "$method_block" ]] ||
        ! grep -Fq "CoreCommandCrowdControlIdentity const& identity" <<<"$method_block" ||
-       grep -Eq 'CoreCommandContext|context\\.|coordinator\\.|snapshot\\.' <<<"$method_block"; then
+       grep -Eq 'CoreCommandContext|context\.|coordinator\.|snapshot\.' <<<"$method_block"; then
         echo "::error::${method} must use detached Crowd Control identity and must not access Engine snapshots or Coordinator."
         exit 1
     fi
@@ -6856,7 +6856,7 @@ echo "[CoreBoundary] PASS: all four typed receipt-decision flows dispatch transi
 # Host must retain only live Core Group/lifetime acquisition and pass that
 # identity into the detached Engine check.
 group_snapshot_host_block="$addressed_owner_receipt_block"
-if grep -nE 'snapshot\\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIdentity|groupRoster|groupRaidObservation)' <<<"$group_snapshot_host_block" ||
+if grep -nE 'snapshot\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIdentity|groupRoster|groupRaidObservation)' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'HasCompleteGroupRaidOwnerReceiptSnapshot(snapshot)' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'snapshotIdentity.membership' <<<"$group_snapshot_host_block" ||
@@ -6975,7 +6975,7 @@ echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engi
 trace_header="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.h"
 trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
 trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
-if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\\.h"|class (Player|Unit|SpellEntry);|Player[[:space:]]+const[[:space:]]*\\*|Unit[[:space:]]+const[[:space:]]*\\*|SpellEntry[[:space:]]+const[[:space:]]*\\*|bot->Get(GUIDLow|Class|Health|MaxHealth)|target->GetGUIDLow|spell->(Id|SpellName)' "$trace_header" "$trace_source"; then
+if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\.h"|class (Player|Unit|SpellEntry);|Player[[:space:]]+const[[:space:]]*\*|Unit[[:space:]]+const[[:space:]]*\*|SpellEntry[[:space:]]+const[[:space:]]*\*|bot->Get(GUIDLow|Class|Health|MaxHealth)|target->GetGUIDLow|spell->(Id|SpellName)' "$trace_header" "$trace_source"; then
     echo "::error::DecisionTrace must consume detached actor/target/spell values, not Core gameplay objects."
     exit 1
 fi

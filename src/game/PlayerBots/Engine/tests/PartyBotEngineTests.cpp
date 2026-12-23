@@ -8,6 +8,7 @@
 #include "MapMemberPartitionRegistry.h"
 #include "GroupRaidObservationRegistry.h"
 #include "GroupRaidWorldCoordinator.h"
+#include "ObservedDamageNotification.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreCommandRuntime.h"
@@ -16511,6 +16512,73 @@ void TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities()
     GroupRaidObservationRegistry::Instance().ClearForTests();
 }
 
+void TestObservedDamageNotificationRoutesOnlyExactActiveEncounterShard()
+{
+    using namespace PartyBotEngine;
+
+    std::uint32_t const groupId = 8123457u;
+    std::uint32_t const mapId = 33u;
+    std::uint32_t const instanceId = 9998u;
+    std::shared_ptr<PartyCoordinator> coordinator =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    assert(coordinator);
+
+    PartySnapshot snapshot;
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    snapshot.epoch = 1u;
+    PartyMemberSnapshot member;
+    member.guid = 900111u;
+    member.online = true;
+    member.alive = true;
+    member.inCombat = true;
+    member.health = 900u;
+    member.maxHealth = 1000u;
+    snapshot.members.push_back(member);
+    assert(coordinator->ObserveEncounter(snapshot, 1000u, 30000u).kind ==
+        EncounterTransitionKind::Started);
+
+    ObservedDamageEvent event;
+    event.groupId = groupId;
+    event.mapId = mapId;
+    event.instanceId = instanceId;
+    event.targetGuid = member.guid;
+    event.attackerGuid = 700111u;
+    event.damageAmount = 40u;
+    event.healthBefore = 900u;
+    event.healthAfter = 860u;
+    event.occurredAtMs = 1500u;
+    assert(NotifyObservedDamage(event));
+
+    std::vector<ObservedDamageEvent> copied;
+    assert(coordinator->CopyRecentEncounterObservedDamageEvents(
+        2000u, 1000u, copied));
+    assert(copied.size() == 1u);
+    assert(copied.front().targetGuid == member.guid);
+    assert(copied.front().groupId == groupId);
+    assert(copied.front().mapId == mapId);
+    assert(copied.front().instanceId == instanceId);
+
+    ObservedDamageEvent wrongMap = event;
+    wrongMap.mapId = mapId + 1u;
+    assert(!NotifyObservedDamage(wrongMap));
+    ObservedDamageEvent wrongInstance = event;
+    wrongInstance.instanceId = instanceId + 1u;
+    assert(!NotifyObservedDamage(wrongInstance));
+    ObservedDamageEvent wrongGroup = event;
+    wrongGroup.groupId = groupId + 1u;
+    assert(!NotifyObservedDamage(wrongGroup));
+    ObservedDamageEvent malformed = event;
+    malformed.attackerGuid = 0;
+    assert(!NotifyObservedDamage(malformed));
+
+    assert(coordinator->CopyRecentEncounterObservedDamageEvents(
+        2000u, 1000u, copied));
+    assert(copied.size() == 1u);
+    assert(copied.front().attackerGuid == event.attackerGuid);
+}
+
 int main() {
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
@@ -16661,6 +16729,7 @@ int main() {
     TestEncounterHeartbeatIsSharedThrottledSequencedAndWrapSafe();
     TestEncounterTraceBudgetIsPartyWideBoundedAndTerminalReserved();
     TestEncounterTraceBudgetConfigurationIsClampedAndBounded();
+    TestObservedDamageNotificationRoutesOnlyExactActiveEncounterShard();
     TestObservedDamageWindowIsBoundedAttributedAndShardScoped();
     TestObservedDamageWindowOverflowAndClockWrapFailClosed();
     TestNonBotPartyMemberStateChangesAreSampledWithoutDuplicates();

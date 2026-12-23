@@ -6814,6 +6814,7 @@ void TestOwnerHealLiveRecipientEvidenceIsComposedByEngine()
     OwnerHealRecipientLiveEvidence live;
     live.resolvedOnOwningMap = true;
     live.isPlayer = true;
+    live.matchesResolvedPlayer = true;
     live.inWorld = true;
     live.alive = true;
     live.sameGroup = true;
@@ -6865,6 +6866,13 @@ void TestOwnerHealLiveRecipientEvidenceIsComposedByEngine()
     assert(EvaluateInFlightHealReceipt(inFlight) ==
         InFlightHealReceiptDecision::KeepPending);
     live.isPlayer = true;
+    live.matchesResolvedPlayer = false;
+    assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+    live.matchesResolvedPlayer = true;
     live.sameGroup = false;
     assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
     inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);

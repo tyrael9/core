@@ -239,6 +239,7 @@ namespace
         Player* const recipient = recipientUnit
             ? recipientUnit->ToPlayer() : nullptr;
         evidence.isPlayer = recipient != nullptr;
+        evidence.matchesResolvedPlayer = recipient && recipientUnit == recipient;
         if (!recipient)
             return evidence;
 

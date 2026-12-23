@@ -73,6 +73,7 @@ struct OwnerHealRecipientLiveEvidence
 {
     bool resolvedOnOwningMap = false;
     bool isPlayer = false;
+    bool matchesResolvedPlayer = false;
     bool inWorld = false;
     bool alive = false;
     bool sameGroup = false;

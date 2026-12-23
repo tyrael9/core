@@ -30,7 +30,7 @@ PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     evidence.validSpellProfile = snapshot.validSpellProfile;
     evidence.validRecipientSnapshot = snapshot.validRecipientSnapshot;
     evidence.validLiveRecipient = live.resolvedOnOwningMap && live.isPlayer &&
-        live.inWorld && live.alive && live.sameGroup && live.groupMember &&
+        live.matchesResolvedPlayer && live.inWorld && live.alive && live.sameGroup && live.groupMember &&
         live.sameMap && live.injured;
     evidence.botBusy = snapshot.botBusy;
     return evidence;
@@ -44,7 +44,7 @@ InFlightHealReceiptEvidence BuildInFlightHealReceiptEvidence(
     InFlightHealReceiptEvidence evidence;
     evidence.recipientContextComplete = snapshot.sameOwningPartition &&
         snapshot.foundRecipientSnapshot && live.resolvedOnOwningMap &&
-        live.isPlayer && live.inWorld && live.sameGroup &&
+        live.isPlayer && live.matchesResolvedPlayer && live.inWorld && live.sameGroup &&
         live.groupMember && live.sameMap;
     evidence.recipientAlive = live.alive;
     evidence.recipientAtFullHealth = live.atFullHealth;

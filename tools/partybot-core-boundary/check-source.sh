@@ -6373,7 +6373,8 @@ owner_pending_heal_handler="$(sed -n '/^    void ProcessPendingHealOwnerReceipt(
 owner_pending_add_handler="$(sed -n '/^    void ProcessPendingAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_inflight_heal_handler="$(sed -n '/^    void ProcessInFlightHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_inflight_add_handler="$(sed -n '/^    void ProcessInFlightAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
-owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    void ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
+owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    struct OwnerHealCorePreflightResult/p' "$partybot_ai_source")"
+owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    void ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
@@ -6481,6 +6482,23 @@ if [[ "$heal_capture_calls" != "3" || "$pending_add_capture_calls" != "2" || "$i
     exit 1
 fi
 echo "[CoreBoundary] PASS: owner receipt handlers consume detached live-evidence DTOs; all Core lookups and validation remain in Host capture helpers."
+
+# Owning-Map Heal readiness is a host capability, but it is no longer
+# embedded in the responsibility handlers. Engine consumes only its bool result.
+if [[ "$(grep -Fc 'RunOwnerHealCorePreflight(' <<<"$addressed_owner_receipt_block" || true)" != "3" ]] ||
+   ! grep -Fq 'coreActionRuntime.CanCastDirectHeal(' <<<"$owner_heal_preflight_adapter" ||
+   ! grep -Fq 'GetCoreCommandDirectHealIdentity(recipientGuid, spellId)' <<<"$owner_heal_preflight_adapter" ||
+   ! grep -Fq 'm_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu' <<<"$owner_heal_preflight_adapter" ||
+   grep -Fq 'CanCastDirectHeal(' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'CanCastDirectHeal(' <<<"$owner_inflight_heal_handler" ||
+   grep -Fq 'm_simulatorExecutionAuthorityOverride' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'm_simulatorExecutionAuthorityOverride' <<<"$owner_inflight_heal_handler" ||
+   ! grep -Fq 'preflight.accepted' <<<"$owner_pending_heal_handler" ||
+   ! grep -Fq 'preflight.accepted' <<<"$owner_inflight_heal_handler"; then
+    echo "::error::Owner Heal preflight and simulator-only dispatch diagnostics must be isolated behind one owning-Map host adapter; Engine consumes only its result."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: direct Heal preflight and simulator dispatch breadcrumbs are isolated in a Host-only adapter; Heal handlers consume a bool result."
 
 # Decision-to-transition mapping and Authority application are Engine-owned for
 # all four owner receipt flows. The Host submits the typed decision and

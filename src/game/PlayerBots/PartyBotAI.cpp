@@ -308,6 +308,53 @@ namespace
         return evidence;
     }
 
+    struct OwnerHealCorePreflightResult
+    {
+        bool accepted = false;
+        std::uint32_t castPreflightStage = 0;
+        std::uint32_t runtimeIsPartyBot = 0;
+        std::uint32_t runtimeMatchesActor = 0;
+        std::int32_t runtimeAuthorityBefore = -1;
+    };
+
+    // This host-only adapter is the sole entry to live Core Heal readiness.
+    // It transports only the detached identity into the owning Bot runtime;
+    // simulator dispatch breadcrumbs stay here rather than in receipt policy.
+    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(
+        PartyBotEngine::CoreCommandRuntime& coreActionRuntime,
+        PartyBotAI* expectedRuntime,
+        PlayerAI* actorAI,
+        PartyBotEngine::DecisionContext const& healContext,
+        PartyBotEngine::Guid recipientGuid,
+        std::uint32_t spellId,
+        bool captureSimulatorDiagnostics)
+    {
+        OwnerHealCorePreflightResult result;
+        if (captureSimulatorDiagnostics)
+        {
+            PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
+                expectedRuntime
+                    ? static_cast<PartyBotEngine::CoreCommandRuntime*>(expectedRuntime)
+                    : nullptr;
+            result.runtimeIsPartyBot =
+                expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
+            result.runtimeMatchesActor =
+                expectedRuntime && static_cast<PlayerAI*>(expectedRuntime) == actorAI ? 1u : 0u;
+            result.runtimeAuthorityBefore = expectedRuntime
+                ? expectedRuntime->m_simulatorExecutionAuthorityOverride : -1;
+            if (expectedRuntime &&
+                expectedRuntime->m_simulatorExecutionAuthorityOverride >= 0)
+                expectedRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+        }
+
+        result.accepted = coreActionRuntime.CanCastDirectHeal(
+            healContext.GetCoreCommandDirectHealIdentity(recipientGuid, spellId));
+        if (captureSimulatorDiagnostics)
+            result.castPreflightStage = expectedRuntime
+                ? expectedRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+        return result;
+    }
+
     void ProcessPendingHealOwnerReceipt(
         AddressedOwnerReceiptHostContext const& context,
         PartyBotEngine::GroupRaid::AuthorizedAssignment const& assignment,
@@ -406,37 +453,17 @@ namespace
             if (healDecision == PartyBotEngine::PendingHealReceiptDecision::RequestCorePreflight)
             {
                 progress.healDecisionStage = 7u; // Engine requests owning-Map live Core preflight
-                // Simulator-only dispatch identity diagnostics. The sentinel
-                // proves whether the virtual call reaches this exact owning Bot
-                // override, rather than silently falling back to the fail-closed
-                // base capability or another Bot instance.
-                // Identify the exact owning host without RTTI. The expected
-                // runtime is the PartyBotAI whose UpdateAI owns this Map tick;
-                // compare its CoreCommandRuntime base subobject with the actual
-                // interface reference passed into this receipt function.
-                PartyBotAI* const partyBotRuntime = expectedRuntime;
-                PartyBotEngine::CoreCommandRuntime* const expectedRuntimeBase =
-                    partyBotRuntime
-                        ? static_cast<PartyBotEngine::CoreCommandRuntime*>(partyBotRuntime)
-                        : nullptr;
-                progress.healRuntimeIsPartyBot =
-                    expectedRuntimeBase && &coreActionRuntime == expectedRuntimeBase ? 1u : 0u;
-                progress.healRuntimeMatchesActor =
-                    partyBotRuntime &&
-                    static_cast<PlayerAI*>(partyBotRuntime) == actor->AI() ? 1u : 0u;
-                progress.healRuntimeAuthorityBefore = partyBotRuntime
-                    ? partyBotRuntime->m_simulatorExecutionAuthorityOverride : -1;
-                if (partyBotRuntime &&
-                    partyBotRuntime->m_simulatorExecutionAuthorityOverride >= 0)
-                    partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu;
+                OwnerHealCorePreflightResult const preflight =
+                    RunOwnerHealCorePreflight(
+                        coreActionRuntime, expectedRuntime, actor->AI(), healContext,
+                        assignment.slot.subjectGuid, assignment.healSpellId, true);
+                progress.healRuntimeIsPartyBot = preflight.runtimeIsPartyBot;
+                progress.healRuntimeMatchesActor = preflight.runtimeMatchesActor;
+                progress.healRuntimeAuthorityBefore = preflight.runtimeAuthorityBefore;
                 progress.healPreflightCalled = 1u;
-                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                    healContext.GetCoreCommandDirectHealIdentity(
-                        assignment.slot.subjectGuid, assignment.healSpellId));
-                progress.healCastPreflightStage = partyBotRuntime
-                    ? partyBotRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
+                progress.healCastPreflightStage = preflight.castPreflightStage;
                 progress.healDecisionStage = 8u; // live virtual preflight returned
-                healEvidence.corePreflight = canCastAssignedHeal
+                healEvidence.corePreflight = preflight.accepted
                     ? PartyBotEngine::PendingHealReceiptPreflight::Accepted
                     : PartyBotEngine::PendingHealReceiptPreflight::Rejected;
                 healDecision = PartyBotEngine::EvaluatePendingHealReceipt(healEvidence);
@@ -564,10 +591,11 @@ namespace
             if (healDecision ==
                 PartyBotEngine::InFlightHealReceiptDecision::RequestCorePreflight)
             {
-                bool const canCastAssignedHeal = coreActionRuntime.CanCastDirectHeal(
-                    healContext.GetCoreCommandDirectHealIdentity(
-                        recipientGuid, assignment.healSpellId));
-                healEvidence.corePreflight = canCastAssignedHeal
+                OwnerHealCorePreflightResult const preflight =
+                    RunOwnerHealCorePreflight(
+                        coreActionRuntime, nullptr, nullptr, healContext,
+                        recipientGuid, assignment.healSpellId, false);
+                healEvidence.corePreflight = preflight.accepted
                     ? PartyBotEngine::InFlightHealReceiptPreflight::Accepted
                     : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
                 healDecision = PartyBotEngine::EvaluateInFlightHealReceipt(healEvidence);

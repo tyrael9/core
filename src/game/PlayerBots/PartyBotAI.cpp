@@ -228,10 +228,12 @@ namespace
     PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(
         Player* actor,
         Group* coreGroup,
-        PartyBotEngine::Guid recipientGuid)
+        PartyBotEngine::Guid recipientGuid,
+        bool mayResolveRecipient)
     {
         PartyBotEngine::OwnerHealRecipientLiveEvidence evidence;
-        if (!actor || !actor->GetMap() || !coreGroup || !recipientGuid)
+        if (!actor || !actor->GetMap() || !coreGroup || !recipientGuid ||
+            !mayResolveRecipient)
             return evidence;
 
         Unit* const recipientUnit = actor->GetMap()->GetUnit(ObjectGuid(recipientGuid));
@@ -349,7 +351,7 @@ namespace
                     currentObservation, assignment.slot.subjectGuid, observedRecipient);
             PartyBotEngine::OwnerHealRecipientLiveEvidence const liveRecipientEvidence =
                 CaptureOwnerHealRecipientLiveEvidence(
-                    actor, coreGroup, assignment.slot.subjectGuid);
+                    actor, coreGroup, assignment.slot.subjectGuid, true);
 
             PartyBotEngine::OwnerHealReceiptSnapshotEvidence const snapshotEvidence =
                 PartyBotEngine::BuildOwnerHealReceiptSnapshotEvidence(
@@ -549,7 +551,10 @@ namespace
             // Engine treats an incomplete/stale recipient context as KeepPending;
             // only complete detached evidence may drive a terminal receipt.
             PartyBotEngine::OwnerHealRecipientLiveEvidence const liveRecipientEvidence =
-                CaptureOwnerHealRecipientLiveEvidence(actor, coreGroup, recipientGuid);
+                CaptureOwnerHealRecipientLiveEvidence(
+                    actor, coreGroup, recipientGuid,
+                    snapshotEvidence.sameOwningPartition &&
+                        snapshotEvidence.foundRecipientSnapshot);
             PartyBotEngine::InFlightHealReceiptEvidence healEvidence =
                 PartyBotEngine::BuildInFlightHealReceiptEvidence(
                     snapshotEvidence, liveRecipientEvidence,

@@ -6369,6 +6369,11 @@ echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment 
 # Cover the shared orchestrator and all four owning-Map responsibility handlers.
 addressed_owner_receipt_block="$(sed -n '/^    struct AddressedAssignmentProgress/,/^}$/p' "$partybot_ai_source")"
 addressed_owner_receipt_orchestrator_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
+owner_pending_heal_handler="$(sed -n '/^    void ProcessPendingHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_pending_add_handler="$(sed -n '/^    void ProcessPendingAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_inflight_heal_handler="$(sed -n '/^    void ProcessInFlightHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_inflight_add_handler="$(sed -n '/^    void ProcessInFlightAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    void ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
@@ -6400,10 +6405,10 @@ if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
    ! grep -Fq 'bool foundRecipientSnapshot = false' "$heal_receipt_engine_header" ||
    ! grep -Fq 'PartySnapshot const& snapshot' "$heal_receipt_engine_header" ||
    ! grep -Fq 'snapshot.FindMember(assignment.slot.subjectGuid)' "$heal_receipt_engine_header" ||
-   ! grep -Fq 'snapshotEvidence.foundRecipientSnapshot' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'BuildInFlightHealReceiptEvidence(' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'CanCastDirectHeal(' <<<"$heal_receipt_host_block" ||
-   ! grep -Fq 'recipient->GetGroup() != coreGroup' <<<"$heal_receipt_host_block" ||
-   ! grep -Fq 'coreGroup->IsMember(' <<<"$heal_receipt_host_block" ||
+   ! grep -Fq 'recipient->GetGroup() == coreGroup' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'coreGroup->IsMember(recipient->GetObjectGuid())' <<<"$owner_live_capture_helpers" ||
    ! grep -Fq 'TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests"; then
     echo "::error::Heal receipt snapshot facts must be composed in Engine while live owning-Map recipient/Group checks and Core preflight remain in Host."
     exit 1
@@ -6441,6 +6446,38 @@ if [[ "$add_owner_snapshot_calls" != "2" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: AddOwnership snapshot and receipt-policy evidence is Engine-owned; Host supplies only live owning-Map facts."
+
+# Core object sampling is isolated behind Host-only capture adapters that
+# return value DTOs. Responsibility-specific handlers consume those DTOs and
+# contain no direct Player/Unit/Map lookups or victim reads.
+heal_capture_calls="$(grep -Fc 'CaptureOwnerHealRecipientLiveEvidence(' <<<"$addressed_owner_receipt_block" || true)"
+pending_add_capture_calls="$(grep -Fc 'CapturePendingAddOwnershipLiveEvidence(' <<<"$addressed_owner_receipt_block" || true)"
+inflight_add_capture_calls="$(grep -Fc 'CaptureInFlightAddOwnershipLiveEvidence(' <<<"$addressed_owner_receipt_block" || true)"
+if [[ "$heal_capture_calls" != "3" || "$pending_add_capture_calls" != "2" || "$inflight_add_capture_calls" != "2" ]] ||
+   ! grep -Fq 'BuildPendingHealReceiptEvidence(' <<<"$owner_pending_heal_handler" ||
+   ! grep -Fq 'BuildInFlightHealReceiptEvidence(' <<<"$owner_inflight_heal_handler" ||
+   ! grep -Fq 'CapturePendingAddOwnershipLiveEvidence(actor, subjectGuid)' <<<"$owner_pending_add_handler" ||
+   ! grep -Fq 'CaptureInFlightAddOwnershipLiveEvidence(actor, subjectGuid)' <<<"$owner_inflight_add_handler" ||
+   grep -Fq 'GetUnit(' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'GetUnit(' <<<"$owner_inflight_heal_handler" ||
+   grep -Fq 'GetVictim()' <<<"$owner_pending_add_handler" ||
+   grep -Fq 'GetUnit(' <<<"$owner_pending_add_handler" ||
+   grep -Fq 'GetVictim()' <<<"$owner_inflight_add_handler" ||
+   grep -Fq 'GetUnit(' <<<"$owner_inflight_add_handler" ||
+   ! grep -Fq 'actor->GetMap()->GetUnit(' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'actor->GetVictim()' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'recipient->GetGroup() == coreGroup' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'coreGroup->IsMember(recipient->GetObjectGuid())' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'localSubject->IsInWorld()' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'liveVictim->IsInWorld()' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'TestOwnerHealLiveRecipientEvidenceIsComposedByEngine' "$partybot_engine_tests" ||
+   ! grep -Fq 'BuildPendingHealReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'BuildInFlightHealReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'recipientContextComplete' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"; then
+    echo "::error::Owner receipt handlers must consume detached live evidence captured by Host-only helpers, while Engine owns evidence composition and fail-closed Heal reduction."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: owner receipt handlers consume detached live-evidence DTOs; all Core lookups and validation remain in Host capture helpers."
 
 # Decision-to-transition mapping and Authority application are Engine-owned for
 # all four owner receipt flows. The Host submits the typed decision and

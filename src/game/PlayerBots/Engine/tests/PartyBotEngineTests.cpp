@@ -6799,6 +6799,107 @@ void TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed()
     assert(!evidence.matchingSpellProfile);
 }
 
+void TestOwnerHealLiveRecipientEvidenceIsComposedByEngine()
+{
+    using namespace PartyBotEngine;
+
+    OwnerHealReceiptSnapshotEvidence snapshot;
+    snapshot.sameOwningPartition = true;
+    snapshot.supportedHealer = true;
+    snapshot.validSpellProfile = true;
+    snapshot.foundRecipientSnapshot = true;
+    snapshot.validRecipientSnapshot = true;
+    snapshot.matchingSpellProfile = true;
+
+    OwnerHealRecipientLiveEvidence live;
+    live.resolvedOnOwningMap = true;
+    live.isPlayer = true;
+    live.inWorld = true;
+    live.alive = true;
+    live.sameGroup = true;
+    live.groupMember = true;
+    live.sameMap = true;
+    live.injured = true;
+
+    PendingHealReceiptEvidence const pending =
+        BuildPendingHealReceiptEvidence(snapshot, live);
+    assert(pending.supportedHealer);
+    assert(pending.validSpellProfile);
+    assert(pending.validRecipientSnapshot);
+    assert(pending.validLiveRecipient);
+    assert(EvaluatePendingHealReceipt(pending) ==
+        PendingHealReceiptDecision::RequestCorePreflight);
+
+    InFlightHealReceiptEvidence inFlight =
+        BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(inFlight.recipientContextComplete);
+    assert(inFlight.recipientAlive);
+    assert(!inFlight.recipientAtFullHealth);
+    assert(!inFlight.hasExecutionAction);
+    assert(inFlight.supportedHealer);
+    assert(inFlight.matchingSpellProfile);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::RequestCorePreflight);
+
+    // Full-health remains a found InFlight recipient and can satisfy the
+    // existing no-action Succeeded rule; it is not Pending-valid.
+    live.injured = false;
+    live.atFullHealth = true;
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(inFlight.recipientContextComplete);
+    assert(inFlight.recipientAtFullHealth);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::Succeed);
+    PendingHealReceiptEvidence const fullHealthPending =
+        BuildPendingHealReceiptEvidence(snapshot, live);
+    assert(!fullHealthPending.validLiveRecipient);
+    assert(EvaluatePendingHealReceipt(fullHealthPending) ==
+        PendingHealReceiptDecision::Reject);
+
+    // A missing Player/Group/Map fact rejects Pending but is nonterminal for
+    // InFlight until a complete local context returns.
+    live.isPlayer = false;
+    assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+    live.isPlayer = true;
+    live.sameGroup = false;
+    assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+    live.sameGroup = true;
+    live.groupMember = false;
+    assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+    live.groupMember = true;
+    live.sameMap = false;
+    assert(!BuildPendingHealReceiptEvidence(snapshot, live).validLiveRecipient);
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+
+    snapshot.sameOwningPartition = false;
+    live.sameMap = true;
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+    snapshot.sameOwningPartition = true;
+    snapshot.foundRecipientSnapshot = false;
+    inFlight = BuildInFlightHealReceiptEvidence(snapshot, live, false);
+    assert(!inFlight.recipientContextComplete);
+    assert(EvaluateInFlightHealReceipt(inFlight) ==
+        InFlightHealReceiptDecision::KeepPending);
+}
+
 void TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed()
 {
     using namespace PartyBotEngine;
@@ -6944,6 +7045,7 @@ void TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics()
 {
     using namespace PartyBotEngine;
     InFlightHealReceiptEvidence evidence;
+    evidence.recipientContextComplete = true;
     assert(EvaluateInFlightHealReceipt(evidence) ==
         InFlightHealReceiptDecision::Interrupt);
 
@@ -16431,6 +16533,7 @@ int main() {
     TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();
     TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed();
     TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed();
+    TestOwnerHealLiveRecipientEvidenceIsComposedByEngine();
     TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed();
     TestPendingHealReceiptPolicySeparatesContradictionsFromCoreVetoes();
     TestInFlightHealReceiptPolicyPreservesTerminalAndLeaseSemantics();

@@ -18,6 +18,7 @@
 #include <vector>
 namespace PartyBotEngine {
 struct OwnerAddOwnershipSnapshotEvidence;
+struct OwnerHealReceiptSnapshotEvidence;
 namespace GroupRaid {
 struct AssignmentEvent;
 struct AuthorizedAssignment;
@@ -66,6 +67,20 @@ enum class PendingHealReceiptDecision : std::uint8_t
     RequestCorePreflight,
     Start
 };
+// Detached facts captured from a live recipient on its owning Map.
+// Core pointers are consumed only by the Host capture adapter.
+struct OwnerHealRecipientLiveEvidence
+{
+    bool resolvedOnOwningMap = false;
+    bool isPlayer = false;
+    bool inWorld = false;
+    bool alive = false;
+    bool sameGroup = false;
+    bool groupMember = false;
+    bool sameMap = false;
+    bool injured = false;
+    bool atFullHealth = false;
+};
 struct PendingHealReceiptEvidence
 {
     bool supportedHealer = false;
@@ -75,6 +90,9 @@ struct PendingHealReceiptEvidence
     bool botBusy = false;
     PendingHealReceiptPreflight corePreflight = PendingHealReceiptPreflight::NotChecked;
 };
+PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
+    OwnerHealReceiptSnapshotEvidence const& snapshot,
+    OwnerHealRecipientLiveEvidence const& live);
 PendingHealReceiptDecision EvaluatePendingHealReceipt(
     PendingHealReceiptEvidence const& evidence);
 OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(
@@ -97,6 +115,7 @@ enum class InFlightHealReceiptDecision : std::uint8_t
 };
 struct InFlightHealReceiptEvidence
 {
+    bool recipientContextComplete = false;
     bool recipientAlive = false;
     bool recipientAtFullHealth = false;
     bool hasExecutionAction = false;
@@ -106,6 +125,10 @@ struct InFlightHealReceiptEvidence
     bool botBusy = false;
     InFlightHealReceiptPreflight corePreflight = InFlightHealReceiptPreflight::NotChecked;
 };
+InFlightHealReceiptEvidence BuildInFlightHealReceiptEvidence(
+    OwnerHealReceiptSnapshotEvidence const& snapshot,
+    OwnerHealRecipientLiveEvidence const& live,
+    bool hasExecutionAction);
 InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
     InFlightHealReceiptEvidence const& evidence);
 OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(

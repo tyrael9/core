@@ -21,6 +21,41 @@ bool NotifyTargetRemovedFromMap(
     return coordinator && coordinator->ReleaseReservationsForTarget(targetGuid);
 }
 
+PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
+    OwnerHealReceiptSnapshotEvidence const& snapshot,
+    OwnerHealRecipientLiveEvidence const& live)
+{
+    PendingHealReceiptEvidence evidence;
+    evidence.supportedHealer = snapshot.supportedHealer;
+    evidence.validSpellProfile = snapshot.validSpellProfile;
+    evidence.validRecipientSnapshot = snapshot.validRecipientSnapshot;
+    evidence.validLiveRecipient = live.resolvedOnOwningMap && live.isPlayer &&
+        live.inWorld && live.alive && live.sameGroup && live.groupMember &&
+        live.sameMap && live.injured;
+    evidence.botBusy = snapshot.botBusy;
+    return evidence;
+}
+
+InFlightHealReceiptEvidence BuildInFlightHealReceiptEvidence(
+    OwnerHealReceiptSnapshotEvidence const& snapshot,
+    OwnerHealRecipientLiveEvidence const& live,
+    bool hasExecutionAction)
+{
+    InFlightHealReceiptEvidence evidence;
+    evidence.recipientContextComplete = snapshot.sameOwningPartition &&
+        snapshot.foundRecipientSnapshot && live.resolvedOnOwningMap &&
+        live.isPlayer && live.inWorld && live.sameGroup &&
+        live.groupMember && live.sameMap;
+    evidence.recipientAlive = live.alive;
+    evidence.recipientAtFullHealth = live.atFullHealth;
+    evidence.hasExecutionAction = hasExecutionAction;
+    evidence.supportedHealer = snapshot.supportedHealer;
+    evidence.matchingSpellProfile = snapshot.matchingSpellProfile;
+    evidence.sameHealAlreadyCasting = snapshot.sameHealAlreadyCasting;
+    evidence.botBusy = snapshot.botBusy;
+    return evidence;
+}
+
 PendingHealReceiptDecision EvaluatePendingHealReceipt(
     PendingHealReceiptEvidence const& evidence)
 {
@@ -52,6 +87,9 @@ PendingHealReceiptDecision EvaluatePendingHealReceipt(
 InFlightHealReceiptDecision EvaluateInFlightHealReceipt(
     InFlightHealReceiptEvidence const& evidence)
 {
+    // Missing/stale recipient facts are not a terminal result.
+    if (!evidence.recipientContextComplete)
+        return InFlightHealReceiptDecision::KeepPending;
     if (!evidence.recipientAlive)
         return InFlightHealReceiptDecision::Interrupt;
     if (evidence.recipientAtFullHealth && !evidence.hasExecutionAction)

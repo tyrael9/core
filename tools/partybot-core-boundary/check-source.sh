@@ -18,6 +18,10 @@ follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h
 core_command_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+playerbot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
+playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
+world_session_header="$ROOT/src/game/Server/WorldSession.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
@@ -50,6 +54,32 @@ if [[ -z "$login_set_ai_line" || -z "$login_set_player_line" || -z "$login_callb
     exit 1
 fi
 echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddToWorld OnPlayerLogin after SetAI/SetPlayer and is removed through the real logout path."
+
+# DB-backed Session-owned AI login is asynchronous. The queue-initialization
+# result must be propagated to PlayerBotMgr instead of claiming that a failed
+# login request was successfully started and leaving an online socketless
+# Session with no Player and no callback to retire it.
+session_login_block="$(sed -n '/^bool WorldSession::LoginPlayer(/,/^}/p' "$character_handler_source")"
+playerbot_login_block="$(sed -n '/^bool PlayerBotAI::OnSessionLoaded(/,/^}/p' "$playerbot_ai_source")"
+partybot_login_block="$(sed -n '/^bool PartyBotAI::OnSessionLoaded(/,/^}/p' "$partybot_ai_source")"
+manager_login_block="$(sed -n '/if (iter->second->ai->OnSessionLoaded(/,/^[[:space:]]*++iter;/p' "$playerbot_mgr_source")"
+if ! grep -Fq 'bool LoginPlayer(ObjectGuid playerGuid);' "$world_session_header" ||
+   ! grep -Fq 'bool WorldSession::LoginPlayer(ObjectGuid loginPlayerGuid)' <<<"$session_login_block" ||
+   ! grep -Fq 'if (!holder->Initialize())' <<<"$session_login_block" ||
+   ! grep -Fq 'return false;' <<<"$session_login_block" ||
+   ! grep -Fq 'm_playerLoading = true;' <<<"$session_login_block" ||
+   ! grep -Fq 'DelayQueryHolderUnsafe(' <<<"$session_login_block" ||
+   ! grep -Fq 'return true;' <<<"$session_login_block" ||
+   ! grep -Fq 'return sess->LoginPlayer(entry->playerGUID);' <<<"$playerbot_login_block" ||
+   ! grep -Fq 'return sess->LoginPlayer(entry->playerGUID);' <<<"$partybot_login_block" ||
+   grep -Fq 'sess->LoginPlayer(entry->playerGUID);' <<<"$playerbot_login_block" ||
+   grep -Fq 'sess->LoginPlayer(entry->playerGUID);' <<<"$partybot_login_block" ||
+   ! grep -Fq 'else' <<<"$manager_login_block" ||
+   ! grep -Fq 'DeleteBot(iter);' <<<"$manager_login_block"; then
+    echo "::error::A failed DB login-query initialization must reach PlayerBotMgr's existing failure/retirement path; a socketless session must not be reported as successfully started."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DB-backed Session-owned login initialization failure propagates through both AI adapters to the manager's existing cleanup path."
 
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"

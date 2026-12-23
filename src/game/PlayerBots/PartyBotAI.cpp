@@ -871,10 +871,7 @@ namespace
 bool PartyBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {
     if (!m_race && !m_class)
-    {
-        sess->LoginPlayer(entry->playerGUID);
-        return true;
-    }
+        return sess->LoginPlayer(entry->playerGUID);
 
     return SpawnNewPlayer(sess, m_class, m_race, m_mapId, m_instanceId, m_x, m_y, m_z, m_o, sObjectAccessor.FindPlayer(m_cloneGuid));
 }

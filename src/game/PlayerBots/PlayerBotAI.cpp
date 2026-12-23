@@ -27,8 +27,7 @@
 
 bool PlayerBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {
-    sess->LoginPlayer(entry->playerGUID);
-    return true;
+    return sess->LoginPlayer(entry->playerGUID);
 }
 
 void PlayerBotAI::UpdateAI(uint32 const diff)

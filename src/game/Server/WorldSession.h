@@ -245,7 +245,7 @@ class WorldSession
         std::string const& GetRemoteAddress() const { return m_remoteIpAddress; }
         void SetPlayer(Player* plr) { _player = plr; }
         void SetMasterPlayer(MasterPlayer* plr) { m_masterPlayer = plr; }
-        void LoginPlayer(ObjectGuid playerGuid);
+        bool LoginPlayer(ObjectGuid playerGuid);
         std::shared_ptr<WorldSocket> GetSocket() { return m_socket; }
 
         // Session in auth.queue currently

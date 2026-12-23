@@ -288,6 +288,8 @@ The trace must distinguish proposed, selected, attempted and accepted actions. I
 
 See DECISION-TRACE.md for the implemented encounter event schema and bounded sampling rules. The existing trace is useful for diagnosis but is not lossless: richer AI/boss state, broader arbitration detail, ordinary-member per-hit health deltas, complete cross-map closure and deployment-diagnostics integration remain open.
 
+The trace writer receives a trivially-copyable `DecisionTraceActor` projected by the owning-Map Host; no Core `Player*`, `Unit*` or `SpellEntry*` enters the Engine trace API. The production alive-state path samples health only when needed, and the simulator uses the same DTO contract. This source-integrated boundary is awaiting Trusted Core-backed simulator acceptance; `sConfig` and `sLog` access remain separate host-service coupling to address.
+
 ## 14. Threading, lifetime and performance
 
 MapManager schedules instance maps as separate update tasks; Player::Update invokes its AI within map update context. The raid-wide coordinator remains the single assignment authority even when observations and action execution are partitioned by Map/instance. Map-local shards are not independent tactical coordinators.
@@ -326,7 +328,7 @@ A New Engine milestone is complete when:
 
 Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
 
-## 17. Current implementation status (refreshed 2026-12-20 PT; see ROADMAP.md for detailed evidence)
+## 17. Current implementation status (refreshed 2026-12-23 PT; see ROADMAP.md for detailed evidence)
 
 The canonical roadmap is ROADMAP.md. The Engine/Core substrate and Group/Raid coordination foundations are implemented and accepted at their documented scopes; this does not mean a complete/playable autonomous combat AI exists.
 
@@ -344,7 +346,7 @@ Still gated:
 
 NewEngine remains an exclusive development authority with no Legacy policy fallback, not a complete/playable combat AI. CI/Trusted simulator evidence is limited to executed paths; in-game quality and deployment remain separate acceptance gates.
 
-## 18. Immediate next implementation sequence (refreshed 2026-12-22 PT)
+## 18. Immediate next implementation sequence (refreshed 2026-12-23 PT)
 
 **The Architecture Gate remains OPEN.** Feature work remains paused; the following are boundary-audit and regression tasks, not authorization to resume healer/combat features.
 
@@ -366,3 +368,6 @@ The exact-victim melee-stop operation is command-only: Engine carries the observ
 ## AttackTargetAction command-only boundary
 
 `AttackTargetAction` is a `CoreCommandAction`: Engine policy retains snapshot hostility, crowd-control protection, current hostile lease and selected-target checks, and sends only the target GUID plus the MainTank-assist GUID. Production `PartyBotAI` and `SimulatorCoreAdapter` independently re-resolve the actor and target on their owning Map, validate Bot/snapshot Map and instance identity, exact live selection/target, Group MainTank assist, live CC, GM/evade and `CanAttack`, actor lost-control/unattackable/mounted state, and current victim state. The host alone invokes native `Player::Attack(target, true)` and verifies victim/selection plus unchanged target health/threat. This is an auto-attack request only; subsequent swings and damage/threat remain owned by Core's normal combat update. Trusted [#50975650842](https://github.com/tyrael9/core/actions/runs/50975650842) accepted the current ARM64/Vanilla 5875 build and simulator fixture (`registered=1 selected=1 accepted=1 noImmediateDamageOrThreat=1 staleFriendlyRejected=1 selectionDriftRejected=1`); PR-safe [#50975657813](https://github.com/tyrael9/core/actions/runs/50975657813) passed public validation/build. The Architecture Gate remains open.
+
+
+9. **Finish DecisionTrace service decoupling after the actor-value boundary is Trusted-accepted:** move enablement/config lookup and log output behind the owning-Map Host; Engine should retain only bounded value-record production. The current DTO slice removes Core gameplay object pointers but intentionally leaves `sConfig` / `sLog` service calls unchanged.

@@ -6469,6 +6469,8 @@ if [[ "$heal_capture_calls" != "3" || "$pending_add_capture_calls" != "2" || "$i
    ! grep -Fq 'recipient->GetGroup() == coreGroup' <<<"$owner_live_capture_helpers" ||
    ! grep -Fq 'coreGroup->IsMember(recipient->GetObjectGuid())' <<<"$owner_live_capture_helpers" ||
    ! grep -Fq 'recipientUnit == recipient' <<<"$owner_live_capture_helpers" ||
+   ! grep -Fq 'matchesResolvedPlayer' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
+   ! grep -Fq 'live.matchesResolvedPlayer' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
    ! grep -Fq 'localSubject->IsInWorld()' <<<"$owner_live_capture_helpers" ||
    ! grep -Fq 'liveVictim->IsInWorld()' <<<"$owner_live_capture_helpers" ||
    ! grep -Fq 'TestOwnerHealLiveRecipientEvidenceIsComposedByEngine' "$partybot_engine_tests" ||

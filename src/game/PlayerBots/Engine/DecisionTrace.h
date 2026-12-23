@@ -152,7 +152,7 @@ public:
                               char const* status, char const* reason) const;
 
 private:
-    void WriteLog(char const* format, ...) const;
+    void WriteLog(char const* format, ...) const ATTR_PRINTF(2, 3);
 
     mutable uint32 m_recordsThisTick;
     mutable bool m_enabled;

@@ -6986,6 +6986,7 @@ if grep -nE '#include[[:space:]]+"(Config/Config|Log|World)\.h"|sConfig|sLog|LOG
 fi
 if ! grep -Fq 'using OutputSink = void (*)(char const* line);' "$trace_header" ||
    ! grep -Fq 'void BeginTick(bool enabled) const;' "$trace_header" ||
+   ! grep -Fq 'void WriteLog(char const* format, ...) const ATTR_PRINTF(2, 3);' "$trace_header" ||
    ! grep -Fq 'std::vsnprintf(message, sizeof(message), format, args)' "$trace_source" ||
    ! grep -Fq 'm_outputSink(message);' "$trace_source" ||
    ! grep -Fq '#include "Log.h"' "$trace_host" ||

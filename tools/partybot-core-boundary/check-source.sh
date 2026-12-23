@@ -1235,8 +1235,8 @@ echo "[CoreBoundary] PASS: DirectDamage threat estimate receives only detached a
 direct_heal_estimate_runtime_block="$(sed -n '/virtual ThreatImpactEstimate EstimateDirectHealThreatImpact(/,/virtual bool CanCastDirectHeal(/p' "$command_runtime")"
 direct_heal_estimate_host_block="$(sed -n '/PartyBotAI::EstimateDirectHealThreatImpact(/,/^}/p' "$party_bot_ai_source")"
 direct_heal_estimate_action_block="$(sed -n '/    ThreatImpactEstimate EstimateThreatImpact(/,/    bool IsPossible(/p' "$ROOT/src/game/PlayerBots/Engine/PriestDirectHealAction.h")"
-direct_heal_components_block="$(sed -n '/inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
-direct_heal_action_estimator_block="$(sed -n '/inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h")"
+direct_heal_components_block="$(sed -n '/inline ThreatImpactEstimate EstimateDirectHealingThreatComponents(/,/^}/p' "$ROOT/src/game/PlayerBots/CoreThreatImpactEstimator.h")"
+direct_heal_action_estimator_block="$(sed -n '/inline ThreatImpactEstimate EstimateSupportedInstantDirectHealThreat(/,/^}/p' "$ROOT/src/game/PlayerBots/CoreThreatImpactEstimator.h")"
 direct_heal_estimate_getter="$(sed -n '/GetCoreCommandDirectHealThreatEstimateIdentity(/,/^    }/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 direct_heal_estimate_builder="$(sed -n '/BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/DecisionContext.h")"
 if ! grep -Fq "CoreCommandDirectHealThreatEstimateIdentity const&" <<<"$direct_heal_estimate_runtime_block" ||

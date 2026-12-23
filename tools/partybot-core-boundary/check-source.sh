@@ -6993,7 +6993,7 @@ if ! grep -Fq 'using OutputSink = void (*)(char const* line);' "$trace_header" |
    ! grep -Fq 'sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%s", line);' "$trace_host" ||
    ! grep -Fq 'm_decisionTrace.SetOutputSink(&WritePartyBotDecisionTraceLog);' "$trace_host" ||
    ! grep -Fq 'm_decisionTrace.BeginTick(sConfig.GetBoolDefault("PlayerBot.DecisionTrace", false));' "$trace_host" ||
-   [[ "$(grep -Fc 'InitializeDecisionTraceOutput();' "$ROOT/src/game/PlayerBots/PartyBotAI.h" || true)" != "2" ]] ||
+   [[ "$(grep -Fc 'InitializeDecisionTraceOutput();' "$ROOT/src/game/PlayerBots/PartyBotAI.h" || true)" != "3" ]] ||
    ! grep -Fq 'void PartyBotAI::BeginDecisionTraceTick()' "$trace_host" ||
    ! grep -Fq 'BeginDecisionTraceTick();' "$trace_host"; then
     echo "::error::DecisionTrace enablement and output must be injected by the owning-Map PartyBotAI Host."

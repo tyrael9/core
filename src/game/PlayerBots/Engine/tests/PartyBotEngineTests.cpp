@@ -6,6 +6,8 @@
 #include "GroupRaidOwnerReceiptEngine.h"
 #include "GroupRosterRegistry.h"
 #include "MapMemberPartitionRegistry.h"
+#include "GroupRaidObservationRegistry.h"
+#include "GroupRaidWorldCoordinator.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
 #include "CoreCommandRuntime.h"
@@ -16481,6 +16483,34 @@ void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
     registry.ClearForTests();
 }
 
+void TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    // A World frame with no current complete roster must retire the prior
+    // process-wide authority, preserving its generation tombstone.
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
+
+    GroupIdentity group;
+    group.coreGroupId = 0xf00000e1u;
+    group.generation = 0x1234u;
+    GroupRaidAssignmentAuthorityRegistry& registry =
+        GroupRaidAssignmentAuthorityRegistry::Instance();
+    std::shared_ptr<GroupRaidAssignmentAuthority> authority = registry.Acquire(group);
+    assert(authority);
+
+    ProcessGroupRaidWorldFrame(1000u, 1000u);
+
+    assert(!registry.GetExisting(group));
+    assert(!registry.Acquire(group));
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
+}
+
 int main() {
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
@@ -16687,6 +16717,7 @@ int main() {
     TestThreatBudgetStrictCoreThresholdBoundaries();
     TestThreatBudgetUnknownAndCurrentVictimStates();
     TestThreatBudgetRejectsStaleSnapshotsAndHandlesClockWrap();
+    TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities();
     std::cout << "PartyBotEngine tests passed\n";
     return 0;
 }

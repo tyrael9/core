@@ -48,7 +48,7 @@
 #include "Engine/TankLastStandPolicy.h"
 #include "Engine/TankShieldBlockPolicy.h"
 #include "Engine/TankShieldWallPolicy.h"
-#include "Engine/WarriorDefensiveSpellProfile.h"
+#include "CoreWarriorDefensiveSpellProfile.h"
 #include "CoreCrowdControlPolicy.h"
 #include "Engine/ExecutionAuthority.h"
 #include "Timer.h"
@@ -2286,7 +2286,7 @@ char const* PartyBotAI::GetWarriorLastStandPreflightRejectionReason(
         return "warrior_last_stand_not_in_spellbook";
     SpellEntry const* const healthAuraSpell =
         sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId);
-    if (!IsSupportedWarriorLastStandProfile(spell, healthAuraSpell))
+    if (!PartyBotHost::IsSupportedWarriorLastStandProfile(spell, healthAuraSpell))
         return "warrior_last_stand_spell_shape_unsupported";
     if (me->HasAura(WarriorLastStandHealthAuraSpellId))
         return "warrior_last_stand_aura_already_active";
@@ -2335,7 +2335,7 @@ char const* PartyBotAI::GetWarriorShieldBlockPreflightRejectionReason(
     SpellEntry const* const spell = m_spells.warrior.pShieldBlock;
     if (!spell || spell->Id != spellId)
         return "warrior_shield_block_not_in_spellbook";
-    if (!IsSupportedWarriorShieldBlockProfile(spell))
+    if (!PartyBotHost::IsSupportedWarriorShieldBlockProfile(spell))
         return "warrior_shield_block_spell_shape_unsupported";
     if (me->HasAura(WarriorShieldBlockSpellId))
         return "warrior_shield_block_aura_already_active";
@@ -2383,7 +2383,7 @@ char const* PartyBotAI::GetWarriorShieldWallPreflightRejectionReason(
     SpellEntry const* const spell = m_spells.warrior.pShieldWall;
     if (!spell || spell->Id != spellId)
         return "warrior_shield_wall_not_in_spellbook";
-    if (!IsSupportedWarriorShieldWallProfile(spell))
+    if (!PartyBotHost::IsSupportedWarriorShieldWallProfile(spell))
         return "warrior_shield_wall_spell_shape_unsupported";
     if (me->HasAura(WarriorShieldWallSpellId))
         return "warrior_shield_wall_aura_already_active";

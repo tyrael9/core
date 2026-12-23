@@ -6917,3 +6917,53 @@ if [[ "$(grep -Fc 'Engine/CrowdControlPolicy.h' "$cc_simulator" || true)" != "2"
 fi
 echo "[CoreBoundary] PASS: live Core crowd-control policy is Host-only; Engine uses detached snapshot facts and simulator compatibility is isolated."
 
+# DBC-backed Warrior spell-shape checks are Core Host responsibilities.
+# Engine retains only scalar spell IDs and detached profile booleans.
+warrior_profile_host="$ROOT/src/game/PlayerBots/CoreWarriorDefensiveSpellProfile.h"
+warrior_profile_compat="$ROOT/src/game/PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
+warrior_profile_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+warrior_profile_snapshot="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+warrior_profile_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if [[ ! -f "$warrior_profile_host" || ! -f "$warrior_profile_compat" ]] ||
+   ! grep -Fq '#include "Spell.h"' "$warrior_profile_host" ||
+   ! grep -Fq 'namespace PartyBotHost' "$warrior_profile_host" ||
+   ! grep -Fq '::SpellEntry const* spell, ::SpellEntry const* healthAuraSpell' "$warrior_profile_host" ||
+   ! grep -Fq 'IsSupportedWarriorShieldBlockProfile(::SpellEntry const* spell)' "$warrior_profile_host" ||
+   ! grep -Fq 'IsSupportedWarriorShieldWallProfile(::SpellEntry const* spell)' "$warrior_profile_host" ||
+   ! grep -Fq 'GetRecoveryTime() != 5000u' "$warrior_profile_host" ||
+   ! grep -Fq 'GetRecoveryTime() != 1800000u' "$warrior_profile_host" ||
+   ! grep -Fq 'CalculateSimpleValue(EFFECT_INDEX_0) != -75' "$warrior_profile_host" ||
+   grep -Fq '#include "Spell.h"' "$warrior_profile_compat" ||
+   grep -Eq 'SpellEntry[[:space:]]+const[[:space:]]*[*&]|->Effect\[|->CalculateSimpleValue' "$warrior_profile_compat" ||
+   ! grep -Fq '#include "PlayerBots/CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_compat" ||
+   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorLastStandProfile;' "$warrior_profile_compat" ||
+   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorShieldBlockProfile;' "$warrior_profile_compat" ||
+   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorShieldWallProfile;' "$warrior_profile_compat" ||
+   ! grep -Fq '#include "CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_ai" ||
+   ! grep -Fq '#include "CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_snapshot" ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorLastStandProfile(' "$warrior_profile_ai" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldBlockProfile(' "$warrior_profile_ai" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldWallProfile(' "$warrior_profile_ai" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorLastStandProfile(' "$warrior_profile_snapshot" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldBlockProfile(' "$warrior_profile_snapshot" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldWallProfile(' "$warrior_profile_snapshot" || true)" != "1" ]] ||
+   grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_ai" ||
+   grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_snapshot"; then
+    echo "::error::Warrior SpellEntry profile inspection must live in PartyBotHost; Engine may consume only detached spell-profile booleans."
+    exit 1
+fi
+if grep -R -nE 'WarriorDefensiveSpellProfile\.h|IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile' "$ROOT/src/game/PlayerBots/Engine" \
+        --include='*.h' --include='*.cpp' \
+        --exclude='CoreCombatSimulator.cpp' --exclude='WarriorDefensiveSpellProfile.h'; then
+    echo "::error::Production Engine must not include or call Core SpellEntry profile helpers; only the simulator may use the compatibility bridge."
+    exit 1
+fi
+if [[ "$(grep -Fc 'PlayerBots/Engine/WarriorDefensiveSpellProfile.h' "$warrior_profile_simulator" || true)" != "1" ]] ||
+   ! grep -Fq 'IsSupportedWarriorShieldBlockProfile(shieldBlockSpell)' "$warrior_profile_simulator" ||
+   ! grep -Fq 'IsSupportedWarriorShieldWallProfile(shieldWallSpell)' "$warrior_profile_simulator" ||
+   ! grep -Fq 'IsSupportedWarriorLastStandProfile(' "$warrior_profile_simulator"; then
+    echo "::error::CoreCombatSimulator must retain its test-only compatibility route for Warrior SpellEntry profile probes."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engine consumes detached support flags and simulator compatibility is isolated."
+

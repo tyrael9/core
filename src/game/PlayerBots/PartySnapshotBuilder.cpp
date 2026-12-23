@@ -19,7 +19,7 @@
 #include "SpellMgr.h"
 #include "CoreThreatImpactEstimator.h"
 #include "CoreCrowdControlPolicy.h"
-#include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
+#include "CoreWarriorDefensiveSpellProfile.h"
 #include "SpellDefines.h"
 #include "ThreatManager.h"
 #include "Unit.h"
@@ -666,7 +666,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     lastStand.ready = member->IsSpellReady(lastStandSpell);
                     lastStand.hasGlobalCooldown = member->HasGCD(lastStandSpell);
                     lastStand.supportedSelfHealthAura =
-                        IsSupportedWarriorLastStandProfile(
+                        PartyBotHost::IsSupportedWarriorLastStandProfile(
                             lastStandSpell,
                             sSpellMgr.GetSpellEntry(WarriorLastStandHealthAuraSpellId));
                     memberData.tankLastStandSpells.push_back(lastStand);
@@ -690,7 +690,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     shieldBlock.hasShield = combatAI->IsWearingShield(member);
                     shieldBlock.defensiveStance = member->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
                     shieldBlock.supportedBlockAura =
-                        IsSupportedWarriorShieldBlockProfile(shieldBlockSpell);
+                        PartyBotHost::IsSupportedWarriorShieldBlockProfile(shieldBlockSpell);
                     memberData.tankShieldBlockSpells.push_back(shieldBlock);
                 }
 
@@ -712,7 +712,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     shieldWall.defensiveStance =
                         member->GetShapeshiftForm() == FORM_DEFENSIVESTANCE;
                     shieldWall.supportedDamageReduction =
-                        IsSupportedWarriorShieldWallProfile(shieldWallSpell);
+                        PartyBotHost::IsSupportedWarriorShieldWallProfile(shieldWallSpell);
                     memberData.tankShieldWallSpells.push_back(shieldWall);
                 }
             }

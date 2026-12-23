@@ -6348,6 +6348,9 @@ world_update_finished_block="$(sed -n '/^    void OnWorldMapUpdateFinished() ove
 if [[ "$(grep -Fc 'ProcessGroupRaidWorldFrame(' <<<"$world_update_finished_block" || true)" != "1" ]] ||
    grep -nE 'GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|CopyPartitionsForGroup|BuildGroupRaidCandidateBatch|AppendGroupRaidHealCandidates|Arbitrate\(' <<<"$world_update_finished_block" ||
    ! grep -Fq 'WorldTimer::getMSTime()' <<<"$world_update_finished_block" ||
+   grep -Fq 'GroupRaidObservationRegistry.h' "$partybot_map_observer_source" ||
+   grep -Fq 'GroupRaidAssignmentAuthority.h' "$partybot_map_observer_source" ||
+   grep -Fq 'GroupRaidCandidateProducer.h' "$partybot_map_observer_source" ||
    ! grep -Fq 'ProcessGroupRaidWorldFrame(' "$group_raid_world_coordinator_header" ||
    ! grep -Fq 'GroupRosterRegistry::Instance().CopyAllCurrentComplete' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup' "$group_raid_world_coordinator_source" ||
@@ -6358,7 +6361,7 @@ if [[ "$(grep -Fc 'ProcessGroupRaidWorldFrame(' <<<"$world_update_finished_block
    ! grep -Fq 'AppendGroupRaidHealCandidates(' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'authority->Arbitrate(batch.candidates' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'assignmentRegistry.RetireAbsentGroups(activeGroupIdentities)' "$group_raid_world_coordinator_source" ||
-   grep -nE 'WorldTimer|MapRuntimeObserver|PartyBotMapObserver|PartyBotAI|Player[[:space:]]*\\*|Unit[[:space:]]*\\*|Map[[:space:]]*\\*|Group[[:space:]]*\\*' "$group_raid_world_coordinator_source" ||
+   grep -nE 'WorldTimer|MapRuntimeObserver|PartyBotMapObserver|PartyBotAI|(Player|Unit|Map|Group)[^;]*\*' "$group_raid_world_coordinator_source" ||
    [[ "$(grep -Fc 'PlayerBots/Engine/GroupRaidWorldCoordinator.cpp' "$game_cmake" || true)" != "1" ]] ||
    ! grep -Fq 'TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities' "$partybot_engine_tests" ||
    ! grep -Fq 'GroupRaidWorldCoordinator.cpp' "$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"; then

@@ -6369,10 +6369,10 @@ echo "[CoreBoundary] PASS: PartyBotAI forwards a detached Group/Raid assignment 
 # Cover the shared orchestrator and all four owning-Map responsibility handlers.
 addressed_owner_receipt_block="$(sed -n '/^    struct AddressedAssignmentProgress/,/^}$/p' "$partybot_ai_source")"
 addressed_owner_receipt_orchestrator_block="$(sed -n '/^    AddressedAssignmentProgress ProcessAddressedGroupRaidAssignments(/,/^    }/p' "$partybot_ai_source")"
-owner_pending_heal_handler="$(sed -n '/^    void ProcessPendingHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
-owner_pending_add_handler="$(sed -n '/^    void ProcessPendingAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
-owner_inflight_heal_handler="$(sed -n '/^    void ProcessInFlightHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
-owner_inflight_add_handler="$(sed -n '/^    void ProcessInFlightAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_pending_heal_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_pending_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessPendingAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_inflight_heal_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessInFlightHealOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
+owner_inflight_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult ProcessInFlightAddOwnershipOwnerReceipt(/,/^    }/p' "$partybot_ai_source")"
 owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    struct OwnerHealCorePreflightResult/p' "$partybot_ai_source")"
 owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    void ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
@@ -6506,10 +6506,27 @@ echo "[CoreBoundary] PASS: direct Heal preflight and simulator dispatch breadcru
 owner_receipt_dispatch_calls="$(grep -Fc 'ApplyOwnerReceiptDecision(' <<<"$addressed_owner_receipt_block" || true)"
 engine_dispatch_declarations="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" || true)"
 engine_dispatch_definitions="$(grep -Fc 'OwnerReceiptTransitionResult ApplyOwnerReceiptDecision(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" || true)"
-pending_heal_handler_count="$(grep -Fc 'void ProcessPendingHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
-pending_add_handler_count="$(grep -Fc 'void ProcessPendingAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
-inflight_heal_handler_count="$(grep -Fc 'void ProcessInFlightHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
-inflight_add_handler_count="$(grep -Fc 'void ProcessInFlightAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+pending_heal_handler_count="$(grep -Fc 'AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+pending_add_handler_count="$(grep -Fc 'AddressedOwnerReceiptHandlerResult ProcessPendingAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+inflight_heal_handler_count="$(grep -Fc 'AddressedOwnerReceiptHandlerResult ProcessInFlightHealOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+inflight_add_handler_count="$(grep -Fc 'AddressedOwnerReceiptHandlerResult ProcessInFlightAddOwnershipOwnerReceipt(' <<<"$addressed_owner_receipt_block" || true)"
+if ! grep -Fq 'enum class AddressedAssignmentEvent' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'struct AddressedOwnerReceiptHandlerResult' <<<"$addressed_owner_receipt_block" ||
+   ! grep -Fq 'void AccumulateAddressedAssignmentHandlerResult(' <<<"$addressed_owner_receipt_block" ||
+   grep -Fq 'AddressedAssignmentProgress& progress' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'AddressedAssignmentProgress& progress' <<<"$owner_pending_add_handler" ||
+   grep -Fq 'AddressedAssignmentProgress& progress' <<<"$owner_inflight_heal_handler" ||
+   grep -Fq 'AddressedAssignmentProgress& progress' <<<"$owner_inflight_add_handler" ||
+   grep -Fq 'progress.' <<<"$owner_pending_heal_handler" ||
+   grep -Fq 'progress.' <<<"$owner_pending_add_handler" ||
+   grep -Fq 'progress.' <<<"$owner_inflight_heal_handler" ||
+   grep -Fq 'progress.' <<<"$owner_inflight_add_handler" ||
+   ! grep -Fq 'result.event = AddressedAssignmentEvent::Started' <<<"$owner_pending_heal_handler" ||
+   ! grep -Fq 'result.event = AddressedAssignmentEvent::Succeeded' <<<"$owner_inflight_heal_handler"; then
+    echo "::error::Owner-receipt handlers must return detached event/diagnostic values; only the orchestrator may aggregate lifecycle counters and simulator diagnostics."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: owner-receipt handlers return value-only outcomes/diagnostics; the orchestrator owns aggregation."
 if [[ "$owner_receipt_dispatch_calls" != "5" ||
       "$engine_dispatch_declarations" != "4" ||
       "$engine_dispatch_definitions" != "4" ||
@@ -6517,10 +6534,10 @@ if [[ "$owner_receipt_dispatch_calls" != "5" ||
       "$pending_add_handler_count" != "1" ||
       "$inflight_heal_handler_count" != "1" ||
       "$inflight_add_handler_count" != "1" ]] ||
-   ! grep -Fq 'ProcessPendingHealOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
-   ! grep -Fq 'ProcessPendingAddOwnershipOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
-   ! grep -Fq 'ProcessInFlightHealOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
-   ! grep -Fq 'ProcessInFlightAddOwnershipOwnerReceipt(receiptContext, assignment, progress)' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'AccumulateAddressedAssignmentHandlerResult(progress, ProcessPendingHealOwnerReceipt(receiptContext, assignment))' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'AccumulateAddressedAssignmentHandlerResult(progress, ProcessPendingAddOwnershipOwnerReceipt(receiptContext, assignment))' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'AccumulateAddressedAssignmentHandlerResult(progress, ProcessInFlightHealOwnerReceipt(receiptContext, assignment))' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'AccumulateAddressedAssignmentHandlerResult(progress, ProcessInFlightAddOwnershipOwnerReceipt(receiptContext, assignment))' <<<"$addressed_owner_receipt_orchestrator_block" ||
    grep -Fq 'ApplyOwnerReceiptDecision(' <<<"$addressed_owner_receipt_orchestrator_block" ||
    grep -Fq 'GetUnit(' <<<"$addressed_owner_receipt_orchestrator_block" ||
    grep -Fq 'GetVictim()' <<<"$addressed_owner_receipt_orchestrator_block" ||

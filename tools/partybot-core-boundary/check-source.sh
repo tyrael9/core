@@ -1709,7 +1709,7 @@ required_item_use_callbacks=(
     "virtual void OnPlayerItemUseChildFinished(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, std::uint32_t, bool, bool) {}"
     "virtual void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId, PlayerItemUseMutationObservation const&) {}"
 )
-for required in "\${required_item_use_callbacks[@]}"; do
+for required in "${required_item_use_callbacks[@]}"; do
     if ! grep -Fq "$required" <<<"$item_use_observer_interface"; then
         echo "::error::Generic MapRuntimeObserver is missing a value-only ItemUse callback: $required"
         exit 1
@@ -1728,7 +1728,7 @@ required_item_use_notify_relays=(
     "o.OnPlayerItemUseChildFinished(actorGuid,identity,spellId,success,interrupted);"
     "o.OnPlayerItemUseMutation(actorGuid,identity,event);"
 )
-for required in "\${required_item_use_notify_relays[@]}"; do
+for required in "${required_item_use_notify_relays[@]}"; do
     if ! grep -Fq "$required" "$item_use_runtime_source"; then
         echo "::error::Generic MapRuntimeObserver Notify path is missing its ItemUse value relay: $required"
         exit 1
@@ -1814,10 +1814,10 @@ item_use_ai_calls=(
     "m_partyBotEngine.RecordItemUseChildTerminal"
     "m_partyBotEngine.RecordItemUseMutation"
 )
-for index in "\${!item_use_ai_blocks[@]}"; do
-    if [[ -z "\${item_use_ai_blocks[$index]}" ]] ||
-       ! grep -Fq "\${item_use_ai_calls[$index]}" <<<"\${item_use_ai_blocks[$index]}" ||
-       grep -nE 'DoCastSpell|CastSpell[[:space:]]*\(|Attack[[:space:]]*\(|MoveChase|MovePoint' <<<"\${item_use_ai_blocks[$index]}"; then
+for index in "${!item_use_ai_blocks[@]}"; do
+    if [[ -z "${item_use_ai_blocks[$index]}" ]] ||
+       ! grep -Fq "${item_use_ai_calls[$index]}" <<<"${item_use_ai_blocks[$index]}" ||
+       grep -nE 'DoCastSpell|CastSpell[[:space:]]*\(|Attack[[:space:]]*\(|MoveChase|MovePoint' <<<"${item_use_ai_blocks[$index]}"; then
         echo "::error::PartyBotAI ItemUse callbacks must update Engine tracker state without dispatching gameplay commands."
         exit 1
     fi

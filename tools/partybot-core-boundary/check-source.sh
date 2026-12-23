@@ -20,6 +20,8 @@ partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
+group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
@@ -6338,6 +6340,32 @@ if ! grep -Fq 'PartyBotEngine::NotifyTargetRemovedFromMap(' "$partybot_map_obser
     exit 1
 fi
 echo "[CoreBoundary] PASS: target departure is forwarded as detached Group/Map/target values; Engine alone resolves the shard and releases reservations/leases."
+
+# The World observer is a trigger only. Group/Raid observation reduction,
+# candidate production (including Heal coverage), and global assignment
+# arbitration are Engine responsibilities; Core contributes only timestamps.
+world_update_finished_block="$(sed -n '/^    void OnWorldMapUpdateFinished() override/,/^    }/p' "$partybot_map_observer_source")"
+if [[ "$(grep -Fc 'ProcessGroupRaidWorldFrame(' <<<"$world_update_finished_block" || true)" != "1" ]] ||
+   grep -nE 'GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|CopyPartitionsForGroup|BuildGroupRaidCandidateBatch|AppendGroupRaidHealCandidates|Arbitrate\(' <<<"$world_update_finished_block" ||
+   ! grep -Fq 'WorldTimer::getMSTime()' <<<"$world_update_finished_block" ||
+   ! grep -Fq 'ProcessGroupRaidWorldFrame(' "$group_raid_world_coordinator_header" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().CopyAllCurrentComplete' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'groupObservationRegistry.ReduceAndPublish(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'authority->PublishObservation(observation)' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'BuildGroupRaidCandidateBatch(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'authority->CopyActiveHealAssignments(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'AppendGroupRaidHealCandidates(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'authority->Arbitrate(batch.candidates' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'assignmentRegistry.RetireAbsentGroups(activeGroupIdentities)' "$group_raid_world_coordinator_source" ||
+   grep -nE 'WorldTimer|MapRuntimeObserver|PartyBotMapObserver|PartyBotAI|Player[[:space:]]*\\*|Unit[[:space:]]*\\*|Map[[:space:]]*\\*|Group[[:space:]]*\\*' "$group_raid_world_coordinator_source" ||
+   [[ "$(grep -Fc 'PlayerBots/Engine/GroupRaidWorldCoordinator.cpp' "$game_cmake" || true)" != "1" ]] ||
+   ! grep -Fq 'TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities' "$partybot_engine_tests" ||
+   ! grep -Fq 'GroupRaidWorldCoordinator.cpp' "$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"; then
+    echo "::error::World-thread Group/Raid policy must live in the Core-independent Engine coordinator; the generic Core observer may only forward timestamps."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: World observer only triggers a Core-independent Engine owner for Group/Raid reduction, Heal coverage, candidate production and global arbitration."
 
 # Core Spell terminal assignment transitions are Engine policy. PartyBotAI
 # captures only detached assignment identity; the Engine resolves the global

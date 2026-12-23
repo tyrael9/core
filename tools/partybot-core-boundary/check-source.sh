@@ -7005,7 +7005,7 @@ if [[ "$(grep -Fc '.BeginDecisionTraceTick();' "$trace_simulator" || true)" != "
     exit 1
 fi
 
-   ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
+   if ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
    ! grep -Fq 'std::is_trivially_copyable<DecisionTraceActor>::value' "$trace_header" ||
    ! grep -Fq 'DecisionTraceActor const& actor' "$trace_header" ||
    ! grep -Fq 'MakeDecisionTraceActor(' "$trace_host" ||

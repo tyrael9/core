@@ -90,11 +90,25 @@ if ! grep -Fq '#include "MapRuntimeObserver.h"' "$spell_source" ||
    ! grep -Fq 'NotifyPlayerSpellPreparing(observation);' <<<"$spell_prepare_block" ||
    ! grep -Fq 'virtual void OnPlayerSpellPreparing(PlayerSpellPreparingObservation const&)' "$map_runtime_observer_header" ||
    ! grep -Fq 'NotifyPlayerSpellFinished(observation);' "$spell_source" ||
-   grep -Eq 'PartyBot|PlayerBot|CombatBot|PartyCoordinator|PartyBotEngine|PartySnapshot' "$spell_source"; then
+   grep -Eq 'PartyBotAI|PlayerBotAI|PlayerBotMgr|PlayerBotEntry|CombatBotBaseAI|PartyCoordinator|PartyBotEngine|PartySnapshotBuilder' "$spell_source"; then
     echo "::error::Core Spell must publish detached generic spell observations and remain free of Bot policy/types."
     exit 1
 fi
 echo "[CoreBoundary] PASS: Spell prepare/finish publish detached generic observations; Bot correlation remains outside Spell.cpp."
+
+# The optional Bot adapter may correlate the generic event on the owning Map,
+# but it must not select or dispatch a cast from the notification callback.
+party_spell_prepare_block="$(sed -n '/^    void OnPlayerSpellPreparing(/,/^    void OnPlayerSpellFinished(/p' "$partybot_map_observer_source")"
+if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_spell_prepare_block" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' <<<"$party_spell_prepare_block" ||
+   ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$party_spell_prepare_block" ||
+   ! grep -Fq 'partyBotAI->OnSpellCastPreparing(' <<<"$party_spell_prepare_block" ||
+   ! grep -Fq 'RecordSpellCorrelation(observation.spellRuntimeId, correlation)' <<<"$party_spell_prepare_block" ||
+   grep -Eq 'CastSpell|DoCastSpell|AttackStart|CoreCommandRuntime' <<<"$party_spell_prepare_block"; then
+    echo "::error::The PartyBot spell observer must only validate identity/correlate spell events; it cannot choose or dispatch casts."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBot spell preparation adapter validates actor Map lifetime and only correlates Bot actions."
 
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"

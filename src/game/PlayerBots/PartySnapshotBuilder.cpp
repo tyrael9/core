@@ -18,7 +18,7 @@
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "CoreThreatImpactEstimator.h"
-#include "PlayerBots/Engine/CrowdControlPolicy.h"
+#include "CoreCrowdControlPolicy.h"
 #include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
 #include "SpellDefines.h"
 #include "ThreatManager.h"
@@ -523,7 +523,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         hostile.z = hostileUnit->GetPositionZ();
         hostile.positionValid = true;
         hostile.alive = hostileUnit->IsAlive();
-        hostile.crowdControlProtected = IsLiveCrowdControlProtected(hostileUnit);
+        hostile.crowdControlProtected = PartyBotHost::IsLiveCrowdControlProtected(hostileUnit);
 
         ThreatList const& threatList = hostileUnit->GetThreatManager().getThreatList();
         for (HostileReference* reference : threatList)

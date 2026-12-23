@@ -49,7 +49,7 @@
 #include "Engine/TankShieldBlockPolicy.h"
 #include "Engine/TankShieldWallPolicy.h"
 #include "Engine/WarriorDefensiveSpellProfile.h"
-#include "Engine/CrowdControlPolicy.h"
+#include "CoreCrowdControlPolicy.h"
 #include "Engine/ExecutionAuthority.h"
 #include "Timer.h"
 
@@ -1844,7 +1844,7 @@ char const* PartyBotAI::GetDirectDamagePreflightRejectionReason(
         !me->CanAttack(hostile))
         return "priest_smite_live_hostile_invalid";
 
-    if (IsLiveCrowdControlProtected(hostile))
+    if (PartyBotHost::IsLiveCrowdControlProtected(hostile))
         return "priest_smite_live_hostile_crowd_control_protected";
 
     char const* const assistRejection =
@@ -2074,7 +2074,7 @@ bool PartyBotAI::CanCastCrowdControl(
         hostile->GetInstanceId() != actor.actor.instanceId ||
         hostile->GetCreatureType() != CREATURE_TYPE_HUMANOID ||
         !me->CanAttack(hostile) || !me->IsWithinLOSInMap(hostile) ||
-        IsLiveCrowdControlProtected(hostile) ||
+        PartyBotHost::IsLiveCrowdControlProtected(hostile) ||
         !spell || spell->Id != 118u || !me->HasSpell(spellId) ||
         !SpellMgr::IsSpellValid(spell, me, false) ||
         spell->ScriptId != 0 || spell->speed != 0.0f ||
@@ -2212,7 +2212,7 @@ char const* PartyBotAI::GetWarriorTauntPreflightRejectionReason(
         return "warrior_taunt_target_not_live_on_actor_map";
     if (!me->CanAttack(hostile))
         return "warrior_taunt_target_not_attackable";
-    if (IsLiveCrowdControlProtected(hostile))
+    if (PartyBotHost::IsLiveCrowdControlProtected(hostile))
         return "warrior_taunt_target_live_cc_protected";
 
     Unit* const currentVictim = hostile->GetVictim();
@@ -2922,7 +2922,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectAttackTarget(
         if (assistRejection)
             return reject(ActionResult::Impossible, assistRejection);
     }
-    if (PartyBotEngine::IsLiveCrowdControlProtected(target))
+    if (PartyBotHost::IsLiveCrowdControlProtected(target))
         return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
     if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
         (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||

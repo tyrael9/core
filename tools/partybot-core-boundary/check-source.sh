@@ -6876,4 +6876,44 @@ if grep -nE 'snapshot\\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIde
 fi
 echo "[CoreBoundary] PASS: Group/Raid snapshot completeness/epoch/identity/membership gates are Engine-owned; live Group lifetime acquisition remains Map-local."
 
+# Live Core crowd-control checks are Host-only. Engine tactical policy consumes
+# the detached HostileSnapshot::crowdControlProtected bit. The old Engine-path
+# header is retained solely as a source-compatible bridge for CoreCombatSimulator.
+cc_host_policy="$ROOT/src/game/PlayerBots/CoreCrowdControlPolicy.h"
+cc_engine_compat="$ROOT/src/game/PlayerBots/Engine/CrowdControlPolicy.h"
+cc_partybot_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+cc_snapshot_builder="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+cc_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if [[ ! -f "$cc_host_policy" || ! -f "$cc_engine_compat" ]] ||
+   ! grep -Fq '#include "Unit.h"' "$cc_host_policy" ||
+   ! grep -Fq 'namespace PartyBotHost' "$cc_host_policy" ||
+   ! grep -Fq 'inline bool IsLiveCrowdControlProtected(::Unit const* unit)' "$cc_host_policy" ||
+   ! grep -Fq 'HasBreakableByDamageCrowdControlAura()' "$cc_host_policy" ||
+   ! grep -Fq 'IsPolymorphed()' "$cc_host_policy" ||
+   grep -Fq '#include "Unit.h"' "$cc_engine_compat" ||
+   grep -Eq 'Unit[[:space:]]+const[[:space:]]*[*&]|->HasAuraType|->IsPolymorphed' "$cc_engine_compat" ||
+   ! grep -Fq '#include "PlayerBots/CoreCrowdControlPolicy.h"' "$cc_engine_compat" ||
+   ! grep -Fq 'using PartyBotHost::IsLiveCrowdControlProtected;' "$cc_engine_compat" ||
+   ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_partybot_ai" ||
+   ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_snapshot_builder" ||
+   "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_partybot_ai" || true)" != "4" ||
+   "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_snapshot_builder" || true)" != "1" ||
+   ! grep -Fq 'hostile.crowdControlProtected = PartyBotHost::IsLiveCrowdControlProtected(hostileUnit);' "$cc_snapshot_builder" ||
+   grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_partybot_ai" ||
+   grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_snapshot_builder"; then
+    echo "::error::Live Core crowd-control checks must be implemented in PartyBotHost; production Engine consumes detached snapshot facts only."
+    exit 1
+fi
+if grep -R -nE 'CrowdControlPolicy\.h|IsLiveCrowdControlProtected' "$ROOT/src/game/PlayerBots/Engine" \
+        --include='*.h' --include='*.cpp' \
+        --exclude='CoreCombatSimulator.cpp' --exclude='CrowdControlPolicy.h'; then
+    echo "::error::Production Engine must not include or call the live Core crowd-control helper; only the simulator may use the compatibility bridge."
+    exit 1
+fi
+if [[ "$(grep -Fc 'Engine/CrowdControlPolicy.h' "$cc_simulator" || true)" != "2" ]] ||
+   ! grep -Fq 'IsLiveCrowdControlProtected(target)' "$cc_simulator"; then
+    echo "::error::The Core simulator compatibility bridge must remain explicit and test-only."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: live Core crowd-control policy is Host-only; Engine uses detached snapshot facts and simulator compatibility is isolated."
 

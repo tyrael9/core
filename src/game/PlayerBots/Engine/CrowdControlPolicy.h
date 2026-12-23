@@ -1,23 +1,15 @@
-#ifndef MANGOS_PARTYBOT_CROWD_CONTROL_POLICY_H
-#define MANGOS_PARTYBOT_CROWD_CONTROL_POLICY_H
+#ifndef MANGOS_PARTYBOT_CROWD_CONTROL_POLICY_COMPAT_H
+#define MANGOS_PARTYBOT_CROWD_CONTROL_POLICY_COMPAT_H
 
-#include "Unit.h"
+// Test-only compatibility bridge for Engine/CoreCombatSimulator.cpp.
+// Production Host code includes CoreCrowdControlPolicy.h directly. Keep the
+// live Unit implementation in PartyBotHost; this header only preserves the
+// simulator's existing unqualified probe spelling.
+#include "PlayerBots/CoreCrowdControlPolicy.h"
 
 namespace PartyBotEngine
 {
-// A target must stay protected both in the cached value snapshot and at the
-// final map-thread CoreAction preflight. Keep this rule shared by snapshot,
-// selection, attack and class-specific action adapters.
-inline bool IsLiveCrowdControlProtected(Unit const* unit)
-{
-    return !unit ||
-        unit->HasBreakableByDamageCrowdControlAura() ||
-        unit->HasAuraType(SPELL_AURA_MOD_CONFUSE) ||
-        unit->HasAuraType(SPELL_AURA_MOD_FEAR) ||
-        unit->HasAuraType(SPELL_AURA_MOD_STUN) ||
-        unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
-        unit->IsPolymorphed();
-}
+using PartyBotHost::IsLiveCrowdControlProtected;
 } // namespace PartyBotEngine
 
 #endif

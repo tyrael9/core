@@ -8,8 +8,6 @@
 #include "Engine/DecisionTrace.h"
 
 #include "Config/Config.h"
-#include "Player.h"
-#include "SpellEntry.h"
 #include "World.h"
 
 #include "Engine/PartyCoordinator.h"
@@ -40,10 +38,12 @@ void DecisionTrace::BeginTick() const
     m_enabled = sConfig.GetBoolDefault("PlayerBot.DecisionTrace", false);
 }
 
-void DecisionTrace::Record(Player const* bot, char const* event, Unit const* target,
-                           SpellEntry const* spell, char const* reason, uint32 detail) const
+void DecisionTrace::Record(DecisionTraceActor const& actor, char const* event,
+                           uint32 targetGuidLow, uint32 spellId,
+                           std::string const& spellName, char const* reason,
+                           uint32 detail) const
 {
-    if (!m_enabled || !bot)
+    if (!m_enabled || !actor.IsValid())
         return;
 
     if (m_recordsThisTick >= MAX_RECORDS_PER_TICK)
@@ -55,27 +55,23 @@ void DecisionTrace::Record(Player const* bot, char const* event, Unit const* tar
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                  "[PartyBotDecision] bot=%u trace_limit=%u further_records_suppressed=1",
-                 bot->GetGUIDLow(), MAX_RECORDS_PER_TICK);
+                 actor.guidLow, MAX_RECORDS_PER_TICK);
         return;
     }
 
-    char const* spellName = "-";
-    if (spell && !spell->SpellName[0].empty())
-        spellName = spell->SpellName[0].c_str();
-
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotDecision] bot=%u class=%u event=%s target=%u spell=%u name=%s reason=%s detail=%u",
-             bot->GetGUIDLow(),
-             static_cast<uint32>(bot->GetClass()),
+             actor.guidLow,
+             static_cast<uint32>(actor.classId),
              event ? event : "unknown",
-             target ? target->GetGUIDLow() : 0,
-             spell ? spell->Id : 0,
-             spellName,
+             targetGuidLow,
+             spellId,
+             (spellName.empty() ? "-" : spellName.c_str()),
              reason ? reason : "unspecified",
              detail);
 }
 
-void DecisionTrace::RecordEncounterBoundary(Player const* bot, char const* event,
+void DecisionTrace::RecordEncounterBoundary(DecisionTraceActor const& actor, char const* event,
                                                      uint32 groupId, uint32 mapId,
                                                      uint32 instanceId, uint64 encounterId,
                                                      uint32 sequence, uint32 elapsedMs,
@@ -83,21 +79,21 @@ void DecisionTrace::RecordEncounterBoundary(Player const* bot, char const* event
 {
     // Do not apply MAX_RECORDS_PER_TICK here: losing an encounter boundary would
     // make every later event in that fight impossible to correlate.
-    if (!m_enabled || !bot || !encounterId || !sequence)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              event ? event : "unknown", groupId, mapId, instanceId,
-             bot->GetGUIDLow(), elapsedMs, reason ? reason : "unspecified");
+             actor.guidLow, elapsedMs, reason ? reason : "unspecified");
 }
 
-void DecisionTrace::RecordPartyHeartbeat(Player const* bot,
+void DecisionTrace::RecordPartyHeartbeat(DecisionTraceActor const& actor,
                                        PartySnapshot const& snapshot,
                                        EncounterHeartbeat const& heartbeat) const
 {
-    if (!m_enabled || !bot || !heartbeat.encounterId || !heartbeat.sequence)
+    if (!m_enabled || !actor.IsValid() || !heartbeat.encounterId || !heartbeat.sequence)
         return;
 
     // A party snapshot is a single, coordinator-throttled line. Keep each
@@ -201,7 +197,7 @@ void DecisionTrace::RecordPartyHeartbeat(Player const* bot,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=party_snapshot group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u member_count=%u companion_count=%u hostile_count=%u members_omitted=%u companions_omitted=%u hostiles_omitted=%u facts=%s truncated=%u",
              static_cast<unsigned long long>(heartbeat.encounterId),
              heartbeat.sequence, heartbeat.groupId, heartbeat.mapId,
-             heartbeat.instanceId, bot->GetGUIDLow(), heartbeat.elapsedMs,
+             heartbeat.instanceId, actor.guidLow, heartbeat.elapsedMs,
              snapshot.epoch, static_cast<uint32>(snapshot.members.size()),
              static_cast<uint32>(snapshot.companions.size()),
              static_cast<uint32>(snapshot.hostiles.size()),
@@ -220,11 +216,11 @@ namespace
 }
 
 void DecisionTrace::RecordEncounterAliveState(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     bool wasAlive, bool isAlive) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence || wasAlive == isAlive)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || wasAlive == isAlive)
         return;
 
     // Death and resurrection are low-frequency, high-value events. They bypass
@@ -233,35 +229,35 @@ void DecisionTrace::RecordEncounterAliveState(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u alive_before=%u alive_after=%u health=%u max_health=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              isAlive ? "resurrect" : "death", groupId, mapId, instanceId,
-             bot->GetGUIDLow(), elapsedMs, wasAlive ? 1u : 0u,
-             isAlive ? 1u : 0u, bot->GetHealth(), bot->GetMaxHealth());
+             actor.guidLow, elapsedMs, wasAlive ? 1u : 0u,
+             isAlive ? 1u : 0u, actor.health, actor.maxHealth);
 }
 
 void DecisionTrace::RecordEncounterDamageTaken(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint64 attackerGuid, uint32 damage, uint32 healthBefore,
     uint32 healthAfter, uint32 spellId, uint8 damageType) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence || !attackerGuid ||
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || !attackerGuid ||
         !damage || healthBefore <= healthAfter)
         return;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=damage_taken group=%u map=%u instance=%u bot=%u elapsed_ms=%u attacker=%llu damage=%u health_before=%u health_after=%u spell=%u damage_type=%u",
              static_cast<unsigned long long>(encounterId), sequence,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              static_cast<unsigned long long>(attackerGuid), damage,
              healthBefore, healthAfter, spellId, static_cast<uint32>(damageType));
 }
 
 bool DecisionTrace::RecordEncounterPartyMemberState(
-    Player const* bot, PartyCoordinator& coordinator,
+    DecisionTraceActor const& actor, PartyCoordinator& coordinator,
     uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 elapsedMs,
     PartyMemberStateChange const& change) const
 {
-    if (!m_enabled || !bot || !encounterId || !change.memberGuid)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !change.memberGuid)
         return false;
     bool const lifecycle = change.wasAlive != change.isAlive;
     EncounterTraceEventClass const eventClass = lifecycle
@@ -272,7 +268,7 @@ bool DecisionTrace::RecordEncounterPartyMemberState(
     {
         uint32 const markerSequence = coordinator.NextEncounterSequence();
         if (markerSequence)
-            RecordEncounterBoundary(bot, "trace_limit", groupId, mapId,
+            RecordEncounterBoundary(actor, "trace_limit", groupId, mapId,
                 instanceId, encounterId, markerSequence, elapsedMs,
                 lifecycle ? "important_budget_exhausted" : "detail_budget_exhausted");
         return false;
@@ -288,7 +284,7 @@ bool DecisionTrace::RecordEncounterPartyMemberState(
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u member_guid=%llu health_before=%u health_after=%u max_health_before=%u max_health_after=%u alive_before=%u alive_after=%u",
              static_cast<unsigned long long>(encounterId), sequence, event,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              static_cast<unsigned long long>(change.memberGuid),
              change.healthBefore, change.healthAfter,
              change.maxHealthBefore, change.maxHealthAfter,
@@ -297,11 +293,11 @@ bool DecisionTrace::RecordEncounterPartyMemberState(
 }
 
 void DecisionTrace::RecordEncounterTargetChange(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint64 oldVictimGuid, uint64 newVictimGuid, char const* source) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence ||
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence ||
         oldVictimGuid == newVictimGuid)
         return;
 
@@ -310,7 +306,7 @@ void DecisionTrace::RecordEncounterTargetChange(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=target_change source=%s group=%u map=%u instance=%u bot=%u elapsed_ms=%u old_victim=%llu new_victim=%llu",
              static_cast<unsigned long long>(encounterId), sequence,
              safeSource.c_str(), groupId, mapId, instanceId,
-             bot->GetGUIDLow(), elapsedMs,
+             actor.guidLow, elapsedMs,
              static_cast<unsigned long long>(oldVictimGuid),
              static_cast<unsigned long long>(newVictimGuid));
 }
@@ -478,21 +474,21 @@ void DecisionTrace::RecordEngineActionEvent(
 }
 
 void DecisionTrace::RecordEncounterDecisionSummary(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint32 snapshotEpoch, uint64 encounterId, uint32 sequence,
     uint32 elapsedMs, char const* role,
     DecisionSummary const& summary) const
 {
     // One fixed-width summary covers the complete report, not only the at-most
     // three candidate rows retained as human-readable detail.
-    if (!m_enabled || !bot || !encounterId || !sequence)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
     std::string const safeRole = SafeTraceToken(role);
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=decision_summary group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u role=%s candidates=%u selected=%u executed=%u execution_failed=%u channel_losers=%u missing_action=%u impossible=%u useless=%u multiplier_veto=%u invalid_priority=%u threat_unknown=%u threat_budget_veto=%u pending_queued=%u candidate_detail_limit=%u candidate_detail_omitted=%u",
              static_cast<unsigned long long>(encounterId), sequence,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              snapshotEpoch, safeRole.c_str(), summary.candidateCount,
              summary.selectedCount, summary.executedCount,
              summary.executionFailedCount, summary.channelLoserCount,
@@ -505,30 +501,30 @@ void DecisionTrace::RecordEncounterDecisionSummary(
 }
 
 void DecisionTrace::RecordEncounterTriggerSummary(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint32 total, uint32 evaluated, uint32 active, uint32 inactive,
     uint32 cadenceSkipped, uint32 omitted,
     uint32 detailLimit, uint32 detailOmitted) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trigger_summary group=%u map=%u instance=%u bot=%u elapsed_ms=%u total=%u evaluated=%u active=%u inactive=%u cadence_skipped=%u omitted=%u detail_limit=%u detail_omitted=%u",
              static_cast<unsigned long long>(encounterId), sequence,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              total, evaluated, active, inactive, cadenceSkipped, omitted,
              detailLimit, detailOmitted);
 }
 
 void DecisionTrace::RecordEncounterTrigger(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     char const* role, char const* strategy, char const* trigger,
     uint32 intervalMs, char const* status, uint32 candidateCount) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
     std::string const safeRole = SafeTraceToken(role);
@@ -538,13 +534,13 @@ void DecisionTrace::RecordEncounterTrigger(
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=trigger group=%u map=%u instance=%u bot=%u elapsed_ms=%u role=%s strategy=%s trigger_name=%s interval_ms=%u status=%s candidates=%u",
              static_cast<unsigned long long>(encounterId), sequence,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              safeRole.c_str(), safeStrategy.c_str(), safeTrigger.c_str(),
              intervalMs, safeStatus.c_str(), candidateCount);
 }
 
 void DecisionTrace::RecordEncounterCandidate(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint32 snapshotEpoch, uint64 encounterId, uint32 sequence,
     uint32 elapsedMs, char const* role, char const* strategy,
     char const* trigger, char const* action, uint64 targetGuid,
@@ -554,7 +550,7 @@ void DecisionTrace::RecordEncounterCandidate(
     // PartyBotAI bounds this to a summary plus at most three candidates per
     // bot in its ten-second Shadow detail window. Preserve those correlated
     // records even when ordinary per-tick legacy diagnostics use their quota.
-    if (!m_enabled || !bot || !encounterId || !sequence)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence)
         return;
 
     std::string const safeRole = SafeTraceToken(role);
@@ -567,7 +563,7 @@ void DecisionTrace::RecordEncounterCandidate(
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=candidate group=%u map=%u instance=%u bot=%u elapsed_ms=%u snapshot_epoch=%u role=%s strategy=%s trigger_name=%s action=%s spell=%u channel=%u target=%llu priority=%.2f priority_valid=%u status=%s reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              snapshotEpoch, safeRole.c_str(), safeStrategy.c_str(),
              safeTrigger.c_str(), safeAction.c_str(), spellId, channel,
              static_cast<unsigned long long>(targetGuid),
@@ -576,29 +572,29 @@ void DecisionTrace::RecordEncounterCandidate(
 }
 
 bool DecisionTrace::RecordEncounterCastAttempt(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint64 actionId, uint64 targetGuid, uint32 spellId) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence || !actionId)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || !actionId)
         return false;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_request_attempt source=legacy executor=DoCastSpell action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u target=%llu spell=%u",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              static_cast<unsigned long long>(targetGuid), spellId);
     return true;
 }
 
 void DecisionTrace::RecordEncounterCastResult(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint64 actionId, uint64 targetGuid, uint32 spellId, uint32 resultCode,
     bool accepted, char const* reason) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence || !actionId)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || !actionId)
         return;
 
     std::string const safeReason = SafeTraceToken(reason);
@@ -606,18 +602,18 @@ void DecisionTrace::RecordEncounterCastResult(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_request_result source=legacy executor=DoCastSpell action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u target=%llu spell=%u result_code=%u accepted=%u reason=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              static_cast<unsigned long long>(targetGuid), spellId,
              resultCode, accepted ? 1u : 0u, safeReason.c_str());
 }
 
 void DecisionTrace::RecordEncounterCastTerminal(
-    Player const* bot, uint32 groupId, uint32 mapId, uint32 instanceId,
+    DecisionTraceActor const& actor, uint32 groupId, uint32 mapId, uint32 instanceId,
     uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     uint64 actionId, uint32 spellId, uint64 targetGuid,
     bool success, bool interrupted) const
 {
-    if (!m_enabled || !bot || !encounterId || !sequence || !actionId)
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence || !actionId)
         return;
 
     char const* outcome = interrupted ? "interrupted" :
@@ -626,47 +622,47 @@ void DecisionTrace::RecordEncounterCastTerminal(
              "[PartyBotEngineTrace] trace_version=1 encounter_id=%llu seq=%u event=cast_terminal source=core_spell_finish action_id=%llu group=%u map=%u instance=%u bot=%u elapsed_ms=%u spell=%u target=%llu success=%u interrupted=%u outcome=%s",
              static_cast<unsigned long long>(encounterId), sequence,
              static_cast<unsigned long long>(actionId),
-             groupId, mapId, instanceId, bot->GetGUIDLow(), elapsedMs,
+             groupId, mapId, instanceId, actor.guidLow, elapsedMs,
              spellId, static_cast<unsigned long long>(targetGuid),
              success ? 1u : 0u, interrupted ? 1u : 0u, outcome);
 }
 
-void DecisionTrace::RecordShadowStatus(Player const* bot, char const* status,
+void DecisionTrace::RecordShadowStatus(DecisionTraceActor const& actor, char const* status,
                                       uint32 groupId, uint32 mapId, uint32 instanceId) const
 {
-    if (!m_enabled || !bot || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
+    if (!m_enabled || !actor.IsValid() || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
         return;
 
     ++m_recordsThisTick;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotShadowStatus] bot=%u group=%u map=%u instance=%u status=%s",
-             bot->GetGUIDLow(), groupId, mapId, instanceId, status ? status : "unknown");
+             actor.guidLow, groupId, mapId, instanceId, status ? status : "unknown");
 }
 
-void DecisionTrace::RecordShadowDecision(Player const* bot, uint32 groupId, uint32 mapId,
+void DecisionTrace::RecordShadowDecision(DecisionTraceActor const& actor, uint32 groupId, uint32 mapId,
                                          uint32 instanceId, uint32 snapshotEpoch,
                                          char const* role, char const* strategy,
                                          char const* action, uint64 targetGuid, float priority,
                                          char const* status, char const* reason) const
 {
-    if (!m_enabled || !bot || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
+    if (!m_enabled || !actor.IsValid() || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
         return;
 
     ++m_recordsThisTick;
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotShadowDecision] bot=%u group=%u map=%u instance=%u epoch=%u role=%s strategy=%s action=%s target=%llu priority=%.2f status=%s reason=%s",
-             bot->GetGUIDLow(), groupId, mapId, instanceId, snapshotEpoch,
+             actor.guidLow, groupId, mapId, instanceId, snapshotEpoch,
              role ? role : "unknown", strategy ? strategy : "unknown",
              action ? action : "unknown", static_cast<unsigned long long>(targetGuid),
              priority, status ? status : "unknown", reason ? reason : "none");
 }
 
-void DecisionTrace::RecordShadowSummary(Player const* bot, uint32 groupId, uint32 mapId,
+void DecisionTrace::RecordShadowSummary(DecisionTraceActor const& actor, uint32 groupId, uint32 mapId,
                                        uint32 instanceId, uint32 snapshotEpoch,
                                        uint32 memberCount, uint32 hostileCount,
                                        uint32 candidateCount, uint32 selectedCount) const
 {
-    if (!m_enabled || !bot || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
+    if (!m_enabled || !actor.IsValid() || m_recordsThisTick >= MAX_RECORDS_PER_TICK)
         return;
 
     ++m_recordsThisTick;
@@ -674,13 +670,13 @@ void DecisionTrace::RecordShadowSummary(Player const* bot, uint32 groupId, uint3
     {
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                  "[PartyBotDecision] bot=%u trace_limit=%u further_records_suppressed=1",
-                 bot->GetGUIDLow(), MAX_RECORDS_PER_TICK);
+                 actor.guidLow, MAX_RECORDS_PER_TICK);
         return;
     }
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotShadow] bot=%u group=%u map=%u instance=%u epoch=%u members=%u hostiles=%u candidates=%u selected=%u",
-             bot->GetGUIDLow(), groupId, mapId, instanceId, snapshotEpoch,
+             actor.guidLow, groupId, mapId, instanceId, snapshotEpoch,
              memberCount, hostileCount, candidateCount, selectedCount);
 }
 

@@ -6968,3 +6968,30 @@ if [[ "$(grep -Fc 'PlayerBots/Engine/WarriorDefensiveSpellProfile.h' "$warrior_p
 fi
 echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engine consumes detached support flags and simulator compatibility is isolated."
 
+
+
+# DecisionTrace is an Engine value consumer; Core Player/Unit/SpellEntry facts
+# must be sampled by the owning-Map Host before crossing this boundary.
+trace_header="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.h"
+trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
+trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+if grep -nE '#include[[:space:]]+"(Player|Unit|SpellEntry)\\.h"|class (Player|Unit|SpellEntry);|Player[[:space:]]+const[[:space:]]*\\*|Unit[[:space:]]+const[[:space:]]*\\*|SpellEntry[[:space:]]+const[[:space:]]*\\*|bot->Get(GUIDLow|Class|Health|MaxHealth)|target->GetGUIDLow|spell->(Id|SpellName)' "$trace_header" "$trace_source"; then
+    echo "::error::DecisionTrace must consume detached actor/target/spell values, not Core gameplay objects."
+    exit 1
+fi
+if ! grep -Fq 'struct DecisionTraceActor' "$trace_header" ||
+   ! grep -Fq 'std::is_trivially_copyable<DecisionTraceActor>::value' "$trace_header" ||
+   ! grep -Fq 'DecisionTraceActor const& actor' "$trace_header" ||
+   ! grep -Fq 'MakeDecisionTraceActor(' "$trace_host" ||
+   ! grep -Fq 'MakeDecisionTraceActorWithHealth(' "$trace_host" ||
+   ! grep -Fq 'actor.health = bot->GetHealth();' "$trace_host" ||
+   ! grep -Fq 'actor.maxHealth = bot->GetMaxHealth();' "$trace_host" ||
+   ! grep -Fq 'm_decisionTrace.Record(actor, event, targetGuidLow, spellId, spellName' "$trace_host"; then
+    echo "::error::DecisionTrace detached-value projection or Host sampling is incomplete."
+    exit 1
+fi
+if grep -nE 'm_decisionTrace[.][A-Za-z]+[(][[:space:]]*me[[:space:]]*,' "$trace_host"; then
+    echo "::error::PartyBotAI must project Core Player data before calling DecisionTrace."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionTrace receives detached Player/target/spell facts; Core object sampling remains in PartyBotAI Host."

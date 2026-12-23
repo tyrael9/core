@@ -566,7 +566,8 @@ bool PublishDirectHealAssignmentFixture(
     std::uint64_t bindingGeneration, std::uint32_t nowMs,
     std::shared_ptr<PartyBotEngine::GroupRaid::GroupRaidAssignmentAuthority>& authority,
     PartyBotEngine::GroupRaid::AuthorizedAssignment& assigned,
-    bool startAssignment = true)
+    bool startAssignment = true,
+    std::uint32_t assignmentLifetimeMs = 10000u)
 {
     using namespace PartyBotEngine::GroupRaid;
     fixture.snapshot.groupId = groupId;
@@ -683,7 +684,7 @@ bool PublishDirectHealAssignmentFixture(
     candidate.ownerBinding.value = bindingGeneration;
     candidate.priority = 100u;
     candidate.hasExpiry = true;
-    candidate.expiresAtMs = nowMs + 10000u;
+    candidate.expiresAtMs = nowMs + assignmentLifetimeMs;
     candidate.healSpellId = spellId;
     candidate.healCoverageAmount = 50u;
     candidate.healManaCost = 25u;
@@ -7205,7 +7206,7 @@ void TestOwnerReceiptDecisionDispatchOwnsTypedLifecycleTransitions()
     std::uint32_t const inFlightHealNow = 2000u;
     assert(PublishDirectHealAssignmentFixture(
         inFlightHeal, 23003u, 2061u, 73403u, 93u, 103u,
-        inFlightHealNow, inFlightHealAuthority, inFlightHealAssignment));
+        inFlightHealNow, inFlightHealAuthority, inFlightHealAssignment, true, 1000u));
     assert(!ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 2u,
         InFlightHealReceiptDecision::KeepPending).transitionAttempted);
     assert(!ApplyOwnerReceiptDecision(inFlightHealAssignment, inFlightHealNow + 2u,
@@ -7280,7 +7281,7 @@ void TestOwnerReceiptDecisionDispatchOwnsTypedLifecycleTransitions()
     std::uint32_t const inFlightAddNow = 2400u;
     assert(PublishDirectHealAssignmentFixture(
         inFlightAdd, 23007u, 2061u, 73407u, 97u, 107u,
-        inFlightAddNow, inFlightAddAuthority, inFlightAddAssignment));
+        inFlightAddNow, inFlightAddAuthority, inFlightAddAssignment, true, 1000u));
     assert(!ApplyOwnerReceiptDecision(inFlightAddAssignment, inFlightAddNow + 2u,
         InFlightAddOwnershipReceiptDecision::KeepPending).transitionAttempted);
     OwnerReceiptTransitionResult const addRenew =

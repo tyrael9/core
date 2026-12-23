@@ -1,7 +1,7 @@
 #include "PartySnapshotBuilder.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "Engine/HealingForecast.h"
-#include "Engine/CoreHealObservation.h"
+#include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
 #include "Creature.h"
 #include "Group.h"
@@ -17,7 +17,7 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
-#include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
+#include "CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
 #include "SpellDefines.h"
@@ -856,7 +856,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                         memberData.currentSpellTargetGuid)
                 {
                     memberData.currentSpellHealingAmount =
-                        CoreHealObservation::EstimateInFlightDirectHeal(
+                        PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(
                             currentSpell, healTarget);
                     if (memberData.currentSpellHealingAmount)
                         memberData.currentSpellRemainingCastMs =

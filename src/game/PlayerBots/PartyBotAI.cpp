@@ -41,7 +41,7 @@
 #include "Engine/SpellSnapshotTypes.h"
 #include "Engine/GroupRaidOwnerReceiptEngine.h"
 #include "Engine/DirectHealThreatComponents.h"
-#include "Engine/CoreThreatImpactEstimator.h"
+#include "CoreThreatImpactEstimator.h"
 #include "Engine/ShadowStrategies.h"
 #include "Engine/ProductionStrategies.h"
 #include "Engine/TankTauntPolicy.h"
@@ -1595,7 +1595,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectHealThreatImpact(
         return estimate;
     }
 
-    return EstimateSupportedInstantDirectHealThreat(
+    return PartyBotHost::EstimateSupportedInstantDirectHealThreat(
         me, target, spell, estimateIdentity);
 }
 
@@ -1697,7 +1697,7 @@ bool PartyBotAI::CanCastDirectHeal(
         return false;
     }
 
-    if (!IsSupportedSingleTargetDirectHealSpellShape(spell))
+    if (!PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(spell))
     {
         setSimulatorPreflightStage(11u); // supported spell shape gate
         return false;
@@ -1908,7 +1908,7 @@ PartyBotEngine::ThreatImpactEstimate PartyBotAI::EstimateDirectDamageThreatImpac
         return estimate;
     }
 
-    return EstimateSupportedDirectDamageThreatUpperBound(
+    return PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(
         me, hostile, spell, estimateIdentity.snapshotEpoch).threatImpact;
 }
 

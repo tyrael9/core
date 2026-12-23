@@ -1847,6 +1847,42 @@ if ! grep -Fq 'namespace PartyBotHost' "$host_snapshot_builder_header" ||
 fi
 echo "[CoreBoundary] PASS: Core snapshot capture is isolated in the PlayerBot host adapter."
 
+# Core-backed threat/Heal observation is Host-side runtime estimation, not
+# Engine policy. These helpers resolve live Core objects locally and return
+# detached Engine value DTOs/scalars; Engine never includes or calls them.
+core_threat_estimator_host="$ROOT/src/game/PlayerBots/CoreThreatImpactEstimator.h"
+core_heal_observation_host="$ROOT/src/game/PlayerBots/CoreHealObservation.h"
+engine_core_threat_estimator="$ROOT/src/game/PlayerBots/Engine/CoreThreatImpactEstimator.h"
+engine_core_heal_observation="$ROOT/src/game/PlayerBots/Engine/CoreHealObservation.h"
+if [[ ! -f "$core_threat_estimator_host" || ! -f "$core_heal_observation_host" ||
+      -e "$engine_core_threat_estimator" || -e "$engine_core_heal_observation" ]]; then
+    echo "::error::Core-backed threat/Heal estimators must live in the PlayerBots Host, not Engine."
+    exit 1
+fi
+if ! grep -Fq 'namespace PartyBotHost' "$core_threat_estimator_host" ||
+   ! grep -Fq 'namespace PartyBotHost' "$core_heal_observation_host" ||
+   ! grep -Fq '#include "CoreHealObservation.h"' "$core_threat_estimator_host" ||
+   ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp" ||
+   ! grep -Fq '#include "CoreHealObservation.h"' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -Fq 'PlayerBots/CoreThreatImpactEstimator.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   grep -Fq 'PlayerBots/Engine/CoreThreatImpactEstimator.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   ! grep -Fq 'PartyBotHost::EstimateSupportedInstantDirectHealThreat(' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   ! grep -Fq 'PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
+   ! grep -Fq 'PartyBotHost::EstimateSupportedInstantDirectHealThreat(' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -Fq 'PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
+   ! grep -Fq 'PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+    echo "::error::Core-backed threat/Heal estimators must be reached only through the PartyBots Host."
+    exit 1
+fi
+engine_estimator_references="$(find "$ROOT/src/game/PlayerBots/Engine" -type f \( -name '*.h' -o -name '*.cpp' \) ! -name 'CoreCombatSimulator.cpp' -exec grep -nHE 'Engine/Core(ThreatImpactEstimator|HealObservation)\.h|PartyBotEngine::CoreHealObservation|EstimateSupportedDirectDamageThreatUpperBound|EstimateSupportedInstantDirectHealThreat' {} + 2>/dev/null || true)"
+if [[ -n "$engine_estimator_references" ]]; then
+    echo "::error::Production Engine code must not depend on Core-backed Heal/threat runtime estimators:"
+    echo "$engine_estimator_references"
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core-backed threat/Heal runtime estimation is Host-owned; Engine consumes detached estimates."
+
 # Movement correlation is a generic Core request identity and terminal value;
 # Engine Action/Encounter identity must stay in the PlayerBots bridge.
 movement_generic_files=(

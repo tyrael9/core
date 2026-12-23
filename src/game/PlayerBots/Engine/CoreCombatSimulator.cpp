@@ -62,6 +62,7 @@
 #include "PlayerBots/Engine/PartyBotEngine.h"
 #include "PlayerBots/Engine/ExecutionAuthority.h"
 #include "PlayerBots/PartySnapshotBuilder.h"
+#include "PlayerBots/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/DecisionContext.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
@@ -80,7 +81,6 @@
 #include "PlayerBots/Engine/MagePolymorphCrowdControlAction.h"
 #include "PlayerBots/Engine/ControlReservationTerminalListener.h"
 #include "PlayerBots/Engine/ThreatReservationTerminalListener.h"
-#include "PlayerBots/Engine/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/DirectHealImpactContract.h"
 #include "PlayerBots/Engine/ThreatBudgetPolicy.h"
 #include "PlayerBots/Engine/Strategy.h"
@@ -8782,7 +8782,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                             f55gSpell->ScriptId == 0 &&
                             f55gSpell->speed == 0.0f &&
                             f55gSpell->GetCastTime(priest) > 0 &&
-                            IsSupportedSingleTargetDirectHealSpellShape(f55gSpell) &&
+                            PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(f55gSpell) &&
                             f55gSpell->Effect[0] == SPELL_EFFECT_HEAL &&
                             f55gSpell->Effect[1] == 0 &&
                             f55gSpell->EffectImplicitTargetA[0] ==
@@ -17612,7 +17612,7 @@ if (f54mPassed)
             f54nHealerAI->m_spellListDirectHeal.find(f54nDesperatePrayer) !=
                 f54nHealerAI->m_spellListDirectHeal.end();
         bool const f54nSupportedShape =
-            IsSupportedSingleTargetDirectHealSpellShape(f54nDesperatePrayer);
+            PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(f54nDesperatePrayer);
         bool const f54nTargetModeMatches =
             f54nDesperatePrayer->EffectImplicitTargetA[0] == TARGET_UNIT_CASTER &&
             f54nDesperatePrayer->EffectImplicitTargetB[0] == TARGET_NONE;
@@ -17774,7 +17774,7 @@ if (f54mPassed)
                 // pre-cast threat forecast must remain Unknown.
                 ThreatImpactEstimate const castTimeEstimate =
                     f54nLesserHeal
-                        ? EstimateSupportedInstantDirectHealThreat(
+                        ? PartyBotHost::EstimateSupportedInstantDirectHealThreat(
                             healer, tank, f54nLesserHeal, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
                                 *f54nSnapshot, healer->GetObjectGuid().GetRawValue(),
                                 tank->GetObjectGuid().GetRawValue(), f54nLesserHeal->Id))
@@ -17786,7 +17786,7 @@ if (f54mPassed)
                     castTimeEstimate.reason ==
                         "direct_heal_cast_time_or_projectile_allows_future_threat_changes";
                 f54nAoeRejected = f54nPrayerOfHealing &&
-                    !IsSupportedSingleTargetDirectHealSpellShape(
+                    !PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(
                         f54nPrayerOfHealing);
 
                 // Removing Inspiration restores the clean component view,
@@ -19211,7 +19211,7 @@ if (f54mPassed)
             ThreatImpactEstimate estimate;
             if (spell)
             {
-                estimate = EstimateSupportedInstantDirectHealThreat(
+                estimate = PartyBotHost::EstimateSupportedInstantDirectHealThreat(
                     f56aiPaladin, f56aiPaladin, spell, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
                         f56ajSnapshot, f56aiPaladin->GetObjectGuid().GetRawValue(),
                         f56aiPaladin->GetObjectGuid().GetRawValue(), spell->Id));
@@ -21015,7 +21015,7 @@ if (f54mPassed)
                 f56anPreflightAI->m_spellListDirectHeal.find(f56anLesserHeal) !=
                     f56anPreflightAI->m_spellListDirectHeal.end() &&
                 f56anLesserHeal->GetCastTime(f56anRecipient) == 1500 &&
-                IsSupportedSingleTargetDirectHealSpellShape(f56anLesserHeal);
+                PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(f56anLesserHeal);
 
             if (f56anBotAIReady)
             {
@@ -21061,7 +21061,7 @@ if (f54mPassed)
                         !f56anPreflightAI->CanCastDirectHeal(f56anContext.GetCoreCommandDirectHealIdentity(f56anOutsider->GetObjectGuid().GetRawValue(), f56anLesserHeal->Id));
 
                     ThreatImpactEstimate const f56anCastTimeEstimate =
-                        EstimateSupportedInstantDirectHealThreat(
+                        PartyBotHost::EstimateSupportedInstantDirectHealThreat(
                             f56anRecipient, f56anPaladin,
                             f56anLesserHeal, BuildCoreCommandDirectHealThreatEstimateIdentityFromSnapshot(
                                 *f56anSnapshot, f56anRecipient->GetObjectGuid().GetRawValue(),
@@ -21714,7 +21714,7 @@ if (f54mPassed)
             f54nDesperatePrayer->ScriptId == 0 &&
             f54nDesperatePrayer->speed == 0.0f &&
             f54nDesperatePrayer->GetCastTime(healer) == 0 &&
-            IsSupportedSingleTargetDirectHealSpellShape(
+            PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(
                 f54nDesperatePrayer) &&
             f54nDesperatePrayer->Effect[0] == SPELL_EFFECT_HEAL &&
             f54nDesperatePrayer->Effect[1] == 0 &&
@@ -25142,7 +25142,7 @@ if (f54mPassed)
         f54nDesperatePrayer && healer->HasSpell(f54nDesperatePrayer->Id) ? 1u : 0u,
         f54nSpellListRestored ? 1u : 0u,
         f54nDesperatePrayer &&
-            IsSupportedSingleTargetDirectHealSpellShape(f54nDesperatePrayer) ? 1u : 0u,
+            PartyBotHost::IsSupportedSingleTargetDirectHealSpellShape(f54nDesperatePrayer) ? 1u : 0u,
         f54nDesperatePrayer ? f54nDesperatePrayer->Effect[0] : 0u,
         f54nDesperatePrayer ? f54nDesperatePrayer->EffectImplicitTargetA[0] : 0u,
         f54nDesperatePrayer ? f54nDesperatePrayer->EffectImplicitTargetB[0] : 0u,
@@ -44290,7 +44290,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66hEffectBoundValid =
             std::isfinite(f66hMaxEffectValue) && f66hMaxEffectValue > 0.0f;
         f66hUpperBound =
-            EstimateSupportedDirectDamageThreatUpperBound(
+            PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(
                 f66ePlayer, f66eHostile.creature, f66eSmite, 1u);
         for (ThreatImpactEntry const& impact :
              f66hUpperBound.threatImpact.impacts)
@@ -45148,7 +45148,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             else if (preDispatchMutation == 3u)
             {
                 DirectDamageThreatUpperBound const upperBound =
-                    EstimateSupportedDirectDamageThreatUpperBound(
+                    PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(
                         f66jPriest, f66jHostile.creature, f66eSmite,
                         context.snapshot.epoch);
                 ThreatImpactBudgetResult const baselineBudget =

@@ -7,7 +7,7 @@
 #include "PlayerBots/Engine/DecisionContext.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/DirectHealThreatComponents.h"
-#include "PlayerBots/Engine/CoreHealObservation.h"
+#include "CoreHealObservation.h"
 #include "PlayerBots/Engine/ThreatImpact.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
@@ -18,7 +18,8 @@
 #include <cmath>
 #include <limits>
 
-namespace PartyBotEngine {
+namespace PartyBotHost {
+using namespace PartyBotEngine;
 
 // Estimate one applied, spell-less direct-damage component using the same
 // Core threat multiplier and ThreatCalcHelper used by Unit::DealDamage ->
@@ -1255,6 +1256,6 @@ inline ThreatImpactEstimate EstimateAppliedPeriodicManaLeechComponent(
     return estimate;
 }
 
-} // namespace PartyBotEngine
+} // namespace PartyBotHost
 
 #endif

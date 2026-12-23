@@ -3,12 +3,12 @@
 
 #include "Spell.h"
 #include "Unit.h"
-#include "DirectHealThreatComponents.h"
+#include "PlayerBots/Engine/DirectHealThreatComponents.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
-namespace PartyBotEngine {
+namespace PartyBotHost {
 namespace CoreHealObservation {
 
 // Keep the supported direct-heal target family identical for local
@@ -44,14 +44,14 @@ inline bool IsSupportedSingleTargetDirectHealSpellShape(
         healEffect = effect;
     }
 
-    bool const targetAIsSupportedFriendlyUnit = IsSupportedDirectHealTargetMode(
+    bool const targetAIsSupportedFriendlyUnit = PartyBotEngine::IsSupportedDirectHealTargetMode(
         targetA, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
         TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
     bool const targetBIsSupportedFriendlyUnit = IsSupportedDirectHealTargetMode(
         targetB, TARGET_UNIT_FRIEND, TARGET_UNIT_PARTY,
         TARGET_UNIT_RAID, TARGET_UNIT, TARGET_UNIT_CASTER);
     return healEffect < MAX_SPELL_EFFECTS &&
-        IsSupportedSingleTargetDirectHealEffectShape(
+        PartyBotEngine::IsSupportedSingleTargetDirectHealEffectShape(
             activeEffectCount, allActiveEffectsAreDirectHeals,
             targetA == TARGET_NONE, targetB == TARGET_NONE,
             targetAIsSupportedFriendlyUnit, targetBIsSupportedFriendlyUnit);
@@ -98,6 +98,6 @@ inline std::uint32_t EstimateInFlightDirectHeal(
 }
 
 } // namespace CoreHealObservation
-} // namespace PartyBotEngine
+} // namespace PartyBotHost
 
 #endif

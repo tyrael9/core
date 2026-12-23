@@ -14,7 +14,7 @@
 #include "Engine/GroupRosterRegistry.h"
 #include "Engine/MapMemberPartitionRegistry.h"
 #include "Engine/GroupRaidWorldCoordinator.h"
-#include "Engine/CoreHealObservation.h"
+#include "CoreHealObservation.h"
 #include "PartySnapshotBuilder.h"
 #include <algorithm>
 #include <cmath>
@@ -435,7 +435,7 @@ public:
                         currentSpell->m_targets.getUnitTargetGuid().GetRawValue())
                 {
                     std::uint32_t const healAmount =
-                        PartyBotEngine::CoreHealObservation::EstimateInFlightDirectHeal(
+                        PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(
                             currentSpell, healTarget);
                     if (healAmount)
                     {

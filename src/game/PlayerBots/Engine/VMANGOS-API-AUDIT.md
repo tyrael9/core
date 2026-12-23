@@ -311,10 +311,21 @@ The PartyBot bridge handles the optional observation in `PartyBotMapObserver`: i
 Trusted [#51260956617](https://github.com/tyrael9/core/actions/runs/51260956617) passed the ARM64/5875 build and full Core-backed simulator aggregate Runtime PASS; PR-safe [#51260962550](https://github.com/tyrael9/core/actions/runs/51260962550) passed public tests/build and skipped secret-backed runtime by policy. This accepts the generic Spell observation/adapter boundary only; the remaining generic observer inventory is still open.
 
 
-## 15. Core-backed Heal/threat runtime estimators — Host ownership migration (source-integrated, Trusted validation pending)
+
+## 15. Core-backed Heal/threat runtime estimators — Host ownership migration (aggregate Trusted-runtime accepted)
 
 The previous `PlayerBots/Engine/CoreHealObservation.h` and `CoreThreatImpactEstimator.h` combined pure policy data with owning-Map Core reads. The Heal observer accepted `Spell*`/`Unit*`; the threat estimator directly read `Player*`, `Creature*`, `Unit*`, DBC `SpellEntry`, `SpellMgr` and `ThreatManager` state. Their production callsites are Host operations: `PartyBotAI` performs final runtime estimates, `PartySnapshotBuilder` captures current spell/profile facts, and `PartyBotMapObserver` captures the in-flight direct-Heal amount.
 
-Both adapters now reside in `src/game/PlayerBots` under `PartyBotHost`. Their existing Core reads and calculations are preserved; outputs remain detached scalars and Engine-owned `ThreatImpactEstimate` values. `PartyBotEngine` continues to own threat-budget and assignment policy, and the value-only `DirectHealThreatComponents` contract remains in Engine. `CoreCombatSimulator.cpp` references the Host estimator explicitly as test infrastructure. The simulator keeps these probes as test-only code and now qualifies the estimator functions and DTOs explicitly through `PartyBotHost`.
+Both adapters now reside in `src/game/PlayerBots` under `PartyBotHost`. Existing Core reads and calculations are preserved; outputs remain detached scalars and Engine-owned `ThreatImpactEstimate` values. `PartyBotEngine` continues to own threat-budget and assignment policy, and the value-only `DirectHealThreatComponents` contract remains in Engine. `CoreCombatSimulator.cpp` imports the Host estimator explicitly for test infrastructure.
 
-The source ratchet forbids the old Engine paths and production Engine calls, and requires explicit Host callsites. This is not yet a Trusted-runtime acceptance. Pure tests, ARM64/Vanilla 5875 build and full Trusted Core-backed simulator must pass before the source slice is marked accepted. This migration does not authorize any new spell profile or timed-cast admission.
+Trusted [#6963](https://github.com/tyrael9/core/actions/runs/51291408896) at source head [`a3c91ea`](https://github.com/tyrael9/core/commit/a3c91ea5f8edc056e16daf329436f533d38a6612) passed pure tests, source ratchet, report collector, Configure, Linux ARM64 / Vanilla 5875 build and the Core-backed simulator aggregate Runtime PASS; artifact [#17644483132](https://github.com/tyrael9/core/actions/runs/51291408896/artifacts/17644483132). PR-safe [#6964](https://github.com/tyrael9/core/actions/runs/51291420879) passed public build/test validation and skipped the private simulator by policy.
+
+This accepts the bounded estimator migration and unchanged formulas only. It neither closes the complete Core dependency inventory nor authorizes new spell profiles, timed-cast admission or production healer strategies.
+
+## 16. Live Core crowd-control check — Host ownership migration (source-integrated; Trusted runtime pending)
+
+`Engine/CrowdControlPolicy.h` formerly exposed `IsLiveCrowdControlProtected(Unit const*)`, which queried live Core breakable CC and Confuse/Fear/Stun/Root/Polymorph Auras. The live check now resides in `PlayerBots/CoreCrowdControlPolicy.h` in namespace `PartyBotHost`.
+
+Production `PartyBotAI.cpp` uses the Host helper for its four final owning-Map validations. `PartySnapshotBuilder.cpp` uses it when projecting the live hostile's Aura state into the detached `HostileSnapshot::crowdControlProtected` fact. Engine strategy/actions consume only that snapshot value and do not receive a Core Unit pointer. The old Engine-path header is a thin compatibility bridge used only by the Core-backed simulator, protected by the source ratchet.
+
+The exact Aura set and null behavior are unchanged. Commit [`5595b9d`](https://github.com/tyrael9/core/commit/5595b9d53bdd3981162103be4a6e5753f55468af) contains the code migration and ratchet correction. Trusted [#51294981217](https://github.com/tyrael9/core/actions/runs/51294981217) has passed pure tests, the Core-boundary ratchet, report collector, Configure and ARM64/5875 build; the Core-backed simulator remains in progress. No runtime acceptance is claimed.

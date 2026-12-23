@@ -545,9 +545,8 @@ namespace
                     observedOwner, foundObservedRecipient, observedRecipient,
                     botSnapshot, assignment,
                     actor->GetMapId(), actor->GetInstanceId());
-            if (!snapshotEvidence.sameOwningPartition)
-                return; // the Group authority reconciles Map/instance/lifetime changes
-
+            // Engine treats an incomplete/stale recipient context as KeepPending;
+            // only complete detached evidence may drive a terminal receipt.
             PartyBotEngine::OwnerHealRecipientLiveEvidence const liveRecipientEvidence =
                 CaptureOwnerHealRecipientLiveEvidence(actor, coreGroup, recipientGuid);
             PartyBotEngine::InFlightHealReceiptEvidence healEvidence =

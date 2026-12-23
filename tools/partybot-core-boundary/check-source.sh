@@ -6926,6 +6926,7 @@ warrior_profile_snapshot="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 warrior_profile_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if [[ ! -f "$warrior_profile_host" || ! -f "$warrior_profile_compat" ]] ||
    ! grep -Fq '#include "Spell.h"' "$warrior_profile_host" ||
+   ! grep -Fq '#include "PlayerBots/Engine/WarriorDefensiveSpellIds.h"' "$warrior_profile_host" ||
    ! grep -Fq 'namespace PartyBotHost' "$warrior_profile_host" ||
    ! grep -Fq '::SpellEntry const* spell, ::SpellEntry const* healthAuraSpell' "$warrior_profile_host" ||
    ! grep -Fq 'IsSupportedWarriorShieldBlockProfile(::SpellEntry const* spell)' "$warrior_profile_host" ||

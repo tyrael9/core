@@ -4,7 +4,7 @@
 #include "Spell.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
-#include "WarriorDefensiveSpellIds.h"
+#include "PlayerBots/Engine/WarriorDefensiveSpellIds.h"
 
 #include <cstdint>
 

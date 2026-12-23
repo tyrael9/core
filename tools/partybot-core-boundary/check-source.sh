@@ -6341,6 +6341,24 @@ if ! grep -Fq 'PartyBotEngine::NotifyTargetRemovedFromMap(' "$partybot_map_obser
 fi
 echo "[CoreBoundary] PASS: target departure is forwarded as detached Group/Map/target values; Engine alone resolves the shard and releases reservations/leases."
 
+# Damage callbacks are a passive Core bridge. The Engine owns coordinator
+# lookup, active-encounter/shard authorization and storage of historical facts.
+if grep -nE 'PartyCoordinator|PartyCoordinatorRegistry|GetExisting|HasActiveEncounter|RecordObservedDamage|GetEncounter(Group|Map|Instance)Id' "$ROOT/src/game/PlayerBots/PartyBotDamageObserver.cpp" ||
+   ! grep -Fq 'MakePartyBotObservedDamageEvent(event)' "$ROOT/src/game/PlayerBots/PartyBotDamageObserver.cpp" ||
+   ! grep -Fq 'PartyBotEngine::NotifyObservedDamage(observed)' "$ROOT/src/game/PlayerBots/PartyBotDamageObserver.cpp" ||
+   ! grep -Fq 'Engine/ObservedDamageEvent.h' "$ROOT/src/game/PlayerBots/PartyBotDamageObservationAdapter.h" ||
+   ! grep -Fq 'observed.groupId = event.groupId' "$ROOT/src/game/PlayerBots/PartyBotDamageObservationAdapter.h" ||
+   ! grep -Fq 'observed.mapId = event.mapId' "$ROOT/src/game/PlayerBots/PartyBotDamageObservationAdapter.h" ||
+   ! grep -Fq 'observed.instanceId = event.instanceId' "$ROOT/src/game/PlayerBots/PartyBotDamageObservationAdapter.h" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' "$ROOT/src/game/PlayerBots/Engine/ObservedDamageNotification.cpp" ||
+   ! grep -Fq 'coordinator->HasActiveEncounter()' "$ROOT/src/game/PlayerBots/Engine/ObservedDamageNotification.cpp" ||
+   ! grep -Fq 'coordinator->RecordObservedDamage(event, event.occurredAtMs)' "$ROOT/src/game/PlayerBots/Engine/ObservedDamageNotification.cpp" ||
+   ! grep -Fq 'TestObservedDamageNotificationRoutesOnlyExactActiveEncounterShard' "$partybot_engine_tests"; then
+    echo "::error::Damage observer must forward detached facts only; Engine must own active-encounter routing and exact shard authorization."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: passive damage observer forwards detached values; Engine owns coordinator lookup and active encounter/shard policy."
+
 # The World observer is a trigger only. Group/Raid observation reduction,
 # candidate production (including Heal coverage), and global assignment
 # arbitration are Engine responsibilities; Core contributes only timestamps.

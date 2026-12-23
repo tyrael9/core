@@ -31,7 +31,6 @@
 #include "PlayerBots/Engine/FaceTargetAction.h"
 #include "PlayerBots/Engine/StopFollowingAction.h"
 #include "PlayerBots/Engine/AttackTargetAction.h"
-#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/DpsAssistTrigger.h"
 #include "PlayerBots/Engine/TankThreatTrigger.h"
 #include "PlayerBots/Engine/TankAggroRecoveryTrigger.h"
@@ -45,8 +44,6 @@
 #include "PlayerBots/Engine/TankShieldBlockPolicy.h"
 #include "PlayerBots/Engine/TankLastStandTrigger.h"
 #include "PlayerBots/Engine/TankLastStandPolicy.h"
-#include "PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
-#include "PlayerBots/Engine/CrowdControlPolicy.h"
 #include "PlayerBots/Engine/TankTauntTrigger.h"
 #include "PlayerBots/Engine/TankTauntPolicy.h"
 #include "PlayerBots/Engine/ChaseTargetAction.h"
@@ -65,6 +62,8 @@
 #include "PlayerBots/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
 #include "PlayerBots/Engine/DecisionContext.h"
+#include "PlayerBots/CoreCrowdControlPolicy.h"
+#include "PlayerBots/CoreWarriorDefensiveSpellProfile.h"
 #include "PlayerBots/Engine/DecisionTrace.h"
 #include "PlayerBots/Engine/PartySnapshot.h"
 #include "PlayerBots/Engine/GroupRosterRegistry.h"
@@ -3109,7 +3108,7 @@ public:
             if (assistRejection)
                 return reject(ActionResult::Impossible, assistRejection);
         }
-        if (IsLiveCrowdControlProtected(target))
+        if (PartyBotHost::IsLiveCrowdControlProtected(target))
             return reject(ActionResult::Impossible, "attack_target_crowd_control_protected");
         if ((target->IsPlayer() && target->ToPlayer()->IsGameMaster()) ||
             (target->ToCreature() && target->ToCreature()->IsInEvadeMode()) ||
@@ -37413,7 +37412,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             liveCcSnapshot.FindHostile(crowdControlTargetGuid);
         ccSnapshotCaptured = liveCcHostile &&
             liveCcHostile->crowdControlProtected &&
-            IsLiveCrowdControlProtected(crowdControlTarget.creature);
+            PartyBotHost::IsLiveCrowdControlProtected(crowdControlTarget.creature);
 
         PartySnapshot ccFreshProbe = liveCcSnapshot;
         ccFreshProbe.hostiles.erase(
@@ -41145,7 +41144,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             shieldBlockProfileAuditPassed = shieldBlockSpellResolved &&
                 shieldBlockSnapshotRowValid &&
                 shieldBlockSpellProfileValid &&
-                IsSupportedWarriorShieldBlockProfile(shieldBlockSpell) &&
+                PartyBotHost::IsSupportedWarriorShieldBlockProfile(shieldBlockSpell) &&
                 shieldBlockSpell->powerType == POWER_RAGE &&
                 shieldBlockDurationMs == 5000u &&
                 shieldBlockCooldownMs == 5000u &&
@@ -41222,7 +41221,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 !lastStandProfile->hasGlobalCooldown &&
                 lastStandProfile->spellId == WARRIOR_LAST_STAND_SPELL_ID &&
                 tankAI->m_spells.warrior.pLastStand &&
-                IsSupportedWarriorLastStandProfile(
+                PartyBotHost::IsSupportedWarriorLastStandProfile(
                     tankAI->m_spells.warrior.pLastStand,
                     sSpellMgr.GetSpellEntry(
                         WARRIOR_LAST_STAND_HEALTH_AURA_SPELL_ID));
@@ -41530,7 +41529,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     shieldWallProfile->hasShield && shieldWallProfile->defensiveStance &&
                     shieldWallProfile->ready && !shieldWallProfile->hasGlobalCooldown &&
                     !shieldWallProfile->auraActive &&
-                    IsSupportedWarriorShieldWallProfile(shieldWallSpell) &&
+                    PartyBotHost::IsSupportedWarriorShieldWallProfile(shieldWallSpell) &&
                     IsWarriorShieldWallSnapshotEligible(
                         *snapshot, *botSnapshot, WarriorShieldWallSpellId);
                 PartyBotEngine shieldWallEngine;
@@ -45155,7 +45154,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     f66jHostile.creature->AddAura(118u, 0u, f66jPriest);
                 mutationApplied = injectedCrowdControl &&
                     f66jHostile.creature->HasAuraType(SPELL_AURA_MOD_CONFUSE) &&
-                    IsLiveCrowdControlProtected(f66jHostile.creature);
+                    PartyBotHost::IsLiveCrowdControlProtected(f66jHostile.creature);
             }
             else if (preDispatchMutation == 3u)
             {
@@ -45468,7 +45467,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) - 0.25f) < 0.001f;
             f66kCcAuraCleaned = !f66jHostile.creature->HasAura(118u) &&
-                !IsLiveCrowdControlProtected(f66jHostile.creature);
+                !PartyBotHost::IsLiveCrowdControlProtected(f66jHostile.creature);
 
             // F66k-B: inject competing same-recipient ThreatBudget pressure
             // after selection but before ExecuteSelected. The final owning-Map

@@ -6876,55 +6876,46 @@ if grep -nE 'snapshot\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIden
 fi
 echo "[CoreBoundary] PASS: Group/Raid snapshot completeness/epoch/identity/membership gates are Engine-owned; live Group lifetime acquisition remains Map-local."
 
-# Live Core crowd-control checks are Host-only. Engine tactical policy consumes
-# the detached HostileSnapshot::crowdControlProtected bit. The old Engine-path
-# header is retained solely as a source-compatible bridge for CoreCombatSimulator.
+# Live Core crowd-control policy remains owned by the owning-Map Host.
+# The Core-backed simulator includes that Host adapter directly; Engine has no
+# compatibility bridge for live Unit policy.
 cc_host_policy="$ROOT/src/game/PlayerBots/CoreCrowdControlPolicy.h"
-cc_engine_compat="$ROOT/src/game/PlayerBots/Engine/CrowdControlPolicy.h"
 cc_partybot_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 cc_snapshot_builder="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 cc_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
-if [[ ! -f "$cc_host_policy" || ! -f "$cc_engine_compat" ]] ||
+if [[ ! -f "$cc_host_policy" ]] ||
    ! grep -Fq '#include "Unit.h"' "$cc_host_policy" ||
    ! grep -Fq 'namespace PartyBotHost' "$cc_host_policy" ||
    ! grep -Fq 'inline bool IsLiveCrowdControlProtected(::Unit const* unit)' "$cc_host_policy" ||
    ! grep -Fq 'HasBreakableByDamageCrowdControlAura()' "$cc_host_policy" ||
    ! grep -Fq 'IsPolymorphed()' "$cc_host_policy" ||
-   grep -Fq '#include "Unit.h"' "$cc_engine_compat" ||
-   grep -Eq 'Unit[[:space:]]+const[[:space:]]*[*&]|->HasAuraType|->IsPolymorphed' "$cc_engine_compat" ||
-   ! grep -Fq '#include "PlayerBots/CoreCrowdControlPolicy.h"' "$cc_engine_compat" ||
-   ! grep -Fq 'using PartyBotHost::IsLiveCrowdControlProtected;' "$cc_engine_compat" ||
    ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_partybot_ai" ||
    ! grep -Fq '#include "CoreCrowdControlPolicy.h"' "$cc_snapshot_builder" ||
    [[ "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_partybot_ai" || true)" != "4" ]] ||
    [[ "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_snapshot_builder" || true)" != "1" ]] ||
    ! grep -Fq 'hostile.crowdControlProtected = PartyBotHost::IsLiveCrowdControlProtected(hostileUnit);' "$cc_snapshot_builder" ||
    grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_partybot_ai" ||
-   grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_snapshot_builder"; then
-    echo "::error::Live Core crowd-control checks must be implemented in PartyBotHost; production Engine consumes detached snapshot facts only."
+   grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_snapshot_builder" ||
+   ! grep -Fq '#include "PlayerBots/CoreCrowdControlPolicy.h"' "$cc_simulator" ||
+   [[ "$(grep -Fc 'PartyBotHost::IsLiveCrowdControlProtected(' "$cc_simulator" || true)" != "4" ]] ||
+   grep -nE '(^|[^[:alnum:]_:])IsLiveCrowdControlProtected\(' "$cc_simulator"; then
+    echo "::error::Live Core crowd-control policy must be implemented in PartyBotHost and included directly by the simulator; no Engine compatibility bridge is allowed."
     exit 1
 fi
-if grep -R -nE 'CrowdControlPolicy\.h|IsLiveCrowdControlProtected' "$ROOT/src/game/PlayerBots/Engine" \
-        --include='*.h' --include='*.cpp' \
-        --exclude='CoreCombatSimulator.cpp' --exclude='CrowdControlPolicy.h'; then
-    echo "::error::Production Engine must not include or call the live Core crowd-control helper; only the simulator may use the compatibility bridge."
+if grep -R -nE 'CrowdControlPolicy\.h|IsLiveCrowdControlProtected' "$ROOT/src/game/PlayerBots/Engine" --include='*.h' --include='*.cpp' --exclude='CoreCombatSimulator.cpp'; then
+    echo "::error::Production Engine must not include or call live Core crowd-control policy."
     exit 1
 fi
-if [[ "$(grep -Fc 'Engine/CrowdControlPolicy.h' "$cc_simulator" || true)" != "2" ]] ||
-   ! grep -Fq 'IsLiveCrowdControlProtected(target)' "$cc_simulator"; then
-    echo "::error::The Core simulator compatibility bridge must remain explicit and test-only."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: live Core crowd-control policy is Host-only; Engine uses detached snapshot facts and simulator compatibility is isolated."
+echo "[CoreBoundary] PASS: live Core crowd-control policy is Host-only; production Engine consumes detached snapshot facts; simulator includes Host directly."
 
 # DBC-backed Warrior spell-shape checks are Core Host responsibilities.
-# Engine retains only scalar spell IDs and detached profile booleans.
+# The simulator includes the Host adapter directly; Engine contains no
+# SpellEntry compatibility bridge.
 warrior_profile_host="$ROOT/src/game/PlayerBots/CoreWarriorDefensiveSpellProfile.h"
-warrior_profile_compat="$ROOT/src/game/PlayerBots/Engine/WarriorDefensiveSpellProfile.h"
 warrior_profile_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 warrior_profile_snapshot="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 warrior_profile_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
-if [[ ! -f "$warrior_profile_host" || ! -f "$warrior_profile_compat" ]] ||
+if [[ ! -f "$warrior_profile_host" ]] ||
    ! grep -Fq '#include "Spell.h"' "$warrior_profile_host" ||
    ! grep -Fq '#include "PlayerBots/Engine/WarriorDefensiveSpellIds.h"' "$warrior_profile_host" ||
    ! grep -Fq 'namespace PartyBotHost' "$warrior_profile_host" ||
@@ -6934,12 +6925,6 @@ if [[ ! -f "$warrior_profile_host" || ! -f "$warrior_profile_compat" ]] ||
    ! grep -Fq 'GetRecoveryTime() != 5000u' "$warrior_profile_host" ||
    ! grep -Fq 'GetRecoveryTime() != 1800000u' "$warrior_profile_host" ||
    ! grep -Fq 'CalculateSimpleValue(EFFECT_INDEX_0) != -75' "$warrior_profile_host" ||
-   grep -Fq '#include "Spell.h"' "$warrior_profile_compat" ||
-   grep -Eq 'SpellEntry[[:space:]]+const[[:space:]]*[*&]|->Effect\[|->CalculateSimpleValue' "$warrior_profile_compat" ||
-   ! grep -Fq '#include "PlayerBots/CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_compat" ||
-   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorLastStandProfile;' "$warrior_profile_compat" ||
-   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorShieldBlockProfile;' "$warrior_profile_compat" ||
-   ! grep -Fq 'using PartyBotHost::IsSupportedWarriorShieldWallProfile;' "$warrior_profile_compat" ||
    ! grep -Fq '#include "CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_ai" ||
    ! grep -Fq '#include "CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_snapshot" ||
    [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorLastStandProfile(' "$warrior_profile_ai" || true)" != "1" ]] ||
@@ -6949,24 +6934,20 @@ if [[ ! -f "$warrior_profile_host" || ! -f "$warrior_profile_compat" ]] ||
    [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldBlockProfile(' "$warrior_profile_snapshot" || true)" != "1" ]] ||
    [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldWallProfile(' "$warrior_profile_snapshot" || true)" != "1" ]] ||
    grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_ai" ||
-   grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_snapshot"; then
-    echo "::error::Warrior SpellEntry profile inspection must live in PartyBotHost; Engine may consume only detached spell-profile booleans."
+   grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_snapshot" ||
+   ! grep -Fq '#include "PlayerBots/CoreWarriorDefensiveSpellProfile.h"' "$warrior_profile_simulator" ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorLastStandProfile(' "$warrior_profile_simulator" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldBlockProfile(' "$warrior_profile_simulator" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotHost::IsSupportedWarriorShieldWallProfile(' "$warrior_profile_simulator" || true)" != "1" ]] ||
+   grep -nE '(^|[^[:alnum:]_:])IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile\(' "$warrior_profile_simulator"; then
+    echo "::error::Warrior SpellEntry profile inspection must live in PartyBotHost; Engine and simulator must not use compatibility bridges."
     exit 1
 fi
-if grep -R -nE 'WarriorDefensiveSpellProfile\.h|IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile' "$ROOT/src/game/PlayerBots/Engine" \
-        --include='*.h' --include='*.cpp' \
-        --exclude='CoreCombatSimulator.cpp' --exclude='WarriorDefensiveSpellProfile.h'; then
-    echo "::error::Production Engine must not include or call Core SpellEntry profile helpers; only the simulator may use the compatibility bridge."
+if grep -R -nE 'WarriorDefensiveSpellProfile\.h|IsSupportedWarrior(LastStand|ShieldBlock|ShieldWall)Profile' "$ROOT/src/game/PlayerBots/Engine" --include='*.h' --include='*.cpp' --exclude='CoreCombatSimulator.cpp'; then
+    echo "::error::Production Engine must not include or call Core SpellEntry profile helpers."
     exit 1
 fi
-if [[ "$(grep -Fc 'PlayerBots/Engine/WarriorDefensiveSpellProfile.h' "$warrior_profile_simulator" || true)" != "1" ]] ||
-   ! grep -Fq 'IsSupportedWarriorShieldBlockProfile(shieldBlockSpell)' "$warrior_profile_simulator" ||
-   ! grep -Fq 'IsSupportedWarriorShieldWallProfile(shieldWallSpell)' "$warrior_profile_simulator" ||
-   ! grep -Fq 'IsSupportedWarriorLastStandProfile(' "$warrior_profile_simulator"; then
-    echo "::error::CoreCombatSimulator must retain its test-only compatibility route for Warrior SpellEntry profile probes."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engine consumes detached support flags and simulator compatibility is isolated."
+echo "[CoreBoundary] PASS: Warrior SpellEntry profile checks are Host-only; Engine consumes detached support flags; simulator includes Host directly."
 
 
 

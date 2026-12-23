@@ -127,7 +127,7 @@ namespace
 DecisionTraceActor MakeSimulatorDecisionTraceActor(
     DecisionTrace const& trace, Player const* bot)
 {
-    PartyBotEngine::DecisionTraceActor actor = {};
+    DecisionTraceActor actor = {};
     if (!trace.IsEnabled() || !bot)
         return actor;
     actor.guidLow = bot->GetGUIDLow();

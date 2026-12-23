@@ -6999,6 +6999,8 @@ fi
 if [[ "$(grep -Fc 'MakeSimulatorDecisionTraceActor(' "$trace_simulator" || true)" != "11" ]] ||
    ! grep -Fq 'DecisionTraceActor MakeSimulatorDecisionTraceActor(' "$trace_simulator" ||
    ! grep -Fq 'DecisionTrace const& trace' "$trace_simulator" ||
+   ! grep -Fq 'DecisionTraceActor actor = {};' "$trace_simulator" ||
+   grep -Fq 'PartyBotEngine::DecisionTraceActor actor' "$trace_simulator" ||
    ! grep -Fq 'if (!trace.IsEnabled() || !bot)' "$trace_simulator" ||
    ! grep -Fq '#include "PlayerBots/Engine/DecisionTrace.h"' "$trace_simulator" ||
    ! grep -Fq 'MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank)' "$trace_simulator" ||

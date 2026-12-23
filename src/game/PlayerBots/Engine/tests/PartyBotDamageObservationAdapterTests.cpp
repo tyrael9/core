@@ -14,6 +14,9 @@ int main()
     event.spellId = 25307;
     event.damageType = 1;
     event.occurredAtMs = 123456;
+    event.groupId = 42;
+    event.mapId = 33;
+    event.instanceId = 9;
     event.spellAbsorbedAmount = 48;
     event.spellResistedAmount = 0;
     event.spellMitigationDetailsKnown = true;
@@ -30,6 +33,9 @@ int main()
     assert(adapted.spellId == event.spellId &&
            adapted.damageType == event.damageType &&
            adapted.occurredAtMs == event.occurredAtMs);
+    assert(adapted.groupId == event.groupId &&
+           adapted.mapId == event.mapId &&
+           adapted.instanceId == event.instanceId);
     assert(!adapted.mitigationDetailsKnown &&
            adapted.physicalMitigationAmount == 0 &&
            adapted.absorbedAmount == 0 &&

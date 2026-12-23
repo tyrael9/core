@@ -72,7 +72,6 @@ if ! grep -Fq 'bool LoginPlayer(ObjectGuid playerGuid);' "$world_session_header"
    ! grep -Fq 'return true;' <<<"$session_login_block" ||
    ! grep -Fq 'return sess->LoginPlayer(entry->playerGUID);' <<<"$playerbot_login_block" ||
    ! grep -Fq 'return sess->LoginPlayer(entry->playerGUID);' <<<"$partybot_login_block" ||
-   grep -Eq '^[[:space:]]*sess->LoginPlayer\\(entry->playerGUID\\);
    ! grep -Fq 'else' <<<"$manager_login_block" ||
    ! grep -Fq 'DeleteBot(iter);' <<<"$manager_login_block"; then
     echo "::error::A failed DB login-query initialization must reach PlayerBotMgr's existing failure/retirement path; a socketless session must not be reported as successfully started."

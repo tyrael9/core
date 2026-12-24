@@ -91,6 +91,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "Server/Packet.h"
+#include "Server/Packets/Misc.h"
 #include "Server/WorldSession.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
@@ -47533,6 +47534,32 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         loginAI->loginCallbackCalls == 1 && loginAI->loginObservedPlayerAI &&
         loginPlayer->AI() == loginAI.get() &&
         loginSession.GetSessionOwnedAI() == loginAI.get();
+
+    // Exercise the real client-mover identity path: a matching client mover
+    // must be treated as player-controlled only while no Session-owned AI
+    // context is attached. The same Player/GUID must flip back when that
+    // generic ownership context is restored.
+    WorldPackets::Misc::SetActiveMover activeMover;
+    activeMover.guid = loginPlayerGuid;
+    loginSession.HandleSetActiveMoverOpcode(activeMover);
+    bool const clientMoverIdentityBound =
+        loginSession.GetClientMoverGuid() == loginPlayerGuid &&
+        loginPlayer->IsControlledByOwnClient();
+    bool const sessionOwnedMovementSuppressed =
+        clientMoverIdentityBound && loginPlayer->movespline->Finalized() &&
+        !loginPlayer->IsMovedByPlayer();
+    loginSession.SetSessionOwnedContext(
+        std::shared_ptr<SessionOwnedAIContext>());
+    bool const ordinaryClientMovementRecognized =
+        clientMoverIdentityBound && loginPlayer->IsMovedByPlayer();
+    loginSession.SetSessionOwnedContext(loginContext);
+    bool const sessionOwnedMovementRestored =
+        loginSession.HasSessionOwnedContext() &&
+        !loginPlayer->IsMovedByPlayer();
+    WorldPackets::Misc::SetActiveMover noActiveMover;
+    loginSession.HandleSetActiveMoverOpcode(noActiveMover);
+    bool const clientMoverReset = loginSession.GetClientMoverGuid().IsEmpty();
+
     bool const genericContextClientOriginSuppressed =
         !loginSession.ShouldMarkItemUseSpellClientStarted(loginPlayer->GetGUIDLow());
     bool const genericContextRaceChangeDenied =
@@ -47548,7 +47575,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
         ordinaryRaceChangeAllowed && genericContextClientOriginSuppressed &&
-        genericContextRaceChangeDenied && botBattlegroundRewardDenied &&
+        genericContextRaceChangeDenied && clientMoverIdentityBound &&
+        sessionOwnedMovementSuppressed && ordinaryClientMovementRecognized &&
+        sessionOwnedMovementRestored && clientMoverReset &&
+        botBattlegroundRewardDenied &&
         ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed &&
         whoListHiddenByDefault && whoListVisibleWhenEnabled && whoListHiddenWithoutPolicy;
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
@@ -47560,7 +47590,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -47572,6 +47602,11 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              kickRemovalForwarded ? 1u : 0u,
              loginCallbackOrdered ? 1u : 0u,
              loginPlayerCleaned ? 1u : 0u,
+             clientMoverIdentityBound ? 1u : 0u,
+             sessionOwnedMovementSuppressed ? 1u : 0u,
+             ordinaryClientMovementRecognized ? 1u : 0u,
+             sessionOwnedMovementRestored ? 1u : 0u,
+             clientMoverReset ? 1u : 0u,
              botClientOriginSuppressed ? 1u : 0u,
              botRaceChangeDenied ? 1u : 0u,
              exactBotAccountAuthorized ? 1u : 0u,

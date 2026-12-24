@@ -660,6 +660,9 @@ bool RunCreatureCooldownMapClockSmokeTest(Map& map)
     creature->SetFactionTemplateId(info->faction);
     creature->SetMaxHealth(100000);
     creature->SetHealth(100000);
+    // Match the normal simulator actor path: an active object loads its grid
+    // before Map::Add, so the later Map::Remove can complete grid teardown.
+    creature->SetActiveObjectState(true);
     map.Add(static_cast<Creature*>(creature));
     ObjectGuid const creatureGuid = creature->GetObjectGuid();
     bool const registered = creature->IsInWorld() &&

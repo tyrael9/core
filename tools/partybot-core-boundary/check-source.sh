@@ -1113,11 +1113,18 @@ if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$moved_by_player_block" ||
    ! grep -Fq 'ordinaryClientMovementRecognized' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'sessionOwnedMovementRestored' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'clientMoverReset' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginPlayer->SetControlledBy(nullptr);' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'dynamic_cast<PlayerControlledAI*>(temporaryAI)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginPlayer->RemoveTemporaryAI();' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'sessionOwnedContextRetainedDuringTemporaryControl' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'temporaryAIReattached' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginAI->me == loginPlayer' <<<"$session_policy_fixture_block" ||
+   grep -Fq 'loginPlayer->SetAI(' <<<"$session_policy_fixture_block" ||
    ! grep -Fq '#include "WorldSession.h"' "$unit_source"; then
-    echo "::error::Unit::IsMovedByPlayer must use generic SessionOwnedAIContext and prove client-mover true/false/restore behavior in a real Player fixture."
+    echo "::error::Unit::IsMovedByPlayer and session-owned AI restoration must be exercised through real Player/WorldSession/Core temporary-control APIs; direct SetAI test setup is not accepted."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Unit::IsMovedByPlayer uses neutral Session ownership; Core-backed fixture toggles the same client mover across context attach/detach/restore."
+echo "[CoreBoundary] PASS: Unit::IsMovedByPlayer uses neutral Session ownership; Core-backed fixture toggles the client mover and restores the Session-owned AI after temporary PlayerControlledAI control."
 
 # Self-targeted Warrior defensive commands carry only detached actor/Group identity.
 party_bot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"

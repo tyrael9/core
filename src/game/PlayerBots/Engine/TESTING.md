@@ -1907,13 +1907,13 @@ The source ratchet requires the real Core APIs and rejects direct fixture `SetAI
 
 **Scope:** this accepts only direct temporary-control installation/removal and exact Session AI restoration on the same live Player. It does not exercise real DB-backed `LoginQueryHolder` / `LoadFromDB()`, `BeforeAddToMap()` during DB login, account mismatch/save persistence, or same-Player Map detach/re-add across Session ownership.
 
-## 2026-12-24 PT — PopulateAreaBotAI destination Map binding (Trusted runtime pending)
+## 2026-12-24 PT — PopulateAreaBotAI destination Map binding (aggregate Trusted-runtime accepted)
 
 **Source fix:** `PopulateAreaBotAI::BeforeAddToMap()` previously called `MapManager::CreateMap()` and sampled a random position on the returned Map, but only changed `Player::SetLocationMapId()`; that did not change `WorldObject::m_currMap`. Since `WorldSession::HandlePlayerLogin()` later inserts via `pCurrChar->GetMap()->Add(pCurrChar)`, cross-continent relocation could retain the source Map pointer and instance. Commits `09269fc` and `6bc5731` now compute the destination continent instance from the spawn center, update the instance before `CreateMap()`, cap walk-position sampling at 64 attempts with rollback on failure, then relocate and bind the returned Map with `Player::SetMap(map)`.
 
 **Core simulator regression:** `RunPopulateAreaMapBindingSmokeTest()` creates a real not-yet-added Human Player, captures its valid race-start Map/coordinates/continent instance, moves it to Kalimdor/instance 0, invokes the production population callback, and checks exact destination Map pointer, MapId, InstanceId and position. Trusted [#51558268409](https://github.com/tyrael9/core/actions/runs/51558268409) passed the full ARM64/5875 build and Core-backed simulator; `mapPointerBound=1 mapIdMatches=1 instanceMatches=1 destinationPosition=1`, `CoreMapLifecycle=1`, GDB/wrapper exit 0 and aggregate `Runtime PASS` were recorded. Artifact [#17756009695](https://github.com/tyrael9/core/actions/runs/51558268409/artifacts/17756009695). This fixture is accepted at its bounded destination-binding scope.
 
-**Limit:** this does not execute the real DB-backed `LoginQueryHolder` / `LoadFromDB()` path, the later dungeon/taxi fallback, or same-Player Map detach/re-add across Session ownership.
+**Limit:** this standalone callback fixture does not execute the PopulationAreaBotAI callback inside the real DB-backed `LoginQueryHolder` / `LoadFromDB()` path, nor prove its destination remains final after later dungeon/taxi fallback. Generic Session-owned DB login, wrong-account rejection and SaveToDB SQL readback are accepted separately in §24; same-Player/same-Session Map detach/re-add is accepted in §23. Online Player reattach across a replacement Session remains open.
 
 ## 2026-12-24 PT — Same-Player Map detach/re-add under Session-owned AI (aggregate Trusted-runtime accepted)
 

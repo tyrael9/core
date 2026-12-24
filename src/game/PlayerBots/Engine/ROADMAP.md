@@ -1160,3 +1160,12 @@ The boundary ratchet now rejects Bot/Engine/Coordinator dependencies in `SpellHa
 Trusted [#51517340041](https://github.com/tyrael9/core/actions/runs/51517340041) passed pure tests, boundary ratchet, ARM64/Vanilla 5875 build, Core-backed simulator and aggregate Runtime; logs include both new lifecycle/SpellHandler ratchet PASS markers, `CoreMapLifecycle=1`, GDB/timeout exit 0 and `Runtime PASS`. PR-safe [#51517348206](https://github.com/tyrael9/core/actions/runs/51517348206) passed public tests/build and skipped the private simulator by policy.
 
 Disposition: keep `SpellHandler.cpp` as generic protocol forwarding. This closes the measured packet-adapter audit touchpoint, not the wider Host-policy/31-touchpoint inventory or Architecture Gate.
+
+
+## 2026-12-23 PT — Unit::IsMovedByPlayer session-owned context behavior (aggregate Trusted-runtime accepted)
+
+The Core-backed `RunWorldSessionPolicyBoundarySmokeTest()` now drives the real client mover path through `WorldPackets::Misc::SetActiveMover` and `WorldSession::HandleSetActiveMoverOpcode()`. It binds the login Player GUID as the active client mover, checks that `Unit::IsMovedByPlayer()` suppresses client-movement classification with SessionOwned context attached, detaches the context and checks that ordinary client movement is recognized, restores the context and checks suppression again, then clears the mover. The five diagnostics are `clientMoverBound=1 sessionOwnedMovementSuppressed=1 ordinaryClientMovementRecognized=1 sessionOwnedMovementRestored=1 clientMoverReset=1`.
+
+The Core-boundary source ratchet requires the neutral `HasSessionOwnedContext()` check and the real fixture path/assertions; no Bot identity was added to `Unit`. Trusted [#51527256828](https://github.com/tyrael9/core/actions/runs/51527256828) passed pure tests, boundary ratchet, ARM64/Vanilla 5875 build, Core-backed simulator and aggregate Runtime (`CoreMapLifecycle=1`, GDB inferior exit 0, timeout-wrapper exit 0, `Runtime PASS`). PR-safe [#51527267334](https://github.com/tyrael9/core/actions/runs/51527267334) passed public tests and build; its private simulator was skipped by policy.
+
+This closes the dedicated behavior fixture for the neutral `Unit::IsMovedByPlayer()` classification only. Real DB-backed `LoadFromDB`/save/account-mismatch, runtime `BeforeAddToMap` ordering, Player login/re-add and temporary `PlayerControlledAI` removal/restoration remain open. The Architecture Gate remains OPEN and combat feature work remains paused.

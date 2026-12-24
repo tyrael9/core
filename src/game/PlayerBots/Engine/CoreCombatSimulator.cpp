@@ -460,6 +460,22 @@ struct SimulatorActor
     uint32 updateCount = 0;
 };
 
+class SimulatorCreatureCooldownProbe final : public Creature
+{
+public:
+    bool ReadSpellCooldownExpiry(uint32 spellId, TimePoint& expiry) const
+    {
+        auto const cooldown = m_cooldownMap.FindBySpellId(spellId);
+        return cooldown != m_cooldownMap.end() &&
+            cooldown->second->GetSpellCDExpireTime(expiry);
+    }
+
+    bool HasSpellCooldown(uint32 spellId) const
+    {
+        return m_cooldownMap.FindBySpellId(spellId) != m_cooldownMap.end();
+    }
+};
+
 ThreatImpactEstimate MakeSimulatorNoThreatEstimate(DecisionContext const& context,
                                                      char const* reason)
 {
@@ -614,6 +630,126 @@ bool DestroySimulatorActor(Map& map, SimulatorActor& actor)
     delete actor.creature;
     actor.creature = nullptr;
     return true;
+}
+
+bool RunCreatureCooldownMapClockSmokeTest(Map& map)
+{
+    constexpr uint32 cooldownSpellId = 0xFFFFFFFEu;
+    constexpr uint32 cooldownDurationMs = 5u;
+    CreatureInfo const* info = FindSafeCreatureTemplate();
+    if (!info)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Creature cooldown clock fixture has no safe Creature template.");
+        return false;
+    }
+
+    SimulatorCreatureCooldownProbe* const creature =
+        new SimulatorCreatureCooldownProbe();
+    CreatureCreatePos position(&map, 0.0f, 6.0f, 0.0f, 0.0f);
+    if (!creature->Create(
+            map.GenerateLocalLowGuid(HIGHGUID_UNIT), position, info, info->entry) ||
+        !creature->AIM_Initialize())
+    {
+        delete creature;
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Creature cooldown clock fixture could not initialize its Creature.");
+        return false;
+    }
+
+    creature->SetFactionTemplateId(info->faction_A);
+    creature->SetMaxHealth(100000);
+    creature->SetHealth(100000);
+    map.Add(creature);
+    ObjectGuid const creatureGuid = creature->GetObjectGuid();
+    bool const registered = creature->IsInWorld() &&
+        map.GetCreature(creatureGuid) == creature;
+
+    SpellEntry cooldownSpell = {};
+    cooldownSpell.Id = cooldownSpellId;
+    cooldownSpell.Category = 0;
+    cooldownSpell.CategoryRecoveryTime = 0;
+    cooldownSpell.RecoveryTime = 0;
+
+    TimePoint mapClockBeforeAdd = {};
+    TimePoint worldClockBeforeAdd = {};
+    long long mapWorldClockDeltaMs = 0;
+    for (uint32 attempt = 0; registered && attempt < 4; ++attempt)
+    {
+        // Advance the Map-owned clock without advancing World::Update. This
+        // intentionally creates the clock skew that exposed the old override.
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        map.Update(0);
+        mapClockBeforeAdd = map.GetCurrentClockTime();
+        worldClockBeforeAdd = sWorld.GetCurrentClockTime();
+        mapWorldClockDeltaMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                mapClockBeforeAdd - worldClockBeforeAdd).count();
+        if (mapWorldClockDeltaMs >=
+            static_cast<long long>(cooldownDurationMs) + 2)
+            break;
+    }
+
+    bool const mapClockAheadOfWorld =
+        mapWorldClockDeltaMs >=
+            static_cast<long long>(cooldownDurationMs) + 2;
+    bool deadlineAnchoredToMap = false;
+    bool retainedAtMapClock = false;
+    bool prunedAfterMapDeadline = false;
+    long long observedDeadlineDeltaMs = 0;
+    if (registered && mapClockAheadOfWorld)
+    {
+        TimePoint const expectedSpellExpiry =
+            mapClockBeforeAdd + std::chrono::milliseconds(cooldownDurationMs);
+
+        // This dispatches to Creature::AddCooldown (the final override).
+        creature->AddCooldown(&cooldownSpell, nullptr, false, cooldownDurationMs);
+
+        TimePoint observedSpellExpiry = {};
+        bool const deadlineReadable =
+            creature->ReadSpellCooldownExpiry(
+                cooldownSpellId, observedSpellExpiry);
+        deadlineAnchoredToMap =
+            deadlineReadable && observedSpellExpiry == expectedSpellExpiry;
+        if (deadlineReadable)
+            observedDeadlineDeltaMs =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    observedSpellExpiry - expectedSpellExpiry).count();
+
+        // Unit::Update prunes with Map::GetCurrentClockTime. A World-clock
+        // insertion would already be expired because World is behind Map.
+        creature->UpdateCooldowns(mapClockBeforeAdd);
+        retainedAtMapClock = creature->HasSpellCooldown(cooldownSpellId);
+
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(cooldownDurationMs + 15));
+        map.Update(0);
+        TimePoint const mapClockAfterExpiry = map.GetCurrentClockTime();
+        creature->UpdateCooldowns(mapClockAfterExpiry);
+        prunedAfterMapDeadline =
+            !creature->HasSpellCooldown(cooldownSpellId);
+    }
+
+    if (creature->IsInWorld())
+        map.Remove(creature, false);
+    bool const detached = !creature->IsInWorld() &&
+        map.GetCreature(creatureGuid) == nullptr;
+    if (detached)
+        delete creature;
+
+    bool const passed = registered && mapClockAheadOfWorld &&
+        deadlineAnchoredToMap && retainedAtMapClock &&
+        prunedAfterMapDeadline && detached;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] Creature cooldown Map-clock override: registered=%u mapAheadOfWorld=%u mapWorldDeltaMs=%lld deadlineUsesMap=%u deadlineDeltaMs=%lld retainedAtMapClock=%u prunedAfterMapDeadline=%u detached=%u.",
+        registered ? 1u : 0u, mapClockAheadOfWorld ? 1u : 0u,
+        mapWorldClockDeltaMs, deadlineAnchoredToMap ? 1u : 0u,
+        observedDeadlineDeltaMs, retainedAtMapClock ? 1u : 0u,
+        prunedAfterMapDeadline ? 1u : 0u, detached ? 1u : 0u);
+    if (passed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: Creature::AddCooldown used the owning Map clock under deliberate World/Map skew, retained the cooldown at the Map insertion time, and pruned it only after the Map deadline.");
+    return passed;
 }
 
 bool CreateSimulatorHumanoidCrowdControlActor(
@@ -54590,6 +54726,8 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
     // exist; the first map tick belongs to Stage B, after actors have completed
     // the normal Creature::AIM_Initialize lifecycle above.
     bool const mapRetained = sMapMgr.FindMap(mapId, instanceId) == map;
+    bool const creatureCooldownPassed =
+        RunCreatureCooldownMapClockSmokeTest(*map);
 
     if (!RunWorldSessionPolicyBoundarySmokeTest(*map))
     {
@@ -54700,7 +54838,7 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
         mapId, groupRaidCoordinationPassed, groupRaidHealPassed);
 
     bool const combatPassed = registered && mapRetained &&
-                              creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
+                              creatureCooldownPassed && creatureCombatPassed && negativeFlatSpellThreatPassed && periodicDamagePassed && periodicHealingPassed && periodicPowerPassed && periodicManaLeechPassed && periodicLifeLeechPassed && engineExecutorPassed &&
                               creatureHealPassed && playerHealPassed && smiteDamagePassed &&
                               cancelOwnCastPassed && clearIdleTargetHostPassed &&
                               selectHostileTargetPassed && chaseTargetPassed &&
@@ -54730,8 +54868,9 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
                               groupRaidHealPassed;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u clearIdleTargetHost=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u groupRaidCoordination=%u groupRaidHeal=%u.",
+             "[PartyBotSimulator] Test-map stage matrix: registered=%u retained=%u creatureCooldown=%u creatureCombat=%u negativeFlatSpell=%u periodicDamage=%u periodicHealing=%u periodicPower=%u periodicManaLeech=%u periodicLifeLeech=%u engineExecutor=%u creatureHeal=%u playerHeal=%u smiteDamage=%u cancelOwnCast=%u clearIdleTargetHost=%u selectHostile=%u chase=%u moveDistance=%u stopStaleChase=%u stopChase=%u dpsAssist=%u dpsGroupSnapshot=%u tankThreatAcquisition=%u tankAggroRecovery=%u tankSustainedThreat=%u tankSustainedPressure=%u tankMultiTargetRetarget=%u tankMultiTargetChurn=%u tankMultiTargetRemoval=%u tankMultiTargetStaleDispatch=%u tankLeaseArbitration=%u tankTauntCore=%u tankTauntEngineAction=%u tankLastStandEngineAction=%u tankShieldBlockProfileAudit=%u followPartyMember=%u fiveBotFormation=%u itemUse=%u countItemMutation=%u utilitySpellAudit=%u itemUtilityAudit=%u itemUtilityUse=%u itemUtilityAction=%u movement=%u follow=%u playerFollowCastSafety=%u followRetarget=%u playerHealRevalidation=%u playerHealLos=%u movePointSafety=%u movementInterrupt=%u groupThreatSnapshot=%u groupRaidScale=%u groupRaidCoordination=%u groupRaidHeal=%u.",
              registered ? 1u : 0u, mapRetained ? 1u : 0u,
+             creatureCooldownPassed ? 1u : 0u,
              creatureCombatPassed ? 1u : 0u,
              negativeFlatSpellThreatPassed ? 1u : 0u,
              periodicDamagePassed ? 1u : 0u,

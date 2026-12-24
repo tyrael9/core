@@ -7037,3 +7037,25 @@ if ! grep -Fq 'void SetShowInWhoList(bool visible)' "$core_combat_simulator_sour
     exit 1
 fi
 echo "[CoreBoundary] PASS: Who List policy is sampled on the request path and copied as a bool; async task does not re-enter Session policy."
+
+ 
+# Creature::AddCooldown must have a real Map-clock/World-clock runtime fixture.
+creature_cooldown_probe_block="$(sed -n '/^class SimulatorCreatureCooldownProbe final : public Creature$/,/^};/p' "$core_combat_simulator_source")"
+creature_cooldown_fixture_block="$(sed -n '/^bool RunCreatureCooldownMapClockSmokeTest(Map& map)$/,/^}/p' "$core_combat_simulator_source")"
+creature_cooldown_aggregate_line="$(grep -nF 'bool const creatureCooldownPassed =' "$core_combat_simulator_source" | head -1 | cut -d: -f1 || true)"
+if ! grep -Fq 'm_cooldownMap.FindBySpellId(spellId)' <<< "$creature_cooldown_probe_block" ||
+   ! grep -Fq 'GetSpellCDExpireTime(expiry)' <<< "$creature_cooldown_probe_block" ||
+   ! grep -Fq 'map.GetCurrentClockTime()' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'sWorld.GetCurrentClockTime()' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'creature->AddCooldown(&cooldownSpell, nullptr, false, cooldownDurationMs);' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'mapClockBeforeAdd + std::chrono::milliseconds(cooldownDurationMs)' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'creature->UpdateCooldowns(mapClockBeforeAdd);' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'creature->UpdateCooldowns(mapClockAfterExpiry);' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'deadlineAnchoredToMap && retainedAtMapClock &&' <<< "$creature_cooldown_fixture_block" ||
+   ! grep -Fq 'prunedAfterMapDeadline && detached' <<< "$creature_cooldown_fixture_block" ||
+   [[ -z "$creature_cooldown_aggregate_line" ]] ||
+   ! grep -Fq 'creatureCooldownPassed && creatureCombatPassed' "$core_combat_simulator_source"; then
+    echo "::error::Creature::AddCooldown needs a Map/World-skew Core-backed runtime fixture and aggregate gate."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Creature final cooldown override is covered by a Map/World-skew runtime fixture and the aggregate simulator."

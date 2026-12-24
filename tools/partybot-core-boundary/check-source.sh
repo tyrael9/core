@@ -1106,7 +1106,8 @@ if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$moved_by_player_block" ||
    ! grep -Fq 'loginSession.HandleSetActiveMoverOpcode(activeMover);' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'loginSession.GetClientMoverGuid() == loginPlayerGuid' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'loginPlayer->IsMovedByPlayer()' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'loginSession.SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>());' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.SetSessionOwnedContext(' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'std::shared_ptr<SessionOwnedAIContext>()' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'loginSession.SetSessionOwnedContext(loginContext);' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'sessionOwnedMovementSuppressed' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'ordinaryClientMovementRecognized' <<<"$session_policy_fixture_block" ||

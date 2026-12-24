@@ -78,7 +78,9 @@
 Map::~Map()
 {
     UnloadAll(true);
-    NotifyMapDestroying(*this);
+    MapDestroyingObservation const observation = {
+        GetId(), GetInstanceId(), GetLifetimeGeneration() };
+    NotifyMapDestroying(observation);
 
     if (!m_scriptSchedule.empty())
         sScriptMgr.DecreaseScheduledScriptCount(m_scriptSchedule.size());
@@ -1239,7 +1241,27 @@ void ScriptedEvent::SendEventToAllTargets(uint32 uiData)
 
 void Map::Remove(Player* player, bool remove)
 {
-    NotifyPlayerRemovingFromMap(*this, *player);
+    PlayerRemovingFromMapObservation observation;
+    observation.actorGuid = player->GetObjectGuid().GetRawValue();
+    observation.mapId = GetId();
+    observation.instanceId = GetInstanceId();
+    observation.mapLifetimeGeneration = GetLifetimeGeneration();
+    observation.mapBindingGeneration = player->GetMapBindingGeneration();
+    if (Group const* group = player->GetGroup())
+        if (!group->isBGGroup())
+            observation.groupId = group->GetId();
+
+    for (uint32 slot = 0; slot < CURRENT_MAX_SPELL; ++slot)
+        if (Spell* const currentSpell =
+                player->GetCurrentSpell(static_cast<CurrentSpellTypes>(slot)))
+        {
+            CoreRuntime::SpellRuntimeId const spellRuntimeId =
+                currentSpell->GetRuntimeIdentityGeneration();
+            if (spellRuntimeId)
+                observation.currentSpellRuntimeIds.push_back(spellRuntimeId);
+        }
+
+    NotifyPlayerRemovingFromMap(observation);
     player->SetMapBindingGeneration(0);
 
     // Map removal/transfer is executed by this Map's owner thread.

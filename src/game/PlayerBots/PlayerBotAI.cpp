@@ -353,17 +353,39 @@ void PopulateAreaBotAI::BeforeAddToMap(Player* player)
         player->GetInstanceId() != targetInstanceId ||
         !player->IsWithinDist3d(_x, _y, _z, _radius * 2))
     {
-        float x = _x;
-        float y = _y;
-        float z = _z;
+        uint32 const originalInstanceId = player->GetInstanceId();
         if (_map <= MAX_CONTINENT_ID)
             player->SetLocationInstanceId(targetInstanceId);
 
         Map* map = sMapMgr.CreateMap(_map, player);
         if (!map)
+        {
+            if (_map <= MAX_CONTINENT_ID)
+                player->SetLocationInstanceId(originalInstanceId);
             return;
+        }
 
-        while (!map->GetWalkRandomPosition(nullptr, x, y, z, _radius));
+        float x = _x;
+        float y = _y;
+        float z = _z;
+        bool positionFound = false;
+        for (uint32 attempt = 0; attempt < 64 && !positionFound; ++attempt)
+        {
+            x = _x;
+            y = _y;
+            z = _z;
+            positionFound = map->GetWalkRandomPosition(nullptr, x, y, z, _radius);
+        }
+        if (!positionFound)
+        {
+            if (_map <= MAX_CONTINENT_ID)
+                player->SetLocationInstanceId(originalInstanceId);
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "PopulateAreaBotAI could not find a walkable spawn near map %u (%.2f, %.2f, %.2f) after 64 attempts.",
+                     _map, _x, _y, _z);
+            return;
+        }
+
         player->Relocate(x, y, z);
         // CreateMap() returns the destination Map but does not bind it to the
         // Player. HandlePlayerLogin later adds through Player::GetMap(), so

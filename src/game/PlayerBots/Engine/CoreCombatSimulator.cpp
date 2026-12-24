@@ -95,6 +95,7 @@
 #include "Server/WorldSession.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
+#include "PlayerBots/PlayerBotAI.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "PlayerBots/PlayerBotMgr.h"
 #include "Spell.h"
@@ -1772,6 +1773,77 @@ bool CreateSimulatorPlayer(Map& map, uint32 factionId, WorldSession& session, Pl
     player->SetPower(POWER_MANA, player->GetMaxPower(POWER_MANA));
     return player->IsInWorld() &&
         (!requiredSpellId || player->HasSpell(requiredSpellId));
+}
+
+// PopulateAreaBotAI must bind the Player to the destination Map returned by
+// MapManager::CreateMap, and use the destination continent instance rather
+// than retaining the source Map/instance identity.
+bool RunPopulateAreaMapBindingSmokeTest()
+{
+    WorldSession session(710020, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* player = new Player(&session);
+
+    uint8 gender = GENDER_MALE;
+    uint8 skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialHair = 0;
+    Player::SelectRandomAppearance(RACE_HUMAN, gender, hairStyle,
+                                   hairColor, face, facialHair, skin);
+    uint32 const guidLow = sObjectMgr.GeneratePlayerLowGuid();
+    std::string const name = sObjectMgr.GenerateFreePlayerName();
+    if (!player->Create(guidLow, name, RACE_HUMAN, CLASS_PRIEST, gender,
+                        skin, face, hairStyle, hairColor, facialHair))
+    {
+        delete player;
+        return false;
+    }
+
+    // Simulate a not-yet-added Player whose loaded/source location is Kalimdor.
+    // Instance zero allows the same population callback used by continent Bots.
+    player->SetLocationMapId(1);
+    player->SetLocationInstanceId(0);
+    Map* const sourceMap = sMapMgr.CreateMap(1, player);
+    if (!sourceMap)
+    {
+        delete player;
+        return false;
+    }
+    player->Relocate(1568.0f, -4405.87f, 8.13f, 0.0f);
+    player->SetMap(sourceMap);
+
+    static float const targetX = -8829.5f;
+    static float const targetY = 625.6f;
+    static float const targetZ = 93.9f;
+    static float const radius = 50.0f;
+    uint32 const targetInstanceId =
+        sMapMgr.GetContinentInstanceId(0, targetX, targetY);
+
+    PopulateAreaBotAI populationAI(
+        0, targetX, targetY, targetZ, player->GetTeam(), radius);
+    populationAI.BeforeAddToMap(player);
+
+    Map* const expectedMap = sMapMgr.FindMap(0, targetInstanceId);
+    bool const destinationMapBound =
+        expectedMap && player->GetMap() == expectedMap;
+    bool const mapIdMatches =
+        player->GetMapId() == 0 && player->GetMap()->GetId() == 0;
+    bool const instanceMatches =
+        player->GetInstanceId() == targetInstanceId &&
+        player->GetMap()->GetInstanceId() == targetInstanceId;
+    bool const destinationPositionSelected =
+        player->IsWithinDist3d(targetX, targetY, targetZ, radius + 1.0f);
+
+    sLog.Out(LOG_BASIC,
+             destinationMapBound && mapIdMatches && instanceMatches &&
+                 destinationPositionSelected ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] PopulateAreaBot map binding: sourceMap=%u destinationMap=%u expectedInstance=%u actualMap=%u actualInstance=%u mapPointerBound=%u mapIdMatches=%u instanceMatches=%u destinationPosition=%u.",
+             sourceMap->GetId(), expectedMap ? expectedMap->GetId() : 0u,
+             targetInstanceId, player->GetMapId(), player->GetInstanceId(),
+             destinationMapBound ? 1u : 0u, mapIdMatches ? 1u : 0u,
+             instanceMatches ? 1u : 0u,
+             destinationPositionSelected ? 1u : 0u);
+
+    delete player;
+    return destinationMapBound && mapIdMatches && instanceMatches &&
+        destinationPositionSelected;
 }
 
 class CaptureCoreSpellTerminalListener final : public CoreSpellTerminalListener
@@ -47374,6 +47446,13 @@ public:
 
 bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 {
+    if (!RunPopulateAreaMapBindingSmokeTest())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] PopulateAreaBot destination Map/instance binding fixture failed.");
+        return false;
+    }
+
     static uint32 const botAccount = 710001;
     static uint32 const temporaryAccount = 710002;
     static uint32 const chatAccount = 710003;

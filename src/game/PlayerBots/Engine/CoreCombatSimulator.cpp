@@ -657,7 +657,7 @@ bool RunCreatureCooldownMapClockSmokeTest(Map& map)
         return false;
     }
 
-    creature->SetFactionTemplateId(info->faction_A);
+    creature->SetFactionTemplateId(info->faction);
     creature->SetMaxHealth(100000);
     creature->SetHealth(100000);
     map.Add(creature);

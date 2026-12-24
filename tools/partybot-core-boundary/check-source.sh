@@ -59,10 +59,17 @@ echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddTo
 
 # The same live Player must survive Map::Remove(false)/Map::Add with the same
 # Session-owned AI, but receive a fresh Map-local binding generation.
-map_player_remove_block="$(sed -n '/^void Map::Remove(Player\\* player, bool remove)/,/^template<class T>/p' "$map_source")"
-map_player_add_block="$(sed -n '/^bool Map::Add(Player\\* player)/,/^void Map::ExistingPlayerLogin/p' "$map_source")"
+map_player_remove_block="$(sed -n '/^void Map::Remove(Player\* player, bool remove)/,/^template<class T>/p' "$map_source")"
+map_player_add_block="$(sed -n '/^bool Map::Add(Player\* player)/,/^void Map::ExistingPlayerLogin/p' "$map_source")"
+map_detach_line="$(grep -nF 'map.Remove(loginPlayer, false);' <<<"$session_policy_fixture_block" | head -1 | cut -d: -f1)"
+map_readd_line="$(grep -nF 'map.Add(loginPlayer)' <<<"$session_policy_fixture_block" | head -1 | cut -d: -f1)"
+if [[ -z "$map_detach_line" || -z "$map_readd_line" ]] || (( map_detach_line >= map_readd_line )); then
+    echo "::error::The real same-Player Map detach must precede its re-add in the Session-owned AI fixture."
+    exit 1
+fi
 if ! grep -Fq 'map.Remove(loginPlayer, false);' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'map.Add(loginPlayer)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'mapBindingWasLiveBeforeDetach' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'sessionOwnerSurvivedMapDetach' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'mapBindingGenerationAdvanced' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'mapReAddCallbackObserved' <<<"$session_policy_fixture_block" ||

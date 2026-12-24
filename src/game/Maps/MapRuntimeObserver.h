@@ -54,8 +54,8 @@ struct PointMovementFinishedObservation
 };
 
 // Map destruction and Player removal are passive lifecycle facts. These
- // payloads deliberately carry identities/scalars instead of borrowing Core
- // Map/Player objects into observer implementations.
+// payloads deliberately carry identities/scalars instead of borrowing Core
+// Map/Player objects into observer implementations.
 struct MapDestroyingObservation
 {
     std::uint32_t mapId = 0;

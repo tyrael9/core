@@ -30,6 +30,7 @@ group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidW
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 map_source="$ROOT/src/game/Maps/Map.cpp"
+world_session_source="$ROOT/src/game/Server/WorldSession.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
@@ -37,6 +38,8 @@ session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmok
 database_session_fixture_block="$(sed -n '/^bool RunDatabaseBackedSessionLoginSmokeTest()/,/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/p' "$core_combat_simulator_source")"
 database_population_ai_block="$(sed -n '/^class SimulatorPopulateAreaBotAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 database_login_pump_block="$(sed -n '/^bool PumpDatabaseLoginResultQueue(/,/^bool RunDatabaseBackedSessionLoginSmokeTest()/p' "$core_combat_simulator_source")"
+world_add_session_block="$(sed -n '/^void World::AddSession_(WorldSession\* s)/,/^void World::UpdateSessions(uint32 diff)/p' "$world_source")"
+force_player_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^bool WorldSession::Update(PacketFilter& updater)/p' "$world_session_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq 'me->GetSession()->HasSessionOwnedContext()' <<<"$session_owned_ai_probe_block" ||
@@ -93,6 +96,33 @@ if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_sessio
     exit 1
 fi
 echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login using real PopulateAreaBotAI relocation, destination Map/instance/position checks, account mismatch rejection, SaveToDB policy and SQL readback."
+
+# Replacement-session login must keep the old Player online in World's
+# disconnected-session set, then exercise the production alreadyOnline path.
+if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'CONFIG_BOOL_FORCE_LOGOUT_DELAY' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&replacementSessionPolicy);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementSessionPolicy.AddTempBot(ordinaryAccount, 20000);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid))' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'oldSessionDetached' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementOwnsSamePlayer' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementPreservedMapBinding' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementTransferredMaster' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementAlreadyOnlineNoReAdd' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'replacementRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq '!old->second->ForcePlayerLogoutDelay()' <<<"$world_add_session_block" ||
+   ! grep -Fq 'SetDisconnectedSession();' <<<"$force_player_logout_block" ||
+   ! grep -Fq 'alreadyOnline = true;' "$character_handler_source" ||
+   ! grep -Fq 'pCurrChar->GetSession()->SetPlayer(nullptr);' "$character_handler_source" ||
+   ! grep -Fq 'pCurrChar->SetSession(this);' "$character_handler_source" ||
+   ! grep -Fq 'pCurrMasterPlayer->GetSession()->SetMasterPlayer(nullptr);' "$character_handler_source" ||
+   ! grep -Fq 'pCurrMasterPlayer->SetSession(this);' "$character_handler_source"; then
+    echo "::error::Replacement-Session fixture must use World::AddSession/UpdateSessions, ForcePlayerLogoutDelay and the actual HandlePlayerLogin alreadyOnline handoff with same Player/Map/MasterPlayer ownership."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: replacement WorldSession reattaches the same online Player through alreadyOnline and retires the disconnected old Session."
+
 
 
 # The same live Player must survive Map::Remove(false)/Map::Add with the same

@@ -1418,6 +1418,25 @@ if grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$player_source" "$player_header" 
     exit 1
 fi
 
+# Keep the real DB-login callback chain intact. This is a source ratchet only:
+# the simulator still does not execute a DB-backed LoadFromDB/BeforeAddToMap path.
+load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/ ,/^}/p' "$player_source")"
+handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
+if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
+   ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||
+   ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" ||
+   ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block"; then
+    echo "::error::The generic Session-owned BeforeAddToMap callback must remain on the real DB LoadFromDB path before Map insertion."
+    exit 1
+fi
+db_load_line="$(grep -nF 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
+map_add_line="$(grep -nF 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
+if [[ -z "$db_load_line" || -z "$map_add_line" ]] || (( db_load_line >= map_add_line )); then
+    echo "::error::Character login must complete LoadFromDB (including BeforeAddToMap) before adding the Player to its Map."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: the generic BeforeAddToMap callback remains on the DB LoadFromDB path before Map::Add; DB-backed callback execution remains a separate runtime acceptance gate."
+
 # Socketless packet delivery is a generic PlayerAI callback, not a concrete Bot cast.
 if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
    ! grep -Fq '#include "PlayerAI.h"' "$session_source" ||

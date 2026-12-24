@@ -78,8 +78,10 @@
 Map::~Map()
 {
     UnloadAll(true);
-    MapDestroyingObservation const observation = {
-        GetId(), GetInstanceId(), GetLifetimeGeneration() };
+    MapDestroyingObservation observation;
+    observation.mapId = GetId();
+    observation.instanceId = GetInstanceId();
+    observation.mapLifetimeGeneration = GetLifetimeGeneration();
     NotifyMapDestroying(observation);
 
     if (!m_scriptSchedule.empty())

@@ -47658,6 +47658,41 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         loginSession.GetSessionOwnedAI() == loginAI.get() &&
         loginAI->me == loginPlayer;
 
+    // A Map-local detach must not retire the Session-owned PlayerAI.
+    // Re-adding the same Player through the real Core Map API must publish a
+    // fresh binding and invoke the same Session-owned AI login callback again.
+    uint64 const mapBindingBeforeDetach = loginPlayer->GetMapBindingGeneration();
+    bool const mapBindingWasLiveBeforeDetach =
+        loginPlayer->IsInWorld() && mapBindingBeforeDetach != 0 &&
+        map.GetPlayer(loginPlayerGuid) == loginPlayer &&
+        loginPlayer->AI() == loginAI.get();
+    map.Remove(loginPlayer, false);
+    bool const mapDetachRemovedPlayer =
+        !loginPlayer->IsInWorld() &&
+        loginPlayer->GetMapBindingGeneration() == 0 &&
+        map.GetPlayer(loginPlayerGuid) == nullptr;
+    bool const sessionOwnerSurvivedMapDetach =
+        mapDetachRemovedPlayer && loginSession.GetPlayer() == loginPlayer &&
+        loginSession.HasSessionOwnedContext() &&
+        loginSession.GetSessionOwnedAI() == loginAI.get() &&
+        loginPlayer->AI() == loginAI.get() && loginAI->me == loginPlayer;
+    bool const mapReAddSucceeded =
+        mapBindingWasLiveBeforeDetach && map.Add(loginPlayer);
+    uint64 const mapBindingAfterReAdd = loginPlayer->GetMapBindingGeneration();
+    bool const mapBindingGenerationAdvanced =
+        mapReAddSucceeded && mapBindingAfterReAdd != 0 &&
+        mapBindingAfterReAdd != mapBindingBeforeDetach;
+    bool const mapReAddIdentityPreserved =
+        mapReAddSucceeded && loginPlayer->IsInWorld() &&
+        loginPlayer->GetMap() == &map &&
+        loginPlayer->GetSession() == &loginSession &&
+        loginSession.GetPlayer() == loginPlayer &&
+        loginSession.GetSessionOwnedAI() == loginAI.get() &&
+        loginPlayer->AI() == loginAI.get() && loginAI->me == loginPlayer;
+    bool const mapReAddCallbackObserved =
+        mapReAddIdentityPreserved && loginAI->loginCallbackCalls == 2 &&
+        loginAI->loginObservedPlayerAI;
+
     bool const genericContextClientOriginSuppressed =
         !loginSession.ShouldMarkItemUseSpellClientStarted(loginPlayer->GetGUIDLow());
     bool const genericContextRaceChangeDenied =
@@ -47677,7 +47712,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionOwnedMovementSuppressed && ordinaryClientMovementRecognized &&
         sessionOwnedMovementRestored && clientMoverReset &&
         temporaryAIInstalled && sessionOwnedContextRetainedDuringTemporaryControl &&
-        temporaryAIReattached &&
+        temporaryAIReattached && mapDetachRemovedPlayer &&
+        sessionOwnerSurvivedMapDetach && mapReAddSucceeded &&
+        mapBindingGenerationAdvanced && mapReAddIdentityPreserved &&
+        mapReAddCallbackObserved &&
         botBattlegroundRewardDenied &&
         ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed &&
         whoListHiddenByDefault && whoListVisibleWhenEnabled && whoListHiddenWithoutPolicy;
@@ -47690,7 +47728,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -47710,6 +47748,12 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              temporaryAIInstalled ? 1u : 0u,
              sessionOwnedContextRetainedDuringTemporaryControl ? 1u : 0u,
              temporaryAIReattached ? 1u : 0u,
+             mapDetachRemovedPlayer ? 1u : 0u,
+             sessionOwnerSurvivedMapDetach ? 1u : 0u,
+             mapReAddSucceeded ? 1u : 0u,
+             mapBindingGenerationAdvanced ? 1u : 0u,
+             mapReAddIdentityPreserved ? 1u : 0u,
+             mapReAddCallbackObserved ? 1u : 0u,
              botClientOriginSuppressed ? 1u : 0u,
              botRaceChangeDenied ? 1u : 0u,
              exactBotAccountAuthorized ? 1u : 0u,

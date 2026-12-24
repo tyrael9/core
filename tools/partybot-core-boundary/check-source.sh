@@ -1420,7 +1420,7 @@ fi
 
 # Keep the real DB-login callback chain intact. This is a source ratchet only:
 # the simulator still does not execute a DB-backed LoadFromDB/BeforeAddToMap path.
-load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/ ,/^}/p' "$player_source")"
+load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
 if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
    ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||

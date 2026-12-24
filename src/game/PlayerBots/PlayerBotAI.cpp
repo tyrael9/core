@@ -344,15 +344,31 @@ void PopulateAreaBotAI::BeforeAddToMap(Player* player)
 {
     if (player->GetInstanceId() || player->GetTeam() != _team)
         return;
-    if (player->GetMapId() != _map || !player->IsWithinDist3d(_x, _y, _z, _radius * 2))
+
+    uint32 targetInstanceId = player->GetInstanceId();
+    if (_map <= MAX_CONTINENT_ID)
+        targetInstanceId = sMapMgr.GetContinentInstanceId(_map, _x, _y);
+
+    if (player->GetMapId() != _map ||
+        player->GetInstanceId() != targetInstanceId ||
+        !player->IsWithinDist3d(_x, _y, _z, _radius * 2))
     {
         float x = _x;
         float y = _y;
         float z = _z;
+        if (_map <= MAX_CONTINENT_ID)
+            player->SetLocationInstanceId(targetInstanceId);
+
         Map* map = sMapMgr.CreateMap(_map, player);
+        if (!map)
+            return;
+
         while (!map->GetWalkRandomPosition(nullptr, x, y, z, _radius));
         player->Relocate(x, y, z);
-        player->SetLocationMapId(_map);
+        // CreateMap() returns the destination Map but does not bind it to the
+        // Player. HandlePlayerLogin later adds through Player::GetMap(), so
+        // the pointer and its map/instance identity must move together here.
+        player->SetMap(map);
     }
 }
 

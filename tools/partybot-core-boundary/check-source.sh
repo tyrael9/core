@@ -7023,7 +7023,7 @@ who_list_task_block="$(sed -n '/^class WhoListClientQueryTask$/,/^};/p' "$misc_h
 who_list_handler_block="$(sed -n '/^void WorldSession::HandleWhoOpcode(/,/^}/p' "$misc_handler_source")"
 who_list_snapshot_line="$(grep -nF 'task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();' "$misc_handler_source" | head -1 | cut -d: -f1 || true)"
 who_list_dispatch_line="$(grep -nF 'sWorld.AddAsyncTask(std::move(task));' "$misc_handler_source" | head -1 | cut -d: -f1 || true)"
-if ! grep -Fq 'void SetShowInWhoList(bool visible)' <<< "$session_policy_fixture_block" ||
+if ! grep -Fq 'void SetShowInWhoList(bool visible)' "$core_combat_simulator_source" ||
    ! grep -Fq 'whoListHiddenByDefault' <<< "$session_policy_fixture_block" ||
    ! grep -Fq 'whoListVisibleWhenEnabled' <<< "$session_policy_fixture_block" ||
    ! grep -Fq 'whoListHiddenWithoutPolicy' <<< "$session_policy_fixture_block" ||

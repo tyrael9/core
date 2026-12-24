@@ -47129,6 +47129,7 @@ class SimulatorSessionPolicyPlayerBotMgr final : public PlayerBotMgr
 {
 public:
     void SetSavingAllowed(bool allowed) { m_confAllowSaving = allowed; }
+    void SetShowInWhoList(bool visible) { m_confShowInWhoList = visible; }
 
     void RegisterChatBot(uint32 playerGuid)
     {
@@ -47252,6 +47253,16 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     WorldSession botSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     botSession.SetSessionPolicy(&policy);
     botSession.SetSessionOwnedContext(context);
+
+    bool const whoListHiddenByDefault =
+        !botSession.ShouldIncludeSessionOwnedPlayersInWhoList();
+    policy.SetShowInWhoList(true);
+    bool const whoListVisibleWhenEnabled =
+        botSession.ShouldIncludeSessionOwnedPlayersInWhoList();
+    policy.SetShowInWhoList(false);
+    WorldSession noPolicyWhoSession(ordinaryAccount + 1u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    bool const whoListHiddenWithoutPolicy =
+        !noPolicyWhoSession.ShouldIncludeSessionOwnedPlayersInWhoList();
 
     bool const contextIdentity =
         botSession.HasSessionOwnedContext() &&
@@ -47399,7 +47410,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
         ordinaryRaceChangeAllowed && genericContextClientOriginSuppressed &&
         genericContextRaceChangeDenied && botBattlegroundRewardDenied &&
-        ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed;
+        ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed &&
+        whoListHiddenByDefault && whoListVisibleWhenEnabled && whoListHiddenWithoutPolicy;
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
         ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
@@ -47409,7 +47421,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -47434,7 +47446,10 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              genericContextRaceChangeDenied ? 1u : 0u,
              botBattlegroundRewardDenied ? 1u : 0u,
              ordinaryBattlegroundRewardAllowed ? 1u : 0u,
-             genericContextBattlegroundRewardAllowed ? 1u : 0u);
+             genericContextBattlegroundRewardAllowed ? 1u : 0u,
+             whoListHiddenByDefault ? 1u : 0u,
+             whoListVisibleWhenEnabled ? 1u : 0u,
+             whoListHiddenWithoutPolicy ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

@@ -7016,3 +7016,24 @@ if [[ "$(grep -Fc 'MakeSimulatorDecisionTraceActor(' "$trace_simulator" || true)
     exit 1
 fi
 echo "[CoreBoundary] PASS: DecisionTrace receives detached values and Host-injected config/log services; production and simulator Hosts own Core access."
+
+ 
+# Who List policy is copied to an async task as a scalar before scheduling.
+who_list_task_block="$(sed -n '/^class WhoListClientQueryTask$/,/^};/p' "$misc_handler_source")"
+who_list_handler_block="$(sed -n '/^void WorldSession::HandleWhoOpcode(/,/^}/p' "$misc_handler_source")"
+who_list_snapshot_line="$(grep -nF 'task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();' "$misc_handler_source" | head -1 | cut -d: -f1 || true)"
+who_list_dispatch_line="$(grep -nF 'sWorld.AddAsyncTask(std::move(task));' "$misc_handler_source" | head -1 | cut -d: -f1 || true)"
+if ! grep -Fq 'void SetShowInWhoList(bool visible)' <<< "$session_policy_fixture_block" ||
+   ! grep -Fq 'whoListHiddenByDefault' <<< "$session_policy_fixture_block" ||
+   ! grep -Fq 'whoListVisibleWhenEnabled' <<< "$session_policy_fixture_block" ||
+   ! grep -Fq 'whoListHiddenWithoutPolicy' <<< "$session_policy_fixture_block" ||
+   ! grep -Fq 'bool includeSessionOwnedPlayers;' <<< "$who_list_task_block" ||
+   ! grep -Fq 'if (!includeSessionOwnedPlayers && pPlayer->GetSession()->HasSessionOwnedContext())' <<< "$who_list_task_block" ||
+   grep -nE 'ShouldIncludeSessionOwnedPlayersInWhoList|m_sessionPolicy|WorldSessionPolicy' <<< "$who_list_task_block" ||
+   ! grep -Fq 'task.includeSessionOwnedPlayers = ShouldIncludeSessionOwnedPlayersInWhoList();' <<< "$who_list_handler_block" ||
+   [[ -z "$who_list_snapshot_line" || -z "$who_list_dispatch_line" ]] ||
+   [[ "$who_list_snapshot_line" -ge "$who_list_dispatch_line" ]]; then
+    echo "::error::Who List visibility must be host-policy sampled and copied to the async task before dispatch; the worker must consume only the bool."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Who List policy is sampled on the request path and copied as a bool; async task does not re-enter Session policy."

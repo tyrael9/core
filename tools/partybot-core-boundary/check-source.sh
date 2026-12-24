@@ -30,6 +30,7 @@ group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidW
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 map_source="$ROOT/src/game/Maps/Map.cpp"
+world_source="$ROOT/src/game/World.cpp"
 world_session_source="$ROOT/src/game/Server/WorldSession.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"

@@ -47384,7 +47384,18 @@ class SimulatorSessionOwnedAIProbe final : public PlayerAI
 public:
     SimulatorSessionOwnedAIProbe()
         : PlayerAI(nullptr), receivedPackets(0), lastOpcode(0),
-          loginCallbackCalls(0), loginObservedPlayerAI(false) {}
+          beforeAddToMapCalls(0), beforeAddMapBound(false),
+          beforeAddBeforeWorldAdd(false), loginCallbackCalls(0),
+          loginObservedPlayerAI(false), loginObservedInWorld(false) {}
+
+    void BeforeAddToMap(Player* player) override
+    {
+        ++beforeAddToMapCalls;
+        Map* const map = player ? player->FindMap() : nullptr;
+        beforeAddMapBound = player && map &&
+            sMapMgr.FindMap(player->GetMapId(), player->GetInstanceId()) == map;
+        beforeAddBeforeWorldAdd = player && !player->IsInWorld();
+    }
 
     void OnPacketReceived(WorldPacket const* packet) override
     {
@@ -47413,12 +47424,18 @@ public:
         loginObservedPlayerAI = me && me->AI() == this &&
             me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this &&
             me->GetSession()->HasSessionOwnedContext();
+        loginObservedInWorld = me && me->IsInWorld() && me->FindMap() &&
+            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this;
     }
 
     uint32 receivedPackets;
     uint16 lastOpcode;
+    uint32 beforeAddToMapCalls;
+    bool beforeAddMapBound;
+    bool beforeAddBeforeWorldAdd;
     uint32 loginCallbackCalls;
     bool loginObservedPlayerAI;
+    bool loginObservedInWorld;
 };
 
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext

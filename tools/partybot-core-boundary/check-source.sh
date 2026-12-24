@@ -7106,3 +7106,17 @@ if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Map destruction and Player removal observers carry detached lifecycle identities; borrowed Map/Player refs remain outside these callbacks."
+
+ 
+# SpellHandler forwards the client's generic ItemUse protocol metadata only.
+# It must not import Bot policy/Engine or reinterpret bag/slot/spell-slot data.
+spell_handler_source="$ROOT/src/game/Handlers/SpellHandler.cpp"
+spell_handler_item_use_block="$(sed -n '/^void WorldSession::HandleUseItemOpcode(/,/^}/p' "$spell_handler_source")"
+if [[ -z "$spell_handler_item_use_block" ]] ||
+   grep -nE 'PlayerBot|PartyBot|PartyCoordinator|PartyBotEngine|PlayerBots/Engine' "$spell_handler_source" ||
+   ! grep -Fq 'pUser->CastItemUseSpell(pItem, const_cast<SpellCastTargets&>(packet.targets),' <<<"$spell_handler_item_use_block" ||
+   ! grep -Fq 'packet.bagIndex, packet.slot, packet.spellSlot);' <<<"$spell_handler_item_use_block"; then
+    echo "::error::SpellHandler must remain a generic ItemUse packet validator/metadata forwarder; Bot policy belongs outside this handler."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: SpellHandler keeps generic ItemUse validation and forwards bag/slot/spell-slot metadata without Bot/Engine dependencies."

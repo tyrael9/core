@@ -1885,3 +1885,16 @@ The source ratchet requires:
 - All nine simulator trace tick-start callsites to use the PartyBotAI Host method, with no direct Engine tick setup.
 
 Trusted [#51450286703](https://github.com/tyrael9/core/actions/runs/51450286703) passed pure tests, source ratchet, report collector, Configure, ARM64/Vanilla 5875 build, secret preflight and Core-backed simulator. Required runtime results: `CoreMapLifecycle=1`, `passed=1 exitCode=0`, GDB inferior/timeout wrapper exits 0 and aggregate `Runtime PASS`; artifact [#17713870703](https://github.com/tyrael9/core/actions/runs/51450286703/artifacts/17713870703). PR-safe [#51450295358](https://github.com/tyrael9/core/actions/runs/51450295358) passed public tests/build; the secret-backed simulator was skipped by policy. This gate accepts the DecisionTrace service-injection boundary only, not the broader Architecture Gate.
+
+## Who List visibility async-snapshot acceptance gate
+
+The source ratchet requires:
+
+- `WhoListClientQueryTask` to carry `bool includeSessionOwnedPlayers` and filter with that copied bool plus `HasSessionOwnedContext()`.
+- `HandleWhoOpcode()` to sample `ShouldIncludeSessionOwnedPlayersInWhoList()` and copy the result before `sWorld.AddAsyncTask(std::move(task))`.
+- The async task block to contain no `ShouldIncludeSessionOwnedPlayersInWhoList`, `m_sessionPolicy` or `WorldSessionPolicy` reference.
+- The Core-backed `RunWorldSessionPolicyBoundarySmokeTest()` to assert default-hidden, explicit-enabled and no-provider-hidden behavior and print all three results.
+
+Trusted [#51471955345](https://github.com/tyrael9/core/actions/runs/51471955345) passed pure Engine tests, the boundary ratchet, report collector, Configure, ARM64/Vanilla 5875 build, fixture-secret preflight, Core-backed simulator and aggregate Runtime. Its marker reported `whoListDefaultHidden=1 whoListEnabled=1 whoListNoPolicyHidden=1`, `CoreMapLifecycle=1`, `passed=1 exitCode=0`, GDB inferior exit 0, timeout wrapper exit 0 and `Runtime PASS`; artifact [#17722191090](https://github.com/tyrael9/core/actions/runs/51471955345/artifacts/17722191090). PR-safe [#51471964915](https://github.com/tyrael9/core/actions/runs/51471964915) passed public validation/build; its private simulator was skipped by policy.
+
+This accepts the async visibility snapshot path only. Real DB-backed `LoadFromDB`, account mismatch, save persistence, online reload/re-add and Map detach/reattach remain separate lifecycle gates.

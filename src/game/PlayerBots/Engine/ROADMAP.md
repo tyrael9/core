@@ -986,7 +986,7 @@ The current fixture uses ordinary non-triggered Player `CastSpell` with the pass
 **Historical evidence (superseded):** the previous negative Prepare-veto version passed Trusted [#49205080370](https://github.com/tyrael9/core/actions/runs/49205080370) and PR-safe [#49205087220](https://github.com/tyrael9/core/actions/runs/49205087220). That fixture depended on the simulator-only deferred-admission adapter and is no longer the current contract. The ordinary-Core replacement is committed in [8379797c](https://github.com/tyrael9/core/commit/8379797ce5d93e1687835a62a575fdc7a329bc1b); fresh Trusted build/runtime acceptance is pending.
 
 **Boundary:** F57b proves ordinary Core behavior for this one real Shaman spell rank and its interruption lifecycle. It does not authorize Bot dispatch, party-target healing or a production Shaman action. F57a continues to keep Bot cast-time Heal forecasts fail-closed/Unknown, while F57c remains the independent six-rank SpellEntry profile audit. Keep Shaman healer actions unregistered.
- 
+
 ## F57c — six-rank Shaman Lesser Healing Wave Core SpellEntry audit (aggregate Trusted-runtime accepted)
 
 F57c creates a real Orc Shaman Player on the pinned Vanilla 5875 Core and learns all six H2-allow-listed Lesser Healing Wave ranks: 8004, 8008, 8010, 10466, 10467 and 10468. It requires all six live SpellEntry rows to resolve to the same 1,500ms Player cast time and the same positive, Mana-powered, single direct Heal friendly-unit selector shape as rank 1; all extra effect slots and target selectors must be empty, with no ScriptId, projectile speed, Area profile, equipped-item requirement or reagents. It also requires all six IDs to be present in the Shaman spellbook and complete Player/session/Map cleanup.
@@ -1150,7 +1150,7 @@ Trusted Push [#51504356642](https://github.com/tyrael9/core/actions/runs/5150435
 
 The remaining borrowed callback is `OnMapUpdateFinished(Map&)`, explicitly reserved for synchronous owning-Map Host snapshot capture. It stays on the audit list until a sufficiently expressive safe read-only Core view exists. DB-backed login/save/account mismatch, BeforeAddToMap ordering and temporary `PlayerControlledAI` restoration remain open. Architecture Gate remains OPEN; no combat feature phase is resumed.
 
- 
+
 ## 2026-12-23 PT — Generic SpellHandler ItemUse packet boundary ratchet (aggregate Trusted-runtime accepted)
 
 `WorldSession::HandleUseItemOpcode()` remains a generic protocol adapter: it performs ordinary item-use validation and forwards `bagIndex`, `slot`, `spellSlot` and targets unchanged to `Player::CastItemUseSpell()`. These fields are client request/dispatch provenance, not Bot tactics. The Vanilla executor continues to own all `ON_USE` slot fan-out and per-child Spell preparation.

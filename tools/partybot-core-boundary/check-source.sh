@@ -1785,8 +1785,9 @@ item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    
 if [[ -z "$item_use_map_remove_block" ]] ||
    ! grep -Fq "m_itemUseDispatches.begin()" <<<"$item_use_map_remove_block" ||
    ! grep -Fq "m_itemUseChildren.begin()" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "it->second.actorGuid==actorGuid" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()" <<<"$item_use_map_remove_block"; then
+   ! grep -Fq "it->second.actorGuid == actorGuid" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "it->second.mapLifetimeGeneration ==" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "observation.mapLifetimeGeneration" <<<"$item_use_map_remove_block"; then
     echo "::error::Map removal must retire ItemUse dispatch/child correlation for the exact actor and Map lifetime."
     exit 1
 fi
@@ -7059,3 +7060,49 @@ if ! grep -Fq 'm_cooldownMap.FindBySpellId(spellId)' <<< "$creature_cooldown_pro
     exit 1
 fi
 echo "[CoreBoundary] PASS: Creature final cooldown override is covered by a Map/World-skew runtime fixture and the aggregate simulator."
+
+ 
+# Map destruction and Player removal are immutable lifecycle observations. The
+# generic Core callback must not lend Map/Player objects to observer consumers.
+map_runtime_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
+map_runtime_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+map_lifecycle_test="$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp"
+map_source="$ROOT/src/game/Maps/Map.cpp"
+map_destroying_api="$(sed -n '/^struct MapDestroyingObservation$/,/^};/p' "$map_runtime_header")"
+player_removal_api="$(sed -n '/^struct PlayerRemovingFromMapObservation$/,/^};/p' "$map_runtime_header")"
+map_removal_core_block="$(sed -n '/^void Map::Remove(Player\* player, bool remove)/,/^}/p' "$map_source")"
+map_destroy_core_block="$(sed -n '/^Map::~Map()/,/^}/p' "$map_source")"
+map_removal_host_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$partybot_map_observer_source")"
+map_destroy_host_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$partybot_map_observer_source")"
+if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
+   ! grep -Fq "std::uint32_t mapId = 0;" <<<"$map_destroying_api" ||
+   ! grep -Fq "std::uint32_t instanceId = 0;" <<<"$map_destroying_api" ||
+   ! grep -Fq "std::uint64_t mapLifetimeGeneration = 0;" <<<"$map_destroying_api" ||
+   ! grep -Fq "std::uint64_t actorGuid = 0;" <<<"$player_removal_api" ||
+   ! grep -Fq "std::uint64_t mapBindingGeneration = 0;" <<<"$player_removal_api" ||
+   ! grep -Fq "std::uint32_t groupId = 0;" <<<"$player_removal_api" ||
+   ! grep -Fq "std::vector<CoreRuntime::SpellRuntimeId> currentSpellRuntimeIds;" <<<"$player_removal_api" ||
+   ! grep -Fq "OnMapDestroying(MapDestroyingObservation const&)" "$map_runtime_header" ||
+   ! grep -Fq "OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&)" "$map_runtime_header" ||
+   grep -nE "OnMapDestroying\(Map|OnPlayerRemovingFromMap\(Map|OnPlayerRemovingFromMap\([^)]*Player" "$map_runtime_header" ||
+   ! grep -Fq "NotifyMapDestroying(observation);" <<<"$map_destroy_core_block" ||
+   ! grep -Fq "observation.currentSpellRuntimeIds.push_back(spellRuntimeId);" <<<"$map_removal_core_block" ||
+   ! grep -Fq "observation.mapBindingGeneration = player->GetMapBindingGeneration();" <<<"$map_removal_core_block" ||
+   ! grep -Fq "NotifyPlayerRemovingFromMap(observation);" <<<"$map_removal_core_block" ||
+   ! grep -Fq "player->SetMapBindingGeneration(0);" <<<"$map_removal_core_block" ||
+   ! grep -Fq "o.OnMapDestroying(observation);" "$map_runtime_source" ||
+   ! grep -Fq "o.OnPlayerRemovingFromMap(observation);" "$map_runtime_source" ||
+   grep -nE "OnMapDestroying\(Map|OnPlayerRemovingFromMap\(Map|NotifyMapDestroying\(Map|NotifyPlayerRemovingFromMap\(Map" "$map_runtime_header" "$map_runtime_source" ||
+   [[ -z "$map_removal_host_block" || -z "$map_destroy_host_block" ]] ||
+   grep -nE "Map const&|Player const&|Map[[:space:]]*\*|Player[[:space:]]*\*" <<<"$map_removal_host_block$map_destroy_host_block" ||
+   ! grep -Fq "observation.currentSpellRuntimeIds.begin()" <<<"$map_removal_host_block" ||
+   ! grep -Fq "observation.mapBindingGeneration" <<<"$map_removal_host_block" ||
+   ! grep -Fq "observation.groupId" <<<"$map_removal_host_block" ||
+   ! grep -Fq "observation.mapLifetimeGeneration" <<<"$map_destroy_host_block" ||
+   ! grep -Fq "NotifyMapDestroying(mapDestroying)" "$map_lifecycle_test" ||
+   ! grep -Fq "NotifyPlayerRemovingFromMap(playerRemoval)" "$map_lifecycle_test" ||
+   ! grep -Fq "lastPlayerRemoval.currentSpellRuntimeIds[1]" "$map_lifecycle_test"; then
+    echo "::error::Map destruction/removal observer lifecycle must transport copied identities only, preserve live Spell terminal fencing, and be covered by value-event tests."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Map destruction and Player removal observers carry detached lifecycle identities; borrowed Map/Player refs remain outside these callbacks."

@@ -35,6 +35,7 @@ simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
 database_session_fixture_block="$(sed -n '/^bool RunDatabaseBackedSessionLoginSmokeTest()/,/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+database_login_pump_block="$(sed -n '/^bool PumpDatabaseLoginResultQueue(/,/^bool RunDatabaseBackedSessionLoginSmokeTest()/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq 'me->GetSession()->HasSessionOwnedContext()' <<<"$session_owned_ai_probe_block" ||
@@ -65,7 +66,7 @@ echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddTo
 save_to_db_block="$(sed -n '/^void Player::SaveToDB(bool online, bool force)/,/^void Player::SaveInventoryAndGoldToDB()/p' "$player_source")"
 if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid))' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$database_login_pump_block" ||
    ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'beforeAddToMapCalls == 1' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botPlayer->GetSession() == botSession' <<<"$database_session_fixture_block" ||

@@ -1100,12 +1100,23 @@ moved_by_player_block="$(sed -n '/^bool Unit::IsMovedByPlayer() const/,/^}/p' "$
 if grep -nE '\bIsBot(Session)?[[:space:]]*\(' <<<"$moved_by_player_block" ||
    ! grep -Fq 'Player const* const player = IsPlayer()' <<<"$moved_by_player_block" ||
    ! grep -Fq 'WorldSession* const session = player ? player->GetSession() : nullptr;' <<<"$moved_by_player_block" ||
+   ! grep -Fq 'player->IsControlledByOwnClient()' <<<"$moved_by_player_block" ||
    ! grep -Fq '(!session || !session->HasSessionOwnedContext())' <<<"$moved_by_player_block" ||
+   ! grep -Fq 'WorldPackets::Misc::SetActiveMover activeMover;' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.HandleSetActiveMoverOpcode(activeMover);' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.GetClientMoverGuid() == loginPlayerGuid' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginPlayer->IsMovedByPlayer()' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>());' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginSession.SetSessionOwnedContext(loginContext);' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'sessionOwnedMovementSuppressed' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'ordinaryClientMovementRecognized' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'sessionOwnedMovementRestored' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'clientMoverReset' <<<"$session_policy_fixture_block" ||
    ! grep -Fq '#include "WorldSession.h"' "$unit_source"; then
-    echo "::error::Unit::IsMovedByPlayer must use the null-safe generic SessionOwnedAIContext contract rather than Bot identity."
+    echo "::error::Unit::IsMovedByPlayer must use generic SessionOwnedAIContext and prove client-mover true/false/restore behavior in a real Player fixture."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Unit::IsMovedByPlayer uses neutral Session-owned-context presence, not Bot identity."
+echo "[CoreBoundary] PASS: Unit::IsMovedByPlayer uses neutral Session ownership; Core-backed fixture toggles the same client mover across context attach/detach/restore."
 
 # Self-targeted Warrior defensive commands carry only detached actor/Group identity.
 party_bot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"

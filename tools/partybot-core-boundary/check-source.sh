@@ -35,6 +35,7 @@ simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
 database_session_fixture_block="$(sed -n '/^bool RunDatabaseBackedSessionLoginSmokeTest()/,/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/p' "$core_combat_simulator_source")"
+database_population_ai_block="$(sed -n '/^class SimulatorPopulateAreaBotAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 database_login_pump_block="$(sed -n '/^bool PumpDatabaseLoginResultQueue(/,/^bool RunDatabaseBackedSessionLoginSmokeTest()/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
@@ -69,6 +70,15 @@ if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_sessio
    ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$database_login_pump_block" ||
    ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'beforeAddToMapCalls == 1' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'class SimulatorPopulateAreaBotAIProbe final : public PopulateAreaBotAI' <<<"$database_population_ai_block" ||
+   ! grep -Fq 'PopulateAreaBotAI::BeforeAddToMap(player);' <<<"$database_population_ai_block" ||
+   ! grep -Fq 'new SimulatorPopulateAreaBotAIProbe(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq '1u, 1568.0f, -4405.87f, 8.13f' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botAI->sourceMapChanged' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botAI->destinationMapBound' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botAI->destinationPositionSelected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'populationTargetInstance' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botPlayer->GetMap() ==' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botPlayer->GetSession() == botSession' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botPlayer->SaveToDB();' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'ordinaryPlayer->SaveToDB();' <<<"$database_session_fixture_block" ||
@@ -82,7 +92,7 @@ if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_sessio
     echo "::error::DB-backed Session login fixture must drive the real async LoginQueryHolder callback, LoadFromDB account check, BeforeAddToMap, Map::Add and SaveToDB transaction/readback."
     exit 1
 fi
-echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login, account mismatch rejection, BeforeAddToMap/Map::Add, SaveToDB policy and SQL readback."
+echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login using real PopulateAreaBotAI relocation, destination Map/instance/position checks, account mismatch rejection, SaveToDB policy and SQL readback."
 
 
 # The same live Player must survive Map::Remove(false)/Map::Add with the same

@@ -47766,9 +47766,86 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             findMoney(ordinaryGuid, persistedMoney) && persistedMoney == changedMoney;
     }
 
-    bool const ordinaryRetired = retireSession(ordinaryAccount, false,
-        std::shared_ptr<SimulatorSessionOwnedContextProbe>()) &&
+    // Reconnect the same online Player through World::AddSession() and the
+    // production alreadyOnline login branch. ForcePlayerLogoutDelay keeps the
+    // old Session in World's disconnected set while the replacement Session
+    // is registered and its async LoginQueryHolder callback runs.
+    Map* const ordinaryMapBeforeReconnect =
+        ordinaryPlayer ? ordinaryPlayer->FindMap() : nullptr;
+    uint64 const ordinaryBindingBeforeReconnect = ordinaryPlayer
+        ? ordinaryPlayer->GetMapBindingGeneration() : 0u;
+    MasterPlayer* const ordinaryMasterBeforeReconnect =
+        ordinarySession->GetMasterPlayer();
+    bool const forceLogoutDelayBeforeReconnect =
+        sWorld.getConfig(CONFIG_BOOL_FORCE_LOGOUT_DELAY);
+    sWorld.setConfig(CONFIG_BOOL_FORCE_LOGOUT_DELAY, true);
+
+    SimulatorSessionPolicyPlayerBotMgr replacementSessionPolicy;
+    replacementSessionPolicy.SetSavingAllowed(true);
+    replacementSessionPolicy.AddTempBot(ordinaryAccount, 20000);
+    sWorld.SetSessionPolicyProvider(&replacementSessionPolicy);
+
+    WorldSession* const replacementSession =
+        new WorldSession(ordinaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    sWorld.AddSession(replacementSession);
+    sWorld.UpdateSessions(0);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const replacementSessionRegistered =
+        sWorld.FindSession(ordinaryAccount) == replacementSession;
+    bool const oldSessionDisconnected =
+        replacementSessionRegistered && !ordinarySession->IsConnected();
+    bool const oldSessionRetainedPlayer =
+        oldSessionDisconnected && ordinarySession->GetPlayer() == ordinaryPlayer &&
+        ordinaryPlayer && ordinaryPlayer->GetSession() == ordinarySession &&
+        ordinaryPlayer->FindMap() == ordinaryMapBeforeReconnect &&
+        ordinaryPlayer->GetMapBindingGeneration() == ordinaryBindingBeforeReconnect;
+    bool const replacementSessionPinned =
+        replacementSessionRegistered && replacementSession->ShouldKeepSessionAlive();
+    bool const replacementLoginQueued = replacementSessionPinned &&
+        replacementSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid));
+    bool const replacementLoginCallbackCompleted =
+        replacementLoginQueued && PumpDatabaseLoginResultQueue(replacementSession, 20000);
+    bool const oldSessionDetached =
+        replacementLoginCallbackCompleted && ordinarySession->GetPlayer() == nullptr;
+    bool const replacementOwnsSamePlayer =
+        replacementLoginCallbackCompleted &&
+        replacementSession->GetPlayer() == ordinaryPlayer &&
+        ordinaryPlayer->GetSession() == replacementSession &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid)) ==
+            ordinaryPlayer;
+    bool const replacementPreservedMapBinding =
+        replacementOwnsSamePlayer && ordinaryPlayer->FindMap() ==
+            ordinaryMapBeforeReconnect &&
+        ordinaryPlayer->GetMapBindingGeneration() ==
+            ordinaryBindingBeforeReconnect &&
+        ordinaryPlayer->GetMap() ==
+            sMapMgr.FindMap(ordinaryPlayer->GetMapId(),
+                            ordinaryPlayer->GetInstanceId());
+    bool const replacementTransferredMaster =
+        replacementLoginCallbackCompleted && ordinaryMasterBeforeReconnect &&
+        ordinarySession->GetMasterPlayer() == nullptr &&
+        replacementSession->GetMasterPlayer() == ordinaryMasterBeforeReconnect;
+    bool const replacementAlreadyOnlineNoReAdd =
+        replacementOwnsSamePlayer && replacementPreservedMapBinding &&
+        !ordinaryPlayer->AI();
+
+    // Remove the temporary lease and restore normal policy before retiring
+    // the replacement Session. The old disconnected Session has already
+    // relinquished its Player and can now be reclaimed by World::UpdateSessions.
+    replacementSessionPolicy.RemoveTempBot(ordinaryAccount);
+    replacementSession->SetSessionPolicy(&sPlayerBotMgr);
+    sWorld.setConfig(CONFIG_BOOL_FORCE_LOGOUT_DELAY,
+                     forceLogoutDelayBeforeReconnect);
+    replacementSession->LogoutRequest(1);
+    if (ordinarySession->IsConnected() == false &&
+        ordinarySession->GetPlayer() == ordinaryPlayer)
+        ordinarySession->KickDisconnectedFromWorld();
+    sWorld.UpdateSessions(1);
+    bool const replacementRetired =
+        sWorld.FindSession(ordinaryAccount) == nullptr &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid)) == nullptr;
+    bool const ordinaryRetired = replacementRetired;
 
     // A DB row owned by a different account must fail in the production
     // Player::LoadFromDB authorization check, before Map/AI attachment.
@@ -47795,12 +47872,18 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botLoginObserved && botSavePolicyApplied && botSaveSemantics && botRetired &&
         ordinarySessionRegistered && ordinaryLoginQueued &&
         ordinaryLoginCallbackCompleted && ordinaryPlayerLoaded &&
-        ordinarySaveReadback && ordinaryRetired && wrongSessionRegistered &&
+        ordinarySaveReadback && replacementSessionRegistered &&
+        oldSessionDisconnected && oldSessionRetainedPlayer &&
+        replacementSessionPinned && replacementLoginQueued &&
+        replacementLoginCallbackCompleted && oldSessionDetached &&
+        replacementOwnsSamePlayer && replacementPreservedMapBinding &&
+        replacementTransferredMaster && replacementAlreadyOnlineNoReAdd &&
+        replacementRetired && ordinaryRetired && wrongSessionRegistered &&
         wrongLoginQueued && wrongLoginCallbackCompleted && wrongAccountRejected &&
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
              botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
@@ -47809,7 +47892,20 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              ordinaryLoginQueued ? 1u : 0u,
              ordinaryLoginCallbackCompleted ? 1u : 0u,
              ordinaryPlayerLoaded ? 1u : 0u,
-             ordinarySaveReadback ? 1u : 0u, ordinaryRetired ? 1u : 0u,
+             ordinarySaveReadback ? 1u : 0u,
+             replacementSessionRegistered ? 1u : 0u,
+             oldSessionDisconnected ? 1u : 0u,
+             oldSessionRetainedPlayer ? 1u : 0u,
+             replacementSessionPinned ? 1u : 0u,
+             replacementLoginQueued ? 1u : 0u,
+             replacementLoginCallbackCompleted ? 1u : 0u,
+             oldSessionDetached ? 1u : 0u,
+             replacementOwnsSamePlayer ? 1u : 0u,
+             replacementPreservedMapBinding ? 1u : 0u,
+             replacementTransferredMaster ? 1u : 0u,
+             replacementAlreadyOnlineNoReAdd ? 1u : 0u,
+             replacementRetired ? 1u : 0u,
+             ordinaryRetired ? 1u : 0u,
              wrongSessionRegistered ? 1u : 0u, wrongLoginQueued ? 1u : 0u,
              wrongLoginCallbackCompleted ? 1u : 0u,
              wrongAccountRejected ? 1u : 0u,

@@ -29,6 +29,7 @@ partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
+player_taxi_source="$ROOT/src/game/Objects/PlayerTaxi.cpp"
 map_source="$ROOT/src/game/Maps/Map.cpp"
 world_source="$ROOT/src/game/World.cpp"
 world_session_source="$ROOT/src/game/Server/WorldSession.cpp"
@@ -97,6 +98,39 @@ if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_sessio
     exit 1
 fi
 echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login using real PopulateAreaBotAI relocation, destination Map/instance/position checks, account mismatch rejection, SaveToDB policy and SQL readback."
+
+# An invalid saved taxi route is processed after BeforeAddToMap(). The real
+# LoadFromDB fallback must return the Player to homebind, rebind Map/instance,
+# and clear the stale taxi route before CharacterHandler inserts the Player.
+player_taxi_load_block="$(sed -n '/^bool PlayerTaxi::LoadTaxiDestinationsFromString(/,/^}/p' "$player_taxi_source")"
+taxi_fallback_block="$(sed -n '/if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))/,/m_taxi.ClearTaxiDestinations();/p' <<<"$load_from_db_block")"
+before_add_taxi_line="$(grep -nF 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
+taxi_load_line="$(grep -nF 'if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
+if [[ -z "$before_add_taxi_line" || -z "$taxi_load_line" ]] ||
+   (( before_add_taxi_line >= taxi_load_line )) ||
+   ! grep -Fq 'char const* taxiPath;' <<<"$database_session_fixture_block" ||
+   ! grep -Fq '"999999 999998"' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'new SimulatorPopulateAreaBotAIProbe(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiAI->sourceMapChanged' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiAI->destinationMapBound' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiBeforeAddObserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiPlayer->GetTaxi().empty()' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiPlayer->GetMapId() == start->mapId' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiPlayer->GetMap() == sMapMgr.FindMap(start->mapId, taxiHomebindInstance)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiPlayer->FindMap() == taxiPlayer->GetMap()' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiPlayer->IsWithinDist3d(start->positionX, start->positionY' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'if (!path)' <<<"$player_taxi_load_block" ||
+   ! grep -Fq 'if (!nodeEntry)' <<<"$taxi_fallback_block" ||
+   ! grep -Fq 'RelocateToHomebind();' <<<"$taxi_fallback_block" ||
+   ! grep -Fq 'SetLocationInstanceId(sMapMgr.GetContinentInstanceId(GetMapId(), GetPositionX(), GetPositionY()));' <<<"$taxi_fallback_block" ||
+   ! grep -Fq 'SetMap(sMapMgr.CreateMap(GetMapId(), this));' <<<"$taxi_fallback_block" ||
+   ! grep -Fq 'm_taxi.ClearTaxiDestinations();' <<<"$taxi_fallback_block" ||
+   ! grep -Fq 'taxiFallbackObserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'taxiRetired' <<<"$database_session_fixture_block"; then
+    echo "::error::The DB-backed invalid-taxi fixture must execute after the production BeforeAddToMap hook and verify homebind coordinates, Map/instance rebinding and taxi-state cleanup."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: invalid saved taxi path runs after production BeforeAddToMap and verifies homebind Map/instance/position rebinding plus taxi destination cleanup."
 
 # Replacement-session login must keep the old Player online in World's
 # disconnected-session set, then exercise the production alreadyOnline path.

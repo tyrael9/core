@@ -26,6 +26,17 @@ public:
         ++spellFinished;
         lastSpellTerminal = event;
     }
+    void OnMapDestroying(MapDestroyingObservation const& observation) override
+    {
+        ++mapDestroyed;
+        lastMapDestroying = observation;
+    }
+    void OnPlayerRemovingFromMap(
+        PlayerRemovingFromMapObservation const& observation) override
+    {
+        ++playersRemoved;
+        lastPlayerRemoval = observation;
+    }
     void OnPlayerItemUseStarted(std::uint64_t actorGuid, CoreRuntime::ItemUseDispatchId dispatchId, std::uint64_t itemGuid,
         std::uint32_t entry, std::uint32_t count, std::uint8_t bag, std::uint8_t slot, std::uint8_t requested) override
     { ++itemUseStarts; lastActorGuid=actorGuid; lastDispatchId=dispatchId; lastItemGuid=itemGuid; lastEntry=entry; lastCount=count; lastBag=bag; lastItemSlot=slot; lastRequested=requested; }
@@ -42,8 +53,12 @@ public:
     unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
     unsigned movementFinished=0;
     unsigned spellFinished=0;
+    unsigned mapDestroyed=0;
+    unsigned playersRemoved=0;
     PlayerSpellTerminalObservation lastSpellTerminal;
     PointMovementFinishedObservation lastMovement;
+    MapDestroyingObservation lastMapDestroying;
+    PlayerRemovingFromMapObservation lastPlayerRemoval;
     CoreRuntime::ItemUseDispatchId lastDispatchId{}; CoreRuntime::SpellRuntimeId lastSpellIdentity{}; std::uint64_t lastActorGuid=0,lastItemGuid=0;
     std::uint32_t lastEntry=0,lastCount=0,lastSpellId=0;
     std::uint8_t lastBag=0,lastItemSlot=0,lastRequested=0,lastSlot=0xff;
@@ -144,10 +159,29 @@ int main()
     movement.pointId = 17;
     movement.naturalCompletion = true;
     movement.finalDistance = 0.75f;
+    MapDestroyingObservation mapDestroying;
+    mapDestroying.mapId = 44;
+    mapDestroying.instanceId = 55;
+    mapDestroying.mapLifetimeGeneration = 66;
+    PlayerRemovingFromMapObservation playerRemoval;
+    playerRemoval.actorGuid = 9200;
+    playerRemoval.mapId = 44;
+    playerRemoval.instanceId = 55;
+    playerRemoval.mapLifetimeGeneration = 66;
+    playerRemoval.mapBindingGeneration = 77;
+    playerRemoval.groupId = 33;
+    playerRemoval.currentSpellRuntimeIds.push_back(
+        CoreRuntime::SpellRuntimeId(9201));
+    playerRemoval.currentSpellRuntimeIds.push_back(
+        CoreRuntime::SpellRuntimeId(9202));
     NotifyPointMovementFinished(movement); // no subscribers: no-op
+    NotifyMapDestroying(mapDestroying);
+    NotifyPlayerRemovingFromMap(playerRemoval);
     NotifyPlayerSpellFinished(spellTerminal);
     assert(mapObserver.spellFinished == 0 && mapObserverSecond.spellFinished == 0);
     assert(mapObserver.movementFinished == 0 && mapObserverSecond.movementFinished == 0);
+    assert(mapObserver.mapDestroyed == 0 && mapObserverSecond.mapDestroyed == 0);
+    assert(mapObserver.playersRemoved == 0 && mapObserverSecond.playersRemoved == 0);
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
     assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
     assert(mapObserver.mutations == 0 && mapObserverSecond.mutations == 0);
@@ -166,6 +200,24 @@ int main()
     NotifyWorldMapUpdateFinished();
     assert(mapObserverSecond.finishes == 1);
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
+    NotifyMapDestroying(mapDestroying);
+    NotifyPlayerRemovingFromMap(playerRemoval);
+    assert(mapObserverSecond.mapDestroyed == 1);
+    assert(mapObserverSecond.lastMapDestroying.mapId == 44 &&
+           mapObserverSecond.lastMapDestroying.instanceId == 55 &&
+           mapObserverSecond.lastMapDestroying.mapLifetimeGeneration == 66);
+    assert(mapObserverSecond.playersRemoved == 1);
+    assert(mapObserverSecond.lastPlayerRemoval.actorGuid == 9200);
+    assert(mapObserverSecond.lastPlayerRemoval.mapId == 44 &&
+           mapObserverSecond.lastPlayerRemoval.instanceId == 55 &&
+           mapObserverSecond.lastPlayerRemoval.mapLifetimeGeneration == 66);
+    assert(mapObserverSecond.lastPlayerRemoval.mapBindingGeneration == 77 &&
+           mapObserverSecond.lastPlayerRemoval.groupId == 33);
+    assert(mapObserverSecond.lastPlayerRemoval.currentSpellRuntimeIds.size() == 2);
+    assert(mapObserverSecond.lastPlayerRemoval.currentSpellRuntimeIds[0] ==
+           CoreRuntime::SpellRuntimeId(9201));
+    assert(mapObserverSecond.lastPlayerRemoval.currentSpellRuntimeIds[1] ==
+           CoreRuntime::SpellRuntimeId(9202));
     NotifyPlayerItemUseStarted(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001),7001,118,3,0,4,2);
     NotifyPlayerItemUseChildPreparing(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001),CoreRuntime::SpellRuntimeId(9002),2,2374,true);
     NotifyPlayerItemUseSlotSkipped(itemUseActorGuid,CoreRuntime::ItemUseDispatchId(9001),1);

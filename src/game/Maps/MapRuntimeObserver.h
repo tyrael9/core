@@ -4,7 +4,6 @@
 #include <vector>
 #include "Runtime/CoreRuntimeIdentity.h"
 class Map;
-class Player;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
 struct PlayerSpellTargetResultObservation
@@ -54,6 +53,30 @@ struct PointMovementFinishedObservation
     float finalDistance = 0.0f;
 };
 
+// Map destruction and Player removal are passive lifecycle facts. These
+ // payloads deliberately carry identities/scalars instead of borrowing Core
+ // Map/Player objects into observer implementations.
+struct MapDestroyingObservation
+{
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+};
+
+struct PlayerRemovingFromMapObservation
+{
+    std::uint64_t actorGuid = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+    std::uint64_t mapBindingGeneration = 0;
+    std::uint32_t groupId = 0;
+    // Root Spell identities still present in the Player's current-spell slots
+    // when Map::Remove begins. This lets the Host retain only terminals that
+    // can still arrive after a non-destructive detach/rebind.
+    std::vector<CoreRuntime::SpellRuntimeId> currentSpellRuntimeIds;
+};
+
 struct PlayerItemUseMutationObservation
 {
     std::uint64_t itemGuid = 0; std::uint32_t itemEntry = 0;
@@ -65,9 +88,11 @@ struct PlayerItemUseMutationObservation
     bool itemExistsAfter = false;
 };
 // Generic runtime notifications only. World callbacks run on the World
-// thread; Map callbacks run on the owning Map thread. References are borrowed
-// during the callback and may not be retained or used across threads.
-// Register during initialization; unregister only after Map workers join.
+// thread; Map callbacks run on the owning Map thread. OnMapUpdateFinished is
+// the one synchronous borrowed Map view for owner-thread observation capture;
+// lifecycle, movement, spell and item notifications carry detached values.
+// Borrowed views may not be retained or used across threads. Register during
+// initialization; unregister only after Map workers join.
 class MapRuntimeObserver
 {
 public:
@@ -75,8 +100,8 @@ public:
     virtual void OnWorldMapUpdateStarting() {}
     virtual void OnWorldMapUpdateFinished() {}
     virtual void OnMapUpdateFinished(Map&) {}
-    virtual void OnMapDestroying(Map const&) {}
-    virtual void OnPlayerRemovingFromMap(Map const&, Player const&) {}
+    virtual void OnMapDestroying(MapDestroyingObservation const&) {}
+    virtual void OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&) {}
     // Core-owned request identity and copied movement facts; delivery remains
     // passive and occurs on the movement owner's thread.
     virtual void OnPointMovementFinished(PointMovementFinishedObservation const&) {}
@@ -96,8 +121,8 @@ bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
 void NotifyWorldMapUpdateStarting();
 void NotifyWorldMapUpdateFinished();
 void NotifyMapUpdateFinished(Map& map);
-void NotifyMapDestroying(Map const& map);
-void NotifyPlayerRemovingFromMap(Map const& map, Player const& player);
+void NotifyMapDestroying(MapDestroyingObservation const& observation);
+void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation);
 void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation);
 void NotifyPlayerSpellPreparing(PlayerSpellPreparingObservation const& observation);
 void NotifyPlayerSpellFinished(PlayerSpellTerminalObservation const& observation);

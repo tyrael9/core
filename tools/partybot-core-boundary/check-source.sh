@@ -7084,7 +7084,7 @@ if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
    ! grep -Fq "std::vector<CoreRuntime::SpellRuntimeId> currentSpellRuntimeIds;" <<<"$player_removal_api" ||
    ! grep -Fq "OnMapDestroying(MapDestroyingObservation const&)" "$map_runtime_header" ||
    ! grep -Fq "OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&)" "$map_runtime_header" ||
-   grep -nE "OnMapDestroying\(Map|OnPlayerRemovingFromMap\(Map|OnPlayerRemovingFromMap\([^)]*Player" "$map_runtime_header" ||
+   grep -nE "OnMapDestroying\(Map const&|OnPlayerRemovingFromMap\(Map const&|OnPlayerRemovingFromMap\([^)]*Player const&" "$map_runtime_header" ||
    ! grep -Fq "NotifyMapDestroying(observation);" <<<"$map_destroy_core_block" ||
    ! grep -Fq "observation.currentSpellRuntimeIds.push_back(spellRuntimeId);" <<<"$map_removal_core_block" ||
    ! grep -Fq "observation.mapBindingGeneration = player->GetMapBindingGeneration();" <<<"$map_removal_core_block" ||
@@ -7092,7 +7092,7 @@ if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
    ! grep -Fq "player->SetMapBindingGeneration(0);" <<<"$map_removal_core_block" ||
    ! grep -Fq "o.OnMapDestroying(observation);" "$map_runtime_source" ||
    ! grep -Fq "o.OnPlayerRemovingFromMap(observation);" "$map_runtime_source" ||
-   grep -nE "OnMapDestroying\(Map|OnPlayerRemovingFromMap\(Map|NotifyMapDestroying\(Map|NotifyPlayerRemovingFromMap\(Map" "$map_runtime_header" "$map_runtime_source" ||
+   grep -nE "OnMapDestroying\(Map const&|OnPlayerRemovingFromMap\(Map const&|NotifyMapDestroying\(Map const&|NotifyPlayerRemovingFromMap\(Map const&" "$map_runtime_header" "$map_runtime_source" ||
    [[ -z "$map_removal_host_block" || -z "$map_destroy_host_block" ]] ||
    grep -nE "Map const&|Player const&|Map[[:space:]]*\*|Player[[:space:]]*\*" <<<"$map_removal_host_block$map_destroy_host_block" ||
    ! grep -Fq "observation.currentSpellRuntimeIds.begin()" <<<"$map_removal_host_block" ||

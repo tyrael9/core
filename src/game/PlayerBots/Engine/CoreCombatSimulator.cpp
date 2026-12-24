@@ -47751,8 +47751,6 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     float const taxiTargetY = -4405.87f;
     float const taxiTargetZ = 8.13f;
     uint32 const taxiTargetMapId = 1u;
-    uint32 const taxiTargetInstance = sMapMgr.GetContinentInstanceId(
-        taxiTargetMapId, taxiTargetX, taxiTargetY);
     uint32 const taxiHomebindInstance = sMapMgr.GetContinentInstanceId(
         start->mapId, start->positionX, start->positionY);
     std::shared_ptr<SimulatorPopulateAreaBotAIProbe> taxiAI(

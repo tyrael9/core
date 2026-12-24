@@ -660,7 +660,7 @@ bool RunCreatureCooldownMapClockSmokeTest(Map& map)
     creature->SetFactionTemplateId(info->faction);
     creature->SetMaxHealth(100000);
     creature->SetHealth(100000);
-    map.Add(creature);
+    map.Add(static_cast<Creature*>(creature));
     ObjectGuid const creatureGuid = creature->GetObjectGuid();
     bool const registered = creature->IsInWorld() &&
         map.GetCreature(creatureGuid) == creature;
@@ -731,7 +731,7 @@ bool RunCreatureCooldownMapClockSmokeTest(Map& map)
     }
 
     if (creature->IsInWorld())
-        map.Remove(creature, false);
+        map.Remove(static_cast<Creature*>(creature), false);
     bool const detached = !creature->IsInWorld() &&
         map.GetCreature(creatureGuid) == nullptr;
     if (detached)

@@ -56,13 +56,17 @@ void NotifyMapUpdateFinished(Map& map)
 {
     NotifyObservers([&map](MapRuntimeObserver& o){ o.OnMapUpdateFinished(map); });
 }
-void NotifyMapDestroying(Map const& map)
+void NotifyMapDestroying(MapDestroyingObservation const& observation)
 {
-    NotifyObservers([&map](MapRuntimeObserver& o){ o.OnMapDestroying(map); });
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnMapDestroying(observation);
+    });
 }
-void NotifyPlayerRemovingFromMap(Map const& map, Player const& player)
+void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation)
 {
-    NotifyObservers([&map,&player](MapRuntimeObserver& o){ o.OnPlayerRemovingFromMap(map,player); });
+    NotifyObservers([&observation](MapRuntimeObserver& o) {
+        o.OnPlayerRemovingFromMap(observation);
+    });
 }
 void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)
 {

@@ -47563,6 +47563,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 {
     static uint32 const botAccount = 710020;
     static uint32 const ordinaryAccount = 710021;
+    static uint32 const taxiAccount = 710022;
     static uint32 const wrongSessionAccount = 710023;
     static uint32 const wrongCharacterAccount = 710024;
 
@@ -47572,9 +47573,11 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     uint32 const botGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const ordinaryGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const taxiGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const wrongAccountGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const originalBotMoney = 1111;
     uint32 const originalOrdinaryMoney = 2222;
+    uint32 const originalTaxiMoney = 4444;
     uint32 const wrongAccountMoney = 3333;
 
     struct SeedCharacter
@@ -47587,17 +47590,22 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         float x;
         float y;
         float z;
+        char const* taxiPath;
     };
-    // The Bot record begins on Kalimdor, while the production PopulationArea
-    // AI targets the valid Human race-start position on the Eastern Kingdoms
-    // continent. The ordinary and wrong-account records stay at race start.
+    // The primary Bot starts on Kalimdor and is relocated by its production
+    // PopulationArea AI. The taxi-fallback Bot starts at the Human homebind,
+    // is relocated to Orgrimmar by BeforeAddToMap(), then carries a deliberately
+    // invalid taxi path so the later LoadFromDB fallback returns it home.
     SeedCharacter const seeds[] = {
         {botGuid, botAccount, "PbLoginBot", originalBotMoney,
-         1u, 1568.0f, -4405.87f, 8.13f},
+         1u, 1568.0f, -4405.87f, 8.13f, ""},
         {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney,
-         start->mapId, start->positionX, start->positionY, start->positionZ},
+         start->mapId, start->positionX, start->positionY, start->positionZ, ""},
+        {taxiGuid, taxiAccount, "PbLoginTaxiFallback", originalTaxiMoney,
+         start->mapId, start->positionX, start->positionY, start->positionZ,
+         "999999 999998"},
         {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney,
-         start->mapId, start->positionX, start->positionY, start->positionZ}
+         start->mapId, start->positionX, start->positionY, start->positionZ, ""}
     };
 
     for (SeedCharacter const& seed : seeds)
@@ -47612,13 +47620,13 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
                 "`level`, `money`, `skin`, `face`, `hair_style`, "
                 "`hair_color`, `facial_hair`, `map`, `position_x`, "
                 "`position_y`, `position_z`, `orientation`, `logout_time`, "
-                "`character_flags`, `world_phase_mask`) "
+                "`character_flags`, `world_phase_mask`, `current_taxi_path`) "
                 "VALUES (%u, %u, '%s', %u, %u, 0, 1, %u, 0, 0, 0, 0, 0, "
-                "%u, %f, %f, %f, 0, %u, 0, 0)",
+                "%u, %f, %f, %f, 0, %u, 0, 0, '%s')",
                 seed.guid, seed.account, seed.name, uint32(RACE_HUMAN),
                 uint32(CLASS_PRIEST), seed.money, seed.mapId,
                 seed.x, seed.y, seed.z,
-                uint32(time(nullptr))) ||
+                uint32(time(nullptr)), seed.taxiPath) ||
             !CharacterDatabase.DirectPExecute(
                 "REPLACE INTO `character_homebind` "
                 "(`guid`, `map`, `zone`, `position_x`, `position_y`, `position_z`) "
@@ -47734,6 +47742,59 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     bool const botRetired = retireSession(botAccount, true, botContext) &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
+
+    // Exercise the later invalid-taxi fallback after the real production
+    // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
+    // Eastern Kingdoms homebind to Orgrimmar. The invalid source taxi node
+    // must then return the Player to homebind and rebind its Map before Add().
+    float const taxiTargetX = 1568.0f;
+    float const taxiTargetY = -4405.87f;
+    float const taxiTargetZ = 8.13f;
+    uint32 const taxiTargetMapId = 1u;
+    uint32 const taxiTargetInstance = sMapMgr.GetContinentInstanceId(
+        taxiTargetMapId, taxiTargetX, taxiTargetY);
+    uint32 const taxiHomebindInstance = sMapMgr.GetContinentInstanceId(
+        start->mapId, start->positionX, start->positionY);
+    std::shared_ptr<SimulatorPopulateAreaBotAIProbe> taxiAI(
+        new SimulatorPopulateAreaBotAIProbe(
+            taxiTargetMapId, taxiTargetX, taxiTargetY, taxiTargetZ,
+            ALLIANCE, populationRadius));
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> taxiContext(
+        new SimulatorSessionOwnedContextProbe(taxiAI.get(), false));
+    WorldSession* const taxiSession =
+        new WorldSession(taxiAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    taxiSession->SetSessionPolicy(&sPlayerBotMgr);
+    taxiSession->SetSessionOwnedContext(taxiContext);
+    sWorld.AddSessionToSessionsMap(taxiSession);
+
+    bool const taxiSessionRegistered =
+        sWorld.FindSession(taxiAccount) == taxiSession;
+    bool const taxiLoginQueued = taxiSessionRegistered &&
+        taxiSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, taxiGuid));
+    bool const taxiLoginCallbackCompleted =
+        taxiLoginQueued && PumpDatabaseLoginResultQueue(taxiSession, 20000);
+    Player* const taxiPlayer = taxiLoginCallbackCompleted
+        ? taxiSession->GetPlayer() : nullptr;
+    bool const taxiBeforeAddObserved =
+        taxiAI->beforeAddToMapCalls == 1 &&
+        taxiAI->beforeAddMapBound && taxiAI->beforeAddBeforeWorldAdd &&
+        taxiAI->beforeAddSessionOwnerMatches && taxiAI->sourceMapChanged &&
+        taxiAI->destinationMapBound && taxiAI->destinationPositionSelected;
+    bool const taxiFallbackObserved = taxiPlayer && taxiPlayer->IsInWorld() &&
+        taxiPlayer->GetSession() == taxiSession &&
+        taxiPlayer->AI() == taxiAI.get() &&
+        taxiPlayer->GetMapId() == start->mapId &&
+        taxiPlayer->GetInstanceId() == taxiHomebindInstance &&
+        taxiPlayer->GetMap() == sMapMgr.FindMap(start->mapId, taxiHomebindInstance) &&
+        taxiPlayer->FindMap() == taxiPlayer->GetMap() &&
+        taxiPlayer->IsWithinDist3d(start->positionX, start->positionY,
+                                   start->positionZ, 0.1f) &&
+        taxiPlayer->GetTaxi().empty();
+    bool const taxiLoginObserved =
+        taxiAI->loginCallbackCalls == 1 && taxiAI->loginObservedPlayerAI &&
+        taxiAI->loginObservedInWorld;
+    bool const taxiRetired = retireSession(taxiAccount, true, taxiContext) &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, taxiGuid)) == nullptr;
 
     // An ordinary Session follows the same real DB callback path but has no
     // Session-owned AI; Core must leave normal Player SaveToDB enabled.
@@ -47870,6 +47931,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const passed = botSessionRegistered && botLoginQueued &&
         botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
         botLoginObserved && botSavePolicyApplied && botSaveSemantics && botRetired &&
+        taxiSessionRegistered && taxiLoginQueued && taxiLoginCallbackCompleted &&
+        taxiBeforeAddObserved && taxiFallbackObserved && taxiLoginObserved && taxiRetired &&
         ordinarySessionRegistered && ordinaryLoginQueued &&
         ordinaryLoginCallbackCompleted && ordinaryPlayerLoaded &&
         ordinarySaveReadback && replacementSessionRegistered &&
@@ -47883,12 +47946,16 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
              botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
              botSavePolicyApplied ? 1u : 0u, botSaveSemantics ? 1u : 0u,
-             botRetired ? 1u : 0u, ordinarySessionRegistered ? 1u : 0u,
+             botRetired ? 1u : 0u, taxiSessionRegistered ? 1u : 0u,
+             taxiLoginQueued ? 1u : 0u, taxiLoginCallbackCompleted ? 1u : 0u,
+             taxiBeforeAddObserved ? 1u : 0u, taxiFallbackObserved ? 1u : 0u,
+             taxiLoginObserved ? 1u : 0u, taxiRetired ? 1u : 0u,
+             ordinarySessionRegistered ? 1u : 0u,
              ordinaryLoginQueued ? 1u : 0u,
              ordinaryLoginCallbackCompleted ? 1u : 0u,
              ordinaryPlayerLoaded ? 1u : 0u,

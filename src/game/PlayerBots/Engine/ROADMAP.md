@@ -1149,3 +1149,14 @@ Tests now cover no-subscriber behavior, exact value preservation and observer re
 Trusted Push [#51504356642](https://github.com/tyrael9/core/actions/runs/51504356642) passed pure Engine tests, Core boundary ratchet, report collector, Configure, ARM64/Vanilla 5875 build, fixture preflight, Core-backed simulator and aggregate Runtime. It reported `CoreMapLifecycle=1`, GDB inferior exit 0, timeout-wrapper exit 0 and `Runtime PASS`; artifact [#17735561219](https://github.com/tyrael9/core/actions/runs/51504356642/artifacts/17735561219). PR-safe [#51504366244](https://github.com/tyrael9/core/actions/runs/51504366244) passed public checks and ARM64/5875 build, skipping only the secret-backed simulator by policy.
 
 The remaining borrowed callback is `OnMapUpdateFinished(Map&)`, explicitly reserved for synchronous owning-Map Host snapshot capture. It stays on the audit list until a sufficiently expressive safe read-only Core view exists. DB-backed login/save/account mismatch, BeforeAddToMap ordering and temporary `PlayerControlledAI` restoration remain open. Architecture Gate remains OPEN; no combat feature phase is resumed.
+
+ 
+## 2026-12-23 PT — Generic SpellHandler ItemUse packet boundary ratchet (aggregate Trusted-runtime accepted)
+
+`WorldSession::HandleUseItemOpcode()` remains a generic protocol adapter: it performs ordinary item-use validation and forwards `bagIndex`, `slot`, `spellSlot` and targets unchanged to `Player::CastItemUseSpell()`. These fields are client request/dispatch provenance, not Bot tactics. The Vanilla executor continues to own all `ON_USE` slot fan-out and per-child Spell preparation.
+
+The boundary ratchet now rejects Bot/Engine/Coordinator dependencies in `SpellHandler.cpp` and requires exact metadata forwarding to the generic executor. It does not move protocol metadata into Engine or change ItemUse behavior.
+
+Trusted [#51517340041](https://github.com/tyrael9/core/actions/runs/51517340041) passed pure tests, boundary ratchet, ARM64/Vanilla 5875 build, Core-backed simulator and aggregate Runtime; logs include both new lifecycle/SpellHandler ratchet PASS markers, `CoreMapLifecycle=1`, GDB/timeout exit 0 and `Runtime PASS`. PR-safe [#51517348206](https://github.com/tyrael9/core/actions/runs/51517348206) passed public tests/build and skipped the private simulator by policy.
+
+Disposition: keep `SpellHandler.cpp` as generic protocol forwarding. This closes the measured packet-adapter audit touchpoint, not the wider Host-policy/31-touchpoint inventory or Architecture Gate.

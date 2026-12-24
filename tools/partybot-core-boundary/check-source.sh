@@ -34,6 +34,7 @@ core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulat
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
+database_session_fixture_block="$(sed -n '/^bool RunDatabaseBackedSessionLoginSmokeTest()/,/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/p' "$core_combat_simulator_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq 'me->GetSession()->HasSessionOwnedContext()' <<<"$session_owned_ai_probe_block" ||
@@ -57,6 +58,31 @@ if [[ -z "$login_set_ai_line" || -z "$login_set_player_line" || -z "$login_callb
     exit 1
 fi
 echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddToWorld OnPlayerLogin after SetAI/SetPlayer and is removed through the real logout path."
+
+# The simulator must drive real DB-backed Session login, LoadFromDB account
+# authorization, the in-LoadFromDB BeforeAddToMap hook, Map insertion and
+# SaveToDB readback through its disposable CharacterDatabase.
+save_to_db_block="$(sed -n '/^void Player::SaveToDB(bool online, bool force)/,/^void Player::SaveInventoryAndGoldToDB()/p' "$player_source")"
+if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid))' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'beforeAddToMapCalls == 1' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botPlayer->GetSession() == botSession' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botPlayer->SaveToDB();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'ordinaryPlayer->SaveToDB();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'wrongAccountRejected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'CanLoadCharacterForSession(guid.GetCounter(), dbAccountId)' "$player_source" ||
+   ! grep -Fq 'sessionAI->BeforeAddToMap(this);' "$player_source" ||
+   ! grep -Fq 'if (!alreadyOnline && !pCurrChar->GetMap()->Add(pCurrChar))' "$character_handler_source" ||
+   ! grep -Fq 'session->HandlePlayerLogin((LoginQueryHolder*)holder);' "$character_handler_source" ||
+   ! grep -Fq 'if (IsSavingDisabled())' <<<"$save_to_db_block" ||
+   ! grep -Fq 'CharacterDatabase.CommitTransaction();' <<<"$save_to_db_block"; then
+    echo "::error::DB-backed Session login fixture must drive the real async LoginQueryHolder callback, LoadFromDB account check, BeforeAddToMap, Map::Add and SaveToDB transaction/readback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login, account mismatch rejection, BeforeAddToMap/Map::Add, SaveToDB policy and SQL readback."
+
 
 # The same live Player must survive Map::Remove(false)/Map::Add with the same
 # Session-owned AI, but receive a fresh Map-local binding generation.

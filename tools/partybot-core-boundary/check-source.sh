@@ -1437,6 +1437,23 @@ if [[ -z "$db_load_line" || -z "$map_add_line" ]] || (( db_load_line >= map_add_
 fi
 echo "[CoreBoundary] PASS: the generic BeforeAddToMap callback remains on the DB LoadFromDB path before Map::Add; DB-backed callback execution remains a separate runtime acceptance gate."
 
+# Population-area AI must bind the Player to the exact destination Map and
+# continent instance it sampled; changing only the scalar map ID is insufficient.
+populate_area_block="$(sed -n '/^void PopulateAreaBotAI::BeforeAddToMap(/,/^}/p' "$playerbot_ai_source")"
+populate_area_fixture="$(sed -n '/^bool RunPopulateAreaMapBindingSmokeTest()/,/^}/p' "$core_combat_simulator_source")"
+if ! grep -Fq 'sMapMgr.GetContinentInstanceId(_map, _x, _y)' <<<"$populate_area_block" ||
+   ! grep -Fq 'player->SetLocationInstanceId(targetInstanceId);' <<<"$populate_area_block" ||
+   ! grep -Fq 'Map* map = sMapMgr.CreateMap(_map, player);' <<<"$populate_area_block" ||
+   ! grep -Fq 'player->SetMap(map);' <<<"$populate_area_block" ||
+   grep -Fq 'player->SetLocationMapId(_map);' <<<"$populate_area_block" ||
+   ! grep -Fq 'player->GetMap() == expectedMap' <<<"$populate_area_fixture" ||
+   ! grep -Fq 'player->GetMap()->GetInstanceId() == targetInstanceId' <<<"$populate_area_fixture" ||
+   ! grep -Fq 'RunPopulateAreaMapBindingSmokeTest()' "$core_combat_simulator_source"; then
+    echo "::error::PopulateAreaBotAI must bind its Player to the destination Map/continent instance and retain the Core-backed identity fixture."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PopulateAreaBotAI binds the Player to the destination Map and continent instance; Core-backed identity fixture is required."
+
 # Socketless packet delivery is a generic PlayerAI callback, not a concrete Bot cast.
 if grep -nE 'PlayerBotAI|GetBot\(\)->ai' "$session_source" ||
    ! grep -Fq '#include "PlayerAI.h"' "$session_source" ||

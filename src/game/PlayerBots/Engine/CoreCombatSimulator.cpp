@@ -47441,6 +47441,79 @@ public:
     bool loginObservedInWorld;
 };
 
+class SimulatorPopulateAreaBotAIProbe final : public PopulateAreaBotAI
+{
+public:
+    SimulatorPopulateAreaBotAIProbe(uint32 mapId, float x, float y, float z,
+                                    uint32 team, float radius)
+        : PopulateAreaBotAI(mapId, x, y, z, team, radius),
+          m_destinationMapId(mapId), m_x(x), m_y(y), m_z(z), m_radius(radius),
+          beforeAddToMapCalls(0), beforeAddMapBound(false),
+          beforeAddBeforeWorldAdd(false), beforeAddSessionOwnerMatches(false),
+          sourceMapChanged(false), destinationMapBound(false),
+          destinationPositionSelected(false), loginCallbackCalls(0),
+          loginObservedPlayerAI(false), loginObservedInWorld(false)
+    {
+    }
+
+    void BeforeAddToMap(Player* player) override
+    {
+        ++beforeAddToMapCalls;
+        Map* const sourceMap = player ? player->FindMap() : nullptr;
+        uint32 const sourceMapId = player ? player->GetMapId() : UINT32_MAX;
+
+        // Invoke the production population relocation, not a simulator copy.
+        PopulateAreaBotAI::BeforeAddToMap(player);
+
+        Map* const destinationMap = player ? player->FindMap() : nullptr;
+        beforeAddMapBound = player && destinationMap &&
+            sMapMgr.FindMap(player->GetMapId(), player->GetInstanceId()) ==
+                destinationMap;
+        beforeAddBeforeWorldAdd = player && !player->IsInWorld();
+        beforeAddSessionOwnerMatches = player && player->GetSession() &&
+            player->GetSession()->GetSessionOwnedAI() == this;
+        sourceMapChanged = player && sourceMap && destinationMap &&
+            sourceMapId != m_destinationMapId && sourceMap != destinationMap;
+        uint32 const expectedInstanceId =
+            sMapMgr.GetContinentInstanceId(m_destinationMapId, m_x, m_y);
+        destinationMapBound = player && destinationMap &&
+            player->GetMapId() == m_destinationMapId &&
+            player->GetInstanceId() == expectedInstanceId &&
+            destinationMap->GetId() == m_destinationMapId &&
+            destinationMap->GetInstanceId() == expectedInstanceId;
+        destinationPositionSelected = player &&
+            player->IsWithinDist3d(m_x, m_y, m_z, m_radius + 1.0f);
+    }
+
+    void OnPlayerLogin() override
+    {
+        ++loginCallbackCalls;
+        loginObservedPlayerAI = me && me->AI() == this &&
+            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this &&
+            me->GetSession()->HasSessionOwnedContext();
+        loginObservedInWorld = me && me->IsInWorld() && me->FindMap() &&
+            me->GetSession() && me->GetSession()->GetSessionOwnedAI() == this;
+    }
+
+    uint32 beforeAddToMapCalls;
+    bool beforeAddMapBound;
+    bool beforeAddBeforeWorldAdd;
+    bool beforeAddSessionOwnerMatches;
+    bool sourceMapChanged;
+    bool destinationMapBound;
+    bool destinationPositionSelected;
+    uint32 loginCallbackCalls;
+    bool loginObservedPlayerAI;
+    bool loginObservedInWorld;
+
+private:
+    uint32 m_destinationMapId;
+    float m_x;
+    float m_y;
+    float m_z;
+    float m_radius;
+};
+
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
 {
 public:
@@ -47510,11 +47583,21 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         uint32 account;
         char const* name;
         uint32 money;
+        uint32 mapId;
+        float x;
+        float y;
+        float z;
     };
+    // The Bot record begins on Kalimdor, while the production PopulationArea
+    // AI targets the valid Human race-start position on the Eastern Kingdoms
+    // continent. The ordinary and wrong-account records stay at race start.
     SeedCharacter const seeds[] = {
-        {botGuid, botAccount, "PbLoginBot", originalBotMoney},
-        {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney},
-        {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney}
+        {botGuid, botAccount, "PbLoginBot", originalBotMoney,
+         1u, 1568.0f, -4405.87f, 8.13f},
+        {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney,
+         start->mapId, start->positionX, start->positionY, start->positionZ},
+        {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney,
+         start->mapId, start->positionX, start->positionY, start->positionZ}
     };
 
     for (SeedCharacter const& seed : seeds)
@@ -47533,8 +47616,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
                 "VALUES (%u, %u, '%s', %u, %u, 0, 1, %u, 0, 0, 0, 0, 0, "
                 "%u, %f, %f, %f, 0, %u, 0, 0)",
                 seed.guid, seed.account, seed.name, uint32(RACE_HUMAN),
-                uint32(CLASS_PRIEST), seed.money, start->mapId,
-                start->positionX, start->positionY, start->positionZ,
+                uint32(CLASS_PRIEST), seed.money, seed.mapId,
+                seed.x, seed.y, seed.z,
                 uint32(time(nullptr))) ||
             !CharacterDatabase.DirectPExecute(
                 "REPLACE INTO `character_homebind` "
@@ -47590,8 +47673,14 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     // Exercise the real async LoginQueryHolder -> CharacterHandler callback ->
     // WorldSession::HandlePlayerLogin -> Player::LoadFromDB -> BeforeAddToMap
     // -> Map::Add -> Player::AddToWorld path with a Session-owned AI.
-    std::shared_ptr<SimulatorSessionOwnedAIProbe> botAI(
-        new SimulatorSessionOwnedAIProbe());
+    float const populationRadius = 50.0f;
+    uint32 const populationTargetInstance =
+        sMapMgr.GetContinentInstanceId(start->mapId, start->positionX,
+                                       start->positionY);
+    std::shared_ptr<SimulatorPopulateAreaBotAIProbe> botAI(
+        new SimulatorPopulateAreaBotAIProbe(
+            start->mapId, start->positionX, start->positionY,
+            start->positionZ, ALLIANCE, populationRadius));
     std::shared_ptr<SimulatorSessionOwnedContextProbe> botContext(
         new SimulatorSessionOwnedContextProbe(botAI.get(), false));
     WorldSession* const botSession =
@@ -47611,12 +47700,18 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botPlayer->GetGUIDLow() == botGuid &&
         botPlayer->IsInWorld() && botPlayer->FindMap() &&
         botPlayer->GetMapId() == start->mapId &&
+        botPlayer->GetInstanceId() == populationTargetInstance &&
+        botPlayer->GetMap() ==
+            sMapMgr.FindMap(start->mapId, populationTargetInstance) &&
+        botPlayer->IsWithinDist3d(start->positionX, start->positionY,
+                                  start->positionZ, populationRadius + 1.0f) &&
         botPlayer->GetSession() == botSession &&
         botPlayer->AI() == botAI.get();
     bool const botBeforeAddObserved =
         botAI->beforeAddToMapCalls == 1 &&
         botAI->beforeAddMapBound && botAI->beforeAddBeforeWorldAdd &&
-        botAI->beforeAddSessionOwnerMatches;
+        botAI->beforeAddSessionOwnerMatches && botAI->sourceMapChanged &&
+        botAI->destinationMapBound && botAI->destinationPositionSelected;
     bool const botLoginObserved =
         botAI->loginCallbackCalls == 1 && botAI->loginObservedPlayerAI &&
         botAI->loginObservedInWorld;
@@ -47705,7 +47800,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
              botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
@@ -47718,7 +47813,10 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              wrongSessionRegistered ? 1u : 0u, wrongLoginQueued ? 1u : 0u,
              wrongLoginCallbackCompleted ? 1u : 0u,
              wrongAccountRejected ? 1u : 0u,
-             wrongAccountPlayerAbsent ? 1u : 0u, wrongSessionRetired ? 1u : 0u);
+             wrongAccountPlayerAbsent ? 1u : 0u, wrongSessionRetired ? 1u : 0u,
+             botAI->sourceMapChanged ? 1u : 0u,
+             botAI->destinationMapBound ? 1u : 0u,
+             botAI->destinationPositionSelected ? 1u : 0u);
 
     return passed;
 }

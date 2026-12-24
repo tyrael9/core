@@ -47460,7 +47460,7 @@ public:
     {
         ++beforeAddToMapCalls;
         Map* const sourceMap = player ? player->FindMap() : nullptr;
-        uint32 const sourceMapId = player ? player->GetMapId() : UINT32_MAX;
+        uint32 const sourceMapId = player ? player->GetMapId() : 0u;
 
         // Invoke the production population relocation, not a simulator copy.
         PopulateAreaBotAI::BeforeAddToMap(player);

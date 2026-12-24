@@ -1445,6 +1445,9 @@ if ! grep -Fq 'sMapMgr.GetContinentInstanceId(_map, _x, _y)' <<<"$populate_area_
    ! grep -Fq 'player->SetLocationInstanceId(targetInstanceId);' <<<"$populate_area_block" ||
    ! grep -Fq 'Map* map = sMapMgr.CreateMap(_map, player);' <<<"$populate_area_block" ||
    ! grep -Fq 'player->SetMap(map);' <<<"$populate_area_block" ||
+   ! grep -Fq 'for (uint32 attempt = 0; attempt < 64 && !positionFound; ++attempt)' <<<"$populate_area_block" ||
+   ! grep -Fq 'player->SetLocationInstanceId(originalInstanceId);' <<<"$populate_area_block" ||
+   grep -Fq 'while (!map->GetWalkRandomPosition' <<<"$populate_area_block" ||
    grep -Fq 'player->SetLocationMapId(_map);' <<<"$populate_area_block" ||
    ! grep -Fq 'player->GetMap() == expectedMap' <<<"$populate_area_fixture" ||
    ! grep -Fq 'player->GetMap()->GetInstanceId() == targetInstanceId' <<<"$populate_area_fixture" ||

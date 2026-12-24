@@ -57,6 +57,26 @@ if [[ -z "$login_set_ai_line" || -z "$login_set_player_line" || -z "$login_callb
 fi
 echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddToWorld OnPlayerLogin after SetAI/SetPlayer and is removed through the real logout path."
 
+# The same live Player must survive Map::Remove(false)/Map::Add with the same
+# Session-owned AI, but receive a fresh Map-local binding generation.
+map_player_remove_block="$(sed -n '/^void Map::Remove(Player\\* player, bool remove)/,/^template<class T>/p' "$map_source")"
+map_player_add_block="$(sed -n '/^bool Map::Add(Player\\* player)/,/^void Map::ExistingPlayerLogin/p' "$map_source")"
+if ! grep -Fq 'map.Remove(loginPlayer, false);' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'map.Add(loginPlayer)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'sessionOwnerSurvivedMapDetach' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'mapBindingGenerationAdvanced' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'mapReAddCallbackObserved' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'loginAI->loginCallbackCalls == 2' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'player->SetMapBindingGeneration(0);' <<<"$map_player_remove_block" ||
+   ! grep -Fq 'player->ResetMap();' <<<"$map_player_remove_block" ||
+   ! grep -Fq 'player->SetMapBindingGeneration(NextCoreRuntimeIdentityGeneration());' <<<"$map_player_add_block" ||
+   ! grep -Fq 'player->AddToWorld();' <<<"$map_player_add_block"; then
+    echo "::error::Session-owned PlayerAI must survive real Map detach/re-add while the same Player receives a fresh Map binding and a second login callback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: same-Player Map detach/re-add preserves Session AI ownership and advances Map binding identity."
+
+
 # DB-backed Session-owned AI login is asynchronous. Queue initialization failure
 # must propagate to PlayerBotMgr's existing failure/retirement path.
 session_login_block="$(sed -n '/^bool WorldSession::LoginPlayer(/,/^}/p' "$character_handler_source")"

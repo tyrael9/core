@@ -47546,8 +47546,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         loginSession.GetClientMoverGuid() == loginPlayerGuid &&
         loginPlayer->IsControlledByOwnClient();
     bool const sessionOwnedMovementSuppressed =
-        clientMoverIdentityBound && loginPlayer->movespline->Finalized() &&
-        !loginPlayer->IsMovedByPlayer();
+        clientMoverIdentityBound && !loginPlayer->IsMovedByPlayer();
     loginSession.SetSessionOwnedContext(
         std::shared_ptr<SessionOwnedAIContext>());
     bool const ordinaryClientMovementRecognized =

@@ -47601,7 +47601,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
          1u, 1568.0f, -4405.87f, 8.13f, ""},
         {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney,
          start->mapId, start->positionX, start->positionY, start->positionZ, ""},
-        {taxiGuid, taxiAccount, "PbLoginTaxiFallback", originalTaxiMoney,
+        {taxiGuid, taxiAccount, "PbTaxiFail", originalTaxiMoney,
          start->mapId, start->positionX, start->positionY, start->positionZ,
          "999999 999998"},
         {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney,

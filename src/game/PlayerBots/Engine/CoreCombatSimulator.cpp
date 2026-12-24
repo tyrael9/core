@@ -1796,8 +1796,15 @@ bool RunPopulateAreaMapBindingSmokeTest()
         return false;
     }
 
-    // Simulate a not-yet-added Player whose loaded/source location is Kalimdor.
-    // Instance zero allows the same population callback used by continent Bots.
+    // Keep the target at the valid race-start position established by
+    // Player::Create(), then simulate a loaded/source location on Kalimdor.
+    uint32 const targetMapId = player->GetMapId();
+    float const targetX = player->GetPositionX();
+    float const targetY = player->GetPositionY();
+    float const targetZ = player->GetPositionZ();
+    uint32 const targetInstanceId =
+        sMapMgr.GetContinentInstanceId(targetMapId, targetX, targetY);
+
     player->SetLocationMapId(1);
     player->SetLocationInstanceId(0);
     Map* const sourceMap = sMapMgr.CreateMap(1, player);
@@ -1809,22 +1816,17 @@ bool RunPopulateAreaMapBindingSmokeTest()
     player->Relocate(1568.0f, -4405.87f, 8.13f, 0.0f);
     player->SetMap(sourceMap);
 
-    static float const targetX = -8829.5f;
-    static float const targetY = 625.6f;
-    static float const targetZ = 93.9f;
     static float const radius = 50.0f;
-    uint32 const targetInstanceId =
-        sMapMgr.GetContinentInstanceId(0, targetX, targetY);
-
     PopulateAreaBotAI populationAI(
-        0, targetX, targetY, targetZ, player->GetTeam(), radius);
+        targetMapId, targetX, targetY, targetZ, player->GetTeam(), radius);
     populationAI.BeforeAddToMap(player);
 
-    Map* const expectedMap = sMapMgr.FindMap(0, targetInstanceId);
+    Map* const expectedMap = sMapMgr.FindMap(targetMapId, targetInstanceId);
     bool const destinationMapBound =
-        expectedMap && player->GetMap() == expectedMap;
+        expectedMap && expectedMap != sourceMap && player->GetMap() == expectedMap;
     bool const mapIdMatches =
-        player->GetMapId() == 0 && player->GetMap()->GetId() == 0;
+        targetMapId == 0 && player->GetMapId() == targetMapId &&
+        player->GetMap()->GetId() == targetMapId;
     bool const instanceMatches =
         player->GetInstanceId() == targetInstanceId &&
         player->GetMap()->GetInstanceId() == targetInstanceId;

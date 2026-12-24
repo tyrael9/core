@@ -47385,7 +47385,7 @@ public:
     SimulatorSessionOwnedAIProbe()
         : PlayerAI(nullptr), receivedPackets(0), lastOpcode(0),
           beforeAddToMapCalls(0), beforeAddMapBound(false),
-          beforeAddBeforeWorldAdd(false), loginCallbackCalls(0),
+          beforeAddBeforeWorldAdd(false), beforeAddSessionOwnerMatches(false), loginCallbackCalls(0),
           loginObservedPlayerAI(false), loginObservedInWorld(false) {}
 
     void BeforeAddToMap(Player* player) override
@@ -47395,6 +47395,8 @@ public:
         beforeAddMapBound = player && map &&
             sMapMgr.FindMap(player->GetMapId(), player->GetInstanceId()) == map;
         beforeAddBeforeWorldAdd = player && !player->IsInWorld();
+        beforeAddSessionOwnerMatches = player && player->GetSession() &&
+            player->GetSession()->GetSessionOwnedAI() == this;
     }
 
     void OnPacketReceived(WorldPacket const* packet) override
@@ -47433,6 +47435,7 @@ public:
     uint32 beforeAddToMapCalls;
     bool beforeAddMapBound;
     bool beforeAddBeforeWorldAdd;
+    bool beforeAddSessionOwnerMatches;
     uint32 loginCallbackCalls;
     bool loginObservedPlayerAI;
     bool loginObservedInWorld;
@@ -47463,12 +47466,261 @@ public:
     void AppendBodyTo(ByteBuffer& /*buffer*/) const override {}
 };
 
+bool PumpDatabaseLoginResultQueue(WorldSession* session, uint32 timeoutMs)
+{
+    if (!session)
+        return false;
+
+    std::chrono::steady_clock::time_point const deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (session->PlayerLoading() &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+        CharacterDatabase.ProcessResultQueue();
+        if (!session->PlayerLoading())
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    CharacterDatabase.ProcessResultQueue();
+    return !session->PlayerLoading();
+}
+
+bool RunDatabaseBackedSessionLoginSmokeTest()
+{
+    static uint32 const botAccount = 710020;
+    static uint32 const ordinaryAccount = 710021;
+    static uint32 const wrongSessionAccount = 710023;
+    static uint32 const wrongCharacterAccount = 710024;
+
+    PlayerInfo const* const start = sObjectMgr.GetPlayerInfo(RACE_HUMAN, CLASS_PRIEST);
+    if (!start)
+        return false;
+
+    uint32 const botGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const ordinaryGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const wrongAccountGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const originalBotMoney = 1111;
+    uint32 const originalOrdinaryMoney = 2222;
+    uint32 const wrongAccountMoney = 3333;
+
+    struct SeedCharacter
+    {
+        uint32 guid;
+        uint32 account;
+        char const* name;
+        uint32 money;
+    };
+    SeedCharacter const seeds[] = {
+        {botGuid, botAccount, "PbLoginBot", originalBotMoney},
+        {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney},
+        {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney}
+    };
+
+    for (SeedCharacter const& seed : seeds)
+    {
+        if (!CharacterDatabase.DirectPExecute(
+                "DELETE FROM `characters` WHERE `guid` = %u", seed.guid) ||
+            !CharacterDatabase.DirectPExecute(
+                "DELETE FROM `character_homebind` WHERE `guid` = %u", seed.guid) ||
+            !CharacterDatabase.DirectPExecute(
+                "INSERT INTO `characters` "
+                "(`guid`, `account`, `name`, `race`, `class`, `gender`, "
+                "`level`, `money`, `skin`, `face`, `hair_style`, "
+                "`hair_color`, `facial_hair`, `map`, `position_x`, "
+                "`position_y`, `position_z`, `orientation`, `logout_time`, "
+                "`character_flags`, `world_phase_mask`) "
+                "VALUES (%u, %u, '%s', %u, %u, 0, 1, %u, 0, 0, 0, 0, 0, "
+                "%u, %f, %f, %f, 0, %u, 0, 0)",
+                seed.guid, seed.account, seed.name, uint32(RACE_HUMAN),
+                uint32(CLASS_PRIEST), seed.money, start->mapId,
+                start->positionX, start->positionY, start->positionZ,
+                uint32(time(nullptr))) ||
+            !CharacterDatabase.DirectPExecute(
+                "REPLACE INTO `character_homebind` "
+                "(`guid`, `map`, `zone`, `position_x`, `position_y`, `position_z`) "
+                "VALUES (%u, %u, %u, %f, %f, %f)",
+                seed.guid, start->mapId, uint32(start->areaId),
+                start->positionX, start->positionY, start->positionZ))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] DB login fixture could not seed character %u.",
+                     seed.guid);
+            return false;
+        }
+    }
+
+    auto findMoney = [](uint32 guid, uint32& money) -> bool
+    {
+        std::unique_ptr<QueryResult> result =
+            CharacterDatabase.PQuery(
+                "SELECT `money` FROM `characters` WHERE `guid` = %u", guid);
+        if (!result)
+            return false;
+        money = result->Fetch()[0].GetUInt32();
+        return true;
+    };
+
+    auto retireSession = [](uint32 account, bool sessionOwned,
+                            std::shared_ptr<SimulatorSessionOwnedContextProbe> const& context) -> bool
+    {
+        if (sessionOwned && context)
+            context->SetOffline(true);
+        else if (WorldSession* session = sWorld.FindSession(account))
+            session->LogoutRequest(1);
+
+        sWorld.UpdateSessions(0);
+        return sWorld.FindSession(account) == nullptr;
+    };
+
+    // Exercise the real async LoginQueryHolder -> CharacterHandler callback ->
+    // WorldSession::HandlePlayerLogin -> Player::LoadFromDB -> BeforeAddToMap
+    // -> Map::Add -> Player::AddToWorld path with a Session-owned AI.
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> botAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> botContext(
+        new SimulatorSessionOwnedContextProbe(botAI.get(), false));
+    WorldSession* const botSession =
+        new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    botSession->SetSessionPolicy(&sPlayerBotMgr);
+    botSession->SetSessionOwnedContext(botContext);
+    sWorld.AddSessionToSessionsMap(botSession);
+
+    bool const botSessionRegistered = sWorld.FindSession(botAccount) == botSession;
+    bool const botLoginQueued = botSessionRegistered &&
+        botSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid));
+    bool const botLoginCallbackCompleted =
+        botLoginQueued && PumpDatabaseLoginResultQueue(botSession, 20000);
+    Player* const botPlayer = botLoginCallbackCompleted
+        ? botSession->GetPlayer() : nullptr;
+    bool const botPlayerLoaded = botPlayer &&
+        botPlayer->GetGUIDLow() == botGuid &&
+        botPlayer->IsInWorld() && botPlayer->FindMap() &&
+        botPlayer->GetMapId() == start->mapId &&
+        botPlayer->GetSession() == botSession &&
+        botPlayer->AI() == botAI.get();
+    bool const botBeforeAddObserved =
+        botAI->beforeAddToMapCalls == 1 &&
+        botAI->beforeAddMapBound && botAI->beforeAddBeforeWorldAdd &&
+        botAI->beforeAddSessionOwnerMatches;
+    bool const botLoginObserved =
+        botAI->loginCallbackCalls == 1 && botAI->loginObservedPlayerAI &&
+        botAI->loginObservedInWorld;
+    bool const botSavePolicyApplied = botPlayer &&
+        botPlayer->IsSavingDisabled() == !botSession->CanSavePlayerData();
+
+    bool botSaveSemantics = false;
+    if (botPlayerLoaded && botSavePolicyApplied)
+    {
+        uint32 persistedMoney = 0;
+        uint32 const changedMoney = originalBotMoney + 12345;
+        botPlayer->SetMoney(changedMoney);
+        botPlayer->SaveToDB();
+        bool const readSucceeded = findMoney(botGuid, persistedMoney);
+        uint32 const expectedMoney = botSession->CanSavePlayerData()
+            ? changedMoney : originalBotMoney;
+        botSaveSemantics = readSucceeded && persistedMoney == expectedMoney;
+    }
+
+    bool const botRetired = retireSession(botAccount, true, botContext) &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
+
+    // An ordinary Session follows the same real DB callback path but has no
+    // Session-owned AI; Core must leave normal Player SaveToDB enabled.
+    WorldSession* const ordinarySession =
+        new WorldSession(ordinaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    ordinarySession->SetSessionPolicy(&sPlayerBotMgr);
+    sWorld.AddSessionToSessionsMap(ordinarySession);
+    bool const ordinarySessionRegistered =
+        sWorld.FindSession(ordinaryAccount) == ordinarySession;
+    bool const ordinaryLoginQueued = ordinarySessionRegistered &&
+        ordinarySession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid));
+    bool const ordinaryLoginCallbackCompleted =
+        ordinaryLoginQueued && PumpDatabaseLoginResultQueue(ordinarySession, 20000);
+    Player* const ordinaryPlayer = ordinaryLoginCallbackCompleted
+        ? ordinarySession->GetPlayer() : nullptr;
+    bool const ordinaryPlayerLoaded = ordinaryPlayer &&
+        ordinaryPlayer->GetGUIDLow() == ordinaryGuid &&
+        ordinaryPlayer->IsInWorld() && ordinaryPlayer->FindMap() &&
+        ordinaryPlayer->GetSession() == ordinarySession &&
+        !ordinaryPlayer->IsSavingDisabled();
+
+    bool ordinarySaveReadback = false;
+    if (ordinaryPlayerLoaded)
+    {
+        uint32 const changedMoney = originalOrdinaryMoney + 23456;
+        ordinaryPlayer->SetMoney(changedMoney);
+        ordinaryPlayer->SaveToDB();
+        uint32 persistedMoney = 0;
+        ordinarySaveReadback = findMoney(ordinaryGuid, persistedMoney) &&
+            persistedMoney == changedMoney;
+    }
+
+    bool const ordinaryRetired = retireSession(ordinaryAccount, false,
+        std::shared_ptr<SimulatorSessionOwnedContextProbe>()) &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, ordinaryGuid)) == nullptr;
+
+    // A DB row owned by a different account must fail in the production
+    // Player::LoadFromDB authorization check, before Map/AI attachment.
+    WorldSession* const wrongSession =
+        new WorldSession(wrongSessionAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    wrongSession->SetSessionPolicy(&sPlayerBotMgr);
+    sWorld.AddSessionToSessionsMap(wrongSession);
+    bool const wrongSessionRegistered =
+        sWorld.FindSession(wrongSessionAccount) == wrongSession;
+    bool const wrongLoginQueued = wrongSessionRegistered &&
+        wrongSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, wrongAccountGuid));
+    bool const wrongLoginCallbackCompleted =
+        wrongLoginQueued && PumpDatabaseLoginResultQueue(wrongSession, 20000);
+    bool const wrongAccountRejected =
+        wrongLoginCallbackCompleted && wrongSession->GetPlayer() == nullptr &&
+        !wrongSession->PlayerLoading();
+    bool const wrongAccountPlayerAbsent =
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, wrongAccountGuid)) == nullptr;
+    bool const wrongSessionRetired = retireSession(wrongSessionAccount, false,
+        std::shared_ptr<SimulatorSessionOwnedContextProbe>());
+
+    bool const passed = botSessionRegistered && botLoginQueued &&
+        botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
+        botLoginObserved && botSavePolicyApplied && botSaveSemantics && botRetired &&
+        ordinarySessionRegistered && ordinaryLoginQueued &&
+        ordinaryLoginCallbackCompleted && ordinaryPlayerLoaded &&
+        ordinarySaveReadback && ordinaryRetired && wrongSessionRegistered &&
+        wrongLoginQueued && wrongLoginCallbackCompleted && wrongAccountRejected &&
+        wrongAccountPlayerAbsent && wrongSessionRetired;
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u.",
+             botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
+             botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
+             botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
+             botSavePolicyApplied ? 1u : 0u, botSaveSemantics ? 1u : 0u,
+             botRetired ? 1u : 0u, ordinarySessionRegistered ? 1u : 0u,
+             ordinaryLoginQueued ? 1u : 0u,
+             ordinaryLoginCallbackCompleted ? 1u : 0u,
+             ordinaryPlayerLoaded ? 1u : 0u,
+             ordinarySaveReadback ? 1u : 0u, ordinaryRetired ? 1u : 0u,
+             wrongSessionRegistered ? 1u : 0u, wrongLoginQueued ? 1u : 0u,
+             wrongLoginCallbackCompleted ? 1u : 0u,
+             wrongAccountRejected ? 1u : 0u,
+             wrongAccountPlayerAbsent ? 1u : 0u, wrongSessionRetired ? 1u : 0u);
+
+    return passed;
+}
+
 bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 {
     if (!RunPopulateAreaMapBindingSmokeTest())
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] PopulateAreaBot destination Map/instance binding fixture failed.");
+        return false;
+    }
+
+    if (!RunDatabaseBackedSessionLoginSmokeTest())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] DB-backed Session login/LoadFromDB/SaveToDB fixture failed.");
         return false;
     }
 

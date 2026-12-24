@@ -102,10 +102,11 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # An invalid saved taxi route is processed after BeforeAddToMap(). The real
 # LoadFromDB fallback must return the Player to homebind, rebind Map/instance,
 # and clear the stale taxi route before CharacterHandler inserts the Player.
+taxi_load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 player_taxi_load_block="$(sed -n '/^bool PlayerTaxi::LoadTaxiDestinationsFromString(/,/^}/p' "$player_taxi_source")"
-taxi_fallback_block="$(sed -n '/if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))/,/m_taxi.ClearTaxiDestinations();/p' <<<"$load_from_db_block")"
-before_add_taxi_line="$(grep -nF 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
-taxi_load_line="$(grep -nF 'if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
+taxi_fallback_block="$(sed -n '/if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))/,/m_taxi.ClearTaxiDestinations();/p' <<<"$taxi_load_from_db_block")"
+before_add_taxi_line="$(grep -nF 'sessionAI->BeforeAddToMap(this);' <<<"$taxi_load_from_db_block" | head -1 | cut -d: -f1)"
+taxi_load_line="$(grep -nF 'if (!m_taxi.LoadTaxiDestinationsFromString(taxi_nodes, GetTeam()))' <<<"$taxi_load_from_db_block" | head -1 | cut -d: -f1)"
 if [[ -z "$before_add_taxi_line" || -z "$taxi_load_line" ]] ||
    (( before_add_taxi_line >= taxi_load_line )) ||
    ! grep -Fq 'char const* taxiPath;' <<<"$database_session_fixture_block" ||

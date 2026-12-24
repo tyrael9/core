@@ -483,40 +483,37 @@ public:
         PartyBotEngine::MapMemberPartitionRegistry::Instance().PublishFrame(
             partition, sampledAtMs, frame);
     }
-    void OnPlayerRemovingFromMap(Map const& map, Player const& player) override
+    void OnPlayerRemovingFromMap(
+        PlayerRemovingFromMapObservation const& observation) override
     {
-        std::uint64_t actorGuid=player.GetObjectGuid().GetRawValue();
+        std::uint64_t const actorGuid = observation.actorGuid;
+        if (!actorGuid || !observation.mapLifetimeGeneration)
+            return;
+
         {
             std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
             for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
             {
                 bool const belongsToLeavingBinding =
                     it->second.actorGuid == actorGuid &&
-                    it->second.mapId == map.GetId() &&
-                    it->second.instanceId == map.GetInstanceId() &&
-                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration();
+                    it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration;
                 if (!belongsToLeavingBinding)
                 {
                     ++it;
                     continue;
                 }
 
-                // Preserve only a correlation whose exact Spell is still live
-                // in a Core current-spell slot. Map::Remove(false) intentionally
-                // leaves that SpellEvent intact; its later terminal must reach
-                // PartyBotAI so the old owner binding can be rejected and cleared.
-                bool liveRootSpell = false;
-                for (uint32 slot = 0; slot < CURRENT_MAX_SPELL; ++slot)
-                {
-                    Spell* const currentSpell =
-                        player.GetCurrentSpell(static_cast<CurrentSpellTypes>(slot));
-                    if (currentSpell &&
-                        currentSpell->GetRuntimeIdentityGeneration() == it->first)
-                    {
-                        liveRootSpell = true;
-                        break;
-                    }
-                }
+                // Map::Remove(false) intentionally leaves an in-flight root
+                // SpellEvent intact. Core copied its live runtime identities
+                // into this value event, so retain only matching correlations;
+                // their later terminal can reject the stale owner binding.
+                bool const liveRootSpell = std::find(
+                    observation.currentSpellRuntimeIds.begin(),
+                    observation.currentSpellRuntimeIds.end(),
+                    it->first) != observation.currentSpellRuntimeIds.end();
 
                 if (liveRootSpell)
                 {
@@ -532,27 +529,49 @@ public:
         }
         {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
-            for(auto it=m_itemUseDispatches.begin();it!=m_itemUseDispatches.end();)
-                if(it->second.actorGuid==actorGuid && it->second.mapId==map.GetId() && it->second.instanceId==map.GetInstanceId() && it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()) it=m_itemUseDispatches.erase(it);
-                else ++it;
-            for(auto it=m_itemUseChildren.begin();it!=m_itemUseChildren.end();)
-                if(it->second.actorGuid==actorGuid && it->second.mapId==map.GetId() && it->second.instanceId==map.GetInstanceId() && it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()) it=m_itemUseChildren.erase(it);
-                else ++it;
+            for (auto it = m_itemUseDispatches.begin();
+                 it != m_itemUseDispatches.end();)
+            {
+                if (it->second.actorGuid == actorGuid &&
+                    it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration)
+                    it = m_itemUseDispatches.erase(it);
+                else
+                    ++it;
+            }
+            for (auto it = m_itemUseChildren.begin();
+                 it != m_itemUseChildren.end();)
+            {
+                if (it->second.actorGuid == actorGuid &&
+                    it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration)
+                    it = m_itemUseChildren.erase(it);
+                else
+                    ++it;
+            }
         }
-        std::uint64_t const oldBindingGeneration = player.GetMapBindingGeneration();
+
+        std::uint64_t const oldBindingGeneration =
+            observation.mapBindingGeneration;
         if (oldBindingGeneration)
         {
-            std::uint64_t const tombstoneBindingGeneration = NextCoreRuntimeIdentityGeneration();
+            std::uint64_t const tombstoneBindingGeneration =
+                NextCoreRuntimeIdentityGeneration();
             PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
-                map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
+                observation.mapId, observation.instanceId,
+                observation.mapLifetimeGeneration };
             PartyBotEngine::MapMemberPartitionRegistry::Instance().InvalidateMember(
-                partition, player.GetObjectGuid().GetRawValue(), oldBindingGeneration,
+                partition, actorGuid, oldBindingGeneration,
                 tombstoneBindingGeneration, WorldTimer::getMSTime());
         }
-        Group const* group = player.GetGroup();
-        if (group && !group->isBGGroup())
+        if (observation.groupId)
             PartyBotEngine::NotifyTargetRemovedFromMap(
-                group->GetId(), map.GetId(), map.GetInstanceId(), actorGuid);
+                observation.groupId, observation.mapId,
+                observation.instanceId, actorGuid);
     }
     void OnPointMovementFinished(
         PointMovementFinishedObservation const& observation) override
@@ -578,14 +597,16 @@ public:
                 observation.naturalCompletion, observation.finalDistance);
     }
 
-    void OnMapDestroying(Map const& map) override
+    void OnMapDestroying(
+        MapDestroyingObservation const& observation) override
     {
         {
             std::lock_guard<std::mutex> lock(m_spellCorrelationMutex);
             for (auto it = m_spellCorrelations.begin(); it != m_spellCorrelations.end();)
-                if (it->second.mapId == map.GetId() &&
-                    it->second.instanceId == map.GetInstanceId() &&
-                    it->second.mapLifetimeGeneration == map.GetLifetimeGeneration() &&
+                if (it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration &&
                     m_detachedSpellCorrelations.find(it->first) ==
                         m_detachedSpellCorrelations.end())
                 {
@@ -598,16 +619,34 @@ public:
         }
         {
             std::lock_guard<std::mutex> lock(m_itemUseMutex);
-            for(auto it=m_itemUseDispatches.begin();it!=m_itemUseDispatches.end();)
-                if(it->second.mapId==map.GetId() && it->second.instanceId==map.GetInstanceId() && it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()) it=m_itemUseDispatches.erase(it);
-                else ++it;
-            for(auto it=m_itemUseChildren.begin();it!=m_itemUseChildren.end();)
-                if(it->second.mapId==map.GetId() && it->second.instanceId==map.GetInstanceId() && it->second.mapLifetimeGeneration==map.GetLifetimeGeneration()) it=m_itemUseChildren.erase(it);
-                else ++it;
+            for (auto it = m_itemUseDispatches.begin();
+                 it != m_itemUseDispatches.end();)
+            {
+                if (it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration)
+                    it = m_itemUseDispatches.erase(it);
+                else
+                    ++it;
+            }
+            for (auto it = m_itemUseChildren.begin();
+                 it != m_itemUseChildren.end();)
+            {
+                if (it->second.mapId == observation.mapId &&
+                    it->second.instanceId == observation.instanceId &&
+                    it->second.mapLifetimeGeneration ==
+                        observation.mapLifetimeGeneration)
+                    it = m_itemUseChildren.erase(it);
+                else
+                    ++it;
+            }
         }
         PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
-            map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
-        PartyBotEngine::MapMemberPartitionRegistry::Instance().RetirePartition(partition);
+            observation.mapId, observation.instanceId,
+            observation.mapLifetimeGeneration };
+        PartyBotEngine::MapMemberPartitionRegistry::Instance().RetirePartition(
+            partition);
     }
     void OnWorldMapUpdateFinished() override
     {

@@ -376,7 +376,7 @@ The exact-victim melee-stop operation is command-only: Engine carries the observ
 
 9. **Keep the DecisionTrace service boundary ratcheted:** Config sampling and log output now remain Host-owned, the Engine writer accepts only detached values and a callback, and `ATTR_PRINTF(2, 3)` preserves format safety. Do not reintroduce Core Config/Log/World includes into `DecisionTrace.cpp`; continue the remaining CBA-0 observer, session and Map lifecycle inventory.
 
-## 2026-12-24 PT — Population-area AI Map identity regression (Trusted validation pending)
+## 2026-12-24 PT — Population-area AI Map identity regression (aggregate Trusted-runtime accepted)
 
 Source review found that `PopulateAreaBotAI::BeforeAddToMap()` created a destination Map and used it for random walk-position selection, but then changed only `SetLocationMapId()`. Since `MapManager::CreateMap()` does not update the Player's current Map pointer, the later login path's `GetMap()->Add()` could still insert through the source Map. The fixes at `09269fc` and `6bc5731` compute the target continent instance, update it before Map creation, cap walk-position sampling at 64 attempts with instance rollback on failure, relocate, and bind the returned Map through `SetMap(map)`. The Core simulator regression uses a valid Player::Create race-start location and verifies destination Map pointer, MapId, InstanceId and position on the same not-yet-added Player. Trusted [#51558268409](https://github.com/tyrael9/core/actions/runs/51558268409) is pending.
 

@@ -47561,6 +47561,20 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         return true;
     };
 
+    auto waitForMoney = [&findMoney](uint32 guid, uint32 expected) -> bool
+    {
+        std::chrono::steady_clock::time_point const deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        do
+        {
+            uint32 money = 0;
+            if (findMoney(guid, money) && money == expected)
+                return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } while (std::chrono::steady_clock::now() < deadline);
+        return false;
+    };
+
     auto retireSession = [](uint32 account, bool sessionOwned,
                             std::shared_ptr<SimulatorSessionOwnedContextProbe> const& context) -> bool
     {
@@ -47616,10 +47630,11 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         uint32 const changedMoney = originalBotMoney + 12345;
         botPlayer->SetMoney(changedMoney);
         botPlayer->SaveToDB();
-        bool const readSucceeded = findMoney(botGuid, persistedMoney);
         uint32 const expectedMoney = botSession->CanSavePlayerData()
             ? changedMoney : originalBotMoney;
-        botSaveSemantics = readSucceeded && persistedMoney == expectedMoney;
+        bool const readSucceeded = waitForMoney(botGuid, expectedMoney);
+        botSaveSemantics = readSucceeded &&
+            findMoney(botGuid, persistedMoney) && persistedMoney == expectedMoney;
     }
 
     bool const botRetired = retireSession(botAccount, true, botContext) &&
@@ -47652,8 +47667,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         ordinaryPlayer->SetMoney(changedMoney);
         ordinaryPlayer->SaveToDB();
         uint32 persistedMoney = 0;
-        ordinarySaveReadback = findMoney(ordinaryGuid, persistedMoney) &&
-            persistedMoney == changedMoney;
+        ordinarySaveReadback = waitForMoney(ordinaryGuid, changedMoney) &&
+            findMoney(ordinaryGuid, persistedMoney) && persistedMoney == changedMoney;
     }
 
     bool const ordinaryRetired = retireSession(ordinaryAccount, false,

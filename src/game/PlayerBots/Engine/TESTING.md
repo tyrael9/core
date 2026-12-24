@@ -1906,3 +1906,11 @@ The real Player/WorldSession policy fixture now exercises the ordinary Core temp
 The source ratchet requires the real Core APIs and rejects direct fixture `SetAI()`. Trusted [#51533885620](https://github.com/tyrael9/core/actions/runs/51533885620) passed pure tests, the Core-boundary ratchet, Linux ARM64 / Vanilla 5875 build, Core-backed simulator and aggregate Runtime (`CoreMapLifecycle=1`, GDB inferior exit 0, timeout-wrapper exit 0); PR-safe [#51533893915](https://github.com/tyrael9/core/actions/runs/51533893915) passed public tests, ratchets and ARM64/5875 build.
 
 **Scope:** this accepts only direct temporary-control installation/removal and exact Session AI restoration on the same live Player. It does not exercise real DB-backed `LoginQueryHolder` / `LoadFromDB()`, `BeforeAddToMap()` during DB login, account mismatch/save persistence, or same-Player Map detach/re-add across Session ownership.
+
+## 2026-12-24 PT — PopulateAreaBotAI destination Map binding (Trusted runtime pending)
+
+**Source fix:** `PopulateAreaBotAI::BeforeAddToMap()` previously called `MapManager::CreateMap()` and sampled a random position on the returned Map, but only changed `Player::SetLocationMapId()`; that did not change `WorldObject::m_currMap`. Since `WorldSession::HandlePlayerLogin()` later inserts via `pCurrChar->GetMap()->Add(pCurrChar)`, cross-continent relocation could retain the source Map pointer and instance. Commit `09269fc` now computes the destination continent instance from the spawn center, updates the instance before `CreateMap()`, then relocates and binds the returned Map with `Player::SetMap(map)`.
+
+**Core simulator regression:** `RunPopulateAreaMapBindingSmokeTest()` creates a real not-yet-added Player on Kalimdor/instance 0, invokes the production population callback targeting Stormwind, and checks exact destination Map pointer, MapId, InstanceId and position. The Core Boundary ratchet requires both production Map binding and this fixture. Trusted [#51557248777](https://github.com/tyrael9/core/actions/runs/51557248777) is pending; do not treat this source/test integration as accepted until the ARM64/5875 build and Core-backed simulator pass.
+
+**Limit:** this does not execute the real DB-backed `LoginQueryHolder` / `LoadFromDB()` path, the later dungeon/taxi fallback, or same-Player Map detach/re-add across Session ownership.

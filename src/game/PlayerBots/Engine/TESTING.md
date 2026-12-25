@@ -1966,7 +1966,7 @@ The fixture then runs the actual `PlayerBotMgr::Update()` while the entry is `PB
 
 New marker: `botAddAccepted=1`. Source commits `470b599`, `e95a583`, `84a6e31`, `f276ef6` and `e2208c2`. The first attempts found stale direct-fixture login expectations in the old ratchet and a missing `player_bot_ai_source` declaration; both are fixed. Trusted [#51716627078](https://github.com/tyrael9/core/actions/runs/51716627078) passed full ARM64/Vanilla 5875 build and Core-backed simulator. The DB-backed marker reported `botAddAccepted=1 botQueued=1 botCallback=1 botLoaded=1 botLoginCallback=1`; Manager ONLINE requires `loadingCount==0`, and all Manager/context, taxi fallback, ordinary save, replacement-Player and wrong-account markers stayed `1`. Runtime completed with `CoreMapLifecycle=1`, `passed=1 exitCode=0`, World exit 0, GDB/timeout exits 0 and aggregate `Runtime PASS`; artifact [#17822295809](https://github.com/tyrael9/core/actions/runs/51716627078/artifacts/17822295809). Matching PR-safe [#51716631839](https://github.com/tyrael9/core/actions/runs/51716631839) passed public tests, source ratchet, and ARM64/Vanilla 5875 build, skipping only secret-backed simulation.
 
-**Not covered:** production `AddBot(PlayerBotAI*)` new-GUID/account allocation, normal `playerbot` table roster loading, or replacement-Session Bot AI migration.
+**Not covered:** normal `playerbot` table roster loading and replacement-Session Bot AI migration. Production `AddBot(PlayerBotAI*)` generated GUID/account allocation and PlayerCreatorAI/SpawnNewPlayer path are accepted in the section above.
 
 
 ## 2026-12-24 PT — Production `PlayerBotMgr::AddBot(PlayerBotAI*)` generated identity and PlayerCreatorAI lifecycle (aggregate Trusted-runtime accepted)

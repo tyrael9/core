@@ -48413,7 +48413,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         inactiveContextReplacementRegistered &&
         !inactiveContextReplacementSession->HasSessionOwnedContext();
     bool const inactiveContextRemovalRequestedByKick =
-        !inactiveContextEntry->requestRemoval;
+        inactiveContextEntry->requestRemoval;
     bool const inactiveContextOldSessionRetired =
         inactiveContextReplacementRegistered &&
         inactiveContextEntryLifetime.use_count() == 2 &&

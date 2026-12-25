@@ -213,6 +213,7 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'inactiveContextReplacementPinned' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementHasNoContext' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextRemovalRequestedByKick' <<<"$database_session_fixture_block" ||
+   ! grep -A1 -F 'bool const inactiveContextRemovalRequestedByKick =' <<<"$database_session_fixture_block" | grep -Fxq '        inactiveContextEntry->requestRemoval;' ||
    ! grep -Fq 'inactiveContextOldSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerEntryRetained' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerRemainsOffline' <<<"$database_session_fixture_block" ||

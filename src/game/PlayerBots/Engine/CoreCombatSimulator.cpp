@@ -47733,6 +47733,12 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     bool const botSessionRegistered = botAddAccepted && botSession &&
         sWorld.FindSession(botAccount) == botSession;
+    if (!botSessionRegistered)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Production PlayerBotMgr::AddBot did not register the expected Bot Session.");
+        return false;
+    }
     botManager.UpdateManagedBotsOnce();
     bool const botLoginQueued = botSessionRegistered && botSession->PlayerLoading() &&
         botEntry->state == PB_STATE_ONLINE;

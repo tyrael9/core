@@ -104,7 +104,7 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # is the last owner after Manager removal and releases it at Session teardown.
 simulator_bot_mgr_block="$(sed -n '/^class SimulatorSessionPolicyPlayerBotMgr final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"
 bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$playerbot_mgr_source")"
-bot_manager_delete_block="$(sed -n '/^bool PlayerBotMgr::DeleteBot(/,/^}/p' "$playerbot_mgr_source")"
+bot_manager_delete_block="$(sed -n '/^bool PlayerBotMgr::DeleteBot(std::map/,/^}/p' "$playerbot_mgr_source")"
 bot_manager_logout_block="$(sed -n '/^void PlayerBotMgr::OnBotLogout/,/^}/p' "$playerbot_mgr_source")"
 bot_ai_remove_block="$(sed -n '/^void PlayerBotAI::Remove()/,/^}/p' "$playerbot_ai_source")"
 if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$simulator_bot_mgr_block" ||

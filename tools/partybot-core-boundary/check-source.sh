@@ -325,7 +325,9 @@ if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* re
    ! grep -Fq 'if (forSessionReplacement && HasSessionOwnedContext()' "$world_session_source" ||
    ! grep -Fq '!GetPlayer() || !GetPlayer()->FindMap() || !GetPlayer()->IsInWorld()' "$world_session_source" ||
    ! grep -Fq 'RequestSessionOwnedRemoval();' <<<"$force_player_logout_block" ||
-   ! grep -Fq 'else if (HasSessionOwnedContext() && !IsSessionOwnedContextOffline())' "$world_session_source" ||
+   ! grep -Fq 'else if (!forSessionReplacement && HasSessionOwnedContext() &&' "$world_session_source" ||
+   ! grep -Fq '!IsSessionOwnedContextOffline())' "$world_session_source" ||
+   ! grep -Fq 'void KickPlayer(bool forSessionReplacement = false);' "$world_session_header" ||
    ! grep -Fq 'if (forSessionReplacement && !IsSessionOwnedContextOffline())' "$world_session_source" ||
    ! grep -Fq 'ForcePlayerLogoutDelay(bool forSessionReplacement = false);' "$world_session_header" ||
    ! grep -Fq 'oldSession->TransferSessionOwnedContextTo(this)' "$character_handler_source" ||

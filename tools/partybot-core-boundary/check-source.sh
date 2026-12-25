@@ -222,6 +222,7 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'removalNotRequested=' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq '#include "Server/WorldSocket.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '#include "PacketBroadcast/PlayerBroadcaster.h"' "$core_combat_simulator_source" ||
    ! grep -Fq '::socketpair(AF_UNIX, SOCK_STREAM, 0, socketPair)' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'IO::Networking::SocketDescriptor descriptor(' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'std::make_shared<WorldSocket>(std::move(asyncSocket))' <<<"$database_session_fixture_block" ||

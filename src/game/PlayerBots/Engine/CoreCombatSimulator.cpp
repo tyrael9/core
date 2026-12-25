@@ -94,6 +94,7 @@
 #include "Server/Packets/Misc.h"
 #include "Server/WorldSession.h"
 #include "Server/WorldSocket.h"
+#include "PacketBroadcast/PlayerBroadcaster.h"
 #include "IO/Context/IoContext.h"
 #include "IO/Networking/IpAddress.h"
 #include "IO/Networking/SocketDescriptor.h"
@@ -48135,6 +48136,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         ::close(socketPair[0]);
     if (socketPair[1] >= 0)
         ::close(socketPair[1]);
+#endif
     botSocketBackedSocketCreated =
         socketBackedWorldSocket && socketBackedPeerDescriptor >= 0;
 
@@ -48217,6 +48219,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             socketBackedOldSession->GetSocket() == socketBackedWorldSocket &&
             socketBackedWorldSocket->IsClosing();
         botSocketBackedRemovalNotRequested = !botEntry->requestRemoval;
+#if !defined(WIN32)
         if (socketBackedPeerDescriptor >= 0)
         {
             char peerByte = 0;
@@ -48224,6 +48227,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
                 ::recv(socketBackedPeerDescriptor, &peerByte, sizeof(peerByte),
                        MSG_DONTWAIT) == 0;
         }
+#endif
         botSocketBackedReplacementPinned =
             botSocketBackedReplacementRegistered &&
             socketBackedReplacementSession->ShouldKeepSessionAlive();

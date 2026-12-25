@@ -243,7 +243,8 @@ if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fix
    ! grep -Fq '!old->second->ForcePlayerLogoutDelay(true)' <<<"$world_add_session_block" ||
    ! grep -Fq 'SetDisconnectedSession();' <<<"$force_player_logout_block" ||
    ! grep -Fq 'alreadyOnline = true;' "$character_handler_source" ||
-   ! grep -Fq 'pCurrChar->GetSession()->SetPlayer(nullptr);' "$character_handler_source" ||
+   ! grep -Fq 'WorldSession* oldSession = pCurrChar->GetSession();' "$character_handler_source" ||
+   ! grep -Fq 'oldSession->SetPlayer(nullptr);' "$character_handler_source" ||
    ! grep -Fq 'pCurrChar->SetSession(this);' "$character_handler_source" ||
    ! grep -Fq 'pCurrMasterPlayer->GetSession()->SetMasterPlayer(nullptr);' "$character_handler_source" ||
    ! grep -Fq 'pCurrMasterPlayer->SetSession(this);' "$character_handler_source"; then

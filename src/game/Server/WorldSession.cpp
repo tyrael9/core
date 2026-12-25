@@ -992,7 +992,7 @@ void WorldSession::KickPlayer()
 {
     if (m_socket)
         m_socket->CloseSocket();
-    else if (HasSessionOwnedContext())
+    else if (HasSessionOwnedContext() && !IsSessionOwnedContextOffline())
         RequestSessionOwnedRemoval();
 }
 

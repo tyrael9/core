@@ -212,14 +212,14 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'inactiveContextReplacementRegistered' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementPinned' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementHasNoContext' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'inactiveContextRemovalRequestedByKick' <<<"$database_session_fixture_block" ||
-   ! grep -A1 -F 'bool const inactiveContextRemovalRequestedByKick =' <<<"$database_session_fixture_block" | grep -Fxq '        inactiveContextEntry->requestRemoval;' ||
+   ! grep -Fq 'inactiveContextRemovalNotRequested' <<<"$database_session_fixture_block" ||
+   ! grep -A1 -F 'bool const inactiveContextRemovalNotRequested =' <<<"$database_session_fixture_block" | grep -Fxq '        !inactiveContextEntry->requestRemoval;' ||
    ! grep -Fq 'inactiveContextOldSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerEntryRetained' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerRemainsOffline' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextEntryReleased' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'removalRequestedByKick=' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'removalNotRequested=' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot inactive-context replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot no-Player replacement cleanup:' <<<"$database_session_fixture_block" ||
@@ -299,6 +299,7 @@ if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* re
    ! grep -Fq 'if (forSessionReplacement && HasSessionOwnedContext()' "$world_session_source" ||
    ! grep -Fq '!GetPlayer() || !GetPlayer()->FindMap() || !GetPlayer()->IsInWorld()' "$world_session_source" ||
    ! grep -Fq 'RequestSessionOwnedRemoval();' <<<"$force_player_logout_block" ||
+   ! grep -Fq 'else if (HasSessionOwnedContext() && !IsSessionOwnedContextOffline())' "$world_session_source" ||
    ! grep -Fq 'if (forSessionReplacement && !IsSessionOwnedContextOffline())' "$world_session_source" ||
    ! grep -Fq 'ForcePlayerLogoutDelay(bool forSessionReplacement = false);' "$world_session_header" ||
    ! grep -Fq 'oldSession->TransferSessionOwnedContextTo(this)' "$character_handler_source" ||

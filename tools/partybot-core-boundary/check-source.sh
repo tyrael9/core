@@ -127,7 +127,8 @@ if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$simulat
    ! grep -Fq 'entry->ai.reset(ai);' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'entry->customBot = true;' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'botSession->GetSessionOwnedAI() == botAI' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'botSession->RequestSessionOwnedRemoval();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botCurrentSession->RequestSessionOwnedRemoval();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementHandoffPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botManager.UpdateManagedBotsOnce();' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botManagerEntryRemoved' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botManagerOffline' <<<"$database_session_fixture_block" ||

@@ -47377,6 +47377,43 @@ public:
     {
         m_tempBots.erase(accountId);
     }
+
+    std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(
+        uint32 playerGuid, uint32 accountId, PlayerBotAI* ai)
+    {
+        std::shared_ptr<PlayerBotEntry> entry =
+            std::make_shared<PlayerBotEntry>(playerGuid, accountId, 10);
+        entry->ai.reset(ai);
+        entry->ai->botEntry = entry.get();
+        entry->customBot = true;
+        entry->state = PB_STATE_LOADING;
+        m_bots[playerGuid] = entry;
+        ++m_stats.loadingCount;
+        return entry;
+    }
+
+    bool HasManagedBot(uint64 playerGuid) const
+    {
+        return m_bots.find(playerGuid) != m_bots.end();
+    }
+
+    void MarkRuntimeBotOnline(std::shared_ptr<PlayerBotEntry> const& entry)
+    {
+        if (!entry)
+            return;
+        if (entry->state == PB_STATE_LOADING && m_stats.loadingCount)
+            --m_stats.loadingCount;
+        OnBotLogin(entry.get());
+        ++m_stats.onlineCount;
+    }
+
+    void UpdateManagedBotsOnce()
+    {
+        // The fixture controls the clock: one update must process the
+        // requestRemoval path without waiting for the production 10-second tick.
+        m_confUpdateDiff = 0;
+        Update(1);
+    }
 };
 
 class SimulatorSessionOwnedAIProbe final : public PlayerAI
@@ -47685,16 +47722,20 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     uint32 const populationTargetInstance =
         sMapMgr.GetContinentInstanceId(start->mapId, start->positionX,
                                        start->positionY);
-    std::shared_ptr<SimulatorPopulateAreaBotAIProbe> botAI(
+    SimulatorSessionPolicyPlayerBotMgr botManager;
+    botManager.SetSavingAllowed(false);
+    std::shared_ptr<PlayerBotEntry> botEntry = botManager.RegisterRuntimeBot(
+        botGuid, botAccount,
         new SimulatorPopulateAreaBotAIProbe(
             start->mapId, start->positionX, start->positionY,
             start->positionZ, ALLIANCE, populationRadius));
-    std::shared_ptr<SimulatorSessionOwnedContextProbe> botContext(
-        new SimulatorSessionOwnedContextProbe(botAI.get(), false));
+    std::weak_ptr<PlayerBotEntry> botEntryLifetime(botEntry);
+    SimulatorPopulateAreaBotAIProbe* const botAI =
+        static_cast<SimulatorPopulateAreaBotAIProbe*>(botEntry->ai.get());
     WorldSession* const botSession =
         new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
-    botSession->SetSessionPolicy(&sPlayerBotMgr);
-    botSession->SetSessionOwnedContext(botContext);
+    botSession->SetSessionPolicy(&botManager);
+    botSession->SetSessionOwnedContext(botEntry);
     sWorld.AddSessionToSessionsMap(botSession);
 
     bool const botSessionRegistered = sWorld.FindSession(botAccount) == botSession;
@@ -47740,8 +47781,38 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             findMoney(botGuid, persistedMoney) && persistedMoney == expectedMoney;
     }
 
-    bool const botRetired = retireSession(botAccount, true, botContext) &&
+    bool const botManagerRegistered = botManager.HasManagedBot(botGuid) &&
+        botEntry->playerGUID == botGuid && botEntry->accountId == botAccount &&
+        botEntry->ai.get() == botAI && botEntry->ai->botEntry == botEntry.get() &&
+        botEntry->state == PB_STATE_LOADING;
+    if (botPlayerLoaded)
+        botManager.MarkRuntimeBotOnline(botEntry);
+    bool const botManagerOnline = botManager.HasManagedBot(botGuid) &&
+        botEntry->state == PB_STATE_ONLINE && botManager.GetStats().onlineCount == 1;
+    botSession->RequestSessionOwnedRemoval();
+    bool const botRemovalRequested = botEntry->requestRemoval;
+    botManager.UpdateManagedBotsOnce();
+    bool const botManagerEntryRemoved = !botManager.HasManagedBot(botGuid);
+    bool const botManagerOffline = botEntry->state == PB_STATE_OFFLINE &&
+        !botEntry->requestRemoval && botManager.GetStats().onlineCount == 0;
+    bool const botPlayerDetached = botSession->GetPlayer() == nullptr &&
+        botAI->me == nullptr &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
+    bool const botContextRetained = botSession->HasSessionOwnedContext() &&
+        botSession->IsSessionOwnedContextOffline() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    botEntry.reset();
+    bool const botSessionOwnsContext = !botEntryLifetime.expired() &&
+        botEntryLifetime.use_count() == 1 &&
+        botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    sWorld.UpdateSessions(0);
+    bool const botSessionRetired = sWorld.FindSession(botAccount) == nullptr;
+    bool const botEntryReleased = botEntryLifetime.expired();
+    bool const botRetired = botManagerRegistered && botManagerOnline &&
+        botRemovalRequested && botManagerEntryRemoved && botManagerOffline &&
+        botPlayerDetached && botContextRetained && botSessionOwnsContext &&
+        botSessionRetired && botEntryReleased;
 
     // Exercise the later invalid-taxi fallback after the real production
     // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
@@ -47928,7 +47999,11 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     bool const passed = botSessionRegistered && botLoginQueued &&
         botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
-        botLoginObserved && botSavePolicyApplied && botSaveSemantics && botRetired &&
+        botLoginObserved && botSavePolicyApplied && botSaveSemantics &&
+        botManagerRegistered && botManagerOnline && botRemovalRequested &&
+        botManagerEntryRemoved && botManagerOffline && botPlayerDetached &&
+        botContextRetained && botSessionOwnsContext && botSessionRetired &&
+        botEntryReleased && botRetired &&
         taxiSessionRegistered && taxiLoginQueued && taxiLoginCallbackCompleted &&
         taxiBeforeAddObserved && taxiFallbackObserved && taxiLoginObserved && taxiRetired &&
         ordinarySessionRegistered && ordinaryLoginQueued &&
@@ -47944,11 +48019,16 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
              botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
              botSavePolicyApplied ? 1u : 0u, botSaveSemantics ? 1u : 0u,
+             botManagerRegistered ? 1u : 0u, botManagerOnline ? 1u : 0u,
+             botRemovalRequested ? 1u : 0u, botManagerEntryRemoved ? 1u : 0u,
+             botManagerOffline ? 1u : 0u, botPlayerDetached ? 1u : 0u,
+             botContextRetained ? 1u : 0u, botSessionOwnsContext ? 1u : 0u,
+             botSessionRetired ? 1u : 0u, botEntryReleased ? 1u : 0u,
              botRetired ? 1u : 0u, taxiSessionRegistered ? 1u : 0u,
              taxiLoginQueued ? 1u : 0u, taxiLoginCallbackCompleted ? 1u : 0u,
              taxiBeforeAddObserved ? 1u : 0u, taxiFallbackObserved ? 1u : 0u,

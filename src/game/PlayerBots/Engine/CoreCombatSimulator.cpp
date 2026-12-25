@@ -48459,10 +48459,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botLoginObserved && botSavePolicyApplied && botSaveSemantics &&
         botManagerRegistered && botManagerOnline && botRemovalRequested &&
         creatorAddAccepted && creatorSessionRegistered && creatorPlayerLoaded &&
-        creatorLoginObserved && creatorManagerOnline && creatorRemovalRequested &&
-        creatorManagerEntryRemoved && creatorManagerOffline && creatorPlayerDetached &&
-        creatorContextRetained && creatorSessionOwnsContext &&
-        creatorSessionRetired && creatorEntryReleased && creatorBotRetired &&
+        creatorLoginObserved && creatorManagerOnline &&
+        creatorOffMapReplacementCleanupPassed && creatorBotRetired &&
         botManagerEntryRemoved && botManagerOffline && botPlayerDetached &&
         botContextRetained && botSessionOwnsContext && botSessionRetired &&
         botEntryReleased && botRetired &&
@@ -48481,7 +48479,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botAddAccepted=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u factoryAddAccepted=%u factorySessionRegistered=%u factoryPlayerLoaded=%u factoryLoginObserved=%u factoryManagerOnline=%u factoryRemovalRequested=%u factoryManagerEntryRemoved=%u factoryManagerOffline=%u factoryPlayerDetached=%u factoryContextRetained=%u factorySessionOwnsContext=%u factorySessionRetired=%u factoryEntryReleased=%u factoryBotRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botAddAccepted=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u factoryAddAccepted=%u factorySessionRegistered=%u factoryPlayerLoaded=%u factoryLoginObserved=%u factoryManagerOnline=%u factoryOffMapSourceDetached=%u factoryRemovalRequested=%u factoryReplacementRegistered=%u factoryReplacementContextNotTransferred=%u factoryPlayerDestroyed=%u factoryOwnerRetained=%u factoryManagerEntryRemoved=%u factoryManagerOffline=%u factoryEntryOnlyOwner=%u factoryReplacementSessionRetired=%u factoryEntryReleased=%u factoryBotRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botAddAccepted ? 1u : 0u,
              botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
@@ -48498,13 +48496,16 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              creatorPlayerLoaded ? 1u : 0u,
              creatorLoginObserved ? 1u : 0u,
              creatorManagerOnline ? 1u : 0u,
+             creatorPlayerDetachedFromMap ? 1u : 0u,
              creatorRemovalRequested ? 1u : 0u,
+             creatorReplacementRegistered ? 1u : 0u,
+             creatorReplacementContextNotTransferred ? 1u : 0u,
+             creatorPlayerDetached ? 1u : 0u,
+             creatorEntryRetainedForManagerCleanup ? 1u : 0u,
              creatorManagerEntryRemoved ? 1u : 0u,
              creatorManagerOffline ? 1u : 0u,
-             creatorPlayerDetached ? 1u : 0u,
-             creatorContextRetained ? 1u : 0u,
-             creatorSessionOwnsContext ? 1u : 0u,
-             creatorSessionRetired ? 1u : 0u,
+             creatorEntryReleasedFromManager ? 1u : 0u,
+             creatorReplacementSessionRetired ? 1u : 0u,
              creatorEntryReleased ? 1u : 0u,
              creatorBotRetired ? 1u : 0u,
              taxiSessionRegistered ? 1u : 0u,

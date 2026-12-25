@@ -186,6 +186,8 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'creatorPlayerDetachedFromMap' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorRemovalRequested' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorReplacementRegistered' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorReplacementContextNotTransferred' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'missingPlayerReplacementRemovalRequested' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'creatorEntryRetainedForManagerCleanup' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorManagerEntryRemoved' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorManagerOffline' <<<"$database_session_fixture_block" ||

@@ -48221,9 +48221,12 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     bool const creatorReplacementRegistered =
         sWorld.FindSession(creatorAccount) == creatorReplacementSession;
+    bool const creatorReplacementContextNotTransferred =
+        creatorReplacementRegistered &&
+        !creatorReplacementSession->HasSessionOwnedContext();
     bool const creatorRemovalRequested =
         creatorEntry->requestRemoval &&
-        !creatorReplacementSession->HasSessionOwnedContext();
+        creatorReplacementContextNotTransferred;
     bool const creatorPlayerDetached =
         creatorReplacementRegistered &&
         sObjectAccessor.FindPlayer(creatorPlayerGuid) == nullptr &&
@@ -48255,7 +48258,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              creatorPlayerDetachedFromMap ? 1u : 0u,
              creatorRemovalRequested ? 1u : 0u,
              creatorReplacementRegistered ? 1u : 0u,
-             !creatorReplacementSession->HasSessionOwnedContext() ? 1u : 0u,
+             creatorReplacementContextNotTransferred ? 1u : 0u,
              creatorPlayerDetached ? 1u : 0u,
              creatorEntryRetainedForManagerCleanup ? 1u : 0u,
              creatorManagerEntryRemoved ? 1u : 0u,

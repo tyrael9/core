@@ -230,7 +230,7 @@ WorldSession* World::FindSession(uint32 accountId) const
 }
 
 /// Remove a given session by its accountId
-bool World::RemoveSession(uint32 accountId)
+bool World::RemoveSession(uint32 accountId, bool forSessionReplacement)
 {
     // Find the session, kick the user, but we can't delete session at this moment to prevent iterator invalidation
     SessionMap::const_iterator itr = m_sessions.find(accountId);
@@ -240,7 +240,7 @@ bool World::RemoveSession(uint32 accountId)
         if (itr->second->PlayerLoading())
             return false;
 
-        itr->second->KickPlayer();
+        itr->second->KickPlayer(forSessionReplacement);
     }
 
     return true;
@@ -268,7 +268,7 @@ void World::AddSession_(WorldSession* s)
 
     // kick already loaded player with same account (if any) and remove session
     // if player is in loading and want to load again, return
-    if (!RemoveSession(s->GetAccountId()))
+    if (!RemoveSession(s->GetAccountId(), true))
     {
         s->KickPlayer();
         delete s;                                           // session not added yet in session list, so not listed in queue

@@ -988,11 +988,12 @@ void WorldSession::LogoutPlayer(bool Save)
 }
 
 // Kick a player out of the World
-void WorldSession::KickPlayer()
+void WorldSession::KickPlayer(bool forSessionReplacement)
 {
     if (m_socket)
         m_socket->CloseSocket();
-    else if (HasSessionOwnedContext() && !IsSessionOwnedContextOffline())
+    else if (!forSessionReplacement && HasSessionOwnedContext() &&
+             !IsSessionOwnedContextOffline())
         RequestSessionOwnedRemoval();
 }
 

@@ -298,6 +298,11 @@ if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fix
    ! grep -Fq 'replacementTransferredMaster' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementAlreadyOnlineNoReAdd' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'if (!RemoveSession(s->GetAccountId(), true))' <<<"$world_add_session_block" ||
+   ! grep -Fq 'bool World::RemoveSession(uint32 accountId, bool forSessionReplacement)' "$world_source" ||
+   ! grep -Fq 'itr->second->KickPlayer(forSessionReplacement);' "$world_source" ||
+   ! grep -Fq 'void WorldSession::KickPlayer(bool forSessionReplacement)' "$world_session_source" ||
+   ! grep -Fq '!forSessionReplacement && HasSessionOwnedContext()' "$world_session_source" ||
    ! grep -Fq '!old->second->ForcePlayerLogoutDelay(true)' <<<"$world_add_session_block" ||
    ! grep -Fq 'SetDisconnectedSession();' <<<"$force_player_logout_block" ||
    ! grep -Fq 'alreadyOnline = true;' "$character_handler_source" ||
@@ -328,6 +333,10 @@ if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* re
    ! grep -Fq 'botReplacementSamePlayer' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementMapPreserved' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementSavePolicyPreserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementRemovalNotRequested' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'bool const botReplacementRemovalNotRequested =' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementRemovalNotRequested && botOldSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'removalNotRequested=%u' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementManagerStillOnline' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementHandoffPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementNullDestinationRejected' <<<"$database_session_fixture_block" ||

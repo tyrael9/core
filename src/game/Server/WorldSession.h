@@ -288,7 +288,7 @@ class WorldSession
         }
 
         void LogoutPlayer(bool Save);
-        void KickPlayer();
+        void KickPlayer(bool forSessionReplacement = false);
 
         // Session can be safely deleted if returns false
         bool ForcePlayerLogoutDelay(bool forSessionReplacement = false);

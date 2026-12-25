@@ -48052,6 +48052,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botEntry->state == PB_STATE_ONLINE &&
         botManager.GetStats().onlineCount == 1 &&
         botManager.GetStats().loadingCount == 0;
+    bool const botReplacementRemovalNotRequested =
+        !botEntry->requestRemoval;
     botManager.RemoveTempBot(botAccount);
     sWorld.UpdateSessions(0);
     bool const botOldSessionRetired =
@@ -48065,9 +48067,9 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botReplacementContextTransferred && botReplacementSamePlayer &&
         botReplacementMapPreserved && botReplacementMasterTransferred &&
         botReplacementSavePolicyPreserved && botReplacementManagerStillOnline &&
-        botOldSessionRetired;
+        botReplacementRemovalNotRequested && botOldSessionRetired;
     sLog.Out(LOG_BASIC, botReplacementHandoffPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] Bot replacement-Session handoff: registered=%u oldDisconnected=%u oldRetainedPlayer=%u oldRetainedContext=%u replacementPinned=%u loginQueued=%u loginCallback=%u oldDetached=%u contextTransferred=%u samePlayer=%u mapPreserved=%u masterTransferred=%u savePolicyPreserved=%u managerStillOnline=%u oldSessionRetired=%u.",
+             "[PartyBotSimulator] Bot replacement-Session handoff: registered=%u oldDisconnected=%u oldRetainedPlayer=%u oldRetainedContext=%u replacementPinned=%u loginQueued=%u loginCallback=%u oldDetached=%u contextTransferred=%u samePlayer=%u mapPreserved=%u masterTransferred=%u savePolicyPreserved=%u managerStillOnline=%u removalNotRequested=%u oldSessionRetired=%u.",
              botReplacementRegistered ? 1u : 0u,
              botOldSessionDisconnected ? 1u : 0u,
              botOldSessionRetainedPlayer ? 1u : 0u,
@@ -48082,6 +48084,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              botReplacementMasterTransferred ? 1u : 0u,
              botReplacementSavePolicyPreserved ? 1u : 0u,
              botReplacementManagerStillOnline ? 1u : 0u,
+             botReplacementRemovalNotRequested ? 1u : 0u,
              botOldSessionRetired ? 1u : 0u);
 
     // Repeat the live in-world handoff with a genuine connected local stream

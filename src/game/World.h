@@ -677,7 +677,7 @@ class World
         SessionMap GetAllSessions() { return m_sessions; }
         WorldSession* FindSession(uint32 accountId) const;
         void AddSession(WorldSession* session);
-        bool RemoveSession(uint32 accountId);
+        bool RemoveSession(uint32 accountId, bool forSessionReplacement = false);
         // Get the number of current active sessions
         void UpdateMaxSessionCounters();
         uint32 GetActiveAndQueuedSessionCount() const { return m_sessions.size(); }

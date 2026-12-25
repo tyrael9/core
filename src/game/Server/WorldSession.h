@@ -291,7 +291,7 @@ class WorldSession
         void KickPlayer();
 
         // Session can be safely deleted if returns false
-        bool ForcePlayerLogoutDelay();
+        bool ForcePlayerLogoutDelay(bool forSessionReplacement = false);
 
         void DoLootRelease(ObjectGuid lguid);
 
@@ -314,6 +314,7 @@ class WorldSession
         bool HasSessionOwnedContext() const { return static_cast<bool>(m_sessionOwnedContext); }
         bool IsSessionOwnedContextOffline() const;
         void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
+        bool TransferSessionOwnedContextTo(WorldSession* replacement);
         void RequestSessionOwnedRemoval();
         void SetSessionPolicy(WorldSessionPolicy const* policy);
         bool CanSavePlayerData() const;

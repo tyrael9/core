@@ -444,7 +444,18 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
         }
 
         alreadyOnline = true;
-        pCurrChar->GetSession()->SetPlayer(nullptr);
+        WorldSession* oldSession = pCurrChar->GetSession();
+        if (!oldSession->TransferSessionOwnedContextTo(this))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                     "[CRASH] Unable to transfer Session-owned context during replacement login for character guid %u",
+                     playerGuid.GetCounter());
+            KickPlayer();
+            delete holder;
+            m_playerLoading = false;
+            return;
+        }
+        oldSession->SetPlayer(nullptr);
         pCurrChar->SetSession(this);
 
         // Need to attach packet bcaster to the new socket

@@ -293,7 +293,7 @@ void World::AddSession_(WorldSession* s)
             s->SetPreviousPlayedTime(old->second->GetConsecutivePlayTime(time(nullptr)));
 
             // player is not kept in world so session can be deleted
-            if (!old->second->ForcePlayerLogoutDelay())
+            if (!old->second->ForcePlayerLogoutDelay(true))
                 delete old->second;
         }
         else

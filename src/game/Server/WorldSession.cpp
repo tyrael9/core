@@ -122,6 +122,21 @@ void WorldSession::SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>
     m_sessionOwnedContext = context;
 }
 
+bool WorldSession::TransferSessionOwnedContextTo(WorldSession* replacement)
+{
+    if (!replacement || replacement == this || replacement->m_sessionOwnedContext)
+        return false;
+
+    if (!m_sessionOwnedContext)
+        return true;
+
+    if (m_sessionOwnedContext->IsOffline())
+        return false;
+
+    replacement->m_sessionOwnedContext = std::move(m_sessionOwnedContext);
+    return true;
+}
+
 void WorldSession::RequestSessionOwnedRemoval()
 {
     if (m_sessionOwnedContext)
@@ -505,13 +520,28 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 timeLeftInSecond
 #endif
 }
 
-bool WorldSession::ForcePlayerLogoutDelay()
+bool WorldSession::ForcePlayerLogoutDelay(bool forSessionReplacement)
 {
     if (!sWorld.IsStopped() && GetPlayer() && GetPlayer()->FindMap() && GetPlayer()->IsInWorld())
     {
         if (HasSessionOwnedContext())
         {
-            // Session-owned AI must leave the Group when its session is forcibly logged out.
+            // During an account replacement, keep the live Player and its active
+            // generic AI context until the replacement login can atomically take
+            // ownership. Ordinary socket loss retains the existing immediate Bot
+            // retirement behavior.
+            if (forSessionReplacement && !IsSessionOwnedContextOffline())
+            {
+                sLog.Player(this, LOG_CHAR, "LostSocket", LOG_LVL_BASIC, "Session-owned context handoff");
+                SetDisconnectedSession();
+                m_disconnectTimer = 120000;
+                GetPlayer()->OnDisconnected();
+                if (CanSavePlayerData())
+                    GetPlayer()->SaveToDB();
+                return true;
+            }
+
+            // Session-owned AI must leave the Group when it is forcibly logged out.
             GetPlayer()->RemoveFromGroup();
         }
         else if (sWorld.getConfig(CONFIG_BOOL_FORCE_LOGOUT_DELAY))

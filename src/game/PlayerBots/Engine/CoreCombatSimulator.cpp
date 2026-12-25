@@ -47940,6 +47940,105 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             findMoney(botGuid, persistedMoney) && persistedMoney == expectedMoney;
     }
 
+    // Reconnect the live DB-backed Bot through World::AddSession() and the
+    // production alreadyOnline callback. The old Session keeps its active
+    // SessionOwnedAIContext until CharacterHandler transfers it to the new one.
+    WorldSession* botCurrentSession = botSession;
+    Map* const botMapBeforeReconnect = botPlayer ? botPlayer->FindMap() : nullptr;
+    uint64 const botBindingBeforeReconnect = botPlayer
+        ? botPlayer->GetMapBindingGeneration() : 0u;
+    MasterPlayer* const botMasterBeforeReconnect = botSession->GetMasterPlayer();
+    botManager.AddTempBot(botAccount, 20000);
+    sWorld.SetSessionPolicyProvider(&botManager);
+    WorldSession* const botReplacementSession =
+        new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    sWorld.AddSession(botReplacementSession);
+    sWorld.UpdateSessions(0);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const botReplacementRegistered =
+        sWorld.FindSession(botAccount) == botReplacementSession;
+    bool const botOldSessionDisconnected =
+        botReplacementRegistered && !botSession->IsConnected();
+    bool const botOldSessionRetainedPlayer =
+        botOldSessionDisconnected && botSession->GetPlayer() == botPlayer &&
+        botPlayer && botPlayer->GetSession() == botSession &&
+        botPlayer->FindMap() == botMapBeforeReconnect &&
+        botPlayer->GetMapBindingGeneration() == botBindingBeforeReconnect;
+    bool const botOldSessionRetainedContext =
+        botOldSessionRetainedPlayer && botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    bool const botReplacementPinned =
+        botReplacementRegistered && botReplacementSession->ShouldKeepSessionAlive();
+    bool const botReplacementLoginQueued = botReplacementPinned &&
+        botReplacementSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid));
+    bool const botReplacementLoginCallback =
+        botReplacementLoginQueued &&
+        PumpDatabaseLoginResultQueue(botReplacementSession, 20000);
+    bool const botOldSessionDetached =
+        botReplacementLoginCallback && botSession->GetPlayer() == nullptr &&
+        !botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == nullptr;
+    bool const botReplacementContextTransferred =
+        botReplacementLoginCallback &&
+        botReplacementSession->HasSessionOwnedContext() &&
+        botReplacementSession->GetSessionOwnedAI() == botAI &&
+        botAI->me == botPlayer;
+    bool const botReplacementSamePlayer =
+        botReplacementLoginCallback &&
+        botReplacementSession->GetPlayer() == botPlayer &&
+        botPlayer->GetSession() == botReplacementSession &&
+        botPlayer->AI() == botAI &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == botPlayer;
+    bool const botReplacementMapPreserved =
+        botReplacementSamePlayer && botPlayer->FindMap() == botMapBeforeReconnect &&
+        botPlayer->GetMapBindingGeneration() == botBindingBeforeReconnect &&
+        botPlayer->GetMap() ==
+            sMapMgr.FindMap(botPlayer->GetMapId(), botPlayer->GetInstanceId());
+    bool const botReplacementMasterTransferred =
+        botReplacementLoginCallback && botMasterBeforeReconnect &&
+        botSession->GetMasterPlayer() == nullptr &&
+        botReplacementSession->GetMasterPlayer() == botMasterBeforeReconnect;
+    bool const botReplacementSavePolicyPreserved =
+        botReplacementSession->CanSavePlayerData() == false &&
+        botPlayer->IsSavingDisabled();
+    bool const botReplacementManagerStillOnline =
+        botManager.HasManagedBot(botGuid) &&
+        botEntry->state == PB_STATE_ONLINE &&
+        botManager.GetStats().onlineCount == 1 &&
+        botManager.GetStats().loadingCount == 0;
+    botManager.RemoveTempBot(botAccount);
+    sWorld.UpdateSessions(0);
+    bool const botOldSessionRetired =
+        sWorld.FindSession(botAccount) == botReplacementSession;
+    botCurrentSession = botReplacementSession;
+    bool const botReplacementHandoffPassed =
+        botReplacementRegistered && botOldSessionDisconnected &&
+        botOldSessionRetainedPlayer && botOldSessionRetainedContext &&
+        botReplacementPinned && botReplacementLoginQueued &&
+        botReplacementLoginCallback && botOldSessionDetached &&
+        botReplacementContextTransferred && botReplacementSamePlayer &&
+        botReplacementMapPreserved && botReplacementMasterTransferred &&
+        botReplacementSavePolicyPreserved && botReplacementManagerStillOnline &&
+        botOldSessionRetired;
+    sLog.Out(LOG_BASIC, botReplacementHandoffPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot replacement-Session handoff: registered=%u oldDisconnected=%u oldRetainedPlayer=%u oldRetainedContext=%u replacementPinned=%u loginQueued=%u loginCallback=%u oldDetached=%u contextTransferred=%u samePlayer=%u mapPreserved=%u masterTransferred=%u savePolicyPreserved=%u managerStillOnline=%u oldSessionRetired=%u.",
+             botReplacementRegistered ? 1u : 0u,
+             botOldSessionDisconnected ? 1u : 0u,
+             botOldSessionRetainedPlayer ? 1u : 0u,
+             botOldSessionRetainedContext ? 1u : 0u,
+             botReplacementPinned ? 1u : 0u,
+             botReplacementLoginQueued ? 1u : 0u,
+             botReplacementLoginCallback ? 1u : 0u,
+             botOldSessionDetached ? 1u : 0u,
+             botReplacementContextTransferred ? 1u : 0u,
+             botReplacementSamePlayer ? 1u : 0u,
+             botReplacementMapPreserved ? 1u : 0u,
+             botReplacementMasterTransferred ? 1u : 0u,
+             botReplacementSavePolicyPreserved ? 1u : 0u,
+             botReplacementManagerStillOnline ? 1u : 0u,
+             botOldSessionRetired ? 1u : 0u);
+
     bool const botManagerRegistered = botManager.HasManagedBot(botGuid) &&
         botEntry->playerGUID == botGuid && botEntry->accountId == botAccount &&
         botEntry->ai.get() == botAI && botEntry->ai->botEntry == botEntry.get() &&
@@ -47947,27 +48046,28 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botManagerOnline = botManager.HasManagedBot(botGuid) &&
         botEntry->state == PB_STATE_ONLINE && botManager.GetStats().onlineCount == 1 &&
         botManager.GetStats().loadingCount == 0;
-    botSession->RequestSessionOwnedRemoval();
+    botCurrentSession->RequestSessionOwnedRemoval();
     bool const botRemovalRequested = botEntry->requestRemoval;
     botManager.UpdateManagedBotsOnce();
     bool const botManagerEntryRemoved = !botManager.HasManagedBot(botGuid);
     bool const botManagerOffline = botEntry->state == PB_STATE_OFFLINE &&
         !botEntry->requestRemoval && botManager.GetStats().onlineCount == 0;
-    bool const botPlayerDetached = botSession->GetPlayer() == nullptr &&
+    bool const botPlayerDetached = botCurrentSession->GetPlayer() == nullptr &&
         botAI->me == nullptr &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
-    bool const botContextRetained = botSession->HasSessionOwnedContext() &&
-        botSession->IsSessionOwnedContextOffline() &&
-        botSession->GetSessionOwnedAI() == botAI;
+    bool const botContextRetained = botCurrentSession->HasSessionOwnedContext() &&
+        botCurrentSession->IsSessionOwnedContextOffline() &&
+        botCurrentSession->GetSessionOwnedAI() == botAI;
     botEntry.reset();
     bool const botSessionOwnsContext = !botEntryLifetime.expired() &&
         botEntryLifetime.use_count() == 1 &&
-        botSession->HasSessionOwnedContext() &&
-        botSession->GetSessionOwnedAI() == botAI;
+        botCurrentSession->HasSessionOwnedContext() &&
+        botCurrentSession->GetSessionOwnedAI() == botAI;
     sWorld.UpdateSessions(0);
     bool const botSessionRetired = sWorld.FindSession(botAccount) == nullptr;
     bool const botEntryReleased = botEntryLifetime.expired();
-    bool const botRetired = botManagerRegistered && botManagerOnline &&
+    bool const botRetired = botReplacementHandoffPassed &&
+        botManagerRegistered && botManagerOnline &&
         botRemovalRequested && botManagerEntryRemoved && botManagerOffline &&
         botPlayerDetached && botContextRetained && botSessionOwnsContext &&
         botSessionRetired && botEntryReleased;

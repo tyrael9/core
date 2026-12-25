@@ -44,7 +44,7 @@ player_bot_ai_session_loaded_block="$(sed -n '/^bool PlayerBotAI::OnSessionLoade
 database_population_ai_block="$(sed -n '/^class SimulatorPopulateAreaBotAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 database_login_pump_block="$(sed -n '/^bool PumpDatabaseLoginResultQueue(/,/^bool RunDatabaseBackedSessionLoginSmokeTest()/p' "$core_combat_simulator_source")"
 world_add_session_block="$(sed -n '/^void World::AddSession_(WorldSession\* s)/,/^void World::UpdateSessions(uint32 diff)/p' "$world_source")"
-force_player_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^bool WorldSession::Update(PacketFilter& updater)/p' "$world_session_source")"
+force_player_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay(/,/^bool WorldSession::Update(PacketFilter& updater)/p' "$world_session_source")"
 player_add_to_world_block="$(sed -n '/^void Player::AddToWorld()/,/^void Player::RemoveFromWorld()/p' "$player_source")"
 if ! grep -Fq 'void OnPlayerLogin() override' <<<"$session_owned_ai_probe_block" ||
    ! grep -Fq 'me->GetSession()->HasSessionOwnedContext()' <<<"$session_owned_ai_probe_block" ||
@@ -239,7 +239,7 @@ if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fix
    ! grep -Fq 'replacementTransferredMaster' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementAlreadyOnlineNoReAdd' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'replacementRetired' <<<"$database_session_fixture_block" ||
-   ! grep -Fq '!old->second->ForcePlayerLogoutDelay()' <<<"$world_add_session_block" ||
+   ! grep -Fq '!old->second->ForcePlayerLogoutDelay(true)' <<<"$world_add_session_block" ||
    ! grep -Fq 'SetDisconnectedSession();' <<<"$force_player_logout_block" ||
    ! grep -Fq 'alreadyOnline = true;' "$character_handler_source" ||
    ! grep -Fq 'pCurrChar->GetSession()->SetPlayer(nullptr);' "$character_handler_source" ||
@@ -250,6 +250,24 @@ if ! grep -Fq 'sWorld.AddSession(replacementSession);' <<<"$database_session_fix
     exit 1
 fi
 echo "[CoreBoundary] PASS: replacement WorldSession reattaches the same online Player through alreadyOnline and retires the disconnected old Session."
+
+# A session-owned Bot context must remain live on an account replacement and
+# move exactly once to the replacement Session before the Player is rebound.
+if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* replacement)' "$world_session_source" ||
+   ! grep -Fq 'replacement->m_sessionOwnedContext = std::move(m_sessionOwnedContext);' "$world_session_source" ||
+   ! grep -Fq 'if (forSessionReplacement && !IsSessionOwnedContextOffline())' "$world_session_source" ||
+   ! grep -Fq 'ForcePlayerLogoutDelay(bool forSessionReplacement = false);' "$world_session_header" ||
+   ! grep -Fq 'oldSession->TransferSessionOwnedContextTo(this)' "$character_handler_source" ||
+   ! grep -Fq 'botReplacementContextTransferred' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementSamePlayer' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementMapPreserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementSavePolicyPreserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementManagerStillOnline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementHandoffPassed' <<<"$database_session_fixture_block"; then
+    echo "::error::Bot replacement-Session handoff must preserve the active generic context, transfer it exactly once, retain the same Player/Map binding and keep Manager/save policy ownership coherent."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: real DB-backed Bot alreadyOnline replacement transfers SessionOwnedAIContext, keeps Player/Map identity and preserves Manager/save-policy ownership."
 
 
 

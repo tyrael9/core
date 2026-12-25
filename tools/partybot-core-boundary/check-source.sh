@@ -206,6 +206,20 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'noPlayerReplacementSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'noPlayerEntryReleased' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'noPlayerReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextOldSessionRegistered' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextSourceOffline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextOldSessionNotPinned' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextReplacementRegistered' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextReplacementPinned' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextReplacementHasNoContext' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextRemovalNotRequested' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextOldSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextManagerEntryRetained' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextManagerRemainsOffline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextReplacementSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextEntryReleased' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'Bot inactive-context replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot no-Player replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorEntryLifetime.expired()' <<<"$database_session_fixture_block"; then
     echo "::error::AddBot(PlayerBotAI*) must allocate a real Bot Player, then off-Map Session replacement must request owner retirement, delete the Player, retire the Manager entry and clean the replacement Session."

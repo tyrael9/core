@@ -48356,6 +48356,115 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              noPlayerReplacementSessionRetired ? 1u : 0u,
              noPlayerEntryReleased ? 1u : 0u);
 
+    // Exercise replacement when the old Session's context is already Offline.
+    // The retired context must not request a second Manager removal, and the
+    // Manager's offline entry must remain authoritative after Session cleanup.
+    uint32 const inactiveContextGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const inactiveContextAccount = creatorAccount + 18u;
+    SimulatorPlayerCreatorAI* const inactiveContextAI =
+        new SimulatorPlayerCreatorAI(
+            start->mapId, populationTargetInstance,
+            start->positionX, start->positionY, start->positionZ, 0.0f);
+    std::shared_ptr<PlayerBotEntry> inactiveContextEntry =
+        botManager.RegisterRuntimeBot(
+            inactiveContextGuid, inactiveContextAccount, inactiveContextAI);
+    std::weak_ptr<PlayerBotEntry> inactiveContextEntryLifetime(
+        inactiveContextEntry);
+    botManager.OnBotLogin(inactiveContextEntry.get());
+    ++botManager.GetStats().onlineCount;
+    botManager.OnBotLogout(inactiveContextEntry.get());
+    --botManager.GetStats().onlineCount;
+
+    WorldSession* const inactiveContextOldSession =
+        new WorldSession(inactiveContextAccount, nullptr, SEC_PLAYER, 0,
+                         LOCALE_enUS);
+    inactiveContextOldSession->SetSessionPolicy(&botManager);
+    inactiveContextOldSession->SetSessionOwnedContext(inactiveContextEntry);
+    sWorld.AddSessionToSessionsMap(inactiveContextOldSession);
+    bool const inactiveContextOldSessionRegistered =
+        sWorld.FindSession(inactiveContextAccount) ==
+        inactiveContextOldSession;
+    bool const inactiveContextSourceOffline =
+        inactiveContextOldSessionRegistered &&
+        inactiveContextOldSession->GetPlayer() == nullptr &&
+        inactiveContextOldSession->HasSessionOwnedContext() &&
+        inactiveContextOldSession->GetSessionOwnedAI() == inactiveContextAI &&
+        inactiveContextOldSession->IsSessionOwnedContextOffline();
+    bool const inactiveContextOldSessionNotPinned =
+        inactiveContextOldSessionRegistered &&
+        !inactiveContextOldSession->ShouldKeepSessionAlive();
+
+    botManager.AddTempBot(inactiveContextAccount, 20000);
+    sWorld.SetSessionPolicyProvider(&botManager);
+    WorldSession* const inactiveContextReplacementSession =
+        new WorldSession(inactiveContextAccount, nullptr, SEC_PLAYER, 0,
+                         LOCALE_enUS);
+    sWorld.AddSession(inactiveContextReplacementSession);
+    sWorld.UpdateSessions(0);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const inactiveContextReplacementRegistered =
+        sWorld.FindSession(inactiveContextAccount) ==
+        inactiveContextReplacementSession;
+    bool const inactiveContextReplacementPinned =
+        inactiveContextReplacementRegistered &&
+        inactiveContextReplacementSession->ShouldKeepSessionAlive();
+    bool const inactiveContextReplacementHasNoContext =
+        inactiveContextReplacementRegistered &&
+        !inactiveContextReplacementSession->HasSessionOwnedContext();
+    bool const inactiveContextRemovalNotRequested =
+        !inactiveContextEntry->requestRemoval;
+    bool const inactiveContextOldSessionRetired =
+        inactiveContextReplacementRegistered &&
+        inactiveContextEntryLifetime.use_count() == 2 &&
+        inactiveContextEntry->ai.get() == inactiveContextAI;
+    bool const inactiveContextManagerEntryRetained =
+        botManager.HasManagedBot(inactiveContextGuid) &&
+        botManager.FindManagedBot(inactiveContextGuid) == inactiveContextEntry &&
+        inactiveContextEntry->state == PB_STATE_OFFLINE;
+    botManager.UpdateManagedBotsOnce();
+    bool const inactiveContextManagerRemainsOffline =
+        botManager.HasManagedBot(inactiveContextGuid) &&
+        inactiveContextEntry->state == PB_STATE_OFFLINE &&
+        !inactiveContextEntry->requestRemoval &&
+        botManager.GetStats().onlineCount == 0;
+
+    botManager.RemoveTempBot(inactiveContextAccount);
+    sWorld.UpdateSessions(0);
+    bool const inactiveContextReplacementSessionRetired =
+        sWorld.FindSession(inactiveContextAccount) == nullptr;
+    botManager.RemoveRuntimeBot(inactiveContextGuid);
+    inactiveContextEntry.reset();
+    bool const inactiveContextEntryReleased =
+        inactiveContextEntryLifetime.expired();
+    bool const inactiveContextReplacementCleanupPassed =
+        inactiveContextOldSessionRegistered && inactiveContextSourceOffline &&
+        inactiveContextOldSessionNotPinned &&
+        inactiveContextReplacementRegistered &&
+        inactiveContextReplacementPinned &&
+        inactiveContextReplacementHasNoContext &&
+        inactiveContextRemovalNotRequested &&
+        inactiveContextOldSessionRetired &&
+        inactiveContextManagerEntryRetained &&
+        inactiveContextManagerRemainsOffline &&
+        inactiveContextReplacementSessionRetired &&
+        inactiveContextEntryReleased;
+    sLog.Out(LOG_BASIC, inactiveContextReplacementCleanupPassed
+                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot inactive-context replacement cleanup: oldSessionRegistered=%u sourceContextOffline=%u oldSessionNotPinned=%u replacementRegistered=%u replacementPinned=%u replacementHasNoContext=%u removalNotRequested=%u oldSessionRetired=%u managerEntryRetained=%u managerRemainsOffline=%u replacementSessionRetired=%u entryReleased=%u.",
+             inactiveContextOldSessionRegistered ? 1u : 0u,
+             inactiveContextSourceOffline ? 1u : 0u,
+             inactiveContextOldSessionNotPinned ? 1u : 0u,
+             inactiveContextReplacementRegistered ? 1u : 0u,
+             inactiveContextReplacementPinned ? 1u : 0u,
+             inactiveContextReplacementHasNoContext ? 1u : 0u,
+             inactiveContextRemovalNotRequested ? 1u : 0u,
+             inactiveContextOldSessionRetired ? 1u : 0u,
+             inactiveContextManagerEntryRetained ? 1u : 0u,
+             inactiveContextManagerRemainsOffline ? 1u : 0u,
+             inactiveContextReplacementSessionRetired ? 1u : 0u,
+             inactiveContextEntryReleased ? 1u : 0u);
+
     // Exercise the later invalid-taxi fallback after the real production
     // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
     // Eastern Kingdoms homebind to Orgrimmar. The invalid source taxi node
@@ -48548,6 +48657,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         creatorLoginObserved && creatorManagerOnline &&
         creatorOffMapReplacementCleanupPassed && creatorBotRetired &&
         noPlayerReplacementCleanupPassed &&
+        inactiveContextReplacementCleanupPassed &&
         botManagerEntryRemoved && botManagerOffline && botPlayerDetached &&
         botContextRetained && botSessionOwnsContext && botSessionRetired &&
         botEntryReleased && botRetired &&

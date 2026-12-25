@@ -151,7 +151,7 @@ echo "[CoreBoundary] PASS: real PlayerBotEntry Manager removal and final Session
 # The second production Bot entry point accepts an owned AI, allocates a fresh
 # Player GUID/account, stores the PlayerBotEntry, and delegates to AddBot(uint32).
 # PlayerCreatorAI then exercises the real SpawnNewPlayer Map/Player creation path.
-bot_manager_add_ai_block="$(sed -n '/^bool PlayerBotMgr::AddBot(PlayerBotAI\\* ai)/,/^}/p' "$playerbot_mgr_source")"
+bot_manager_add_ai_block="$(sed -n '/^bool PlayerBotMgr::AddBot(PlayerBotAI/,/^}/p' "$playerbot_mgr_source")"
 player_creator_ai_block="$(sed -n '/^class PlayerCreatorAI:/,/^};/p' "$player_bot_ai_header_source")"
 player_bot_spawn_block="$(sed -n '/^bool PlayerBotAI::SpawnNewPlayer(/,/^}/p' "$player_bot_ai_source")"
 simulator_creator_ai_block="$(sed -n '/^class SimulatorPlayerCreatorAI final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"

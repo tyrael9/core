@@ -47388,23 +47388,12 @@ public:
         entry->customBot = true;
         entry->state = PB_STATE_LOADING;
         m_bots[playerGuid] = entry;
-        ++m_stats.loadingCount;
         return entry;
     }
 
     bool HasManagedBot(uint64 playerGuid) const
     {
         return m_bots.find(playerGuid) != m_bots.end();
-    }
-
-    void MarkRuntimeBotOnline(std::shared_ptr<PlayerBotEntry> const& entry)
-    {
-        if (!entry)
-            return;
-        if (entry->state == PB_STATE_LOADING && m_stats.loadingCount)
-            --m_stats.loadingCount;
-        OnBotLogin(entry.get());
-        ++m_stats.onlineCount;
     }
 
     void UpdateManagedBotsOnce()
@@ -47732,15 +47721,21 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     std::weak_ptr<PlayerBotEntry> botEntryLifetime(botEntry);
     SimulatorPopulateAreaBotAIProbe* const botAI =
         static_cast<SimulatorPopulateAreaBotAIProbe*>(botEntry->ai.get());
-    WorldSession* const botSession =
-        new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
-    botSession->SetSessionPolicy(&botManager);
-    botSession->SetSessionOwnedContext(botEntry);
-    sWorld.AddSessionToSessionsMap(botSession);
 
-    bool const botSessionRegistered = sWorld.FindSession(botAccount) == botSession;
-    bool const botLoginQueued = botSessionRegistered &&
-        botSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid));
+    // Use the production AddBot(uint32) path to create and enqueue the Session.
+    // The test provider points at this disposable Manager only while World
+    // consumes the queued Session; that Session then retains the same policy.
+    sWorld.SetSessionPolicyProvider(&botManager);
+    bool const botAddAccepted = botManager.AddBot(botGuid);
+    sWorld.UpdateSessions(0);
+    WorldSession* const botSession = sWorld.FindSession(botAccount);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const botSessionRegistered = botAddAccepted && botSession &&
+        sWorld.FindSession(botAccount) == botSession;
+    botManager.UpdateManagedBotsOnce();
+    bool const botLoginQueued = botSessionRegistered && botSession->PlayerLoading() &&
+        botEntry->state == PB_STATE_ONLINE;
     bool const botLoginCallbackCompleted =
         botLoginQueued && PumpDatabaseLoginResultQueue(botSession, 20000);
     Player* const botPlayer = botLoginCallbackCompleted
@@ -47790,11 +47785,10 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botManagerRegistered = botManager.HasManagedBot(botGuid) &&
         botEntry->playerGUID == botGuid && botEntry->accountId == botAccount &&
         botEntry->ai.get() == botAI && botEntry->ai->botEntry == botEntry.get() &&
-        botEntry->state == PB_STATE_LOADING;
-    if (botPlayerLoaded)
-        botManager.MarkRuntimeBotOnline(botEntry);
+        botEntry->state == PB_STATE_ONLINE;
     bool const botManagerOnline = botManager.HasManagedBot(botGuid) &&
-        botEntry->state == PB_STATE_ONLINE && botManager.GetStats().onlineCount == 1;
+        botEntry->state == PB_STATE_ONLINE && botManager.GetStats().onlineCount == 1 &&
+        botManager.GetStats().loadingCount == 0;
     botSession->RequestSessionOwnedRemoval();
     bool const botRemovalRequested = botEntry->requestRemoval;
     botManager.UpdateManagedBotsOnce();
@@ -48003,7 +47997,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const wrongSessionRetired = retireSession(wrongSessionAccount, false,
         std::shared_ptr<SimulatorSessionOwnedContextProbe>());
 
-    bool const passed = botSessionRegistered && botLoginQueued &&
+    bool const passed = botAddAccepted && botSessionRegistered && botLoginQueued &&
         botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
         botLoginObserved && botSavePolicyApplied && botSaveSemantics &&
         botManagerRegistered && botManagerOnline && botRemovalRequested &&
@@ -48025,8 +48019,9 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
-             botSessionRegistered ? 1u : 0u, botLoginQueued ? 1u : 0u,
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botAddAccepted=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             botSessionRegistered ? 1u : 0u, botAddAccepted ? 1u : 0u,
+             botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
              botBeforeAddObserved ? 1u : 0u, botLoginObserved ? 1u : 0u,
              botSavePolicyApplied ? 1u : 0u, botSaveSemantics ? 1u : 0u,

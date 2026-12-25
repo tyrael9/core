@@ -18,6 +18,7 @@ follow_action_header="$ROOT/src/game/PlayerBots/Engine/FollowPartyMemberAction.h
 core_command_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h"
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+player_bot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 playerbot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"

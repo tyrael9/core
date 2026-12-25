@@ -254,6 +254,8 @@ echo "[CoreBoundary] PASS: replacement WorldSession reattaches the same online P
 # A session-owned Bot context must remain live on an account replacement and
 # move exactly once to the replacement Session before the Player is rebound.
 if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* replacement)' "$world_session_source" ||
+   ! grep -Fq 'if (!replacement || replacement == this || replacement->m_sessionOwnedContext)' "$world_session_source" ||
+   ! grep -Fq 'if (m_sessionOwnedContext->IsOffline())' "$world_session_source" ||
    ! grep -Fq 'replacement->m_sessionOwnedContext = std::move(m_sessionOwnedContext);' "$world_session_source" ||
    ! grep -Fq 'if (forSessionReplacement && !IsSessionOwnedContextOffline())' "$world_session_source" ||
    ! grep -Fq 'ForcePlayerLogoutDelay(bool forSessionReplacement = false);' "$world_session_header" ||

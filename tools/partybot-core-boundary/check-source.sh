@@ -239,6 +239,7 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'botSocketBackedMasterTransferred' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botSocketBackedManagerStillOnline' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botSocketBackedHandoffPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'bool botSocketBackedHandoffPassed = false;' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botSocketBackedHandoffPassed &&' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot socket-backed replacement-Session handoff:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot inactive-context replacement cleanup:' <<<"$database_session_fixture_block" ||

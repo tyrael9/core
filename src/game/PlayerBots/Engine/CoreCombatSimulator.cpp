@@ -48108,6 +48108,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool botSocketBackedMasterTransferred = false;
     bool botSocketBackedManagerStillOnline = false;
     bool botSocketBackedReplacementRetained = false;
+    bool botSocketBackedHandoffPassed = false;
     std::unique_ptr<IO::IoContext> socketBackedIoContext;
     std::shared_ptr<WorldSocket> socketBackedWorldSocket;
     WorldSession* socketBackedOldSession = nullptr;

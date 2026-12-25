@@ -48412,7 +48412,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const inactiveContextReplacementHasNoContext =
         inactiveContextReplacementRegistered &&
         !inactiveContextReplacementSession->HasSessionOwnedContext();
-    bool const inactiveContextRemovalNotRequested =
+    bool const inactiveContextRemovalRequestedByKick =
         !inactiveContextEntry->requestRemoval;
     bool const inactiveContextOldSessionRetired =
         inactiveContextReplacementRegistered &&
@@ -48426,7 +48426,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const inactiveContextManagerRemainsOffline =
         botManager.HasManagedBot(inactiveContextGuid) &&
         inactiveContextEntry->state == PB_STATE_OFFLINE &&
-        !inactiveContextEntry->requestRemoval &&
+        inactiveContextEntry->requestRemoval &&
         botManager.GetStats().onlineCount == 0;
 
     botManager.RemoveTempBot(inactiveContextAccount);
@@ -48443,7 +48443,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         inactiveContextReplacementRegistered &&
         inactiveContextReplacementPinned &&
         inactiveContextReplacementHasNoContext &&
-        inactiveContextRemovalNotRequested &&
+        inactiveContextRemovalRequestedByKick &&
         inactiveContextOldSessionRetired &&
         inactiveContextManagerEntryRetained &&
         inactiveContextManagerRemainsOffline &&
@@ -48451,14 +48451,14 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         inactiveContextEntryReleased;
     sLog.Out(LOG_BASIC, inactiveContextReplacementCleanupPassed
                             ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] Bot inactive-context replacement cleanup: oldSessionRegistered=%u sourceContextOffline=%u oldSessionNotPinned=%u replacementRegistered=%u replacementPinned=%u replacementHasNoContext=%u removalNotRequested=%u oldSessionRetired=%u managerEntryRetained=%u managerRemainsOffline=%u replacementSessionRetired=%u entryReleased=%u.",
+             "[PartyBotSimulator] Bot inactive-context replacement cleanup: oldSessionRegistered=%u sourceContextOffline=%u oldSessionNotPinned=%u replacementRegistered=%u replacementPinned=%u replacementHasNoContext=%u removalRequestedByKick=%u oldSessionRetired=%u managerEntryRetained=%u managerRemainsOffline=%u replacementSessionRetired=%u entryReleased=%u.",
              inactiveContextOldSessionRegistered ? 1u : 0u,
              inactiveContextSourceOffline ? 1u : 0u,
              inactiveContextOldSessionNotPinned ? 1u : 0u,
              inactiveContextReplacementRegistered ? 1u : 0u,
              inactiveContextReplacementPinned ? 1u : 0u,
              inactiveContextReplacementHasNoContext ? 1u : 0u,
-             inactiveContextRemovalNotRequested ? 1u : 0u,
+             inactiveContextRemovalRequestedByKick ? 1u : 0u,
              inactiveContextOldSessionRetired ? 1u : 0u,
              inactiveContextManagerEntryRetained ? 1u : 0u,
              inactiveContextManagerRemainsOffline ? 1u : 0u,

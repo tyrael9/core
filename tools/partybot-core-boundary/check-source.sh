@@ -212,12 +212,13 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'inactiveContextReplacementRegistered' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementPinned' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementHasNoContext' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'inactiveContextRemovalNotRequested' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'inactiveContextRemovalRequestedByKick' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextOldSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerEntryRetained' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextManagerRemainsOffline' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextEntryReleased' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'removalRequestedByKick=' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot inactive-context replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot no-Player replacement cleanup:' <<<"$database_session_fixture_block" ||

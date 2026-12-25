@@ -103,11 +103,23 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session
 # is the last owner after Manager removal and releases it at Session teardown.
 simulator_bot_mgr_block="$(sed -n '/^class SimulatorSessionPolicyPlayerBotMgr final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"
+bot_manager_add_block="$(sed -n '/^bool PlayerBotMgr::AddBot(uint32 playerGUID/,/^}/p' "$playerbot_mgr_source")"
 bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$playerbot_mgr_source")"
 bot_manager_delete_block="$(sed -n '/^bool PlayerBotMgr::DeleteBot(std::map/,/^}/p' "$playerbot_mgr_source")"
 bot_manager_logout_block="$(sed -n '/^void PlayerBotMgr::OnBotLogout/,/^}/p' "$playerbot_mgr_source")"
 bot_ai_remove_block="$(sed -n '/^void PlayerBotAI::Remove()/,/^}/p' "$playerbot_ai_source")"
 if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'botManager.AddBot(botGuid)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'bool const botAddAccepted' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&botManager);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSession->PlayerLoading()' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'WorldSession* session = new WorldSession(accountId' <<<"$bot_manager_add_block" ||
+   ! grep -Fq 'session->SetSessionOwnedContext(e);' <<<"$bot_manager_add_block" ||
+   ! grep -Fq 'sWorld.AddSession(session);' <<<"$bot_manager_add_block" ||
+   ! grep -Fq 'm_stats.loadingCount++;' <<<"$bot_manager_add_block" ||
+   ! grep -Fq 'iter->second->ai->OnSessionLoaded(iter->second.get(), sess)' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'OnBotLogin(iter->second.get());' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'm_stats.loadingCount--;' <<<"$bot_manager_update_block" ||
    ! grep -Fq 'entry->ai.reset(ai);' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'entry->customBot = true;' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'botSession->SetSessionOwnedContext(botEntry);' <<<"$database_session_fixture_block" ||

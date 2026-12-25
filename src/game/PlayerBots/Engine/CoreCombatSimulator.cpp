@@ -47755,7 +47755,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botPlayer->IsWithinDist3d(start->positionX, start->positionY,
                                   start->positionZ, populationRadius + 1.0f) &&
         botPlayer->GetSession() == botSession &&
-        botPlayer->AI() == botAI.get();
+        botPlayer->AI() == botAI;
     bool const botBeforeAddObserved =
         botAI->beforeAddToMapCalls == 1 &&
         botAI->beforeAddMapBound && botAI->beforeAddBeforeWorldAdd &&

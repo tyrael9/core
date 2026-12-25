@@ -19,6 +19,7 @@ core_command_runtime_header="$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime
 partybot_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 player_bot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
+player_bot_ai_header_source="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 playerbot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
@@ -146,6 +147,49 @@ if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$simulat
     exit 1
 fi
 echo "[CoreBoundary] PASS: real PlayerBotEntry Manager removal and final Session-owned shared-context release are covered by the DB-backed simulator."
+
+# The second production Bot entry point accepts an owned AI, allocates a fresh
+# Player GUID/account, stores the PlayerBotEntry, and delegates to AddBot(uint32).
+# PlayerCreatorAI then exercises the real SpawnNewPlayer Map/Player creation path.
+bot_manager_add_ai_block="$(sed -n '/^bool PlayerBotMgr::AddBot(PlayerBotAI\\* ai)/,/^}/p' "$playerbot_mgr_source")"
+player_creator_ai_block="$(sed -n '/^class PlayerCreatorAI:/,/^};/p' "$player_bot_ai_header_source")"
+player_bot_spawn_block="$(sed -n '/^bool PlayerBotAI::SpawnNewPlayer(/,/^}/p' "$player_bot_ai_source")"
+simulator_creator_ai_block="$(sed -n '/^class SimulatorPlayerCreatorAI final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"
+if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManager.FindManagedBot(creatorAI)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManager.SetNextGeneratedAccountId(720000u);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntry->playerGUID' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntry->accountId' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorAddAccepted' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorPlayerLoaded' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorLoginObserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorBotRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'new SimulatorPlayerCreatorAI(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'void OnPlayerLogin() override' <<<"$simulator_creator_ai_block" ||
+   ! grep -Fq 'loginObservedSessionOwner' <<<"$simulator_creator_ai_block" ||
+   ! grep -Fq 'e->ai.reset(ai);' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'e->accountId = GenBotAccountId();' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'e->playerGUID = sObjectMgr.GeneratePlayerLowGuid();' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'e->customBot = true;' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'ai->botEntry = e.get();' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'm_bots.insert({ e->playerGUID, e });' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'return AddBot(e->playerGUID, false);' <<<"$bot_manager_add_ai_block" ||
+   ! grep -Fq 'bool OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess) override' <<<"$player_creator_ai_block" ||
+   ! grep -Fq 'return SpawnNewPlayer(sess, m_class, m_race, m_mapId, m_instanceId, m_x, m_y, m_z, m_o);' <<<"$player_creator_ai_block" ||
+   ! grep -Fq 'Player* newChar = new Player(sess);' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'newChar->Create(guid, name, race_, class_' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'Map* map = sMapMgr.FindMap(mapId, instanceId);' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'if (!newChar->GetMap()->Add(newChar))' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'sess->SetPlayer(newChar);' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'sObjectAccessor.AddObject(newChar);' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'creatorManagerEntryRemoved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorSessionOwnsContext' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntryLifetime.use_count() == 1' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntryLifetime.expired()' <<<"$database_session_fixture_block"; then
+    echo "::error::AddBot(PlayerBotAI*) must allocate and register the generated PlayerBotEntry, delegate Session creation, spawn a real Player through PlayerCreatorAI/SpawnNewPlayer, and retire/release the Session-owned entry."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: AddBot(PlayerBotAI*) generated GUID/account, PlayerCreatorAI SpawnNewPlayer and final Session-owned PlayerBotEntry release are covered by the DB-backed simulator."
 
 # An invalid saved taxi route is processed after BeforeAddToMap(). The real
 # LoadFromDB fallback must return the Player to homebind, rebind Map/instance,

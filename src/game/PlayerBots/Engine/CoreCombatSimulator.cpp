@@ -47396,6 +47396,24 @@ public:
         return m_bots.find(playerGuid) != m_bots.end();
     }
 
+    std::shared_ptr<PlayerBotEntry> FindManagedBot(PlayerBotAI* ai) const
+    {
+        for (auto const& item : m_bots)
+            if (item.second && item.second->ai.get() == ai)
+                return item.second;
+        return std::shared_ptr<PlayerBotEntry>();
+    }
+
+    void SetNextGeneratedAccountId(uint32 accountId)
+    {
+        m_maxAccountId = accountId;
+    }
+
+    void RemoveRuntimeBot(uint64 playerGuid)
+    {
+        m_bots.erase(playerGuid);
+    }
+
     void UpdateManagedBotsOnce()
     {
         // The fixture controls the clock: one update must process the
@@ -47404,6 +47422,35 @@ public:
         Update(1);
     }
 };
+
+class SimulatorPlayerCreatorAI final : public PlayerCreatorAI
+{
+public:
+    SimulatorPlayerCreatorAI(uint32 mapId, uint32 instanceId,
+                             float x, float y, float z, float orientation)
+        : PlayerCreatorAI(nullptr, RACE_HUMAN, CLASS_PRIEST,
+                          mapId, instanceId, x, y, z, orientation),
+          loginCallbackCalls(0), loginObservedPlayerAI(false),
+          loginObservedSessionOwner(false), loginObservedInWorld(false)
+    {
+    }
+
+    void OnPlayerLogin() override
+    {
+        ++loginCallbackCalls;
+        loginObservedPlayerAI = me && me->AI() == this;
+        loginObservedSessionOwner = me && me->GetSession() &&
+            me->GetSession()->HasSessionOwnedContext() &&
+            me->GetSession()->GetSessionOwnedAI() == this;
+        loginObservedInWorld = me && me->IsInWorld() && me->FindMap();
+    }
+
+    uint32 loginCallbackCalls;
+    bool loginObservedPlayerAI;
+    bool loginObservedSessionOwner;
+    bool loginObservedInWorld;
+};
+
 
 class SimulatorSessionOwnedAIProbe final : public PlayerAI
 {
@@ -47820,6 +47867,99 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botPlayerDetached && botContextRetained && botSessionOwnsContext &&
         botSessionRetired && botEntryReleased;
 
+    // Exercise the second production entry point: AddBot(PlayerBotAI*) allocates
+    // a fresh Bot GUID/account and delegates Session creation to AddBot(uint32).
+    // PlayerCreatorAI then creates a real Player using production SpawnNewPlayer.
+    botManager.SetNextGeneratedAccountId(720000u);
+    SimulatorPlayerCreatorAI* const creatorAI =
+        new SimulatorPlayerCreatorAI(
+            start->mapId, populationTargetInstance,
+            start->positionX, start->positionY, start->positionZ, 0.0f);
+    sWorld.SetSessionPolicyProvider(&botManager);
+    bool const creatorAddAccepted = botManager.AddBot(creatorAI);
+    std::shared_ptr<PlayerBotEntry> creatorEntry =
+        botManager.FindManagedBot(creatorAI);
+    if (!creatorAddAccepted || !creatorEntry)
+    {
+        sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] AddBot(PlayerBotAI*) did not register its generated entry.");
+        return false;
+    }
+    std::weak_ptr<PlayerBotEntry> creatorEntryLifetime(creatorEntry);
+    uint64 const creatorGuid = creatorEntry->playerGUID;
+    uint32 const creatorAccount = creatorEntry->accountId;
+    sWorld.UpdateSessions(0);
+    WorldSession* const creatorSession = sWorld.FindSession(creatorAccount);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+    bool const creatorSessionRegistered = creatorSession &&
+        sWorld.FindSession(creatorAccount) == creatorSession &&
+        creatorSession->HasSessionOwnedContext() &&
+        creatorSession->GetSessionOwnedAI() == creatorAI;
+    if (!creatorSessionRegistered)
+    {
+        botManager.RemoveRuntimeBot(creatorGuid);
+        return false;
+    }
+
+    botManager.UpdateManagedBotsOnce();
+    Player* const creatorPlayer = creatorSession->GetPlayer();
+    bool const creatorPlayerLoaded = creatorPlayer &&
+        creatorPlayer->GetGUIDLow() == static_cast<uint32>(creatorGuid) &&
+        creatorPlayer->IsInWorld() && creatorPlayer->FindMap() &&
+        creatorPlayer->GetMapId() == start->mapId &&
+        creatorPlayer->GetInstanceId() == populationTargetInstance &&
+        creatorPlayer->GetMap() ==
+            sMapMgr.FindMap(start->mapId, populationTargetInstance) &&
+        creatorPlayer->GetSession() == creatorSession &&
+        creatorPlayer->AI() == creatorAI &&
+        sObjectAccessor.FindPlayer(
+            ObjectGuid(HIGHGUID_PLAYER, static_cast<uint32>(creatorGuid))) ==
+                creatorPlayer;
+    bool const creatorLoginObserved =
+        creatorAI->loginCallbackCalls == 1 &&
+        creatorAI->loginObservedPlayerAI &&
+        creatorAI->loginObservedSessionOwner &&
+        creatorAI->loginObservedInWorld;
+    bool const creatorManagerOnline = botManager.HasManagedBot(creatorGuid) &&
+        creatorEntry->playerGUID == creatorGuid &&
+        creatorEntry->accountId == creatorAccount &&
+        creatorEntry->ai.get() == creatorAI &&
+        creatorEntry->ai->botEntry == creatorEntry.get() &&
+        creatorEntry->state == PB_STATE_ONLINE &&
+        botManager.GetStats().loadingCount == 0 &&
+        botManager.GetStats().onlineCount == 1;
+
+    creatorSession->RequestSessionOwnedRemoval();
+    bool const creatorRemovalRequested = creatorEntry->requestRemoval;
+    botManager.UpdateManagedBotsOnce();
+    bool const creatorManagerEntryRemoved = !botManager.HasManagedBot(creatorGuid);
+    bool const creatorManagerOffline = creatorEntry->state == PB_STATE_OFFLINE &&
+        !creatorEntry->requestRemoval && botManager.GetStats().onlineCount == 0;
+    bool const creatorPlayerDetached = creatorSession->GetPlayer() == nullptr &&
+        creatorAI->me == nullptr &&
+        sObjectAccessor.FindPlayer(
+            ObjectGuid(HIGHGUID_PLAYER, static_cast<uint32>(creatorGuid))) == nullptr;
+    bool const creatorContextRetained =
+        creatorSession->HasSessionOwnedContext() &&
+        creatorSession->IsSessionOwnedContextOffline() &&
+        creatorSession->GetSessionOwnedAI() == creatorAI;
+    creatorEntry.reset();
+    bool const creatorSessionOwnsContext = !creatorEntryLifetime.expired() &&
+        creatorEntryLifetime.use_count() == 1 &&
+        creatorSession->HasSessionOwnedContext() &&
+        creatorSession->GetSessionOwnedAI() == creatorAI;
+    sWorld.UpdateSessions(0);
+    bool const creatorSessionRetired =
+        sWorld.FindSession(creatorAccount) == nullptr;
+    bool const creatorEntryReleased = creatorEntryLifetime.expired();
+    bool const creatorBotRetired = creatorAddAccepted && creatorSessionRegistered &&
+        creatorPlayerLoaded && creatorLoginObserved && creatorManagerOnline &&
+        creatorRemovalRequested && creatorManagerEntryRemoved &&
+        creatorManagerOffline && creatorPlayerDetached &&
+        creatorContextRetained && creatorSessionOwnsContext &&
+        creatorSessionRetired && creatorEntryReleased;
+
     // Exercise the later invalid-taxi fallback after the real production
     // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
     // Eastern Kingdoms homebind to Orgrimmar. The invalid source taxi node
@@ -48007,6 +48147,11 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
         botLoginObserved && botSavePolicyApplied && botSaveSemantics &&
         botManagerRegistered && botManagerOnline && botRemovalRequested &&
+        creatorAddAccepted && creatorSessionRegistered && creatorPlayerLoaded &&
+        creatorLoginObserved && creatorManagerOnline && creatorRemovalRequested &&
+        creatorManagerEntryRemoved && creatorManagerOffline && creatorPlayerDetached &&
+        creatorContextRetained && creatorSessionOwnsContext &&
+        creatorSessionRetired && creatorEntryReleased && creatorBotRetired &&
         botManagerEntryRemoved && botManagerOffline && botPlayerDetached &&
         botContextRetained && botSessionOwnsContext && botSessionRetired &&
         botEntryReleased && botRetired &&
@@ -48025,7 +48170,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         wrongAccountPlayerAbsent && wrongSessionRetired;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botAddAccepted=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
+             "[PartyBotSimulator] DB-backed Session login: botRegistered=%u botAddAccepted=%u botQueued=%u botCallback=%u botLoaded=%u beforeAdd=%u botLoginCallback=%u botSavePolicy=%u botSaveSemantics=%u botManagerRegistered=%u botManagerOnline=%u botRemovalRequested=%u botManagerEntryRemoved=%u botManagerOffline=%u botPlayerDetached=%u botContextRetained=%u botSessionOwnsContext=%u botSessionRetired=%u botEntryReleased=%u botRetired=%u factoryAddAccepted=%u factorySessionRegistered=%u factoryPlayerLoaded=%u factoryLoginObserved=%u factoryManagerOnline=%u factoryRemovalRequested=%u factoryManagerEntryRemoved=%u factoryManagerOffline=%u factoryPlayerDetached=%u factoryContextRetained=%u factorySessionOwnsContext=%u factorySessionRetired=%u factoryEntryReleased=%u factoryBotRetired=%u taxiRegistered=%u taxiQueued=%u taxiCallback=%u taxiBeforeAdd=%u taxiFallback=%u taxiLogin=%u taxiRetired=%u ordinaryRegistered=%u ordinaryQueued=%u ordinaryCallback=%u ordinaryLoaded=%u ordinarySaveReadback=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u replacementPinned=%u replacementQueued=%u replacementCallback=%u oldDetached=%u samePlayer=%u mapBindingPreserved=%u masterTransferred=%u alreadyOnlineNoReAdd=%u replacementRetired=%u ordinaryRetired=%u wrongRegistered=%u wrongQueued=%u wrongCallback=%u wrongAccountRejected=%u wrongPlayerAbsent=%u wrongRetired=%u populationSourceChanged=%u populationDestinationBound=%u populationDestinationPosition=%u.",
              botSessionRegistered ? 1u : 0u, botAddAccepted ? 1u : 0u,
              botLoginQueued ? 1u : 0u,
              botLoginCallbackCompleted ? 1u : 0u, botPlayerLoaded ? 1u : 0u,
@@ -48036,7 +48181,22 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              botManagerOffline ? 1u : 0u, botPlayerDetached ? 1u : 0u,
              botContextRetained ? 1u : 0u, botSessionOwnsContext ? 1u : 0u,
              botSessionRetired ? 1u : 0u, botEntryReleased ? 1u : 0u,
-             botRetired ? 1u : 0u, taxiSessionRegistered ? 1u : 0u,
+             botRetired ? 1u : 0u,
+             creatorAddAccepted ? 1u : 0u,
+             creatorSessionRegistered ? 1u : 0u,
+             creatorPlayerLoaded ? 1u : 0u,
+             creatorLoginObserved ? 1u : 0u,
+             creatorManagerOnline ? 1u : 0u,
+             creatorRemovalRequested ? 1u : 0u,
+             creatorManagerEntryRemoved ? 1u : 0u,
+             creatorManagerOffline ? 1u : 0u,
+             creatorPlayerDetached ? 1u : 0u,
+             creatorContextRetained ? 1u : 0u,
+             creatorSessionOwnsContext ? 1u : 0u,
+             creatorSessionRetired ? 1u : 0u,
+             creatorEntryReleased ? 1u : 0u,
+             creatorBotRetired ? 1u : 0u,
+             taxiSessionRegistered ? 1u : 0u,
              taxiLoginQueued ? 1u : 0u, taxiLoginCallbackCompleted ? 1u : 0u,
              taxiBeforeAddObserved ? 1u : 0u, taxiFallbackObserved ? 1u : 0u,
              taxiLoginObserved ? 1u : 0u, taxiRetired ? 1u : 0u,

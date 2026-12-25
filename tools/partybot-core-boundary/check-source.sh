@@ -1817,7 +1817,7 @@ echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic S
 
 # Forced socket-loss cleanup must follow the neutral session-owned AI lifecycle,
 # not branch on whether the attached AI happens to identify as a Bot.
-forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^}/p' "$session_source")"
+forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay(/,/^}/p' "$session_source")"
 if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
    grep -Fq 'if (IsBot())' <<<"$forced_logout_block"; then
     echo "::error::Forced logout cleanup must use generic SessionOwnedAIContext presence, not Bot identity."
@@ -3676,7 +3676,7 @@ echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic S
 
 # Forced socket-loss cleanup must follow the neutral session-owned AI lifecycle,
 # not branch on whether the attached AI happens to identify as a Bot.
-forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^}/p' "$session_source")"
+forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay(/,/^}/p' "$session_source")"
 if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
    grep -Fq 'if (IsBot())' <<<"$forced_logout_block"; then
     echo "::error::Forced logout cleanup must use generic SessionOwnedAIContext presence, not Bot identity."
@@ -5346,7 +5346,7 @@ echo "[CoreBoundary] PASS: simulator Bot session fixtures use only the generic S
 
 # Forced socket-loss cleanup must follow the neutral session-owned AI lifecycle,
 # not branch on whether the attached AI happens to identify as a Bot.
-forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay()/,/^}/p' "$session_source")"
+forced_logout_block="$(sed -n '/^bool WorldSession::ForcePlayerLogoutDelay(/,/^}/p' "$session_source")"
 if ! grep -Fq 'if (HasSessionOwnedContext())' <<<"$forced_logout_block" ||
    grep -Fq 'if (IsBot())' <<<"$forced_logout_block"; then
     echo "::error::Forced logout cleanup must use generic SessionOwnedAIContext presence, not Bot identity."

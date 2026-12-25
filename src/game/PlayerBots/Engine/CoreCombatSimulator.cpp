@@ -47772,6 +47772,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botGuid);
     SimulatorSessionPolicyPlayerBotMgr rosterManager;
     rosterManager.SetSavingAllowed(false);
+    rosterManager.Start();
     bool const rosterDatabaseLoaded =
         rosterRowSeeded && rosterManager.LoadRosterForTest();
     std::shared_ptr<PlayerBotEntry> rosterEntry =

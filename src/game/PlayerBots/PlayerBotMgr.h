@@ -140,6 +140,7 @@ class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService
         PlayerBotStats& GetStats(){ return m_stats; }
         void Start() { m_confEnableRandomBots = true; }
     protected:
+        bool LoadBotRosterFromDatabase();
         void LoadHostConfig();
 
         // How long since last update?

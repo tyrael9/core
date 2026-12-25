@@ -131,20 +131,8 @@ void PlayerBotMgr::OnWorldShutdown()
     Shutdown();
 }
 
-void PlayerBotMgr::Load()
+bool PlayerBotMgr::LoadBotRosterFromDatabase()
 {
-    RegisterPartyBotDamageObserver();
-    RegisterPartyBotMapObserver();
-    // 1- Clean
-    DeleteAll();
-    m_bots.clear();
-    m_tempBots.clear();
-    m_totalChance = 0;
-
-    // 2- Configuration
-    LoadConfig();
-    LoadHostConfig();
-
     // 3- Load usable account ID
     std::unique_ptr<QueryResult> result = LoginDatabase.PQuery(
                               "SELECT MAX(`id`)"
@@ -152,7 +140,7 @@ void PlayerBotMgr::Load()
     if (!result)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Playerbot: unable to load max account id.");
-        return;
+        return false;
     }
     Field* fields = result->Fetch();
     m_maxAccountId = fields[0].GetUInt32() + 10000;
@@ -185,6 +173,26 @@ void PlayerBotMgr::Load()
         while (result->NextRow());
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "%u bots loaded", m_bots.size());
     }
+
+    return true;
+}
+
+void PlayerBotMgr::Load()
+{
+    RegisterPartyBotDamageObserver();
+    RegisterPartyBotMapObserver();
+    // 1- Clean
+    DeleteAll();
+    m_bots.clear();
+    m_tempBots.clear();
+    m_totalChance = 0;
+
+    // 2- Configuration
+    LoadConfig();
+    LoadHostConfig();
+
+    if (!LoadBotRosterFromDatabase())
+        return;
 
     // 5- Check config/DB
     if (m_confMinRandomBots >= m_bots.size() && !m_bots.empty())

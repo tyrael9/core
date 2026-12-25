@@ -47404,6 +47404,17 @@ public:
         return std::shared_ptr<PlayerBotEntry>();
     }
 
+    bool LoadRosterForTest()
+    {
+        return LoadBotRosterFromDatabase();
+    }
+
+    std::shared_ptr<PlayerBotEntry> FindManagedBot(uint64 playerGuid) const
+    {
+        auto const iter = m_bots.find(playerGuid);
+        return iter == m_bots.end() ? std::shared_ptr<PlayerBotEntry>() : iter->second;
+    }
+
     void SetNextGeneratedAccountId(uint32 accountId)
     {
         m_maxAccountId = accountId;
@@ -47750,6 +47761,99 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         sWorld.UpdateSessions(0);
         return sWorld.FindSession(account) == nullptr;
     };
+
+    // Exercise production roster loading from the real CharacterDatabase
+    // playerbot table, then take that loaded row through AddBot, async login,
+    // Map insertion and Manager-owned retirement. The isolated DB helper avoids
+    // Load()'s unrelated config/random-population startup side effects.
+    bool const rosterRowSeeded = CharacterDatabase.DirectPExecute(
+        "REPLACE INTO `playerbot` (`char_guid`, `chance`, `comment`, `ai`) "
+        "VALUES (%u, 37, 'PartyBot simulator roster fixture', 'PlayerBotFleeingAI')",
+        botGuid);
+    SimulatorSessionPolicyPlayerBotMgr rosterManager;
+    rosterManager.SetSavingAllowed(false);
+    bool const rosterDatabaseLoaded =
+        rosterRowSeeded && rosterManager.LoadRosterForTest();
+    std::shared_ptr<PlayerBotEntry> rosterEntry =
+        rosterManager.FindManagedBot(botGuid);
+    PlayerBotFleeingAI* const rosterAI = rosterEntry
+        ? dynamic_cast<PlayerBotFleeingAI*>(rosterEntry->ai.get()) : nullptr;
+    bool const rosterEntryConstructed = rosterDatabaseLoaded && rosterEntry &&
+        rosterEntry->playerGUID == botGuid && rosterEntry->chance == 37u &&
+        rosterEntry->accountId > 10000u &&
+        rosterEntry->state == PB_STATE_OFFLINE &&
+        !rosterEntry->customBot && !rosterEntry->isChatBot &&
+        rosterEntry->ai && rosterEntry->ai->botEntry == rosterEntry.get() &&
+        rosterAI;
+    bool rosterAddAccepted = false;
+    bool rosterSessionRegistered = false;
+    bool rosterLoginQueued = false;
+    bool rosterLoginCallbackCompleted = false;
+    bool rosterPlayerLoaded = false;
+    bool rosterPlayerDetached = false;
+    bool rosterManagerRetainedOffline = false;
+    bool rosterSessionRetired = false;
+    WorldSession* rosterSession = nullptr;
+    Player* rosterPlayer = nullptr;
+    if (rosterEntryConstructed)
+    {
+        sWorld.SetSessionPolicyProvider(&rosterManager);
+        rosterAddAccepted = rosterManager.AddBot(botGuid, false);
+        sWorld.UpdateSessions(0);
+        rosterSession = sWorld.FindSession(rosterEntry->accountId);
+        sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+        rosterSessionRegistered = rosterAddAccepted && rosterSession &&
+            rosterSession->HasSessionOwnedContext() &&
+            rosterSession->GetSessionOwnedAI() == rosterAI;
+        if (rosterSessionRegistered)
+        {
+            rosterManager.UpdateManagedBotsOnce();
+            rosterLoginQueued = rosterSession->PlayerLoading() &&
+                rosterEntry->state == PB_STATE_ONLINE &&
+                rosterManager.GetStats().loadingCount == 0 &&
+                rosterManager.GetStats().onlineCount == 1;
+            rosterLoginCallbackCompleted =
+                rosterLoginQueued && PumpDatabaseLoginResultQueue(rosterSession, 20000);
+            rosterPlayer = rosterLoginCallbackCompleted
+                ? rosterSession->GetPlayer() : nullptr;
+            rosterPlayerLoaded = rosterPlayer &&
+                rosterPlayer->GetGUIDLow() == botGuid &&
+                rosterPlayer->IsInWorld() && rosterPlayer->FindMap() &&
+                rosterPlayer->GetSession() == rosterSession &&
+                rosterPlayer->AI() == rosterAI &&
+                rosterAI->me == rosterPlayer &&
+                rosterSession->GetSessionOwnedAI() == rosterAI;
+            rosterSession->RequestSessionOwnedRemoval();
+            rosterManager.UpdateManagedBotsOnce();
+            rosterPlayerDetached = rosterSession->GetPlayer() == nullptr &&
+                rosterAI->me == nullptr &&
+                sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
+            rosterManagerRetainedOffline =
+                rosterManager.HasManagedBot(botGuid) &&
+                rosterEntry->state == PB_STATE_OFFLINE &&
+                !rosterEntry->requestRemoval &&
+                rosterManager.GetStats().onlineCount == 0 &&
+                rosterManager.GetStats().loadingCount == 0;
+            sWorld.UpdateSessions(0);
+            rosterSessionRetired = sWorld.FindSession(rosterEntry->accountId) == nullptr;
+        }
+    }
+    CharacterDatabase.DirectPExecute(
+        "DELETE FROM `playerbot` WHERE `char_guid` = %u", botGuid);
+    bool const rosterLoadAndLifecyclePassed = rosterRowSeeded &&
+        rosterEntryConstructed && rosterAddAccepted && rosterSessionRegistered &&
+        rosterLoginQueued && rosterLoginCallbackCompleted && rosterPlayerLoaded &&
+        rosterPlayerDetached && rosterManagerRetainedOffline && rosterSessionRetired;
+    sLog.Out(LOG_BASIC, rosterLoadAndLifecyclePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] DB playerbot roster lifecycle: rowSeeded=%u databaseLoaded=%u entryConstructed=%u addAccepted=%u sessionRegistered=%u loginQueued=%u loginCallback=%u playerLoaded=%u playerDetached=%u managerRetainedOffline=%u sessionRetired=%u.",
+             rosterRowSeeded ? 1u : 0u, rosterDatabaseLoaded ? 1u : 0u,
+             rosterEntryConstructed ? 1u : 0u, rosterAddAccepted ? 1u : 0u,
+             rosterSessionRegistered ? 1u : 0u, rosterLoginQueued ? 1u : 0u,
+             rosterLoginCallbackCompleted ? 1u : 0u, rosterPlayerLoaded ? 1u : 0u,
+             rosterPlayerDetached ? 1u : 0u,
+             rosterManagerRetainedOffline ? 1u : 0u,
+             rosterSessionRetired ? 1u : 0u);
 
     // Exercise the real async LoginQueryHolder -> CharacterHandler callback ->
     // WorldSession::HandlePlayerLogin -> Player::LoadFromDB -> BeforeAddToMap
@@ -48143,7 +48247,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const wrongSessionRetired = retireSession(wrongSessionAccount, false,
         std::shared_ptr<SimulatorSessionOwnedContextProbe>());
 
-    bool const passed = botAddAccepted && botSessionRegistered && botLoginQueued &&
+    bool const passed = rosterLoadAndLifecyclePassed &&
+        botAddAccepted && botSessionRegistered && botLoginQueued &&
         botLoginCallbackCompleted && botPlayerLoaded && botBeforeAddObserved &&
         botLoginObserved && botSavePolicyApplied && botSaveSemantics &&
         botManagerRegistered && botManagerOnline && botRemovalRequested &&

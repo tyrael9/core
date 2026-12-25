@@ -5389,6 +5389,26 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
 fi
 echo "[CoreBoundary] PASS: WorldSession delegates save/keep-alive/socketless-packet policy through the optional scalar WorldSessionPolicy seam."
 
+# The socketless inbound packet gate must consume the neutral host capability,
+# and ProcessPackets must enforce that gate before dequeuing client packets.
+socketless_packet_gate_block="$(sed -n '/^bool WorldSession::CanProcessPackets() const/,/^}/p' "$session_source")"
+socketless_process_packet_block="$(sed -n '/^void WorldSession::ProcessPackets(PacketFilter& updater)/,/^}/p' "$session_source")"
+chatbot_socketless_policy_block="$(sed -n '/^bool PlayerBotMgr::CanProcessPacketsWithoutSocket(uint32 playerGuid) const/,/^}/p' "$session_policy_bot_mgr_source")"
+if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate_block" ||
+   ! grep -Fq 'HasSessionOwnedContext()' <<<"$socketless_packet_gate_block" ||
+   ! grep -Fq 'm_sessionPolicy && m_sessionPolicy->CanProcessPacketsWithoutSocket(_player->GetGUIDLow())' <<<"$socketless_packet_gate_block" ||
+   ! grep -Fq 'while (CanProcessPackets() && m_recvQueue[updater.PacketProcessType()].next(packet, updater))' <<<"$socketless_process_packet_block" ||
+   ! grep -Fq 'return IsChatBot(playerGuid);' <<<"$chatbot_socketless_policy_block" ||
+   ! grep -Fq 'chatBotSocketlessPacketsAllowed' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'ordinarySocketlessPacketsRejected' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'socketlessAIPacketDelivered' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'temporaryLeaseExpired && chatBotSocketlessPacketsAllowed' <<<"$session_policy_fixture_block" ||
+   grep -nE 'PlayerBot|PartyBot|ChatBot|IsBot(Session)?[[:space:]]*\(' <<<"$socketless_packet_gate_block"; then
+    echo "::error::Socketless inbound packet processing must be gated by generic SessionOwnedAIContext/WorldSessionPolicy facts, with ChatBot eligibility and generic AI packet delivery covered by the Core fixture."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: socketless inbound packet processing enforces the generic Session policy gate; ChatBot eligibility and PlayerAI packet delivery remain fixture-protected."
+
 # The generic WorldSession owns only a neutral context, not PlayerBotEntry state.
 if grep -nE 'PlayerBotEntry|GetBot\(|SetBot\(|PB_STATE_|requestRemoval|m_bot' "$session_header" "$session_source" ||
    ! grep -Fq 'class SessionOwnedAIContext;' "$session_header" ||

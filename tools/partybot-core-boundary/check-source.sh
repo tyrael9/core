@@ -99,6 +99,38 @@ if ! grep -Fq 'sWorld.AddSessionToSessionsMap(botSession);' <<<"$database_sessio
 fi
 echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login using real PopulateAreaBotAI relocation, destination Map/instance/position checks, account mismatch rejection, SaveToDB policy and SQL readback."
 
+# The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
+# shared between the PlayerBotMgr map and WorldSession, then prove the Session
+# is the last owner after Manager removal and releases it at Session teardown.
+bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\\/\\*/p' "$playerbot_mgr_source")"
+bot_manager_delete_block="$(sed -n '/^bool PlayerBotMgr::DeleteBot(std::map<uint64, std::shared_ptr<PlayerBotEntry>>::iterator iter)/,/^}/p' "$playerbot_mgr_source")"
+bot_manager_logout_block="$(sed -n '/^void PlayerBotMgr::OnBotLogout(PlayerBotEntry \\*e)/,/^}/p' "$playerbot_mgr_source")"
+bot_ai_remove_block="$(sed -n '/^void PlayerBotAI::Remove()/,/^}/p' "$playerbot_ai_source")"
+if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'entry->ai.reset(ai);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'entry->customBot = true;' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSession->SetSessionOwnedContext(botEntry);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSession->RequestSessionOwnedRemoval();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManager.UpdateManagedBotsOnce();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManagerEntryRemoved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManagerOffline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSessionOwnsContext' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botEntryLifetime.use_count() == 1' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botEntry.reset();' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botEntryLifetime.expired()' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'if (iter->second->requestRemoval)' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'DeleteBot(iter);' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'sess->LogoutPlayer(m_confAllowSaving);' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'iter = m_bots.erase(iter);' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'OnBotLogout(iter->second.get());' <<<"$bot_manager_delete_block" ||
+   ! grep -Fq 'e->state = PB_STATE_OFFLINE;' <<<"$bot_manager_logout_block" ||
+   ! grep -Fq 'me = nullptr;' <<<"$bot_ai_remove_block"; then
+    echo "::error::DB-backed Bot lifecycle must bind a real PlayerBotEntry to the Session, process requestRemoval through PlayerBotMgr::Update, detach Player/AI, retain only the Session owner after map erasure, and release the entry when World retires the Session."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: real PlayerBotEntry Manager removal and final Session-owned shared-context release are covered by the DB-backed simulator."
+
 # An invalid saved taxi route is processed after BeforeAddToMap(). The real
 # LoadFromDB fallback must return the Player to homebind, rebind Map/instance,
 # and clear the stale taxi route before CharacterHandler inserts the Player.

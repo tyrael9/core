@@ -221,6 +221,25 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'inactiveContextEntryReleased' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'removalNotRequested=' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'inactiveContextReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq '#include "Server/WorldSocket.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq '::socketpair(AF_UNIX, SOCK_STREAM, 0, socketPair)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'IO::Networking::SocketDescriptor descriptor(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'std::make_shared<WorldSocket>(std::move(asyncSocket))' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botCurrentSession->TransferSessionOwnedContextTo(' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.AddSessionToSessionsMap(socketBackedOldSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.AddSession(socketBackedReplacementSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'socketBackedWorldSocket->IsClosing()' <<<"$database_session_fixture_block" ||
+   ! grep -Fq '::recv(socketBackedPeerDescriptor' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedRemovalNotRequested = !botEntry->requestRemoval;' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedLoginCallback' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedContextTransferred' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedSamePlayer' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedMapPreserved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedMasterTransferred' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedManagerStillOnline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedHandoffPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSocketBackedHandoffPassed &&' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'Bot socket-backed replacement-Session handoff:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot inactive-context replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot no-Player replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorEntryLifetime.expired()' <<<"$database_session_fixture_block"; then

@@ -93,6 +93,10 @@
 #include "Server/Packet.h"
 #include "Server/Packets/Misc.h"
 #include "Server/WorldSession.h"
+#include "Server/WorldSocket.h"
+#include "IO/Context/IoContext.h"
+#include "IO/Networking/IpAddress.h"
+#include "IO/Networking/SocketDescriptor.h"
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
 #include "PlayerBots/PlayerBotAI.h"
@@ -118,6 +122,10 @@
 #include <thread>
 #include <vector>
 #include <type_traits>
+#if !defined(WIN32)
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 namespace PartyBotEngine
 {
@@ -48075,7 +48083,254 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              botReplacementManagerStillOnline ? 1u : 0u,
              botOldSessionRetired ? 1u : 0u);
 
+    // Repeat the live in-world handoff with a genuine connected local stream
+    // socket on the source Session. The socketpair peer observes SHUT_RDWR,
+    // while the replacement still reattaches the same Player and AI context.
+    bool botSocketBackedPlatformSupported = false;
+    bool botSocketBackedSocketCreated = false;
+    bool botSocketBackedSourceContextTransferred = false;
+    bool botSocketBackedSourceReady = false;
+    bool botSocketBackedReplacementRegistered = false;
+    bool botSocketBackedOldDisconnected = false;
+    bool botSocketBackedOldRetainedPlayer = false;
+    bool botSocketBackedOldRetainedContext = false;
+    bool botSocketBackedSocketClosed = false;
+    bool botSocketBackedPeerShutdownObserved = false;
+    bool botSocketBackedRemovalNotRequested = false;
+    bool botSocketBackedReplacementPinned = false;
+    bool botSocketBackedLoginQueued = false;
+    bool botSocketBackedLoginCallback = false;
+    bool botSocketBackedOldDetached = false;
+    bool botSocketBackedContextTransferred = false;
+    bool botSocketBackedSamePlayer = false;
+    bool botSocketBackedMapPreserved = false;
+    bool botSocketBackedMasterTransferred = false;
+    bool botSocketBackedManagerStillOnline = false;
+    bool botSocketBackedReplacementRetained = false;
+    std::unique_ptr<IO::IoContext> socketBackedIoContext;
+    std::shared_ptr<WorldSocket> socketBackedWorldSocket;
+    WorldSession* socketBackedOldSession = nullptr;
+    WorldSession* socketBackedReplacementSession = nullptr;
+    int socketBackedPeerDescriptor = -1;
+#if !defined(WIN32)
+    botSocketBackedPlatformSupported = true;
+    socketBackedIoContext = IO::IoContext::CreateIoContext();
+    int socketPair[2] = {-1, -1};
+    if (socketBackedIoContext &&
+        ::socketpair(AF_UNIX, SOCK_STREAM, 0, socketPair) == 0)
+    {
+        socketBackedPeerDescriptor = socketPair[1];
+        socketPair[1] = -1;
+        IO::Networking::SocketDescriptor descriptor(
+            socketPair[0],
+            IO::Networking::IpEndpoint(
+                IO::Networking::IpAddress::FromIpv4Uint32(0x7F000001u), 0));
+        socketPair[0] = -1;
+        IO::Networking::AsyncSocket asyncSocket(
+            socketBackedIoContext.get(), std::move(descriptor));
+        socketBackedWorldSocket =
+            std::make_shared<WorldSocket>(std::move(asyncSocket));
+    }
+    if (socketPair[0] >= 0)
+        ::close(socketPair[0]);
+    if (socketPair[1] >= 0)
+        ::close(socketPair[1]);
+    botSocketBackedSocketCreated =
+        socketBackedWorldSocket && socketBackedPeerDescriptor >= 0;
+
+    Player* const socketBackedPlayer = botCurrentSession
+        ? botCurrentSession->GetPlayer() : nullptr;
+    MasterPlayer* const socketBackedMaster = botCurrentSession
+        ? botCurrentSession->GetMasterPlayer() : nullptr;
+    if (botSocketBackedSocketCreated && botCurrentSession &&
+        socketBackedPlayer == botPlayer &&
+        socketBackedPlayer->GetSession() == botCurrentSession &&
+        botCurrentSession->HasSessionOwnedContext() &&
+        botCurrentSession->GetSessionOwnedAI() == botAI &&
+        botManager.HasManagedBot(botGuid) &&
+        botEntry->state == PB_STATE_ONLINE)
+    {
+        socketBackedOldSession = new WorldSession(
+            botAccount, socketBackedWorldSocket, SEC_PLAYER, 0, LOCALE_enUS);
+        socketBackedOldSession->SetSessionPolicy(&botManager);
+        botSocketBackedSourceContextTransferred =
+            botCurrentSession->TransferSessionOwnedContextTo(
+                socketBackedOldSession);
+        if (botSocketBackedSourceContextTransferred)
+        {
+            // Rebind the existing Player, MasterPlayer and broadcaster to the
+            // socket-backed source Session. The tested replacement itself below
+            // still goes through production World::AddSession()/LoginPlayer().
+            botCurrentSession->SetPlayer(nullptr);
+            botCurrentSession->SetMasterPlayer(nullptr);
+            socketBackedOldSession->SetPlayer(socketBackedPlayer);
+            socketBackedOldSession->SetMasterPlayer(socketBackedMaster);
+            if (socketBackedMaster)
+                socketBackedMaster->SetSession(socketBackedOldSession);
+            socketBackedPlayer->SetSession(socketBackedOldSession);
+            if (socketBackedPlayer->m_broadcaster)
+                socketBackedPlayer->m_broadcaster->ChangeSocket(
+                    socketBackedWorldSocket);
+            sWorld.AddSessionToSessionsMap(socketBackedOldSession);
+            delete botCurrentSession;
+            botCurrentSession = socketBackedOldSession;
+            botSocketBackedSourceReady =
+                sWorld.FindSession(botAccount) == socketBackedOldSession &&
+                socketBackedOldSession->GetSocket() == socketBackedWorldSocket &&
+                socketBackedOldSession->GetPlayer() == botPlayer &&
+                socketBackedOldSession->GetSessionOwnedAI() == botAI &&
+                botPlayer->GetSession() == socketBackedOldSession;
+        }
+        else
+        {
+            delete socketBackedOldSession;
+            socketBackedOldSession = nullptr;
+        }
+    }
+
+    if (botSocketBackedSourceReady)
+    {
+        botManager.AddTempBot(botAccount, 20000);
+        sWorld.SetSessionPolicyProvider(&botManager);
+        socketBackedReplacementSession =
+            new WorldSession(botAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+        sWorld.AddSession(socketBackedReplacementSession);
+        sWorld.UpdateSessions(0);
+        sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+        botSocketBackedReplacementRegistered =
+            sWorld.FindSession(botAccount) == socketBackedReplacementSession;
+        botSocketBackedOldDisconnected =
+            botSocketBackedReplacementRegistered &&
+            !socketBackedOldSession->IsConnected();
+        botSocketBackedOldRetainedPlayer =
+            botSocketBackedOldDisconnected &&
+            socketBackedOldSession->GetPlayer() == botPlayer &&
+            botPlayer->GetSession() == socketBackedOldSession &&
+            botPlayer->FindMap() == botMapBeforeReconnect &&
+            botPlayer->GetMapBindingGeneration() == botBindingBeforeReconnect;
+        botSocketBackedOldRetainedContext =
+            botSocketBackedOldRetainedPlayer &&
+            socketBackedOldSession->HasSessionOwnedContext() &&
+            socketBackedOldSession->GetSessionOwnedAI() == botAI;
+        botSocketBackedSocketClosed =
+            socketBackedOldSession->GetSocket() == socketBackedWorldSocket &&
+            socketBackedWorldSocket->IsClosing();
+        botSocketBackedRemovalNotRequested = !botEntry->requestRemoval;
+        if (socketBackedPeerDescriptor >= 0)
+        {
+            char peerByte = 0;
+            botSocketBackedPeerShutdownObserved =
+                ::recv(socketBackedPeerDescriptor, &peerByte, sizeof(peerByte),
+                       MSG_DONTWAIT) == 0;
+        }
+        botSocketBackedReplacementPinned =
+            botSocketBackedReplacementRegistered &&
+            socketBackedReplacementSession->ShouldKeepSessionAlive();
+        botSocketBackedLoginQueued = botSocketBackedReplacementPinned &&
+            socketBackedReplacementSession->LoginPlayer(
+                ObjectGuid(HIGHGUID_PLAYER, botGuid));
+        botSocketBackedLoginCallback = botSocketBackedLoginQueued &&
+            PumpDatabaseLoginResultQueue(socketBackedReplacementSession, 20000);
+        botSocketBackedOldDetached =
+            botSocketBackedLoginCallback &&
+            socketBackedOldSession->GetPlayer() == nullptr &&
+            !socketBackedOldSession->HasSessionOwnedContext() &&
+            socketBackedOldSession->GetMasterPlayer() == nullptr;
+        botSocketBackedContextTransferred =
+            botSocketBackedLoginCallback &&
+            socketBackedReplacementSession->HasSessionOwnedContext() &&
+            socketBackedReplacementSession->GetSessionOwnedAI() == botAI;
+        botSocketBackedSamePlayer =
+            botSocketBackedLoginCallback &&
+            socketBackedReplacementSession->GetPlayer() == botPlayer &&
+            botPlayer->GetSession() == socketBackedReplacementSession &&
+            botPlayer->AI() == botAI &&
+            sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) ==
+                botPlayer;
+        botSocketBackedMapPreserved =
+            botSocketBackedSamePlayer &&
+            botPlayer->FindMap() == botMapBeforeReconnect &&
+            botPlayer->GetMapBindingGeneration() == botBindingBeforeReconnect &&
+            botPlayer->GetMap() ==
+                sMapMgr.FindMap(botPlayer->GetMapId(), botPlayer->GetInstanceId());
+        botSocketBackedMasterTransferred =
+            botSocketBackedLoginCallback && socketBackedMaster &&
+            socketBackedOldSession->GetMasterPlayer() == nullptr &&
+            socketBackedReplacementSession->GetMasterPlayer() ==
+                socketBackedMaster &&
+            socketBackedMaster->GetSession() == socketBackedReplacementSession;
+        botSocketBackedManagerStillOnline =
+            botManager.HasManagedBot(botGuid) &&
+            botEntry->state == PB_STATE_ONLINE &&
+            !botEntry->requestRemoval &&
+            botManager.GetStats().onlineCount == 1 &&
+            botManager.GetStats().loadingCount == 0;
+
+        if (botSocketBackedLoginCallback)
+        {
+            botManager.RemoveTempBot(botAccount);
+            sWorld.UpdateSessions(0);
+            botSocketBackedReplacementRetained =
+                sWorld.FindSession(botAccount) == socketBackedReplacementSession;
+            botCurrentSession = socketBackedReplacementSession;
+        }
+        else
+        {
+            // Keep failure cleanup deterministic: detach the old Player before
+            // the existing Manager-removal fixture retires the Entry and both
+            // Session containers.
+            if (socketBackedOldSession->GetPlayer())
+                socketBackedOldSession->LogoutPlayer(false);
+            botEntry->requestRemoval = true;
+            botManager.RemoveTempBot(botAccount);
+            botCurrentSession = socketBackedReplacementSession;
+        }
+    }
+    botSocketBackedHandoffPassed =
+        !botSocketBackedPlatformSupported ||
+        (botSocketBackedSocketCreated && botSocketBackedSourceContextTransferred &&
+         botSocketBackedSourceReady && botSocketBackedReplacementRegistered &&
+         botSocketBackedOldDisconnected && botSocketBackedOldRetainedPlayer &&
+         botSocketBackedOldRetainedContext && botSocketBackedSocketClosed &&
+         botSocketBackedPeerShutdownObserved && botSocketBackedRemovalNotRequested &&
+         botSocketBackedReplacementPinned && botSocketBackedLoginQueued &&
+         botSocketBackedLoginCallback && botSocketBackedOldDetached &&
+         botSocketBackedContextTransferred && botSocketBackedSamePlayer &&
+         botSocketBackedMapPreserved && botSocketBackedMasterTransferred &&
+         botSocketBackedManagerStillOnline && botSocketBackedReplacementRetained);
+    sLog.Out(LOG_BASIC, botSocketBackedHandoffPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot socket-backed replacement-Session handoff: platformSupported=%u socketCreated=%u sourceContextTransferred=%u sourceReady=%u replacementRegistered=%u oldDisconnected=%u oldRetainedPlayer=%u oldRetainedContext=%u socketClosed=%u peerShutdownObserved=%u removalNotRequested=%u replacementPinned=%u loginQueued=%u loginCallback=%u oldDetached=%u contextTransferred=%u samePlayer=%u mapPreserved=%u masterTransferred=%u managerStillOnline=%u replacementRetained=%u.",
+             botSocketBackedPlatformSupported ? 1u : 0u,
+             botSocketBackedSocketCreated ? 1u : 0u,
+             botSocketBackedSourceContextTransferred ? 1u : 0u,
+             botSocketBackedSourceReady ? 1u : 0u,
+             botSocketBackedReplacementRegistered ? 1u : 0u,
+             botSocketBackedOldDisconnected ? 1u : 0u,
+             botSocketBackedOldRetainedPlayer ? 1u : 0u,
+             botSocketBackedOldRetainedContext ? 1u : 0u,
+             botSocketBackedSocketClosed ? 1u : 0u,
+             botSocketBackedPeerShutdownObserved ? 1u : 0u,
+             botSocketBackedRemovalNotRequested ? 1u : 0u,
+             botSocketBackedReplacementPinned ? 1u : 0u,
+             botSocketBackedLoginQueued ? 1u : 0u,
+             botSocketBackedLoginCallback ? 1u : 0u,
+             botSocketBackedOldDetached ? 1u : 0u,
+             botSocketBackedContextTransferred ? 1u : 0u,
+             botSocketBackedSamePlayer ? 1u : 0u,
+             botSocketBackedMapPreserved ? 1u : 0u,
+             botSocketBackedMasterTransferred ? 1u : 0u,
+             botSocketBackedManagerStillOnline ? 1u : 0u,
+             botSocketBackedReplacementRetained ? 1u : 0u);
+#if !defined(WIN32)
+    socketBackedWorldSocket.reset();
+    if (socketBackedPeerDescriptor >= 0)
+        ::close(socketBackedPeerDescriptor);
+    socketBackedIoContext.reset();
+#endif
+
     bool const botManagerRegistered = botManager.HasManagedBot(botGuid) &&
+
         botEntry->playerGUID == botGuid && botEntry->accountId == botAccount &&
         botEntry->ai.get() == botAI && botEntry->ai->botEntry == botEntry.get() &&
         botEntry->state == PB_STATE_ONLINE;
@@ -48123,6 +48378,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botSessionRetired = sWorld.FindSession(botAccount) == nullptr;
     bool const botEntryReleased = botEntryLifetime.expired();
     bool const botRetired = botReplacementHandoffPassed &&
+        botSocketBackedHandoffPassed &&
         botReplacementFailClosedGuardsPassed &&
         botManagerRegistered && botManagerOnline &&
         botRemovalRequested && botManagerEntryRemoved && botManagerOffline &&

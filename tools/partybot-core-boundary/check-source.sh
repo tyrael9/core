@@ -183,11 +183,18 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'if (!newChar->GetMap()->Add(newChar))' <<<"$player_bot_spawn_block" ||
    ! grep -Fq 'sess->SetPlayer(newChar);' <<<"$player_bot_spawn_block" ||
    ! grep -Fq 'sObjectAccessor.AddObject(newChar);' <<<"$player_bot_spawn_block" ||
+   ! grep -Fq 'creatorPlayerDetachedFromMap' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorRemovalRequested' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorReplacementRegistered' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntryRetainedForManagerCleanup' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorManagerEntryRemoved' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'creatorSessionOwnsContext' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'creatorEntryLifetime.use_count() == 1' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorManagerOffline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorEntryReleasedFromManager' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorReplacementSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorOffMapReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'Bot off-Map replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorEntryLifetime.expired()' <<<"$database_session_fixture_block"; then
-    echo "::error::AddBot(PlayerBotAI*) must allocate and register the generated PlayerBotEntry, delegate Session creation, spawn a real Player through PlayerCreatorAI/SpawnNewPlayer, and retire/release the Session-owned entry."
+    echo "::error::AddBot(PlayerBotAI*) must allocate a real Bot Player, then off-Map Session replacement must request owner retirement, delete the Player, retire the Manager entry and clean the replacement Session."
     exit 1
 fi
 echo "[CoreBoundary] PASS: AddBot(PlayerBotAI*) generated GUID/account, PlayerCreatorAI SpawnNewPlayer and final Session-owned PlayerBotEntry release are covered by the DB-backed simulator."
@@ -259,6 +266,9 @@ if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* re
    ! grep -Fq 'if (!replacement || replacement == this || replacement->m_sessionOwnedContext)' "$world_session_source" ||
    ! grep -Fq 'if (m_sessionOwnedContext->IsOffline())' "$world_session_source" ||
    ! grep -Fq 'replacement->m_sessionOwnedContext = std::move(m_sessionOwnedContext);' "$world_session_source" ||
+   ! grep -Fq 'if (forSessionReplacement && HasSessionOwnedContext()' "$world_session_source" ||
+   ! grep -Fq '!GetPlayer() || !GetPlayer()->FindMap() || !GetPlayer()->IsInWorld()' "$world_session_source" ||
+   ! grep -Fq 'RequestSessionOwnedRemoval();' <<<"$force_player_logout_block" ||
    ! grep -Fq 'if (forSessionReplacement && !IsSessionOwnedContextOffline())' "$world_session_source" ||
    ! grep -Fq 'ForcePlayerLogoutDelay(bool forSessionReplacement = false);' "$world_session_header" ||
    ! grep -Fq 'oldSession->TransferSessionOwnedContextTo(this)' "$character_handler_source" ||

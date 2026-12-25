@@ -48192,35 +48192,80 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botManager.GetStats().loadingCount == 0 &&
         botManager.GetStats().onlineCount == 1;
 
-    creatorSession->RequestSessionOwnedRemoval();
-    bool const creatorRemovalRequested = creatorEntry->requestRemoval;
+    // The live in-World handoff has already passed on the DB-backed Bot above.
+    // Here force the Player off its Map while retaining the old Session/context,
+    // then replace the Session. There is no same-Player Map binding to transfer:
+    // the old Session must request owner retirement before its destructor logs
+    // out/deletes the detached Player.
+    Map* const creatorMapBeforeReplacement =
+        creatorPlayer ? creatorPlayer->FindMap() : nullptr;
+    ObjectGuid const creatorPlayerGuid = creatorPlayer
+        ? creatorPlayer->GetObjectGuid() : ObjectGuid();
+    bool const creatorPlayerWasLiveForReplacement =
+        creatorPlayerLoaded && creatorMapBeforeReplacement &&
+        creatorPlayer->IsInWorld() &&
+        creatorMapBeforeReplacement->GetPlayer(creatorPlayerGuid) == creatorPlayer;
+    if (creatorPlayerWasLiveForReplacement)
+        creatorMapBeforeReplacement->Remove(creatorPlayer, false);
+    bool const creatorPlayerDetachedFromMap =
+        creatorPlayerWasLiveForReplacement &&
+        !creatorPlayer->IsInWorld() && creatorPlayer->FindMap() == nullptr &&
+        creatorPlayer->GetMapBindingGeneration() == 0;
+    botManager.AddTempBot(creatorAccount, 20000);
+    sWorld.SetSessionPolicyProvider(&botManager);
+    WorldSession* const creatorReplacementSession =
+        new WorldSession(creatorAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    sWorld.AddSession(creatorReplacementSession);
+    sWorld.UpdateSessions(0);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const creatorReplacementRegistered =
+        sWorld.FindSession(creatorAccount) == creatorReplacementSession;
+    bool const creatorRemovalRequested =
+        creatorEntry->requestRemoval &&
+        !creatorReplacementSession->HasSessionOwnedContext();
+    bool const creatorPlayerDetached =
+        creatorReplacementRegistered &&
+        sObjectAccessor.FindPlayer(creatorPlayerGuid) == nullptr &&
+        creatorAI->me == nullptr;
+    bool const creatorEntryRetainedForManagerCleanup =
+        creatorEntryLifetime.use_count() == 2 &&
+        creatorEntry->ai.get() == creatorAI;
     botManager.UpdateManagedBotsOnce();
     bool const creatorManagerEntryRemoved = !botManager.HasManagedBot(creatorGuid);
     bool const creatorManagerOffline = creatorEntry->state == PB_STATE_OFFLINE &&
         !creatorEntry->requestRemoval && botManager.GetStats().onlineCount == 0;
-    bool const creatorPlayerDetached = creatorSession->GetPlayer() == nullptr &&
-        creatorAI->me == nullptr &&
-        sObjectAccessor.FindPlayer(
-            ObjectGuid(HIGHGUID_PLAYER, static_cast<uint32>(creatorGuid))) == nullptr;
-    bool const creatorContextRetained =
-        creatorSession->HasSessionOwnedContext() &&
-        creatorSession->IsSessionOwnedContextOffline() &&
-        creatorSession->GetSessionOwnedAI() == creatorAI;
-    creatorEntry.reset();
-    bool const creatorSessionOwnsContext = !creatorEntryLifetime.expired() &&
-        creatorEntryLifetime.use_count() == 1 &&
-        creatorSession->HasSessionOwnedContext() &&
-        creatorSession->GetSessionOwnedAI() == creatorAI;
+    bool const creatorEntryReleasedFromManager =
+        creatorEntryLifetime.use_count() == 1;
+    botManager.RemoveTempBot(creatorAccount);
     sWorld.UpdateSessions(0);
-    bool const creatorSessionRetired =
+    bool const creatorReplacementSessionRetired =
         sWorld.FindSession(creatorAccount) == nullptr;
+    creatorEntry.reset();
     bool const creatorEntryReleased = creatorEntryLifetime.expired();
+    bool const creatorOffMapReplacementCleanupPassed =
+        creatorPlayerDetachedFromMap && creatorReplacementRegistered &&
+        creatorRemovalRequested && creatorPlayerDetached &&
+        creatorEntryRetainedForManagerCleanup && creatorManagerEntryRemoved &&
+        creatorManagerOffline && creatorEntryReleasedFromManager &&
+        creatorReplacementSessionRetired && creatorEntryReleased;
+    sLog.Out(LOG_BASIC, creatorOffMapReplacementCleanupPassed
+                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot off-Map replacement cleanup: sourcePlayerDetached=%u removalRequested=%u replacementRegistered=%u replacementHasNoContext=%u oldPlayerDestroyed=%u ownerRetained=%u managerEntryRemoved=%u managerOffline=%u entryOnlyOwner=%u replacementSessionRetired=%u entryReleased=%u.",
+             creatorPlayerDetachedFromMap ? 1u : 0u,
+             creatorRemovalRequested ? 1u : 0u,
+             creatorReplacementRegistered ? 1u : 0u,
+             !creatorReplacementSession->HasSessionOwnedContext() ? 1u : 0u,
+             creatorPlayerDetached ? 1u : 0u,
+             creatorEntryRetainedForManagerCleanup ? 1u : 0u,
+             creatorManagerEntryRemoved ? 1u : 0u,
+             creatorManagerOffline ? 1u : 0u,
+             creatorEntryReleasedFromManager ? 1u : 0u,
+             creatorReplacementSessionRetired ? 1u : 0u,
+             creatorEntryReleased ? 1u : 0u);
     bool const creatorBotRetired = creatorAddAccepted && creatorSessionRegistered &&
         creatorPlayerLoaded && creatorLoginObserved && creatorManagerOnline &&
-        creatorRemovalRequested && creatorManagerEntryRemoved &&
-        creatorManagerOffline && creatorPlayerDetached &&
-        creatorContextRetained && creatorSessionOwnsContext &&
-        creatorSessionRetired && creatorEntryReleased;
+        creatorOffMapReplacementCleanupPassed;
 
     // Exercise the later invalid-taxi fallback after the real production
     // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
@@ -48528,6 +48573,23 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     botSession.SetSessionPolicy(&policy);
     botSession.SetSessionOwnedContext(context);
 
+    WorldSession missingPlayerReplacementSession(
+        botAccount + 5u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> missingPlayerReplacementAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> missingPlayerReplacementContext(
+        new SimulatorSessionOwnedContextProbe(
+            missingPlayerReplacementAI.get(), false));
+    missingPlayerReplacementSession.SetSessionPolicy(&policy);
+    missingPlayerReplacementSession.SetSessionOwnedContext(
+        missingPlayerReplacementContext);
+    bool const missingPlayerReplacementRemovalRequested =
+        !missingPlayerReplacementSession.ForcePlayerLogoutDelay(true) &&
+        missingPlayerReplacementContext->removalRequested &&
+        missingPlayerReplacementSession.HasSessionOwnedContext() &&
+        missingPlayerReplacementSession.GetSessionOwnedAI() ==
+            missingPlayerReplacementAI.get();
+
     bool const whoListHiddenByDefault =
         !botSession.ShouldIncludeSessionOwnedPlayersInWhoList();
     policy.SetShowInWhoList(true);
@@ -48769,19 +48831,21 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionOwnerSurvivedMapDetach && mapReAddSucceeded &&
         mapBindingGenerationAdvanced && mapReAddIdentityPreserved &&
         mapReAddCallbackObserved &&
+        missingPlayerReplacementRemovalRequested &&
         botBattlegroundRewardDenied &&
         ordinaryBattlegroundRewardAllowed && genericContextBattlegroundRewardAllowed &&
         whoListHiddenByDefault && whoListVisibleWhenEnabled && whoListHiddenWithoutPolicy;
     bool const passed = contextIdentity && saveDenied && onlineKeepAlive &&
         removalForwarded && offlineReleased && configuredSaveAllowed &&
-        ordinaryPlayerSaveAllowed && temporaryLeaseKeptAlive &&
+        ordinaryPlayerSaveAllowed && missingPlayerReplacementRemovalRequested &&
+        temporaryLeaseKeptAlive &&
         temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
         ordinarySocketlessPacketsRejected && socketlessAIPacketDelivered &&
         kickRemovalForwarded && loginCallbackOrdered && loginPlayerCleaned &&
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -48823,7 +48887,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              genericContextBattlegroundRewardAllowed ? 1u : 0u,
              whoListHiddenByDefault ? 1u : 0u,
              whoListVisibleWhenEnabled ? 1u : 0u,
-             whoListHiddenWithoutPolicy ? 1u : 0u);
+             whoListHiddenWithoutPolicy ? 1u : 0u,
+             missingPlayerReplacementRemovalRequested ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

@@ -523,6 +523,17 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 timeLeftInSecond
 
 bool WorldSession::ForcePlayerLogoutDelay(bool forSessionReplacement)
 {
+    if (forSessionReplacement && HasSessionOwnedContext() &&
+        !IsSessionOwnedContextOffline() &&
+        (!GetPlayer() || !GetPlayer()->FindMap() || !GetPlayer()->IsInWorld()))
+    {
+        // There is no live in-world Player that can be atomically rebound to
+        // the replacement Session. Ask the generic context owner to retire its
+        // entry before the old Session destructor deletes the detached Player.
+        RequestSessionOwnedRemoval();
+        return false;
+    }
+
     if (!sWorld.IsStopped() && GetPlayer() && GetPlayer()->FindMap() && GetPlayer()->IsInWorld())
     {
         if (HasSessionOwnedContext())

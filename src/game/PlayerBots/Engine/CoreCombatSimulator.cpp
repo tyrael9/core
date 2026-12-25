@@ -47764,6 +47764,12 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botLoginObserved =
         botAI->loginCallbackCalls == 1 && botAI->loginObservedPlayerAI &&
         botAI->loginObservedInWorld;
+    // Copy diagnostic values while the entry still owns the AI. The weak-owner
+    // lifetime assertion below intentionally destroys the entry before the
+    // aggregate log line is emitted.
+    bool const botPopulationSourceChanged = botAI->sourceMapChanged;
+    bool const botPopulationDestinationBound = botAI->destinationMapBound;
+    bool const botPopulationDestinationPosition = botAI->destinationPositionSelected;
     bool const botSavePolicyApplied = botPlayer &&
         botPlayer->IsSavingDisabled() == !botSession->CanSavePlayerData();
 
@@ -48055,9 +48061,9 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              wrongLoginCallbackCompleted ? 1u : 0u,
              wrongAccountRejected ? 1u : 0u,
              wrongAccountPlayerAbsent ? 1u : 0u, wrongSessionRetired ? 1u : 0u,
-             botAI->sourceMapChanged ? 1u : 0u,
-             botAI->destinationMapBound ? 1u : 0u,
-             botAI->destinationPositionSelected ? 1u : 0u);
+             botPopulationSourceChanged ? 1u : 0u,
+             botPopulationDestinationBound ? 1u : 0u,
+             botPopulationDestinationPosition ? 1u : 0u);
 
     return passed;
 }

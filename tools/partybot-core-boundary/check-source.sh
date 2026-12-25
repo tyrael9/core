@@ -195,6 +195,18 @@ if ! grep -Fq 'botManager.AddBot(creatorAI)' <<<"$database_session_fixture_block
    ! grep -Fq 'creatorReplacementSessionRetired' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorOffMapReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'Bot off-Map replacement cleanup:' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.AddSessionToSessionsMap(noPlayerOldSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerOldSession->GetPlayer() == nullptr' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'sWorld.AddSession(noPlayerReplacementSession);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerOldSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerReplacementPinned' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerRemovalRequested' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerManagerEntryRemoved' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerManagerOffline' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerReplacementSessionRetired' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerEntryReleased' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'noPlayerReplacementCleanupPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'Bot no-Player replacement cleanup:' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'creatorEntryLifetime.expired()' <<<"$database_session_fixture_block"; then
     echo "::error::AddBot(PlayerBotAI*) must allocate a real Bot Player, then off-Map Session replacement must request owner retirement, delete the Player, retire the Manager entry and clean the replacement Session."
     exit 1

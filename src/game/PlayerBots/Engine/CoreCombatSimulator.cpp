@@ -48270,6 +48270,92 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         creatorPlayerLoaded && creatorLoginObserved && creatorManagerOnline &&
         creatorOffMapReplacementCleanupPassed;
 
+    // Exercise the replacement path for an active Session-owned Bot whose
+    // old Session has no Player at all. The generic Session owner must still be
+    // asked to retire, and the Manager must release the Entry and replacement
+    // Session through its ordinary requestRemoval path.
+    uint32 const noPlayerGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const noPlayerAccount = creatorAccount + 17u;
+    SimulatorPlayerCreatorAI* const noPlayerAI =
+        new SimulatorPlayerCreatorAI(
+            start->mapId, populationTargetInstance,
+            start->positionX, start->positionY, start->positionZ, 0.0f);
+    std::shared_ptr<PlayerBotEntry> noPlayerEntry =
+        botManager.RegisterRuntimeBot(noPlayerGuid, noPlayerAccount, noPlayerAI);
+    std::weak_ptr<PlayerBotEntry> noPlayerEntryLifetime(noPlayerEntry);
+    botManager.OnBotLogin(noPlayerEntry.get());
+    ++botManager.GetStats().onlineCount;
+    WorldSession* const noPlayerOldSession =
+        new WorldSession(noPlayerAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    noPlayerOldSession->SetSessionPolicy(&botManager);
+    noPlayerOldSession->SetSessionOwnedContext(noPlayerEntry);
+    sWorld.AddSessionToSessionsMap(noPlayerOldSession);
+    bool const noPlayerOldSessionRegistered =
+        sWorld.FindSession(noPlayerAccount) == noPlayerOldSession;
+    bool const noPlayerSourceHasNoPlayer =
+        noPlayerOldSessionRegistered &&
+        noPlayerOldSession->GetPlayer() == nullptr &&
+        noPlayerOldSession->HasSessionOwnedContext() &&
+        noPlayerOldSession->GetSessionOwnedAI() == noPlayerAI &&
+        !noPlayerOldSession->IsSessionOwnedContextOffline();
+    botManager.AddTempBot(noPlayerAccount, 20000);
+    sWorld.SetSessionPolicyProvider(&botManager);
+    WorldSession* const noPlayerReplacementSession =
+        new WorldSession(noPlayerAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    sWorld.AddSession(noPlayerReplacementSession);
+    sWorld.UpdateSessions(0);
+    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+
+    bool const noPlayerReplacementRegistered =
+        sWorld.FindSession(noPlayerAccount) == noPlayerReplacementSession;
+    bool const noPlayerReplacementPinned =
+        noPlayerReplacementRegistered &&
+        noPlayerReplacementSession->ShouldKeepSessionAlive();
+    bool const noPlayerRemovalRequested = noPlayerEntry->requestRemoval;
+    bool const noPlayerReplacementHasNoContext =
+        noPlayerReplacementRegistered &&
+        !noPlayerReplacementSession->HasSessionOwnedContext();
+    bool const noPlayerOldSessionRetired =
+        noPlayerReplacementRegistered && noPlayerEntryLifetime.use_count() == 2 &&
+        noPlayerEntry->ai.get() == noPlayerAI;
+    botManager.UpdateManagedBotsOnce();
+    bool const noPlayerManagerEntryRemoved =
+        !botManager.HasManagedBot(noPlayerGuid);
+    bool const noPlayerManagerOffline =
+        noPlayerEntry->state == PB_STATE_OFFLINE &&
+        !noPlayerEntry->requestRemoval &&
+        botManager.GetStats().onlineCount == 0;
+    bool const noPlayerEntryOnlyOwner =
+        noPlayerEntryLifetime.use_count() == 1;
+    botManager.RemoveTempBot(noPlayerAccount);
+    sWorld.UpdateSessions(0);
+    bool const noPlayerReplacementSessionRetired =
+        sWorld.FindSession(noPlayerAccount) == nullptr;
+    noPlayerEntry.reset();
+    bool const noPlayerEntryReleased = noPlayerEntryLifetime.expired();
+    bool const noPlayerReplacementCleanupPassed =
+        noPlayerOldSessionRegistered && noPlayerSourceHasNoPlayer &&
+        noPlayerReplacementRegistered && noPlayerReplacementPinned &&
+        noPlayerRemovalRequested && noPlayerReplacementHasNoContext &&
+        noPlayerOldSessionRetired && noPlayerManagerEntryRemoved &&
+        noPlayerManagerOffline && noPlayerEntryOnlyOwner &&
+        noPlayerReplacementSessionRetired && noPlayerEntryReleased;
+    sLog.Out(LOG_BASIC, noPlayerReplacementCleanupPassed
+                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot no-Player replacement cleanup: oldSessionRegistered=%u sourceHasNoPlayer=%u replacementRegistered=%u replacementPinned=%u removalRequested=%u replacementHasNoContext=%u oldSessionRetired=%u managerEntryRemoved=%u managerOffline=%u entryOnlyOwner=%u replacementSessionRetired=%u entryReleased=%u.",
+             noPlayerOldSessionRegistered ? 1u : 0u,
+             noPlayerSourceHasNoPlayer ? 1u : 0u,
+             noPlayerReplacementRegistered ? 1u : 0u,
+             noPlayerReplacementPinned ? 1u : 0u,
+             noPlayerRemovalRequested ? 1u : 0u,
+             noPlayerReplacementHasNoContext ? 1u : 0u,
+             noPlayerOldSessionRetired ? 1u : 0u,
+             noPlayerManagerEntryRemoved ? 1u : 0u,
+             noPlayerManagerOffline ? 1u : 0u,
+             noPlayerEntryOnlyOwner ? 1u : 0u,
+             noPlayerReplacementSessionRetired ? 1u : 0u,
+             noPlayerEntryReleased ? 1u : 0u);
+
     // Exercise the later invalid-taxi fallback after the real production
     // PopulationAreaBotAI::BeforeAddToMap() has moved this Player from the
     // Eastern Kingdoms homebind to Orgrimmar. The invalid source taxi node
@@ -48461,6 +48547,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         creatorAddAccepted && creatorSessionRegistered && creatorPlayerLoaded &&
         creatorLoginObserved && creatorManagerOnline &&
         creatorOffMapReplacementCleanupPassed && creatorBotRetired &&
+        noPlayerReplacementCleanupPassed &&
         botManagerEntryRemoved && botManagerOffline && botPlayerDetached &&
         botContextRetained && botSessionOwnsContext && botSessionRetired &&
         botEntryReleased && botRetired &&

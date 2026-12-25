@@ -102,13 +102,14 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session
 # is the last owner after Manager removal and releases it at Session teardown.
+simulator_bot_mgr_block="$(sed -n '/^class SimulatorSessionPolicyPlayerBotMgr final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"
 bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$playerbot_mgr_source")"
 bot_manager_delete_block="$(sed -n '/^bool PlayerBotMgr::DeleteBot(/,/^}/p' "$playerbot_mgr_source")"
 bot_manager_logout_block="$(sed -n '/^void PlayerBotMgr::OnBotLogout/,/^}/p' "$playerbot_mgr_source")"
 bot_ai_remove_block="$(sed -n '/^void PlayerBotAI::Remove()/,/^}/p' "$playerbot_ai_source")"
-if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'entry->ai.reset(ai);' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'entry->customBot = true;' <<<"$database_session_fixture_block" ||
+if ! grep -Fq 'std::shared_ptr<PlayerBotEntry> RegisterRuntimeBot(' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'entry->ai.reset(ai);' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'entry->customBot = true;' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'botSession->SetSessionOwnedContext(botEntry);' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botSession->RequestSessionOwnedRemoval();' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botManager.UpdateManagedBotsOnce();' <<<"$database_session_fixture_block" ||

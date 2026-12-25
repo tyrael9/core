@@ -47948,6 +47948,42 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     uint64 const botBindingBeforeReconnect = botPlayer
         ? botPlayer->GetMapBindingGeneration() : 0u;
     MasterPlayer* const botMasterBeforeReconnect = botSession->GetMasterPlayer();
+
+    // Replacement handoff must fail closed for invalid targets and must never
+    // consume or overwrite either Session's existing ownership context.
+    WorldSession botOccupiedDestination(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> botOccupiedDestinationContext(
+        new SimulatorSessionOwnedContextProbe(nullptr, false));
+    botOccupiedDestination.SetSessionOwnedContext(botOccupiedDestinationContext);
+    bool const botReplacementNullDestinationRejected =
+        !botSession->TransferSessionOwnedContextTo(nullptr) &&
+        botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    bool const botReplacementSelfDestinationRejected =
+        !botSession->TransferSessionOwnedContextTo(botSession) &&
+        botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    bool const botReplacementOccupiedDestinationRejected =
+        !botSession->TransferSessionOwnedContextTo(&botOccupiedDestination) &&
+        botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI &&
+        botOccupiedDestination.HasSessionOwnedContext() &&
+        botOccupiedDestination.GetSessionOwnedAI() == nullptr &&
+        !botOccupiedDestination.IsSessionOwnedContextOffline();
+    bool const botReplacementActiveSourcePreserved =
+        botSession->HasSessionOwnedContext() &&
+        botSession->GetSessionOwnedAI() == botAI;
+    bool const botReplacementOccupiedContextPreserved =
+        botOccupiedDestination.HasSessionOwnedContext() &&
+        botOccupiedDestination.GetSessionOwnedAI() == nullptr &&
+        !botOccupiedDestination.IsSessionOwnedContextOffline();
+    bool const botReplacementActiveGuardFailuresPassed =
+        botReplacementNullDestinationRejected &&
+        botReplacementSelfDestinationRejected &&
+        botReplacementOccupiedDestinationRejected &&
+        botReplacementActiveSourcePreserved &&
+        botReplacementOccupiedContextPreserved;
+
     botManager.AddTempBot(botAccount, 20000);
     sWorld.SetSessionPolicyProvider(&botManager);
     WorldSession* const botReplacementSession =
@@ -48052,12 +48088,32 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botManagerEntryRemoved = !botManager.HasManagedBot(botGuid);
     bool const botManagerOffline = botEntry->state == PB_STATE_OFFLINE &&
         !botEntry->requestRemoval && botManager.GetStats().onlineCount == 0;
+    WorldSession botOfflineContextDestination(0, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    bool const botReplacementOfflineContextRejected =
+        !botCurrentSession->TransferSessionOwnedContextTo(&botOfflineContextDestination) &&
+        botCurrentSession->HasSessionOwnedContext() &&
+        botCurrentSession->IsSessionOwnedContextOffline() &&
+        botCurrentSession->GetSessionOwnedAI() == botAI &&
+        !botOfflineContextDestination.HasSessionOwnedContext();
     bool const botPlayerDetached = botCurrentSession->GetPlayer() == nullptr &&
         botAI->me == nullptr &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, botGuid)) == nullptr;
     bool const botContextRetained = botCurrentSession->HasSessionOwnedContext() &&
         botCurrentSession->IsSessionOwnedContextOffline() &&
         botCurrentSession->GetSessionOwnedAI() == botAI;
+    bool const botReplacementFailClosedGuardsPassed =
+        botReplacementActiveGuardFailuresPassed &&
+        botReplacementOfflineContextRejected;
+    sLog.Out(LOG_BASIC, botReplacementFailClosedGuardsPassed
+                            ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Bot replacement-Session fail-closed guards: nullDestinationRejected=%u selfDestinationRejected=%u occupiedDestinationRejected=%u offlineContextRejected=%u activeSourcePreserved=%u occupiedContextPreserved=%u offlineContextPreserved=%u.",
+             botReplacementNullDestinationRejected ? 1u : 0u,
+             botReplacementSelfDestinationRejected ? 1u : 0u,
+             botReplacementOccupiedDestinationRejected ? 1u : 0u,
+             botReplacementOfflineContextRejected ? 1u : 0u,
+             botReplacementActiveSourcePreserved ? 1u : 0u,
+             botReplacementOccupiedContextPreserved ? 1u : 0u,
+             botReplacementOfflineContextRejected ? 1u : 0u);
     botEntry.reset();
     bool const botSessionOwnsContext = !botEntryLifetime.expired() &&
         botEntryLifetime.use_count() == 1 &&
@@ -48067,6 +48123,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const botSessionRetired = sWorld.FindSession(botAccount) == nullptr;
     bool const botEntryReleased = botEntryLifetime.expired();
     bool const botRetired = botReplacementHandoffPassed &&
+        botReplacementFailClosedGuardsPassed &&
         botManagerRegistered && botManagerOnline &&
         botRemovalRequested && botManagerEntryRemoved && botManagerOffline &&
         botPlayerDetached && botContextRetained && botSessionOwnsContext &&

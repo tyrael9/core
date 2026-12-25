@@ -267,11 +267,18 @@ if ! grep -Fq 'bool WorldSession::TransferSessionOwnedContextTo(WorldSession* re
    ! grep -Fq 'botReplacementMapPreserved' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementSavePolicyPreserved' <<<"$database_session_fixture_block" ||
    ! grep -Fq 'botReplacementManagerStillOnline' <<<"$database_session_fixture_block" ||
-   ! grep -Fq 'botReplacementHandoffPassed' <<<"$database_session_fixture_block"; then
-    echo "::error::Bot replacement-Session handoff must preserve the active generic context, transfer it exactly once, retain the same Player/Map binding and keep Manager/save policy ownership coherent."
+   ! grep -Fq 'botReplacementHandoffPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementNullDestinationRejected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementSelfDestinationRejected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementOccupiedDestinationRejected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementOfflineContextRejected' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementActiveGuardFailuresPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botReplacementFailClosedGuardsPassed' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'Bot replacement-Session fail-closed guards:' <<<"$database_session_fixture_block"; then
+    echo "::error::Bot replacement-Session handoff must preserve the active generic context, transfer it exactly once, retain Player/Map and Manager/save-policy ownership, and exercise null/self/occupied/offline fail-closed guards."
     exit 1
 fi
-echo "[CoreBoundary] PASS: real DB-backed Bot alreadyOnline replacement transfers SessionOwnedAIContext, keeps Player/Map identity and preserves Manager/save-policy ownership."
+echo "[CoreBoundary] PASS: DB-backed Bot handoff preserves Player/Map/Manager ownership and rejects null, self, occupied and offline context-transfer destinations/sources without losing context."
 
 
 

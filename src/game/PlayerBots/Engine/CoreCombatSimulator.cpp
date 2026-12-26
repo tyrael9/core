@@ -11477,10 +11477,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     if (f55uCoordinator)
                     {
                         f55uOwnerOneAI->m_partyCoordinator = f55uCoordinator;
+                        f55uOwnerOneAI->m_partyCoordinatorGroupId = f55uGroup->GetId();
                         f55uOwnerOneAI->m_partyCoordinatorMapId = f55uMap->GetId();
                         f55uOwnerOneAI->m_partyCoordinatorInstanceId =
                             f55uMap->GetInstanceId();
                         f55uOwnerTwoAI->m_partyCoordinator = f55uCoordinator;
+                        f55uOwnerTwoAI->m_partyCoordinatorGroupId = f55uGroup->GetId();
                         f55uOwnerTwoAI->m_partyCoordinatorMapId = f55uMap->GetId();
                         f55uOwnerTwoAI->m_partyCoordinatorInstanceId =
                             f55uMap->GetInstanceId();
@@ -11490,7 +11492,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55uOwnerTwo->AI() == f55uOwnerTwoAI.get() &&
                         f55uCoordinator &&
                         f55uOwnerOneAI->m_partyCoordinator == f55uCoordinator &&
-                        f55uOwnerTwoAI->m_partyCoordinator == f55uCoordinator;
+                        f55uOwnerOneAI->m_partyCoordinatorGroupId == f55uGroup->GetId() &&
+                        f55uOwnerTwoAI->m_partyCoordinator == f55uCoordinator &&
+                        f55uOwnerTwoAI->m_partyCoordinatorGroupId == f55uGroup->GetId();
                 }
 
                 auto f55uHasReservation = [&](ActionId actionId,
@@ -11881,9 +11885,11 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                     if (f55vCoordinator)
                     {
                         f55vLeaverAI->m_partyCoordinator = f55vCoordinator;
+                        f55vLeaverAI->m_partyCoordinatorGroupId = f55vGroupId;
                         f55vLeaverAI->m_partyCoordinatorMapId = f55vMapId;
                         f55vLeaverAI->m_partyCoordinatorInstanceId = f55vInstanceId;
                         f55vPeerAI->m_partyCoordinator = f55vCoordinator;
+                        f55vPeerAI->m_partyCoordinatorGroupId = f55vGroupId;
                         f55vPeerAI->m_partyCoordinatorMapId = f55vMapId;
                         f55vPeerAI->m_partyCoordinatorInstanceId = f55vInstanceId;
                     }
@@ -11892,7 +11898,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         f55vPeer->AI() == f55vPeerAI;
                     f55vCoordinatorShared = f55vCoordinator &&
                         f55vLeaverAI->m_partyCoordinator == f55vCoordinator &&
-                        f55vPeerAI->m_partyCoordinator == f55vCoordinator;
+                        f55vLeaverAI->m_partyCoordinatorGroupId == f55vGroupId &&
+                        f55vPeerAI->m_partyCoordinator == f55vCoordinator &&
+                        f55vPeerAI->m_partyCoordinatorGroupId == f55vGroupId;
                 }
 
                 if (f55vPlayersReady)

@@ -2035,6 +2035,31 @@ done
 grep -F "[PartyBotSimulator] PASS: F55s transferred a human Group member through real Core Map::Remove/Map::Add into a distinct dungeon Map without removing the Group slot; source-Map roster reconciliation released both owners' HealReservations for that target, preserved an unrelated target reservation, and restored the member and temporary Map cleanly." "$LOG_FILE" >/dev/null
 
 
+f55u_state_line="$(grep -F '[PartyBotSimulator] F55u DungeonMap unload retires shard HealReservations:' "$LOG_FILE" | tail -n 1)"
+if [[ -z "$f55u_state_line" ]]; then
+    echo "[PartyBotSimulator] F55u DungeonMap unload lifecycle summary missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+for expected in \
+    "mapCreated=1" "playersCreated=1" "groupCreated=1" "groupRegistered=1" \
+    "groupUnregistered=1" "membersAdded=1" "aisInstalled=1" \
+    "reservationsSeeded=1" "unloadCalled=1" "mapRefsDetached=1" \
+    "humanPendingTeleport=1" "humanRemoved=1" "targetRowsReleased=1" \
+    "externalOwnerTargetRowReleased=1" "ownerOrderVerified=1" \
+    "foreignRowPreservedAfterHumanLeave=1" "ownerTeleportsCompleted=1" \
+    "ownerRowsReleased=1" "foreignRowPreservedAfterOwnersLeave=1" \
+    "ownerAIsDetached=1" "groupSlotsPreserved=1" "sessionsCleaned=1" \
+    "groupCleaned=1" "mapDeleted=1" "registryRetired=1" "cleanup=1"; do
+    if [[ "$f55u_state_line" != *"$expected"* ]]; then
+        echo "[PartyBotSimulator] F55u DungeonMap unload assertion missing $expected." | tee -a "$LOG_FILE"
+        exit 1
+    fi
+done
+if ! grep -Fq "[PartyBotSimulator] PASS: DungeonMap::UnloadAll retired the human target's cross-owner HealReservations through real delayed Core homebind removal, then retired each Bot owner's rows through PartyBotAI::OnMapLeave while preserving an unrelated foreign reservation; sessions, Group and temporary dungeon Map were cleanly retired." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] F55u DungeonMap unload Core PASS marker missing." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 f55v_state_line="$(grep -F '[PartyBotSimulator] F55v real WorldSession Bot-owner logout lifecycle:' "$LOG_FILE" | tail -n 1)"
 if [[ -z "$f55v_state_line" ]]; then
     echo "[PartyBotSimulator] F55v real WorldSession logout lifecycle summary missing." | tee -a "$LOG_FILE"

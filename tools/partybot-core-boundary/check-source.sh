@@ -7891,7 +7891,12 @@ if [[ -z "$partybot_death_block" || -z "$partybot_map_leave_block" ]] ||
    ! grep -Fq 'uint32 m_partyCoordinatorGroupId = 0;' "$member_unavailable_ai_header" ||
    ! grep -Fq 'm_partyCoordinatorGroupId = group->GetId();' "$member_unavailable_ai_source" ||
    ! grep -Fq 'm_partyCoordinatorGroupId = 0;' "$member_unavailable_ai_source" ||
-   ! grep -Fq 'TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard' "$member_unavailable_tests"; then
+   ! grep -Fq 'TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard' "$member_unavailable_tests" ||
+   ! grep -Fq 'f55uOwnerOneAI->m_partyCoordinatorGroupId = f55uGroup->GetId();' "$core_combat_simulator_source" ||
+   ! grep -Fq 'f55uOwnerTwoAI->m_partyCoordinatorGroupId = f55uGroup->GetId();' "$core_combat_simulator_source" ||
+   ! grep -Fq 'f55vLeaverAI->m_partyCoordinatorGroupId = f55vGroupId;' "$core_combat_simulator_source" ||
+   ! grep -Fq 'f55vPeerAI->m_partyCoordinatorGroupId = f55vGroupId;' "$core_combat_simulator_source" ||
+   ! grep -Fq 'F55u DungeonMap unload assertion missing' "$simulator_runner"; then
     echo "::error::PartyBot death/map-leave reservation cleanup must use detached retained-shard identity and the Engine-owned member-unavailable route; Host callbacks must not mutate Coordinator rows."
     exit 1
 fi

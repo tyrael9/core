@@ -47414,6 +47414,19 @@ public:
         return entry;
     }
 
+    std::shared_ptr<PlayerBotEntry> RegisterRosterLoadingFailureBot(
+        uint32 playerGuid, uint32 accountId)
+    {
+        std::shared_ptr<PlayerBotEntry> entry =
+            std::make_shared<PlayerBotEntry>(playerGuid, accountId, 10);
+        entry->ai.reset(new PlayerBotAI(nullptr));
+        entry->ai->botEntry = entry.get();
+        entry->customBot = false;
+        entry->state = PB_STATE_OFFLINE;
+        m_bots[playerGuid] = entry;
+        return entry;
+    }
+
     bool HasManagedBot(uint64 playerGuid) const
     {
         return m_bots.find(playerGuid) != m_bots.end();
@@ -56687,7 +56700,154 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
              sessionOnlyEntryOwner ? 1u : 0u,
              sessionRetired ? 1u : 0u, entryReleased ? 1u : 0u,
              noPlayer ? 1u : 0u, noPendingQuery ? 1u : 0u);
-    return passed;
+    // Exercise the ordinary roster-Bot branch through the production
+    // AddBot(uint32) admission path. Unlike custom Bots, a roster Entry must
+    // survive a failed login as OFFLINE so AddBot can retry the same identity.
+    uint32 const rosterAccountId = 710100u;
+    uint32 const rosterPlayerGuid = sObjectMgr.GeneratePlayerLowGuid();
+    bool const rosterAccountAvailable = sWorld.FindSession(rosterAccountId) == nullptr;
+    SimulatorSessionPolicyPlayerBotMgr rosterManager;
+    rosterManager.SetSavingAllowed(false);
+    rosterManager.Start();
+    std::shared_ptr<PlayerBotEntry> rosterEntry;
+    if (rosterAccountAvailable)
+        rosterEntry = rosterManager.RegisterRosterLoadingFailureBot(
+            rosterPlayerGuid, rosterAccountId);
+    PlayerBotEntry* const rosterEntryIdentity = rosterEntry.get();
+    std::weak_ptr<PlayerBotEntry> rosterEntryLifetime(rosterEntry);
+
+    bool const rosterAddAccepted = rosterEntry &&
+        rosterManager.AddBot(rosterPlayerGuid);
+    if (rosterAddAccepted)
+        sWorld.UpdateSessions(0); // Drain AddBot's real World::AddSession queue.
+
+    WorldSession* rosterSession = sWorld.FindSession(rosterAccountId);
+    if (rosterSession)
+        rosterSession->SetSessionPolicy(&rosterManager);
+    bool const rosterSessionBound = rosterSession &&
+        rosterSession->HasSessionOwnedContext() &&
+        rosterSession->GetSessionOwnedAI() == rosterEntryIdentity->GetPlayerAI();
+
+    rosterManager.UpdateManagedBotsOnce();
+    bool const rosterRequestRejected = rosterSession &&
+        !rosterSession->PlayerLoading();
+    std::shared_ptr<PlayerBotEntry> rosterRetainedEntry =
+        rosterManager.FindManagedBot(rosterPlayerGuid);
+    bool const rosterEntryRetained =
+        rosterRetainedEntry && rosterRetainedEntry.get() == rosterEntryIdentity;
+    rosterRetainedEntry.reset();
+    bool const rosterEntryOffline = rosterEntry && rosterEntry->IsOffline();
+    bool const rosterLoadingCountCleared =
+        rosterManager.GetStats().loadingCount == 0;
+    bool const rosterSessionContextRetained = rosterSession &&
+        rosterSession->HasSessionOwnedContext() &&
+        rosterSession->GetSessionOwnedAI() == rosterEntryIdentity->GetPlayerAI();
+    bool const rosterNoPlayer = rosterSession && rosterSession->GetPlayer() == nullptr;
+    bool const rosterNoPendingQuery = !CharacterDatabase.HasAsyncQuery();
+
+    // Drop the fixture's owner. After the first Session retires, the retained
+    // roster Entry must have exactly one owner: the Manager's roster map.
+    rosterEntry.reset();
+    sWorld.UpdateSessions(0);
+    bool const rosterFirstSessionRetired =
+        rosterSessionBound && sWorld.FindSession(rosterAccountId) == nullptr;
+    bool const rosterManagerOnlyAfterFirstFailure =
+        !rosterEntryLifetime.expired() && rosterEntryLifetime.use_count() == 1;
+
+    // Retry the exact same roster GUID/account. The production AddBot overload
+    // must reuse the retained Entry/AI instead of manufacturing a new one.
+    bool const rosterRetryAccepted = rosterFirstSessionRetired &&
+        rosterManager.AddBot(rosterPlayerGuid);
+    if (rosterRetryAccepted)
+        sWorld.UpdateSessions(0);
+
+    WorldSession* rosterRetrySession = sWorld.FindSession(rosterAccountId);
+    if (rosterRetrySession)
+        rosterRetrySession->SetSessionPolicy(&rosterManager);
+    std::shared_ptr<PlayerBotEntry> rosterRetryEntry =
+        rosterManager.FindManagedBot(rosterPlayerGuid);
+    bool const rosterRetrySameEntry =
+        rosterRetryEntry && rosterRetryEntry.get() == rosterEntryIdentity;
+    rosterRetryEntry.reset();
+    bool const rosterRetrySessionBound = rosterRetrySession &&
+        rosterRetrySession->HasSessionOwnedContext() &&
+        rosterRetrySession->GetSessionOwnedAI() == rosterEntryIdentity->GetPlayerAI();
+
+    rosterManager.UpdateManagedBotsOnce();
+    bool const rosterRetryRequestRejected = rosterRetrySession &&
+        !rosterRetrySession->PlayerLoading();
+    std::shared_ptr<PlayerBotEntry> rosterRetryRetainedEntry =
+        rosterManager.FindManagedBot(rosterPlayerGuid);
+    bool const rosterRetryEntryRetained =
+        rosterRetryRetainedEntry &&
+        rosterRetryRetainedEntry.get() == rosterEntryIdentity;
+    rosterRetryRetainedEntry.reset();
+    std::shared_ptr<PlayerBotEntry> rosterRetryOfflineEntry =
+        rosterManager.FindManagedBot(rosterPlayerGuid);
+    bool const rosterRetryEntryOffline =
+        rosterRetryOfflineEntry && rosterRetryOfflineEntry->IsOffline();
+    rosterRetryOfflineEntry.reset();
+    bool const rosterRetryLoadingCountCleared =
+        rosterManager.GetStats().loadingCount == 0;
+    bool const rosterRetryNoPlayer =
+        rosterRetrySession && rosterRetrySession->GetPlayer() == nullptr;
+    bool const rosterRetryNoPendingQuery = !CharacterDatabase.HasAsyncQuery();
+
+    sWorld.UpdateSessions(0);
+    bool const rosterRetrySessionRetired =
+        rosterRetrySessionBound && sWorld.FindSession(rosterAccountId) == nullptr;
+    bool const rosterManagerOnlyAfterRetry =
+        !rosterEntryLifetime.expired() && rosterEntryLifetime.use_count() == 1;
+
+    // Keep the simulator clean even if a preceding assertion failed. This
+    // cleanup does not change any captured result above.
+    if (WorldSession* remainingSession = sWorld.FindSession(rosterAccountId))
+    {
+        if (std::shared_ptr<PlayerBotEntry> cleanupEntry = rosterEntryLifetime.lock())
+            cleanupEntry->state = PB_STATE_OFFLINE;
+        sWorld.UpdateSessions(0);
+    }
+    bool const rosterAllSessionsRetired =
+        sWorld.FindSession(rosterAccountId) == nullptr;
+    rosterManager.RemoveRuntimeBot(rosterPlayerGuid);
+    bool const rosterManagerEntryRemoved =
+        !rosterManager.HasManagedBot(rosterPlayerGuid);
+    bool const rosterEntryReleased = rosterEntryLifetime.expired();
+
+    bool const rosterPassed =
+        rosterAccountAvailable && rosterAddAccepted && rosterSessionBound &&
+        rosterRequestRejected && rosterEntryRetained && rosterEntryOffline &&
+        rosterLoadingCountCleared && rosterSessionContextRetained &&
+        rosterNoPlayer && rosterNoPendingQuery && rosterFirstSessionRetired &&
+        rosterManagerOnlyAfterFirstFailure && rosterRetryAccepted &&
+        rosterRetrySameEntry && rosterRetrySessionBound &&
+        rosterRetryRequestRejected && rosterRetryEntryRetained &&
+        rosterRetryEntryOffline && rosterRetryLoadingCountCleared &&
+        rosterRetryNoPlayer && rosterRetryNoPendingQuery &&
+        rosterRetrySessionRetired && rosterManagerOnlyAfterRetry &&
+        rosterAllSessionsRetired && rosterManagerEntryRemoved &&
+        rosterEntryReleased;
+    sLog.Out(LOG_BASIC, rosterPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Roster Bot LoginQueryHolder rejection and same-Entry retry: accountAvailable=%u addAccepted=%u sessionBound=%u requestRejected=%u entryRetained=%u entryOffline=%u loadingCountCleared=%u sessionContextRetained=%u noPlayer=%u noPendingQuery=%u firstSessionRetired=%u managerOnlyAfterFirstFailure=%u retryAccepted=%u retrySameEntry=%u retrySessionBound=%u retryRequestRejected=%u retryEntryRetained=%u retryEntryOffline=%u retryLoadingCountCleared=%u retryNoPlayer=%u retryNoPendingQuery=%u retrySessionRetired=%u managerOnlyAfterRetry=%u allSessionsRetired=%u managerEntryRemoved=%u entryReleased=%u.",
+             rosterAccountAvailable ? 1u : 0u, rosterAddAccepted ? 1u : 0u,
+             rosterSessionBound ? 1u : 0u, rosterRequestRejected ? 1u : 0u,
+             rosterEntryRetained ? 1u : 0u, rosterEntryOffline ? 1u : 0u,
+             rosterLoadingCountCleared ? 1u : 0u,
+             rosterSessionContextRetained ? 1u : 0u, rosterNoPlayer ? 1u : 0u,
+             rosterNoPendingQuery ? 1u : 0u, rosterFirstSessionRetired ? 1u : 0u,
+             rosterManagerOnlyAfterFirstFailure ? 1u : 0u,
+             rosterRetryAccepted ? 1u : 0u, rosterRetrySameEntry ? 1u : 0u,
+             rosterRetrySessionBound ? 1u : 0u,
+             rosterRetryRequestRejected ? 1u : 0u,
+             rosterRetryEntryRetained ? 1u : 0u, rosterRetryEntryOffline ? 1u : 0u,
+             rosterRetryLoadingCountCleared ? 1u : 0u,
+             rosterRetryNoPlayer ? 1u : 0u, rosterRetryNoPendingQuery ? 1u : 0u,
+             rosterRetrySessionRetired ? 1u : 0u,
+             rosterManagerOnlyAfterRetry ? 1u : 0u,
+             rosterAllSessionsRetired ? 1u : 0u,
+             rosterManagerEntryRemoved ? 1u : 0u, rosterEntryReleased ? 1u : 0u);
+
+    return passed && rosterPassed;
 }
 
 bool RunCoreMapLifecycleSmokeTest(uint32 mapId)

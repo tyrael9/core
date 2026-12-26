@@ -5420,8 +5420,11 @@ if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate
    ! grep -Fq 'noPolicyNoContextSocketlessDenied' <<<"$session_policy_fixture_block" ||
    ! grep -Fq '!noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyInboundPacketQueueBlocked' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI' <<<"$session_policy_fixture_block" ||
-   ! grep -Fq 'std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI;' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext;' <<<"$session_policy_fixture_block" ||
+   ! awk '/std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI;/ { ai = NR } /std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext;/ { context = NR } /WorldSession noPolicyPacketSession\(/ { session = NR } /Player noPolicyPacketPlayer\(/ { player = NR } END { exit !(ai > 0 && context > 0 && session > 0 && player > 0 && ai < session && context < session && session < player) }' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyPacketAI.reset(new SimulatorSessionOwnedAIProbe());' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'new SimulatorSessionOwnedContextProbe(noPolicyPacketAI.get(), false)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyPacketSession.SetSessionOwnedContext(noPolicyPacketContext);' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyPacketSession.GetSessionOwnedAI() == noPolicyPacketAI.get()' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyPacketSession.CanProcessPackets();' <<<"$session_policy_fixture_block" ||

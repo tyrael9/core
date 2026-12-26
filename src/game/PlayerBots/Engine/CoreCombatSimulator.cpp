@@ -49096,7 +49096,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     if (playerGuid)
         instanceRowAfterSpawn = CharacterDatabase.PQuery(
             "SELECT guid FROM character_instance WHERE guid = %u AND instance = %u",
-            playerGuid, map.GetInstanceId()));
+            playerGuid, map.GetInstanceId());
     bool const instanceBindDidNotPersist =
         generatedInstanceBindNonPermanent && !instanceRowAfterSpawn;
 
@@ -49106,7 +49106,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     std::unique_ptr<QueryResult> rowAfterDirectSave;
     if (playerGuid)
         rowAfterDirectSave = CharacterDatabase.PQuery(
-            "SELECT guid FROM characters WHERE guid = %u", playerGuid));
+            "SELECT guid FROM characters WHERE guid = %u", playerGuid);
     bool const directSaveDidNotPersist = generatedPlayerBound && !rowAfterDirectSave;
 
     // Test the stricter case: the Manager is configured to save on logout.
@@ -49131,13 +49131,13 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     std::unique_ptr<QueryResult> rowAfterLogout;
     if (playerGuid)
         rowAfterLogout = CharacterDatabase.PQuery(
-            "SELECT guid FROM characters WHERE guid = %u", playerGuid));
+            "SELECT guid FROM characters WHERE guid = %u", playerGuid);
     bool const saveEnabledLogoutDidNotPersist = generatedPlayerBound && !rowAfterLogout;
     std::unique_ptr<QueryResult> instanceRowAfterLogout;
     if (playerGuid)
         instanceRowAfterLogout = CharacterDatabase.PQuery(
             "SELECT guid FROM character_instance WHERE guid = %u AND instance = %u",
-            playerGuid, map.GetInstanceId()));
+            playerGuid, map.GetInstanceId());
     bool const saveEnabledLogoutDidNotPersistInstanceBind =
         generatedInstanceBindNonPermanent && !instanceRowAfterLogout;
     bool const noPendingCharacterQuery = !CharacterDatabase.HasAsyncQuery();

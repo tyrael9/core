@@ -49168,6 +49168,11 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         !chatSession.HasRecentPacket(PACKET_PROCESS_MAP);
     chatSession.SetPlayer(nullptr);
 
+    // The Session-owned context's AI must outlive the stack Player and Session:
+    // Player cleanup can send socketless packets through this AI callback.
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI;
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext;
+
     // A socketless ordinary Player with no host policy and no Session-owned
     // context must fail closed before the same real inbound queue is drained.
     WorldSession noPolicyPacketSession(chatAccount + 2u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -49200,9 +49205,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 
     // No provider is installed on this Session. Attaching only the neutral
     // SessionOwnedAIContext must unlock the exact packet that remained queued.
-    std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI(
-        new SimulatorSessionOwnedAIProbe());
-    std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext(
+    noPolicyPacketAI.reset(new SimulatorSessionOwnedAIProbe());
+    noPolicyPacketContext.reset(
         new SimulatorSessionOwnedContextProbe(noPolicyPacketAI.get(), false));
     noPolicyPacketSession.SetSessionOwnedContext(noPolicyPacketContext);
     bool const noPolicyContextSocketlessAllowed =

@@ -7685,7 +7685,9 @@ if [[ -z "$temporary_partybot_fixture_block" ]] ||
    ! grep -Fq 'newChar->BindToInstance(state, false, true);' "$temporary_partybot_source" ||
    ! grep -Fq 'botPlayer->SaveToDB(false, true)' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'manager.SetSavingAllowed(true)' <<<"$temporary_partybot_fixture_block" ||
-   ! grep -Fq 'PlayerLogoutWithSave()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'manager.IsSavingAllowedForTest()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'sess->LogoutPlayer(m_confAllowSaving)' "$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp" ||
+   ! grep -Fq '!cleanupSession->IsLogingOut()' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'SELECT guid FROM characters WHERE guid = %u' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'entryLifetime.use_count() == 1' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'sWorld.UpdateSessions(0)' <<<"$temporary_partybot_fixture_block" ||

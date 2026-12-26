@@ -49197,6 +49197,21 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter);
     bool const noPolicyInboundPacketQueueBlocked =
         !noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
+
+    // No provider is installed on this Session. Attaching only the neutral
+    // SessionOwnedAIContext must unlock the exact packet that remained queued.
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyPacketAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyPacketContext(
+        new SimulatorSessionOwnedContextProbe(noPolicyPacketAI.get(), false));
+    noPolicyPacketSession.SetSessionOwnedContext(noPolicyPacketContext);
+    bool const noPolicyContextSocketlessAllowed =
+        noPolicyPacketSession.HasSessionOwnedContext() &&
+        noPolicyPacketSession.GetSessionOwnedAI() == noPolicyPacketAI.get() &&
+        noPolicyPacketSession.CanProcessPackets();
+    noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter);
+    bool const noPolicyContextInboundPacketDequeued =
+        noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
     noPolicyPacketSession.SetPlayer(nullptr);
 
     // Server packets sent to a socketless AI session are delivered through
@@ -49358,12 +49373,13 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         temporaryLeaseExpired && chatBotSocketlessPacketsAllowed &&
         chatBotInboundPacketDequeued && ordinarySocketlessPacketsRejected &&
         ordinaryPolicyInboundPacketQueueBlocked && noPolicyNoContextSocketlessDenied && noPolicyInboundPacketQueueBlocked &&
+        noPolicyContextSocketlessAllowed && noPolicyContextInboundPacketDequeued &&
         socketlessAIPacketDelivered &&
         kickRemovalForwarded && loginCallbackOrdered && loginPlayerCleaned &&
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -49410,7 +49426,9 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              missingPlayerReplacementRemovalRequested ? 1u : 0u,
              chatBotInboundPacketDequeued ? 1u : 0u,
              noPolicyNoContextSocketlessDenied ? 1u : 0u,
-             noPolicyInboundPacketQueueBlocked ? 1u : 0u);
+             noPolicyInboundPacketQueueBlocked ? 1u : 0u,
+             noPolicyContextSocketlessAllowed ? 1u : 0u,
+             noPolicyContextInboundPacketDequeued ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

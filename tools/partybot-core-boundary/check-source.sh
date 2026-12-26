@@ -1869,24 +1869,42 @@ if grep -nE '\bIsBot(Session)?[[:space:]]*\(' "$player_source" "$player_header" 
     exit 1
 fi
 
-# Keep the real DB-login callback chain intact. This is a source ratchet only:
-# the simulator still does not execute a DB-backed LoadFromDB/BeforeAddToMap path.
+# Keep the real DB-login callback, pre-Map callback and later dungeon-reset
+# fallback ordered. The simulator drives this exact LoadFromDB path.
 load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
+dungeon_fallback_load_block="$(sed -n '/if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())/,/SaveRecallPosition();/p' <<<"$load_from_db_block")"
+dungeon_fallback_fixture_block="$(sed -n '/^    \/\/ Naxxramas has no go-back AreaTrigger/,/^    \/\/ An ordinary Session follows/p' "$core_combat_simulator_source")"
 if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
    ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||
    ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" ||
-   ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block"; then
-    echo "::error::The generic Session-owned BeforeAddToMap callback must remain on the real DB LoadFromDB path before Map insertion."
+   ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" ||
+   ! grep -Fq 'if (!state || state->GetInstanceId() != instanceId)' <<<"$dungeon_fallback_load_block" ||
+   ! grep -Fq 'else if (GetMapId() == MAP_NAXXRAMAS)' <<<"$dungeon_fallback_load_block" ||
+   ! grep -Fq 'Relocate(3362.15f, -3379.35f, 144.782f, 6.28319f);' <<<"$dungeon_fallback_load_block" ||
+   ! grep -Fq 'SetLocationMapId(MAP_EASTERN_KINGDOMS);' <<<"$dungeon_fallback_load_block" ||
+   ! grep -Fq 'dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'dungeonFallbackSeeded' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'dungeonFallbackNoPersonalBind' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'dungeonFallbackRetired' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'dungeonFallbackPassed && ordinarySessionRegistered' <<<"$core_combat_simulator_source"; then
+    echo "::error::The DB login fixture must exercise the real post-BeforeAddToMap missing/stale Naxx persistent-state fallback, exact safe-location relocation, and complete Session cleanup."
+    exit 1
+fi
+before_add_line="$(grep -nF 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
+instance_state_line="$(grep -nF 'DungeonPersistentState* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
+if [[ -z "$before_add_line" || -z "$instance_state_line" ]] || (( before_add_line >= instance_state_line )); then
+    echo "::error::BeforeAddToMap must remain ordered before the dungeon persistent-state validation/fallback."
     exit 1
 fi
 db_load_line="$(grep -nF 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
 map_add_line="$(grep -nF 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
 if [[ -z "$db_load_line" || -z "$map_add_line" ]] || (( db_load_line >= map_add_line )); then
-    echo "::error::Character login must complete LoadFromDB (including BeforeAddToMap) before adding the Player to its Map."
+    echo "::error::Character login must complete LoadFromDB (including BeforeAddToMap and dungeon fallback) before adding the Player to its Map."
     exit 1
 fi
-echo "[CoreBoundary] PASS: the generic BeforeAddToMap callback remains on the DB LoadFromDB path before Map::Add; DB-backed callback execution remains a separate runtime acceptance gate."
+echo "[CoreBoundary] PASS: DB-backed LoadFromDB executes BeforeAddToMap before the missing/stale dungeon persistent-state fallback, and the simulator verifies Naxx safe-location recovery before Map::Add."
 
 # Population-area AI must bind the Player to the exact destination Map and
 # continent instance it sampled; changing only the scalar map ID is insufficient.

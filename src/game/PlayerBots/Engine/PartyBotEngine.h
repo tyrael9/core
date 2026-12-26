@@ -56,6 +56,10 @@ bool NotifyPartyMemberUnavailable(std::uint32_t groupId, std::uint32_t mapId,
 // Retire only rows owned by one Bot; reservations targeting that Bot remain intact.
 bool NotifyPartyCoordinatorOwnerReleased(std::uint32_t groupId, std::uint32_t mapId,
                                          std::uint32_t instanceId, std::uint64_t ownerGuid);
+// Release only the exact resurrection corpse reservation when its Core Spell terminates.
+bool NotifyResurrectionReservationReleased(std::uint32_t groupId, std::uint32_t mapId,
+                                           std::uint32_t instanceId, std::uint64_t targetGuid,
+                                           std::uint64_t ownerGuid);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

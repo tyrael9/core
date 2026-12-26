@@ -55,6 +55,22 @@ bool NotifyPartyCoordinatorOwnerReleased(
     return true;
 }
 
+bool NotifyResurrectionReservationReleased(
+    std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t targetGuid, std::uint64_t ownerGuid)
+{
+    if (!groupId || !targetGuid || !ownerGuid)
+        return false;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return false;
+
+    // Resurrection reservations are released only by the exact terminal owner/target pair.
+    return coordinator->ReleaseReservation(
+        ReservationType::Resurrection, targetGuid, ownerGuid);
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

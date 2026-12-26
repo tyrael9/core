@@ -1427,7 +1427,7 @@ The initial Trusted attempt [#52013112844](https://github.com/tyrael9/core/actio
 **Scope:** the named death/map-leave cleanup side effects are Engine-owned and runtime accepted at the tested source-Map lifecycle paths. The Host still owns callback-local cache invalidation and encounter trace recording/closure; this does not make all PlayerAI lifecycle or encounter policy Engine-owned.
 
 
-## 40. 2026-12-26 PT — owner-only reservation cleanup moved behind Engine (source-integrated; Trusted validation pending)
+## 40. 2026-12-26 PT — owner-only reservation cleanup moved behind Engine (Trusted runtime accepted)
 
 Four remaining Host paths directly released the current Bot's own Coordinator rows: owner-offline grace expiry, Engine shadow disable, loss of a supported live Group, and replacement of the retained Coordinator after Group/shard identity changes. These paths differ from death/map-leave: they release only rows whose `ownerGuid` is this Bot and must preserve peer-owned reservations that merely target this Bot.
 
@@ -1435,4 +1435,12 @@ Four remaining Host paths directly released the current Bot's own Coordinator ro
 
 The pure regression seeds the Bot's own Heal and CC reservations, Threat reservation and MainTank hostile-ownership lease, plus a peer-owned Heal reservation targeting the Bot, in the exact coordinator and three foreign shards. It requires the Engine API to remove only Bot-owned rows/lease in the exact shard, preserve the peer's target-side Heal row, and preserve all records in other Group/Map/instance shards. The source ratchet requires exactly four Host calls and rejects any direct Host `ReleaseOwner()`.
 
-**Acceptance:** Trusted ARM64/5875 runtime validation is pending.
+Trusted Push [#52017989753](https://github.com/tyrael9/core/actions/runs/52017989753) passed pure Engine tests, the Core Boundary source ratchet, report collector, Configure, Linux ARM64/Vanilla 5875 server+realm build, fixture-secret preflight and the complete Core-backed simulator. The simulator reported every F55u/F55v owner-cleanup marker as 1, with CoreMapLifecycle=1, passed=1 exitCode=0, GDB inferior and timeout-wrapper exits 0; aggregate result was Runtime PASS. PR-safe [#52017994174](https://github.com/tyrael9/core/actions/runs/52017994174) passed public validation and the ARM64/5875 build, skipping only fixture-secret/private simulator steps by policy. This accepts the owner-only exact-shard route at the named four Host exit points.
+
+## 41. 2026-12-26 PT — resurrection reservation terminal release moved behind Engine (source-integrated; Trusted validation pending)
+
+The Host Spell terminal callback no longer mutates PartyCoordinator directly for a completed or failed Resurrection cast. It forwards the retained Group/Map/instance identity plus the exact corpse target GUID and Bot owner GUID to PartyBotEngine::NotifyResurrectionReservationReleased(). Engine resolves only the existing exact shard and invokes the non-action-scoped Resurrection release overload; unrelated corpse rows, other owners and foreign Group/Map/instance shards are preserved. CC/Interrupt/Dispel remain excluded from this overload and retain their exact action/spell terminal release contract.
+
+The pure regression seeds the same corpse/owner identity in four shards and a second corpse reservation in the exact shard. It requires only the addressed row to be retired, preserves the unrelated same-shard reservation and all three foreign-shard rows, and rejects missing identity, duplicate terminal and missing-shard calls. The Core Boundary ratchet requires the single Host notification route and rejects direct ReleaseReservation() inside OnSpellCastFinished().
+
+**Acceptance:** Trusted ARM64/5875 build, pure Engine suite, source ratchet and Core-backed simulator validation are pending.

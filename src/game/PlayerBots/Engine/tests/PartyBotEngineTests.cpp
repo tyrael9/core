@@ -5921,6 +5921,84 @@ void TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard()
     assert(!NotifyPartyCoordinatorOwnerReleased(900123u, mapId, instanceId, ownerGuid));
 }
 
+
+void TestNotifyResurrectionReservationReleasedOnlyCleansExactShard()
+{
+    std::uint32_t const groupId = 900131u;
+    std::uint32_t const otherGroupId = 900132u;
+    std::uint32_t const mapId = 61u;
+    std::uint32_t const otherMapId = 62u;
+    std::uint32_t const instanceId = 131u;
+    std::uint32_t const otherInstanceId = 132u;
+    Guid const ownerGuid = 993001u;
+    Guid const otherOwnerGuid = 993002u;
+    Guid const targetGuid = 993003u;
+    Guid const unrelatedTargetGuid = 993004u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto seed = [ownerGuid, targetGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        Reservation pending;
+        pending.type = ReservationType::Resurrection;
+        pending.targetGuid = targetGuid;
+        pending.ownerGuid = ownerGuid;
+        pending.spellId = 2010u;
+        pending.expiresAtMs = 5000u;
+        assert(coordinator->TryReserve(pending, 1000u));
+    };
+    seed(exact);
+    seed(otherMap);
+    seed(otherInstance);
+    seed(otherGroup);
+
+    Reservation unrelated;
+    unrelated.type = ReservationType::Resurrection;
+    unrelated.targetGuid = unrelatedTargetGuid;
+    unrelated.ownerGuid = otherOwnerGuid;
+    unrelated.spellId = 2010u;
+    unrelated.expiresAtMs = 5000u;
+    assert(exact->TryReserve(unrelated, 1000u));
+
+    assert(NotifyResurrectionReservationReleased(
+        groupId, mapId, instanceId, targetGuid, ownerGuid));
+    assert(!exact->HasReservation(
+        ReservationType::Resurrection, targetGuid, 0u, 1100u));
+    assert(exact->HasReservation(
+        ReservationType::Resurrection, unrelatedTargetGuid, 0u, 1100u));
+
+    // The same target/owner identity in foreign shards is not part of this terminal.
+    assert(otherMap->HasReservation(
+        ReservationType::Resurrection, targetGuid, 0u, 1100u));
+    assert(otherInstance->HasReservation(
+        ReservationType::Resurrection, targetGuid, 0u, 1100u));
+    assert(otherGroup->HasReservation(
+        ReservationType::Resurrection, targetGuid, 0u, 1100u));
+
+    // Missing owner/target/shard identity and a duplicate terminal fail closed.
+    assert(!NotifyResurrectionReservationReleased(
+        groupId, mapId, instanceId, targetGuid, ownerGuid));
+    assert(!NotifyResurrectionReservationReleased(
+        groupId, mapId, instanceId, targetGuid, otherOwnerGuid));
+    assert(!NotifyResurrectionReservationReleased(
+        0u, mapId, instanceId, targetGuid, ownerGuid));
+    assert(!NotifyResurrectionReservationReleased(
+        groupId, mapId, instanceId, 0u, ownerGuid));
+    assert(!NotifyResurrectionReservationReleased(
+        groupId, mapId, instanceId, targetGuid, 0u));
+    assert(!NotifyResurrectionReservationReleased(
+        900133u, mapId, instanceId, targetGuid, ownerGuid));
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -16876,6 +16954,7 @@ int main() {
     TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard();
     TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard();
     TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
+    TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

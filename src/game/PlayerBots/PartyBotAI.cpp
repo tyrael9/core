@@ -1448,10 +1448,12 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     // other Bots' and this Bot's unrelated reservations remain untouched.
     if (engineAction && me && m_resurrectionSpell &&
         spellId == m_resurrectionSpell->Id && targetGuid && m_partyCoordinator &&
+        m_partyCoordinatorGroupId &&
         m_partyCoordinatorMapId == me->GetMapId() &&
         m_partyCoordinatorInstanceId == me->GetInstanceId())
-        m_partyCoordinator->ReleaseReservation(
-            PartyBotEngine::ReservationType::Resurrection, targetGuid,
+        PartyBotEngine::NotifyResurrectionReservationReleased(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId, targetGuid,
             me->GetObjectGuid().GetRawValue());
 
     // Core terminal is separate from the synchronous Action::Execute result.

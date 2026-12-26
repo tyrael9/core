@@ -7919,3 +7919,22 @@ if [[ "$owner_release_call_count" != "4" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: four Host owner-only exits delegate to an exact-shard Engine operation; target-side reservations are preserved."
+# Resurrection Core Spell terminal releases only its exact corpse/owner row
+# through the Engine-resolved retained Group/Map/instance shard.
+resurrection_terminal_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+resurrection_terminal_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+resurrection_terminal_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+resurrection_terminal_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+resurrection_terminal_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$resurrection_terminal_host_source")"
+resurrection_terminal_call_count="$(grep -Fc 'PartyBotEngine::NotifyResurrectionReservationReleased(' "$resurrection_terminal_host_source" || true)"
+if [[ "$resurrection_terminal_call_count" != "1" ]] ||
+   grep -nF -- 'm_partyCoordinator->ReleaseReservation(' <<<"$resurrection_terminal_block" ||
+   ! grep -Fq 'bool NotifyResurrectionReservationReleased(' "$resurrection_terminal_api_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$resurrection_terminal_api_source" ||
+   ! grep -Fq 'ReservationType::Resurrection, targetGuid, ownerGuid' "$resurrection_terminal_api_source" ||
+   ! grep -Fq 'm_partyCoordinatorGroupId, m_partyCoordinatorMapId' <<<"$resurrection_terminal_block" ||
+   ! grep -Fq 'TestNotifyResurrectionReservationReleasedOnlyCleansExactShard' "$resurrection_terminal_test_source"; then
+    echo "::error::Resurrection terminal cleanup must forward the retained exact shard and owner/target identity to Engine; Host must not mutate Coordinator reservations."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: resurrection terminal cleanup releases only the exact Engine-owned corpse/owner reservation in the retained shard."

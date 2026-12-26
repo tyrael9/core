@@ -48917,6 +48917,12 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         dungeonFallbackAI->beforeAddMapBound &&
         dungeonFallbackAI->beforeAddBeforeWorldAdd &&
         dungeonFallbackAI->beforeAddSessionOwnerMatches;
+    // Snapshot the exact fallback position while Player is still alive.
+    // retireSession() below destroys the Player; diagnostics must not retain
+    // or dereference this raw pointer after that lifecycle boundary.
+    bool const dungeonFallbackExactPosition =
+        dungeonFallbackPlayer && dungeonFallbackPlayer->IsWithinDist3d(
+            3362.15f, -3379.35f, 144.782f, 0.1f);
     bool const dungeonFallbackRelocated =
         dungeonFallbackPlayer && dungeonFallbackPlayer->IsInWorld() &&
         dungeonFallbackPlayer->GetSession() == dungeonFallbackSession &&
@@ -48926,8 +48932,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         dungeonFallbackPlayer->GetMap() ==
             sMapMgr.FindMap(MAP_EASTERN_KINGDOMS, dungeonFallbackExpectedInstance) &&
         dungeonFallbackPlayer->FindMap() == dungeonFallbackPlayer->GetMap() &&
-        dungeonFallbackPlayer->IsWithinDist3d(
-            3362.15f, -3379.35f, 144.782f, 0.1f);
+        dungeonFallbackExactPosition;
     bool const dungeonFallbackLoginObserved =
         dungeonFallbackAI->loginCallbackCalls == 1 &&
         dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS &&
@@ -48967,8 +48972,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
              dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS ? 1u : 0u,
              dungeonFallbackAI->beforeAddMapBound ? 1u : 0u,
              dungeonFallbackRelocated ? 1u : 0u,
-             dungeonFallbackPlayer && dungeonFallbackPlayer->IsWithinDist3d(
-                 3362.15f, -3379.35f, 144.782f, 0.1f) ? 1u : 0u,
+             dungeonFallbackExactPosition ? 1u : 0u,
              dungeonFallbackLoginObserved ? 1u : 0u,
              dungeonFallbackNoPersonalBind ? 1u : 0u,
              dungeonFallbackKeptSavedRowUnmodified ? 1u : 0u,

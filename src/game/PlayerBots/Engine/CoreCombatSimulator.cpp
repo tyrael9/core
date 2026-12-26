@@ -49029,6 +49029,146 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     return passed;
 }
 
+bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
+{
+    // Exercise the generated PartyBot route, not the DB-backed roster load route.
+    // A generated PartyBot creates an in-memory Player through Player::Create
+    // and must remain non-persistent even when PlayerBot.AllowSaving is enabled.
+    WorldSession leaderSession(710090u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* leader = nullptr;
+    bool const leaderCreated = CreateSimulatorPlayer(
+        map, 1u, leaderSession, leader, 0.0f, 6.0f, 4.0f,
+        CLASS_PRIEST, 0u);
+    if (!leaderCreated || !leader)
+    {
+        if (leaderSession.GetPlayer())
+            leaderSession.LogoutPlayer(false);
+        else if (leader)
+            delete leader;
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Temporary PartyBot fixture could not create its ordinary leader.");
+        return false;
+    }
+
+    SimulatorSessionPolicyPlayerBotMgr manager;
+    manager.SetNextGeneratedAccountId(720000u);
+    manager.SetSavingAllowed(false);
+
+    PlayerBotAI* const temporaryAI = new PartyBotAI(
+        leader, nullptr, ROLE_INVALID, RACE_HUMAN, CLASS_PRIEST, 60,
+        map.GetId(), map.GetInstanceId(), 3.0f, 6.0f, 4.0f, 0.0f);
+    bool const addAccepted = manager.AddBot(temporaryAI);
+    std::shared_ptr<PlayerBotEntry> entry = manager.FindManagedBot(temporaryAI);
+    uint32 const accountId = entry ? entry->accountId : 0u;
+    uint32 const playerGuid = entry ? static_cast<uint32>(entry->playerGUID) : 0u;
+    std::weak_ptr<PlayerBotEntry> entryLifetime(entry);
+
+    if (addAccepted)
+        sWorld.UpdateSessions(0); // Drain the production AddSession queue.
+
+    WorldSession* session = accountId ? sWorld.FindSession(accountId) : nullptr;
+    if (addAccepted)
+        manager.UpdateManagedBotsOnce(); // PartyBotAI::OnSessionLoaded -> SpawnNewPlayer.
+
+    session = accountId ? sWorld.FindSession(accountId) : nullptr;
+    Player* const botPlayer = session ? session->GetPlayer() : nullptr;
+    bool const generatedPlayerBound = botPlayer &&
+        botPlayer->GetGUIDLow() == playerGuid &&
+        botPlayer->GetSession() == session &&
+        botPlayer->GetMap() == &map && botPlayer->IsInWorld() &&
+        botPlayer->AI() == temporaryAI &&
+        session->HasSessionOwnedContext() &&
+        session->GetSessionOwnedAI() == temporaryAI &&
+        entry && entry->state == PB_STATE_ONLINE;
+    bool const spawnAvoidedLoginQuery = generatedPlayerBound &&
+        !session->PlayerLoading() && !CharacterDatabase.HasAsyncQuery();
+    bool const generatedPlayerSaveDisabled =
+        generatedPlayerBound && botPlayer->IsSavingDisabled();
+
+    // Even an explicit force-save must not persist a generated PartyBot.
+    if (generatedPlayerBound)
+        botPlayer->SaveToDB(false, true);
+    std::unique_ptr<QueryResult> rowAfterDirectSave;
+    if (playerGuid)
+        rowAfterDirectSave.reset(CharacterDatabase.PQuery(
+            "SELECT guid FROM characters WHERE guid = %u", playerGuid));
+    bool const directSaveDidNotPersist = generatedPlayerBound && !rowAfterDirectSave;
+
+    // Test the stricter case: the Manager is configured to save on logout.
+    // Player::Create's temporary-character fence must still prevent persistence.
+    manager.SetSavingAllowed(true);
+    if (entry && entry->state == PB_STATE_ONLINE)
+    {
+        entry->requestRemoval = true;
+        manager.UpdateManagedBotsOnce();
+    }
+
+    WorldSession* cleanupSession = accountId ? sWorld.FindSession(accountId) : nullptr;
+    bool const removalUsedSaveEnabledLogout = cleanupSession &&
+        cleanupSession->PlayerLogoutWithSave() && !cleanupSession->GetPlayer();
+    bool const managerEntryRemoved = playerGuid &&
+        !manager.FindManagedBot(playerGuid);
+    bool const generatedPlayerRemovedFromMap = playerGuid &&
+        map.GetPlayer(playerGuid) == nullptr;
+    bool const generatedPlayerRemovedFromAccessor = playerGuid &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, playerGuid)) == nullptr;
+
+    std::unique_ptr<QueryResult> rowAfterLogout;
+    if (playerGuid)
+        rowAfterLogout.reset(CharacterDatabase.PQuery(
+            "SELECT guid FROM characters WHERE guid = %u", playerGuid));
+    bool const saveEnabledLogoutDidNotPersist = generatedPlayerBound && !rowAfterLogout;
+    bool const noPendingCharacterQuery = !CharacterDatabase.HasAsyncQuery();
+
+    // After the Manager erases a generated custom Bot, the Session must be the
+    // sole owner until the Offline Session update releases the final Entry.
+    entry.reset();
+    bool const sessionOnlyEntryOwner =
+        !entryLifetime.expired() && entryLifetime.use_count() == 1;
+    if (cleanupSession)
+        sWorld.UpdateSessions(0);
+    bool const sessionRetired = accountId && sWorld.FindSession(accountId) == nullptr;
+    bool const entryReleased = entryLifetime.expired();
+
+    // Best-effort cleanup keeps a failed assertion from leaking simulator state.
+    if (WorldSession* leftover = accountId ? sWorld.FindSession(accountId) : nullptr)
+    {
+        if (std::shared_ptr<PlayerBotEntry> owner = entryLifetime.lock())
+            owner->state = PB_STATE_OFFLINE;
+        manager.RemoveRuntimeBot(playerGuid);
+        if (leftover->GetPlayer())
+            leftover->LogoutPlayer(false);
+        sWorld.UpdateSessions(0);
+    }
+    if (leaderSession.GetPlayer())
+        leaderSession.LogoutPlayer(false);
+
+    bool const passed = leaderCreated && addAccepted && generatedPlayerBound &&
+        spawnAvoidedLoginQuery && generatedPlayerSaveDisabled &&
+        directSaveDidNotPersist && removalUsedSaveEnabledLogout &&
+        managerEntryRemoved && generatedPlayerRemovedFromMap &&
+        generatedPlayerRemovedFromAccessor && saveEnabledLogoutDidNotPersist &&
+        noPendingCharacterQuery && sessionOnlyEntryOwner && sessionRetired &&
+        entryReleased && !leaderSession.GetPlayer();
+
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] Temporary generated PartyBot lifecycle: leaderCreated=%u addAccepted=%u generatedPlayerBound=%u spawnAvoidedLoginQuery=%u saveDisabled=%u directSaveNoRow=%u saveEnabledLogout=%u managerEntryRemoved=%u mapPlayerRemoved=%u accessorPlayerRemoved=%u logoutNoRow=%u noPendingQuery=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u leaderCleaned=%u.\n",
+             leaderCreated ? 1u : 0u, addAccepted ? 1u : 0u,
+             generatedPlayerBound ? 1u : 0u, spawnAvoidedLoginQuery ? 1u : 0u,
+             generatedPlayerSaveDisabled ? 1u : 0u,
+             directSaveDidNotPersist ? 1u : 0u,
+             removalUsedSaveEnabledLogout ? 1u : 0u,
+             managerEntryRemoved ? 1u : 0u,
+             generatedPlayerRemovedFromMap ? 1u : 0u,
+             generatedPlayerRemovedFromAccessor ? 1u : 0u,
+             saveEnabledLogoutDidNotPersist ? 1u : 0u,
+             noPendingCharacterQuery ? 1u : 0u,
+             sessionOnlyEntryOwner ? 1u : 0u,
+             sessionRetired ? 1u : 0u, entryReleased ? 1u : 0u,
+             !leaderSession.GetPlayer() ? 1u : 0u);
+    return passed;
+}
+
 bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 {
     if (!RunPopulateAreaMapBindingSmokeTest())
@@ -49042,6 +49182,13 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] DB-backed Session login/LoadFromDB/SaveToDB fixture failed.");
+        return false;
+    }
+
+    if (!RunTemporaryPartyBotSpawnLifecycleSmokeTest(map))
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Temporary generated PartyBot spawn/non-persistence/cleanup fixture failed.");
         return false;
     }
 

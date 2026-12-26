@@ -7901,3 +7901,21 @@ if [[ -z "$partybot_death_block" || -z "$partybot_map_leave_block" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: death/map-leave cleanup forwards the retained Group/Map/instance identity; Engine releases both target and owner reservations only in that exact shard."
+
+# Other Host lifecycle exits may release only this Bot's rows. Keep that operation
+# behind the Engine exact-shard API and make its narrower semantics explicit.
+owner_release_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+owner_release_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_release_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+owner_release_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+owner_release_call_count="$(grep -Fc 'PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(' "$owner_release_host_source" || true)"
+if [[ "$owner_release_call_count" != "4" ]] ||
+   grep -nF -- 'm_partyCoordinator->ReleaseOwner(' "$owner_release_host_source" ||
+   ! grep -Fq 'bool NotifyPartyCoordinatorOwnerReleased(' "$owner_release_api_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$owner_release_api_source" ||
+   ! grep -Fq 'coordinator->ReleaseOwner(ownerGuid);' "$owner_release_api_source" ||
+   ! grep -Fq 'TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard' "$owner_release_test_source"; then
+    echo "::error::Owner-only reservation cleanup must be mediated by the Engine exact-shard API, preserve target-side work and be used by the four existing Host exit paths."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: four Host owner-only exits delegate to an exact-shard Engine operation; target-side reservations are preserved."

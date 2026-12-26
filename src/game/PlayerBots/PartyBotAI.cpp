@@ -5929,9 +5929,12 @@ void PartyBotAI::UpdateAI(uint32 const diff)
         }
 
         m_partyBotEngine.ResetDecisionState();
-        if (m_partyCoordinator && m_partyCoordinatorMapId == me->GetMapId() &&
+        if (m_partyCoordinator && m_partyCoordinatorGroupId &&
+            m_partyCoordinatorMapId == me->GetMapId() &&
             m_partyCoordinatorInstanceId == me->GetInstanceId())
-            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+            PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         m_partyCoordinator.reset();
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
@@ -6356,7 +6359,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_partyCoordinatorInstanceId == instanceId)
         {
             traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "engine_shadow_disabled"));
-            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+            PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
         m_partyCoordinatorGroupId = 0;
@@ -6424,7 +6429,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_partyCoordinatorInstanceId == instanceId)
         {
             traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_unavailable"));
-            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+            PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
         m_partyCoordinatorGroupId = 0;
@@ -6454,7 +6461,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_partyCoordinatorInstanceId == instanceId)
         {
             traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_changed"));
-            m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
+            PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
 
         m_partyCoordinator = coordinator;

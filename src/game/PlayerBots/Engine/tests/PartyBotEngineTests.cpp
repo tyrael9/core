@@ -5765,6 +5765,162 @@ void TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard()
     assert(!NotifyPartyMemberUnavailable(900113u, mapId, instanceId, memberGuid));
 }
 
+void TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard()
+{
+    std::uint32_t const groupId = 900121u;
+    std::uint32_t const otherGroupId = 900122u;
+    std::uint32_t const mapId = 51u;
+    std::uint32_t const otherMapId = 52u;
+    std::uint32_t const instanceId = 121u;
+    std::uint32_t const otherInstanceId = 122u;
+    Guid const ownerGuid = 992001u;
+    Guid const otherOwnerGuid = 992002u;
+    Guid const ownerTargetGuid = 992003u;
+    Guid const ownerHealTargetGuid = 992005u;
+    Guid const hostileGuid = 992004u;
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto seed = [ownerGuid, otherOwnerGuid, ownerTargetGuid,
+                 ownerHealTargetGuid, hostileGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator,
+        std::uint32_t localGroupId, std::uint32_t localMapId,
+        std::uint32_t localInstanceId)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = localGroupId;
+        snapshot.mapId = localMapId;
+        snapshot.instanceId = localInstanceId;
+        snapshot.epoch = 1u;
+        snapshot.capturedAtMs = 1000u;
+        snapshot.hostilesComplete = true;
+
+        PartyMemberSnapshot mainTank;
+        mainTank.guid = ownerGuid;
+        mainTank.roleId = static_cast<std::uint8_t>(PartyRole::MainTank);
+        mainTank.mapId = localMapId;
+        mainTank.instanceId = localInstanceId;
+        mainTank.online = true;
+        mainTank.alive = true;
+        mainTank.inCombat = true;
+        mainTank.isMainTank = true;
+        mainTank.victimGuid = hostileGuid;
+        mainTank.victimAttackable = true;
+        snapshot.members.push_back(mainTank);
+
+        HostileSnapshot hostile;
+        hostile.guid = hostileGuid;
+        hostile.victimGuid = ownerGuid;
+        hostile.alive = true;
+        snapshot.hostiles.push_back(hostile);
+
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+        assert(coordinator->TryAssignHostile(
+            hostileGuid, ownerGuid, HostileAssignmentKind::MainTankPrimary,
+            snapshot, 5000u, 1000u));
+
+        Reservation ownedControl;
+        ownedControl.type = ReservationType::CrowdControl;
+        ownedControl.targetGuid = ownerTargetGuid;
+        ownedControl.ownerGuid = ownerGuid;
+        ownedControl.expiresAtMs = 5000u;
+        ownedControl.spellId = 118u;
+        ownedControl.actionId = coordinator->NextActionId();
+        assert(ownedControl.actionId &&
+            coordinator->TryReserve(ownedControl, 1000u));
+
+        Reservation ownedHeal;
+        ownedHeal.type = ReservationType::Heal;
+        ownedHeal.targetGuid = ownerHealTargetGuid;
+        ownedHeal.ownerGuid = ownerGuid;
+        ownedHeal.expiresAtMs = 5000u;
+        ownedHeal.amount = 31u;
+        ownedHeal.spellId = 2050u;
+        ownedHeal.actionId = coordinator->NextActionId();
+        assert(ownedHeal.actionId &&
+            coordinator->TryReserve(ownedHeal, 1000u));
+
+        // A different owner has work targeting this Bot. Owner-only cleanup
+        // must leave this row intact even though its target GUID equals ownerGuid.
+        Reservation targetingOwner;
+        targetingOwner.type = ReservationType::Heal;
+        targetingOwner.targetGuid = ownerGuid;
+        targetingOwner.ownerGuid = otherOwnerGuid;
+        targetingOwner.expiresAtMs = 5000u;
+        targetingOwner.amount = 25u;
+        targetingOwner.spellId = 2050u;
+        targetingOwner.actionId = coordinator->NextActionId();
+        assert(targetingOwner.actionId &&
+            coordinator->TryReserve(targetingOwner, 1000u));
+
+        ThreatReservation threat;
+        threat.ownerGuid = ownerGuid;
+        threat.threatOwnerGuid = ownerGuid + 1u;
+        threat.hostileGuid = ownerTargetGuid;
+        threat.actionId = coordinator->NextThreatActionId();
+        threat.threatPoints = 13.0f;
+        threat.expiresAtMs = 5000u;
+        assert(threat.actionId &&
+            coordinator->TryReserveThreatImpact(threat, 1000u));
+    };
+
+    seed(exact, groupId, mapId, instanceId);
+    seed(otherMap, groupId, otherMapId, instanceId);
+    seed(otherInstance, groupId, mapId, otherInstanceId);
+    seed(otherGroup, otherGroupId, mapId, instanceId);
+
+    assert(exact->GetHostileAssignmentCount() == 1u);
+    assert(exact->GetThreatReservationCount() == 1u);
+    assert(NotifyPartyCoordinatorOwnerReleased(groupId, mapId, instanceId, ownerGuid));
+
+    // Owner Heal/CC/Threat/hostile-lease rows are retired.
+    assert(!exact->HasReservation(
+        ReservationType::Target, hostileGuid, 0, 1100u));
+    assert(!exact->HasReservation(
+        ReservationType::CrowdControl, ownerTargetGuid, 0, 1100u));
+    assert(!exact->HasReservation(
+        ReservationType::Heal, ownerHealTargetGuid, 0, 1100u));
+    assert(exact->GetThreatReservationCount() == 0u);
+    assert(exact->GetHostileAssignmentCount() == 0u);
+
+    // A peer-owned reservation targeting this Bot is not an owner row.
+    assert(exact->HasReservation(
+        ReservationType::Heal, ownerGuid, 0, 1100u));
+
+    // Identical GUIDs in foreign Group/Map/instance shards are untouched.
+    auto assertForeignShardRetained = [ownerGuid, ownerTargetGuid,
+                                       ownerHealTargetGuid, hostileGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        assert(coordinator->HasReservation(
+            ReservationType::Target, hostileGuid, 0, 1100u));
+        assert(coordinator->HasReservation(
+            ReservationType::CrowdControl, ownerTargetGuid, 0, 1100u));
+        assert(coordinator->HasReservation(
+            ReservationType::Heal, ownerHealTargetGuid, 0, 1100u));
+        assert(coordinator->HasReservation(
+            ReservationType::Heal, ownerGuid, 0, 1100u));
+        assert(coordinator->GetThreatReservationCount() == 1u);
+        assert(coordinator->GetHostileAssignmentCount() == 1u);
+    };
+    assertForeignShardRetained(otherMap);
+    assertForeignShardRetained(otherInstance);
+    assertForeignShardRetained(otherGroup);
+
+    assert(!NotifyPartyCoordinatorOwnerReleased(0, mapId, instanceId, ownerGuid));
+    assert(!NotifyPartyCoordinatorOwnerReleased(groupId, mapId, instanceId, 0));
+    assert(!NotifyPartyCoordinatorOwnerReleased(900123u, mapId, instanceId, ownerGuid));
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -16719,6 +16875,7 @@ int main() {
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
     TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard();
     TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard();
+    TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

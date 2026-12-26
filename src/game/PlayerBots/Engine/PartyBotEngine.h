@@ -53,6 +53,9 @@ bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
 // A dead or departing party member releases target-side and owner-side rows in one exact shard.
 bool NotifyPartyMemberUnavailable(std::uint32_t groupId, std::uint32_t mapId,
                                   std::uint32_t instanceId, std::uint64_t memberGuid);
+// Retire only rows owned by one Bot; reservations targeting that Bot remain intact.
+bool NotifyPartyCoordinatorOwnerReleased(std::uint32_t groupId, std::uint32_t mapId,
+                                         std::uint32_t instanceId, std::uint64_t ownerGuid);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

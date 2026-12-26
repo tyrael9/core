@@ -39,6 +39,22 @@ bool NotifyPartyMemberUnavailable(
     return true;
 }
 
+bool NotifyPartyCoordinatorOwnerReleased(
+    std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t ownerGuid)
+{
+    if (!groupId || !ownerGuid)
+        return false;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return false;
+
+    // This is deliberately owner-only: do not retire reservations targeting this GUID.
+    coordinator->ReleaseOwner(ownerGuid);
+    return true;
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

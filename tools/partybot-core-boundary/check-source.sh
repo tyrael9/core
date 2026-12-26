@@ -22,6 +22,8 @@ player_bot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 player_bot_ai_header_source="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 playerbot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+sql_operations_source="$ROOT/src/shared/Database/SqlOperations.cpp"
+player_header_source="$ROOT/src/game/Objects/Player.h"
 character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
 world_session_header="$ROOT/src/game/Server/WorldSession.h"
 spell_source="$ROOT/src/game/Spells/Spell.cpp"
@@ -109,6 +111,12 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # all DB-backed fixtures, then drives the real LoginPlayer failure path.
 opcode_login_block="$(sed -n '/^void WorldSession::HandlePlayerLoginOpcode/,/^}/p' "$character_handler_source")"
 session_login_block="$(sed -n '/^bool WorldSession::LoginPlayer/,/^}/p' "$character_handler_source")"
+login_holder_initialize_block="$(sed -n '/^bool LoginQueryHolder::Initialize()/,/^}/p' "$character_handler_source")"
+login_holder_setquery_block="$(sed -n '/^bool SqlQueryHolder::SetQuery/,/^}/p' "$sql_operations_source")"
+login_holder_setpquery_block="$(sed -n '/^bool SqlQueryHolder::SetPQuery/,/^}/p' "$sql_operations_source")"
+player_login_query_enum_block="$(sed -n '/^enum PlayerLoginQueryIndex/,/^};/p' "$player_header_source")"
+opcode_init_failure_block="$(sed -n '/if (!holder->Initialize())/,/m_playerLoading = true;/p' <<<"$opcode_login_block")"
+session_init_failure_block="$(sed -n '/if (!holder->Initialize())/,/m_playerLoading = true;/p' <<<"$session_login_block")"
 simulator_shutdown_block="$(sed -n '/^int Master::Run()/,/^bool StartDB/p' "$master_source")"
 simulator_bot_mgr_block="$(sed -n '/^class SimulatorSessionPolicyPlayerBotMgr final/,/^class SimulatorSessionOwnedAIProbe final/p' "$core_combat_simulator_source")"
 bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$playerbot_mgr_source")"
@@ -188,6 +196,38 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
     exit 1
 fi
 echo "[CoreBoundary] PASS: LoginQueryHolder rejection exercises socket-backed CMSG_PLAYER_LOGIN packet dispatch plus custom-Bot retirement and ordinary roster-Bot same-Entry OFFLINE retry."
+
+# LoginQueryHolder::Initialize has a fixed query-slot contract. Its only false
+# results come from SqlQueryHolder SetPQuery/SetQuery validation, not row data
+# or a live DB lookup. Pin the aggregate result and both callers' failure order:
+# delete the holder and return before exposing PlayerLoading=true.
+login_holder_setquery_count="$(grep -Fc 'res &= SetPQuery(' <<<"$login_holder_initialize_block" || true)"
+opcode_init_delete_line="$(grep -nF 'delete holder;' <<<"$opcode_init_failure_block" | head -1 | cut -d: -f1 || true)"
+opcode_init_return_line="$(grep -nF 'return;' <<<"$opcode_init_failure_block" | head -1 | cut -d: -f1 || true)"
+opcode_init_loading_line="$(grep -nF 'm_playerLoading = true;' <<<"$opcode_init_failure_block" | head -1 | cut -d: -f1 || true)"
+session_init_delete_line="$(grep -nF 'delete holder;' <<<"$session_init_failure_block" | head -1 | cut -d: -f1 || true)"
+session_init_return_line="$(grep -nF 'return false;' <<<"$session_init_failure_block" | head -1 | cut -d: -f1 || true)"
+session_init_loading_line="$(grep -nF 'm_playerLoading = true;' <<<"$session_init_failure_block" | head -1 | cut -d: -f1 || true)"
+if ! grep -Fq 'SetSize(MAX_PLAYER_LOGIN_QUERY);' <<<"$login_holder_initialize_block" ||
+   ! grep -Fq 'bool res = true;' <<<"$login_holder_initialize_block" ||
+   ! grep -Fq 'res &= SetPQuery(' <<<"$login_holder_initialize_block" ||
+   ! grep -Fq 'return res;' <<<"$login_holder_initialize_block" ||
+   (( login_holder_setquery_count < 21 )) ||
+   ! grep -Fq 'MAX_PLAYER_LOGIN_QUERY' <<<"$player_login_query_enum_block" ||
+   ! grep -Fq 'if(!format)' <<<"$login_holder_setpquery_block" ||
+   ! grep -Fq 'if(res == -1)' <<<"$login_holder_setpquery_block" ||
+   ! grep -Fq 'return SetQuery(index,std::string(szQuery));' <<<"$login_holder_setpquery_block" ||
+   ! grep -Fq 'if(m_queries.size() <= index)' <<<"$login_holder_setquery_block" ||
+   ! grep -Fq 'if(!m_queries[index].first.empty())' <<<"$login_holder_setquery_block" ||
+   ! grep -Fq 'return false;' <<<"$login_holder_setquery_block" ||
+   [[ -z "$opcode_init_delete_line" || -z "$opcode_init_return_line" || -z "$opcode_init_loading_line" ]] ||
+   (( opcode_init_delete_line >= opcode_init_return_line || opcode_init_return_line >= opcode_init_loading_line )) ||
+   [[ -z "$session_init_delete_line" || -z "$session_init_return_line" || -z "$session_init_loading_line" ]] ||
+   (( session_init_delete_line >= session_init_return_line || session_init_return_line >= session_init_loading_line )); then
+    echo "::error::LoginQueryHolder::Initialize must aggregate SetPQuery failures, and both login callers must delete/return before marking the Session loading."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: LoginQueryHolder initialization failure is bounded to query-slot/format validation, and both login callers release the holder before setting PlayerLoading."
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

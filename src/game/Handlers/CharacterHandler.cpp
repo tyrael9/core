@@ -384,7 +384,11 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPackets::Character::PlayerLogin 
         return;
     }
     m_playerLoading = true;
-    CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder);
+    if (!CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder))
+    {
+        m_playerLoading = false;
+        delete holder;
+    }
 }
 
 bool WorldSession::LoginPlayer(ObjectGuid loginPlayerGuid)
@@ -397,7 +401,12 @@ bool WorldSession::LoginPlayer(ObjectGuid loginPlayerGuid)
         return false;
     }
     m_playerLoading = true;
-    CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder);
+    if (!CharacterDatabase.DelayQueryHolderUnsafe(&chrHandler, &CharacterHandler::HandlePlayerLoginCallback, holder))
+    {
+        m_playerLoading = false;
+        delete holder;
+        return false;
+    }
     return true;
 }
 

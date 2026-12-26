@@ -5406,7 +5406,13 @@ if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate
    ! grep -Fq 'new NullClientPacket(CMSG_BUG)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'chatSession.ProcessPackets(chatInboundPacketFilter)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'chatBotInboundPacketDequeued' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'chatSession.HasRecentPacket(PACKET_PROCESS_MAP)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyPacketSession.QueuePacket(std::unique_ptr<ClientPacket const>(' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'bool const noPolicyNoContextSocketlessDenied =' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq '!noPolicyPacketSession.HasSessionOwnedContext() &&' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq '!noPolicyPacketSession.CanProcessPackets();' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyNoContextSocketlessDenied' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq '!noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyInboundPacketQueueBlocked' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter)' <<<"$session_policy_fixture_block" ||
    ! grep -Eq 'DEFINE_HANDLER\(CMSG_BUG,[[:space:]]*STATUS_NEVER,[[:space:]]*PACKET_PROCESS_MAP' "$ROOT/src/game/Server/Protocol/Opcodes.cpp" ||

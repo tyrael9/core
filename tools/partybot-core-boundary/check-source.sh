@@ -1873,8 +1873,8 @@ fi
 # fallback ordered. The simulator drives this exact LoadFromDB path.
 load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
-dungeon_fallback_load_block="$(sed -n '/if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())/,/SaveRecallPosition();/p' <<<"$load_from_db_block")"
-dungeon_fallback_fixture_block="$(sed -n '/^    \/\/ Naxxramas has no go-back AreaTrigger/,/^    \/\/ An ordinary Session follows/p' "$core_combat_simulator_source")"
+dungeon_fallback_load_block="$(sed -n '/DungeonPersistentState\* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());/,/SaveRecallPosition();/p' <<<"$load_from_db_block")"
+dungeon_fallback_fixture_block="$(sed -n '/Naxxramas has no go-back AreaTrigger/,/An ordinary Session follows/p' "$core_combat_simulator_source")"
 if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
    ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||
    ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" ||

@@ -21,6 +21,24 @@ bool NotifyTargetRemovedFromMap(
     return coordinator && coordinator->ReleaseReservationsForTarget(targetGuid);
 }
 
+bool NotifyPartyMemberUnavailable(
+    std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t memberGuid)
+{
+    if (!groupId || !memberGuid)
+        return false;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return false;
+
+    // Target-side reservations can belong to any healer/CC owner. ReleaseOwner
+    // separately removes this member's own Heal/CC/threat rows and ownership leases.
+    coordinator->ReleaseReservationsForTarget(memberGuid);
+    coordinator->ReleaseOwner(memberGuid);
+    return true;
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

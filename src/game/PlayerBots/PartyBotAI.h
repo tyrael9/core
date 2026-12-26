@@ -358,6 +358,7 @@ public:
     std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> m_controlReservationTerminalListener;
     PartyBotEngine::PartyBotEngine m_partyBotEngine;
     PartyBotEngine::BotBehaviorStateMachine m_botBehaviorStateMachine;
+    uint32 m_partyCoordinatorGroupId = 0;
     uint32 m_partyCoordinatorMapId = 0;
     uint32 m_partyCoordinatorInstanceId = 0;
     uint32 m_engineShadowTraceMs = 0;

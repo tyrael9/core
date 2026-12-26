@@ -5287,16 +5287,15 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
         // Release this Bot's own reservations immediately on its map thread.
         // Do not mutate a retained coordinator from a different Map after a
         // teleport; the destination shard will be reacquired on its next tick.
-        if (m_partyCoordinator &&
+        if (m_partyCoordinator && m_partyCoordinatorGroupId &&
             m_partyCoordinatorMapId == me->GetMapId() &&
             m_partyCoordinatorInstanceId == me->GetInstanceId())
         {
-            PartyBotEngine::Guid const deceasedGuid = me->GetObjectGuid().GetRawValue();
-            // A dead member cannot receive a pending heal. Clear reservations
-            // targeting it across all healer owners before releasing this Bot's
-            // own rows; another healer may have reserved the same target.
-            m_partyCoordinator->ReleaseReservationsForTarget(deceasedGuid);
-            m_partyCoordinator->ReleaseOwner(deceasedGuid);
+            // Engine retires target-side and owner-side rows in the exact
+            // retained Group/Map/instance shard.
+            PartyBotEngine::NotifyPartyMemberUnavailable(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
     }
 
@@ -5720,11 +5719,11 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     m_partyBotEngine.ResetDecisionState();
     ClearPendingCrowdControlAction();
     PartyBotEngine::Guid const leavingGuid = me->GetObjectGuid().GetRawValue();
-    // Reservations targeting this member are stale for every owner once the
-    // target leaves the source shard. Heal rows are additive across Bots, so
-    // ReleaseOwner alone cannot remove another healer's pending reservation.
-    m_partyCoordinator->ReleaseReservationsForTarget(leavingGuid);
-    m_partyCoordinator->ReleaseOwner(leavingGuid);
+    // Retire target-side and owner-side rows through the Engine-owned exact
+    // shard lifecycle route also used by the death callback.
+    PartyBotEngine::NotifyPartyMemberUnavailable(
+        m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+        m_partyCoordinatorInstanceId, leavingGuid);
     if (!anotherPartyBotRemains && m_partyCoordinator->HasActiveEncounter())
     {
         uint32 const nowMs = WorldTimer::getMSTime();
@@ -5743,6 +5742,7 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     // Drop only this AI's reference. Any remaining bots keep the old shard alive
     // and will close it when the final bot leaves; a later return can reacquire it.
     m_partyCoordinator.reset();
+    m_partyCoordinatorGroupId = 0;
     m_partyCoordinatorMapId = 0;
     m_partyCoordinatorInstanceId = 0;
 }
@@ -5933,6 +5933,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
             m_partyCoordinatorInstanceId == me->GetInstanceId())
             m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
         m_partyCoordinator.reset();
+        m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
         botEntry->requestRemoval = true;
@@ -6358,6 +6359,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
+        m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
         m_engineShadowTraceMs = 0;
@@ -6425,6 +6427,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             m_partyCoordinator->ReleaseOwner(me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
+        m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
         m_botBehaviorStateMachine.Reset();
@@ -6455,6 +6458,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         }
 
         m_partyCoordinator = coordinator;
+        m_partyCoordinatorGroupId = group->GetId();
         m_partyCoordinatorMapId = mapId;
         m_partyCoordinatorInstanceId = instanceId;
     }

@@ -7869,3 +7869,30 @@ if [[ -z "$player_ai_damage_api" || -z "$unit_damage_callback_block" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PlayerAI lifecycle callbacks stay generic; actor-scoped damage invalidation/trace and Group-wide value-only damage observation remain separate, complementary paths."
+
+# Death and source-Map departure report a detached member-unavailable identity.
+# Engine resolves only the retained (Group, Map, instance) shard and releases
+# both target-side and owner-side rows; Host callbacks do not mutate Coordinator.
+member_unavailable_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+member_unavailable_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+member_unavailable_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+member_unavailable_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+member_unavailable_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_death_block="$(sed -n '/^void PartyBotAI::OnAliveStateChanged(/,/^}/p' "$member_unavailable_ai_source")"
+partybot_map_leave_block="$(sed -n '/^void PartyBotAI::OnMapLeave(/,/^}/p' "$member_unavailable_ai_source")"
+if [[ -z "$partybot_death_block" || -z "$partybot_map_leave_block" ]] ||
+   ! grep -Fq 'bool NotifyPartyMemberUnavailable(' "$member_unavailable_engine_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$member_unavailable_engine_source" ||
+   ! grep -Fq 'coordinator->ReleaseReservationsForTarget(memberGuid);' "$member_unavailable_engine_source" ||
+   ! grep -Fq 'coordinator->ReleaseOwner(memberGuid);' "$member_unavailable_engine_source" ||
+   ! grep -Fq 'PartyBotEngine::NotifyPartyMemberUnavailable(' <<<"$partybot_death_block" ||
+   ! grep -Fq 'PartyBotEngine::NotifyPartyMemberUnavailable(' <<<"$partybot_map_leave_block" ||
+   grep -nE 'ReleaseReservationsForTarget|ReleaseOwner' <<<"$partybot_death_block$partybot_map_leave_block" ||
+   ! grep -Fq 'uint32 m_partyCoordinatorGroupId = 0;' "$member_unavailable_ai_header" ||
+   ! grep -Fq 'm_partyCoordinatorGroupId = group->GetId();' "$member_unavailable_ai_source" ||
+   ! grep -Fq 'm_partyCoordinatorGroupId = 0;' "$member_unavailable_ai_source" ||
+   ! grep -Fq 'TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard' "$member_unavailable_tests"; then
+    echo "::error::PartyBot death/map-leave reservation cleanup must use detached retained-shard identity and the Engine-owned member-unavailable route; Host callbacks must not mutate Coordinator rows."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: death/map-leave cleanup forwards the retained Group/Map/instance identity; Engine releases both target and owner reservations only in that exact shard."

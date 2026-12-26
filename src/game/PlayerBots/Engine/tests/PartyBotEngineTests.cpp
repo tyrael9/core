@@ -5678,6 +5678,93 @@ void TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard()
     assert(!NotifyTargetRemovedFromMap(900103u, mapId, instanceId, targetGuid));
 }
 
+void TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard()
+{
+    std::uint32_t const groupId = 900111u;
+    std::uint32_t const otherGroupId = 900112u;
+    std::uint32_t const mapId = 43u;
+    std::uint32_t const otherMapId = 44u;
+    std::uint32_t const instanceId = 111u;
+    std::uint32_t const otherInstanceId = 112u;
+    Guid const memberGuid = 991001u;
+    Guid const ownerGuid = 991002u;
+    Guid const otherTargetGuid = 991003u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto reserveMemberRows = [memberGuid, ownerGuid, otherTargetGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        Reservation targetingMember;
+        targetingMember.type = ReservationType::Heal;
+        targetingMember.targetGuid = memberGuid;
+        targetingMember.ownerGuid = ownerGuid;
+        targetingMember.expiresAtMs = 5000u;
+        targetingMember.amount = 25u;
+        targetingMember.spellId = 2050u;
+        targetingMember.actionId = coordinator->NextActionId();
+        assert(targetingMember.actionId &&
+            coordinator->TryReserve(targetingMember, 1000u));
+
+        Reservation ownedByMember;
+        ownedByMember.type = ReservationType::CrowdControl;
+        ownedByMember.targetGuid = otherTargetGuid;
+        ownedByMember.ownerGuid = memberGuid;
+        ownedByMember.expiresAtMs = 5000u;
+        ownedByMember.spellId = 118u;
+        ownedByMember.actionId = coordinator->NextActionId();
+        assert(ownedByMember.actionId &&
+            coordinator->TryReserve(ownedByMember, 1000u));
+
+        ThreatReservation threat;
+        threat.ownerGuid = memberGuid;
+        threat.threatOwnerGuid = memberGuid + 1u;
+        threat.hostileGuid = otherTargetGuid;
+        threat.actionId = coordinator->NextThreatActionId();
+        threat.threatPoints = 17.0f;
+        threat.expiresAtMs = 5000u;
+        assert(threat.actionId &&
+            coordinator->TryReserveThreatImpact(threat, 1000u));
+    };
+
+    reserveMemberRows(exact);
+    reserveMemberRows(otherMap);
+    reserveMemberRows(otherInstance);
+    reserveMemberRows(otherGroup);
+    assert(exact->GetThreatReservationCount() == 1u);
+
+    assert(NotifyPartyMemberUnavailable(groupId, mapId, instanceId, memberGuid));
+    assert(!exact->HasReservation(ReservationType::Heal, memberGuid, 0, 1100u));
+    assert(!exact->HasReservation(ReservationType::CrowdControl, otherTargetGuid, 0, 1100u));
+    assert(exact->GetThreatReservationCount() == 0u);
+
+    // Identical member GUIDs in other Map/instance/Group shards are untouched.
+    auto assertOtherShardRetained = [memberGuid, otherTargetGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        assert(coordinator->HasReservation(
+            ReservationType::Heal, memberGuid, 0, 1100u));
+        assert(coordinator->HasReservation(
+            ReservationType::CrowdControl, otherTargetGuid, 0, 1100u));
+        assert(coordinator->GetThreatReservationCount() == 1u);
+    };
+    assertOtherShardRetained(otherMap);
+    assertOtherShardRetained(otherInstance);
+    assertOtherShardRetained(otherGroup);
+
+    assert(!NotifyPartyMemberUnavailable(0, mapId, instanceId, memberGuid));
+    assert(!NotifyPartyMemberUnavailable(groupId, mapId, instanceId, 0));
+    assert(!NotifyPartyMemberUnavailable(900113u, mapId, instanceId, memberGuid));
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -16631,6 +16718,7 @@ int main() {
     TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();
     TestTargetRemovalNotificationUsesOnlyExactCoordinatorShard();
+    TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

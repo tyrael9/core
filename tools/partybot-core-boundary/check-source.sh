@@ -7722,8 +7722,14 @@ if [[ -z "$temporary_partybot_fixture_block" ]] ||
    ! grep -Fq 'botPlayer->GetBoundInstance(map.GetId())' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'generatedInstanceBindNonPermanent' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'SELECT guid FROM character_instance WHERE guid = %u AND instance = %u' <<<"$temporary_partybot_fixture_block" ||
-   ! grep -Fq 'SELECT id FROM instance WHERE id = %u' <<<"$temporary_partybot_fixture_block" ||
-   ! grep -Fq 'instanceStateDidNotPersist' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'SELECT id FROM instance WHERE id = %u AND map = %u' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'owningMapInstanceStatePreexisted' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'generatedPlayerReusesOwningMapState' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'owningMapInstanceStateRetainedAfterSpawn' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'owningMapInstanceStateRetainedAfterLogout' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'm_persistentState = sMapPersistentStateMgr.AddPersistentState(m_mapEntry, GetInstanceId(), 0, IsDungeon());' "$ROOT/src/game/Maps/Map.cpp" ||
+   ! grep -Fq 'if (!load)' "$ROOT/src/game/Maps/MapPersistentStateMgr.cpp" ||
+   ! grep -Fq 'dungeonState->SaveToDB();' "$ROOT/src/game/Maps/MapPersistentStateMgr.cpp" ||
    ! grep -Fq 'time(nullptr) + 3600, true, true' "$temporary_partybot_source" ||
    ! grep -Fq 'newChar->BindToInstance(state, false, true);' "$temporary_partybot_source" ||
    ! grep -Fq 'botPlayer->SaveToDB(false, true)' <<<"$temporary_partybot_fixture_block" ||

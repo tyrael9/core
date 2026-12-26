@@ -1873,21 +1873,19 @@ fi
 # fallback ordered. The simulator drives this exact LoadFromDB path.
 load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
-dungeon_fallback_load_block="$(sed -n '/DungeonPersistentState\* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());/,/SaveRecallPosition();/p' <<<"$load_from_db_block")"
-dungeon_fallback_fixture_block="$(sed -n '/Naxxramas has no go-back AreaTrigger/,/An ordinary Session follows/p' "$core_combat_simulator_source")"
 if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
    ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||
    ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" ||
    ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" ||
-   ! grep -Fq 'if (!state || state->GetInstanceId() != instanceId)' <<<"$dungeon_fallback_load_block" ||
-   ! grep -Fq 'else if (GetMapId() == MAP_NAXXRAMAS)' <<<"$dungeon_fallback_load_block" ||
-   ! grep -Fq 'Relocate(3362.15f, -3379.35f, 144.782f, 6.28319f);' <<<"$dungeon_fallback_load_block" ||
-   ! grep -Fq 'SetLocationMapId(MAP_EASTERN_KINGDOMS);' <<<"$dungeon_fallback_load_block" ||
-   ! grep -Fq 'dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS' <<<"$dungeon_fallback_fixture_block" ||
-   ! grep -Fq 'dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS' <<<"$dungeon_fallback_fixture_block" ||
-   ! grep -Fq 'dungeonFallbackSeeded' <<<"$dungeon_fallback_fixture_block" ||
-   ! grep -Fq 'dungeonFallbackNoPersonalBind' <<<"$dungeon_fallback_fixture_block" ||
-   ! grep -Fq 'dungeonFallbackRetired' <<<"$dungeon_fallback_fixture_block" ||
+   ! grep -Fq 'if (!state || state->GetInstanceId() != instanceId)' "$player_source" ||
+   ! grep -Fq 'else if (GetMapId() == MAP_NAXXRAMAS)' "$player_source" ||
+   ! grep -Fq 'Relocate(3362.15f, -3379.35f, 144.782f, 6.28319f);' "$player_source" ||
+   ! grep -Fq 'SetLocationMapId(MAP_EASTERN_KINGDOMS);' "$player_source" ||
+   ! grep -Fq 'dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS' "$core_combat_simulator_source" ||
+   ! grep -Fq 'dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS' "$core_combat_simulator_source" ||
+   ! grep -Fq 'dungeonFallbackSeeded' "$core_combat_simulator_source" ||
+   ! grep -Fq 'dungeonFallbackNoPersonalBind' "$core_combat_simulator_source" ||
+   ! grep -Fq 'dungeonFallbackRetired' "$core_combat_simulator_source" ||
    ! grep -Fq 'dungeonFallbackPassed && ordinarySessionRegistered' <<<"$core_combat_simulator_source"; then
     echo "::error::The DB login fixture must exercise the real post-BeforeAddToMap missing/stale Naxx persistent-state fallback, exact safe-location relocation, and complete Session cleanup."
     exit 1

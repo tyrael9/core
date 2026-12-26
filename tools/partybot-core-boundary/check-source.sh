@@ -7674,11 +7674,15 @@ partybot_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 temporary_partybot_fixture_block="$(sed -n '/^bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)$/,/^}/p' "$core_combat_simulator_source")"
 if [[ -z "$temporary_partybot_fixture_block" ]] ||
-   ! grep -Fq 'bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(map)' "$core_combat_simulator_source" ||
+   ! grep -Fq 'if (!RunTemporaryPartyBotSpawnLifecycleSmokeTest(map))' "$core_combat_simulator_source" ||
    ! grep -Fq 'PlayerBotAI* const temporaryAI = new PartyBotAI(' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'manager.AddBot(temporaryAI)' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'manager.UpdateManagedBotsOnce()' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'botPlayer->IsSavingDisabled()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'botPlayer->GetBoundInstance(map.GetId())' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'generatedInstanceBindNonPermanent' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'SELECT guid FROM character_instance WHERE guid = %u AND instance = %u' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'newChar->BindToInstance(state, false, true);' "$temporary_partybot_source" ||
    ! grep -Fq 'botPlayer->SaveToDB(false, true)' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'manager.SetSavingAllowed(true)' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'PlayerLogoutWithSave()' <<<"$temporary_partybot_fixture_block" ||

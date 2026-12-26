@@ -660,8 +660,11 @@ bool WorldSession::Update(PacketFilter& updater)
 
 bool WorldSession::CanProcessPackets() const
 {
-    return ((m_socket && !m_socket->IsClosing()) || (_player && (HasSessionOwnedContext() ||
-        (m_sessionPolicy && m_sessionPolicy->CanProcessPacketsWithoutSocket(_player->GetGUIDLow())))));
+    bool const socketlessPlayerCanProcess =
+        _player && !IsSessionOwnedContextOffline() &&
+        (HasSessionOwnedContext() ||
+         (m_sessionPolicy && m_sessionPolicy->CanProcessPacketsWithoutSocket(_player->GetGUIDLow())));
+    return (m_socket && !m_socket->IsClosing()) || socketlessPlayerCanProcess;
 }
 
 void WorldSession::ProcessPackets(PacketFilter& updater)

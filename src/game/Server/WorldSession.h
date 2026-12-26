@@ -353,7 +353,7 @@ class WorldSession
         bool Update(PacketFilter& updater);
         void QueuePacket(std::unique_ptr<ClientPacket const> packet);
         void QueueBinaryPacket(std::unique_ptr<WorldPacket> const& binaryPacket);
-        bool CanProcessPackets() const; // Returns true iif we can process packets (ie logged in Player, not a bot, etc ...
+        bool CanProcessPackets() const; // True for an open socket or an active session-owned/host-authorized socketless Player.
         void ProcessPackets(PacketFilter& updater);
         bool AllowPacket(uint16 opcode);
         void ClearIncomingPacketsByType(PacketProcessing type);

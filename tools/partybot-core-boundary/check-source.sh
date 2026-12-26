@@ -5396,6 +5396,7 @@ socketless_process_packet_block="$(sed -n '/^void WorldSession::ProcessPackets(P
 chatbot_socketless_policy_block="$(sed -n '/^bool PlayerBotMgr::CanProcessPacketsWithoutSocket(uint32 playerGuid) const/,/^}/p' "$session_policy_bot_mgr_source")"
 if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate_block" ||
    ! grep -Fq 'HasSessionOwnedContext()' <<<"$socketless_packet_gate_block" ||
+   ! grep -Fq '!IsSessionOwnedContextOffline()' <<<"$socketless_packet_gate_block" ||
    ! grep -Fq 'm_sessionPolicy && m_sessionPolicy->CanProcessPacketsWithoutSocket(_player->GetGUIDLow())' <<<"$socketless_packet_gate_block" ||
    ! grep -Fq 'while (CanProcessPackets() && m_recvQueue[updater.PacketProcessType()].next(packet, updater))' <<<"$socketless_process_packet_block" ||
    ! grep -Fq 'return IsChatBot(playerGuid);' <<<"$chatbot_socketless_policy_block" ||
@@ -5430,6 +5431,11 @@ if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate
    ! grep -Fq 'noPolicyPacketSession.CanProcessPackets();' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyContextSocketlessAllowed' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyContextInboundPacketDequeued' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyPacketContext->SetOffline(true)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyOfflineContextSocketlessDenied' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyOfflineContextPacketFilter.SetProcessType(PACKET_PROCESS_MAP)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyPacketSession.ProcessPackets(noPolicyOfflineContextPacketFilter)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyOfflineContextQueueBlocked' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyContextPacketFilter.SetProcessType(PACKET_PROCESS_MAP)' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyPacketSession.ProcessPackets(noPolicyContextPacketFilter)' <<<"$session_policy_fixture_block" ||
    [[ $(grep -Fc 'noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter);' <<<"$session_policy_fixture_block") -ne 1 ]] ||
@@ -5437,6 +5443,7 @@ if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate
    ! grep -Fq 'chatBotInboundPacketDequeued && ordinarySocketlessPacketsRejected &&' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'ordinaryPolicyInboundPacketQueueBlocked && noPolicyNoContextSocketlessDenied' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'noPolicyContextSocketlessAllowed && noPolicyContextInboundPacketDequeued' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyOfflineContextSocketlessDenied && noPolicyOfflineContextQueueBlocked' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'temporaryLeaseExpired && chatBotSocketlessPacketsAllowed' <<<"$session_policy_fixture_block" ||
    grep -nE 'PlayerBot|PartyBot|ChatBot|IsBot(Session)?[[:space:]]*\(' <<<"$socketless_packet_gate_block"; then
     echo "::error::Socketless inbound packet processing must be gated by generic SessionOwnedAIContext/WorldSessionPolicy facts, with ChatBot eligibility and generic AI packet delivery covered by the Core fixture."

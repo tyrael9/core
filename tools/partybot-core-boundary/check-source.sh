@@ -109,7 +109,7 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 # all DB-backed fixtures, then drives the real LoginPlayer failure path.
 opcode_login_block="$(sed -n '/^void WorldSession::HandlePlayerLoginOpcode/,/^}/p' "$character_handler_source")"
 session_login_block="$(sed -n '/^bool WorldSession::LoginPlayer/,/^}/p' "$character_handler_source")"
-core_lifecycle_block="$(sed -n '/^bool RunCoreMapLifecycleSmokeTest(uint32 mapId)/,/^}/p' "$core_combat_simulator_source")"
+simulator_shutdown_block="$(sed -n '/^int Master::Run()/,/^bool StartDB/p' "$master_source")"
 if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login_block" ||
    ! grep -Fq 'm_playerLoading = false;' <<<"$opcode_login_block" ||
    ! grep -Fq 'delete holder;' <<<"$opcode_login_block" ||
@@ -117,16 +117,18 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
    ! grep -Fq 'm_playerLoading = false;' <<<"$session_login_block" ||
    ! grep -Fq 'delete holder;' <<<"$session_login_block" ||
    ! grep -Fq 'return false;' <<<"$session_login_block" ||
-   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$core_lifecycle_block" ||
-   ! grep -Fq 'CharacterDatabase.HasAsyncQuery()' <<<"$core_lifecycle_block" ||
-   ! grep -Fq 'CharacterDatabase.StopServer();' <<<"$core_lifecycle_block" ||
-   ! grep -Fq 'loginSubmissionFailureSession->LoginPlayer(' <<<"$core_lifecycle_block" ||
-   ! grep -Fq 'loginSubmissionFailureSession->PlayerLoading()' <<<"$core_lifecycle_block" ||
-   ! grep -Fq 'loginSubmissionHasNoPendingQuery' <<<"$core_lifecycle_block"; then
+   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'CharacterDatabase.HasAsyncQuery()' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'CharacterDatabase.StopServer();' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'loginSubmissionFailureSession->LoginPlayer(' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'loginSubmissionFailureSession->PlayerLoading()' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'loginSubmissionHasNoPendingQuery' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'world_thread.join();' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE)' <<<"$simulator_shutdown_block"; then
     echo "::error::LoginQueryHolder submission failure must clear Session loading, retain holder ownership on failure, and be covered by a real stopped-database LoginPlayer fixture."
     exit 1
 fi
-echo "[CoreBoundary] PASS: both LoginQueryHolder entry points handle async submission failure; stopped-CharacterDatabase runtime fixture verifies LoginPlayer returns false without a stuck loading Session."
+echo "[CoreBoundary] PASS: both LoginQueryHolder entry points handle async submission failure; post-World-shutdown fixture verifies LoginPlayer returns false without a stuck loading Session."
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

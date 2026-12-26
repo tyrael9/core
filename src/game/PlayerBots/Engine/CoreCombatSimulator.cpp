@@ -56831,47 +56831,6 @@ bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
         return false;
     }
 
-    // Exercise the real LoginPlayer submission-failure path only after every
-    // DB-backed fixture has completed. StopServer clears CharacterDatabase's
-    // result queue, making DelayQueryHolderUnsafe reject the holder before it
-    // takes ownership or allocates a callback.
-    CharacterDatabase.ProcessResultQueue();
-    bool const databaseIdle = !CharacterDatabase.HasAsyncQuery();
-    if (!databaseIdle)
-    {
-        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
-                 "[PartyBotSimulator] LoginQueryHolder submission failure fixture requires an idle CharacterDatabase.");
-        return false;
-    }
-
-    CharacterDatabase.StopServer();
-    bool const databaseStopped = !static_cast<bool>(CharacterDatabase);
-    std::unique_ptr<WorldSession> loginSubmissionFailureSession(
-        new WorldSession(710099u, nullptr, SEC_PLAYER, 0, LOCALE_enUS));
-    bool const loginSubmissionAccepted =
-        loginSubmissionFailureSession->LoginPlayer(
-            ObjectGuid(HIGHGUID_PLAYER, 710099u));
-    bool const loginSubmissionStillLoading =
-        loginSubmissionFailureSession->PlayerLoading();
-    bool const loginSubmissionHasNoPlayer =
-        loginSubmissionFailureSession->GetPlayer() == nullptr;
-    bool const loginSubmissionHasNoPendingQuery =
-        !CharacterDatabase.HasAsyncQuery();
-    bool const loginSubmissionFailurePassed =
-        databaseStopped && !loginSubmissionAccepted &&
-        !loginSubmissionStillLoading && loginSubmissionHasNoPlayer &&
-        loginSubmissionHasNoPendingQuery;
-    sLog.Out(LOG_BASIC,
-             loginSubmissionFailurePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] LoginQueryHolder submission failure: databaseIdle=%u databaseStopped=%u requestRejected=%u loadingCleared=%u noPlayer=%u noPendingQuery=%u.",
-             databaseIdle ? 1u : 0u, databaseStopped ? 1u : 0u,
-             !loginSubmissionAccepted ? 1u : 0u,
-             !loginSubmissionStillLoading ? 1u : 0u,
-             loginSubmissionHasNoPlayer ? 1u : 0u,
-             loginSubmissionHasNoPendingQuery ? 1u : 0u);
-    if (!loginSubmissionFailurePassed)
-        return false;
-
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
              "[PartyBotSimulator] PASS: created, ran a bounded Core Creature combat/threat scenario and deleted map %u instance %u.",
              mapId, instanceId);

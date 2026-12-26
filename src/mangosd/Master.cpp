@@ -44,6 +44,7 @@
 #include "PlayerBots/PlayerBotMgr.h"
 #ifdef PARTYBOT_CORE_SIMULATOR
 #include "PlayerBots/Engine/CoreCombatSimulator.h"
+#include "Server/WorldSession.h"
 #endif
 #include "DBCStores.h"
 #include "WorldSocketMgr.h"
@@ -493,6 +494,52 @@ int Master::Run()
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Sending queued mail...");
         sMassMailMgr.Update(true);
     }
+
+#ifdef PARTYBOT_CORE_SIMULATOR
+    // The submission-failure probe must run after every simulator stage and
+    // after World shutdown. Earlier fixtures still use CharacterDatabase.
+    if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE)
+    {
+        CharacterDatabase.ProcessResultQueue();
+        bool const databaseIdle = !CharacterDatabase.HasAsyncQuery();
+        if (databaseIdle)
+        {
+            CharacterDatabase.StopServer();
+            bool const databaseStopped = !static_cast<bool>(CharacterDatabase);
+            std::unique_ptr<WorldSession> loginSubmissionFailureSession(
+                new WorldSession(710099u, nullptr, SEC_PLAYER, 0, LOCALE_enUS));
+            bool const loginSubmissionAccepted =
+                loginSubmissionFailureSession->LoginPlayer(
+                    ObjectGuid(HIGHGUID_PLAYER, 710099u));
+            bool const loginSubmissionStillLoading =
+                loginSubmissionFailureSession->PlayerLoading();
+            bool const loginSubmissionHasNoPlayer =
+                loginSubmissionFailureSession->GetPlayer() == nullptr;
+            bool const loginSubmissionHasNoPendingQuery =
+                !CharacterDatabase.HasAsyncQuery();
+            bool const loginSubmissionFailurePassed =
+                databaseStopped && !loginSubmissionAccepted &&
+                !loginSubmissionStillLoading && loginSubmissionHasNoPlayer &&
+                loginSubmissionHasNoPendingQuery;
+            sLog.Out(LOG_BASIC,
+                     loginSubmissionFailurePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+                     "[PartyBotSimulator] LoginQueryHolder submission failure: databaseIdle=%u databaseStopped=%u requestRejected=%u loadingCleared=%u noPlayer=%u noPendingQuery=%u.",
+                     databaseIdle ? 1u : 0u, databaseStopped ? 1u : 0u,
+                     !loginSubmissionAccepted ? 1u : 0u,
+                     !loginSubmissionStillLoading ? 1u : 0u,
+                     loginSubmissionHasNoPlayer ? 1u : 0u,
+                     loginSubmissionHasNoPendingQuery ? 1u : 0u);
+            if (!loginSubmissionFailurePassed)
+                World::StopNow(ERROR_EXIT_CODE);
+        }
+        else
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "[PartyBotSimulator] LoginQueryHolder submission failure fixture found pending CharacterDatabase work.");
+            World::StopNow(ERROR_EXIT_CODE);
+        }
+    }
+#endif
 
     // Wait for DB delay threads to end
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Closing database connections...");

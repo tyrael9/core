@@ -148,13 +148,30 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
    ! grep -Fq 'WorldSessionFilter updater(pSession);' <<<"$world_update_sessions_block" ||
    ! grep -Fq 'if (!pSession->Update(updater))' <<<"$world_update_sessions_block" ||
    ! grep -Fq 'delete pSession;' <<<"$world_update_sessions_block" ||
+   ! grep -Fq 'RegisterRosterLoadingFailureBot(' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'entry->customBot = false;' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'entry->state = PB_STATE_OFFLINE;' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'manager.Start();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterManager.AddBot(rosterPlayerGuid)' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterManager.UpdateManagedBotsOnce();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterEntryRetained' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterFirstSessionRetired' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterRetryAccepted' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterRetrySameEntry' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterRetryEntryRetained' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterRetrySessionRetired' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterEntryReleased' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'm_confEnableRandomBots' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'if (!m_confEnableRandomBots && !iter->second->customBot)' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'if (iter->second->customBot)' <<<"$bot_manager_update_block" ||
+   ! grep -A3 -F 'if (iter->second->customBot)' <<<"$bot_manager_update_block" | grep -Fq '++iter;' ||
    ! grep -Fq 'PartyBotEngine::RunLoginQueryHolderManagerRetirementSmokeTest()' <<<"$simulator_shutdown_block" ||
    ! grep -Fq 'world_thread.join();' <<<"$simulator_shutdown_block" ||
    ! grep -Fq 'if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE' <<<"$simulator_shutdown_block"; then
-    echo "::error::LoginQueryHolder submission rejection must traverse production PlayerBotMgr::Update, Offline SessionOwnedAI cleanup and World::UpdateSessions final shared-owner release."
+    echo "::error::LoginQueryHolder rejection must cover both custom-Bot retirement and the ordinary roster-Bot OFFLINE retention/retry path through production AddBot, Manager update and Session teardown."
     exit 1
 fi
-echo "[CoreBoundary] PASS: LoginQueryHolder queue rejection traverses real PlayerBotMgr failure retirement, Offline WorldSession logout and World::UpdateSessions final Session-owned Entry release."
+echo "[CoreBoundary] PASS: LoginQueryHolder queue rejection covers custom-Bot retirement plus ordinary roster-Bot same-Entry OFFLINE retention/retry and final Session cleanup."
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

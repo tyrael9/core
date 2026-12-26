@@ -49093,19 +49093,29 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
         instanceBind->state->GetInstanceId() == map.GetInstanceId();
     bool const generatedInstanceBindNonPermanent =
         generatedInstanceBind && !instanceBind->perm;
+    std::unique_ptr<QueryResult> mapInstanceRowBeforeBot;
+    if (map.GetInstanceId())
+        mapInstanceRowBeforeBot = CharacterDatabase.PQuery(
+            "SELECT id FROM instance WHERE id = %u AND map = %u",
+            map.GetInstanceId(), map.GetId());
+    bool const owningMapInstanceStatePreexisted =
+        map.GetPersistentState() && mapInstanceRowBeforeBot;
+    bool const generatedPlayerReusesOwningMapState =
+        generatedInstanceBind && instanceBind->state == map.GetPersistentState();
     std::unique_ptr<QueryResult> instanceRowAfterSpawn;
-    if (playerGuid)
+    if (map.GetInstanceId())
         instanceRowAfterSpawn = CharacterDatabase.PQuery(
+            "SELECT id FROM instance WHERE id = %u AND map = %u",
+            map.GetInstanceId(), map.GetId());
+    bool const owningMapInstanceStateRetainedAfterSpawn =
+        owningMapInstanceStatePreexisted && instanceRowAfterSpawn;
+    std::unique_ptr<QueryResult> characterInstanceRowAfterSpawn;
+    if (playerGuid)
+        characterInstanceRowAfterSpawn = CharacterDatabase.PQuery(
             "SELECT guid FROM character_instance WHERE guid = %u AND instance = %u",
             playerGuid, map.GetInstanceId());
     bool const instanceBindDidNotPersist =
-        generatedInstanceBindNonPermanent && !instanceRowAfterSpawn;
-    std::unique_ptr<QueryResult> persistentInstanceRowAfterSpawn;
-    if (playerGuid)
-        persistentInstanceRowAfterSpawn = CharacterDatabase.PQuery(
-            "SELECT id FROM instance WHERE id = %u", map.GetInstanceId());
-    bool const instanceStateDidNotPersist =
-        generatedInstanceBindNonPermanent && !persistentInstanceRowAfterSpawn;
+        generatedInstanceBindNonPermanent && !characterInstanceRowAfterSpawn;
 
     // Even an explicit force-save must not persist a generated PartyBot.
     if (generatedPlayerBound)
@@ -49148,12 +49158,14 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
             playerGuid, map.GetInstanceId());
     bool const saveEnabledLogoutDidNotPersistInstanceBind =
         generatedInstanceBindNonPermanent && !instanceRowAfterLogout;
-    std::unique_ptr<QueryResult> persistentInstanceRowAfterLogout;
-    if (playerGuid)
-        persistentInstanceRowAfterLogout = CharacterDatabase.PQuery(
-            "SELECT id FROM instance WHERE id = %u", map.GetInstanceId());
-    bool const saveEnabledLogoutDidNotPersistInstanceState =
-        generatedInstanceBindNonPermanent && !persistentInstanceRowAfterLogout;
+    std::unique_ptr<QueryResult> mapInstanceRowAfterLogout;
+    if (map.GetInstanceId())
+        mapInstanceRowAfterLogout = CharacterDatabase.PQuery(
+            "SELECT id FROM instance WHERE id = %u AND map = %u",
+            map.GetInstanceId(), map.GetId());
+    bool const owningMapInstanceStateRetainedAfterLogout =
+        owningMapInstanceStatePreexisted && mapInstanceRowAfterLogout &&
+        map.GetPersistentState() == instanceBind->state;
     bool const noPendingCharacterQuery = !CharacterDatabase.HasAsyncQuery();
 
     // After the Manager erases a generated custom Bot, the Session must be the
@@ -49182,24 +49194,27 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     bool const passed = leaderCreated && addAccepted && generatedPlayerBound &&
         spawnAvoidedLoginQuery && generatedPlayerSaveDisabled &&
         generatedInstanceBindNonPermanent && instanceBindDidNotPersist &&
-        instanceStateDidNotPersist && directSaveDidNotPersist &&
+        owningMapInstanceStatePreexisted && generatedPlayerReusesOwningMapState &&
+        owningMapInstanceStateRetainedAfterSpawn &&
+        owningMapInstanceStateRetainedAfterLogout && directSaveDidNotPersist &&
         saveEnabledLogoutCompleted &&
         managerEntryRemoved && generatedPlayerRemovedFromMap &&
         generatedPlayerRemovedFromAccessor && saveEnabledLogoutDidNotPersist &&
         saveEnabledLogoutDidNotPersistInstanceBind &&
-        saveEnabledLogoutDidNotPersistInstanceState &&
         noPendingCharacterQuery && sessionOnlyEntryOwner && sessionRetired &&
         entryReleased && !leaderSession.GetPlayer();
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] Temporary generated PartyBot lifecycle: leaderCreated=%u addAccepted=%u generatedPlayerBound=%u spawnAvoidedLoginQuery=%u saveDisabled=%u instanceBind=%u instanceBindNonPermanent=%u instanceBindNoRow=%u instanceRecordNoRow=%u directSaveNoRow=%u saveEnabledLogoutCompleted=%u managerEntryRemoved=%u mapPlayerRemoved=%u accessorPlayerRemoved=%u logoutNoRow=%u logoutNoInstanceRow=%u logoutNoInstanceRecordRow=%u noPendingQuery=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u leaderCleaned=%u.\n",
+             "[PartyBotSimulator] Temporary generated PartyBot lifecycle: leaderCreated=%u addAccepted=%u generatedPlayerBound=%u spawnAvoidedLoginQuery=%u saveDisabled=%u instanceBind=%u instanceBindNonPermanent=%u instanceBindNoRow=%u mapStateExistedBeforeBot=%u mapStateReused=%u mapStateRetainedAfterSpawn=%u directSaveNoRow=%u saveEnabledLogoutCompleted=%u managerEntryRemoved=%u mapPlayerRemoved=%u accessorPlayerRemoved=%u logoutNoRow=%u logoutNoInstanceRow=%u mapStateRetainedAfterLogout=%u noPendingQuery=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u leaderCleaned=%u.\n",
              leaderCreated ? 1u : 0u, addAccepted ? 1u : 0u,
              generatedPlayerBound ? 1u : 0u, spawnAvoidedLoginQuery ? 1u : 0u,
              generatedPlayerSaveDisabled ? 1u : 0u,
              generatedInstanceBind ? 1u : 0u,
              generatedInstanceBindNonPermanent ? 1u : 0u,
              instanceBindDidNotPersist ? 1u : 0u,
-             instanceStateDidNotPersist ? 1u : 0u,
+             owningMapInstanceStatePreexisted ? 1u : 0u,
+             generatedPlayerReusesOwningMapState ? 1u : 0u,
+             owningMapInstanceStateRetainedAfterSpawn ? 1u : 0u,
              directSaveDidNotPersist ? 1u : 0u,
              saveEnabledLogoutCompleted ? 1u : 0u,
              managerEntryRemoved ? 1u : 0u,
@@ -49207,7 +49222,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
              generatedPlayerRemovedFromAccessor ? 1u : 0u,
              saveEnabledLogoutDidNotPersist ? 1u : 0u,
              saveEnabledLogoutDidNotPersistInstanceBind ? 1u : 0u,
-             saveEnabledLogoutDidNotPersistInstanceState ? 1u : 0u,
+             owningMapInstanceStateRetainedAfterLogout ? 1u : 0u,
              noPendingCharacterQuery ? 1u : 0u,
              sessionOnlyEntryOwner ? 1u : 0u,
              sessionRetired ? 1u : 0u, entryReleased ? 1u : 0u,

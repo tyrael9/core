@@ -1873,32 +1873,85 @@ fi
 # fallback ordered. The simulator drives this exact LoadFromDB path.
 load_from_db_block="$(sed -n '/^bool Player::LoadFromDB(ObjectGuid guid,/,/^}/p' "$player_source")"
 handle_player_login_block="$(sed -n '/^void WorldSession::HandlePlayerLogin(/,/^}/p' "$character_handler_source")"
-if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block" ||
-   ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" ||
-   ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" ||
-   ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" ||
-   ! grep -Fq 'if (!state || state->GetInstanceId() != instanceId)' "$player_source" ||
-   ! grep -Fq 'else if (GetMapId() == MAP_NAXXRAMAS)' "$player_source" ||
-   ! grep -Fq 'Relocate(3362.15f, -3379.35f, 144.782f, 6.28319f);' "$player_source" ||
-   ! grep -Fq 'SetLocationMapId(MAP_EASTERN_KINGDOMS);' "$player_source" ||
-   ! grep -Fq 'dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS' "$core_combat_simulator_source" ||
-   ! grep -Fq 'dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS' "$core_combat_simulator_source" ||
-   ! grep -Fq 'dungeonFallbackSeeded' "$core_combat_simulator_source" ||
-   ! grep -Fq 'dungeonFallbackNoPersonalBind' "$core_combat_simulator_source" ||
-   ! grep -Fq 'dungeonFallbackRetired' "$core_combat_simulator_source" ||
-   ! grep -Fq 'dungeonFallbackPassed && ordinarySessionRegistered' <<<"$core_combat_simulator_source"; then
-    echo "::error::The DB login fixture must exercise the real post-BeforeAddToMap missing/stale Naxx persistent-state fallback, exact safe-location relocation, and complete Session cleanup."
+
+if ! grep -Fq 'if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())' <<<"$load_from_db_block"; then
+    echo "::error::LoadFromDB no longer resolves the generic Session-owned PlayerAI before its Map-add path."
     exit 1
 fi
-before_add_line="$(grep -nF 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
-instance_state_line="$(grep -nF 'DungeonPersistentState* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());' <<<"$load_from_db_block" | head -1 | cut -d: -f1)"
-if [[ -z "$before_add_line" || -z "$instance_state_line" ]] || (( before_add_line >= instance_state_line )); then
-    echo "::error::BeforeAddToMap must remain ordered before the dungeon persistent-state validation/fallback."
+if ! grep -Fq 'sessionAI->BeforeAddToMap(this);' <<<"$load_from_db_block"; then
+    echo "::error::LoadFromDB no longer invokes Session-owned BeforeAddToMap."
     exit 1
 fi
-db_load_line="$(grep -nF 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
-map_add_line="$(grep -nF 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block" | head -1 | cut -d: -f1)"
-if [[ -z "$db_load_line" || -z "$map_add_line" ]] || (( db_load_line >= map_add_line )); then
+if ! grep -Fq 'pCurrChar->LoadFromDB(playerGuid, holder)' <<<"$handle_player_login_block"; then
+    echo "::error::CharacterHandler no longer calls Player::LoadFromDB for the DB-backed login."
+    exit 1
+fi
+if ! grep -Fq 'pCurrChar->GetMap()->Add(pCurrChar)' <<<"$handle_player_login_block"; then
+    echo "::error::CharacterHandler no longer inserts the loaded Player into its selected Map."
+    exit 1
+fi
+
+# These production branches are intentionally checked against the whole source
+# file to avoid brittle nested-sed extraction of a long LoadFromDB method.
+if ! grep -Fq 'if (!state || state->GetInstanceId() != instanceId)' "$player_source"; then
+    echo "::error::Player::LoadFromDB lost its missing/stale dungeon-state gate."
+    exit 1
+fi
+if ! grep -Fq 'else if (GetMapId() == MAP_NAXXRAMAS)' "$player_source"; then
+    echo "::error::Player::LoadFromDB lost the Naxxramas safe-location fallback branch."
+    exit 1
+fi
+if ! grep -Fq 'Relocate(3362.15f, -3379.35f, 144.782f, 6.28319f);' "$player_source"; then
+    echo "::error::Naxxramas fallback coordinates changed; review the client-build-specific safe location."
+    exit 1
+fi
+if ! grep -Fq 'SetLocationMapId(MAP_EASTERN_KINGDOMS);' "$player_source"; then
+    echo "::error::Naxxramas fallback no longer relocates the Player to Eastern Kingdoms."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture no longer proves BeforeAddToMap observed the original Naxxramas location."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture no longer proves OnPlayerLogin observed the fallback continent."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackSeeded' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture no longer verifies the stale saved character instance."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackNoPersonalBind' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture no longer verifies the missing personal/group bind."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackRetired' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture no longer retires the Session and PlayerAI."
+    exit 1
+fi
+if ! grep -Fq 'dungeonFallbackPassed && ordinarySessionRegistered' "$core_combat_simulator_source"; then
+    echo "::error::Dungeon fallback fixture is not part of the DB-backed login aggregate pass gate."
+    exit 1
+fi
+
+before_add_line="$(awk 'index($0, "sessionAI->BeforeAddToMap(this);") { print NR; exit }' "$player_source")"
+instance_state_line="$(awk 'index($0, "DungeonPersistentState* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());") { print NR; exit }' "$player_source")"
+if [[ -z "$before_add_line" || -z "$instance_state_line" ]]; then
+    echo "::error::Unable to locate BeforeAddToMap and dungeon persistent-state validation in Player.cpp."
+    exit 1
+fi
+if (( before_add_line >= instance_state_line )); then
+    echo "::error::BeforeAddToMap must execute before dungeon persistent-state validation/fallback."
+    exit 1
+fi
+
+db_load_line="$(awk 'index($0, "pCurrChar->LoadFromDB(playerGuid, holder)") { print NR; exit }' "$character_handler_source")"
+map_add_line="$(awk 'index($0, "pCurrChar->GetMap()->Add(pCurrChar)") { print NR; exit }' "$character_handler_source")"
+if [[ -z "$db_load_line" || -z "$map_add_line" ]]; then
+    echo "::error::Unable to locate LoadFromDB and Map::Add calls in CharacterHandler.cpp."
+    exit 1
+fi
+if (( db_load_line >= map_add_line )); then
     echo "::error::Character login must complete LoadFromDB (including BeforeAddToMap and dungeon fallback) before adding the Player to its Map."
     exit 1
 fi

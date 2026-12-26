@@ -47635,6 +47635,67 @@ private:
     float m_radius;
 };
 
+class SimulatorDungeonResetFallbackAIProbe final : public PlayerAI
+{
+public:
+    SimulatorDungeonResetFallbackAIProbe()
+        : PlayerAI(nullptr), beforeAddToMapCalls(0), beforeAddMapId(0),
+          beforeAddInstanceId(0), beforeAddMapBound(false),
+          beforeAddBeforeWorldAdd(false), beforeAddSessionOwnerMatches(false),
+          loginCallbackCalls(0), loginMapId(0), loginInstanceId(0),
+          loginMapBound(false), loginObservedInWorld(false)
+    {
+    }
+
+    void BeforeAddToMap(Player* player) override
+    {
+        ++beforeAddToMapCalls;
+        Map* const map = player ? player->FindMap() : nullptr;
+        beforeAddMapId = player ? player->GetMapId() : 0u;
+        beforeAddInstanceId = player ? player->GetInstanceId() : 0u;
+        beforeAddMapBound = player && map && map->GetId() == beforeAddMapId &&
+            map->GetInstanceId() == beforeAddInstanceId &&
+            sMapMgr.FindMap(beforeAddMapId, beforeAddInstanceId) == map;
+        beforeAddBeforeWorldAdd = player && !player->IsInWorld();
+        beforeAddSessionOwnerMatches = player && player->GetSession() &&
+            player->GetSession()->GetSessionOwnedAI() == this;
+    }
+
+    void OnPlayerLogin() override
+    {
+        ++loginCallbackCalls;
+        loginMapId = me ? me->GetMapId() : 0u;
+        loginInstanceId = me ? me->GetInstanceId() : 0u;
+        loginMapBound = me && me->FindMap() &&
+            me->FindMap()->GetId() == loginMapId &&
+            me->FindMap()->GetInstanceId() == loginInstanceId &&
+            sMapMgr.FindMap(loginMapId, loginInstanceId) == me->FindMap();
+        loginObservedInWorld = me && me->IsInWorld() && loginMapBound;
+    }
+
+    void Remove() override
+    {
+        if (me)
+        {
+            if (me->AI() == this)
+                me->SetAI(nullptr);
+            me = nullptr;
+        }
+    }
+
+    uint32 beforeAddToMapCalls;
+    uint32 beforeAddMapId;
+    uint32 beforeAddInstanceId;
+    bool beforeAddMapBound;
+    bool beforeAddBeforeWorldAdd;
+    bool beforeAddSessionOwnerMatches;
+    uint32 loginCallbackCalls;
+    uint32 loginMapId;
+    uint32 loginInstanceId;
+    bool loginMapBound;
+    bool loginObservedInWorld;
+};
+
 class SimulatorSessionOwnedContextProbe final : public SessionOwnedAIContext
 {
 public:
@@ -47687,6 +47748,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     static uint32 const taxiAccount = 710022;
     static uint32 const wrongSessionAccount = 710023;
     static uint32 const wrongCharacterAccount = 710024;
+    static uint32 const dungeonFallbackAccount = 710025;
+    static uint32 const staleNaxxInstanceId = 987654;
 
     PlayerInfo const* const start = sObjectMgr.GetPlayerInfo(RACE_HUMAN, CLASS_PRIEST);
     if (!start)
@@ -47696,6 +47759,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     uint32 const ordinaryGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const taxiGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const wrongAccountGuid = sObjectMgr.GeneratePlayerLowGuid();
+    uint32 const dungeonFallbackGuid = sObjectMgr.GeneratePlayerLowGuid();
     uint32 const originalBotMoney = 1111;
     uint32 const originalOrdinaryMoney = 2222;
     uint32 const originalTaxiMoney = 4444;
@@ -47711,6 +47775,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         float x;
         float y;
         float z;
+        uint32 instanceId;
         char const* taxiPath;
     };
     // The primary Bot starts on Kalimdor and is relocated by its production
@@ -47719,14 +47784,17 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     // invalid taxi path so the later LoadFromDB fallback returns it home.
     SeedCharacter const seeds[] = {
         {botGuid, botAccount, "PbLoginBot", originalBotMoney,
-         1u, 1568.0f, -4405.87f, 8.13f, ""},
+         1u, 1568.0f, -4405.87f, 8.13f, 0u, ""},
         {ordinaryGuid, ordinaryAccount, "PbLoginSave", originalOrdinaryMoney,
-         start->mapId, start->positionX, start->positionY, start->positionZ, ""},
+         start->mapId, start->positionX, start->positionY, start->positionZ, 0u, ""},
         {taxiGuid, taxiAccount, "PbTaxiFail", originalTaxiMoney,
          start->mapId, start->positionX, start->positionY, start->positionZ,
-         "999999 999998"},
+         0u, "999999 999998"},
         {wrongAccountGuid, wrongCharacterAccount, "PbLoginWrong", wrongAccountMoney,
-         start->mapId, start->positionX, start->positionY, start->positionZ, ""}
+         start->mapId, start->positionX, start->positionY, start->positionZ, 0u, ""},
+        {dungeonFallbackGuid, dungeonFallbackAccount, "PbNaxxStale", 5555u,
+         MAP_NAXXRAMAS, 3200.0f, -3000.0f, 300.0f,
+         staleNaxxInstanceId, ""}
     };
 
     for (SeedCharacter const& seed : seeds)
@@ -47736,18 +47804,20 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             !CharacterDatabase.DirectPExecute(
                 "DELETE FROM `character_homebind` WHERE `guid` = %u", seed.guid) ||
             !CharacterDatabase.DirectPExecute(
+                "DELETE FROM `character_instance` WHERE `guid` = %u", seed.guid) ||
+            !CharacterDatabase.DirectPExecute(
                 "INSERT INTO `characters` "
                 "(`guid`, `account`, `name`, `race`, `class`, `gender`, "
                 "`level`, `money`, `skin`, `face`, `hair_style`, "
                 "`hair_color`, `facial_hair`, `map`, `position_x`, "
                 "`position_y`, `position_z`, `orientation`, `logout_time`, "
-                "`character_flags`, `world_phase_mask`, `current_taxi_path`) "
+                "`character_flags`, `world_phase_mask`, `current_taxi_path`, `instance`) "
                 "VALUES (%u, %u, '%s', %u, %u, 0, 1, %u, 0, 0, 0, 0, 0, "
-                "%u, %f, %f, %f, 0, %u, 0, 0, '%s')",
+                "%u, %f, %f, %f, 0, %u, 0, 0, '%s', %u)",
                 seed.guid, seed.account, seed.name, uint32(RACE_HUMAN),
                 uint32(CLASS_PRIEST), seed.money, seed.mapId,
                 seed.x, seed.y, seed.z,
-                uint32(time(nullptr)), seed.taxiPath) ||
+                uint32(time(nullptr)), seed.taxiPath, seed.instanceId) ||
             !CharacterDatabase.DirectPExecute(
                 "REPLACE INTO `character_homebind` "
                 "(`guid`, `map`, `zone`, `position_x`, `position_y`, `position_z`) "
@@ -48808,6 +48878,107 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const taxiRetired = retireSession(taxiAccount, true, taxiContext) &&
         sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, taxiGuid)) == nullptr;
 
+    // Naxxramas has no go-back AreaTrigger in this client build. A saved
+    // stale dungeon instance with no surviving personal/group bind must take
+    // the production LoadFromDB fallback after the Session AI's BeforeAdd hook.
+    SimulatorDungeonResetFallbackAIProbe* const dungeonFallbackAI =
+        new SimulatorDungeonResetFallbackAIProbe();
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> dungeonFallbackContext(
+        new SimulatorSessionOwnedContextProbe(dungeonFallbackAI, false));
+    WorldSession* const dungeonFallbackSession =
+        new WorldSession(dungeonFallbackAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    dungeonFallbackSession->SetSessionPolicy(&sPlayerBotMgr);
+    dungeonFallbackSession->SetSessionOwnedContext(dungeonFallbackContext);
+    sWorld.AddSessionToSessionsMap(dungeonFallbackSession);
+
+    bool const dungeonFallbackNoExitTrigger =
+        sObjectMgr.GetGoBackTrigger(MAP_NAXXRAMAS) == nullptr;
+    bool const dungeonFallbackSeeded = dungeonFallbackNoExitTrigger &&
+        CharacterDatabase.DirectPExecute(
+            "SELECT guid FROM characters WHERE guid = %u AND map = %u AND instance = %u",
+            dungeonFallbackGuid, uint32(MAP_NAXXRAMAS), staleNaxxInstanceId) != nullptr;
+    bool const dungeonFallbackSessionRegistered =
+        sWorld.FindSession(dungeonFallbackAccount) == dungeonFallbackSession;
+    bool const dungeonFallbackLoginQueued = dungeonFallbackSessionRegistered &&
+        dungeonFallbackSession->LoginPlayer(ObjectGuid(HIGHGUID_PLAYER, dungeonFallbackGuid));
+    bool const dungeonFallbackLoginCallbackCompleted =
+        dungeonFallbackLoginQueued &&
+        PumpDatabaseLoginResultQueue(dungeonFallbackSession, 20000);
+    Player* const dungeonFallbackPlayer = dungeonFallbackLoginCallbackCompleted
+        ? dungeonFallbackSession->GetPlayer() : nullptr;
+    uint32 const dungeonFallbackExpectedInstance =
+        sMapMgr.GetContinentInstanceId(MAP_EASTERN_KINGDOMS, 3362.15f, -3379.35f);
+    bool const dungeonFallbackBeforeAddObserved =
+        dungeonFallbackAI->beforeAddToMapCalls == 1 &&
+        dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS &&
+        dungeonFallbackAI->beforeAddInstanceId != 0 &&
+        dungeonFallbackAI->beforeAddMapBound &&
+        dungeonFallbackAI->beforeAddBeforeWorldAdd &&
+        dungeonFallbackAI->beforeAddSessionOwnerMatches;
+    bool const dungeonFallbackRelocated =
+        dungeonFallbackPlayer && dungeonFallbackPlayer->IsInWorld() &&
+        dungeonFallbackPlayer->GetSession() == dungeonFallbackSession &&
+        dungeonFallbackPlayer->AI() == dungeonFallbackAI &&
+        dungeonFallbackPlayer->GetMapId() == MAP_EASTERN_KINGDOMS &&
+        dungeonFallbackPlayer->GetInstanceId() == dungeonFallbackExpectedInstance &&
+        dungeonFallbackPlayer->GetMap() ==
+            sMapMgr.FindMap(MAP_EASTERN_KINGDOMS, dungeonFallbackExpectedInstance) &&
+        dungeonFallbackPlayer->FindMap() == dungeonFallbackPlayer->GetMap() &&
+        dungeonFallbackPlayer->IsWithinDist3d(
+            3362.15f, -3379.35f, 144.782f, 0.1f);
+    bool const dungeonFallbackLoginObserved =
+        dungeonFallbackAI->loginCallbackCalls == 1 &&
+        dungeonFallbackAI->loginMapId == MAP_EASTERN_KINGDOMS &&
+        dungeonFallbackAI->loginInstanceId == dungeonFallbackExpectedInstance &&
+        dungeonFallbackAI->loginMapBound && dungeonFallbackAI->loginObservedInWorld;
+    std::unique_ptr<QueryResult> dungeonFallbackCharacterBind =
+        CharacterDatabase.PQuery(
+            "SELECT guid FROM character_instance WHERE guid = %u",
+            dungeonFallbackGuid);
+    std::unique_ptr<QueryResult> dungeonFallbackSavedLocation =
+        CharacterDatabase.PQuery(
+            "SELECT map, instance FROM characters WHERE guid = %u",
+            dungeonFallbackGuid);
+    bool const dungeonFallbackNoPersonalBind = !dungeonFallbackCharacterBind;
+    bool const dungeonFallbackKeptSavedRowUnmodified =
+        dungeonFallbackSavedLocation &&
+        dungeonFallbackSavedLocation->Fetch()[0].GetUInt32() == MAP_NAXXRAMAS &&
+        dungeonFallbackSavedLocation->Fetch()[1].GetUInt32() == staleNaxxInstanceId;
+    bool const dungeonFallbackRetired =
+        retireSession(dungeonFallbackAccount, true, dungeonFallbackContext) &&
+        sObjectAccessor.FindPlayer(ObjectGuid(HIGHGUID_PLAYER, dungeonFallbackGuid)) == nullptr &&
+        dungeonFallbackAI->me == nullptr;
+    bool const dungeonFallbackPassed = dungeonFallbackSeeded &&
+        dungeonFallbackSessionRegistered && dungeonFallbackLoginQueued &&
+        dungeonFallbackLoginCallbackCompleted && dungeonFallbackBeforeAddObserved &&
+        dungeonFallbackRelocated && dungeonFallbackLoginObserved &&
+        dungeonFallbackNoPersonalBind && dungeonFallbackKeptSavedRowUnmodified &&
+        dungeonFallbackRetired;
+    sLog.Out(LOG_BASIC,
+             dungeonFallbackPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] DB dungeon persistent-state fallback: noNaxxExitTrigger=%u seedStaleInstance=%u sessionRegistered=%u loginQueued=%u loginCallback=%u beforeAddSawNaxx=%u beforeAddMapBound=%u relocatedToEasternKingdoms=%u exactFallbackPosition=%u loginObservedFallbackMap=%u noCharacterInstanceBind=%u savedLocationUnchanged=%u sessionRetired=%u.\n",
+             dungeonFallbackNoExitTrigger ? 1u : 0u,
+             dungeonFallbackSeeded ? 1u : 0u,
+             dungeonFallbackSessionRegistered ? 1u : 0u,
+             dungeonFallbackLoginQueued ? 1u : 0u,
+             dungeonFallbackLoginCallbackCompleted ? 1u : 0u,
+             dungeonFallbackAI->beforeAddMapId == MAP_NAXXRAMAS ? 1u : 0u,
+             dungeonFallbackAI->beforeAddMapBound ? 1u : 0u,
+             dungeonFallbackRelocated ? 1u : 0u,
+             dungeonFallbackPlayer && dungeonFallbackPlayer->IsWithinDist3d(
+                 3362.15f, -3379.35f, 144.782f, 0.1f) ? 1u : 0u,
+             dungeonFallbackLoginObserved ? 1u : 0u,
+             dungeonFallbackNoPersonalBind ? 1u : 0u,
+             dungeonFallbackKeptSavedRowUnmodified ? 1u : 0u,
+             dungeonFallbackRetired ? 1u : 0u);
+
+    CharacterDatabase.DirectPExecute(
+        "DELETE FROM character_instance WHERE guid = %u", dungeonFallbackGuid);
+    CharacterDatabase.DirectPExecute(
+        "DELETE FROM character_homebind WHERE guid = %u", dungeonFallbackGuid);
+    CharacterDatabase.DirectPExecute(
+        "DELETE FROM characters WHERE guid = %u", dungeonFallbackGuid);
+
     // An ordinary Session follows the same real DB callback path but has no
     // Session-owned AI; Core must leave normal Player SaveToDB enabled.
     WorldSession* const ordinarySession =
@@ -48955,7 +49126,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botEntryReleased && botRetired &&
         taxiSessionRegistered && taxiLoginQueued && taxiLoginCallbackCompleted &&
         taxiBeforeAddObserved && taxiFallbackObserved && taxiLoginObserved && taxiRetired &&
-        ordinarySessionRegistered && ordinaryLoginQueued &&
+        dungeonFallbackPassed && ordinarySessionRegistered && ordinaryLoginQueued &&
         ordinaryLoginCallbackCompleted && ordinaryPlayerLoaded &&
         ordinarySaveReadback && replacementSessionRegistered &&
         oldSessionDisconnected && oldSessionRetainedPlayer &&

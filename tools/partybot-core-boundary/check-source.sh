@@ -7828,3 +7828,44 @@ if [[ -z "$temporary_partybot_post_logout_state_block" ]] ||
 fi
 echo "[CoreBoundary] PASS: generated temporary PartyBot uses the real in-memory spawn path, stays non-persistent, and validates Map-owned state without dereferencing the retired Player binding."
 
+# Generic PlayerAI callbacks are separate lifecycle/actor hooks, not Bot policy.
+# In particular, per-actor damage invalidation/trace and Group-wide passive
+# damage observation intentionally serve different audiences and must coexist.
+player_ai_header="$ROOT/src/game/AI/PlayerAI.h"
+unit_source="$ROOT/src/game/Objects/Unit.cpp"
+map_source="$ROOT/src/game/Maps/Map.cpp"
+bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
+player_bot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+player_damage_observer_source="$ROOT/src/game/PlayerBots/PartyBotDamageObserver.cpp"
+observed_damage_notification_source="$ROOT/src/game/PlayerBots/Engine/ObservedDamageNotification.cpp"
+player_ai_damage_api="$(sed -n '/virtual void OnDamageTaken(/,/uint32 \/\*healthAfter\*\//p' "$player_ai_header")"
+unit_damage_callback_block="$(sed -n '/auto NotifyPlayerDamageTaken =/,/^[[:space:]]*};/p' "$unit_source")"
+player_death_state_block="$(sed -n '/^void Player::SetDeathState(DeathState s)/,/^}/p' "$player_source")"
+map_player_remove_block="$(sed -n '/^void Map::Remove(Player\* player, bool remove)/,/^}/p' "$map_source")"
+bot_shutdown_flush_block="$(sed -n '/^void PlayerBotMgr::FlushEncounterTracesForShutdown()/,/^}/p' "$bot_mgr_source")"
+partybot_actor_damage_block="$(sed -n '/^void PartyBotAI::OnDamageTaken(/,/^}/p' "$player_bot_ai_source")"
+if [[ -z "$player_ai_damage_api" || -z "$unit_damage_callback_block" ||
+      -z "$player_death_state_block" || -z "$map_player_remove_block" ||
+      -z "$bot_shutdown_flush_block" || -z "$partybot_actor_damage_block" ]] ||
+   ! grep -Fq 'virtual void OnAliveStateChanged(bool /*wasAlive*/, bool /*isAlive*/) {}' "$player_ai_header" ||
+   ! grep -Fq 'virtual void OnServerShutdown() {}' "$player_ai_header" ||
+   ! grep -Fq 'virtual void OnMapLeave(uint32 /*mapId*/, uint32 /*instanceId*/) {}' "$player_ai_header" ||
+   ! grep -Fq 'playerAI->OnAliveStateChanged(cur, IsAlive());' <<<"$player_death_state_block" ||
+   ! grep -Fq 'Unit::SetDeathState(s);' <<<"$player_death_state_block" ||
+   ! grep -Fq 'player->AI()->OnMapLeave(GetId(), GetInstanceId());' <<<"$map_player_remove_block" ||
+   ! grep -Fq 'entry.second->ai->OnServerShutdown();' <<<"$bot_shutdown_flush_block" ||
+   ! grep -Fq 'm_partyBotEngine.InvalidateDecisionState();' <<<"$partybot_actor_damage_block" ||
+   ! grep -Fq 'RecordEncounterDamageTaken(' <<<"$partybot_actor_damage_block" ||
+   ! grep -Fq 'NotifyPlayerDamageObservers(event);' <<<"$unit_damage_callback_block" ||
+   ! grep -Fq 'observer->OnDamageTaken(' <<<"$unit_damage_callback_block" ||
+   ! grep -Fq 'event.attackerGuid, event.damageAmount, healthBefore, healthAfter,' <<<"$unit_damage_callback_block" ||
+   ! grep -Fq 'event.spellId, event.damageType);' <<<"$unit_damage_callback_block" ||
+   ! grep -Fq 'MakePartyBotObservedDamageEvent(event)' "$player_damage_observer_source" ||
+   ! grep -Fq 'PartyBotEngine::NotifyObservedDamage(observed);' "$player_damage_observer_source" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' "$observed_damage_notification_source" ||
+   grep -nE 'PlayerBot|PartyBot|PartyCoordinator|Engine' "$unit_source" ||
+   grep -nE 'PlayerBot|PartyBot|PartyCoordinator|Engine' "$player_ai_header"; then
+    echo "::error::PlayerAI lifecycle hooks and damage paths must remain generic: death/map/shutdown callbacks are distinct, per-actor damage invalidates that AI's decision state, and the passive value observer separately feeds Group/Raid damage without Bot coupling in generic Core."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerAI lifecycle callbacks stay generic; actor-scoped damage invalidation/trace and Group-wide value-only damage observation remain separate, complementary paths."

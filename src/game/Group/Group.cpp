@@ -38,8 +38,14 @@
 #include "LFGQueue.h"
 #include "UpdateMask.h"
 #include "Utilities/Random.h"
+#include "GroupLifetimeGeneration.h"
 
 #include <array>
+
+namespace
+{
+MaNGOS::GroupLifetimeGenerationCounter s_groupLifetimeGenerationCounter;
+}
 
 
 GroupMemberStatus GetGroupMemberStatus(Player const* member = nullptr)
@@ -82,7 +88,8 @@ void Roll::targetObjectBuildLink()
 
 Group::Group() : m_Id(0), m_leaderLastOnline(0), m_groupType(GROUPTYPE_NORMAL),
                  m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-                 m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0)
+                 m_subGroupsCounts(nullptr), m_groupTeam(TEAM_NONE), m_LFGAreaId(0),
+                 m_lifetimeGeneration(s_groupLifetimeGenerationCounter.Next())
 {
 }
 

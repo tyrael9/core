@@ -26,14 +26,18 @@
 #include "TemporarySummon.h"
 #include "Map.h"
 #include "World.h"
+#include "Maps/MapRuntimeObserver.h"
 #include "MoveSplineInit.h"
 #include "MoveSpline.h"
 #include "Anticheat.h"
+
+#include <cmath>
 
 //----- Point Movement Generator
 template<class T>
 void PointMovementGenerator<T>::Initialize(T& unit)
 {
+    m_naturalCompletion = false;
     if (!unit.IsStopped())
         unit.StopMoving();
 
@@ -60,6 +64,29 @@ void PointMovementGenerator<T>::Initialize(T& unit)
 template<class T>
 void PointMovementGenerator<T>::Finalize(T& unit)
 {
+    // Finalize also runs for interruption and cleanup, so report natural
+    // spline completion separately from the measured final position.
+    if (m_runtimeRequestIdentity)
+    {
+        float const dx = unit.GetPositionX() - m_x;
+        float const dy = unit.GetPositionY() - m_y;
+        float const dz = unit.GetPositionZ() - m_z;
+        float const finalDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        PointMovementFinishedObservation observation;
+        observation.moverGuid = unit.GetObjectGuid().GetRawValue();
+        if (Map const* map = unit.GetMap())
+        {
+            observation.mapId = map->GetId();
+            observation.instanceId = map->GetInstanceId();
+            observation.mapLifetimeGeneration = map->GetLifetimeGeneration();
+        }
+        observation.requestIdentity = m_runtimeRequestIdentity;
+        observation.pointId = m_id;
+        observation.naturalCompletion = m_naturalCompletion;
+        observation.finalDistance = finalDistance;
+        NotifyPointMovementFinished(observation);
+    }
+
     unit.ClearUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);
     MovementInform(unit);
 }
@@ -98,7 +125,11 @@ bool PointMovementGenerator<T>::Update(T& unit, uint32 const& /*diff*/)
         m_recalculateSpeed = false;
         Initialize(unit);
     }
-    return !unit.movespline->Finalized();
+
+    bool const splineActive = !unit.movespline->Finalized();
+    if (m_runtimeRequestIdentity && !splineActive)
+        m_naturalCompletion = true;
+    return splineActive;
 }
 
 template<>

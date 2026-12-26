@@ -1,0 +1,385 @@
+# PartyBotEngine architecture
+
+## 1. Goal and design authority
+
+Build a complete, independent, raid-wide cooperative AI for the deployed Vanilla 1.12.1 (client build 5875) vMaNGOS Core. The tactical domain is the entire Core Group: a five-member party and a 20-/40-player raid use the same model at different roster sizes. Human Players and Bots are participants in one shared model. Each Bot executes locally, but no Bot or subgroup plans independently.
+
+The goal is not to incrementally patch or rename existing class rotations. PartyBotEngine is the sole decision authority for every Bot decision it owns and composes generic, class, role, Group/Raid and encounter strategies into one decision loop.
+
+
+## 1A. Normative Core boundary — plugin-like Engine, thin adapter
+
+PartyBotEngine is an in-process, plugin-like policy module. “Plugin-like” describes the dependency and responsibility boundary; it does not claim that the current vMaNGOS server provides a dynamically loadable plugin ABI. The Engine consumes value-only observations and issues commands through a narrow Core adapter on the owning Map thread. The Core remains authoritative for game rules and executes those commands with its ordinary Player/Unit/Spell/Movement semantics.
+
+The following are architectural constraints, not optional cleanup preferences:
+
+1. **Policy stays in PartyBotEngine.** Class, role, healing, tanking, DPS, threat, target ownership, Group/Raid assignment, encounter and action-selection decisions belong under `PlayerBots/Engine`. Generic Core classes must not call Engine policy, coordinators, registries, assignment authorities or simulator code.
+2. **Core executes ordinary commands.** Bot actions should call existing Core APIs (for example `Player::CastSpell`, `Player::Attack`, `MotionMaster` and item-use APIs) through audited adapters. Core applies its normal validation, cast time, GCD, cooldown, power, Aura, proc, threat, movement and item semantics. A Bot-originated action must not cause a special reordering, deferral or bypass of those semantics.
+3. **No Bot-specific branches in generic gameplay paths.** Do not add `m_partyBot*` state, `PartyBotEngine` includes/namespaces, Bot-specific enums, or checks such as “if Engine action” to generic `Spell`, `Unit`, `Player`, `Group`, `Map`, `SpellCaster`, `MotionMaster`, `World` or other shared Core code. Generic Session cleanup must likewise depend on neutral `SessionOwnedAIContext` presence/capabilities, not branch on whether the context identifies itself as a Bot.
+4. **Only narrow, domain-neutral Core seams may remain.** Where existing APIs cannot expose a required lifecycle fact, add the smallest reusable observer/command seam. It must be optional, default to no-op, carry generic Core values/identity rather than PartyBot types, and must not make tactical decisions or alter ordinary gameplay behavior. Prefer one documented bridge boundary over scattered hooks. Point movement follows this pattern: Core generates an opaque movement-request identity and reports a value-only `PointMovementFinishedObservation` containing mover GUID, Map ID, instance ID, Map lifetime generation, point ID, natural-completion flag and final distance. The PartyBot bridge resolves the mover by GUID on the owning Map thread, revalidates the original Map identity/lifetime, and alone maps the opaque request identity to Engine ActionId/EncounterId and applies its arrival tolerance; no borrowed `Unit*` crosses the generic observer API. Follow/formation follows the same ownership rule: Engine maps its formation slot to distance/angle scalars, while the host only resolves the live target and invokes ordinary `MotionMaster::MoveFollow`; generic movement generators do not know about Bot slots or layout. Damage observation follows the same rule: generic Core emits a detached `PlayerDamageObservation` carrying damage, health-delta, timestamp, mitigation and Group/Map/Instance provenance; the PartyBot bridge converts it to `ObservedDamageEvent`, and Engine validates/routes it to the exact active encounter shard. The generic callback does not acquire PartyBot coordinators or make encounter decisions. Spell lifecycle observation follows the same rule: generic `Spell::prepare()`/`finish()` publish copied `PlayerSpellPreparingObservation`/`PlayerSpellTerminalObservation` values with opaque Spell runtime identity and actor/target/Map provenance; the optional PartyBot Map observer validates the live actor's Map lifetime and records/settles Engine action correlation only. Generic Spell contains no Bot types or policy, and the preparing observer does not choose or dispatch a cast.
+5. **Observation is value-only.** Copy GUIDs, generations, timestamps and scalar facts on the owning thread. Do not retain Core object pointers or dereference foreign-Map objects across worker threads. Generic movement terminal payloads remain pointer-free, standard-layout, trivially-copyable values; source ratchets forbid Engine policy identifiers from generic movement/observer APIs. Cross-Map Group/Raid authority remains in the Engine's World-thread coordinator.
+6. **Test infrastructure is not production gameplay.** Core-backed simulator setup, script swapping, fixture-only spell diagnostics and test database orchestration must live in a dedicated test target/runner, not in the production `mangosd` startup path or generic runtime classes.
+7. **Every Core touchpoint is auditable.** Any retained Core-side change needs an entry in `CORE-BOUNDARY-AUDIT.md` documenting why existing APIs are insufficient, why the seam is generic, its thread/lifetime contract, ordinary-Player behavior, and the tests that protect it.
+
+Live snapshot capture belongs to the host layer: `PlayerBots/PartySnapshotBuilder.*` in `PartyBotHost` may read Core Player/Map/Group/Spell state only on the owning Map thread and must immediately project it into `PartyBotEngine::PartySnapshot` value fields. The Engine policy directory must not own this Core-reading builder.
+
+The sole remaining borrowed observer callback, `MapRuntimeObserver::OnMapUpdateFinished(Map&)`, is the synchronous owning-Map entry point for this same Host capture responsibility. `PartyBotMapObserver` reads live Player/Group/AI/Spell/Aura facts only on the owning Map thread and immediately projects them into `MapMemberObservation` / `MapMemberPartitionObservation` value fields before publishing to the Engine registry; no Core object pointer escapes the Host. Do not mechanically change this callback to `Map const&`: Map player iteration still yields mutable `Player*`, `Player::AI()` returns mutable `PlayerAI*`, current-spell access can return mutable `Spell*`, Aura reads are object-backed, and non-const `Spell::CalculateDamage()` consumes a mutable current-base-point slot. A pointer-wrapping `ReadView` would only hide the same coupling. Retain this narrow seam until a genuinely value-oriented read contract can express the needed live Spell/Aura-derived estimates without moving Bot semantics into Core. `CancelOwnCastAction` and `AutoResurrectSelfAction` now use `CoreCommandAction` and scalar command contracts; Engine actions no longer need the synchronous borrowed `CoreActionResolution` view. CancelOwnCast keeps live Spell identity/correlation and canonical interruption in the owning-Map host. AutoResurrectSelf derives corpse/ghost eligibility only from complete Group/Raid value observations in Engine and sends a detached actor/Group-lifetime/death-state identity to the host. The owning-Map host revalidates only local actor, Map, Group membership/lifetime and exact Core corpse-versus-released-ghost state before native resurrection; it does not read Group/Raid registries or re-run Engine policy. Group Resurrection follows the same command-only boundary: Engine sends detached Actor/target-member/Group-lifetime values and owns the shared corpse reservation lifecycle; the owning-Map host performs only live Core validation and ordinary CastSpell. StopPointMovement sends a detached Actor/request/point/encounter identity; the owning-Map host retains pending-request, binding-generation, Map-lifetime and exact generator checks before native expiry. MovePoint now sends a detached `CoreCommandMovePointIdentity` with Actor/Map identity, Action/Point IDs, encounter scope and scalar geometry; the owning-Map host revalidates the live Coordinator, Action binding, coordinates and actor state, binds the opaque Core request token, then calls ordinary `MovePointWithObservation`. The Core-backed simulator uses these same detached values; Map lifetime, Player binding generation and delayed terminal fencing remain host-owned. `CoreActionResolver` / `CoreActionResolution` are no longer part of `DecisionContext` or `PartyBotEngine` propagation. The legacy `CoreAction` / `CoreActionResolver` compatibility layer has been removed. Simulator-only fixtures resolve live Core objects against an explicit Map inside the test host; pure Engine tests use only `CoreCommandRuntime`. Do not reintroduce borrowed Player/Unit/Map pointers into Engine policy or command interfaces.
+
+The command-only set includes Group resurrection, self-resurrection, idle-selection clearing, hostile-target selection, exact-victim melee stop, selected-target Attack, unattackable-current-victim detach, CancelOwnCast, chase/distancing, point movement and dismount. `MovePointAction` sends a detached `CoreCommandMovePointIdentity` containing Actor/Map identity, Action/Point IDs, encounter scope and scalar geometry; the owning-Map host validates live coordinates with `MaNGOS::IsValidMapCoord`, rechecks the current Coordinator/Action scope, owns the opaque request identity and binding, calls native `MovePointWithObservation`, and fences terminal delivery by Map lifetime and Player binding generation. Simulator fixtures use the same detached MovePoint/StopPoint command values. Trusted #6275 accepted the host-level out-of-bounds rejection and no-side-effect fixture. `DismountForCombatAction` now sends only the selected hostile GUID; the owning-Map host re-resolves it, checks live mount/target/Map/selection/attackability/control/cast state, calls native `Player::Unmount()`, and validates postconditions. Trusted #6277 accepted its real-Core fixture, including resolver-free main/race/taxi contexts. The then-current baseline #6279 revalidated both slices and completed the full Trusted simulator with `CoreMapLifecycle=1`, `passed=1 exitCode=0` and aggregate `Runtime PASS`; PR-safe #6280 passed public validation and skipped private runtime by policy.
+
+The production `PartyBotAI` host and simulator command bridge implement `CoreCommandRuntime`; command Actions use `CoreCommandAction` and narrow detached value contracts instead of passing a complete snapshot/context/coordinator into host callbacks. The legacy `CoreCommandContext` / `GetCoreCommandContext` / `CoreCommandCoordinator` compatibility facade is no longer a live command contract: the exhaustive 144-file PlayerBots scan found no consumer outside obsolete wrapper/base declarations, `DecisionContext` no longer constructs or converts to it, and `PartyCoordinator` is an Engine-owned concrete coordinator rather than a Core-host capability interface. The boundary ratchet rejects reintroducing those consumers. `DecisionContext` retains the full `PartyCoordinator&` only inside Engine policy. No Core object pointer or Resolver crosses the command boundary. Simulator-only test Actions resolve against an explicit Map inside the test host.
+
+For low-coupling operations, `CoreCommandActorIdentity` is a seven-field detached value: actor GUID, snapshot owning Map/Instance, independently observed Bot-member Map/Instance, online and alive. The production and simulator hosts preserve the original two-source consistency fence. `SelectHostileTarget` and `ClearIdleTarget` use it with an expected GUID; ClearIdleTarget now has a dedicated live owning-Map fixture for stale actor, both Map/Instance sources, selection drift, combat/cast veto and no-side-effect checks. `StopFollowing` was migrated in `10ca0d2d` to ActorIdentity plus expected follow-target GUID; F43 Trusted #6363 verifies stale-target rejection, stop success and unrelated PointMovement preservation.
+
+The boundary remains an in-process contract, not a standalone generic plugin ABI. The former `CoreCommandContext const&` signature-count snapshot at `76a11a2f80cd6000396a5945d36b8e880c16bbd3` is superseded: the legacy facade has no live PlayerBots consumers, and the DirectHeal/DirectDamage Start ownership migrations now keep Group/Raid assignment binding, rejection rollback and (for DirectDamage) ThreatBudget/action-scoped reservation ownership in Engine. The owning-Map host retains only final live Core identity/legality checks, ordinary Core cast dispatch and passive Spell correlation. Both threat-estimate paths use detached DTOs; DirectHeal carries actor/recipient/spell identity, snapshot epoch and minimal per-hostile threat facts rather than a complete PartySnapshot.
+
+At source head [`be6902c`](https://github.com/tyrael9/core/commit/be6902c5969de89a97dfa69bbb0ba07790679a64), Group/Raid Spell terminal assignment mutation is also Engine-owned. `PartyBotAI::OnSpellCastFinished` captures a detached `GroupRaidAssignmentTerminalReceipt` only after matching the exact action/target/spell and owner binding; it does not acquire Group/Raid authority or apply assignment events. `PartyBotEngine::NotifyCoreSpellTerminal` validates the receipt and terminal identity, maps Succeeded/Failed/Interrupted (unknown values fail closed as Failed), acquires the exact Group authority and applies the assignment event. The boundary ratchet forbids authority mutation in the Host and positively requires Engine application plus `TestCoreSpellTerminalRoutesGroupRaidAssignmentToEngine`.
+
+Trusted [#50975650842](https://github.com/tyrael9/core/actions/runs/50975650842) passed pure Engine tests, the source ratchet, report collector, Linux ARM64/Vanilla 5875 server+realm build and the Core-backed simulator (`CoreMapLifecycle=1`, `passed=1 exitCode=0`, aggregate Runtime PASS). PR-safe [#50975657813](https://github.com/tyrael9/core/actions/runs/50975657813) passed public validation and ARM64/5875 build; its secret-backed simulator was skipped by policy. These results accept the named source/fixture boundaries, not the remaining dungeon/taxi fallback, replacement-Session reattach, 31-touchpoint inventory or the full combat feature gates. Preserve liveness, both identity sources, stale-GUID, Map/Instance, CC, threat, interruption and cross-Map checks. Feature work remains paused while the Architecture Gate is open.
+
+A required design test is: *Could an unrelated Core subsystem or a different in-process AI consumer use this seam without knowing PartyBot exists?* If not, the seam is too Bot-specific and must be moved behind the adapter or generalized.
+
+World lifecycle follows the same rule: generic World holds only an optional non-owning WorldLifecycleService injected by the server composition root before initialization. It emits generic config-loaded, post-cache data-loaded, World-update and shutdown callbacks without naming any host manager or Bot type. The config-loaded callback is a no-argument notification; it never passes World& into host policy. Bot-specific settings are loaded and retained by PlayerBotMgr, not inserted into World's indexed config arrays; World.h contains no Bot-only config identifiers. Master.cpp injects the process-lifetime service, and the callbacks preserve the existing sequence: config load, post-character-cache data load, World-thread update, then shutdown after map workers stop and before KickAll().
+
+Session lifecycle policy follows the same rule: generic WorldSession may hold an optional WorldSessionPolicy pointer, and World injects one process-lifetime provider into every newly admitted session. The provider receives only copied scalar facts (account/player GUID, context presence and offline state). For Who List visibility, the session captures the provider's scalar ShouldIncludeSessionOwnedPlayersInWhoList() result on the World/session thread before dispatching asynchronous query work; the worker receives no policy/Core pointer. The provider must outlive all attached sessions. Bot-specific saving, temporary-account and ChatBot rules stay in `PlayerBotMgr`; generic Session, Character login and Battleground reward code query neutral capabilities only: `CanSavePlayerData()`, keep-alive, socketless-packet eligibility, item-spell client origin, character-load account authorization, Race Change mutability and `CanReceiveBattlegroundReward()`. The character-load exception is exact to registered GUID plus matching session account and an active entry; equality is the default. Battleground reward suppression is isolated to a registered PlayerBotMgr entry with a Session-owned AI context. Generic Player/WorldSession/Battleground interfaces expose no Bot-identity boolean. Forced socket-loss cleanup and Who List filtering use neutral `HasSessionOwnedContext()` presence. The Who List visibility scalar is now Trusted-runtime accepted at [#51471955345](https://github.com/tyrael9/core/actions/runs/51471955345): default-hidden, explicit-enabled and no-provider-hidden all pass; `HandleWhoOpcode()` copies the result into the async task before dispatch, and the worker does not call the policy provider.
+
+The neutral `Unit::IsMovedByPlayer()` session-context classification has real Core-backed behavior evidence: one mover bound via `SetActiveMover` is suppressed with SessionOwned context attached, recognized as ordinary client movement after detach, suppressed after restore and reset cleanly. The same real Player fixture also verifies temporary-control restoration: `SetControlledBy(nullptr)` installs a distinct `PlayerControlledAI` while the Session retains its original AI, and `RemoveTemporaryAI()` restores that exact AI to the Player. Trusted [#51533885620](https://github.com/tyrael9/core/actions/runs/51533885620) reports `clientMoverBound=1 sessionOwnedMovementSuppressed=1 ordinaryClientMovementRecognized=1 sessionOwnedMovementRestored=1 clientMoverReset=1 temporaryAIInstalled=1 sessionOwnedContextRetained=1 temporaryAIReattached=1`, source-ratchet PASS, `CoreMapLifecycle=1`, GDB inferior exit 0, timeout-wrapper exit 0 and aggregate Runtime PASS. This does not close DB-backed login/save/account mismatch, runtime `BeforeAddToMap` order or online re-add across Session ownership.
+
+Until the Core boundary audit is closed, new Healer/Tank/DPS/encounter behavior and new Bot-specific Core hooks are paused. Existing named milestones and their historical test evidence remain recorded, but they do not grandfather deep Core coupling into the target architecture.
+
+Research and API boundaries:
+- RESEARCH-CMANGOS.md
+- RESEARCH-AZEROTHCORE.md
+- VMANGOS-API-AUDIT.md
+- ENCOUNTER-ARCHITECTURE.md
+- GROUP-RAID-CONTRACT.md
+- DECISION-TRACE.md
+
+## Current Group/Raid implementation status (refreshed 2026-12-20 PT; canonical master Phase 7C.1–7C.6)
+
+The product boundary remains one complete Core Group/Raid across all subgroups, with Human Players and Bots in one tactical domain and one global assignment namespace. Maps and subgroups are observation/execution partitions only; they are never independent planners. The earlier Foundation Phases 0–5 remain separate from the canonical Group/Raid subphases.
+
+**7C.1–7C.4 are accepted** at their documented pure-contract, complete-roster, Map-owned observation, Group-wide reducer/consumer and Trusted producer/global arbitration boundaries. Product-scale evidence includes mixed 20/40-member Groups across four Maps.
+
+**7C.5a–7C.5c are accepted** at bounded Trusted Core-runtime scope: addressed owner receipt/preflight, owner lease/membership/binding lifecycle, and real Core Succeeded/Failed/Interrupted action-result correlation. Acceptance remains bounded to their named runtime fixtures.
+
+**7C.6a–7C.6j are accepted** at their documented additive Heal assignment, observation/profile, Group-wide coverage production, owner receipt/preflight, real Core Heal action/terminal and 20/40-member lifecycle boundaries. Additive slots remain per responsibility, not target-exclusive; multiple healers can cover distinct slots for one recipient. This does not close general healer threat/proc safety.
+
+Phase 6 H3/H5 and Phase 7A/7B remain in progress. Unknown Heal effect/proc graphs remain fail-closed, the `m_timer > 0` deferred-cast veto remains, and no healer/Tank/DPS combat role is production-registered. Phase 8 encounter strategy has not started. See ROADMAP.md for current detailed evidence and next gates.
+
+## Tank defensive-action contract
+
+Tank defensive actions share the existing Engine scheduler and CoreAction lifecycle; they do not create a separate combat loop. Snapshot policy nominates a candidate only from complete, same-shard value data. Final execution rechecks mutable health, attacker, equipment, stance, spellbook, Aura, cooldown/GCD and Core castability on the map thread. A self-target defensive Aura may be declared NoThreat only when the exact supported DBC profile proves no hostile ThreatManager effect. Simulator acceptance remains bounded to the assertions it actually measures and never authorizes production registration.
+
+## 2. Runtime authority: no hybrid AI
+
+The runtime exposes two execution-authority modes plus a separate observe-only diagnostics mode.
+
+### Legacy mode
+
+The existing PartyBot implementation runs as it does today. This is retained for explicit rollback and controlled baseline comparison. It is not the target architecture.
+
+### New Engine mode
+
+PartyBotEngine owns all AI policy and action selection for the bot. No legacy class rotation, legacy healer routine, legacy tank/assist decision, legacy CC/dispell policy or legacy target selection may run as a fallback when the new engine has no candidate or cannot execute an action.
+
+If a behavior is not implemented, the new engine may wait, defend through an implemented generic safety action, or report a deliberate no-op. It must not silently delegate to Legacy. This is an intentional development trade-off: incomplete behavior and poor combat performance are acceptable on the test realm; memory corruption, unsafe cross-thread access, unbounded work, server crashes and database/lifecycle corruption are not.
+
+### Observe-only diagnostics
+
+The current Shadow hook is a temporary development instrument. It may remain available to evaluate snapshots and policies without execution, or to compare a proposed decision against a live encounter. It is not a third mixed-execution mode and is not the end-state. Observe-only evaluation must never be mistaken for New Engine execution.
+
+Runtime authority is implemented through `PlayerBot.EngineAuthority`: Legacy (0, default), Shadow (1, read-only Engine evaluation with Legacy execution), and NewEngine (2, exclusive Engine authority). NewEngine returns before Legacy follow/heal/combat/class policy. Unknown values fail safe to Legacy. Missing Engine behavior is a deliberate no-op, never a Legacy fallback.
+
+## 3. Responsibility boundaries
+
+### 3.1 PartyBotAI as the Core lifecycle host
+
+PartyBotAI remains the vMaNGOS integration and lifetime host. It may handle:
+- bot creation/removal and owner/group lifecycle;
+- owner disconnect grace and reconnect persistence;
+- safe map-thread update entry and map/instance transitions;
+- initialization and cleanup of Core-owned resources;
+- dispatching the current tick to the selected AI runtime.
+
+It must not retain class-specific combat policy in the New Engine path. In particular, New Engine mode must not fall through to UpdateInCombatAI_*, old heal selection, old tank assist/taunt, old CC selection or old class-specific out-of-combat rotations.
+
+The engine's eventual full behavior scope includes combat and non-combat decisions: following/formation, idle, pull/engage, class buffs, food/drink/rest, target selection, healing, threat, crowd control, interrupts, dispels, resurrection, recovery/regroup and encounter responses. Lifecycle mechanics such as preserving a bot across owner disconnect remain host responsibilities; deciding what the bot should do while following, resting or fighting belongs to the engine.
+
+### 3.2 Shared Core primitives are allowed
+
+New Engine may reuse audited vMaNGOS data and execution primitives: Player/Unit/Group/Map access, SpellStore, spell cast APIs, MotionMaster, threat manager, target validation, map relocation and existing low-level packet/core operations.
+
+Reusing a low-level API or a safe utility is not reusing Legacy AI policy. Do not call a legacy method merely because it combines a useful Core operation with an old policy decision; extract or wrap the low-level operation behind an Engine-owned adapter after auditing its side effects.
+
+## 4. Layered architecture
+
+    PartyBotAI lifecycle / map-thread host
+                  |
+       PartyCoordinatorRegistry
+                  |
+       Raid-wide GroupCoordinator
+          /          |           \
+ Full GroupRoster  Encounter     Global assignments /
+   + observations  Observation   reservations / leases
+          \          |           /
+        PartyBotEngine (one per Bot)
+                  |
+       State + Strategy Composition
+                  |
+       Cached Values / Trigger Scheduler
+                  |
+       Trigger Events -> Action Queue
+                  |
+    Prerequisites / Alternatives / Continuers
+                  |
+     Possible / Useful / Multipliers / Hard Constraints
+                  |
+       New vMaNGOS Action Executor
+                  |
+       Authoritative execution result
+                  |
+       State/value invalidation + raid-wide trace
+
+There is one tactical coordination domain per complete Core Group/Raid generation. The Group roster includes human Players and Bots across subgroup metadata; each Bot owns its execution queue and map-thread executor, while target ownership, role responsibilities, mechanic assignments and reservations are resolved against the complete roster.
+
+Map/instance-local snapshots or caches may be used to respect Core thread ownership and avoid dereferencing remote Map objects. They are observation/execution partitions only, not independent planners or assignment authorities. A five-member party is simply the five-member case of the same Group model.
+
+## 5. Strategy composition
+
+A bot's active strategy set is composed from independent dimensions rather than selecting one AI implementation by role:
+
+1. State strategies: dead, idle, follow, preparing, resting, pulling, combat, recovery and regroup.
+2. Generic strategies: self-preservation, target validity, range, line of sight, resource safety and movement constraints.
+3. Class strategies: class spell book, class resources, forms/stances, damage/healing/utility actions and class-specific constraints.
+4. Role strategies: tank, healer, ranged DPS, melee DPS and support priorities.
+5. Group/Raid strategies: globally shared target/add ownership, threat recovery, healing/CC/interrupt/dispel/resurrection and mechanic assignments, reservations and formation.
+6. Encounter strategies: boss/add identity, phases, abilities, debuffs, positioning and encounter-specific vetoes/actions.
+
+Strategies may add, modify or veto candidates. A role is context and policy composition, not a separate executor or a migration boundary. A Priest Healer still has one queue and one final arbitration step for its generic, Priest, healer, party and encounter actions.
+
+## 6. Decision cycle
+
+The target decision loop follows the CMaNGOS Strategy/Trigger/Action/Value/Multiplier model, with vMaNGOS-owned value types and execution adapters.
+
+1. Update context: obtain the complete Group/Raid roster observation, the Bot's local state and the shared EncounterObservation/mechanic state; refresh only invalidated or expired cached values.
+2. Select state and strategies: determine the bot's state and active state/class/role/party/encounter strategies.
+3. Evaluate triggers: run due triggers according to their check cadence; triggers should consume cached values and remain cheap.
+4. Create events and actions: active triggers enqueue named actions with relevance, target and parameters.
+5. Expand action nodes: prerequisites, alternatives and continuers express dependencies and fallback behavior explicitly.
+6. Check Possible: spell known, target valid, alive/attackable, range, LOS, form/stance, cooldown, GCD, mana/resource, movement and Core restrictions.
+7. Check Useful: evaluate whether the action advances the current goal; account for missing health, incoming heals/HoTs, threat risk, CC, interrupt windows, encounter mechanics and resource cost.
+8. Apply multipliers and vetoes: adjust relevance for context; hard safety constraints remain explicit eligibility checks, not soft scores.
+9. Coordinate and arbitrate against the whole Group/Raid: resolve global assignments and reservations, then select compatible actions across GCD, targeting, movement and utility channels. No per-Bot or per-subgroup tactical decision may bypass the shared context.
+10. Revalidate and execute: resolve GUIDs on the current map and revalidate immediately before calling the vMaNGOS executor.
+11. Consume result: distinguish accepted, failed, impossible, interrupted, cancelled and skipped results. Invalidate affected cached values and schedule next actions when appropriate.
+12. Trace: record why the decision was made and what the Core actually did.
+
+A candidate selection is not an execution. A successful target lookup is not a successful cast. Every action result must have an explicit outcome.
+
+## 7. Action queue and ActionNode semantics
+
+The current candidate vector and one-winner-per-channel arbitration are only the first skeleton. The complete engine should support:
+- named actions with parameters and stable identity;
+- relevance/priority and deterministic tie breaking;
+- per-action Possible and Useful checks;
+- prerequisites that must run before the requested action;
+- alternatives when the original action cannot run;
+- continuers after an action succeeds;
+- action result listeners and event/result overrides where needed;
+- duplicate/loop suppression and bounded queue processing;
+- independent arbitration for GCD, targeting, movement and utility actions.
+
+Do not implement the full CMaNGOS surface mechanically. Add a semantic only when a concrete Vanilla behavior needs it, while preserving the same clear decision lifecycle.
+
+Current implementation slices:
+- `ActionQueue` is a per-dispatch, report-index queue. It is bounded to 32 entries, orders by priority with stable FIFO ties and is drained by `ExecuteSelected` with an eight-action ceiling. It does not retain work across updates.
+- `PendingActionQueue` is bounded (32 entries), Engine-owned and called from `ExecuteDecisionCycle` under NewEngine authority. It copies value-only candidate/owner data, uses action-specific bounded TTLs and stable FIFO identity, revalidates Possible/Useful/threat/multipliers/channels/context on every dequeue, and is cleared by encounter/party/map/instance/lifecycle reset.
+- F30–F38 add immediate-plus-pending dispatch with one shared eight-action ceiling, channel and cumulative threat arbitration, 3-second fairness promotion, bounded Core Spell/ActionResult listeners, typed AND/alternative dependencies, continuation gating, wrap-safe expiry, idempotency tombstones and a separate ready backlog when the pending queue is full. Children always return through ordinary pending dispatch; Core callbacks never execute them directly.
+- Typed movement/item terminal sources and production Core action adapters remain open. A queued candidate is never permission to retain or dereference a Core object.
+
+
+## 8. Values and trigger scheduling
+
+Value is the shared, named interface to decision facts. Values should be typed and cached for a bounded epoch or duration. Values must read from PartySnapshot/coordinator/Core adapters; they must not retain unsafe Core pointers across updates.
+
+Trigger definitions include name, cadence/check interval, active predicate and action/event handlers. Triggers that depend on the same party facts must reuse the same cached value/snapshot rather than rescan the group or hostile set for each bot/trigger. State transitions and explicit invalidation can force refresh before the normal interval.
+
+Implemented cache/scheduler foundation:
+- `CachedValue<T>` is a named typed adapter over a per-bot, map-thread-confined `ValueCache`. Cache keys include C++ value type and snapshot epoch; entries expire at a wrap-safe TTL deadline and may be invalidated by name or all at once. Zero/ambiguous TTL metadata bypasses storage. The cache holds at most 128 entries and computes without caching when full rather than evicting live facts.
+- `Trigger::GetCheckIntervalMs()` defaults to zero, preserving every-update evaluation. Nonzero intervals are gated by a bounded per-bot `TriggerScheduler`; explicit trigger/all invalidation can force an early poll. If the scheduler table is full, an untracked trigger is evaluated every update rather than starved.
+- The Engine attaches its cache to evaluation and execution contexts. Existing Shadow triggers remain every-tick until a concrete strategy opts into a slower cadence. PartyBotAI explicitly invalidates all decision facts and trigger schedules on Core death/resurrection, spell prepare/finish, successful target switches, encounter start/end, owner reconnect/removal and party/map/instance coordinator changes. Coordinator/mode teardown clears the scheduler table; state events force an early next poll. Future state-machine transitions must add their own invalidation calls; the scheduler never guesses that a state change occurred.
+
+## 9. Group/Raid snapshot and global coordinator
+
+### 9.1 Complete Group/Raid observation
+
+Build an immutable, value-only observation for the complete Core Group roster, not a selected five-member party or raid subgroup. It must include, on demand:
+
+- Group ID and membership generation, complete roster count/completeness, snapshot epoch and encounter identity;
+- every human/Bot member GUID, subgroup metadata, class, role, level, online/in-world/alive/combat state, health/power, map/instance, position, target/victim, cast and relevant auras/control state;
+- current Main Tank plus global Tank/healer/support responsibilities and all target/add/mechanic assignments;
+- all current encounter hostiles/adds relevant to Group members, their victims, health, threat references and relevant aura/control state;
+- encounter/boss phase, mechanic observations, hazard geometry, GameObject state and active global reservations/leases;
+- spell facts required by active actions where audited: known spell, GCD/cooldown, resource, range and LOS.
+
+Subgroup is descriptive metadata only. It may be consulted where the actual Vanilla/Core mechanic is subgroup-limited, but it must never reduce the roster scanned for AI coordination or create an independent tactical context. Human members are observed in the same model as Bots. A member outside the current encounter Map/instance remains in the roster with explicit location/availability facts, but is not treated as an eligible local actor.
+
+Snapshots contain GUIDs, numeric identifiers and scalar/value facts, not live Player/Unit/Spell/Aura pointers. Unknown, stale, inaccessible and incomplete facts remain explicitly unknown; do not guess role, threat, distance, spell state, mechanic phase or actor availability.
+
+### 9.2 Global coordinator ownership
+
+The target architecture has one authoritative coordinator for the complete Core Group identity and membership generation. It owns raid-wide target/add leases, mechanic assignments, healing/CC/interrupt/dispel reservations, role responsibilities, spatial assignments and encounter lifecycle. Conflicts are resolved once across the whole roster, not independently per five-member subset.
+
+The current map/instance-keyed PartyCoordinator shards are an implementation constraint, not the final tactical boundary. They may remain as map-thread-local observation/cache partitions, but they cannot own mutually unaware target/mechanic assignments or reservations. Those decisions must be globally reconciled through the Group/Raid authority. If multiple Maps update in parallel, exchange only immutable GUID/scalar observations and serialize or otherwise safely arbitrate global ownership; never dereference a Core object from another Map thread.
+
+Each action still executes on the actor's owning Map thread. The executor re-resolves actor/target GUIDs and validates current Group membership, Map/instance, life, range, LOS, aura/control, cast/resource state and the exact global assignment generation immediately before side effects. Cross-map transitions invalidate local observations and make affected assignments unavailable until globally reconciled.
+
+The existing audits of Group roster reads, packet processing, Map resolution, attackers and threat APIs remain the source of truth. Extend VMANGOS-API-AUDIT.md for each new adapter before relying on it.
+
+## 10. New vMaNGOS Action Executor
+
+The executor is the only boundary allowed to produce in-game side effects for New Engine decisions. It owns audited adapters for:
+- cast spell / item / pet action;
+- select target / assist / stop attack;
+- attack start / taunt / threat recovery;
+- movement / follow / formation / disengage;
+- crowd control / interrupt / dispel / heal / resurrection;
+- food, drink, rest, buff and non-combat utility.
+
+Each adapter must return a structured result with the Core result code and a stable reason. It re-resolves target GUIDs, validates map/instance, alive/hostile/friendly state, range/LOS, spell state and resource conditions immediately before execution. It must not report success when a cast was only queued or a target was only found.
+
+Executor operations must remain map-thread safe. No synchronous SQL, networking or external inference belongs on the AI update path.
+
+## 11. Full behavior state model
+
+The engine must eventually own behavior across the full bot session, not only combat rotations:
+- Idle / follow / formation.
+- Party preparation, class buffs and group utility.
+- Food, drink, rest and resource recovery.
+- Pull/engage, target acquisition and assist policies.
+- Generic self-preservation, threat response and movement safety.
+- Active combat and role/class actions.
+- CC, interrupt, dispel, resurrection and emergency response.
+- Combat end, recovery, regroup and wipe handling.
+- Death/release/resurrection integration with existing lifecycle facilities.
+- Owner disconnect and reconnect are lifecycle-host behavior, not a combat strategy.
+
+The state machine must have explicit transition conditions, timeouts and trace events. Existing lifecycle persistence code remains separately tested; New Engine behavior must not weaken it.
+
+## 12. Encounter strategies
+
+Encounter behavior is a composable strategy layer over the raid-wide context, not hard-coded exceptions inside class rotations and not a separate BossAI. Every mechanic must use the shared observation, assignment, hard-constraint, spatial and world-interaction contracts defined in [ENCOUNTER-ARCHITECTURE.md](ENCOUNTER-ARCHITECTURE.md).
+
+Each supported encounter should declare:
+- Vanilla creature/GameObject entries, spell IDs and the exact Core/DBC/script source;
+- phase state, activation evidence, timers/windows and transition conditions;
+- affected members, actor eligibility, required actor count and globally owned assignments;
+- success conditions, deadlines, lease/transfer/failure behavior and cleanup;
+- aura/debuff semantics, target eligibility, aura-preservation and dispel/interrupt/CC rules;
+- hard action constraints (NoMove/NoAttack/NoCast/NoDispel/NoInteract and target vetoes);
+- hazard geometry, spread/stack/kite/facing/anchor/path requirements;
+- GameObject/item interaction prerequisites and authoritative completion evidence;
+- wipe/recovery conditions and any incomplete/unsupported script behavior.
+
+AzerothCore WotLK, SoD or external guide data is reference material only. Every behavior must be validated against Vanilla 1.12.1 data and the deployed vMaNGOS Core. An incomplete script or unknown Spell/DBC effect must remain explicitly Unknown rather than being silently treated as absent or supported.
+
+## 13. Decision and encounter trace
+
+Post-fight logs are a required development capability. Each encounter gets an ID and ordered event sequence. The trace records party/bot state, trigger evaluation, candidate eligibility and rejection, arbitration, selected action, actual Core execution result, target changes, threat samples, reservations, health/death events and encounter boundaries.
+
+The trace must distinguish proposed, selected, attempted and accepted actions. It must be bounded and rate-limited without silently dropping action results, deaths or encounter-end summaries. Use structured single-line key/value events so the deployment diagnostics collector can produce an attachable post-fight report.
+
+See DECISION-TRACE.md for the implemented encounter event schema and bounded sampling rules. The existing trace is useful for diagnosis but is not lossless: richer AI/boss state, broader arbitration detail, ordinary-member per-hit health deltas, complete cross-map closure and deployment-diagnostics integration remain open.
+
+The trace writer receives a trivially-copyable `DecisionTraceActor` projected by the owning-Map Host; no Core `Player*`, `Unit*` or `SpellEntry*` enters the Engine trace API. The Host also supplies the trace-enabled bit and output sink: production reads the existing setting from `sConfig`, then the Host logger callback writes the completed line through `sLog` using `%s`. `DecisionTrace.cpp` has no Core Config/Log/World dependency, all 23 output callsites preserve their event formats, and `WriteLog` retains `ATTR_PRINTF(2, 3)` compile-time checks. The production and simulator routes are aggregate Trusted-runtime accepted at [#51450286703](https://github.com/tyrael9/core/actions/runs/51450286703): `CoreMapLifecycle=1`, simulator `passed=1 exitCode=0`, GDB/timeout exits 0 and aggregate `Runtime PASS`.
+
+## 14. Threading, lifetime and performance
+
+MapManager schedules instance maps as separate update tasks; Player::Update invokes its AI within map update context. The raid-wide coordinator remains the single assignment authority even when observations and action execution are partitioned by Map/instance. Map-local shards are not independent tactical coordinators.
+
+- Keep shard mutation inside its owning map update context.
+- Never retain Core object pointers in snapshots or cross-map state.
+- Resolve GUIDs against the current Map just before execution.
+- Avoid repeated group/hostile scans inside triggers.
+- Keep trigger evaluation O(1) where possible by consuming cached values.
+- Bound queues, caches, event buffers and logs.
+- No database/network/inference work on map threads.
+- Measure update cost on the 1 OCPU / 6 GB ARM64 target before enabling expensive trace levels.
+
+## 15. Compatibility and operational constraints
+
+- Client/data: Vanilla 1.12.1 / build 5875.
+- Core base: 0e3ff01e76d4758e8a7c3108b2717cc785ed56fa.
+- Language: C++14.
+- Target: Linux ARM64, Oracle A1 (1 OCPU / 6 GB).
+- No external inference service.
+- No database schema changes unless separately justified and approved.
+- No production deployment or server-side changes without explicit user approval.
+
+## 16. Acceptance criteria
+
+A New Engine milestone is complete when:
+- source and design/testing documents are committed together;
+- standalone tests cover positive, negative, stale-data and failure paths;
+- the pinned Linux ARM64 / Vanilla 5875 full Core build passes;
+- New Engine mode has one decision authority and no legacy policy fallback;
+- the executor reports authoritative Core outcomes;
+- trace records can reconstruct why an action was chosen and what actually happened;
+- whole-Group coordination is tested with human and Bot members across subgroup boundaries at 5, 20 and 40 members; map-thread safety and resource bounds are tested;
+- owner reconnect/instance persistence regression remains intact;
+- in-game failures are recorded and diagnosed separately from CI.
+
+Experimental combat quality may be poor while features are being built. Runtime safety, thread safety, bounded work and lifecycle/data integrity remain hard requirements. A CI pass is not an in-game test or deployment authorization.
+
+## 17. Current implementation status (refreshed 2026-12-24 PT; see ROADMAP.md for detailed evidence)
+
+The canonical roadmap is ROADMAP.md. The Engine/Core substrate and Group/Raid coordination foundations are implemented and accepted at their documented scopes; this does not mean a complete/playable autonomous combat AI exists.
+
+Implemented and supported at bounded evidence levels:
+- The C++14 Strategy/Trigger/Action/Value/Multiplier engine, typed per-Bot cache/scheduler, bounded dispatch/continuations and authoritative Core action-result correlation.
+- Complete Group/Raid roster publication, Map-owned value observations, Group-wide reduction and one process-wide assignment authority. Mixed 20/40-member Human/Bot Groups across four Maps are part of the product-scale evidence; five-member fixtures remain regression coverage.
+- 7C.1–7C.6, including additive Heal slots, Group-wide coverage, owning-Map addressed execution and named real-Core Heal action/terminal/lifecycle paths, are accepted at their documented boundaries.
+- Bounded Tank/DPS/Smite/CC, direct-Heal and spell/proc diagnostics have named Trusted/pure acceptance slices, but those policies remain test-only unless explicitly documented as registered.
+
+Still gated:
+- Phase 6 H3/H5 healer safety is incomplete. F56ai accepts the nine-rank Holy Light profile audit; F56aj proves all nine ranks fail closed in the instant-only estimator; F56ak proves all nine are rejected by real Core Prepare before authorization, with exact Failed terminals and no side effects. F56al and F56am accept named normal-Player Holy Light impact/threat diagnostics: self-recipient 49 HP with three live references at 4.083 threat each, then a distinct same-Map friendly recipient 47 HP with three recipient references at 3.917 each and no caster-decoy threat. F56an's same-Group/Map/Instance recipient-context gate is aggregate Trusted-accepted in [#5410](https://github.com/tyrael9/core/actions/runs/49509689124). F56ao's real normal-Player Holy Light impact on a live same-Group member, exact three-reference threat parity and caster-decoy isolation are aggregate Trusted-accepted in [#5414](https://github.com/tyrael9/core/actions/runs/49585012718). These are bounded diagnostics only: no positive Bot deferred timed-cast admission, Paladin adapter or healer action is accepted; whole-action effect/proc/threat closure remains open.
+- No Priest/Paladin/Shaman/Druid healing action is production-registered. Keep unknown graphs fail-closed and the `m_timer > 0` veto.
+- Phase 7A Tank and 7B DPS remain partial/test-only; no combat role strategy is production-registered.
+- Phase 8 generic raid-wide encounter strategy and encounter modules have not started.
+
+NewEngine remains an exclusive development authority with no Legacy policy fallback, not a complete/playable combat AI. CI/Trusted simulator evidence is limited to executed paths; in-game quality and deployment remain separate acceptance gates.
+
+## 18. Immediate next implementation sequence (refreshed 2026-12-24 PT)
+
+**The Architecture Gate remains OPEN.** Feature work remains paused; the following are boundary-audit and regression tasks, not authorization to resume healer/combat features.
+
+0. **Finish the residual generic Core inventory:** complete keep/move/remove review of the 31 generic `src/game`/server touchpoints and residual Host-policy ownership. Group lifetime-generation and PlayerBotMgr config/scheduler slices are accepted; Load/AddBot/Update ownership and login-failure retirement have been source-reviewed, but do not mark the full inventory closed.
+1. **Owner-receipt handler/result decoupling — aggregate Trusted-runtime accepted:** commit `05511a9d3a2c3644ddfbcc4b53960fb0c626d850` moves the four Pending/InFlight Heal/AddOwnership handlers to value-only `AddressedOwnerReceiptHandlerResult` returns; only the owning-Map orchestrator aggregates lifecycle counters and simulator diagnostics. Trusted [#51239553352](https://github.com/tyrael9/core/actions/runs/51239553352) and PR-safe [#51239561251](https://github.com/tyrael9/core/actions/runs/51239561251) passed; Trusted reached aggregate Runtime PASS.
+2. **World-frame Group/Raid coordinator — aggregate Trusted-runtime accepted:** source candidate `50c7a5e` moves World-thread roster reduction, observation publication, candidate production, single Group-wide arbitration and absent-Group retirement into `Engine/GroupRaidWorldCoordinator.cpp`. Trusted [#51248846059](https://github.com/tyrael9/core/actions/runs/51248846059) and PR-safe [#51248852865](https://github.com/tyrael9/core/actions/runs/51248852865) passed; Trusted reached aggregate Runtime PASS.
+3. **Passive damage-observer route — aggregate Trusted-runtime accepted:** `0b174c5` makes the Core callback a detached-value relay and moves malformed-event checks, exact active `(Group, Map, Instance)` shard routing and encounter recording behind `PartyBotEngine::NotifyObservedDamage()`. Trusted [#51254072415](https://github.com/tyrael9/core/actions/runs/51254072415) and PR-safe [#51254082360](https://github.com/tyrael9/core/actions/runs/51254082360) passed; Trusted reached aggregate Runtime PASS. This is one callback path, not blanket observer closure.
+4. **Continue the generic observer/passive-callback audit:** damage-event routing, generic Spell prepare/finish observation/correlation, Map-destroy notification and Player-removal lifecycle notification are accepted at their named boundaries. The latter two now use detached `MapDestroyingObservation` / `PlayerRemovingFromMapObservation` values, with Trusted aggregate Runtime PASS at #51504356642. `OnMapUpdateFinished(Map&)` remains the one explicit borrowed Map callback for synchronous owning-Map Host snapshot capture; it is not an Engine policy hook and remains a review item until a safe read-only Core view can express its live reads. Continue the inventory of all other registrations/callbacks; classify each as observation, lifecycle notification or command execution and keep policy/registry access out of generic Core callbacks.
+5. **Close the remaining login/session/Map lifecycle evidence:** `LoginPlayer()` query-holder initialization failure is propagated through both Bot adapters to Manager retirement and source-ratchet/Trusted accepted; the successful DB fixture does not deliberately trigger that failure. The Who List async visibility snapshot is aggregate accepted (#51471955345). Map-owned Group observation detach/tombstone plus fresh-binding republish is part of Phase 2c 20/40 Trusted evidence; lifecycle callback migration #51504356642 preserves old Player binding generation and in-flight Spell identity on removal. Generic DB-backed login/load/save/account mismatch was accepted at [#51650908094](https://github.com/tyrael9/core/actions/runs/51650908094). The production `PopulateAreaBotAI::BeforeAddToMap()` callback now also runs inside real DB login; Trusted [#51654126758](https://github.com/tyrael9/core/actions/runs/51654126758) verifies source Map change, destination Map/instance binding and final destination position, artifact [#17796717720](https://github.com/tyrael9/core/actions/runs/51654126758/artifacts/17796717720). Same-Player/same-Session Map detach/re-add is aggregate accepted at [#51646328415](https://github.com/tyrael9/core/actions/runs/51646328415). Remaining lifecycle work: later dungeon/taxi fallback after `BeforeAddToMap`, online Player reattach through a replacement Session, and deliberate DB query-holder initialization/submission failure. Preserve neutral World/Session capabilities. The standalone PopulationAreaBotAI destination Map/instance binding remains accepted at #51558268409. Direct `PlayerControlledAI` restoration remains accepted only for its tested `SetControlledBy(nullptr)` / `RemoveTemporaryAI()` lifecycle (#51533885620).
+6. **Finish command-contract and Host-policy audit:** the generic `SpellHandler::HandleUseItemOpcode()` packet adapter is now ratchet-protected and aggregate Trusted-runtime accepted at #51517340041: it retains generic item validation and forwards client bag/slot/spell-slot provenance unchanged to ordinary Core ItemUse execution, with no Bot/Engine dependency. Keep it as a protocol boundary; do not move packet schema into Engine. Continue inspecting remaining concrete Host registry/policy reads, DTO schema coupling and command/result ownership; narrow only a demonstrated residual responsibility. Historical `CoreCommandContext` counts are not a current coupling metric.
+7. **Preserve all safety fences:** stale GUID/generation, Group lifetime, Map/Instance, actor/target liveness, owner binding, CC, threat, interruption and cross-Map rejection remain mandatory.
+8. **Require aggregate evidence for each source slice:** pure Engine tests, boundary ratchet, ARM64/Vanilla 5875 production build and Trusted Core-backed aggregate Runtime PASS. PR-safe may skip secret-backed runtime by policy; path-skipped generic CI Build is not code validation.
+
+CBA-0 through CBA-2 are not closed until the addressed-assignment Host loop, remaining audit/lifecycle/contract items above have explicit evidence. Only then reconsider Phase 6 H3/H5, Phase 7A/7B and finally Phase 8. No merge, image publication, production deployment or live-realm change is implied.
+
+The exact-victim melee-stop operation is command-only: Engine carries the observed victim GUID and snapshot intent; the owning-Map host validates live attack state and invokes native AttackStop(). The result contract preserves Useless, Impossible, Failed and Success so a stale victim cannot be confused with a completed stop.
+
+
+## AttackTargetAction command-only boundary
+
+`AttackTargetAction` is a `CoreCommandAction`: Engine policy retains snapshot hostility, crowd-control protection, current hostile lease and selected-target checks, and sends only the target GUID plus the MainTank-assist GUID. Production `PartyBotAI` and `SimulatorCoreAdapter` independently re-resolve the actor and target on their owning Map, validate Bot/snapshot Map and instance identity, exact live selection/target, Group MainTank assist, live CC, GM/evade and `CanAttack`, actor lost-control/unattackable/mounted state, and current victim state. The host alone invokes native `Player::Attack(target, true)` and verifies victim/selection plus unchanged target health/threat. This is an auto-attack request only; subsequent swings and damage/threat remain owned by Core's normal combat update. Trusted [#50975650842](https://github.com/tyrael9/core/actions/runs/50975650842) accepted the current ARM64/Vanilla 5875 build and simulator fixture (`registered=1 selected=1 accepted=1 noImmediateDamageOrThreat=1 staleFriendlyRejected=1 selectionDriftRejected=1`); PR-safe [#50975657813](https://github.com/tyrael9/core/actions/runs/50975657813) passed public validation/build. The Architecture Gate remains open.
+
+
+9. **Keep the DecisionTrace service boundary ratcheted:** Config sampling and log output now remain Host-owned, the Engine writer accepts only detached values and a callback, and `ATTR_PRINTF(2, 3)` preserves format safety. Do not reintroduce Core Config/Log/World includes into `DecisionTrace.cpp`; continue the remaining CBA-0 observer, session and Map lifecycle inventory.
+
+## 2026-12-24 PT — Population-area AI Map identity regression (aggregate Trusted-runtime accepted)
+
+Source review found that `PopulateAreaBotAI::BeforeAddToMap()` created a destination Map and used it for random walk-position selection, but then changed only `SetLocationMapId()`. Since `MapManager::CreateMap()` does not update the Player's current Map pointer, the later login path's `GetMap()->Add()` could still insert through the source Map. The fixes at `09269fc` and `6bc5731` compute the target continent instance, update it before Map creation, cap walk-position sampling at 64 attempts with instance rollback on failure, relocate, and bind the returned Map through `SetMap(map)`. The Core simulator regression uses a valid Player::Create race-start location and verifies destination Map pointer, MapId, InstanceId and position on the same not-yet-added Player. Trusted [#51558268409](https://github.com/tyrael9/core/actions/runs/51558268409) passed standalone destination binding, and the integrated DB-login callback evidence is recorded in the paragraph below.
+
+The actual `PopulateAreaBotAI::BeforeAddToMap()` callback is now exercised inside the DB-backed `LoadFromDB()` flow at Trusted #51654126758; it changes the source Map and the final Map insertion retains the destination Map/instance/position. This does not cover later dungeon/taxi fallback or online reattach across a replacement Session. Feature work remains paused until the full Architecture Gate closes.
+
+Trusted #51654126758 now accepts the actual PopulationAreaBotAI callback inside disposable-DB LoginQueryHolder/LoadFromDB, including the source-to-destination Map/instance transition and final destination position after Map insertion. The remaining lifecycle gates are later dungeon/taxi fallback ordering, online reattach through a replacement Session, and deliberate QueryHolder failure. Keep combat features paused until these narrower lifecycle edges and the remaining 31-touchpoint/observer audit close.

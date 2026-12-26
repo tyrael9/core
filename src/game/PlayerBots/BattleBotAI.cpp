@@ -667,7 +667,7 @@ void BattleBotAI::UpdateAI(uint32 const diff)
         if (m_role == ROLE_INVALID)
             AutoAssignRole();
 
-        AutoEquipGear(sWorld.getConfig(CONFIG_UINT32_BATTLE_BOT_AUTO_EQUIP));
+        AutoEquipGear(sPlayerBotMgr.GetBattleBotAutoEquipMode());
         ResetSpellData();
         PopulateSpellData();
         AddAllSpellReagents();

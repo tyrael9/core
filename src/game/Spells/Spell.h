@@ -23,6 +23,7 @@
 #define __SPELL_H
 
 #include "Common.h"
+#include "Runtime/CoreRuntimeIdentity.h"
 #include "SharedDefines.h"
 #include "DBCEnums.h"
 #include "ObjectGuid.h"
@@ -32,7 +33,6 @@
 #include "SpellCastTargetsInfo.h"
 #include "Packets/Spell.h"
 #include <vector>
-#include <memory>
 
 struct SpellScript;
 class WorldSession;
@@ -290,10 +290,13 @@ class Spell
         int32 m_currentBasePoints[MAX_EFFECT_INDEX];        // cache SpellEntry::CalculateSimpleValue and use for set custom base points
         Item* m_CastItem = nullptr;
         SpellCastTargets m_targets;
-
+        CoreRuntime::SpellRuntimeId m_runtimeIdentityGeneration; // opaque Core identity for passive observers
+        bool m_wasInterrupted = false; // generic Core outcome fact
+    public:
         void SetCastTime(int32 castTime) { m_casttime = castTime; }
         int32 GetCastTime() const { return m_casttime; }
         uint32 GetCastedTime() const { return m_timer; }
+        CoreRuntime::SpellRuntimeId GetRuntimeIdentityGeneration() const { return m_runtimeIdentityGeneration; }
         bool IsChanneled() const { return m_channeled; }
         bool IsAutoRepeat() const { return m_autoRepeat; }
         void SetAutoRepeat(bool rep) { m_autoRepeat = rep; }

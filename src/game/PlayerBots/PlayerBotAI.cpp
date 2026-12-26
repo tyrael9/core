@@ -27,8 +27,7 @@
 
 bool PlayerBotAI::OnSessionLoaded(PlayerBotEntry* entry, WorldSession* sess)
 {
-    sess->LoginPlayer(entry->playerGUID);
-    return true;
+    return sess->LoginPlayer(entry->playerGUID);
 }
 
 void PlayerBotAI::UpdateAI(uint32 const diff)
@@ -112,12 +111,14 @@ bool PlayerBotAI::SpawnNewPlayer(WorldSession* sess, uint8 class_, uint32 race_,
     newChar->SetLocationInstanceId(instanceId);
     newChar->SetAutoInstanceSwitch(false);
     newChar->GetMotionMaster()->Initialize();
-    // Set instance
+    // Temporary PartyBots must never create permanent instance binds.
+    // In particular, a PartyBot promoted to group leader must not transfer
+    // an artificial permanent bind into the group's saved instance state.
     if (instanceId && mapId > 1) // Not a continent
     {
         DungeonPersistentState* state = (DungeonPersistentState*)sMapPersistentStateMgr
-                .AddPersistentState(sMapStorage.LookupEntry<MapEntry>(mapId), instanceId, time(nullptr) + 3600, false, true);
-        newChar->BindToInstance(state, true, true);
+                .AddPersistentState(sMapStorage.LookupEntry<MapEntry>(mapId), instanceId, time(nullptr) + 3600, true, true);
+        newChar->BindToInstance(state, false, true);
     }
     // Generate position
     Map* map = sMapMgr.FindMap(mapId, instanceId);
@@ -343,15 +344,53 @@ void PopulateAreaBotAI::BeforeAddToMap(Player* player)
 {
     if (player->GetInstanceId() || player->GetTeam() != _team)
         return;
-    if (player->GetMapId() != _map || !player->IsWithinDist3d(_x, _y, _z, _radius * 2))
+
+    uint32 targetInstanceId = player->GetInstanceId();
+    if (_map <= MAX_CONTINENT_ID)
+        targetInstanceId = sMapMgr.GetContinentInstanceId(_map, _x, _y);
+
+    if (player->GetMapId() != _map ||
+        player->GetInstanceId() != targetInstanceId ||
+        !player->IsWithinDist3d(_x, _y, _z, _radius * 2))
     {
+        uint32 const originalInstanceId = player->GetInstanceId();
+        if (_map <= MAX_CONTINENT_ID)
+            player->SetLocationInstanceId(targetInstanceId);
+
+        Map* map = sMapMgr.CreateMap(_map, player);
+        if (!map)
+        {
+            if (_map <= MAX_CONTINENT_ID)
+                player->SetLocationInstanceId(originalInstanceId);
+            return;
+        }
+
         float x = _x;
         float y = _y;
         float z = _z;
-        Map* map = sMapMgr.CreateMap(_map, player);
-        while (!map->GetWalkRandomPosition(nullptr, x, y, z, _radius));
+        bool positionFound = false;
+        for (uint32 attempt = 0; attempt < 64 && !positionFound; ++attempt)
+        {
+            x = _x;
+            y = _y;
+            z = _z;
+            positionFound = map->GetWalkRandomPosition(nullptr, x, y, z, _radius);
+        }
+        if (!positionFound)
+        {
+            if (_map <= MAX_CONTINENT_ID)
+                player->SetLocationInstanceId(originalInstanceId);
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "PopulateAreaBotAI could not find a walkable spawn near map %u (%.2f, %.2f, %.2f) after 64 attempts.",
+                     _map, _x, _y, _z);
+            return;
+        }
+
         player->Relocate(x, y, z);
-        player->SetLocationMapId(_map);
+        // CreateMap() returns the destination Map but does not bind it to the
+        // Player. HandlePlayerLogin later adds through Player::GetMap(), so
+        // the pointer and its map/instance identity must move together here.
+        player->SetMap(map);
     }
 }
 

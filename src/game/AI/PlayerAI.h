@@ -28,6 +28,7 @@ class Unit;
 class Creature;
 class Player;
 class SpellEntry;
+class WorldPacket;
 
 class PlayerAI
 {
@@ -40,6 +41,22 @@ class PlayerAI
         // Called at World update tick
         virtual void UpdateAI(uint32 const /*diff*/);
         virtual void MovementInform(uint32 MovementType, uint32 Data = 0) {}
+        // Receives server-generated packets when the session has no network socket.
+        virtual void OnPacketReceived(WorldPacket const* /*packet*/) {}
+        // Called while a session-owned AI's Player is prepared for or attached to the World.
+        virtual void BeforeAddToMap(Player* /*player*/) {}
+        virtual void OnPlayerLogin() {}
+
+        // Notify observers only when the Core changes a Player between alive and dead.
+        virtual void OnAliveStateChanged(bool /*wasAlive*/, bool /*isAlive*/) {}
+        // Called after Core applies one hit to a Player; values are actual health before/after.
+        virtual void OnDamageTaken(uint64 /*attackerGuid*/, uint32 /*damage*/,
+                                   uint32 /*healthBefore*/, uint32 /*healthAfter*/,
+                                   uint32 /*spellId*/, uint8 /*damageType*/) {}
+        // Called once after world updates stop and before Player/session teardown.
+        virtual void OnServerShutdown() {}
+        // Called on the source Map thread before this Player is detached from it.
+        virtual void OnMapLeave(uint32 /*mapId*/, uint32 /*instanceId*/) {}
 
         // == Helpers =====================================
         bool CanCastSpell(Unit* pTarget, SpellEntry const* pSpell, bool isTriggered, bool checkControlled = true);

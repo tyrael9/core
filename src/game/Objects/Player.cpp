@@ -24,6 +24,7 @@
 #include <sstream>
 
 #include "Player.h"
+#include "PlayerAI.h"
 #include "Bag.h"
 #include "Language.h"
 #include "Database/DatabaseEnv.h"
@@ -61,6 +62,7 @@
 #include "Chat.h"
 #include "Database/DatabaseImpl.h"
 #include "Spell.h"
+#include "MapRuntimeObserver.h"
 #include "SpellModifier.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -72,8 +74,6 @@
 #include "MovementPacketSender.h"
 #include "ZoneScript.h"
 #include "ZoneScriptMgr.h"
-#include "PlayerBotMgr.h"
-#include "PlayerBotAI.h"
 #include "AccountMgr.h"
 #include "Anticheat.h"
 #include "MovementBroadcaster.h"
@@ -1552,6 +1552,11 @@ void Player::SetDeathState(DeathState s)
 
     Unit::SetDeathState(s);
 
+    // Let an attached PlayerAI observe only real alive/dead transitions. The
+    // callback runs after Core has committed the new death state.
+    if (PlayerAI* playerAI = AI())
+        playerAI->OnAliveStateChanged(cur, IsAlive());
+
     // restore resurrection spell id for player after aura remove
     if (s == JUST_DIED && cur && ressSpellId)
     {
@@ -2199,7 +2204,12 @@ void Player::AddToWorld()
         if (m_items[i])
             m_items[i]->AddToWorld();
     }
-    sPlayerBotMgr.OnPlayerInWorld(this);
+    if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())
+    {
+        SetAI(sessionAI);
+        sessionAI->SetPlayer(this);
+        sessionAI->OnPlayerLogin();
+    }
 }
 
 void Player::RemoveFromWorld()
@@ -7359,40 +7369,40 @@ void Player::CastItemCombatSpell(Unit* Target, WeaponAttackType attType)
     }
 }
 
-void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets)
+CoreRuntime::ItemUseDispatchId Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets,
+                                  uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot)
 {
     ItemPrototype const* proto = item->GetProto();
-
-    // use triggered flag only for items with many spell casts and for not first cast
+    CoreRuntime::ItemUseDispatchId const dispatchId(NextCoreRuntimeIdentityGeneration());
+    NotifyPlayerItemUseStarted(GetObjectGuid().GetRawValue(), dispatchId, item->GetObjectGuid().GetRawValue(),
+        proto->ItemId, item->GetCount(), bagIndex, itemSlot, requestedSpellSlot);
+    // Preserve Vanilla's all-ON_USE-slots fan-out and first-child trigger semantics.
     int count = 0;
-
-    // item spells casted at use
-    for (const auto& spellData : proto->Spells)
+    for (uint8 slotIndex = 0; slotIndex < MAX_ITEM_PROTO_SPELLS; ++slotIndex)
     {
-        // no spell
-        if (!spellData.SpellId)
-            continue;
-
-        // wrong triggering type
-        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-            continue;
-
+        auto const& spellData = proto->Spells[slotIndex];
+        if (!spellData.SpellId) { NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex); continue; }
+        if (spellData.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE) { NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex); continue; }
         SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellData.SpellId);
         if (!spellInfo)
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Player::CastItemUseSpell: Item (Entry: %u) in have wrong spell id %u, ignoring", proto->ItemId, spellData.SpellId);
+            NotifyPlayerItemUseSlotSkipped(GetObjectGuid().GetRawValue(), dispatchId, slotIndex);
             continue;
         }
-
         RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ITEM_USE_CANCELS, 0, false, spellInfo->HasAttribute(SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED));
-
-        Spell* spell = new Spell(this, spellInfo, (count > 0));
-        spell->SetClientStarted(!IsBot());
+        bool const triggered = count > 0;
+        Spell* spell = new Spell(this, spellInfo, triggered);
+        spell->SetClientStarted(GetSession()->ShouldMarkItemUseSpellClientStarted(
+            GetGUIDLow()));
         spell->SetCastItem(item);
+        NotifyPlayerItemUseChildPreparing(GetObjectGuid().GetRawValue(), dispatchId,
+            spell->GetRuntimeIdentityGeneration(), slotIndex, spellInfo->Id, triggered);
         spell->prepare(targets);
-
         ++count;
     }
+    NotifyPlayerItemUseDispatchFinished(GetObjectGuid().GetRawValue(), dispatchId);
+    return dispatchId;
 }
 
 ItemSetEffect* Player::GetItemSetEffect(uint32 setId)
@@ -14600,7 +14610,7 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
 
     // check if the character's account in the db and the logged in account match.
     // player should be able to load/delete character only with correct account!
-    if (!IsBot() && dbAccountId != GetSession()->GetAccountId())
+    if (!GetSession()->CanLoadCharacterForSession(guid.GetCounter(), dbAccountId))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "%s loading from wrong account (is: %u, should be: %u)",
                       guid.GetString().c_str(), GetSession()->GetAccountId(), dbAccountId);
@@ -14843,8 +14853,8 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
         }
     }
 
-    if (PlayerBotEntry* e = GetSession()->GetBot())
-        e->ai->BeforeAddToMap(this);
+    if (PlayerAI* sessionAI = GetSession()->GetSessionOwnedAI())
+        sessionAI->BeforeAddToMap(this);
 
     // player bounded instance saves loaded in _LoadBoundInstances, group versions at group loading
     DungeonPersistentState* state = GetBoundInstanceSaveForSelfOrGroup(GetMapId());
@@ -21163,23 +21173,23 @@ void Player::RemoveAI()
 
 void Player::RemoveTemporaryAI()
 {
-    PlayerBotEntry* pBot = GetSession()->GetBot();
+    PlayerAI* const sessionAI = GetSession()->GetSessionOwnedAI();
 
-    if (!pBot || (pBot->ai.get() != AI()))
+    if (!sessionAI || sessionAI != AI())
         RemoveAI();
 
-    if (pBot && (pBot->ai.get() != AI()))
-        SetAI(pBot->ai.get());
+    if (sessionAI && sessionAI != AI())
+        SetAI(sessionAI);
 }
 
 void Player::SetControlledBy(Unit* pWho)
 {
     if (m_AI)
     {
-        PlayerBotEntry* pBot = GetSession()->GetBot();
+        PlayerAI* const sessionAI = GetSession()->GetSessionOwnedAI();
 
-        // Careful not to delete bot ai
-        if (!pBot || (pBot->ai.get() != m_AI))
+        // The session retains ownership of its AI while Player control is temporary.
+        if (!sessionAI || sessionAI != m_AI)
             delete m_AI;
 
         m_AI = nullptr;
@@ -21192,7 +21202,7 @@ void Player::SetControlledBy(Unit* pWho)
 
 bool Player::ChangeRace(uint8 newRace)
 {
-    if (IsSavingDisabled() || IsBot())
+    if (IsSavingDisabled() || !GetSession()->CanChangeCharacterRace(GetGUIDLow()))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Cannot change race of bot or temporary character!");
         return false;
@@ -22141,6 +22151,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
     uint32 spellCategory = spellEntry->Category;
     uint32 recTime = spellEntry->RecoveryTime; // int because of spellmod calculations
     uint32 categoryRecTime = spellEntry->CategoryRecoveryTime; // int because of spellmod calculations
+    TimePoint const now = GetCooldownClockTime();
     uint32 itemId = 0;
 
     auto pickCooldowns = [&](ItemPrototype const* itemProto)
@@ -22171,7 +22182,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
     if (cdDataItr != m_cooldownMap.end())
     {
         auto& cdData = cdDataItr->second;
-        if (!cdData->IsPermanent() && (!cdData->IsSpellCDExpired(sWorld.GetCurrentClockTime()) || !cdData->IsCatCDExpired(sWorld.GetCurrentClockTime())))
+        if (!cdData->IsPermanent() && (!cdData->IsSpellCDExpired(now) || !cdData->IsCatCDExpired(now)))
         {
             sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "Player::AddCooldown> Spell(%u) try to add and already existing cooldown?", spellEntry->Id);
             return;
@@ -22184,7 +22195,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
 
     if (permanent)
     {
-        m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellCategory, categoryRecTime, itemId, true);
+        m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellCategory, categoryRecTime, itemId, true);
         return;
     }
 
@@ -22212,7 +22223,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
 
         // ready to add the cooldown
         if (recTime || categoryRecTime) // only send event if was permanent but no cds
-            m_cooldownMap.AddCooldown(sWorld.GetCurrentClockTime(), spellEntry, recTime, spellCategory, categoryRecTime, itemId);
+            m_cooldownMap.AddCooldown(now, spellEntry, recTime, spellCategory, categoryRecTime, itemId);
 
         // after some aura fade or potion activation we have to send cooldown event to start cd client side
         if (haveToSendEvent)
@@ -22248,7 +22259,7 @@ void Player::AddCooldown(SpellEntry const* spellEntry, ItemPrototype const* item
         {
             if (pCategoryEntry->Flags & SCF_COOLDOWN_IS_GLOBAL)
             {
-                m_GCDCatMap.emplace(SPELLCATEGORY_GLOBAL, std::chrono::milliseconds(recTime) + sWorld.GetCurrentClockTime());
+                m_GCDCatMap.emplace(SPELLCATEGORY_GLOBAL, std::chrono::milliseconds(recTime) + now);
             }
         }
     }

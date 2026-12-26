@@ -37,6 +37,9 @@
 
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include "Maps/MapRuntimeObserver.h"
+
+#include <cmath>
 
 inline bool isStatic(MovementGenerator* mv)
 {
@@ -471,6 +474,30 @@ void MotionMaster::MovePoint(uint32 id, float x, float y, float z, uint32 option
         Mutate(new PointMovementGenerator<Player>(id, x, y, z, options, speed, finalOrientation));
     else
         Mutate(new PointMovementGenerator<Creature>(id, x, y, z, options, speed, finalOrientation));
+}
+
+uint64 MotionMaster::GenerateMovementRequestIdentity()
+{
+    return NextCoreRuntimeIdentityGeneration();
+}
+
+bool MotionMaster::MovePointWithObservation(uint32 id, float x, float y, float z,
+                                            uint32 options, uint64 requestIdentity,
+                                            float speed, float finalOrientation)
+{
+    if (!m_owner || !requestIdentity ||
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        !std::isfinite(speed) || speed < 0.0f ||
+        !std::isfinite(finalOrientation))
+        return false;
+
+    if (m_owner->IsPlayer())
+        Mutate(new PointMovementGenerator<Player>(id, x, y, z, options, speed,
+                                                   finalOrientation, requestIdentity));
+    else
+        Mutate(new PointMovementGenerator<Creature>(id, x, y, z, options, speed,
+                                                     finalOrientation, requestIdentity));
+    return true;
 }
 
 void MotionMaster::MoveSeekAssistance(float x, float y, float z)

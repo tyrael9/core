@@ -75,6 +75,7 @@ class Creature;
 class Item;
 class Object;
 class Player;
+class PlayerAI;
 class Unit;
 class WorldPacket;
 class WorldSocket;
@@ -90,7 +91,8 @@ class MasterPlayer;
 
 struct OpcodeHandler;
 struct OpcodeHandlerPacketImplDetails;
-struct PlayerBotEntry;
+class SessionOwnedAIContext;
+class WorldSessionPolicy;
 
 enum PartyOperation
 {
@@ -243,7 +245,7 @@ class WorldSession
         std::string const& GetRemoteAddress() const { return m_remoteIpAddress; }
         void SetPlayer(Player* plr) { _player = plr; }
         void SetMasterPlayer(MasterPlayer* plr) { m_masterPlayer = plr; }
-        void LoginPlayer(ObjectGuid playerGuid);
+        bool LoginPlayer(ObjectGuid playerGuid);
         std::shared_ptr<WorldSocket> GetSocket() { return m_socket; }
 
         // Session in auth.queue currently
@@ -286,10 +288,10 @@ class WorldSession
         }
 
         void LogoutPlayer(bool Save);
-        void KickPlayer();
+        void KickPlayer(bool forSessionReplacement = false);
 
         // Session can be safely deleted if returns false
-        bool ForcePlayerLogoutDelay();
+        bool ForcePlayerLogoutDelay(bool forSessionReplacement = false);
 
         void DoLootRelease(ObjectGuid lguid);
 
@@ -307,9 +309,21 @@ class WorldSession
         time_t GetLastPubChanMsgTime() const { return m_lastPubChannelMsgTime; }
         void SetLastPubChanMsgTime(time_t time) { m_lastPubChannelMsgTime = time; }
 
-        // Bot system
-        PlayerBotEntry* GetBot() const { return m_bot.get(); }
-        void SetBot(std::shared_ptr<PlayerBotEntry> const& b) { m_bot = b; }
+        // Generic Player code sees only PlayerAI; session ownership is hidden behind a neutral context.
+        PlayerAI* GetSessionOwnedAI() const;
+        bool HasSessionOwnedContext() const { return static_cast<bool>(m_sessionOwnedContext); }
+        bool IsSessionOwnedContextOffline() const;
+        void SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext> const& context);
+        bool TransferSessionOwnedContextTo(WorldSession* replacement);
+        void RequestSessionOwnedRemoval();
+        void SetSessionPolicy(WorldSessionPolicy const* policy);
+        bool CanSavePlayerData() const;
+        bool ShouldMarkItemUseSpellClientStarted(uint32 playerGuid) const;
+        bool CanLoadCharacterForSession(uint32 playerGuid, uint32 databaseAccountId) const;
+        bool CanChangeCharacterRace(uint32 playerGuid) const;
+        bool CanReceiveBattlegroundReward(uint32 playerGuid) const;
+        bool ShouldKeepSessionAlive() const;
+        bool ShouldIncludeSessionOwnedPlayersInWhoList() const;
 
         // Warden / Anticheat
         void InitWarden();
@@ -339,7 +353,7 @@ class WorldSession
         bool Update(PacketFilter& updater);
         void QueuePacket(std::unique_ptr<ClientPacket const> packet);
         void QueueBinaryPacket(std::unique_ptr<WorldPacket> const& binaryPacket);
-        bool CanProcessPackets() const; // Returns true iif we can process packets (ie logged in Player, not a bot, etc ...
+        bool CanProcessPackets() const; // True for an open socket or an active session-owned/host-authorized socketless Player.
         void ProcessPackets(PacketFilter& updater);
         bool AllowPacket(uint16 opcode);
         void ClearIncomingPacketsByType(PacketProcessing type);
@@ -875,7 +889,8 @@ class WorldSession
         ClientPlatformType m_clientPlatform;
         uint32 m_gameBuild;
         bool m_verifiedEmail;
-        std::shared_ptr<PlayerBotEntry> m_bot;
+        std::shared_ptr<SessionOwnedAIContext> m_sessionOwnedContext;
+        WorldSessionPolicy const* m_sessionPolicy; // Optional host-owned, process-lifetime policy provider.
         std::unique_ptr<SniffFile> m_sniffFile;
 
         Warden* m_warden;

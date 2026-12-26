@@ -48881,10 +48881,10 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     // Naxxramas has no go-back AreaTrigger in this client build. A saved
     // stale dungeon instance with no surviving personal/group bind must take
     // the production LoadFromDB fallback after the Session AI's BeforeAdd hook.
-    SimulatorDungeonResetFallbackAIProbe* const dungeonFallbackAI =
-        new SimulatorDungeonResetFallbackAIProbe();
+    std::unique_ptr<SimulatorDungeonResetFallbackAIProbe> dungeonFallbackAI(
+        new SimulatorDungeonResetFallbackAIProbe());
     std::shared_ptr<SimulatorSessionOwnedContextProbe> dungeonFallbackContext(
-        new SimulatorSessionOwnedContextProbe(dungeonFallbackAI, false));
+        new SimulatorSessionOwnedContextProbe(dungeonFallbackAI.get(), false));
     WorldSession* const dungeonFallbackSession =
         new WorldSession(dungeonFallbackAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     dungeonFallbackSession->SetSessionPolicy(&sPlayerBotMgr);
@@ -48893,10 +48893,12 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
 
     bool const dungeonFallbackNoExitTrigger =
         sObjectMgr.GetGoBackTrigger(MAP_NAXXRAMAS) == nullptr;
-    bool const dungeonFallbackSeeded = dungeonFallbackNoExitTrigger &&
-        CharacterDatabase.DirectPExecute(
+    std::unique_ptr<QueryResult> dungeonFallbackSeedRow =
+        CharacterDatabase.PQuery(
             "SELECT guid FROM characters WHERE guid = %u AND map = %u AND instance = %u",
-            dungeonFallbackGuid, uint32(MAP_NAXXRAMAS), staleNaxxInstanceId) != nullptr;
+            dungeonFallbackGuid, uint32(MAP_NAXXRAMAS), staleNaxxInstanceId);
+    bool const dungeonFallbackSeeded =
+        dungeonFallbackNoExitTrigger && dungeonFallbackSeedRow;
     bool const dungeonFallbackSessionRegistered =
         sWorld.FindSession(dungeonFallbackAccount) == dungeonFallbackSession;
     bool const dungeonFallbackLoginQueued = dungeonFallbackSessionRegistered &&

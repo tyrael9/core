@@ -7664,3 +7664,34 @@ if [[ -z "$spell_handler_item_use_block" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: SpellHandler keeps generic ItemUse validation and forwards bag/slot/spell-slot metadata without Bot/Engine dependencies."
+
+ 
+# Generated PartyBots take the in-memory SpawnNewPlayer route, not LoginPlayer.
+# Pin the real AddBot -> PartyBotAI -> Player::Create path and prove that both a
+# direct SaveToDB attempt and a save-enabled Manager logout still cannot persist.
+temporary_partybot_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
+partybot_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+player_source="$ROOT/src/game/Objects/Player.cpp"
+temporary_partybot_fixture_block="$(sed -n '/^bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)$/,/^}/p' "$core_combat_simulator_source")"
+if [[ -z "$temporary_partybot_fixture_block" ]] ||
+   ! grep -Fq 'bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(map)' "$core_combat_simulator_source" ||
+   ! grep -Fq 'PlayerBotAI* const temporaryAI = new PartyBotAI(' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'manager.AddBot(temporaryAI)' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'manager.UpdateManagedBotsOnce()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'botPlayer->IsSavingDisabled()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'botPlayer->SaveToDB(false, true)' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'manager.SetSavingAllowed(true)' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'PlayerLogoutWithSave()' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'SELECT guid FROM characters WHERE guid = %u' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'entryLifetime.use_count() == 1' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'sWorld.UpdateSessions(0)' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'entryReleased' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'if (!RunTemporaryPartyBotSpawnLifecycleSmokeTest(map))' "$core_combat_simulator_source" ||
+   ! grep -Fq 'return SpawnNewPlayer(sess, m_class, m_race' "$partybot_source" ||
+   ! grep -Fq 'bool PlayerBotAI::SpawnNewPlayer(' "$temporary_partybot_source" ||
+   ! grep -Fq 'm_saveDisabled = true; // only temporary bots are created this way' "$player_source"; then
+    echo "::error::Temporary PartyBot lifecycle must exercise PlayerBotMgr::AddBot(PlayerBotAI*), PartyBotAI::SpawnNewPlayer, save-disabled Player::Create, save-enabled logout and final Session/Entry cleanup."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generated temporary PartyBot uses the real in-memory spawn path and cannot persist through direct or save-enabled logout."
+

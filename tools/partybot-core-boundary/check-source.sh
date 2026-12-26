@@ -7796,6 +7796,9 @@ if [[ -z "$temporary_partybot_fixture_block" ]] ||
    ! grep -Fq 'generatedPlayerReusesOwningMapState' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'owningMapInstanceStateRetainedAfterSpawn' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'owningMapInstanceStateRetainedAfterLogout' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'MapPersistentState* const owningMapPersistentState = map.GetPersistentState();' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'mapInstanceRowPresentAfterLogout' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'map.GetPersistentState() == owningMapPersistentState' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'm_persistentState = sMapPersistentStateMgr.AddPersistentState(m_mapEntry, GetInstanceId(), 0, IsDungeon());' "$ROOT/src/game/Maps/Map.cpp" ||
    ! grep -Fq 'if (!load)' "$ROOT/src/game/Maps/MapPersistentStateMgr.cpp" ||
    ! grep -Fq 'dungeonState->SaveToDB();' "$ROOT/src/game/Maps/MapPersistentStateMgr.cpp" ||
@@ -7817,5 +7820,11 @@ if [[ -z "$temporary_partybot_fixture_block" ]] ||
     echo "::error::Temporary PartyBot lifecycle must exercise PlayerBotMgr::AddBot(PlayerBotAI*), PartyBotAI::SpawnNewPlayer, save-disabled Player::Create, save-enabled logout and final Session/Entry cleanup."
     exit 1
 fi
-echo "[CoreBoundary] PASS: generated temporary PartyBot uses the real in-memory spawn path and cannot persist through direct or save-enabled logout."
+temporary_partybot_post_logout_state_block="$(sed -n '/bool const owningMapInstanceStateRetainedAfterLogout =/,/;/p' <<<"$temporary_partybot_fixture_block")"
+if [[ -z "$temporary_partybot_post_logout_state_block" ]] ||
+   grep -Fq 'instanceBind->state' <<<"$temporary_partybot_post_logout_state_block"; then
+    echo "::error::Post-logout Map persistent-state validation must use the Map-owned snapshot, never the destroyed Player's InstancePlayerBind."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: generated temporary PartyBot uses the real in-memory spawn path, stays non-persistent, and validates Map-owned state without dereferencing the retired Player binding."
 

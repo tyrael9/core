@@ -47400,6 +47400,20 @@ public:
         return entry;
     }
 
+    std::shared_ptr<PlayerBotEntry> RegisterLoadingFailureBot(
+        uint32 playerGuid, uint32 accountId)
+    {
+        std::shared_ptr<PlayerBotEntry> entry =
+            std::make_shared<PlayerBotEntry>(playerGuid, accountId, 10);
+        entry->ai.reset(new PlayerBotAI(nullptr));
+        entry->ai->botEntry = entry.get();
+        entry->customBot = true;
+        entry->state = PB_STATE_LOADING;
+        m_bots[playerGuid] = entry;
+        ++m_stats.loadingCount;
+        return entry;
+    }
+
     bool HasManagedBot(uint64 playerGuid) const
     {
         return m_bots.find(playerGuid) != m_bots.end();
@@ -56572,6 +56586,109 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
 
 } // namespace
+
+bool RunLoginQueryHolderManagerRetirementSmokeTest()
+{
+    bool const worldStopped =
+        World::IsStopped() && World::GetExitCode() == SHUTDOWN_EXIT_CODE;
+    bool const sessionsQuiescent = sWorld.GetAllSessions().empty();
+    if (!worldStopped || !sessionsQuiescent)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] LoginQueryHolder Manager-retirement fixture requires a stopped World and an empty Session map (worldStopped=%u sessionsQuiescent=%u).",
+                 worldStopped ? 1u : 0u, sessionsQuiescent ? 1u : 0u);
+        return false;
+    }
+
+    CharacterDatabase.ProcessResultQueue();
+    bool const databaseIdle = !CharacterDatabase.HasAsyncQuery();
+    if (!databaseIdle)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] LoginQueryHolder Manager-retirement fixture found pending CharacterDatabase work.");
+        return false;
+    }
+
+    CharacterDatabase.StopServer();
+    bool const databaseStopped = !static_cast<bool>(CharacterDatabase);
+    if (!databaseStopped)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] LoginQueryHolder Manager-retirement fixture could not stop CharacterDatabase.");
+        return false;
+    }
+
+    uint32 const accountId = 710099u;
+    uint32 const playerGuid = sObjectMgr.GeneratePlayerLowGuid();
+    if (sWorld.FindSession(accountId))
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] LoginQueryHolder Manager-retirement fixture account %u is already registered.",
+                 accountId);
+        return false;
+    }
+
+    SimulatorSessionPolicyPlayerBotMgr manager;
+    manager.SetSavingAllowed(false);
+    std::shared_ptr<PlayerBotEntry> entry =
+        manager.RegisterLoadingFailureBot(playerGuid, accountId);
+    WorldSession* const session =
+        new WorldSession(accountId, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    session->SetSessionOwnedContext(entry);
+    session->SetSessionPolicy(&manager);
+    sWorld.AddSessionToSessionsMap(session);
+
+    manager.UpdateManagedBotsOnce();
+
+    bool const requestRejected = !session->PlayerLoading();
+    bool const managerRetired = !manager.HasManagedBot(playerGuid);
+    bool const entryOffline = entry->IsOffline();
+    bool const loadingCountCleared = manager.GetStats().loadingCount == 0;
+    bool const sessionContextRetained =
+        session->HasSessionOwnedContext() &&
+        session->GetSessionOwnedAI() == entry->GetPlayerAI();
+    bool const noPlayer = session->GetPlayer() == nullptr;
+    bool const noPendingQuery = !CharacterDatabase.HasAsyncQuery();
+
+    std::weak_ptr<PlayerBotEntry> entryLifetime(entry);
+    entry.reset();
+    bool const sessionOnlyEntryOwner =
+        !entryLifetime.expired() && entryLifetime.use_count() == 1;
+
+    // Production World -> WorldSession::Update -> LogoutPlayer(false):
+    // Offline Session-owned context makes Update return false and lets World
+    // erase the Session and release its final shared Entry owner.
+    sWorld.UpdateSessions(0);
+
+    bool const sessionRetired = sWorld.FindSession(accountId) == nullptr;
+    bool const entryReleased = entryLifetime.expired();
+
+    // Leave no test Session behind if a regression prevents Offline logout on
+    // the first update. Preserve the original result as a failure.
+    if (!sessionRetired)
+    {
+        if (std::shared_ptr<PlayerBotEntry> cleanupEntry = entryLifetime.lock())
+            cleanupEntry->state = PB_STATE_OFFLINE;
+        sWorld.UpdateSessions(0);
+    }
+
+    bool const passed =
+        databaseIdle && databaseStopped && requestRejected &&
+        managerRetired && entryOffline && loadingCountCleared &&
+        sessionContextRetained && sessionOnlyEntryOwner &&
+        sessionRetired && entryReleased && noPlayer && noPendingQuery;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] LoginQueryHolder Manager retirement after async submission rejection: databaseIdle=%u databaseStopped=%u requestRejected=%u loadingCleared=%u managerRetired=%u entryOffline=%u loadingCountCleared=%u sessionContextRetained=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u noPlayer=%u noPendingQuery=%u.",
+             databaseIdle ? 1u : 0u, databaseStopped ? 1u : 0u,
+             requestRejected ? 1u : 0u, requestRejected ? 1u : 0u,
+             managerRetired ? 1u : 0u, entryOffline ? 1u : 0u,
+             loadingCountCleared ? 1u : 0u,
+             sessionContextRetained ? 1u : 0u,
+             sessionOnlyEntryOwner ? 1u : 0u,
+             sessionRetired ? 1u : 0u, entryReleased ? 1u : 0u,
+             noPlayer ? 1u : 0u, noPendingQuery ? 1u : 0u);
+    return passed;
+}
 
 bool RunCoreMapLifecycleSmokeTest(uint32 mapId)
 {

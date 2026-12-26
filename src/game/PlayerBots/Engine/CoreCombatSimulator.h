@@ -9,6 +9,7 @@ class Player;
 namespace PartyBotEngine
 {
 bool RunCoreMapLifecycleSmokeTest(std::uint32_t mapId);
+bool RunLoginQueryHolderManagerRetirementSmokeTest();
 bool RunAuraScriptProcSimulatorSmokeTest(std::uint32_t mapId);
 bool RunSpellScriptSimulatorSmokeTest(std::uint32_t mapId);
 bool RunFlashOfLightScriptEffectSimulatorSmokeTest(std::uint32_t mapId);

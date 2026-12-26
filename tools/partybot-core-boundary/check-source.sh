@@ -110,6 +110,9 @@ echo "[CoreBoundary] PASS: simulator drives disposable DB-backed Session login u
 opcode_login_block="$(sed -n '/^void WorldSession::HandlePlayerLoginOpcode/,/^}/p' "$character_handler_source")"
 session_login_block="$(sed -n '/^bool WorldSession::LoginPlayer/,/^}/p' "$character_handler_source")"
 simulator_shutdown_block="$(sed -n '/^int Master::Run()/,/^bool StartDB/p' "$master_source")"
+login_submission_fixture_block="$(sed -n '/^bool RunLoginQueryHolderManagerRetirementSmokeTest()/,/^}/p' "$core_combat_simulator_source")"
+session_offline_update_block="$(sed -n '/^bool WorldSession::Update(PacketFilter& updater)/,/^bool WorldSession::CanProcessPackets()/p' "$world_session_source")"
+world_update_sessions_block="$(sed -n '/^void World::UpdateSessions(uint32 diff)/,/^void World::ProcessCliCommands()/p' "$world_source")"
 if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login_block" ||
    ! grep -Fq 'm_playerLoading = false;' <<<"$opcode_login_block" ||
    ! grep -Fq 'delete holder;' <<<"$opcode_login_block" ||
@@ -117,18 +120,38 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
    ! grep -Fq 'm_playerLoading = false;' <<<"$session_login_block" ||
    ! grep -Fq 'delete holder;' <<<"$session_login_block" ||
    ! grep -Fq 'return false;' <<<"$session_login_block" ||
-   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'CharacterDatabase.HasAsyncQuery()' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'CharacterDatabase.StopServer();' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'loginSubmissionFailureSession->LoginPlayer(' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'loginSubmissionFailureSession->PlayerLoading()' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'loginSubmissionHasNoPendingQuery' <<<"$simulator_shutdown_block" ||
+   ! grep -Fq 'CharacterDatabase.ProcessResultQueue();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'CharacterDatabase.HasAsyncQuery()' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'CharacterDatabase.StopServer();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'manager.RegisterLoadingFailureBot(playerGuid, accountId)' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'manager.UpdateManagedBotsOnce();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'managerRetired' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'entryOffline' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'loadingCountCleared' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'sessionContextRetained' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'sessionOnlyEntryOwner' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'sWorld.UpdateSessions(0);' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'sessionRetired' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'entryReleased' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'RegisterLoadingFailureBot(' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq '++m_stats.loadingCount;' <<<"$simulator_bot_mgr_block" ||
+   ! grep -Fq 'iter->second->ai->OnSessionLoaded(iter->second.get(), sess)' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'DeleteBot(iter);' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'iter = m_bots.erase(iter);' <<<"$bot_manager_update_block" ||
+   ! grep -Fq 'e->state = PB_STATE_OFFLINE;' <<<"$bot_manager_logout_block" ||
+   ! grep -Fq 'if (IsSessionOwnedContextOffline())' <<<"$session_offline_update_block" ||
+   ! grep -Fq 'LogoutPlayer(CanSavePlayerData());' <<<"$session_offline_update_block" ||
+   ! grep -Fq 'return false;' <<<"$session_offline_update_block" ||
+   ! grep -Fq 'WorldSessionFilter updater(pSession);' <<<"$world_update_sessions_block" ||
+   ! grep -Fq 'if (!pSession->Update(updater))' <<<"$world_update_sessions_block" ||
+   ! grep -Fq 'delete pSession;' <<<"$world_update_sessions_block" ||
+   ! grep -Fq 'PartyBotEngine::RunLoginQueryHolderManagerRetirementSmokeTest()' <<<"$simulator_shutdown_block" ||
    ! grep -Fq 'world_thread.join();' <<<"$simulator_shutdown_block" ||
-   ! grep -Fq 'if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE)' <<<"$simulator_shutdown_block"; then
-    echo "::error::LoginQueryHolder submission failure must clear Session loading, retain holder ownership on failure, and be covered by a real stopped-database LoginPlayer fixture."
+   ! grep -Fq 'if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE' <<<"$simulator_shutdown_block"; then
+    echo "::error::LoginQueryHolder submission rejection must traverse production PlayerBotMgr::Update, Offline SessionOwnedAI cleanup and World::UpdateSessions final shared-owner release."
     exit 1
 fi
-echo "[CoreBoundary] PASS: both LoginQueryHolder entry points handle async submission failure; post-World-shutdown fixture verifies LoginPlayer returns false without a stuck loading Session."
+echo "[CoreBoundary] PASS: LoginQueryHolder queue rejection traverses real PlayerBotMgr failure retirement, Offline WorldSession logout and World::UpdateSessions final Session-owned Entry release."
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

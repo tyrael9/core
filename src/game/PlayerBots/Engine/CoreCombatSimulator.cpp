@@ -49209,7 +49209,9 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         noPolicyPacketSession.HasSessionOwnedContext() &&
         noPolicyPacketSession.GetSessionOwnedAI() == noPolicyPacketAI.get() &&
         noPolicyPacketSession.CanProcessPackets();
-    noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter);
+    PacketFilter noPolicyContextPacketFilter(&noPolicyPacketSession);
+    noPolicyContextPacketFilter.SetProcessType(PACKET_PROCESS_MAP);
+    noPolicyPacketSession.ProcessPackets(noPolicyContextPacketFilter);
     bool const noPolicyContextInboundPacketDequeued =
         noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
     noPolicyPacketSession.SetPlayer(nullptr);

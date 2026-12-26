@@ -56730,6 +56730,12 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
         return false;
     }
 
+    // Exercise the actual binary CMSG_PLAYER_LOGIN decode/opcode dispatch path
+    // while the CharacterDatabase is stopped. Keep this separate from the
+    // direct LoginPlayer() and Manager-owned AddBot failure fixtures below.
+    bool const packetHandlerPassed =
+        RunPlayerLoginOpcodeQueueRejectionSmokeTest();
+
     uint32 const accountId = 710099u;
     uint32 const playerGuid = sObjectMgr.GeneratePlayerLowGuid();
     if (sWorld.FindSession(accountId))
@@ -56946,7 +56952,7 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
              rosterAllSessionsRetired ? 1u : 0u,
              rosterManagerEntryRemoved ? 1u : 0u, rosterEntryReleased ? 1u : 0u);
 
-    return passed && rosterPassed;
+    return passed && rosterPassed && packetHandlerPassed;
 }
 
 bool RunCoreMapLifecycleSmokeTest(uint32 mapId)

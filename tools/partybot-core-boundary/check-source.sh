@@ -5402,6 +5402,14 @@ if ! grep -Fq '(m_socket && !m_socket->IsClosing())' <<<"$socketless_packet_gate
    ! grep -Fq 'chatBotSocketlessPacketsAllowed' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'ordinarySocketlessPacketsRejected' <<<"$session_policy_fixture_block" ||
    ! grep -Fq 'socketlessAIPacketDelivered' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'chatSession.QueuePacket(std::unique_ptr<ClientPacket const>(' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'new NullClientPacket(CMSG_BUG)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'chatSession.ProcessPackets(chatInboundPacketFilter)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'chatBotInboundPacketDequeued' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyNoContextSocketlessDenied' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyInboundPacketQueueBlocked' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyPacketSession.ProcessPackets(noPolicyInboundPacketFilter)' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'DEFINE_HANDLER(CMSG_BUG, STATUS_NEVER, PACKET_PROCESS_MAP' "$ROOT/src/game/Server/Protocol/Opcodes.cpp" ||
    ! grep -Fq 'temporaryLeaseExpired && chatBotSocketlessPacketsAllowed' <<<"$session_policy_fixture_block" ||
    grep -nE 'PlayerBot|PartyBot|ChatBot|IsBot(Session)?[[:space:]]*\(' <<<"$socketless_packet_gate_block"; then
     echo "::error::Socketless inbound packet processing must be gated by generic SessionOwnedAIContext/WorldSessionPolicy facts, with ChatBot eligibility and generic AI packet delivery covered by the Core fixture."

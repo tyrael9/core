@@ -56598,6 +56598,105 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 }
 
 
+bool RunPlayerLoginOpcodeQueueRejectionSmokeTest()
+{
+#if defined(WIN32)
+    // The real socket-backed packet-dispatch probe uses POSIX socketpair.
+    // Windows still compiles the simulator, but this platform-specific probe
+    // is reported as skipped rather than pretending it exercised the handler.
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+             "[PartyBotSimulator] CMSG_PLAYER_LOGIN socketpair dispatch: platformSupported=0 skipped=1.");
+    return true;
+#else
+    uint32 const accountId = 710101u;
+    uint32 const playerGuid = sObjectMgr.GeneratePlayerLowGuid();
+    bool const accountAvailable = sWorld.FindSession(accountId) == nullptr;
+    std::unique_ptr<IO::IoContext> ioContext = IO::IoContext::CreateIoContext();
+    int socketPair[2] = {-1, -1};
+    int peerDescriptor = -1;
+    bool socketCreated = false;
+    bool packetDispatched = false;
+    bool loadingCleared = false;
+    bool noPlayer = false;
+    bool noPendingQuery = false;
+    bool sessionNotRegistered = false;
+    bool socketRemainedOpen = false;
+
+    if (ioContext && ::socketpair(AF_UNIX, SOCK_STREAM, 0, socketPair) == 0)
+    {
+        peerDescriptor = socketPair[1];
+        socketPair[1] = -1;
+        IO::Networking::SocketDescriptor descriptor(
+            socketPair[0],
+            IO::Networking::IpEndpoint(
+                IO::Networking::IpAddress::FromIpv4Uint32(0x7F000001u), 0));
+        socketPair[0] = -1;
+        IO::Networking::AsyncSocket asyncSocket(ioContext.get(), std::move(descriptor));
+        std::shared_ptr<WorldSocket> worldSocket =
+            std::make_shared<WorldSocket>(std::move(asyncSocket));
+        socketCreated = worldSocket && !worldSocket->IsClosing();
+
+        if (socketCreated)
+        {
+            // SEC_ADMINISTRATOR bypasses the world-unavailable player-login
+            // guard. The valid player GUID reaches LoginQueryHolder creation;
+            // the stopped CharacterDatabase rejects async ownership transfer.
+            WorldSession session(
+                accountId, worldSocket, SEC_ADMINISTRATOR, 0, LOCALE_enUS);
+            std::unique_ptr<WorldPacket> loginPacket(
+                new WorldPacket(CMSG_PLAYER_LOGIN, sizeof(uint64)));
+            *loginPacket << ObjectGuid(HIGHGUID_PLAYER, playerGuid);
+            session.QueueBinaryPacket(loginPacket);
+
+            // QueueBinaryPacket performs the same binary decode path used by
+            // WorldSocket. Process every queue class so the fixture remains
+            // tied to the opcode table's declared processing strategy.
+            for (uint32 processType = 0;
+                 processType < PACKET_PROCESS_MAX_TYPE; ++processType)
+            {
+                PacketProcessing const packetType =
+                    static_cast<PacketProcessing>(processType);
+                PacketFilter filter(&session);
+                filter.SetProcessType(packetType);
+                session.ProcessPackets(filter);
+                packetDispatched = packetDispatched ||
+                    session.HasRecentPacket(packetType);
+            }
+
+            loadingCleared = !session.PlayerLoading();
+            noPlayer = session.GetPlayer() == nullptr;
+            noPendingQuery = !CharacterDatabase.HasAsyncQuery();
+            sessionNotRegistered = sWorld.FindSession(accountId) == nullptr;
+            socketRemainedOpen = session.GetSocket() &&
+                !session.GetSocket()->IsClosing();
+        }
+
+        worldSocket.reset();
+    }
+
+    if (socketPair[0] >= 0)
+        ::close(socketPair[0]);
+    if (socketPair[1] >= 0)
+        ::close(socketPair[1]);
+    if (peerDescriptor >= 0)
+        ::close(peerDescriptor);
+
+    bool const passed =
+        accountAvailable && socketCreated && packetDispatched &&
+        loadingCleared && noPlayer && noPendingQuery &&
+        sessionNotRegistered && socketRemainedOpen;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] CMSG_PLAYER_LOGIN socket-backed binary dispatch with stopped-DB rejection: accountAvailable=%u socketCreated=%u packetDispatched=%u loadingCleared=%u noPlayer=%u noPendingQuery=%u sessionNotRegistered=%u socketRemainedOpen=%u.",
+             accountAvailable ? 1u : 0u, socketCreated ? 1u : 0u,
+             packetDispatched ? 1u : 0u, loadingCleared ? 1u : 0u,
+             noPlayer ? 1u : 0u, noPendingQuery ? 1u : 0u,
+             sessionNotRegistered ? 1u : 0u,
+             socketRemainedOpen ? 1u : 0u);
+    return passed;
+#endif
+}
+
+
 } // namespace
 
 bool RunLoginQueryHolderManagerRetirementSmokeTest()

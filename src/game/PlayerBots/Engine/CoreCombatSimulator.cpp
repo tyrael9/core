@@ -48920,7 +48920,7 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     bool const dungeonFallbackRelocated =
         dungeonFallbackPlayer && dungeonFallbackPlayer->IsInWorld() &&
         dungeonFallbackPlayer->GetSession() == dungeonFallbackSession &&
-        dungeonFallbackPlayer->AI() == dungeonFallbackAI &&
+        dungeonFallbackPlayer->AI() == dungeonFallbackAI.get() &&
         dungeonFallbackPlayer->GetMapId() == MAP_EASTERN_KINGDOMS &&
         dungeonFallbackPlayer->GetInstanceId() == dungeonFallbackExpectedInstance &&
         dungeonFallbackPlayer->GetMap() ==

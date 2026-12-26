@@ -114,6 +114,7 @@ simulator_bot_mgr_block="$(sed -n '/^class SimulatorSessionPolicyPlayerBotMgr fi
 bot_manager_update_block="$(sed -n '/^void PlayerBotMgr::Update(uint32 diff)/,/^\/\*/p' "$playerbot_mgr_source")"
 bot_manager_logout_block="$(sed -n '/^void PlayerBotMgr::OnBotLogout/,/^}/p' "$playerbot_mgr_source")"
 login_submission_fixture_block="$(sed -n '/^bool RunLoginQueryHolderManagerRetirementSmokeTest()/,/^}/p' "$core_combat_simulator_source")"
+login_opcode_fixture_block="$(sed -n '/^bool RunPlayerLoginOpcodeQueueRejectionSmokeTest()/,/^}/p' "$core_combat_simulator_source")"
 session_offline_update_block="$(sed -n '/^bool WorldSession::Update(PacketFilter& updater)/,/^bool WorldSession::CanProcessPackets()/p' "$world_session_source")"
 world_update_sessions_block="$(sed -n '/^void World::UpdateSessions(uint32 diff)/,/^void World::ProcessCliCommands()/p' "$world_source")"
 if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login_block" ||
@@ -165,13 +166,28 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
    ! grep -Fq 'if (!m_confEnableRandomBots && !iter->second->customBot)' <<<"$bot_manager_update_block" ||
    ! grep -Fq 'if (iter->second->customBot)' <<<"$bot_manager_update_block" ||
    ! grep -A3 -F 'if (iter->second->customBot)' <<<"$bot_manager_update_block" | grep -Fq '++iter;' ||
+   ! grep -Fq 'RunPlayerLoginOpcodeQueueRejectionSmokeTest();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'return passed && rosterPassed && packetHandlerPassed;' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq '::socketpair(AF_UNIX, SOCK_STREAM, 0, socketPair) == 0' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'std::make_shared<WorldSocket>(std::move(asyncSocket))' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'WorldSession session(' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'SEC_ADMINISTRATOR' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'new WorldPacket(CMSG_PLAYER_LOGIN, sizeof(uint64))' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'session.QueueBinaryPacket(loginPacket);' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'session.ProcessPackets(filter);' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'session.HasRecentPacket(packetType)' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'packetDispatched' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'loadingCleared' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'noPendingQuery' <<<"$login_opcode_fixture_block" ||
+   ! grep -Fq 'if (!holder->Initialize())' <<<"$opcode_login_block" ||
+   ! grep -Fq 'm_playerLoading = true;' <<<"$opcode_login_block" ||
    ! grep -Fq 'PartyBotEngine::RunLoginQueryHolderManagerRetirementSmokeTest()' <<<"$simulator_shutdown_block" ||
    ! grep -Fq 'world_thread.join();' <<<"$simulator_shutdown_block" ||
    ! grep -Fq 'if (partyBotSimulator && World::GetExitCode() == SHUTDOWN_EXIT_CODE' <<<"$simulator_shutdown_block"; then
-    echo "::error::LoginQueryHolder rejection must cover both custom-Bot retirement and the ordinary roster-Bot OFFLINE retention/retry path through production AddBot, Manager update and Session teardown."
+    echo "::error::LoginQueryHolder rejection must cover the real CMSG_PLAYER_LOGIN binary decode/opcode dispatch, handler holder initialization/submission rejection, loading cleanup, custom-Bot retirement and ordinary roster-Bot same-Entry retry."
     exit 1
 fi
-echo "[CoreBoundary] PASS: LoginQueryHolder queue rejection covers custom-Bot retirement plus ordinary roster-Bot same-Entry OFFLINE retention/retry and final Session cleanup."
+echo "[CoreBoundary] PASS: LoginQueryHolder rejection exercises socket-backed CMSG_PLAYER_LOGIN packet dispatch plus custom-Bot retirement and ordinary roster-Bot same-Entry OFFLINE retry."
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

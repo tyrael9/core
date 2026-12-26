@@ -151,7 +151,7 @@ if ! grep -Fq 'if (!CharacterDatabase.DelayQueryHolderUnsafe(' <<<"$opcode_login
    ! grep -Fq 'RegisterRosterLoadingFailureBot(' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'entry->customBot = false;' <<<"$simulator_bot_mgr_block" ||
    ! grep -Fq 'entry->state = PB_STATE_OFFLINE;' <<<"$simulator_bot_mgr_block" ||
-   ! grep -Fq 'manager.Start();' <<<"$login_submission_fixture_block" ||
+   ! grep -Fq 'rosterManager.Start();' <<<"$login_submission_fixture_block" ||
    ! grep -Fq 'rosterManager.AddBot(rosterPlayerGuid)' <<<"$login_submission_fixture_block" ||
    ! grep -Fq 'rosterManager.UpdateManagedBotsOnce();' <<<"$login_submission_fixture_block" ||
    ! grep -Fq 'rosterEntryRetained' <<<"$login_submission_fixture_block" ||

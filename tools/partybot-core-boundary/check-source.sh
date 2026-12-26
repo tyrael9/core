@@ -7682,6 +7682,9 @@ if [[ -z "$temporary_partybot_fixture_block" ]] ||
    ! grep -Fq 'botPlayer->GetBoundInstance(map.GetId())' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'generatedInstanceBindNonPermanent' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'SELECT guid FROM character_instance WHERE guid = %u AND instance = %u' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'SELECT id FROM instance WHERE id = %u' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'instanceStateDidNotPersist' <<<"$temporary_partybot_fixture_block" ||
+   ! grep -Fq 'time(nullptr) + 3600, true, true' "$temporary_partybot_source" ||
    ! grep -Fq 'newChar->BindToInstance(state, false, true);' "$temporary_partybot_source" ||
    ! grep -Fq 'botPlayer->SaveToDB(false, true)' <<<"$temporary_partybot_fixture_block" ||
    ! grep -Fq 'manager.SetSavingAllowed(true)' <<<"$temporary_partybot_fixture_block" ||

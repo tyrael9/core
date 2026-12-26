@@ -49094,7 +49094,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
         generatedInstanceBind && !instanceBind->perm;
     std::unique_ptr<QueryResult> instanceRowAfterSpawn;
     if (playerGuid)
-        instanceRowAfterSpawn.reset(CharacterDatabase.PQuery(
+        instanceRowAfterSpawn = CharacterDatabase.PQuery(
             "SELECT guid FROM character_instance WHERE guid = %u AND instance = %u",
             playerGuid, map.GetInstanceId()));
     bool const instanceBindDidNotPersist =
@@ -49105,7 +49105,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
         botPlayer->SaveToDB(false, true);
     std::unique_ptr<QueryResult> rowAfterDirectSave;
     if (playerGuid)
-        rowAfterDirectSave.reset(CharacterDatabase.PQuery(
+        rowAfterDirectSave = CharacterDatabase.PQuery(
             "SELECT guid FROM characters WHERE guid = %u", playerGuid));
     bool const directSaveDidNotPersist = generatedPlayerBound && !rowAfterDirectSave;
 
@@ -49130,12 +49130,12 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
 
     std::unique_ptr<QueryResult> rowAfterLogout;
     if (playerGuid)
-        rowAfterLogout.reset(CharacterDatabase.PQuery(
+        rowAfterLogout = CharacterDatabase.PQuery(
             "SELECT guid FROM characters WHERE guid = %u", playerGuid));
     bool const saveEnabledLogoutDidNotPersist = generatedPlayerBound && !rowAfterLogout;
     std::unique_ptr<QueryResult> instanceRowAfterLogout;
     if (playerGuid)
-        instanceRowAfterLogout.reset(CharacterDatabase.PQuery(
+        instanceRowAfterLogout = CharacterDatabase.PQuery(
             "SELECT guid FROM character_instance WHERE guid = %u AND instance = %u",
             playerGuid, map.GetInstanceId()));
     bool const saveEnabledLogoutDidNotPersistInstanceBind =

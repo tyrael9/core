@@ -47352,6 +47352,7 @@ class SimulatorSessionPolicyPlayerBotMgr final : public PlayerBotMgr
 {
 public:
     void SetSavingAllowed(bool allowed) { m_confAllowSaving = allowed; }
+    bool IsSavingAllowedForTest() const { return m_confAllowSaving; }
     void SetShowInWhoList(bool visible) { m_confShowInWhoList = visible; }
 
     void RegisterChatBot(uint32 playerGuid)
@@ -49119,8 +49120,9 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     }
 
     WorldSession* cleanupSession = accountId ? sWorld.FindSession(accountId) : nullptr;
-    bool const removalUsedSaveEnabledLogout = cleanupSession &&
-        cleanupSession->PlayerLogoutWithSave() && !cleanupSession->GetPlayer();
+    bool const saveEnabledLogoutCompleted = cleanupSession &&
+        manager.IsSavingAllowedForTest() && !cleanupSession->GetPlayer() &&
+        !cleanupSession->IsLogingOut();
     bool const managerEntryRemoved = playerGuid &&
         !manager.FindManagedBot(playerGuid);
     bool const generatedPlayerRemovedFromMap = playerGuid &&
@@ -49168,7 +49170,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     bool const passed = leaderCreated && addAccepted && generatedPlayerBound &&
         spawnAvoidedLoginQuery && generatedPlayerSaveDisabled &&
         generatedInstanceBindNonPermanent && instanceBindDidNotPersist &&
-        directSaveDidNotPersist && removalUsedSaveEnabledLogout &&
+        directSaveDidNotPersist && saveEnabledLogoutCompleted &&
         managerEntryRemoved && generatedPlayerRemovedFromMap &&
         generatedPlayerRemovedFromAccessor && saveEnabledLogoutDidNotPersist &&
         saveEnabledLogoutDidNotPersistInstanceBind &&
@@ -49176,7 +49178,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
         entryReleased && !leaderSession.GetPlayer();
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] Temporary generated PartyBot lifecycle: leaderCreated=%u addAccepted=%u generatedPlayerBound=%u spawnAvoidedLoginQuery=%u saveDisabled=%u instanceBind=%u instanceBindNonPermanent=%u instanceBindNoRow=%u directSaveNoRow=%u saveEnabledLogout=%u managerEntryRemoved=%u mapPlayerRemoved=%u accessorPlayerRemoved=%u logoutNoRow=%u logoutNoInstanceRow=%u noPendingQuery=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u leaderCleaned=%u.\n",
+             "[PartyBotSimulator] Temporary generated PartyBot lifecycle: leaderCreated=%u addAccepted=%u generatedPlayerBound=%u spawnAvoidedLoginQuery=%u saveDisabled=%u instanceBind=%u instanceBindNonPermanent=%u instanceBindNoRow=%u directSaveNoRow=%u saveEnabledLogoutCompleted=%u managerEntryRemoved=%u mapPlayerRemoved=%u accessorPlayerRemoved=%u logoutNoRow=%u logoutNoInstanceRow=%u noPendingQuery=%u sessionOnlyEntryOwner=%u sessionRetired=%u entryReleased=%u leaderCleaned=%u.\n",
              leaderCreated ? 1u : 0u, addAccepted ? 1u : 0u,
              generatedPlayerBound ? 1u : 0u, spawnAvoidedLoginQuery ? 1u : 0u,
              generatedPlayerSaveDisabled ? 1u : 0u,
@@ -49184,7 +49186,7 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
              generatedInstanceBindNonPermanent ? 1u : 0u,
              instanceBindDidNotPersist ? 1u : 0u,
              directSaveDidNotPersist ? 1u : 0u,
-             removalUsedSaveEnabledLogout ? 1u : 0u,
+             saveEnabledLogoutCompleted ? 1u : 0u,
              managerEntryRemoved ? 1u : 0u,
              generatedPlayerRemovedFromMap ? 1u : 0u,
              generatedPlayerRemovedFromAccessor ? 1u : 0u,

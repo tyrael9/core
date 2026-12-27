@@ -78,6 +78,12 @@ bool ObservePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId
                                       PartySnapshot const& snapshot,
                                       std::uint32_t nowMs, std::uint32_t settleMs,
                                       EncounterTransition& transition);
+// Close an active encounter only through its existing exact Group/Map/instance shard.
+// The transition is detached value data; Host retains trace formatting/output.
+bool ClosePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId,
+                                    std::uint32_t instanceId, std::uint32_t nowMs,
+                                    char const* reason,
+                                    EncounterTransition& transition);
 // Sample non-Bot member state only through the active exact shard; results are detached values.
 bool ObservePartyCoordinatorMemberStateChanges(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,

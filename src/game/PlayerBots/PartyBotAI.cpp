@@ -5846,19 +5846,21 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     PartyBotEngine::NotifyPartyMemberUnavailable(
         m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
         m_partyCoordinatorInstanceId, leavingGuid);
-    if (!anotherPartyBotRemains && m_partyCoordinator->HasActiveEncounter())
+    if (!anotherPartyBotRemains)
     {
         uint32 const nowMs = WorldTimer::getMSTime();
-        PartyBotEngine::EncounterTransition const transition =
-            m_partyCoordinator->CloseEncounter(nowMs, "last_partybot_left_map");
-        if (transition.kind == PartyBotEngine::EncounterTransitionKind::Ended &&
+        PartyBotEngine::EncounterTransition transition;
+        if (PartyBotEngine::ClosePartyCoordinatorEncounter(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, nowMs, "last_partybot_left_map", transition) &&
+            transition.kind == PartyBotEngine::EncounterTransitionKind::Ended &&
             m_decisionTrace.IsEnabled() &&
             PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(
                      transition.groupId, transition.mapId, transition.instanceId,
                      transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) ==
                 PartyBotEngine::EncounterTraceAdmission::Accepted)
-            m_decisionTrace.RecordEncounterBoundary(MakeDecisionTraceActor(m_decisionTrace, me), "encounter_end", transition.groupId, transition.mapId,
-                transition.instanceId, transition.encounterId, transition.sequence,
+            m_decisionTrace.RecordEncounterBoundary(MakeDecisionTraceActor(m_decisionTrace, me), "encounter_end", transition.groupId, mapId,
+                instanceId, transition.encounterId, transition.sequence,
                 transition.elapsedMs, transition.reason);
     }
 
@@ -5877,20 +5879,18 @@ void PartyBotAI::OnServerShutdown()
     m_currentFollowFormationSlot = 0xff;
     m_partyBotEngine.ExpireAllItemUses(WorldTimer::getMSTime());
     m_partyBotEngine.ResetDecisionState();
-    if (!me || !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter())
+    if (!me || !m_partyCoordinator)
         return;
 
     // Shutdown runs after the world update loop has stopped, so all coordinator
-    // shards are quiescent. Still require this AI's retained shard identity to
-    // match before closing it; a stale cross-map AI must never close another shard.
-    if (m_partyCoordinatorMapId != m_partyCoordinator->GetEncounterMapId() ||
-        m_partyCoordinatorInstanceId != m_partyCoordinator->GetEncounterInstanceId())
-        return;
-
+    // shards are quiescent. Engine validates the retained Group/Map/instance key
+    // and closes only that active shard; this stale Host cannot select another one.
     uint32 const nowMs = WorldTimer::getMSTime();
-    PartyBotEngine::EncounterTransition const transition =
-        m_partyCoordinator->CloseEncounter(nowMs, "server_shutdown");
-    if (transition.kind != PartyBotEngine::EncounterTransitionKind::Ended ||
+    PartyBotEngine::EncounterTransition transition;
+    if (!PartyBotEngine::ClosePartyCoordinatorEncounter(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId, nowMs, "server_shutdown", transition) ||
+        transition.kind != PartyBotEngine::EncounterTransitionKind::Ended ||
         !m_decisionTrace.IsEnabled())
         return;
 
@@ -6483,7 +6483,11 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
             m_partyCoordinatorInstanceId == instanceId)
         {
-            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "engine_shadow_disabled"));
+            PartyBotEngine::EncounterTransition transition;
+            if (PartyBotEngine::ClosePartyCoordinatorEncounter(
+                    m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                    m_partyCoordinatorInstanceId, nowMs, "engine_shadow_disabled", transition))
+                traceEncounter(transition);
             PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
@@ -6553,7 +6557,11 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
             m_partyCoordinatorInstanceId == instanceId)
         {
-            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_unavailable"));
+            PartyBotEngine::EncounterTransition transition;
+            if (PartyBotEngine::ClosePartyCoordinatorEncounter(
+                    m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                    m_partyCoordinatorInstanceId, nowMs, "party_unavailable", transition))
+                traceEncounter(transition);
             PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
@@ -6585,7 +6593,11 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         if (m_partyCoordinator && m_partyCoordinatorMapId == mapId &&
             m_partyCoordinatorInstanceId == instanceId)
         {
-            traceEncounter(m_partyCoordinator->CloseEncounter(nowMs, "party_changed"));
+            PartyBotEngine::EncounterTransition transition;
+            if (PartyBotEngine::ClosePartyCoordinatorEncounter(
+                    m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                    m_partyCoordinatorInstanceId, nowMs, "party_changed", transition))
+                traceEncounter(transition);
             PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());

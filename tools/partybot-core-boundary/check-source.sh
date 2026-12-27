@@ -8188,3 +8188,48 @@ if ! grep -Fq 'traceBudgetSnapshot.groupId = 0xc0000000u | (map.GetInstanceId() 
     exit 1
 fi
 echo "[CoreBoundary] PASS: the two-Bot trace-budget fixture uses a distinct registered exact shard and retains the one-shot detail-overflow runtime gate."
+
+# Explicit encounter closure is an Engine-owned exact-shard mutation. Host retains
+# lifecycle reason/identity, Map-thread scheduling and terminal trace output only.
+close_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+close_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+close_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+close_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+if grep -nE 'm_partyCoordinator->CloseEncounter\\(' "$close_host_source"; then
+    echo "::error::PartyBotAI must not mutate PartyCoordinator encounter closure directly."
+    exit 1
+fi
+close_host_calls="$(grep -Ec 'PartyBotEngine::ClosePartyCoordinatorEncounter\\(' "$close_host_source" || true)"
+if [[ "$close_host_calls" != "5" ]] ||
+   ! grep -Fq 'nowMs, "last_partybot_left_map", transition)' "$close_host_source" ||
+   ! grep -Fq 'nowMs, "server_shutdown", transition)' "$close_host_source" ||
+   ! grep -Fq 'nowMs, "engine_shadow_disabled", transition)' "$close_host_source" ||
+   ! grep -Fq 'nowMs, "party_unavailable", transition)' "$close_host_source" ||
+   ! grep -Fq 'nowMs, "party_changed", transition)' "$close_host_source"; then
+    echo "::error::All five explicit Host close exits must route their retained Group/Map/instance key and original reason through Engine."
+    exit 1
+fi
+close_engine_block="$(sed -n '/^bool ClosePartyCoordinatorEncounter(/,/^}/p' "$close_engine_source")"
+if [[ -z "$close_engine_block" ]] ||
+   ! grep -Fq 'transition = EncounterTransition{};' <<<"$close_engine_block" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' <<<"$close_engine_block" ||
+   ! grep -Fq 'coordinator->HasActiveEncounter()' <<<"$close_engine_block" ||
+   ! grep -Fq 'coordinator->GetEncounterGroupId() != groupId' <<<"$close_engine_block" ||
+   ! grep -Fq 'coordinator->GetEncounterMapId() != mapId' <<<"$close_engine_block" ||
+   ! grep -Fq 'coordinator->GetEncounterInstanceId() != instanceId' <<<"$close_engine_block" ||
+   ! grep -Fq 'coordinator->CloseEncounter(nowMs, reason)' <<<"$close_engine_block" ||
+   ! grep -Fq 'transition.kind == EncounterTransitionKind::Ended' <<<"$close_engine_block" ||
+   ! grep -Fq 'ClosePartyCoordinatorEncounter' "$close_engine_header"; then
+    echo "::error::Engine close API must reset output, resolve only an existing active exact shard, and return the detached matching Ended transition."
+    exit 1
+fi
+if ! grep -Fq 'void TestClosePartyCoordinatorEncounterUsesExactShard()' "$close_engine_tests" ||
+   ! grep -Fq 'TestClosePartyCoordinatorEncounterUsesExactShard();' "$close_engine_tests" ||
+   ! grep -Fq 'last_partybot_left_map' "$close_engine_tests" ||
+   ! grep -Fq 'missing_shard' "$close_engine_tests" ||
+   ! grep -Fq 'wrong_instance' "$close_engine_tests" ||
+   ! grep -Fq 'duplicate_close' "$close_engine_tests"; then
+    echo "::error::Pure Engine tests must cover exact-shard close, foreign-shard isolation, missing/wrong identities, duplicate close and terminal preservation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."

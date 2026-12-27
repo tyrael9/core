@@ -107,6 +107,36 @@ bool ObservePartyCoordinatorEncounter(
     return true;
 }
 
+bool ClosePartyCoordinatorEncounter(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, char const* reason, EncounterTransition& transition)
+{
+    transition = EncounterTransition{};
+    if (!groupId || !reason || !*reason)
+        return false;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator || !coordinator->HasActiveEncounter())
+        return false;
+
+    // Require the retained active encounter identity to match the exact shard key.
+    std::uint64_t const encounterId = coordinator->GetEncounterId();
+    if (!encounterId ||
+        coordinator->GetEncounterGroupId() != groupId ||
+        coordinator->GetEncounterMapId() != mapId ||
+        coordinator->GetEncounterInstanceId() != instanceId ||
+        !coordinator->HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId))
+        return false;
+
+    transition = coordinator->CloseEncounter(nowMs, reason);
+    return transition.kind == EncounterTransitionKind::Ended &&
+        transition.encounterId == encounterId &&
+        transition.groupId == groupId &&
+        transition.mapId == mapId &&
+        transition.instanceId == instanceId;
+}
+
 bool ObservePartyCoordinatorMemberStateChanges(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     PartySnapshot const& snapshot,

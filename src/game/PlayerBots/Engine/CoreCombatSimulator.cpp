@@ -14102,6 +14102,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         tank->GetPositionZ(), tank->GetOrientation());
     partyTraceAI.SetPlayer(tank);
     partyTraceAI.m_partyCoordinator = partyTraceCoordinator;
+    partyTraceAI.m_partyCoordinatorGroupId = group->GetId();
     partyTraceAI.m_partyCoordinatorMapId = map.GetId();
     partyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
     partyTraceAI.BeginDecisionTraceTick();
@@ -14158,6 +14159,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         dps->GetPositionZ(), dps->GetOrientation());
     secondPartyTraceAI.SetPlayer(dps);
     secondPartyTraceAI.m_partyCoordinator = partyTraceCoordinator;
+    secondPartyTraceAI.m_partyCoordinatorGroupId = group->GetId();
     secondPartyTraceAI.m_partyCoordinatorMapId = map.GetId();
     secondPartyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
     secondPartyTraceAI.BeginDecisionTraceTick();
@@ -14187,7 +14189,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             traceBudgetSnapshot, traceBudgetNow, 30000);
     }
     partyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
+    partyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;
     secondPartyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
+    secondPartyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;
     if (traceBudgetCoordinatorRegistered &&
         traceBudgetStarted.kind == EncounterTransitionKind::Started)
         partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
@@ -14276,7 +14280,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             traceBudgetEnded.instanceId, traceBudgetEnded.encounterId,
             traceBudgetEnded.sequence, traceBudgetEnded.elapsedMs, traceBudgetEnded.reason);
     partyTraceAI.m_partyCoordinator = partyTraceCoordinator;
+    partyTraceAI.m_partyCoordinatorGroupId = group->GetId();
     secondPartyTraceAI.m_partyCoordinator = partyTraceCoordinator;
+    secondPartyTraceAI.m_partyCoordinatorGroupId = group->GetId();
 
     // F14: observe an ordinary Player (no CombatBotBaseAI) through fresh
     // map-thread snapshots. Damage and resurrection are real Core operations.

@@ -1478,6 +1478,32 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     if (me)
         m_partyBotEngine.InvalidateDecisionState();
 
+    // Snapshot and consume the completed Spell's trace context before calling
+    // Engine listeners below. A successful Core terminal can synchronously
+    // dispatch a continuation; its next spell_cast_attempt re-enters
+    // TraceDecision and would otherwise replace this predecessor correlation.
+    bool const matchingPendingCast = actionId &&
+        actionId == m_pendingCastTraceActionId &&
+        encounterId == m_pendingCastTraceEncounterId;
+    std::shared_ptr<PartyBotEngine::PartyCoordinator> traceCoordinator;
+    uint32 traceGroupId = 0;
+    uint32 traceMapId = 0;
+    uint32 traceInstanceId = 0;
+    uint64 traceMapBindingGeneration = 0;
+    uint32 traceElapsedAtPrepareMs = 0;
+    uint32 tracePreparedAtMs = 0;
+    if (matchingPendingCast)
+    {
+        traceCoordinator = m_pendingCastTraceCoordinator;
+        traceGroupId = m_pendingCastTraceGroupId;
+        traceMapId = m_pendingCastTraceMapId;
+        traceInstanceId = m_pendingCastTraceInstanceId;
+        traceMapBindingGeneration = m_pendingCastTraceMapBindingGeneration;
+        traceElapsedAtPrepareMs = m_pendingCastTraceElapsedAtPrepareMs;
+        tracePreparedAtMs = m_pendingCastTracePreparedAtMs;
+        ClearPendingCastTraceCorrelation();
+    }
+
     // A resurrection action owns one exact corpse reservation while the Core
     // Spell is in flight. Release only that (type,target,caster) row at terminal;
     // other Bots' and this Bot's unrelated reservations remain untouched.
@@ -1537,28 +1563,6 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
         ClearPendingDirectDamageAction();
     if (actionId && actionId == m_pendingCrowdControlActionId)
         ClearPendingCrowdControlAction();
-
-    bool const matchingPendingCast = actionId &&
-        actionId == m_pendingCastTraceActionId &&
-        encounterId == m_pendingCastTraceEncounterId;
-    std::shared_ptr<PartyBotEngine::PartyCoordinator> traceCoordinator;
-    uint32 traceGroupId = 0;
-    uint32 traceMapId = 0;
-    uint32 traceInstanceId = 0;
-    uint64 traceMapBindingGeneration = 0;
-    uint32 traceElapsedAtPrepareMs = 0;
-    uint32 tracePreparedAtMs = 0;
-    if (matchingPendingCast)
-    {
-        traceCoordinator = m_pendingCastTraceCoordinator;
-        traceGroupId = m_pendingCastTraceGroupId;
-        traceMapId = m_pendingCastTraceMapId;
-        traceInstanceId = m_pendingCastTraceInstanceId;
-        traceMapBindingGeneration = m_pendingCastTraceMapBindingGeneration;
-        traceElapsedAtPrepareMs = m_pendingCastTraceElapsedAtPrepareMs;
-        tracePreparedAtMs = m_pendingCastTracePreparedAtMs;
-        ClearPendingCastTraceCorrelation();
-    }
 
     if (!me || !m_decisionTrace.IsEnabled() || !actionId || !encounterId ||
         !matchingPendingCast || !traceCoordinator || !traceGroupId)

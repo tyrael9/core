@@ -8121,3 +8121,21 @@ if ! grep -Fq 'castResult && !m_pendingCastTraceSpellBound' <<<"$cast_trace_deci
     exit 1
 fi
 echo "[CoreBoundary] PASS: synchronous cast_result preserves prepare-bound Core terminal correlation until Spell::finish."
+
+
+# Snapshot and consume the previous Spell's trace correlation before notifying
+# Engine: a terminal listener can synchronously dispatch a continuation and
+# re-enter TraceDecision, whose next spell_cast_attempt replaces pending state.
+cast_terminal_order_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^std::uint32_t PartyBotAI::GetResurrectionSpellId()/p' "$cast_trace_host")"
+cast_terminal_prefix="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/m_partyBotEngine.NotifyCoreSpellTerminal(event);/p' "$cast_trace_host")"
+cast_terminal_snapshot_line="$(grep -nF 'bool const matchingPendingCast = actionId &&' <<<"$cast_terminal_order_block" | head -n 1 | cut -d: -f1)"
+cast_terminal_notify_line="$(grep -nF 'm_partyBotEngine.NotifyCoreSpellTerminal(event);' <<<"$cast_terminal_order_block" | head -n 1 | cut -d: -f1)"
+if [[ -z "$cast_terminal_snapshot_line" || -z "$cast_terminal_notify_line" ||
+      "$cast_terminal_snapshot_line" -ge "$cast_terminal_notify_line" ]] ||
+   ! grep -Fq 'its next spell_cast_attempt re-enters' <<<"$cast_terminal_prefix" ||
+   ! grep -Fq 'traceCoordinator = m_pendingCastTraceCoordinator;' <<<"$cast_terminal_prefix" ||
+   ! grep -Fq 'ClearPendingCastTraceCorrelation();' <<<"$cast_terminal_prefix"; then
+    echo "::error::OnSpellCastFinished must consume the previous trace correlation before Engine terminal listeners can synchronously dispatch a re-entrant continuation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core terminal trace correlation is snapshotted before re-entrant Engine continuation dispatch."

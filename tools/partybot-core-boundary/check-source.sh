@@ -8232,4 +8232,19 @@ if ! grep -Fq 'void TestClosePartyCoordinatorEncounterUsesExactShard()' "$close_
     echo "::error::Pure Engine tests must cover exact-shard close, foreign-shard isolation, missing/wrong identities, duplicate close and terminal preservation."
     exit 1
 fi
+
+# The F15 simulator Host objects retain the exact Group key whenever their
+# Coordinator pointer switches between the real Group shard and the synthetic
+# trace-budget shard. Without this, the new Engine exact-shard close correctly
+# fails closed during OnServerShutdown and the runtime marker is lost.
+close_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if [[ "$(grep -Fc 'partyTraceAI.m_partyCoordinatorGroupId = group->GetId();' "$close_simulator_source" || true)" != "2" ]] ||
+   [[ "$(grep -Fc 'secondPartyTraceAI.m_partyCoordinatorGroupId = group->GetId();' "$close_simulator_source" || true)" != "2" ]] ||
+   [[ "$(grep -Fc 'partyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;' "$close_simulator_source" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'secondPartyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;' "$close_simulator_source" || true)" != "1" ]]; then
+    echo "::error::F15 simulator Host fixtures must retain exact Group IDs across original and trace-budget Coordinator bindings."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F15 simulator shutdown fixtures retain exact Group IDs across every Coordinator binding transition."
+
 echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."

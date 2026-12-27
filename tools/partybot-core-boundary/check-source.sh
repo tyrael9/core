@@ -8277,13 +8277,8 @@ echo "[CoreBoundary] PASS: cast-trace correlation consumes the Engine-owned deta
 # Engine's detached exact-shard encounter view; no Host-side Coordinator reads.
 direct_damage_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$close_host_source")"
 crowd_control_block="$(sed -n '/^bool PartyBotAI::CanCastCrowdControl(/,/^}/p' "$close_host_source")"
-encounter_guard_blocks="$(printf '%s\\n%s\\n' "$direct_damage_block" "$crowd_control_block")"
-for forbidden_encounter_read in \\
-    'm_partyCoordinator->HasActiveEncounter(' \\
-    'm_partyCoordinator->GetEncounterId(' \\
-    'm_partyCoordinator->GetEncounterGroupId(' \\
-    'm_partyCoordinator->GetEncounterMapId(' \\
-    'm_partyCoordinator->GetEncounterInstanceId('; do
+encounter_guard_blocks="$(printf '%s\n%s\n' "$direct_damage_block" "$crowd_control_block")"
+for forbidden_encounter_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
     if grep -Fq "$forbidden_encounter_read" <<<"$encounter_guard_blocks"; then
         echo "::error::Direct-damage and crowd-control Host guards must not inspect Coordinator encounter state: $forbidden_encounter_read"
         exit 1
@@ -8292,7 +8287,11 @@ done
 if [[ "$(grep -Fc 'GetPartyCoordinatorEncounterView(' <<<"$encounter_guard_blocks" || true)" != "2" ]] ||
    ! grep -Fq 'encounter.encounterId != identity.encounterId' <<<"$direct_damage_block" ||
    ! grep -Fq 'encounter.groupId != identity.encounterGroupId' <<<"$direct_damage_block" ||
-   ! grep -Fq 'encounter.groupId != identity.actor.groupId' <<<"$crowd_control_block"; then
+   ! grep -Fq 'encounter.mapId != identity.encounterMapId' <<<"$direct_damage_block" ||
+   ! grep -Fq 'encounter.instanceId != identity.encounterInstanceId' <<<"$direct_damage_block" ||
+   ! grep -Fq 'encounter.groupId != identity.actor.groupId' <<<"$crowd_control_block" ||
+   ! grep -Fq 'encounter.mapId != identity.actor.actor.mapId' <<<"$crowd_control_block" ||
+   ! grep -Fq 'encounter.instanceId != identity.actor.actor.instanceId' <<<"$crowd_control_block"; then
     echo "::error::Direct-damage and crowd-control guards must compare detached Engine view identity exactly."
     exit 1
 fi

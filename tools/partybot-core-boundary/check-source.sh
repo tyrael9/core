@@ -8002,3 +8002,27 @@ if [[ "$member_state_call_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: non-Bot member-state sampling uses the exact active Coordinator shard and returns detached changes to Host."
+
+# Shared party heartbeat interval and sequence are Coordinator state. Route
+# mutation through Engine and require exact snapshot provenance.
+heartbeat_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+heartbeat_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+heartbeat_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+heartbeat_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+heartbeat_call_count="$(grep -Fc 'PartyBotEngine::TryBeginPartyCoordinatorHeartbeat(' "$heartbeat_host_source" || true)"
+if [[ "$heartbeat_call_count" != "1" ]] ||
+   grep -nF -- 'm_partyCoordinator->TryBeginEncounterHeartbeat(' "$heartbeat_host_source" ||
+   ! grep -Fq 'struct EncounterHeartbeat;' "$heartbeat_api_header" ||
+   ! grep -Fq 'bool TryBeginPartyCoordinatorHeartbeat(' "$heartbeat_api_header" ||
+   ! grep -Fq 'heartbeat = EncounterHeartbeat{};' "$heartbeat_api_source" ||
+   ! grep -Fq 'snapshot.groupId != groupId' "$heartbeat_api_source" ||
+   ! grep -Fq 'snapshot.mapId != mapId' "$heartbeat_api_source" ||
+   ! grep -Fq 'snapshot.instanceId != instanceId' "$heartbeat_api_source" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$heartbeat_api_source" ||
+   ! grep -Fq 'coordinator->HasActiveEncounter()' "$heartbeat_api_source" ||
+   ! grep -Fq 'coordinator->TryBeginEncounterHeartbeat(nowMs, intervalMs, heartbeat)' "$heartbeat_api_source" ||
+   ! grep -Fq 'TestTryBeginPartyCoordinatorHeartbeatUsesExactShard' "$heartbeat_test_source"; then
+    echo "::error::Party heartbeat throttle/sequence mutation must be Engine-owned, active-encounter-only, and fenced to the exact Group/Map/instance snapshot."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: party heartbeat mutation is Engine-owned and exact-shard scoped; Host keeps trace admission/output."

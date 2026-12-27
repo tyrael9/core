@@ -20,6 +20,7 @@ namespace PartyBotEngine {
 struct PartySnapshot;
 struct EncounterTransition;
 struct PartyMemberStateChange;
+struct EncounterHeartbeat;
 struct OwnerAddOwnershipSnapshotEvidence;
 struct OwnerHealReceiptSnapshotEvidence;
 namespace GroupRaid {
@@ -79,6 +80,11 @@ bool ObservePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId
 bool ObservePartyCoordinatorMemberStateChanges(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     PartySnapshot const& snapshot, std::vector<PartyMemberStateChange>& changes);
+// Begin a shared party heartbeat only for the exact active shard and snapshot.
+bool TryBeginPartyCoordinatorHeartbeat(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot const& snapshot, std::uint32_t nowMs, std::uint32_t intervalMs,
+    EncounterHeartbeat& heartbeat);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

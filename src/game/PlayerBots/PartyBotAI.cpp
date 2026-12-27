@@ -6543,7 +6543,10 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     if (heartbeatMs && m_decisionTrace.IsEnabled())
     {
         PartyBotEngine::EncounterHeartbeat heartbeat;
-        if (m_partyCoordinator->TryBeginEncounterHeartbeat(nowMs, heartbeatMs, heartbeat) &&
+        if (PartyBotEngine::TryBeginPartyCoordinatorHeartbeat(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, *snapshot, nowMs, heartbeatMs,
+                heartbeat) &&
             AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me), *m_partyCoordinator,
                 heartbeat.encounterId, heartbeat.groupId, heartbeat.mapId,
                 heartbeat.instanceId, heartbeat.elapsedMs,

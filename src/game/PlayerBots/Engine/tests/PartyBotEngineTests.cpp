@@ -6285,6 +6285,135 @@ void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
     assert(inactive && !inactive->HasActiveEncounter());
 }
 
+void TestTryBeginPartyCoordinatorHeartbeatUsesExactShard()
+{
+    std::uint32_t const groupId = 900171u;
+    std::uint32_t const otherGroupId = 900172u;
+    std::uint32_t const mapId = 77u;
+    std::uint32_t const otherMapId = 78u;
+    std::uint32_t const instanceId = 171u;
+    std::uint32_t const otherInstanceId = 172u;
+    Guid const memberGuid = 994031u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto makeSnapshot = [memberGuid](std::uint32_t snapshotGroup,
+                                     std::uint32_t snapshotMap,
+                                     std::uint32_t snapshotInstance)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = snapshotGroup;
+        snapshot.mapId = snapshotMap;
+        snapshot.instanceId = snapshotInstance;
+        snapshot.epoch = 1u;
+        PartyMemberSnapshot member;
+        member.guid = memberGuid;
+        member.online = true;
+        member.alive = true;
+        member.inCombat = true;
+        snapshot.members.push_back(member);
+        return snapshot;
+    };
+    PartySnapshot exactSnapshot = makeSnapshot(groupId, mapId, instanceId);
+    PartySnapshot otherMapSnapshot = makeSnapshot(groupId, otherMapId, instanceId);
+    PartySnapshot otherInstanceSnapshot = makeSnapshot(groupId, mapId, otherInstanceId);
+    PartySnapshot otherGroupSnapshot = makeSnapshot(otherGroupId, mapId, instanceId);
+
+    auto startEncounter = [](std::shared_ptr<PartyCoordinator> const& coordinator,
+                              PartySnapshot const& snapshot)
+    {
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+    };
+    startEncounter(exact, exactSnapshot);
+    startEncounter(otherMap, otherMapSnapshot);
+    startEncounter(otherInstance, otherInstanceSnapshot);
+    startEncounter(otherGroup, otherGroupSnapshot);
+
+    EncounterHeartbeat heartbeat;
+    assert(TryBeginPartyCoordinatorHeartbeat(
+        groupId, mapId, instanceId, exactSnapshot, 1000u, 2000u, heartbeat));
+    assert(heartbeat.encounterId == exact->GetEncounterId());
+    assert(heartbeat.sequence == 2u);
+    assert(heartbeat.groupId == groupId);
+    assert(heartbeat.mapId == mapId);
+    assert(heartbeat.instanceId == instanceId);
+    assert(heartbeat.elapsedMs == 0u);
+
+    // The shared gate suppresses a duplicate from another Bot on the same shard.
+    EncounterHeartbeat duplicate;
+    assert(!TryBeginPartyCoordinatorHeartbeat(
+        groupId, mapId, instanceId, exactSnapshot, 1000u, 2000u, duplicate));
+    assert(duplicate.encounterId == 0u && duplicate.sequence == 0u);
+
+    // The exact-shard wrapper did not consume heartbeat state in any foreign shard.
+    assert(otherMap->TryBeginEncounterHeartbeat(1000u, 2000u, duplicate));
+    assert(duplicate.sequence == 2u && duplicate.mapId == otherMapId);
+    assert(otherInstance->TryBeginEncounterHeartbeat(1000u, 2000u, duplicate));
+    assert(duplicate.sequence == 2u && duplicate.instanceId == otherInstanceId);
+    assert(otherGroup->TryBeginEncounterHeartbeat(1000u, 2000u, duplicate));
+    assert(duplicate.sequence == 2u && duplicate.groupId == otherGroupId);
+
+    auto rejectedAndCleared = [&](std::uint32_t routeGroup,
+                                  PartySnapshot const& snapshot)
+    {
+        heartbeat.encounterId = 987654u;
+        heartbeat.sequence = 123u;
+        assert(!TryBeginPartyCoordinatorHeartbeat(
+            routeGroup, mapId, instanceId, snapshot, 3000u, 2000u, heartbeat));
+        assert(heartbeat.encounterId == 0u && heartbeat.sequence == 0u);
+    };
+
+    PartySnapshot wrongGroup = exactSnapshot;
+    wrongGroup.groupId = otherGroupId;
+    rejectedAndCleared(groupId, wrongGroup);
+    PartySnapshot wrongMap = exactSnapshot;
+    wrongMap.mapId = otherMapId;
+    rejectedAndCleared(groupId, wrongMap);
+    PartySnapshot wrongInstance = exactSnapshot;
+    wrongInstance.instanceId = otherInstanceId;
+    rejectedAndCleared(groupId, wrongInstance);
+    PartySnapshot missingEpoch = exactSnapshot;
+    missingEpoch.epoch = 0u;
+    rejectedAndCleared(groupId, missingEpoch);
+    rejectedAndCleared(0u, exactSnapshot);
+
+    PartySnapshot missingShard = makeSnapshot(900173u, mapId, instanceId);
+    rejectedAndCleared(900173u, missingShard);
+
+    // Rejected attempts above do not consume or advance the exact heartbeat gate.
+    assert(TryBeginPartyCoordinatorHeartbeat(
+        groupId, mapId, instanceId, exactSnapshot, 3000u, 2000u, heartbeat));
+    assert(heartbeat.sequence == 3u);
+    assert(heartbeat.elapsedMs == 2000u);
+
+    // Interval validation remains delegated to the Coordinator's wrap-safe gate.
+    assert(!TryBeginPartyCoordinatorHeartbeat(
+        groupId, mapId, instanceId, exactSnapshot, 5000u, 0u, heartbeat));
+    assert(heartbeat.encounterId == 0u && heartbeat.sequence == 0u);
+    assert(!TryBeginPartyCoordinatorHeartbeat(
+        groupId, mapId, instanceId, exactSnapshot, 5000u, 0x80000000u, heartbeat));
+    assert(heartbeat.encounterId == 0u && heartbeat.sequence == 0u);
+
+    std::uint32_t const inactiveGroup = 900174u;
+    std::shared_ptr<PartyCoordinator> inactive =
+        PartyCoordinatorRegistry::GetOrCreate(inactiveGroup, mapId, instanceId);
+    PartySnapshot inactiveSnapshot = makeSnapshot(inactiveGroup, mapId, instanceId);
+    assert(!TryBeginPartyCoordinatorHeartbeat(
+        inactiveGroup, mapId, instanceId, inactiveSnapshot, 1000u, 2000u, heartbeat));
+    assert(heartbeat.encounterId == 0u && heartbeat.sequence == 0u);
+    assert(inactive && !inactive->HasActiveEncounter());
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -17244,6 +17373,7 @@ int main() {
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
+    TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

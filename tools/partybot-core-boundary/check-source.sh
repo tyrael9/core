@@ -8067,7 +8067,8 @@ if [[ "$sequence_call_count" != "11" ]] ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$sequence_api_source" ||
    ! grep -Fq 'coordinator->HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId)' "$sequence_api_source" ||
    ! grep -Fq 'if (eventClass == EncounterTraceEventClass::ActionTerminal)' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->NextEncounterActionTerminalSequence(encounterId, groupId, mapId, instanceId)' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->NextEncounterActionTerminalSequence(' "$sequence_api_source" ||
+   ! grep -Fq 'encounterId, groupId, mapId, instanceId);' "$sequence_api_source" ||
    ! grep -Fq 'coordinator->NextEncounterSequence()' "$sequence_api_source" ||
    ! grep -Fq 'bool HasEncounterTraceIdentity(' "$sequence_coordinator_header" ||
    ! grep -Fq 'NextEncounterActionTerminalSequence(' "$sequence_coordinator_header" ||

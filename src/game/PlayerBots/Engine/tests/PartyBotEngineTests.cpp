@@ -6511,6 +6511,97 @@ void TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal()
         EncounterTraceEventClass::Terminal) == EncounterTraceAdmission::Suppressed);
 }
 
+void TestNextPartyCoordinatorEncounterSequenceUsesExactShard()
+{
+    std::uint32_t const groupId = 900191u;
+    std::uint32_t const otherGroupId = 900192u;
+    std::uint32_t const mapId = 81u;
+    std::uint32_t const otherMapId = 82u;
+    std::uint32_t const instanceId = 191u;
+    std::uint32_t const otherInstanceId = 192u;
+    Guid const memberGuid = 994051u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto startEncounter = [memberGuid](std::shared_ptr<PartyCoordinator> const& coordinator,
+                                       std::uint32_t snapshotGroup,
+                                       std::uint32_t snapshotMap,
+                                       std::uint32_t snapshotInstance)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = snapshotGroup;
+        snapshot.mapId = snapshotMap;
+        snapshot.instanceId = snapshotInstance;
+        snapshot.epoch = 1u;
+        PartyMemberSnapshot member;
+        member.guid = memberGuid;
+        member.online = true;
+        member.alive = true;
+        member.inCombat = true;
+        snapshot.members.push_back(member);
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+        return started.encounterId;
+    };
+
+    std::uint64_t const exactEncounter =
+        startEncounter(exact, groupId, mapId, instanceId);
+    std::uint64_t const mapEncounter =
+        startEncounter(otherMap, groupId, otherMapId, instanceId);
+    std::uint64_t const instanceEncounter =
+        startEncounter(otherInstance, groupId, mapId, otherInstanceId);
+    std::uint64_t const groupEncounter =
+        startEncounter(otherGroup, otherGroupId, mapId, instanceId);
+
+    // The exact active shard advances from its encounter-start sequence only.
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter) == 2u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter) == 3u);
+
+    // An exact but stale EncounterId, invalid Group, or missing shard fails closed.
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter + 1u) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        0u, mapId, instanceId, exactEncounter) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        900193u, mapId, instanceId, 900194u) == 0u);
+
+    // A mismatched routing key may resolve another live shard, but cannot spend its sequence.
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, otherMapId, instanceId, exactEncounter) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, otherInstanceId, exactEncounter) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        otherGroupId, mapId, instanceId, exactEncounter) == 0u);
+
+    // Rejected requests did not consume any of the four independent sequences.
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter) == 4u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, otherMapId, instanceId, mapEncounter) == 2u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, otherInstanceId, instanceEncounter) == 2u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        otherGroupId, mapId, instanceId, groupEncounter) == 2u);
+
+    EncounterTransition const ended = exact->CloseEncounter(2000u, "test_close");
+    assert(ended.kind == EncounterTransitionKind::Ended);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, ended.encounterId) == 0u);
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -17472,6 +17563,7 @@ int main() {
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal();
+    TestNextPartyCoordinatorEncounterSequenceUsesExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

@@ -164,6 +164,25 @@ EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(
     return coordinator->TryAdmitEncounterTraceEvent(encounterId, eventClass);
 }
 
+std::uint32_t NextPartyCoordinatorEncounterSequence(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t encounterId)
+{
+    if (!groupId || !encounterId)
+        return 0;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator || !coordinator->HasActiveEncounter() ||
+        coordinator->GetEncounterId() != encounterId ||
+        coordinator->GetEncounterGroupId() != groupId ||
+        coordinator->GetEncounterMapId() != mapId ||
+        coordinator->GetEncounterInstanceId() != instanceId)
+        return 0;
+
+    return coordinator->NextEncounterSequence();
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

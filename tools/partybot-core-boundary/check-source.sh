@@ -8047,3 +8047,27 @@ if [[ "$trace_admission_call_count" != "4" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: trace admission is exact-shard Engine-owned; terminal trace remains available after encounter close."
+
+# Encounter sequence allocation is shared Coordinator state. Host requests a sequence
+# through Engine using the exact active Group/Map/instance/EncounterId binding.
+sequence_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+sequence_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+sequence_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+sequence_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+sequence_call_count="$(grep -Fc 'PartyBotEngine::NextPartyCoordinatorEncounterSequence(' "$sequence_host_source" || true)"
+if [[ "$sequence_call_count" != "11" ]] ||
+   grep -nE '(m_partyCoordinator->|coordinator\.)NextEncounterSequence\(' "$sequence_host_source" ||
+   ! grep -Fq 'std::uint32_t NextPartyCoordinatorEncounterSequence(' "$sequence_api_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$sequence_api_source" ||
+   ! grep -Fq 'if (!groupId || !encounterId)' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->HasActiveEncounter()' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->GetEncounterId() != encounterId' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->GetEncounterGroupId() != groupId' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->GetEncounterMapId() != mapId' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->GetEncounterInstanceId() != instanceId' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->NextEncounterSequence()' "$sequence_api_source" ||
+   ! grep -Fq 'TestNextPartyCoordinatorEncounterSequenceUsesExactShard' "$sequence_test_source"; then
+    echo "::error::Encounter sequence allocation must be Engine-owned and fenced to the exact active encounter shard."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: encounter sequence allocation is exact-shard Engine-owned; Host has no direct sequence mutation."

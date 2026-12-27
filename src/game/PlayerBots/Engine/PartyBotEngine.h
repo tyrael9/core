@@ -60,6 +60,12 @@ bool NotifyPartyCoordinatorOwnerReleased(std::uint32_t groupId, std::uint32_t ma
 bool NotifyResurrectionReservationReleased(std::uint32_t groupId, std::uint32_t mapId,
                                            std::uint32_t instanceId, std::uint64_t targetGuid,
                                            std::uint64_t ownerGuid);
+// Apply per-tick coordinator maintenance only to an already-existing exact shard.
+bool ConfigureAndPrunePartyCoordinator(std::uint32_t groupId, std::uint32_t mapId,
+                                       std::uint32_t instanceId,
+                                       std::uint32_t detailLimit,
+                                       std::uint32_t importantLimit,
+                                       std::uint32_t nowMs);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

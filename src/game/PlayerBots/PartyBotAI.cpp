@@ -6508,8 +6508,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     else
         m_controlReservationTerminalListener->SetCoordinator(m_partyCoordinator);
 
-    m_partyCoordinator->ConfigureEncounterTraceBudget(detailBudget, importantBudget);
-    m_partyCoordinator->PruneExpired(nowMs);
+    PartyBotEngine::ConfigureAndPrunePartyCoordinator(
+        m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+        m_partyCoordinatorInstanceId, detailBudget, importantBudget, nowMs);
     PartyBotEngine::PartySnapshot const* snapshot =
         PartyBotHost::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
     if (!snapshot)

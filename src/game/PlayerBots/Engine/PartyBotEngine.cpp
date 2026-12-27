@@ -71,6 +71,22 @@ bool NotifyResurrectionReservationReleased(
         ReservationType::Resurrection, targetGuid, ownerGuid);
 }
 
+bool ConfigureAndPrunePartyCoordinator(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t detailLimit, std::uint32_t importantLimit, std::uint32_t nowMs)
+{
+    if (!groupId)
+        return false;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return false;
+
+    coordinator->ConfigureEncounterTraceBudget(detailLimit, importantLimit);
+    coordinator->PruneExpired(nowMs);
+    return true;
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

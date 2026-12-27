@@ -7938,3 +7938,21 @@ if [[ "$resurrection_terminal_call_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: resurrection terminal cleanup releases only the exact Engine-owned corpse/owner reservation in the retained shard."
+
+# Per-tick Coordinator maintenance is an Engine operation, not a Host mutation.
+coordinator_maintenance_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+coordinator_maintenance_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+coordinator_maintenance_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+coordinator_maintenance_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+coordinator_maintenance_call_count="$(grep -Fc 'PartyBotEngine::ConfigureAndPrunePartyCoordinator(' "$coordinator_maintenance_host_source" || true)"
+if [[ "$coordinator_maintenance_call_count" != "1" ]] ||
+   grep -nE 'm_partyCoordinator->(ConfigureEncounterTraceBudget|PruneExpired)\(' "$coordinator_maintenance_host_source" ||
+   ! grep -Fq 'bool ConfigureAndPrunePartyCoordinator(' "$coordinator_maintenance_api_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$coordinator_maintenance_api_source" ||
+   ! grep -Fq 'coordinator->ConfigureEncounterTraceBudget(detailLimit, importantLimit);' "$coordinator_maintenance_api_source" ||
+   ! grep -Fq 'coordinator->PruneExpired(nowMs);' "$coordinator_maintenance_api_source" ||
+   ! grep -Fq 'TestConfigureAndPrunePartyCoordinatorUsesExactShard' "$coordinator_maintenance_test_source"; then
+    echo "::error::Per-tick PartyCoordinator trace-budget setup and expiry pruning must be mediated by the Engine exact-shard API."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyCoordinator trace-budget setup and expiry pruning are Engine-owned and exact-shard scoped."

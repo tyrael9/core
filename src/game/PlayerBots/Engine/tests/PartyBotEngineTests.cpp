@@ -5999,6 +5999,72 @@ void TestNotifyResurrectionReservationReleasedOnlyCleansExactShard()
         900133u, mapId, instanceId, targetGuid, ownerGuid));
 }
 
+
+void TestConfigureAndPrunePartyCoordinatorUsesExactShard()
+{
+    std::uint32_t const groupId = 900141u;
+    std::uint32_t const otherGroupId = 900142u;
+    std::uint32_t const mapId = 71u;
+    std::uint32_t const otherMapId = 72u;
+    std::uint32_t const instanceId = 141u;
+    std::uint32_t const otherInstanceId = 142u;
+    Guid const expiredTarget = 994001u;
+    Guid const liveTarget = 994002u;
+    Guid const ownerGuid = 994003u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto seedExpired = [expiredTarget, ownerGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        Reservation expired;
+        expired.type = ReservationType::Resurrection;
+        expired.targetGuid = expiredTarget;
+        expired.ownerGuid = ownerGuid;
+        expired.spellId = 2010u;
+        expired.expiresAtMs = 1500u;
+        assert(coordinator->TryReserve(expired, 1000u));
+    };
+    seedExpired(exact);
+    seedExpired(otherMap);
+    seedExpired(otherInstance);
+    seedExpired(otherGroup);
+
+    Reservation live;
+    live.type = ReservationType::Resurrection;
+    live.targetGuid = liveTarget;
+    live.ownerGuid = ownerGuid;
+    live.spellId = 2010u;
+    live.expiresAtMs = 3000u;
+    assert(exact->TryReserve(live, 1000u));
+
+    assert(ConfigureAndPrunePartyCoordinator(
+        groupId, mapId, instanceId, 0u, 0u, 1500u));
+
+    // Expiry and trace-budget configuration are applied to the exact shard only.
+    assert(exact->GetReservations().size() == 1u);
+    assert(exact->HasReservation(
+        ReservationType::Resurrection, liveTarget, 0u, 1500u));
+
+    // Foreign shard state is retained even when its identical row is now expired.
+    assert(otherMap->GetReservations().size() == 1u);
+    assert(otherInstance->GetReservations().size() == 1u);
+    assert(otherGroup->GetReservations().size() == 1u);
+
+    assert(!ConfigureAndPrunePartyCoordinator(
+        0u, mapId, instanceId, 10u, 10u, 1500u));
+    assert(!ConfigureAndPrunePartyCoordinator(
+        900143u, mapId, instanceId, 10u, 10u, 1500u));
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -16955,6 +17021,7 @@ int main() {
     TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard();
     TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
     TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
+    TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

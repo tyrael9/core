@@ -190,7 +190,8 @@ namespace
         PartyBotEngine::EncounterTraceEventClass eventClass)
     {
         PartyBotEngine::EncounterTraceAdmission const admission =
-            coordinator.TryAdmitEncounterTraceEvent(encounterId, eventClass);
+            PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(
+                groupId, mapId, instanceId, encounterId, eventClass);
         if (admission == PartyBotEngine::EncounterTraceAdmission::EmitLimitMarker)
         {
             uint32 const sequence = coordinator.NextEncounterSequence();
@@ -5733,8 +5734,9 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
             m_partyCoordinator->CloseEncounter(nowMs, "last_partybot_left_map");
         if (transition.kind == PartyBotEngine::EncounterTransitionKind::Ended &&
             m_decisionTrace.IsEnabled() &&
-            m_partyCoordinator->TryAdmitEncounterTraceEvent(
-                transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) ==
+            PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(
+                     transition.groupId, transition.mapId, transition.instanceId,
+                     transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) ==
                 PartyBotEngine::EncounterTraceAdmission::Accepted)
             m_decisionTrace.RecordEncounterBoundary(MakeDecisionTraceActor(m_decisionTrace, me), "encounter_end", transition.groupId, transition.mapId,
                 transition.instanceId, transition.encounterId, transition.sequence,
@@ -5773,8 +5775,9 @@ void PartyBotAI::OnServerShutdown()
         !m_decisionTrace.IsEnabled())
         return;
 
-    if (m_partyCoordinator->TryAdmitEncounterTraceEvent(
-            transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) !=
+    if (PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(
+                     transition.groupId, transition.mapId, transition.instanceId,
+                     transition.encounterId, PartyBotEngine::EncounterTraceEventClass::Terminal) !=
         PartyBotEngine::EncounterTraceAdmission::Accepted)
         return;
 
@@ -6332,7 +6335,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                     PartyBotEngine::EncounterTraceEventClass::Important))
                 return;
         }
-        else if (m_partyCoordinator->TryAdmitEncounterTraceEvent(
+        else if (PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(
+                     transition.groupId, transition.mapId, transition.instanceId,
                      transition.encounterId,
                      PartyBotEngine::EncounterTraceEventClass::Terminal) !=
                  PartyBotEngine::EncounterTraceAdmission::Accepted)

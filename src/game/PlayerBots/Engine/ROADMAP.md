@@ -1476,3 +1476,12 @@ PartyBotAI::UpdatePartyBotEngineShadow() no longer calls PartyCoordinator::TryBe
 The pure regression starts four active coordinators sharing the same member GUID across distinct Group/Map/instance shards. It requires the Engine route to consume only the exact shard's heartbeat sequence, confirms foreign shard heartbeat gates remain untouched, and verifies duplicate throttling, mismatch/zero/missing identity rejection, inactive-shard rejection, output reset and invalid interval rejection. Existing Coordinator tests continue to cover wrap-safe interval behavior, encounter restart and sequence semantics. The source ratchet requires exactly one Host wrapper call and forbids direct Host heartbeat mutation.
 
 **Acceptance:** pure Engine tests, Core Boundary ratchet, ARM64/Vanilla 5875 server+realm build and Trusted Core-backed simulator validation are pending.
+
+
+## 46. 2026-12-26 PT — trace-budget admission moved behind Engine (source-integrated; CI pending)
+
+PartyCoordinator::TryAdmitEncounterTraceEvent() is no longer called directly by the Host. The trace helper and the three lifecycle terminal callsites now submit Group/Map/instance identity, EncounterId and the event class to PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(). Engine resolves only the existing exact shard and delegates the unchanged admission decision. Deliberately, this API does not require an active encounter: Detail/Important admission remains Coordinator-vetoed after closure, while the one reserved Terminal event remains admissible after CloseEncounter().
+
+The pure regression exercises the exact shard's accepted Detail, one EmitLimitMarker and subsequent suppression; wrong shard keys and invalid Group/Encounter identities fail closed; three foreign shards keep their independent budgets; and the exact closed encounter can still emit one Terminal event only. The source ratchet requires all four Host callsites to use the Engine API and rejects direct Host Coordinator admission.
+
+**Acceptance:** pure Engine tests, Core Boundary ratchet, ARM64/Vanilla 5875 server+realm build and Trusted Core-backed simulator validation are pending.

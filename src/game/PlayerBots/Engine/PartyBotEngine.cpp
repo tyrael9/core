@@ -148,6 +148,22 @@ bool TryBeginPartyCoordinatorHeartbeat(
     return coordinator->TryBeginEncounterHeartbeat(nowMs, intervalMs, heartbeat);
 }
 
+EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t encounterId, EncounterTraceEventClass eventClass)
+{
+    if (!groupId || !encounterId)
+        return EncounterTraceAdmission::Suppressed;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return EncounterTraceAdmission::Suppressed;
+
+    // Do not require an active encounter: a closed encounter may still emit its one Terminal row.
+    return coordinator->TryAdmitEncounterTraceEvent(encounterId, eventClass);
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

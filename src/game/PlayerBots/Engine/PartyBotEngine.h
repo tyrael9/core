@@ -21,6 +21,8 @@ struct PartySnapshot;
 struct EncounterTransition;
 struct PartyMemberStateChange;
 struct EncounterHeartbeat;
+enum class EncounterTraceEventClass : std::uint8_t;
+enum class EncounterTraceAdmission : std::uint8_t;
 struct OwnerAddOwnershipSnapshotEvidence;
 struct OwnerHealReceiptSnapshotEvidence;
 namespace GroupRaid {
@@ -85,6 +87,10 @@ bool TryBeginPartyCoordinatorHeartbeat(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     PartySnapshot const& snapshot, std::uint32_t nowMs, std::uint32_t intervalMs,
     EncounterHeartbeat& heartbeat);
+// Admission is exact-shard routed; Terminal remains admissible after encounter close.
+EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t encounterId, EncounterTraceEventClass eventClass);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

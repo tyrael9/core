@@ -8026,3 +8026,24 @@ if [[ "$heartbeat_call_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: party heartbeat mutation is Engine-owned and exact-shard scoped; Host keeps trace admission/output."
+
+# Trace budget counters and one-shot terminal admission are shared Coordinator
+# state. Engine routes them by exact Group/Map/instance, without an active-only
+# fence so the closed encounter's reserved Terminal event remains admissible.
+trace_admission_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+trace_admission_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+trace_admission_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+trace_admission_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+trace_admission_call_count="$(grep -Fc 'PartyBotEngine::TryAdmitPartyCoordinatorTraceEvent(' "$trace_admission_host_source" || true)"
+if [[ "$trace_admission_call_count" != "4" ]] ||
+   grep -nE '(m_partyCoordinator->|coordinator\.)TryAdmitEncounterTraceEvent\(' "$trace_admission_host_source" ||
+   ! grep -Fq 'enum class EncounterTraceEventClass : std::uint8_t;' "$trace_admission_api_header" ||
+   ! grep -Fq 'enum class EncounterTraceAdmission : std::uint8_t;' "$trace_admission_api_header" ||
+   ! grep -Fq 'EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(' "$trace_admission_api_header" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$trace_admission_api_source" ||
+   ! grep -Fq 'coordinator->TryAdmitEncounterTraceEvent(encounterId, eventClass)' "$trace_admission_api_source" ||
+   ! grep -Fq 'TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal' "$trace_admission_test_source"; then
+    echo "::error::Party trace admission must be Engine-owned and exact-shard scoped without blocking the reserved post-close Terminal event."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: trace admission is exact-shard Engine-owned; terminal trace remains available after encounter close."

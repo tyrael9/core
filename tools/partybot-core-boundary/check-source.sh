@@ -8109,3 +8109,15 @@ if ! grep -Fq 'std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTr
     exit 1
 fi
 echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains prepare-time Coordinator/shard and is Map-binding fenced."
+
+
+# TraceDecision's synchronous cast_result is not Spell::finish. Once prepare
+# bound the Core Spell, preserve the pending correlation until its terminal.
+cast_trace_decision_block="$(sed -n '/^void PartyBotAI::TraceDecision(/,/^uint64 PartyBotAI::OnSpellCastPreparing(/p' "$cast_trace_host")"
+if ! grep -Fq 'castResult && !m_pendingCastTraceSpellBound' <<<"$cast_trace_decision_block" ||
+   ! grep -Fq 'if (!m_pendingCastTraceSpellBound)' <<<"$cast_trace_decision_block" ||
+   ! grep -Fq 'until OnSpellCastFinished consumes it.' <<<"$cast_trace_decision_block"; then
+    echo "::error::Synchronous cast_result must not clear a Spell-bound Core terminal correlation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: synchronous cast_result preserves prepare-bound Core terminal correlation until Spell::finish."

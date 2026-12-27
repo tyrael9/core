@@ -1296,7 +1296,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
         !m_partyCoordinator->HasActiveEncounter())
     {
-        if (castResult)
+        if (castResult && !m_pendingCastTraceSpellBound)
         {
             ClearPendingCastTraceCorrelation();
         }
@@ -1310,7 +1310,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         m_partyCoordinator->GetEncounterMapId() != mapId ||
         m_partyCoordinator->GetEncounterInstanceId() != instanceId)
     {
-        if (castResult)
+        if (castResult && !m_pendingCastTraceSpellBound)
         {
             ClearPendingCastTraceCorrelation();
         }
@@ -1360,7 +1360,8 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     if (!m_pendingCastTraceActionId ||
         m_pendingCastTraceEncounterId != encounterId)
     {
-        ClearPendingCastTraceCorrelation();
+        if (!m_pendingCastTraceSpellBound)
+            ClearPendingCastTraceCorrelation();
         return;
     }
 
@@ -1369,7 +1370,8 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
             instanceId, elapsedMs,
             PartyBotEngine::EncounterTraceEventClass::Important))
     {
-        ClearPendingCastTraceCorrelation();
+        if (!m_pendingCastTraceSpellBound)
+            ClearPendingCastTraceCorrelation();
         return;
     }
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
@@ -1380,7 +1382,10 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         encounterId, sequence, elapsedMs, m_pendingCastTraceActionId,
         targetGuid, spellId, detail, detail == SPELL_CAST_OK,
         reason ? reason : "unspecified");
-    ClearPendingCastTraceCorrelation();
+    // A synchronous adapter result is not the Core Spell terminal. Preserve
+    // the prepare-bound correlation until OnSpellCastFinished consumes it.
+    if (!m_pendingCastTraceSpellBound)
+        ClearPendingCastTraceCorrelation();
 }
 
 uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,

@@ -1489,12 +1489,14 @@ The pure regression exercises the exact shard's accepted Detail, one EmitLimitMa
 
 
 
-## 47. 2026-12-26 PT — bounded post-close Core action-terminal tracing (source-integrated; CI pending)
+
+
+## 47. 2026-12-26 PT — exact-shard delayed Core action-terminal tracing (source-integrated; CI pending)
 
 Core Spell::finish may arrive after combat has settled and CloseEncounter() has cleared the active encounter fields. This is a per-action terminal, not the one-shot encounter-level Terminal event. A separate ActionTerminal class uses a bounded per-encounter quota and sequence cursor, tied to the retained Group/Map/instance/EncounterId identity. The Coordinator preserves the last sequence while closed only for admitted ActionTerminal rows. Ordinary Detail/Important admission and sequence allocation remain active-encounter-only. A successor encounter replaces the retained identity, rejecting late callbacks from its predecessor.
 
-The Host captures the exact Coordinator shared reference, Group/Map/instance/EncounterId, encounter elapsed base, and Map binding generation while Core Spell prepare binds the action. The later finish callback no longer depends on the Host's mutable current Coordinator/Group binding: OnMapLeave may clear those while a SpellEvent is still pending. The retained reference keeps the Coordinator's weak registry entry resolvable. Before writing, finish rechecks Map/instance and binding generation, preventing a stale terminal from mutating a successor or cross-Map shard. Elapsed time is reconstructed from the prepare-time encounter offset plus wrap-safe time since prepare.
+Host captures the exact Coordinator shared reference, Group/Map/instance/EncounterId, encounter elapsed base and Map binding generation at Core Spell prepare. The finish callback consumes that immutable correlation even if OnMapLeave clears the Host's current Coordinator pointer; the shared reference keeps the weak registry entry available. It writes only if Map/instance and binding generation still match, preventing stale terminals from mutating a later detach/rebind or cross-Map shard. TraceDecision's synchronous cast_result records its adapter result but preserves a prepare-bound Spell correlation until the asynchronous Core Spell::finish callback consumes it. Elapsed time is reconstructed from the prepare-time encounter offset plus wrap-safe time since prepare.
 
-The one-shot encounter Terminal admission remains independent and unchanged. Pure Engine coverage verifies the bounded post-close action-terminal quota, distinct sequences, exact shard identity and invalidation after a successor encounter begins; the source ratchet additionally protects the Host's retained prepare-time correlation and Map-binding fence.
+The one-shot encounter Terminal admission remains independent. Pure Engine coverage verifies the bounded post-close action-terminal quota, distinct sequences, exact shard identity and invalidation after a successor encounter begins. The source ratchet additionally protects retained prepare-time Host correlation, the Map-binding fence and the synchronous-result/asynchronous-finish lifetime.
 
 **Validation:** pure Engine tests, Core Boundary ratchet, ARM64/Vanilla 5875 server+realm build and Trusted Core-backed simulator validation are pending.

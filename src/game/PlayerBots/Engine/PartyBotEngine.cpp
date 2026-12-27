@@ -87,6 +87,26 @@ bool ConfigureAndPrunePartyCoordinator(
     return true;
 }
 
+bool ObservePartyCoordinatorEncounter(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot const& snapshot, std::uint32_t nowMs, std::uint32_t settleMs,
+    EncounterTransition& transition)
+{
+    transition = EncounterTransition{};
+    if (!groupId || snapshot.groupId != groupId ||
+        snapshot.mapId != mapId || snapshot.instanceId != instanceId ||
+        !snapshot.epoch)
+        return false;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator)
+        return false;
+
+    transition = coordinator->ObserveEncounter(snapshot, nowMs, settleMs);
+    return true;
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

@@ -7956,3 +7956,26 @@ if [[ "$coordinator_maintenance_call_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyCoordinator trace-budget setup and expiry pruning are Engine-owned and exact-shard scoped."
+
+# Encounter observation mutates shared encounter state and therefore belongs
+# behind the Engine's exact-shard/value-snapshot entrypoint.
+encounter_observation_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+encounter_observation_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+encounter_observation_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+encounter_observation_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+encounter_observation_call_count="$(grep -Fc 'PartyBotEngine::ObservePartyCoordinatorEncounter(' "$encounter_observation_host_source" || true)"
+if [[ "$encounter_observation_call_count" != "1" ]] ||
+   grep -nF -- 'm_partyCoordinator->ObserveEncounter(' "$encounter_observation_host_source" ||
+   ! grep -Fq 'struct PartySnapshot;' "$encounter_observation_api_header" ||
+   ! grep -Fq 'struct EncounterTransition;' "$encounter_observation_api_header" ||
+   ! grep -Fq 'bool ObservePartyCoordinatorEncounter(' "$encounter_observation_api_header" ||
+   ! grep -Fq 'snapshot.groupId != groupId' "$encounter_observation_api_source" ||
+   ! grep -Fq 'snapshot.mapId != mapId' "$encounter_observation_api_source" ||
+   ! grep -Fq 'snapshot.instanceId != instanceId' "$encounter_observation_api_source" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$encounter_observation_api_source" ||
+   ! grep -Fq 'coordinator->ObserveEncounter(snapshot, nowMs, settleMs)' "$encounter_observation_api_source" ||
+   ! grep -Fq 'TestObservePartyCoordinatorEncounterUsesExactShard' "$encounter_observation_test_source"; then
+    echo "::error::Encounter observation must be routed through the Engine using the matching detached snapshot and exact existing Group/Map/instance shard."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: encounter observation is Engine-owned, value-only, and fenced to the exact Group/Map/instance snapshot identity."

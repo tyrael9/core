@@ -6521,7 +6521,12 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     }
 
     setSimulatorStage(12u); // complete PartySnapshot available
-    traceEncounter(m_partyCoordinator->ObserveEncounter(*snapshot, nowMs, settleMs));
+    PartyBotEngine::EncounterTransition encounterTransition;
+    if (PartyBotEngine::ObservePartyCoordinatorEncounter(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId, *snapshot, nowMs, settleMs,
+            encounterTransition))
+        traceEncounter(encounterTransition);
 
     if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
     {

@@ -6065,6 +6065,87 @@ void TestConfigureAndPrunePartyCoordinatorUsesExactShard()
         900143u, mapId, instanceId, 10u, 10u, 1500u));
 }
 
+void TestObservePartyCoordinatorEncounterUsesExactShard()
+{
+    std::uint32_t const groupId = 900151u;
+    std::uint32_t const otherGroupId = 900152u;
+    std::uint32_t const mapId = 73u;
+    std::uint32_t const otherMapId = 74u;
+    std::uint32_t const instanceId = 151u;
+    std::uint32_t const otherInstanceId = 152u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    PartySnapshot snapshot;
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    snapshot.epoch = 1u;
+    PartyMemberSnapshot member;
+    member.guid = 994011u;
+    member.online = true;
+    member.alive = true;
+    member.inCombat = true;
+    snapshot.members.push_back(member);
+
+    EncounterTransition transition;
+    assert(ObservePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, snapshot, 1000u, 30000u, transition));
+    assert(transition.kind == EncounterTransitionKind::Started);
+    assert(transition.encounterId != 0u);
+    assert(transition.groupId == groupId);
+    assert(transition.mapId == mapId);
+    assert(transition.instanceId == instanceId);
+    assert(exact->HasActiveEncounter());
+    assert(!otherMap->HasActiveEncounter());
+    assert(!otherInstance->HasActiveEncounter());
+    assert(!otherGroup->HasActiveEncounter());
+
+    // The routing key and detached snapshot must agree in every shard dimension.
+    PartySnapshot wrongGroup = snapshot;
+    wrongGroup.groupId = otherGroupId;
+    wrongGroup.epoch = 2u;
+    assert(!ObservePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, wrongGroup, 1100u, 30000u, transition));
+    assert(transition.kind == EncounterTransitionKind::None);
+
+    PartySnapshot wrongMap = snapshot;
+    wrongMap.mapId = otherMapId;
+    wrongMap.epoch = 2u;
+    assert(!ObservePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, wrongMap, 1100u, 30000u, transition));
+    assert(transition.kind == EncounterTransitionKind::None);
+
+    PartySnapshot wrongInstance = snapshot;
+    wrongInstance.instanceId = otherInstanceId;
+    wrongInstance.epoch = 2u;
+    assert(!ObservePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, wrongInstance, 1100u, 30000u, transition));
+    assert(transition.kind == EncounterTransitionKind::None);
+
+    PartySnapshot missingEpoch = snapshot;
+    missingEpoch.epoch = 0u;
+    assert(!ObservePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, missingEpoch, 1100u, 30000u, transition));
+    assert(!ObservePartyCoordinatorEncounter(
+        0u, mapId, instanceId, snapshot, 1100u, 30000u, transition));
+    assert(!ObservePartyCoordinatorEncounter(
+        900153u, mapId, instanceId, snapshot, 1100u, 30000u, transition));
+
+    // Rejected cross-shard attempts never start encounters in foreign coordinators.
+    assert(!otherMap->HasActiveEncounter());
+    assert(!otherInstance->HasActiveEncounter());
+    assert(!otherGroup->HasActiveEncounter());
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -17022,6 +17103,7 @@ int main() {
     TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
     TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
+    TestObservePartyCoordinatorEncounterUsesExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

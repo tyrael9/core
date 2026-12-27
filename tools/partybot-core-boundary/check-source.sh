@@ -8133,6 +8133,7 @@ cast_terminal_notify_line="$(grep -nF 'm_partyBotEngine.NotifyCoreSpellTerminal(
 if [[ -z "$cast_terminal_snapshot_line" || -z "$cast_terminal_notify_line" ||
       "$cast_terminal_snapshot_line" -ge "$cast_terminal_notify_line" ]] ||
    ! grep -Fq 'm_pendingCastTraceCorrelations.erase(pendingTraceIt);' <<<"$cast_terminal_order_block" ||
+   ! grep -Fq 'm_pendingCastTraceResultEngineAction == engineAction' <<<"$cast_terminal_order_block" ||
    ! grep -Fq 'traceCoordinator = pendingTrace.coordinator;' <<<"$cast_terminal_order_block"; then
     echo "::error::OnSpellCastFinished must consume only its exact trace row before re-entrant Engine continuation dispatch."
     exit 1

@@ -1546,12 +1546,13 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     uint32 tracePreparedAtMs = 0;
     if (matchingPendingCast)
     {
-        // Consume only this exact (EncounterId, ActionId) row before notifying
+        // Consume only this exact (EncounterId, ActionId, source) row before notifying
         // Engine listeners; a continuation may re-enter and start another cast.
         pendingTrace = std::move(pendingTraceIt->second);
         m_pendingCastTraceCorrelations.erase(pendingTraceIt);
         if (m_pendingCastTraceResultActionId == actionId &&
-            m_pendingCastTraceResultEncounterId == encounterId)
+            m_pendingCastTraceResultEncounterId == encounterId &&
+            m_pendingCastTraceResultEngineAction == engineAction)
         {
             m_pendingCastTraceResultActionId = 0;
             m_pendingCastTraceResultEncounterId = 0;

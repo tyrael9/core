@@ -42848,6 +42848,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     EncounterTransition const engineTraceEncounter =
         coordinator->ObserveEncounter(snapshot, engineActionNowMs, 30000);
     engineActionAI.m_partyCoordinator = coordinator;
+    engineActionAI.m_partyCoordinatorGroupId = snapshot.groupId;
     engineActionAI.m_partyCoordinatorMapId = map.GetId();
     engineActionAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
     engineActionAI.BeginDecisionTraceTick();

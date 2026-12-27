@@ -8156,6 +8156,7 @@ if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' "$cast_trace_simulator" |
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' "$cast_trace_simulator" ||
    ! grep -Fq 'traceCoordinatorRegistered' "$cast_trace_simulator" ||
    ! grep -Fq 'traceEncounterStarted' "$cast_trace_simulator" ||
+   ! grep -Fq 'snapshot.groupId = 3;' <<<"$(sed -n '/bool RunEngineCorePlayerSpellHealSmokeTest(/,/^}/p' "$cast_trace_simulator")" ||
    grep -Fq 'std::shared_ptr<PartyCoordinator> coordinator(new PartyCoordinator());' <<<"$(sed -n '/bool RunEngineCorePlayerSpellHealSmokeTest(/,/^}/p' "$cast_trace_simulator")"; then
     echo "::error::Engine Spell terminal simulator must use and verify the exact registered Coordinator shard required by Engine admission/sequence routing."
     exit 1

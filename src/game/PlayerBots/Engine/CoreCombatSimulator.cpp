@@ -42814,7 +42814,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     PartySnapshot snapshot;
     // This fixture exercises Engine-owned exact-shard trace routing. Give it
     // a reserved synthetic Group key so it cannot alias a live Group's shard.
-    snapshot.groupId = 0x80000000u | (map.GetInstanceId() & 0x7fffffffu);
+    snapshot.groupId = 3;
     snapshot.mapId = map.GetId();
     snapshot.instanceId = map.GetInstanceId();
     snapshot.epoch = 3;

@@ -3966,13 +3966,21 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
         return reject(ActionResult::Impossible,
                       "move_point_live_actor_or_destination_invalid");
 
+    std::uint32_t const mapId = map->GetId();
+    std::uint32_t const instanceId = map->GetInstanceId();
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
     if (!identity.encounterActive || !identity.encounterId ||
         identity.encounterMapId != actorIdentity.mapId ||
         identity.encounterInstanceId != actorIdentity.instanceId ||
-        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
-        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId ||
+        !m_partyCoordinator || m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            WorldTimer::getMSTime(), encounter) ||
+        encounter.encounterId != identity.encounterId ||
+        encounter.groupId != m_partyCoordinatorGroupId ||
+        encounter.mapId != identity.encounterMapId ||
+        encounter.instanceId != identity.encounterInstanceId ||
         m_activeEngineActionId != identity.actionId ||
         m_activeEngineActionEncounterId != identity.encounterId ||
         m_activeEngineActionTargetGuid != 0 ||
@@ -5101,13 +5109,22 @@ bool PartyBotAI::BindPointMovementRequest(
         m_pendingPointMovementRequests.size() >= 16 ||
         m_pendingPointMovementRequests.find(requestIdentity) !=
             m_pendingPointMovementRequests.end() ||
-        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
-        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId ||
         identity.encounterMapId != map->GetId() ||
         identity.encounterInstanceId != map->GetInstanceId() ||
         !me->IsInWorld() || !me->IsAlive())
+        return false;
+
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
+    if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
+        m_partyCoordinatorInstanceId != map->GetInstanceId() ||
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId,
+            map->GetId(), map->GetInstanceId(), WorldTimer::getMSTime(),
+            encounter) ||
+        encounter.encounterId != identity.encounterId ||
+        encounter.groupId != m_partyCoordinatorGroupId ||
+        encounter.mapId != identity.encounterMapId ||
+        encounter.instanceId != identity.encounterInstanceId)
         return false;
 
     PendingPointMovementRequest request;
@@ -5152,11 +5169,20 @@ bool PartyBotAI::OwnsPointMovementRequest(
         !identity.requestIdentity || !identity.pointId ||
         !identity.encounterActive || !identity.encounterId ||
         identity.encounterMapId != actorIdentity.mapId ||
-        identity.encounterInstanceId != actorIdentity.instanceId ||
-        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
-        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId)
+        identity.encounterInstanceId != actorIdentity.instanceId)
+        return false;
+
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
+    if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
+        m_partyCoordinatorInstanceId != map->GetInstanceId() ||
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId,
+            map->GetId(), map->GetInstanceId(), WorldTimer::getMSTime(),
+            encounter) ||
+        encounter.encounterId != identity.encounterId ||
+        encounter.groupId != m_partyCoordinatorGroupId ||
+        encounter.mapId != identity.encounterMapId ||
+        encounter.instanceId != identity.encounterInstanceId)
         return false;
 
     auto const it = m_pendingPointMovementRequests.find(identity.requestIdentity);

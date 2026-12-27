@@ -8297,6 +8297,27 @@ if [[ "$(grep -Fc 'GetPartyCoordinatorEncounterView(' <<<"$encounter_guard_block
 fi
 echo "[CoreBoundary] PASS: direct-damage and crowd-control Host guards consume detached exact-shard encounter identity."
 
+# Move-point Host preflight/binding/ownership consumes the detached Engine encounter view.
+move_point_inspect_block="$(sed -n '/^PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(/,/^}/p' "$close_host_source")"
+move_point_bind_block="$(sed -n '/^bool PartyBotAI::BindPointMovementRequest(/,/^}/p' "$close_host_source")"
+move_point_owns_block="$(sed -n '/^bool PartyBotAI::OwnsPointMovementRequest(/,/^}/p' "$close_host_source")"
+move_point_guard_blocks="$(printf '%s\n%s\n%s\n' "$move_point_inspect_block" "$move_point_bind_block" "$move_point_owns_block")"
+for forbidden_move_point_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
+    if grep -Fq "$forbidden_move_point_read" <<<"$move_point_guard_blocks"; then
+        echo "::error::Move-point Host guards must not inspect Coordinator encounter state: $forbidden_move_point_read"
+        exit 1
+    fi
+done
+if [[ "$(grep -Fc 'GetPartyCoordinatorEncounterView(' <<<"$move_point_guard_blocks" || true)" != "3" ]] ||
+   [[ "$(grep -Fc 'encounter.groupId != m_partyCoordinatorGroupId' <<<"$move_point_guard_blocks" || true)" != "3" ]] ||
+   [[ "$(grep -Fc 'encounter.encounterId != identity.encounterId' <<<"$move_point_guard_blocks" || true)" != "3" ]] ||
+   [[ "$(grep -Fc 'encounter.mapId != identity.encounterMapId' <<<"$move_point_guard_blocks" || true)" != "3" ]] ||
+   [[ "$(grep -Fc 'encounter.instanceId != identity.encounterInstanceId' <<<"$move_point_guard_blocks" || true)" != "3" ]]; then
+    echo "::error::All three move-point Host guards must validate the detached exact-shard Group/Map/instance/encounter identity."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: move-point inspect/bind/ownership guards consume detached exact-shard encounter identity."
+
 echo "[CoreBoundary] PASS: F15 simulator shutdown fixtures retain exact Group IDs across every Coordinator binding transition."
 
 echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."

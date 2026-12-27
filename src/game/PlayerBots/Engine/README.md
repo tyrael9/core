@@ -428,3 +428,10 @@ This is a read-ownership slice only. No combat decision, trace admission budget,
 The final Host-side active-encounter reads in `StartDirectDamage()` and `CanCastCrowdControl()` now use `GetPartyCoordinatorEncounterView()`. Both retain their existing action/actor/assignment checks and compare the detached encounter ID plus exact Group/Map/instance identity against the command identity before continuing. The Engine API remains fail-closed on absent, stale, inactive or wrong-object shards.
 
 The Core Boundary ratchet now forbids direct Coordinator encounter getters in these two Host guards and requires both detached-view calls plus the exact identity comparisons. This is a read-ownership refactor only: Core target/Spell legality, damage/CC policy, reservations, assignment authority, callback ordering and Bot lifecycle are unchanged. CI pending.
+
+
+## 51. 2026-12-27 PT — point-movement Host guards use detached Engine encounter view (source-integrated; CI pending)
+
+The final Host-side Coordinator encounter reads in `InspectMovePoint()`, `BindPointMovementRequest()` and `OwnsPointMovementRequest()` now consume `GetPartyCoordinatorEncounterView()`. Each path resolves the retained Group/Map/instance shard and checks the detached encounter ID and exact Group/Map/instance identity before admitting, binding or retaining a point-movement request. Existing live Player/Map, movement-generator, cast, request-count, request-identity, Map-lifetime and Player-binding checks remain in Host.
+
+The Core Boundary ratchet forbids direct Coordinator encounter getters in these three methods and requires all three detached-view lookups plus exact identity checks. This is an ownership refactor only; movement candidate policy, point geometry, cancellation/expiry behavior and request lifecycle are unchanged. CI pending.

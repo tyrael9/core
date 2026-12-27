@@ -8148,3 +8148,16 @@ if ! grep -Fq 'engineActionAI.m_pendingCastTraceCorrelations.empty()' "$cast_tra
     exit 1
 fi
 echo "[CoreBoundary] PASS: Core-backed simulator validates keyed cast-trace cleanup and does not reference the removed single-slot state."
+
+# The Engine trace API resolves Coordinator shards only through the exact-shard
+# registry. Keep the delayed-terminal simulator fixture registered; a local
+# make_shared Coordinator proves listener delivery but cannot prove trace routing.
+if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' "$cast_trace_simulator" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' "$cast_trace_simulator" ||
+   ! grep -Fq 'traceCoordinatorRegistered' "$cast_trace_simulator" ||
+   ! grep -Fq 'traceEncounterStarted' "$cast_trace_simulator" ||
+   grep -Fq 'std::shared_ptr<PartyCoordinator> coordinator(new PartyCoordinator());' <<<"$(sed -n '/bool RunEngineCorePlayerSpellHealSmokeTest(/,/^}/p' "$cast_trace_simulator")"; then
+    echo "::error::Engine Spell terminal simulator must use and verify the exact registered Coordinator shard required by Engine admission/sequence routing."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: delayed Core action-terminal fixture uses the exact registered Coordinator shard required by Engine routing."

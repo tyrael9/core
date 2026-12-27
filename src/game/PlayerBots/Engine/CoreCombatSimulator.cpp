@@ -42812,7 +42812,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     uint32 const manaBefore = healer->GetPower(POWER_MANA);
 
     PartySnapshot snapshot;
-    snapshot.groupId = 3;
+    // This fixture exercises Engine-owned exact-shard trace routing. Give it
+    // a reserved synthetic Group key so it cannot alias a live Group's shard.
+    snapshot.groupId = 0x80000000u | (map.GetInstanceId() & 0x7fffffffu);
     snapshot.mapId = map.GetId();
     snapshot.instanceId = map.GetInstanceId();
     snapshot.epoch = 3;
@@ -42843,10 +42845,37 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     patientMember.isMainTank = true;
     snapshot.members.push_back(patientMember);
 
-    std::shared_ptr<PartyCoordinator> coordinator(new PartyCoordinator());
+    // Engine trace admission resolves through PartyCoordinatorRegistry. A
+    // standalone shared_ptr would let the Core listener run but make every
+    // exact-shard trace admission fail closed at GetExisting().
+    std::shared_ptr<PartyCoordinator> coordinator =
+        PartyCoordinatorRegistry::GetOrCreate(
+            snapshot.groupId, map.GetId(), map.GetInstanceId());
+    bool const traceCoordinatorRegistered = coordinator &&
+        PartyCoordinatorRegistry::GetExisting(
+            snapshot.groupId, map.GetId(), map.GetInstanceId()) == coordinator;
+    if (!traceCoordinatorRegistered)
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Engine Spell trace fixture could not register its exact Coordinator shard.");
+        healerSession.LogoutPlayer(false);
+        healer = nullptr;
+        bool const patientCleaned = DestroySimulatorActor(map, patient);
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+            "[PartyBotSimulator] Engine Spell trace fixture early cleanup: patient=%u.",
+            patientCleaned ? 1u : 0u);
+        return false;
+    }
     coordinator->ConfigureEncounterTraceBudget(32, 16);
     EncounterTransition const engineTraceEncounter =
         coordinator->ObserveEncounter(snapshot, engineActionNowMs, 30000);
+    bool const traceEncounterStarted =
+        engineTraceEncounter.kind == EncounterTransitionKind::Started &&
+        coordinator->HasActiveEncounter() &&
+        coordinator->GetEncounterId() == engineTraceEncounter.encounterId &&
+        coordinator->GetEncounterGroupId() == snapshot.groupId &&
+        coordinator->GetEncounterMapId() == map.GetId() &&
+        coordinator->GetEncounterInstanceId() == map.GetInstanceId();
     engineActionAI.m_partyCoordinator = coordinator;
     engineActionAI.m_partyCoordinatorGroupId = snapshot.groupId;
     engineActionAI.m_partyCoordinatorMapId = map.GetId();
@@ -42896,8 +42925,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     engine.ExecuteSelected(context, report);
     ActionId const engineActionId = report.selectedIndices.empty() ? 0 :
         report.candidates[report.selectedIndices[0]].actionId;
-    bool const engineActionTraceSetup = engineTraceEncounter.kind ==
-        EncounterTransitionKind::Started && engineActionAI.m_decisionTrace.IsEnabled() &&
+    bool const engineActionTraceSetup = traceCoordinatorRegistered &&
+        traceEncounterStarted && engineActionAI.m_decisionTrace.IsEnabled() &&
         engineActionId != 0;
 
     bool const accepted = !report.selectedIndices.empty() &&
@@ -43952,7 +43981,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     bool const cleaned = playerCleaned && patientCleaned;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] Engine Player spell/heal: known=%u selected=%u accepted=%u pending=%u gcd=%u castResult=%u manaAtAccept=%u>%u manaAtFinish=%u>%u lastManaUse=%u health=%u>%u completed=%u engineActionTrace=%u decisionSummaryTrace=%u candidateDetailTrace=%u candidateRows=%u actionId=%llu continuationResult=%u coreTerminal=%u continuationWaiters=%zu pendingBeforeDispatch=%zu dispatchSelected=%zu dispatchExecuted=%zu dispatchRejected=%zu dispatchStale=%zu continuationExecuted=%u continuationEnqueued=%u continuationDispatched=%u cleanup=%u.",
+             "[PartyBotSimulator] Engine Player spell/heal: known=%u selected=%u accepted=%u pending=%u gcd=%u castResult=%u manaAtAccept=%u>%u manaAtFinish=%u>%u lastManaUse=%u health=%u>%u completed=%u traceShardRegistered=%u traceEncounterStarted=%u engineActionTrace=%u decisionSummaryTrace=%u candidateDetailTrace=%u candidateRows=%u actionId=%llu continuationResult=%u coreTerminal=%u continuationWaiters=%zu pendingBeforeDispatch=%zu dispatchSelected=%zu dispatchExecuted=%zu dispatchRejected=%zu dispatchStale=%zu continuationExecuted=%u continuationEnqueued=%u continuationDispatched=%u cleanup=%u.",
              1u, selected ? 1u : 0u, accepted ? 1u : 0u,
              healAction->WasCastPendingAfterAccept() ? 1u : 0u,
              healAction->HadGcdAfterAccept() ? 1u : 0u,
@@ -43961,6 +43990,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
              coreManaSpendObserved ? 1u : 0u,
              healthBefore, healthAfter,
              completed ? 1u : 0u,
+             traceCoordinatorRegistered ? 1u : 0u,
+             traceEncounterStarted ? 1u : 0u,
              engineActionTracePassed ? 1u : 0u,
              decisionSummaryTracePassed ? 1u : 0u,
              candidateDetailTracePassed ? 1u : 0u,
@@ -43974,7 +44005,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
              f34ContinuationExecutionCount, continuationEnqueued ? 1u : 0u,
              continuationDispatched ? 1u : 0u, cleaned ? 1u : 0u);
 
-    if (!registered || !continuationActionRegistered || !selected || !accepted || !completed ||
+    if (!registered || !continuationActionRegistered || !traceCoordinatorRegistered ||
+        !traceEncounterStarted || !selected || !accepted || !completed ||
         !engineActionTracePassed || !coreSpellTerminalPassed || !continuationEnqueued ||
         !continuationDispatched || !f35MultiDependencyDispatched ||
         !f35MultiCoreTerminalsPassed || !f35AlternativeGroupPassed ||

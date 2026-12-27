@@ -8091,62 +8091,49 @@ fi
 echo "[CoreBoundary] PASS: ordinary sequences remain active/exact-shard; delayed Core Spell terminals use a bounded retained-identity route; Host has no direct sequence mutation."
 
 
-# Delayed Core cast terminal traces use the prepare-time exact shard, not a
-# mutable current PartyBotAI binding. Retain the Coordinator to keep the weak
-# registry entry alive, and fence terminal writes with Map binding generation.
+# Delayed Core cast terminal traces are retained per (EncounterId, ActionId),
+# not in a single mutable slot shared by multiple asynchronous root Spells.
 cast_trace_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 cast_trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 cast_trace_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_trace_host")"
 cast_trace_finish_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$cast_trace_host")"
-if ! grep -Fq 'std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTraceCoordinator;' "$cast_trace_header" ||
-   ! grep -Fq 'm_pendingCastTraceMapBindingGeneration' "$cast_trace_header" ||
-   ! grep -Fq 'CapturePendingCastTraceCorrelation();' <<<"$cast_trace_prepare_block" ||
-   ! grep -Fq 'traceCoordinator = m_pendingCastTraceCoordinator;' <<<"$cast_trace_finish_block" ||
+cast_trace_clear_block="$(sed -n '/^void PartyBotAI::ClearPendingCastTraceCorrelation(/,/^}/p' "$cast_trace_host")"
+if ! grep -Fq 'std::map<std::pair<uint64, uint64>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;' "$cast_trace_header" ||
+   ! grep -Fq 'mapBindingGeneration = 0;' "$cast_trace_header" ||
+   ! grep -Fq 'CapturePendingCastTraceCorrelation(PendingCastTraceCorrelation& correlation);' "$cast_trace_header" ||
+   ! grep -Fq 'CapturePendingCastTraceCorrelation(pendingTrace->second);' <<<"$cast_trace_prepare_block" ||
+   ! grep -Fq 'traceCoordinator = pendingTrace.coordinator;' <<<"$cast_trace_finish_block" ||
    ! grep -Fq 'me->GetMapBindingGeneration() != traceMapBindingGeneration' <<<"$cast_trace_finish_block" ||
    grep -Fq '!m_partyCoordinator || !m_partyCoordinatorGroupId' <<<"$cast_trace_finish_block" ||
-   ! grep -Fq 'ClearPendingCastTraceCorrelation();' "$cast_trace_host"; then
-    echo "::error::Delayed Core cast terminal trace must retain its exact prepare-time Coordinator/shard and reject stale Map bindings."
+   ! grep -Fq 'std::make_pair(event.encounterId, event.actionId)' "$cast_trace_host" ||
+   ! grep -Fq 'it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound' <<<"$cast_trace_clear_block"; then
+    echo "::error::Delayed Core cast terminal trace must retain an exact per-action Coordinator/shard snapshot and reject stale Map bindings."
     exit 1
 fi
-echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains prepare-time Coordinator/shard and is Map-binding fenced."
+echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains keyed prepare-time Coordinator/shard and is Map-binding fenced."
 
-
-# TraceDecision's synchronous cast_result is not Spell::finish. Once prepare
-# bound the Core Spell, preserve the pending correlation until its terminal.
+# A new synchronous cast attempt may retire only its own unbound attempt; it
+# must not clear an earlier root Spell awaiting its asynchronous Core terminal.
 cast_trace_decision_block="$(sed -n '/^void PartyBotAI::TraceDecision(/,/^uint64 PartyBotAI::OnSpellCastPreparing(/p' "$cast_trace_host")"
-if ! grep -Fq 'castResult && !m_pendingCastTraceSpellBound' <<<"$cast_trace_decision_block" ||
-   ! grep -Fq 'if (!m_pendingCastTraceSpellBound)' <<<"$cast_trace_decision_block" ||
-   ! grep -Fq 'until OnSpellCastFinished consumes it.' <<<"$cast_trace_decision_block"; then
-    echo "::error::Synchronous cast_result must not clear a Spell-bound Core terminal correlation."
+if ! grep -Fq 'm_pendingCastTraceCorrelations[std::make_pair(encounterId, actionId)]' <<<"$cast_trace_decision_block" ||
+   ! grep -Fq 'm_pendingCastTraceResultActionId' <<<"$cast_trace_decision_block" ||
+   ! grep -Fq 'A Spell-bound row survives until its own Core finish.' <<<"$cast_trace_clear_block" ||
+   ! grep -Fq 'if (it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound)' <<<"$cast_trace_clear_block"; then
+    echo "::error::Concurrent cast attempts must preserve earlier Spell-bound correlations while pairing each synchronous result independently."
     exit 1
 fi
-echo "[CoreBoundary] PASS: synchronous cast_result preserves prepare-bound Core terminal correlation until Spell::finish."
+echo "[CoreBoundary] PASS: concurrent cast attempts preserve each Spell-bound correlation by EncounterId/ActionId."
 
-
-# Snapshot and consume the previous Spell's trace correlation before notifying
-# Engine: a terminal listener can synchronously dispatch a continuation and
-# re-enter TraceDecision, whose next spell_cast_attempt replaces pending state.
+# Snapshot and consume exactly the finishing Spell's row before notifying Engine:
+# a successful listener may synchronously dispatch a continuation and re-enter.
 cast_terminal_order_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^std::uint32_t PartyBotAI::GetResurrectionSpellId()/p' "$cast_trace_host")"
-cast_terminal_prefix="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/m_partyBotEngine.NotifyCoreSpellTerminal(event);/p' "$cast_trace_host")"
-cast_terminal_snapshot_line="$(grep -nF 'bool const matchingPendingCast = actionId &&' <<<"$cast_terminal_order_block" | head -n 1 | cut -d: -f1)"
+cast_terminal_snapshot_line="$(grep -nF 'pendingTrace = std::move(pendingTraceIt->second);' <<<"$cast_terminal_order_block" | head -n 1 | cut -d: -f1)"
 cast_terminal_notify_line="$(grep -nF 'm_partyBotEngine.NotifyCoreSpellTerminal(event);' <<<"$cast_terminal_order_block" | head -n 1 | cut -d: -f1)"
 if [[ -z "$cast_terminal_snapshot_line" || -z "$cast_terminal_notify_line" ||
       "$cast_terminal_snapshot_line" -ge "$cast_terminal_notify_line" ]] ||
-   ! grep -Fq 'its next spell_cast_attempt re-enters' <<<"$cast_terminal_prefix" ||
-   ! grep -Fq 'traceCoordinator = m_pendingCastTraceCoordinator;' <<<"$cast_terminal_prefix" ||
-   ! grep -Fq 'ClearPendingCastTraceCorrelation();' <<<"$cast_terminal_prefix"; then
-    echo "::error::OnSpellCastFinished must consume the previous trace correlation before Engine terminal listeners can synchronously dispatch a re-entrant continuation."
+   ! grep -Fq 'm_pendingCastTraceCorrelations.erase(pendingTraceIt);' <<<"$cast_terminal_order_block" ||
+   ! grep -Fq 'traceCoordinator = pendingTrace.coordinator;' <<<"$cast_terminal_order_block"; then
+    echo "::error::OnSpellCastFinished must consume only its exact trace row before re-entrant Engine continuation dispatch."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Core terminal trace correlation is snapshotted before re-entrant Engine continuation dispatch."
-
-# Engine-backed casts must mark the trace correlation Spell-bound before the
-# synchronous Engine action-result observer runs and prunes unbound attempts.
-engine_trace_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_trace_host")"
-engine_trace_bind_block="$(sed -n '/if (m_pendingCastTraceActionId == m_activeEngineActionId &&/,/CapturePendingCastTraceCorrelation();/p' <<<"$engine_trace_prepare_block")"
-if ! grep -Fq 'm_pendingCastTraceSpellBound = true;' <<<"$engine_trace_bind_block" ||
-   ! grep -Fq 'CapturePendingCastTraceCorrelation();' <<<"$engine_trace_bind_block"; then
-    echo "::error::Engine Spell prepare must retain its trace correlation through synchronous action-result delivery until Core Spell::finish."
-    exit 1
-fi
-echo "[CoreBoundary] PASS: Engine Spell prepare marks the matching trace correlation Spell-bound before action-result cleanup."
+echo "[CoreBoundary] PASS: Core terminal trace consumes its exact keyed correlation before re-entrant Engine continuation dispatch."

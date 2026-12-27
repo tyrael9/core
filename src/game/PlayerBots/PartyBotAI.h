@@ -36,6 +36,22 @@ class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionOb
 {
 public:
 
+    struct PendingCastTraceCorrelation
+    {
+        uint64 actionId = 0;
+        uint64 encounterId = 0;
+        uint64 targetGuid = 0;
+        uint32 spellId = 0;
+        bool spellBound = false;
+        std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator;
+        uint32 groupId = 0;
+        uint32 mapId = 0;
+        uint32 instanceId = 0;
+        uint64 mapBindingGeneration = 0;
+        uint32 elapsedAtPrepareMs = 0;
+        uint32 preparedAtMs = 0;
+    };
+
     PartyBotAI(Player* pLeader, Player* pClone, CombatBotRoles role, uint8 race, uint8 class_, uint8 level, uint32 mapId, uint32 instanceId, float x, float y, float z, float o)
         : CombatBotBaseAI(), m_race(race), m_class(class_), m_level(level), m_mapId(mapId), m_instanceId(instanceId), m_x(x), m_y(y), m_z(z), m_o(o)
     {
@@ -75,8 +91,8 @@ public:
                              uint32 spellId, uint64 targetGuid,
                              bool success, bool interrupted, bool engineAction,
                              bool hasTargetMissCondition, uint8 targetMissCondition);
-    void CapturePendingCastTraceCorrelation();
-    void ClearPendingCastTraceCorrelation() const;
+    void CapturePendingCastTraceCorrelation(PendingCastTraceCorrelation& correlation);
+    void ClearPendingCastTraceCorrelation(uint64 actionId = 0, uint64 encounterId = 0) const;
     PartyBotEngine::ItemUseId OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
     PartyBotEngine::ItemUseChildId OnItemUseChildPreparing(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex,
@@ -394,24 +410,18 @@ public:
     uint32 m_simulatorLegacyPolicyDispatchCount = 0;
     uint32 m_simulatorEngineDecisionCycleCount = 0;
     uint32 m_simulatorEngineCandidateCount = 0;
-    mutable uint64 m_pendingCastTraceActionId = 0;
+    // One trace row per in-flight root Spell; a later action attempt must not
+    // overwrite an earlier action's delayed Core finish correlation.
+    mutable std::map<std::pair<uint64, uint64>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;
+    // The currently executing CastSpell attempt/result pair is synchronous;
+    // completed Spell correlations remain independently keyed above.
+    mutable uint64 m_pendingCastTraceResultActionId = 0;
+    mutable uint64 m_pendingCastTraceResultEncounterId = 0;
     uint64 m_activeEngineActionId = 0;
     uint64 m_activeEngineActionEncounterId = 0;
     uint64 m_activeEngineActionTargetGuid = 0;
     uint32 m_activeEngineActionSpellId = 0;
     bool m_activeEngineActionSpellBound = false;
-    mutable uint64 m_pendingCastTraceEncounterId = 0;
-    mutable uint64 m_pendingCastTraceTargetGuid = 0;
-    mutable uint32 m_pendingCastTraceSpellId = 0;
-    mutable bool m_pendingCastTraceSpellBound = false;
-    // Keep the exact prepare-time shard alive through asynchronous Core finish.
-    mutable std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTraceCoordinator;
-    mutable uint32 m_pendingCastTraceGroupId = 0;
-    mutable uint32 m_pendingCastTraceMapId = 0;
-    mutable uint32 m_pendingCastTraceInstanceId = 0;
-    mutable uint64 m_pendingCastTraceMapBindingGeneration = 0;
-    mutable uint32 m_pendingCastTraceElapsedAtPrepareMs = 0;
-    mutable uint32 m_pendingCastTracePreparedAtMs = 0;
     // Prevent duplicate direct-damage dispatch while awaiting its Core terminal.
     uint64 m_pendingDirectDamageActionId = 0;
     // Group/Raid execution correlation captured before the Core cast is started.

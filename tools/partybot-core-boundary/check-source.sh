@@ -8048,26 +8048,43 @@ if [[ "$trace_admission_call_count" != "4" ]] ||
 fi
 echo "[CoreBoundary] PASS: trace admission is exact-shard Engine-owned; terminal trace remains available after encounter close."
 
-# Encounter sequence allocation is shared Coordinator state. Host requests a sequence
-# through Engine using the exact active Group/Map/instance/EncounterId binding.
+# Encounter sequence allocation is shared Coordinator state. Ordinary trace
+# rows require the active exact shard; delayed Core Spell terminals use a
+# bounded ActionTerminal budget tied to the retained last encounter identity.
 sequence_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 sequence_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+sequence_coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
+sequence_coordinator_source="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.cpp"
 sequence_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 sequence_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+sequence_terminal_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$sequence_host_source")"
+sequence_close_block="$(sed -n '/^EncounterTransition PartyCoordinator::CloseEncounter/,/^}/p' "$sequence_coordinator_source")"
 sequence_call_count="$(grep -Fc 'PartyBotEngine::NextPartyCoordinatorEncounterSequence(' "$sequence_host_source" || true)"
 if [[ "$sequence_call_count" != "11" ]] ||
    grep -nE '(m_partyCoordinator->|coordinator\.)NextEncounterSequence\(' "$sequence_host_source" ||
    ! grep -Fq 'std::uint32_t NextPartyCoordinatorEncounterSequence(' "$sequence_api_header" ||
+   ! grep -Fq 'EncounterTraceEventClass eventClass)' "$sequence_api_header" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$sequence_api_source" ||
-   ! grep -Fq 'if (!groupId || !encounterId)' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->HasActiveEncounter()' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->GetEncounterId() != encounterId' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->GetEncounterGroupId() != groupId' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->GetEncounterMapId() != mapId' "$sequence_api_source" ||
-   ! grep -Fq 'coordinator->GetEncounterInstanceId() != instanceId' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId)' "$sequence_api_source" ||
+   ! grep -Fq 'if (eventClass == EncounterTraceEventClass::ActionTerminal)' "$sequence_api_source" ||
+   ! grep -Fq 'coordinator->NextEncounterActionTerminalSequence(encounterId, groupId, mapId, instanceId)' "$sequence_api_source" ||
    ! grep -Fq 'coordinator->NextEncounterSequence()' "$sequence_api_source" ||
-   ! grep -Fq 'TestNextPartyCoordinatorEncounterSequenceUsesExactShard' "$sequence_test_source"; then
-    echo "::error::Encounter sequence allocation must be Engine-owned and fenced to the exact active encounter shard."
+   ! grep -Fq 'bool HasEncounterTraceIdentity(' "$sequence_coordinator_header" ||
+   ! grep -Fq 'NextEncounterActionTerminalSequence(' "$sequence_coordinator_header" ||
+   ! grep -Fq 'ActionTerminal,' "$sequence_coordinator_header" ||
+   ! grep -Fq 'm_traceBudgetGroupId = snapshot.groupId;' "$sequence_coordinator_source" ||
+   ! grep -Fq 'm_traceBudgetMapId = snapshot.mapId;' "$sequence_coordinator_source" ||
+   ! grep -Fq 'm_traceBudgetInstanceId = snapshot.instanceId;' "$sequence_coordinator_source" ||
+   ! grep -Fq 'eventClass == EncounterTraceEventClass::ActionTerminal' "$sequence_coordinator_source" ||
+   ! grep -Fq 'm_traceActionTerminalEvents >= m_traceImportantLimit' "$sequence_coordinator_source" ||
+   ! grep -Fq 'm_traceActionTerminalSequences >= m_traceActionTerminalEvents' "$sequence_coordinator_source" ||
+   grep -Fq 'm_encounterSequence = 0;' <<<"$sequence_close_block" ||
+   ! grep -Fq 'PartyBotEngine::EncounterTraceEventClass::ActionTerminal' <<<"$sequence_terminal_block" ||
+   ! grep -Fq 'm_partyCoordinatorGroupId' <<<"$sequence_terminal_block" ||
+   grep -nE 'm_partyCoordinator->(HasActiveEncounter|GetEncounterId|GetEncounterGroupId|GetEncounterMapId|GetEncounterInstanceId)\(' <<<"$sequence_terminal_block" ||
+   ! grep -Fq 'TestNextPartyCoordinatorEncounterSequenceUsesExactShard' "$sequence_test_source" ||
+   ! grep -Fq 'EncounterTraceEventClass::ActionTerminal' "$sequence_test_source"; then
+    echo "::error::Encounter sequences must remain exact-shard Engine-owned; delayed Core Spell terminals must use the bounded retained-identity route."
     exit 1
 fi
-echo "[CoreBoundary] PASS: encounter sequence allocation is exact-shard Engine-owned; Host has no direct sequence mutation."
+echo "[CoreBoundary] PASS: ordinary sequences remain active/exact-shard; delayed Core Spell terminals use a bounded retained-identity route; Host has no direct sequence mutation."

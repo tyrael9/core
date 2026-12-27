@@ -51,6 +51,7 @@ enum class EncounterTraceEventClass : std::uint8_t
 {
     Detail,
     Important,
+    ActionTerminal,
     Terminal
 };
 
@@ -153,6 +154,18 @@ public:
     std::vector<PartyMemberStateChange> ObserveNonBotPartyMemberStateChanges(
         PartySnapshot const& snapshot);
     std::uint32_t NextEncounterSequence();
+    bool HasEncounterTraceIdentity(std::uint64_t encounterId,
+                                   std::uint32_t groupId,
+                                   std::uint32_t mapId,
+                                   std::uint32_t instanceId) const
+    {
+        return encounterId && encounterId == m_traceBudgetEncounterId &&
+            groupId == m_traceBudgetGroupId && mapId == m_traceBudgetMapId &&
+            instanceId == m_traceBudgetInstanceId;
+    }
+    std::uint32_t NextEncounterActionTerminalSequence(
+        std::uint64_t encounterId, std::uint32_t groupId,
+        std::uint32_t mapId, std::uint32_t instanceId);
     EncounterTraceAdmission TryAdmitEncounterTraceEvent(
         std::uint64_t encounterId, EncounterTraceEventClass eventClass);
     // Defaults keep normal encounter traces compact on the 1 OCPU ARM64 host.
@@ -207,6 +220,12 @@ private:
     std::uint32_t m_lastEncounterHeartbeatAtMs = 0;
     std::uint32_t m_nextSnapshotEpoch = 0;
     std::uint64_t m_traceBudgetEncounterId = 0;
+    // Retained until the next encounter for bounded delayed Core Spell terminals.
+    std::uint32_t m_traceBudgetGroupId = 0;
+    std::uint32_t m_traceBudgetMapId = 0;
+    std::uint32_t m_traceBudgetInstanceId = 0;
+    std::uint32_t m_traceActionTerminalEvents = 0;
+    std::uint32_t m_traceActionTerminalSequences = 0;
     std::uint32_t m_traceDetailEvents = 0;
     std::uint32_t m_traceImportantEvents = 0;
     std::uint32_t m_traceDetailLimit = MaxDetailTraceEvents;

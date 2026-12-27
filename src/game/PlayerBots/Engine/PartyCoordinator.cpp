@@ -837,6 +837,11 @@ EncounterTransition PartyCoordinator::ObserveEncounter(PartySnapshot const& snap
             m_encounterInstanceId = snapshot.instanceId;
             m_encounterStartedAtMs = nowMs;
             m_traceBudgetEncounterId = encounterId;
+            m_traceBudgetGroupId = snapshot.groupId;
+            m_traceBudgetMapId = snapshot.mapId;
+            m_traceBudgetInstanceId = snapshot.instanceId;
+            m_traceActionTerminalEvents = 0;
+            m_traceActionTerminalSequences = 0;
             m_traceDetailEvents = 0;
             m_traceImportantEvents = 0;
             m_traceLimitMarkerEmitted = false;
@@ -915,7 +920,8 @@ EncounterTransition PartyCoordinator::CloseEncounter(std::uint32_t nowMs, char c
             }), m_reservations.end());
     m_encounterActive = false;
     m_encounterId = 0;
-    m_encounterSequence = 0;
+    // Preserve the last sequence for bounded delayed ActionTerminal records.
+    // A newly started encounter resets it to its own opening sequence.
     m_encounterGroupId = 0;
     m_encounterMapId = 0;
     m_encounterInstanceId = 0;
@@ -1023,6 +1029,23 @@ std::uint32_t PartyCoordinator::NextEncounterSequence()
     return m_encounterSequence;
 }
 
+std::uint32_t PartyCoordinator::NextEncounterActionTerminalSequence(
+    std::uint64_t encounterId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId)
+{
+    // Only a previously admitted Core terminal can consume a sequence, and
+    // only while its exact last encounter identity is still retained.
+    if (!HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId) ||
+        m_traceActionTerminalSequences >= m_traceActionTerminalEvents)
+        return 0;
+
+    ++m_encounterSequence;
+    if (!m_encounterSequence)
+        ++m_encounterSequence;
+    ++m_traceActionTerminalSequences;
+    return m_encounterSequence;
+}
+
 void PartyCoordinator::ConfigureEncounterTraceBudget(std::uint32_t detailLimit,
                                                        std::uint32_t importantLimit)
 {
@@ -1047,6 +1070,16 @@ EncounterTraceAdmission PartyCoordinator::TryAdmitEncounterTraceEvent(
         if (m_traceTerminalEmitted)
             return EncounterTraceAdmission::Suppressed;
         m_traceTerminalEmitted = true;
+        return EncounterTraceAdmission::Accepted;
+    }
+
+    if (eventClass == EncounterTraceEventClass::ActionTerminal)
+    {
+        // A Core Spell may finish after combat settles. These per-action rows
+        // have a separate bounded budget from the one-shot encounter Terminal.
+        if (m_traceActionTerminalEvents >= m_traceImportantLimit)
+            return EncounterTraceAdmission::Suppressed;
+        ++m_traceActionTerminalEvents;
         return EncounterTraceAdmission::Accepted;
     }
 

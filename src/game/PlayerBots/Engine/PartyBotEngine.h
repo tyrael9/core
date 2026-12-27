@@ -91,10 +91,11 @@ bool TryBeginPartyCoordinatorHeartbeat(
 EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint64_t encounterId, EncounterTraceEventClass eventClass);
-// Allocate a sequence only for the exact active Group/Map/instance encounter.
+// Ordinary trace sequences require the active exact shard; ActionTerminal also
+// supports bounded Core Spell completion callbacks delivered after combat settles.
 std::uint32_t NextPartyCoordinatorEncounterSequence(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    std::uint64_t encounterId);
+    std::uint64_t encounterId, EncounterTraceEventClass eventClass);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

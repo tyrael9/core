@@ -195,7 +195,8 @@ namespace
         if (admission == PartyBotEngine::EncounterTraceAdmission::EmitLimitMarker)
         {
             uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-                groupId, mapId, instanceId, encounterId);
+            groupId, mapId, instanceId, encounterId,
+            eventClass);
             if (sequence)
             {
                 char const* reason = eventClass == PartyBotEngine::EncounterTraceEventClass::Important
@@ -1306,7 +1307,8 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         }
         uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Important);
         bool const matchesEngineAction = m_activeEngineActionId &&
             m_activeEngineActionEncounterId == encounterId &&
             (!m_activeEngineActionSpellId || m_activeEngineActionSpellId == spellId) &&
@@ -1351,7 +1353,8 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     }
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Important);
     m_decisionTrace.RecordEncounterCastResult(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
         encounterId, sequence, elapsedMs, m_pendingCastTraceActionId,
         targetGuid, spellId, detail, detail == SPELL_CAST_OK,
@@ -1522,30 +1525,26 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     }
 
     if (!me || !m_decisionTrace.IsEnabled() || !actionId || !encounterId ||
-        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() != encounterId)
+        !m_partyCoordinator || !m_partyCoordinatorGroupId)
         return;
 
     uint32 const mapId = me->GetMapId();
     uint32 const instanceId = me->GetInstanceId();
     if (m_partyCoordinatorMapId != mapId ||
-        m_partyCoordinatorInstanceId != instanceId ||
-        m_partyCoordinator->GetEncounterMapId() != mapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        m_partyCoordinatorInstanceId != instanceId)
         return;
 
     uint32 const elapsedMs = m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
     if (!AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
+            encounterId, m_partyCoordinatorGroupId, mapId,
             instanceId, elapsedMs,
-            PartyBotEngine::EncounterTraceEventClass::Important))
+            PartyBotEngine::EncounterTraceEventClass::ActionTerminal))
         return;
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
-    m_decisionTrace.RecordEncounterCastTerminal(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-        encounterId, sequence,
-        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
+            m_partyCoordinatorGroupId, mapId, instanceId, encounterId,
+            PartyBotEngine::EncounterTraceEventClass::ActionTerminal);
+    m_decisionTrace.RecordEncounterCastTerminal(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinatorGroupId, mapId, instanceId,
+        encounterId, sequence, elapsedMs,
         actionId, spellId, targetGuid, success, interrupted);
 }
 
@@ -5330,7 +5329,8 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
         return;
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Important);
     m_decisionTrace.RecordEncounterAliveState(MakeDecisionTraceActorWithHealth(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
         m_partyCoordinator->GetEncounterId(), sequence,
         m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
@@ -5366,7 +5366,8 @@ void PartyBotAI::OnDamageTaken(uint64 attackerGuid, uint32 damage,
         return;
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
     m_decisionTrace.RecordEncounterDamageTaken(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
         encounterId, sequence,
         m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime()),
@@ -5426,7 +5427,8 @@ bool PartyBotAI::AttackStart(Unit* pVictim)
                 {
                     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
                     m_decisionTrace.RecordEncounterTargetChange(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
                         encounterId, sequence, elapsedMs,
                         oldVictimGuid, newVictimGuid, "legacy_attack_start");
@@ -6656,7 +6658,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         {
             uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
             m_decisionTrace.RecordEncounterDecisionSummary(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
                 snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
                 m_partyCoordinator->GetEncounterElapsedMs(nowMs),
@@ -6700,7 +6703,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             {
                 uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
                 m_decisionTrace.RecordEncounterTriggerSummary(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
                     m_partyCoordinator->GetEncounterId(), sequence,
                     m_partyCoordinator->GetEncounterElapsedMs(nowMs),
@@ -6725,7 +6729,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 {
                     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
                     m_decisionTrace.RecordEncounterTrigger(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
                         m_partyCoordinator->GetEncounterId(), sequence,
                         m_partyCoordinator->GetEncounterElapsedMs(nowMs),
@@ -6763,7 +6768,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             {
                 uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
             m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId());
+            m_partyCoordinator->GetEncounterId(),
+            PartyBotEngine::EncounterTraceEventClass::Detail);
                 m_decisionTrace.RecordEncounterCandidate(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
                     snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
                     m_partyCoordinator->GetEncounterElapsedMs(nowMs),

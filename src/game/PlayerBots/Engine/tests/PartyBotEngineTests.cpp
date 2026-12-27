@@ -6530,6 +6530,7 @@ void TestNextPartyCoordinatorEncounterSequenceUsesExactShard()
     std::shared_ptr<PartyCoordinator> otherGroup =
         PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
     assert(exact && otherMap && otherInstance && otherGroup);
+    exact->ConfigureEncounterTraceBudget(10u, 2u);
 
     auto startEncounter = [memberGuid](std::shared_ptr<PartyCoordinator> const& coordinator,
                                        std::uint32_t snapshotGroup,
@@ -6564,42 +6565,81 @@ void TestNextPartyCoordinatorEncounterSequenceUsesExactShard()
 
     // The exact active shard advances from its encounter-start sequence only.
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, exactEncounter) == 2u);
+        groupId, mapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 2u);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, exactEncounter) == 3u);
+        groupId, mapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 3u);
 
     // An exact but stale EncounterId, invalid Group, or missing shard fails closed.
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, exactEncounter + 1u) == 0u);
+        groupId, mapId, instanceId, exactEncounter + 1u, EncounterTraceEventClass::Important) == 0u);
     assert(NextPartyCoordinatorEncounterSequence(
-        0u, mapId, instanceId, exactEncounter) == 0u);
+        0u, mapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 0u);
     assert(NextPartyCoordinatorEncounterSequence(
-        900193u, mapId, instanceId, 900194u) == 0u);
+        900193u, mapId, instanceId, 900194u, EncounterTraceEventClass::Important) == 0u);
 
     // A mismatched routing key may resolve another live shard, but cannot spend its sequence.
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, otherMapId, instanceId, exactEncounter) == 0u);
+        groupId, otherMapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 0u);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, otherInstanceId, exactEncounter) == 0u);
+        groupId, mapId, otherInstanceId, exactEncounter, EncounterTraceEventClass::Important) == 0u);
     assert(NextPartyCoordinatorEncounterSequence(
-        otherGroupId, mapId, instanceId, exactEncounter) == 0u);
+        otherGroupId, mapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 0u);
 
     // Rejected requests did not consume any of the four independent sequences.
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, exactEncounter) == 4u);
+        groupId, mapId, instanceId, exactEncounter, EncounterTraceEventClass::Important) == 4u);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, otherMapId, instanceId, mapEncounter) == 2u);
+        groupId, otherMapId, instanceId, mapEncounter, EncounterTraceEventClass::Important) == 2u);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, otherInstanceId, instanceEncounter) == 2u);
+        groupId, mapId, otherInstanceId, instanceEncounter, EncounterTraceEventClass::Important) == 2u);
     assert(NextPartyCoordinatorEncounterSequence(
-        otherGroupId, mapId, instanceId, groupEncounter) == 2u);
+        otherGroupId, mapId, instanceId, groupEncounter, EncounterTraceEventClass::Important) == 2u);
 
     EncounterTransition const ended = exact->CloseEncounter(2000u, "test_close");
     assert(ended.kind == EncounterTransitionKind::Ended);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, exactEncounter) == 0u);
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::Important) == 0u);
+
+    // Multiple Core Spell finishes may follow encounter close. They receive
+    // separately bounded sequences and do not consume the encounter Terminal.
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == EncounterTraceAdmission::Accepted);
     assert(NextPartyCoordinatorEncounterSequence(
-        groupId, mapId, instanceId, ended.encounterId) == 0u);
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == 6u);
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == EncounterTraceAdmission::Accepted);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == 7u);
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == EncounterTraceAdmission::Suppressed);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == 0u);
+
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::Terminal) == EncounterTraceAdmission::Accepted);
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::Terminal) == EncounterTraceAdmission::Suppressed);
+
+    std::uint64_t const nextEncounter = startEncounter(exact, groupId, mapId, instanceId);
+    assert(nextEncounter != exactEncounter);
+    assert(TryAdmitPartyCoordinatorTraceEvent(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == EncounterTraceAdmission::Suppressed);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, exactEncounter,
+        EncounterTraceEventClass::ActionTerminal) == 0u);
+    assert(NextPartyCoordinatorEncounterSequence(
+        groupId, mapId, instanceId, nextEncounter,
+        EncounterTraceEventClass::Important) == 2u);
 }
 
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()

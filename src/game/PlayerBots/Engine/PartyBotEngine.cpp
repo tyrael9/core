@@ -157,23 +157,33 @@ EncounterTraceAdmission TryAdmitPartyCoordinatorTraceEvent(
 
     std::shared_ptr<PartyCoordinator> const coordinator =
         PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
-    if (!coordinator)
+    if (!coordinator ||
+        !coordinator->HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId))
         return EncounterTraceAdmission::Suppressed;
 
-    // Do not require an active encounter: a closed encounter may still emit its one Terminal row.
+    // Admission is tied to the retained exact encounter identity. Coordinator
+    // still rejects closed encounters for ordinary Detail/Important records.
     return coordinator->TryAdmitEncounterTraceEvent(encounterId, eventClass);
 }
 
 std::uint32_t NextPartyCoordinatorEncounterSequence(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    std::uint64_t encounterId)
+    std::uint64_t encounterId, EncounterTraceEventClass eventClass)
 {
     if (!groupId || !encounterId)
         return 0;
 
     std::shared_ptr<PartyCoordinator> const coordinator =
         PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
-    if (!coordinator || !coordinator->HasActiveEncounter() ||
+    if (!coordinator ||
+        !coordinator->HasEncounterTraceIdentity(encounterId, groupId, mapId, instanceId))
+        return 0;
+
+    if (eventClass == EncounterTraceEventClass::ActionTerminal)
+        return coordinator->NextEncounterActionTerminalSequence(
+            encounterId, groupId, mapId, instanceId);
+
+    if (!coordinator->HasActiveEncounter() ||
         coordinator->GetEncounterId() != encounterId ||
         coordinator->GetEncounterGroupId() != groupId ||
         coordinator->GetEncounterMapId() != mapId ||

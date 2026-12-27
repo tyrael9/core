@@ -8250,21 +8250,21 @@ cast_view_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 cast_capture_block="$(sed -n '/^void PartyBotAI::CapturePendingCastTraceCorrelation(/,/^}/p' "$cast_view_host_source")"
 cast_decision_block="$(sed -n '/^void PartyBotAI::TraceDecision(/,/^}/p' "$cast_view_host_source")"
 cast_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_view_host_source")"
-if grep -nE 'm_partyCoordinator->(HasActiveEncounter|GetEncounterId|GetEncounterGroupId|GetEncounterMapId|GetEncounterInstanceId|GetEncounterElapsedMs)\\(' \
-      <<<"$cast_capture_block"
-
-echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
-\\n'"$cast_decision_block"
-
-echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
-\\n'"$cast_prepare_block" ||
-   [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$cast_capture_block"
-
-echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
-\\n'"$cast_decision_block"
-
-echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
-\\n'"$cast_prepare_block" || true)" != "4" ]] ||
+cast_trace_blocks="$(printf '%s\n%s\n%s\n' "$cast_capture_block" "$cast_decision_block" "$cast_prepare_block")"
+for forbidden_cast_read in \
+    'm_partyCoordinator->HasActiveEncounter(' \
+    'm_partyCoordinator->GetEncounterId(' \
+    'm_partyCoordinator->GetEncounterGroupId(' \
+    'm_partyCoordinator->GetEncounterMapId(' \
+    'm_partyCoordinator->GetEncounterInstanceId(' \
+    'm_partyCoordinator->GetEncounterElapsedMs('; do
+    if grep -Fq "$forbidden_cast_read" <<<"$cast_trace_blocks"; then
+        echo "::error::Cast-trace Host methods must not inspect Coordinator encounter state: $forbidden_cast_read"
+        exit 1
+    fi
+done
+cast_view_calls="$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$cast_trace_blocks" || true)"
+if [[ "$cast_view_calls" != "4" ]] ||
    ! grep -Fq 'coordinator != expectedCoordinator' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
    ! grep -Fq 'void TestGetPartyCoordinatorEncounterViewUsesExactShard()' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq 'TestGetPartyCoordinatorEncounterViewUsesExactShard();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then

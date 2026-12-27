@@ -8139,3 +8139,14 @@ if [[ -z "$cast_terminal_snapshot_line" || -z "$cast_terminal_notify_line" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Core terminal trace correlation is snapshotted before re-entrant Engine continuation dispatch."
+
+# Engine-backed casts must mark the trace correlation Spell-bound before the
+# synchronous Engine action-result observer runs and prunes unbound attempts.
+engine_trace_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_trace_host")"
+engine_trace_bind_block="$(sed -n '/if (m_pendingCastTraceActionId == m_activeEngineActionId &&/,/CapturePendingCastTraceCorrelation();/p' <<<"$engine_trace_prepare_block")"
+if ! grep -Fq 'm_pendingCastTraceSpellBound = true;' <<<"$engine_trace_bind_block" ||
+   ! grep -Fq 'CapturePendingCastTraceCorrelation();' <<<"$engine_trace_bind_block"; then
+    echo "::error::Engine Spell prepare must retain its trace correlation through synchronous action-result delivery until Core Spell::finish."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Engine Spell prepare marks the matching trace correlation Spell-bound before action-result cleanup."

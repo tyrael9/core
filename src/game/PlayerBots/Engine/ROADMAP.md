@@ -1493,7 +1493,7 @@ The pure regression exercises the exact shard's accepted Detail, one EmitLimitMa
 
 
 
-## 47. 2026-12-26 PT — exact-shard delayed Core action-terminal tracing (fixture corrected; CI pending)
+## 47. 2026-12-26 PT — exact-shard delayed Core action-terminal tracing (Engine Spell-bound retention fixed; CI pending)
 
 Core Spell::finish may arrive after combat has settled and CloseEncounter() has cleared the active encounter fields. This is a per-action terminal, not the one-shot encounter-level Terminal event. A separate ActionTerminal class uses a bounded per-encounter quota and sequence cursor, tied to the retained Group/Map/instance/EncounterId identity. The Coordinator preserves the last sequence while closed only for admitted ActionTerminal rows. Ordinary Detail/Important admission and sequence allocation remain active-encounter-only. A successor encounter replaces the retained identity, rejecting late callbacks from its predecessor.
 
@@ -1501,6 +1501,6 @@ Host captures the exact Coordinator shared reference, Group/Map/instance/Encount
 
 The one-shot encounter Terminal admission remains independent. Pure Engine coverage verifies the bounded post-close action-terminal quota, distinct sequences, exact shard identity and invalidation after a successor encounter begins. The source ratchet additionally protects retained prepare-time Host correlation, the Map-binding fence, synchronous-result/asynchronous-finish lifetime and snapshot-before-re-entrant-listener ordering.
 
-The first Trusted simulator failure was an incomplete synthetic Host binding, not a production spell/terminal failure: the Engine Player heal fixture injected the Coordinator and Map/instance but omitted the Group ID. `CapturePendingCastTraceCorrelation()` correctly failed closed because the retained exact-shard key was incomplete, so the Core terminal listener and continuation worked while its diagnostic `cast_terminal` row was absent. The fixture now seeds the complete Group/Map/instance identity; the production identity guard is unchanged.
+The first Trusted retry confirmed that the synthetic fixture also needed the retained Group ID, and that identity was corrected, but Trusted [#52064628558](https://github.com/tyrael9/core/actions/runs/52064628558) still reproduced the missing `cast_terminal`. The actual defect was in the Engine-action Spell prepare branch: it set `m_activeEngineActionSpellBound` but left the separate `m_pendingCastTraceSpellBound` false. When `OnEngineActionEvent()` delivered the synchronous action result after `Execute()` returned, its unbound-attempt cleanup cleared the pending trace context before asynchronous `Spell::finish`. The Engine listener and continuation therefore worked, while diagnostic terminal correlation had already been discarded. The prepare branch now marks the exact matching pending trace context Spell-bound before returning from prepare, then captures its exact-shard Coordinator snapshot; the CoreBoundary ratchet pins this ordering. Legacy `DoCastSpell` already marked its trace correlation bound, which is why those terminal rows continued to appear. Production identity guards remain unchanged.
 
 **Validation:** pure Engine tests, Core Boundary ratchet, ARM64/Vanilla 5875 server+realm build and Trusted Core-backed simulator validation are pending.

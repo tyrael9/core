@@ -1439,7 +1439,13 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
         }
         if (m_pendingCastTraceActionId == m_activeEngineActionId &&
             m_pendingCastTraceEncounterId == m_activeEngineActionEncounterId)
+        {
+            // The Engine action result observer runs after Execute returns. Mark
+            // this trace context Spell-bound now so that result delivery cannot
+            // clear it before the asynchronous Core Spell::finish callback.
+            m_pendingCastTraceSpellBound = true;
             CapturePendingCastTraceCorrelation();
+        }
         if (!m_decisionTrace.IsEnabled() || !m_pendingCastTraceActionId ||
             m_pendingCastTraceActionId != m_activeEngineActionId)
             return m_activeEngineActionId;

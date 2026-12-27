@@ -6530,12 +6530,14 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
     {
-        std::vector<PartyBotEngine::PartyMemberStateChange> const changes =
-            m_partyCoordinator->ObserveNonBotPartyMemberStateChanges(*snapshot);
-        for (PartyBotEngine::PartyMemberStateChange const& change : changes)
-            m_decisionTrace.RecordEncounterPartyMemberState(MakeDecisionTraceActor(m_decisionTrace, me), *m_partyCoordinator, snapshot->groupId, snapshot->mapId,
-                snapshot->instanceId, m_partyCoordinator->GetEncounterId(),
-                m_partyCoordinator->GetEncounterElapsedMs(nowMs), change);
+        std::vector<PartyBotEngine::PartyMemberStateChange> changes;
+        if (PartyBotEngine::ObservePartyCoordinatorMemberStateChanges(
+                m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+                m_partyCoordinatorInstanceId, *snapshot, changes))
+            for (PartyBotEngine::PartyMemberStateChange const& change : changes)
+                m_decisionTrace.RecordEncounterPartyMemberState(MakeDecisionTraceActor(m_decisionTrace, me), *m_partyCoordinator, snapshot->groupId, snapshot->mapId,
+                    snapshot->instanceId, m_partyCoordinator->GetEncounterId(),
+                    m_partyCoordinator->GetEncounterElapsedMs(nowMs), change);
     }
 
     if (heartbeatMs && m_decisionTrace.IsEnabled())

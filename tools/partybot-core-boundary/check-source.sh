@@ -7979,3 +7979,26 @@ if [[ "$encounter_observation_call_count" != "1" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: encounter observation is Engine-owned, value-only, and fenced to the exact Group/Map/instance snapshot identity."
+
+# Non-Bot party-member state baselines are Coordinator-owned shared state.
+# Host may trace returned detached changes, but only Engine may sample them.
+member_state_api_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+member_state_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+member_state_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+member_state_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+member_state_call_count="$(grep -Fc 'PartyBotEngine::ObservePartyCoordinatorMemberStateChanges(' "$member_state_host_source" || true)"
+if [[ "$member_state_call_count" != "1" ]] ||
+   grep -nF -- 'm_partyCoordinator->ObserveNonBotPartyMemberStateChanges(' "$member_state_host_source" ||
+   ! grep -Fq 'struct PartyMemberStateChange;' "$member_state_api_header" ||
+   ! grep -Fq 'bool ObservePartyCoordinatorMemberStateChanges(' "$member_state_api_header" ||
+   ! grep -Fq 'snapshot.groupId != groupId' "$member_state_api_source" ||
+   ! grep -Fq 'snapshot.mapId != mapId' "$member_state_api_source" ||
+   ! grep -Fq 'snapshot.instanceId != instanceId' "$member_state_api_source" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$member_state_api_source" ||
+   ! grep -Fq 'coordinator->HasActiveEncounter()' "$member_state_api_source" ||
+   ! grep -Fq 'coordinator->ObserveNonBotPartyMemberStateChanges(snapshot)' "$member_state_api_source" ||
+   ! grep -Fq 'TestObservePartyCoordinatorMemberStateChangesUsesExactShard' "$member_state_test_source"; then
+    echo "::error::Non-Bot member-state sampling must be Engine-owned, active-encounter-only, and fenced to the exact Group/Map/instance snapshot."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: non-Bot member-state sampling uses the exact active Coordinator shard and returns detached changes to Host."

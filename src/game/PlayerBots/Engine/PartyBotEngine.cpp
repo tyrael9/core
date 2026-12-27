@@ -107,6 +107,27 @@ bool ObservePartyCoordinatorEncounter(
     return true;
 }
 
+bool ObservePartyCoordinatorMemberStateChanges(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot const& snapshot,
+    std::vector<PartyMemberStateChange>& changes)
+{
+    changes.clear();
+    if (!groupId || snapshot.groupId != groupId ||
+        snapshot.mapId != mapId || snapshot.instanceId != instanceId ||
+        !snapshot.epoch)
+        return false;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator || !coordinator->HasActiveEncounter())
+        return false;
+
+    // The Coordinator owns the per-encounter baseline; this API returns only detached changes.
+    changes = coordinator->ObserveNonBotPartyMemberStateChanges(snapshot);
+    return true;
+}
+
 PendingHealReceiptEvidence BuildPendingHealReceiptEvidence(
     OwnerHealReceiptSnapshotEvidence const& snapshot,
     OwnerHealRecipientLiveEvidence const& live)

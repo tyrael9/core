@@ -6146,6 +6146,145 @@ void TestObservePartyCoordinatorEncounterUsesExactShard()
     assert(!otherGroup->HasActiveEncounter());
 }
 
+void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
+{
+    std::uint32_t const groupId = 900161u;
+    std::uint32_t const otherGroupId = 900162u;
+    std::uint32_t const mapId = 75u;
+    std::uint32_t const otherMapId = 76u;
+    std::uint32_t const instanceId = 161u;
+    std::uint32_t const otherInstanceId = 162u;
+    Guid const humanGuid = 994021u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup);
+
+    auto makeSnapshot = [humanGuid](std::uint32_t snapshotGroup,
+                                    std::uint32_t snapshotMap,
+                                    std::uint32_t snapshotInstance)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = snapshotGroup;
+        snapshot.mapId = snapshotMap;
+        snapshot.instanceId = snapshotInstance;
+        snapshot.epoch = 1u;
+        PartyMemberSnapshot human;
+        human.guid = humanGuid;
+        human.online = true;
+        human.alive = true;
+        human.health = 100u;
+        human.maxHealth = 100u;
+        human.inCombat = true;
+        snapshot.members.push_back(human);
+        return snapshot;
+    };
+    PartySnapshot exactSnapshot = makeSnapshot(groupId, mapId, instanceId);
+    PartySnapshot otherMapSnapshot = makeSnapshot(groupId, otherMapId, instanceId);
+    PartySnapshot otherInstanceSnapshot = makeSnapshot(groupId, mapId, otherInstanceId);
+    PartySnapshot otherGroupSnapshot = makeSnapshot(otherGroupId, mapId, instanceId);
+
+    auto startAndPrime = [](std::shared_ptr<PartyCoordinator> const& coordinator,
+                            PartySnapshot const& snapshot)
+    {
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+        assert(coordinator->ObserveNonBotPartyMemberStateChanges(snapshot).empty());
+    };
+    startAndPrime(exact, exactSnapshot);
+    startAndPrime(otherMap, otherMapSnapshot);
+    startAndPrime(otherInstance, otherInstanceSnapshot);
+    startAndPrime(otherGroup, otherGroupSnapshot);
+
+    // One wrapper call advances only the baseline in the exact addressed shard.
+    exactSnapshot.members[0].health = 70u;
+    std::vector<PartyMemberStateChange> changes;
+    assert(ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, exactSnapshot, changes));
+    assert(changes.size() == 1u);
+    assert(changes[0].memberGuid == humanGuid);
+    assert(changes[0].healthBefore == 100u && changes[0].healthAfter == 70u);
+
+    // Foreign coordinators retain their independent 100-HP baselines.
+    otherMapSnapshot.members[0].health = 80u;
+    otherInstanceSnapshot.members[0].health = 75u;
+    otherGroupSnapshot.members[0].health = 65u;
+    auto assertForeignBaseline = [humanGuid](
+        std::shared_ptr<PartyCoordinator> const& coordinator,
+        PartySnapshot const& snapshot, std::uint32_t expectedHealth)
+    {
+        std::vector<PartyMemberStateChange> foreignChanges =
+            coordinator->ObserveNonBotPartyMemberStateChanges(snapshot);
+        assert(foreignChanges.size() == 1u);
+        assert(foreignChanges[0].memberGuid == humanGuid);
+        assert(foreignChanges[0].healthBefore == 100u);
+        assert(foreignChanges[0].healthAfter == expectedHealth);
+    };
+    assertForeignBaseline(otherMap, otherMapSnapshot, 80u);
+    assertForeignBaseline(otherInstance, otherInstanceSnapshot, 75u);
+    assertForeignBaseline(otherGroup, otherGroupSnapshot, 65u);
+
+    // Wrong snapshot provenance and invalid epochs clear output but never touch the baseline.
+    PartySnapshot wrongGroup = exactSnapshot;
+    wrongGroup.groupId = otherGroupId;
+    wrongGroup.members[0].health = 50u;
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, wrongGroup, changes));
+    assert(changes.empty());
+
+    PartySnapshot wrongMap = exactSnapshot;
+    wrongMap.mapId = otherMapId;
+    wrongMap.members[0].health = 45u;
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, wrongMap, changes));
+    assert(changes.empty());
+
+    PartySnapshot wrongInstance = exactSnapshot;
+    wrongInstance.instanceId = otherInstanceId;
+    wrongInstance.members[0].health = 40u;
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, wrongInstance, changes));
+    assert(changes.empty());
+
+    PartySnapshot missingEpoch = exactSnapshot;
+    missingEpoch.epoch = 0u;
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, missingEpoch, changes));
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        0u, mapId, instanceId, exactSnapshot, changes));
+
+    PartySnapshot missingShard = exactSnapshot;
+    missingShard.groupId = 900163u;
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        900163u, mapId, instanceId, missingShard, changes));
+    assert(changes.empty());
+
+    // The exact baseline remained at 70 across every rejected sample.
+    exactSnapshot.members[0].health = 55u;
+    assert(ObservePartyCoordinatorMemberStateChanges(
+        groupId, mapId, instanceId, exactSnapshot, changes));
+    assert(changes.size() == 1u);
+    assert(changes[0].healthBefore == 70u && changes[0].healthAfter == 55u);
+
+    // A live shard without an active encounter is not sampled.
+    std::uint32_t const inactiveGroup = 900164u;
+    std::shared_ptr<PartyCoordinator> inactive =
+        PartyCoordinatorRegistry::GetOrCreate(inactiveGroup, mapId, instanceId);
+    PartySnapshot inactiveSnapshot = makeSnapshot(inactiveGroup, mapId, instanceId);
+    changes.push_back(PartyMemberStateChange{});
+    assert(!ObservePartyCoordinatorMemberStateChanges(
+        inactiveGroup, mapId, instanceId, inactiveSnapshot, changes));
+    assert(changes.empty());
+    assert(inactive && !inactive->HasActiveEncounter());
+}
+
 void TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners()
 {
     PartyCoordinator coordinator;
@@ -17104,6 +17243,7 @@ int main() {
     TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
+    TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestHealReservationRosterReconciliationRemovesDepartedTargetsAndOwners();
     TestPriestHealReservationStartRollbackAndTerminalRelease();
     TestClosingEncounterClearsInFlightHealAndThreatReservations();

@@ -19,6 +19,7 @@
 namespace PartyBotEngine {
 struct PartySnapshot;
 struct EncounterTransition;
+struct PartyMemberStateChange;
 struct OwnerAddOwnershipSnapshotEvidence;
 struct OwnerHealReceiptSnapshotEvidence;
 namespace GroupRaid {
@@ -74,6 +75,10 @@ bool ObservePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId
                                       PartySnapshot const& snapshot,
                                       std::uint32_t nowMs, std::uint32_t settleMs,
                                       EncounterTransition& transition);
+// Sample non-Bot member state only through the active exact shard; results are detached values.
+bool ObservePartyCoordinatorMemberStateChanges(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot const& snapshot, std::vector<PartyMemberStateChange>& changes);
 
 // The owning-Map host supplies live facts and performs the Core preflight;
 // Engine policy decides whether a pending Heal assignment is rejected, left

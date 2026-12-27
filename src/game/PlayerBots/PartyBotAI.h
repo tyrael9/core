@@ -30,6 +30,7 @@
 #include "Engine/HealReservationTerminalListener.h"
 #include "Engine/ControlReservationTerminalListener.h"
 #include <map>
+#include <tuple>
 
 class PartyBotAI : public CombatBotBaseAI, public PartyBotEngine::EngineActionObserver,
                    public PartyBotEngine::CoreCommandRuntime
@@ -92,7 +93,8 @@ public:
                              bool success, bool interrupted, bool engineAction,
                              bool hasTargetMissCondition, uint8 targetMissCondition);
     void CapturePendingCastTraceCorrelation(PendingCastTraceCorrelation& correlation);
-    void ClearPendingCastTraceCorrelation(uint64 actionId = 0, uint64 encounterId = 0) const;
+    void ClearPendingCastTraceCorrelation(uint64 actionId = 0, uint64 encounterId = 0,
+                                          bool engineAction = false) const;
     PartyBotEngine::ItemUseId OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
     PartyBotEngine::ItemUseChildId OnItemUseChildPreparing(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex,
@@ -412,11 +414,12 @@ public:
     uint32 m_simulatorEngineCandidateCount = 0;
     // One trace row per in-flight root Spell; a later action attempt must not
     // overwrite an earlier action's delayed Core finish correlation.
-    mutable std::map<std::pair<uint64, uint64>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;
+    mutable std::map<std::tuple<uint64, uint64, bool>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;
     // The currently executing CastSpell attempt/result pair is synchronous;
     // completed Spell correlations remain independently keyed above.
     mutable uint64 m_pendingCastTraceResultActionId = 0;
     mutable uint64 m_pendingCastTraceResultEncounterId = 0;
+    mutable bool m_pendingCastTraceResultEngineAction = false;
     uint64 m_activeEngineActionId = 0;
     uint64 m_activeEngineActionEncounterId = 0;
     uint64 m_activeEngineActionTargetGuid = 0;

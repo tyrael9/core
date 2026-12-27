@@ -1216,7 +1216,8 @@ bool PartyBotAI::CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpell
     return true;
 }
 
-void PartyBotAI::ClearPendingCastTraceCorrelation(uint64 actionId, uint64 encounterId) const
+void PartyBotAI::ClearPendingCastTraceCorrelation(
+    uint64 actionId, uint64 encounterId, bool engineAction) const
 {
     // Exact-action cleanup is used when the matching Engine dispatch proves
     // that no root Spell was bound. Never erase another in-flight Spell.
@@ -1224,12 +1225,15 @@ void PartyBotAI::ClearPendingCastTraceCorrelation(uint64 actionId, uint64 encoun
     {
         if (!actionId || !encounterId)
             return;
-        m_pendingCastTraceCorrelations.erase(std::make_pair(encounterId, actionId));
+        m_pendingCastTraceCorrelations.erase(
+            std::make_tuple(encounterId, actionId, engineAction));
         if (m_pendingCastTraceResultActionId == actionId &&
-            m_pendingCastTraceResultEncounterId == encounterId)
+            m_pendingCastTraceResultEncounterId == encounterId &&
+            m_pendingCastTraceResultEngineAction == engineAction)
         {
             m_pendingCastTraceResultActionId = 0;
             m_pendingCastTraceResultEncounterId = 0;
+            m_pendingCastTraceResultEngineAction = false;
         }
         return;
     }
@@ -1241,12 +1245,14 @@ void PartyBotAI::ClearPendingCastTraceCorrelation(uint64 actionId, uint64 encoun
     if (pendingActionId && pendingEncounterId)
     {
         auto const it = m_pendingCastTraceCorrelations.find(
-            std::make_pair(pendingEncounterId, pendingActionId));
+            std::make_tuple(pendingEncounterId, pendingActionId,
+                           m_pendingCastTraceResultEngineAction));
         if (it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound)
             m_pendingCastTraceCorrelations.erase(it);
     }
     m_pendingCastTraceResultActionId = 0;
     m_pendingCastTraceResultEncounterId = 0;
+    m_pendingCastTraceResultEngineAction = false;
 }
 
 void PartyBotAI::CapturePendingCastTraceCorrelation(
@@ -1364,19 +1370,21 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
             correlation.encounterId = encounterId;
             correlation.targetGuid = targetGuid;
             correlation.spellId = spellId;
-            m_pendingCastTraceCorrelations[std::make_pair(encounterId, actionId)] =
-                std::move(correlation);
+            m_pendingCastTraceCorrelations[std::make_tuple(
+                encounterId, actionId, matchesEngineAction)] = std::move(correlation);
             m_pendingCastTraceResultActionId = actionId;
             m_pendingCastTraceResultEncounterId = encounterId;
+            m_pendingCastTraceResultEngineAction = matchesEngineAction;
         }
         return;
     }
 
     // Pair only the synchronous result with its own attempt. Other prepared
     // Spell rows may be waiting in the keyed table at the same time.
-    auto const pendingKey = std::make_pair(
+    auto const pendingKey = std::make_tuple(
         m_pendingCastTraceResultEncounterId,
-        m_pendingCastTraceResultActionId);
+        m_pendingCastTraceResultActionId,
+        m_pendingCastTraceResultEngineAction);
     auto pendingIt = m_pendingCastTraceCorrelations.find(pendingKey);
     if (!m_pendingCastTraceResultActionId ||
         m_pendingCastTraceResultEncounterId != encounterId ||
@@ -1449,8 +1457,8 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
             m_partyCoordinatorInstanceId == me->GetInstanceId() &&
             m_partyCoordinator->GetEncounterId() == m_activeEngineActionEncounterId)
         {
-            auto const key = std::make_pair(
-                m_activeEngineActionEncounterId, m_activeEngineActionId);
+            auto const key = std::make_tuple(
+                m_activeEngineActionEncounterId, m_activeEngineActionId, true);
             auto pendingTrace = m_pendingCastTraceCorrelations.find(key);
             if (pendingTrace == m_pendingCastTraceCorrelations.end())
             {
@@ -1472,6 +1480,7 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
                 CapturePendingCastTraceCorrelation(pendingTrace->second);
                 m_pendingCastTraceResultActionId = m_activeEngineActionId;
                 m_pendingCastTraceResultEncounterId = m_activeEngineActionEncounterId;
+                m_pendingCastTraceResultEngineAction = true;
             }
         }
         return m_activeEngineActionId;
@@ -1485,9 +1494,9 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
         m_pendingCastTraceResultEncounterId != m_partyCoordinator->GetEncounterId())
         return 0;
 
-    auto const key = std::make_pair(
+    auto const key = std::make_tuple(
         m_pendingCastTraceResultEncounterId,
-        m_pendingCastTraceResultActionId);
+        m_pendingCastTraceResultActionId, false);
     auto pendingTrace = m_pendingCastTraceCorrelations.find(key);
     if (pendingTrace == m_pendingCastTraceCorrelations.end() ||
         pendingTrace->second.spellBound ||
@@ -1524,7 +1533,7 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     // dispatch a continuation; its next spell_cast_attempt re-enters
     // TraceDecision and would otherwise replace this predecessor correlation.
     auto pendingTraceIt = m_pendingCastTraceCorrelations.find(
-        std::make_pair(encounterId, actionId));
+        std::make_tuple(encounterId, actionId, engineAction));
     bool const matchingPendingCast = actionId && encounterId &&
         pendingTraceIt != m_pendingCastTraceCorrelations.end();
     PendingCastTraceCorrelation pendingTrace;
@@ -1546,6 +1555,7 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
         {
             m_pendingCastTraceResultActionId = 0;
             m_pendingCastTraceResultEncounterId = 0;
+            m_pendingCastTraceResultEngineAction = false;
         }
         traceCoordinator = pendingTrace.coordinator;
         traceGroupId = pendingTrace.groupId;
@@ -5354,11 +5364,11 @@ void PartyBotAI::OnEngineActionEvent(
     // Spell object. Do not leave that unbound action in the one-slot pending
     // cast correlation state, or it could mask a later successful cast.
     auto pendingTrace = m_pendingCastTraceCorrelations.find(
-        std::make_pair(event.encounterId, event.actionId));
+        std::make_tuple(event.encounterId, event.actionId, true));
     if (pendingTrace != m_pendingCastTraceCorrelations.end() &&
         !pendingTrace->second.spellBound)
     {
-        ClearPendingCastTraceCorrelation(event.actionId, event.encounterId);
+        ClearPendingCastTraceCorrelation(event.actionId, event.encounterId, true);
     }
 
     // A prepared Spell owns a copy of this ID and may finish asynchronously.

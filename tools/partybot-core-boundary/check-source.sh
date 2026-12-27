@@ -8098,14 +8098,14 @@ cast_trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 cast_trace_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_trace_host")"
 cast_trace_finish_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$cast_trace_host")"
 cast_trace_clear_block="$(sed -n '/^void PartyBotAI::ClearPendingCastTraceCorrelation(/,/^}/p' "$cast_trace_host")"
-if ! grep -Fq 'std::map<std::pair<uint64, uint64>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;' "$cast_trace_header" ||
+if ! grep -Fq 'std::map<std::tuple<uint64, uint64, bool>, PendingCastTraceCorrelation> m_pendingCastTraceCorrelations;' "$cast_trace_header" ||
    ! grep -Fq 'mapBindingGeneration = 0;' "$cast_trace_header" ||
    ! grep -Fq 'CapturePendingCastTraceCorrelation(PendingCastTraceCorrelation& correlation);' "$cast_trace_header" ||
    ! grep -Fq 'CapturePendingCastTraceCorrelation(pendingTrace->second);' <<<"$cast_trace_prepare_block" ||
    ! grep -Fq 'traceCoordinator = pendingTrace.coordinator;' <<<"$cast_trace_finish_block" ||
    ! grep -Fq 'me->GetMapBindingGeneration() != traceMapBindingGeneration' <<<"$cast_trace_finish_block" ||
    grep -Fq '!m_partyCoordinator || !m_partyCoordinatorGroupId' <<<"$cast_trace_finish_block" ||
-   ! grep -Fq 'std::make_pair(event.encounterId, event.actionId)' "$cast_trace_host" ||
+   ! grep -Fq 'std::make_tuple(event.encounterId, event.actionId, true)' "$cast_trace_host" ||
    ! grep -Fq 'it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound' <<<"$cast_trace_clear_block"; then
     echo "::error::Delayed Core cast terminal trace must retain an exact per-action Coordinator/shard snapshot and reject stale Map bindings."
     exit 1
@@ -8115,14 +8115,15 @@ echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains keyed prepar
 # A new synchronous cast attempt may retire only its own unbound attempt; it
 # must not clear an earlier root Spell awaiting its asynchronous Core terminal.
 cast_trace_decision_block="$(sed -n '/^void PartyBotAI::TraceDecision(/,/^uint64 PartyBotAI::OnSpellCastPreparing(/p' "$cast_trace_host")"
-if ! grep -Fq 'm_pendingCastTraceCorrelations[std::make_pair(encounterId, actionId)]' <<<"$cast_trace_decision_block" ||
+if ! grep -Fq 'm_pendingCastTraceCorrelations[std::make_tuple(' <<<"$cast_trace_decision_block" ||
    ! grep -Fq 'm_pendingCastTraceResultActionId' <<<"$cast_trace_decision_block" ||
+   ! grep -Fq 'm_pendingCastTraceResultEngineAction = matchesEngineAction;' <<<"$cast_trace_decision_block" ||
    ! grep -Fq 'A Spell-bound row survives until its own Core finish.' <<<"$cast_trace_clear_block" ||
    ! grep -Fq 'if (it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound)' <<<"$cast_trace_clear_block"; then
     echo "::error::Concurrent cast attempts must preserve earlier Spell-bound correlations while pairing each synchronous result independently."
     exit 1
 fi
-echo "[CoreBoundary] PASS: concurrent cast attempts preserve each Spell-bound correlation by EncounterId/ActionId."
+echo "[CoreBoundary] PASS: concurrent cast attempts preserve each Spell-bound correlation by EncounterId/ActionId and Engine/legacy source."
 
 # Snapshot and consume exactly the finishing Spell's row before notifying Engine:
 # a successful listener may synchronously dispatch a continuation and re-enter.

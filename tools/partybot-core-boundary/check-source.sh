@@ -8172,3 +8172,19 @@ if ! grep -Fq 'snapshot.groupId = 0x80000000u | (map.GetInstanceId() & 0x7ffffff
     exit 1
 fi
 echo "[CoreBoundary] PASS: the delayed-terminal fixture uses an isolated synthetic shard and the run-ci F24 parser follows its emitted Group ID."
+
+# The two-Bot F13 target-change budget probe is a second Engine-routed trace
+# fixture. Its coordinator must live in a distinct registered shard; otherwise
+# AttackStart's GetExisting route fails closed and the 1,025 target switches
+# never exercise the shared detail budget.
+trace_budget_fixture="$(sed -n '/Exercise the actual PartyBotAI target-change callback across two distinct/,/F14: observe an ordinary Player/p' "$cast_trace_simulator")"
+if ! grep -Fq 'traceBudgetSnapshot.groupId = 0xc0000000u | (map.GetInstanceId() & 0x3fffffffu);' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'traceBudgetCoordinatorRegistered' <<<"$trace_budget_fixture" ||
+   grep -Fq 'std::shared_ptr<PartyCoordinator> traceBudgetCoordinator(new PartyCoordinator());' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'reason=detail_budget_exhausted' "$cast_trace_runner"; then
+    echo "::error::The two-Bot detail-budget fixture must use its own registered synthetic shard, and run-ci must retain the exact detail-overflow assertion."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: the two-Bot trace-budget fixture uses a distinct registered exact shard and retains the one-shot detail-overflow runtime gate."

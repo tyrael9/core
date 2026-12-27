@@ -14164,19 +14164,32 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     PlayerAI* const previousDpsAIForPartyTrace = dps->AI();
     dps->SetAI(&secondPartyTraceAI);
 
-    // Use a fresh coordinator for the exact F13 1,024-detail budget test;
-    // F22's damage event remains part of the separate F10/F21 encounter.
-    std::shared_ptr<PartyCoordinator> traceBudgetCoordinator(new PartyCoordinator());
-    traceBudgetCoordinator->ConfigureEncounterTraceBudget(
-        PartyCoordinator::MaxDetailTraceEvents, PartyCoordinator::MaxImportantTraceEvents);
+    // Use a fresh, registered exact-shard Coordinator for the F13 1,024-detail
+    // budget test; F22's damage event remains part of the separate F10/F21 encounter.
+    // The C0000000 namespace is disjoint from the F24 (80000000) fixture and live Groups.
     PartySnapshot traceBudgetSnapshot = partyTraceSnapshot;
+    traceBudgetSnapshot.groupId = 0xc0000000u | (map.GetInstanceId() & 0x3fffffffu);
     traceBudgetSnapshot.epoch = 3;
     uint32 const traceBudgetNow = WorldTimer::getMSTime();
-    EncounterTransition const traceBudgetStarted =
-        traceBudgetCoordinator->ObserveEncounter(traceBudgetSnapshot, traceBudgetNow, 30000);
+    std::shared_ptr<PartyCoordinator> traceBudgetCoordinator =
+        PartyCoordinatorRegistry::GetOrCreate(
+            traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
+    bool const traceBudgetCoordinatorRegistered = traceBudgetCoordinator &&
+        PartyCoordinatorRegistry::GetExisting(
+            traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId()) ==
+                traceBudgetCoordinator;
+    EncounterTransition traceBudgetStarted;
+    if (traceBudgetCoordinatorRegistered)
+    {
+        traceBudgetCoordinator->ConfigureEncounterTraceBudget(
+            PartyCoordinator::MaxDetailTraceEvents, PartyCoordinator::MaxImportantTraceEvents);
+        traceBudgetStarted = traceBudgetCoordinator->ObserveEncounter(
+            traceBudgetSnapshot, traceBudgetNow, 30000);
+    }
     partyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
     secondPartyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
-    if (traceBudgetStarted.kind == EncounterTransitionKind::Started)
+    if (traceBudgetCoordinatorRegistered &&
+        traceBudgetStarted.kind == EncounterTransitionKind::Started)
         partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
             MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), "encounter_start", traceBudgetStarted.groupId,
             traceBudgetStarted.mapId, traceBudgetStarted.instanceId,
@@ -14230,6 +14243,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         PartyCoordinator::MaxDetailTraceEvents / 2 + 1);
     uint32 const sharedTraceSwitches = firstBotSwitches + secondBotSwitches;
     bool const traceBudgetSuppressedAfterOverflow =
+        traceBudgetCoordinatorRegistered &&
         traceBudgetStarted.kind == EncounterTransitionKind::Started &&
         sharedTraceSwitches == PartyCoordinator::MaxDetailTraceEvents + 1 &&
         traceBudgetCoordinator->TryAdmitEncounterTraceEvent(
@@ -14239,7 +14253,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         traceBudgetSuppressedAfterOverflow;
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-             "[PartyBotSimulator] PartyBotAI shared trace budget: firstBot=%u secondBot=%u total=%u expected=%u suppressedAfterOverflow=%u.",
+             "[PartyBotSimulator] PartyBotAI shared trace budget: registered=%u firstBot=%u secondBot=%u total=%u expected=%u suppressedAfterOverflow=%u.",
+             traceBudgetCoordinatorRegistered ? 1u : 0u,
              firstBotSwitches, secondBotSwitches, sharedTraceSwitches,
              PartyCoordinator::MaxDetailTraceEvents + 1,
              traceBudgetSuppressedAfterOverflow ? 1u : 0u);
@@ -14247,9 +14262,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
                  "[PartyBotSimulator] PASS: two real PartyBotAI instances shared one coordinator detail budget, admitted 1,024 target-change events, emitted one trace_limit on overflow and suppressed subsequent detail events.");
 
-    EncounterTransition const traceBudgetEnded =
-        traceBudgetCoordinator->CloseEncounter(WorldTimer::getMSTime(), "trace_budget_fixture_complete");
-    if (traceBudgetEnded.kind == EncounterTransitionKind::Ended &&
+    EncounterTransition traceBudgetEnded;
+    if (traceBudgetCoordinatorRegistered)
+        traceBudgetEnded = traceBudgetCoordinator->CloseEncounter(
+            WorldTimer::getMSTime(), "trace_budget_fixture_complete");
+    if (traceBudgetCoordinatorRegistered &&
+        traceBudgetEnded.kind == EncounterTransitionKind::Ended &&
         traceBudgetCoordinator->TryAdmitEncounterTraceEvent(
             traceBudgetEnded.encounterId, EncounterTraceEventClass::Terminal) ==
             EncounterTraceAdmission::Accepted)

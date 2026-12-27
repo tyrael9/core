@@ -42928,7 +42928,8 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         report.candidates[report.selectedIndices[0]].actionId == engineActionId &&
         report.candidates[report.selectedIndices[0]].candidate.actionId == engineActionId &&
         engineActionAI.m_activeEngineActionId == 0 &&
-        engineActionAI.m_pendingCastTraceActionId == 0;
+        engineActionAI.m_pendingCastTraceCorrelations.empty() &&
+        engineActionAI.m_pendingCastTraceResultActionId == 0;
     bool const coreSpellTerminalPassed = coreTerminalListenerRegistered &&
         coreTerminalListener->events.size() == 1 &&
         coreTerminalListener->events[0].actionId == engineActionId &&

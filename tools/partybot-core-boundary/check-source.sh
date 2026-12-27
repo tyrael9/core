@@ -8138,3 +8138,12 @@ if [[ -z "$cast_terminal_snapshot_line" || -z "$cast_terminal_notify_line" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: Core terminal trace consumes its exact keyed correlation before re-entrant Engine continuation dispatch."
+
+cast_trace_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if ! grep -Fq 'engineActionAI.m_pendingCastTraceCorrelations.empty()' "$cast_trace_simulator" ||
+   ! grep -Fq 'engineActionAI.m_pendingCastTraceResultActionId == 0' "$cast_trace_simulator" ||
+   grep -Fq 'm_pendingCastTraceActionId' "$cast_trace_simulator"; then
+    echo "::error::Core-backed simulator must assert all keyed cast trace rows and the synchronous result pair are retired, without referencing the removed single-slot field."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Core-backed simulator validates keyed cast-trace cleanup and does not reference the removed single-slot state."

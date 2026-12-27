@@ -8089,3 +8089,23 @@ if [[ "$sequence_call_count" != "11" ]] ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: ordinary sequences remain active/exact-shard; delayed Core Spell terminals use a bounded retained-identity route; Host has no direct sequence mutation."
+
+
+# Delayed Core cast terminal traces use the prepare-time exact shard, not a
+# mutable current PartyBotAI binding. Retain the Coordinator to keep the weak
+# registry entry alive, and fence terminal writes with Map binding generation.
+cast_trace_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+cast_trace_host="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+cast_trace_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_trace_host")"
+cast_trace_finish_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$cast_trace_host")"
+if ! grep -Fq 'std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTraceCoordinator;' "$cast_trace_header" ||
+   ! grep -Fq 'm_pendingCastTraceMapBindingGeneration' "$cast_trace_header" ||
+   ! grep -Fq 'CapturePendingCastTraceCorrelation();' <<<"$cast_trace_prepare_block" ||
+   ! grep -Fq 'traceCoordinator = m_pendingCastTraceCoordinator;' <<<"$cast_trace_finish_block" ||
+   ! grep -Fq 'me->GetMapBindingGeneration() != traceMapBindingGeneration' <<<"$cast_trace_finish_block" ||
+   grep -Fq '!m_partyCoordinator || !m_partyCoordinatorGroupId' <<<"$cast_trace_finish_block" ||
+   ! grep -Fq 'ClearPendingCastTraceCorrelation();' "$cast_trace_host"; then
+    echo "::error::Delayed Core cast terminal trace must retain its exact prepare-time Coordinator/shard and reject stale Map bindings."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains prepare-time Coordinator/shard and is Map-binding fenced."

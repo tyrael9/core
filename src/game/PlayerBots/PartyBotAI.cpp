@@ -1216,6 +1216,51 @@ bool PartyBotAI::CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpell
     return true;
 }
 
+void PartyBotAI::ClearPendingCastTraceCorrelation()
+{
+    m_pendingCastTraceActionId = 0;
+    m_pendingCastTraceEncounterId = 0;
+    m_pendingCastTraceTargetGuid = 0;
+    m_pendingCastTraceSpellId = 0;
+    m_pendingCastTraceSpellBound = false;
+    m_pendingCastTraceCoordinator.reset();
+    m_pendingCastTraceGroupId = 0;
+    m_pendingCastTraceMapId = 0;
+    m_pendingCastTraceInstanceId = 0;
+    m_pendingCastTraceMapBindingGeneration = 0;
+    m_pendingCastTraceElapsedAtPrepareMs = 0;
+    m_pendingCastTracePreparedAtMs = 0;
+}
+
+void PartyBotAI::CapturePendingCastTraceCorrelation()
+{
+    if (!me || !m_decisionTrace.IsEnabled() || !m_pendingCastTraceActionId ||
+        !m_pendingCastTraceEncounterId || !m_partyCoordinator ||
+        !m_partyCoordinatorGroupId)
+        return;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        !m_partyCoordinator->HasActiveEncounter() ||
+        m_partyCoordinator->GetEncounterId() != m_pendingCastTraceEncounterId ||
+        m_partyCoordinator->GetEncounterGroupId() != m_partyCoordinatorGroupId ||
+        m_partyCoordinator->GetEncounterMapId() != mapId ||
+        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        return;
+
+    uint32 const nowMs = WorldTimer::getMSTime();
+    m_pendingCastTraceCoordinator = m_partyCoordinator;
+    m_pendingCastTraceGroupId = m_partyCoordinatorGroupId;
+    m_pendingCastTraceMapId = mapId;
+    m_pendingCastTraceInstanceId = instanceId;
+    m_pendingCastTraceMapBindingGeneration = me->GetMapBindingGeneration();
+    m_pendingCastTraceElapsedAtPrepareMs =
+        m_partyCoordinator->GetEncounterElapsedMs(nowMs);
+    m_pendingCastTracePreparedAtMs = nowMs;
+}
+
 void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntry const* pSpellEntry,
                                char const* reason, uint32 detail) const
 {
@@ -1245,11 +1290,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         // DoCastSpell calls this immediately before the real Core Player::CastSpell.
         // Use the attempt sequence as the action ID so its synchronous result can
         // be paired with it even though the result gets its own later sequence.
-        m_pendingCastTraceActionId = 0;
-        m_pendingCastTraceEncounterId = 0;
-        m_pendingCastTraceTargetGuid = 0;
-        m_pendingCastTraceSpellId = 0;
-        m_pendingCastTraceSpellBound = false;
+        ClearPendingCastTraceCorrelation();
     }
 
     if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
@@ -1257,11 +1298,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     {
         if (castResult)
         {
-            m_pendingCastTraceActionId = 0;
-            m_pendingCastTraceEncounterId = 0;
-            m_pendingCastTraceTargetGuid = 0;
-            m_pendingCastTraceSpellId = 0;
-            m_pendingCastTraceSpellBound = false;
+            ClearPendingCastTraceCorrelation();
         }
         return;
     }
@@ -1275,11 +1312,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     {
         if (castResult)
         {
-            m_pendingCastTraceActionId = 0;
-            m_pendingCastTraceEncounterId = 0;
-            m_pendingCastTraceTargetGuid = 0;
-            m_pendingCastTraceSpellId = 0;
-            m_pendingCastTraceSpellBound = false;
+            ClearPendingCastTraceCorrelation();
         }
         return;
     }
@@ -1298,11 +1331,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
                 instanceId, elapsedMs,
                 PartyBotEngine::EncounterTraceEventClass::Important))
         {
-            m_pendingCastTraceActionId = 0;
-            m_pendingCastTraceEncounterId = 0;
-            m_pendingCastTraceTargetGuid = 0;
-            m_pendingCastTraceSpellId = 0;
-            m_pendingCastTraceSpellBound = false;
+            ClearPendingCastTraceCorrelation();
             return;
         }
         uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
@@ -1331,11 +1360,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     if (!m_pendingCastTraceActionId ||
         m_pendingCastTraceEncounterId != encounterId)
     {
-        m_pendingCastTraceActionId = 0;
-        m_pendingCastTraceEncounterId = 0;
-        m_pendingCastTraceTargetGuid = 0;
-        m_pendingCastTraceSpellId = 0;
-        m_pendingCastTraceSpellBound = false;
+        ClearPendingCastTraceCorrelation();
         return;
     }
 
@@ -1344,11 +1369,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
             instanceId, elapsedMs,
             PartyBotEngine::EncounterTraceEventClass::Important))
     {
-        m_pendingCastTraceActionId = 0;
-        m_pendingCastTraceEncounterId = 0;
-        m_pendingCastTraceTargetGuid = 0;
-        m_pendingCastTraceSpellId = 0;
-        m_pendingCastTraceSpellBound = false;
+        ClearPendingCastTraceCorrelation();
         return;
     }
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
@@ -1359,11 +1380,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         encounterId, sequence, elapsedMs, m_pendingCastTraceActionId,
         targetGuid, spellId, detail, detail == SPELL_CAST_OK,
         reason ? reason : "unspecified");
-    m_pendingCastTraceActionId = 0;
-    m_pendingCastTraceEncounterId = 0;
-    m_pendingCastTraceTargetGuid = 0;
-    m_pendingCastTraceSpellId = 0;
-    m_pendingCastTraceSpellBound = false;
+    ClearPendingCastTraceCorrelation();
 }
 
 uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
@@ -1415,6 +1432,9 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
             m_pendingCastTraceSpellId = spellId;
             m_pendingCastTraceSpellBound = false;
         }
+        if (m_pendingCastTraceActionId == m_activeEngineActionId &&
+            m_pendingCastTraceEncounterId == m_activeEngineActionEncounterId)
+            CapturePendingCastTraceCorrelation();
         if (!m_decisionTrace.IsEnabled() || !m_pendingCastTraceActionId ||
             m_pendingCastTraceActionId != m_activeEngineActionId)
             return m_activeEngineActionId;
@@ -1439,6 +1459,7 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
         return 0;
 
     m_pendingCastTraceSpellBound = true;
+    CapturePendingCastTraceCorrelation();
     encounterId = m_pendingCastTraceEncounterId;
     traceTargetGuid = m_pendingCastTraceTargetGuid;
     return m_pendingCastTraceActionId;
@@ -1515,35 +1536,48 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     bool const matchingPendingCast = actionId &&
         actionId == m_pendingCastTraceActionId &&
         encounterId == m_pendingCastTraceEncounterId;
+    std::shared_ptr<PartyBotEngine::PartyCoordinator> traceCoordinator;
+    uint32 traceGroupId = 0;
+    uint32 traceMapId = 0;
+    uint32 traceInstanceId = 0;
+    uint64 traceMapBindingGeneration = 0;
+    uint32 traceElapsedAtPrepareMs = 0;
+    uint32 tracePreparedAtMs = 0;
     if (matchingPendingCast)
     {
-        m_pendingCastTraceActionId = 0;
-        m_pendingCastTraceEncounterId = 0;
-        m_pendingCastTraceTargetGuid = 0;
-        m_pendingCastTraceSpellId = 0;
-        m_pendingCastTraceSpellBound = false;
+        traceCoordinator = m_pendingCastTraceCoordinator;
+        traceGroupId = m_pendingCastTraceGroupId;
+        traceMapId = m_pendingCastTraceMapId;
+        traceInstanceId = m_pendingCastTraceInstanceId;
+        traceMapBindingGeneration = m_pendingCastTraceMapBindingGeneration;
+        traceElapsedAtPrepareMs = m_pendingCastTraceElapsedAtPrepareMs;
+        tracePreparedAtMs = m_pendingCastTracePreparedAtMs;
+        ClearPendingCastTraceCorrelation();
     }
 
     if (!me || !m_decisionTrace.IsEnabled() || !actionId || !encounterId ||
-        !m_partyCoordinator || !m_partyCoordinatorGroupId)
+        !matchingPendingCast || !traceCoordinator || !traceGroupId)
         return;
 
-    uint32 const mapId = me->GetMapId();
-    uint32 const instanceId = me->GetInstanceId();
-    if (m_partyCoordinatorMapId != mapId ||
-        m_partyCoordinatorInstanceId != instanceId)
+    // A delayed terminal may outlive the Host's current Group/Coordinator
+    // binding. Use the exact prepare-time shard, but never write it from a
+    // different Map binding/thread after detach/rebind or cross-Map transfer.
+    if (me->GetMapId() != traceMapId ||
+        me->GetInstanceId() != traceInstanceId ||
+        me->GetMapBindingGeneration() != traceMapBindingGeneration)
         return;
 
-    uint32 const elapsedMs = m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint32 const elapsedMs = traceElapsedAtPrepareMs + (nowMs - tracePreparedAtMs);
     if (!AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-            encounterId, m_partyCoordinatorGroupId, mapId,
-            instanceId, elapsedMs,
+            encounterId, traceGroupId, traceMapId,
+            traceInstanceId, elapsedMs,
             PartyBotEngine::EncounterTraceEventClass::ActionTerminal))
         return;
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinatorGroupId, mapId, instanceId, encounterId,
+            traceGroupId, traceMapId, traceInstanceId, encounterId,
             PartyBotEngine::EncounterTraceEventClass::ActionTerminal);
-    m_decisionTrace.RecordEncounterCastTerminal(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinatorGroupId, mapId, instanceId,
+    m_decisionTrace.RecordEncounterCastTerminal(MakeDecisionTraceActor(m_decisionTrace, me), traceGroupId, traceMapId, traceInstanceId,
         encounterId, sequence, elapsedMs,
         actionId, spellId, targetGuid, success, interrupted);
 }
@@ -5261,11 +5295,7 @@ void PartyBotAI::OnEngineActionEvent(
     if (m_pendingCastTraceActionId == event.actionId &&
         !m_pendingCastTraceSpellBound)
     {
-        m_pendingCastTraceActionId = 0;
-        m_pendingCastTraceEncounterId = 0;
-        m_pendingCastTraceTargetGuid = 0;
-        m_pendingCastTraceSpellId = 0;
-        m_pendingCastTraceSpellBound = false;
+        ClearPendingCastTraceCorrelation();
     }
 
     // A prepared Spell owns a copy of this ID and may finish asynchronously.

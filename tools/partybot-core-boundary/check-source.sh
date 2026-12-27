@@ -8245,6 +8245,34 @@ if [[ "$(grep -Fc 'partyTraceAI.m_partyCoordinatorGroupId = group->GetId();' "$c
     echo "::error::F15 simulator Host fixtures must retain exact Group IDs across original and trace-budget Coordinator bindings."
     exit 1
 fi
+# Cast-trace Host code consumes only the Engine's detached exact-shard encounter view.
+cast_view_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+cast_capture_block="$(sed -n '/^void PartyBotAI::CapturePendingCastTraceCorrelation(/,/^}/p' "$cast_view_host_source")"
+cast_decision_block="$(sed -n '/^void PartyBotAI::TraceDecision(/,/^}/p' "$cast_view_host_source")"
+cast_prepare_block="$(sed -n '/^uint64 PartyBotAI::OnSpellCastPreparing(/,/^}/p' "$cast_view_host_source")"
+if grep -nE 'm_partyCoordinator->(HasActiveEncounter|GetEncounterId|GetEncounterGroupId|GetEncounterMapId|GetEncounterInstanceId|GetEncounterElapsedMs)\\(' \
+      <<<"$cast_capture_block"
+
+echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
+\\n'"$cast_decision_block"
+
+echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
+\\n'"$cast_prepare_block" ||
+   [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$cast_capture_block"
+
+echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
+\\n'"$cast_decision_block"
+
+echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
+\\n'"$cast_prepare_block" || true)" != "4" ]] ||
+   ! grep -Fq 'coordinator != expectedCoordinator' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
+   ! grep -Fq 'void TestGetPartyCoordinatorEncounterViewUsesExactShard()' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
+   ! grep -Fq 'TestGetPartyCoordinatorEncounterViewUsesExactShard();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
+    echo "::error::Cast-trace Host paths must use the detached exact-shard encounter view and must not inspect Coordinator state."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: cast-trace correlation consumes the Engine-owned detached encounter view; Host does not read Coordinator encounter state."
+
 echo "[CoreBoundary] PASS: F15 simulator shutdown fixtures retain exact Group IDs across every Coordinator binding transition."
 
 echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."

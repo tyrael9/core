@@ -413,3 +413,13 @@ The first Trusted run on `567051e` exposed a simulator-fixture omission, not a p
 The follow-up Core Boundary ratchet now also checks the simulator fixture's exact Group-ID bindings: each original-shard binding/restoration appears twice per AI, and each synthetic trace-budget binding appears once per AI. This catches the same fixture regression during the fast source check instead of waiting for the full simulator. The ratchet itself is included in the current follow-up commit; its CI validation is pending.
 
 This slice changes only the five explicit Host close paths and the associated simulator fixture. No Bot spawn/login/persistence, assignment/reservation policy, combat-role registration or lifecycle trigger was changed. The Architecture Gate remains OPEN and feature-track development remains paused.
+
+## 49. 2026-12-27 PT — cast-trace correlation reads detached Engine encounter view (source-integrated; CI pending)
+
+The Host cast-trace path is being narrowed without changing action admission, trace formatting or Core Spell lifetime. `PartyBotEngine::GetPartyCoordinatorEncounterView()` resolves only the existing registered Group/Map/instance shard, requires the exact shared Coordinator object retained by the Host, requires an active encounter with matching retained identity, and returns only detached `encounterId/groupId/mapId/instanceId/elapsedMs` values. Failed reads reset the complete output. Passing the shared object is an identity fence only; the migrated Host methods do not read Coordinator state.
+
+The first slice migrates `CapturePendingCastTraceCorrelation()`, `TraceDecision()` and both Engine-action/legacy trace correlation paths in `OnSpellCastPreparing()`. It preserves the retained Coordinator shared pointer in each prepare-time pending row because delayed Core Spell completion still needs that exact object's lifetime; the Host no longer calls its encounter getters in these methods. The F53b simulator fixture now also supplies the Group identity when it installs its registered shard.
+
+The pure regression covers exact registered-shard success and elapsed time, same-coordinate foreign Group/Map/Instance isolation, wrong expected object rejection, unregistered stale-object rejection, inactive/missing/zero identity failure and complete output reset. The Core Boundary ratchet forbids direct Host encounter getter calls in the three migrated functions and requires all four Engine-view callsites plus the exact-object fence. CI pending.
+
+This is a read-ownership slice only. No combat decision, trace admission budget, event class, sequence policy, Core Spell callback order, Bot lifecycle, save policy, assignment or role registration changes.

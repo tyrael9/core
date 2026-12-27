@@ -7202,6 +7202,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 PartyCoordinatorRegistry::GetOrCreate(
                     group->GetId(), map.GetId(), map.GetInstanceId());
             priestHealerAI->m_partyCoordinator = f53bCoordinator;
+            priestHealerAI->m_partyCoordinatorGroupId = group->GetId();
             priestHealerAI->m_partyCoordinatorMapId = map.GetId();
             priestHealerAI->m_partyCoordinatorInstanceId = map.GetInstanceId();
 

@@ -1265,23 +1265,22 @@ void PartyBotAI::CapturePendingCastTraceCorrelation(
 
     uint32 const mapId = me->GetMapId();
     uint32 const instanceId = me->GetInstanceId();
+    uint32 const nowMs = WorldTimer::getMSTime();
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
-        !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinator->GetEncounterId() != correlation.encounterId ||
-        m_partyCoordinator->GetEncounterGroupId() != m_partyCoordinatorGroupId ||
-        m_partyCoordinator->GetEncounterMapId() != mapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            nowMs, encounter) ||
+        encounter.encounterId != correlation.encounterId)
         return;
 
-    uint32 const nowMs = WorldTimer::getMSTime();
     correlation.coordinator = m_partyCoordinator;
-    correlation.groupId = m_partyCoordinatorGroupId;
-    correlation.mapId = mapId;
-    correlation.instanceId = instanceId;
+    correlation.groupId = encounter.groupId;
+    correlation.mapId = encounter.mapId;
+    correlation.instanceId = encounter.instanceId;
     correlation.mapBindingGeneration = me->GetMapBindingGeneration();
-    correlation.elapsedAtPrepareMs =
-        m_partyCoordinator->GetEncounterElapsedMs(nowMs);
+    correlation.elapsedAtPrepareMs = encounter.elapsedMs;
     correlation.preparedAtMs = nowMs;
 }
 
@@ -1316,8 +1315,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
         ClearPendingCastTraceCorrelation();
     }
 
-    if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
-        !m_partyCoordinator->HasActiveEncounter())
+    if (!m_decisionTrace.IsEnabled() || !m_partyCoordinator)
     {
         if (castResult)
             ClearPendingCastTraceCorrelation();
@@ -1326,19 +1324,21 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
 
     uint32 const mapId = me->GetMapId();
     uint32 const instanceId = me->GetInstanceId();
+    uint32 const nowMs = WorldTimer::getMSTime();
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
-        m_partyCoordinator->GetEncounterMapId() != mapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != instanceId)
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            nowMs, encounter))
     {
         if (castResult)
             ClearPendingCastTraceCorrelation();
         return;
     }
 
-    uint64 const encounterId = m_partyCoordinator->GetEncounterId();
-    uint32 const elapsedMs =
-        m_partyCoordinator->GetEncounterElapsedMs(WorldTimer::getMSTime());
+    uint64 const encounterId = encounter.encounterId;
+    uint32 const elapsedMs = encounter.elapsedMs;
     uint64 const targetGuid =
         pTarget ? pTarget->GetObjectGuid().GetRawValue() : 0;
     uint32 const spellId = pSpellEntry ? pSpellEntry->Id : 0;
@@ -1346,23 +1346,24 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     if (castAttempt)
     {
         if (!AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-                encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
-                instanceId, elapsedMs,
+                encounterId, encounter.groupId, encounter.mapId,
+                encounter.instanceId, elapsedMs,
                 PartyBotEngine::EncounterTraceEventClass::Important))
         {
             ClearPendingCastTraceCorrelation();
             return;
         }
         uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
+            encounter.groupId, encounter.mapId, encounter.instanceId,
+            encounter.encounterId,
             PartyBotEngine::EncounterTraceEventClass::Important);
         bool const matchesEngineAction = m_activeEngineActionId &&
             m_activeEngineActionEncounterId == encounterId &&
             (!m_activeEngineActionSpellId || m_activeEngineActionSpellId == spellId) &&
             (!m_activeEngineActionTargetGuid || m_activeEngineActionTargetGuid == targetGuid);
         uint64 const actionId = matchesEngineAction ? m_activeEngineActionId : sequence;
-        if (m_decisionTrace.RecordEncounterCastAttempt(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        if (m_decisionTrace.RecordEncounterCastAttempt(MakeDecisionTraceActor(m_decisionTrace, me),
+                encounter.groupId, encounter.mapId, encounter.instanceId,
                 encounterId, sequence, elapsedMs, actionId, targetGuid, spellId))
         {
             PendingCastTraceCorrelation correlation;
@@ -1395,18 +1396,19 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     }
 
     if (!AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-            encounterId, m_partyCoordinator->GetEncounterGroupId(), mapId,
-            instanceId, elapsedMs,
+            encounterId, encounter.groupId, encounter.mapId,
+            encounter.instanceId, elapsedMs,
             PartyBotEngine::EncounterTraceEventClass::Important))
     {
         ClearPendingCastTraceCorrelation();
         return;
     }
     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
-            PartyBotEngine::EncounterTraceEventClass::Important);
-    m_decisionTrace.RecordEncounterCastResult(MakeDecisionTraceActor(m_decisionTrace, me), m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
+        encounter.groupId, encounter.mapId, encounter.instanceId,
+        encounter.encounterId,
+        PartyBotEngine::EncounterTraceEventClass::Important);
+    m_decisionTrace.RecordEncounterCastResult(MakeDecisionTraceActor(m_decisionTrace, me),
+        encounter.groupId, encounter.mapId, encounter.instanceId,
         encounterId, sequence, elapsedMs, pendingIt->second.actionId,
         targetGuid, spellId, detail, detail == SPELL_CAST_OK,
         reason ? reason : "unspecified");
@@ -1451,36 +1453,43 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
 
         // Preserve this action's diagnostic terminal independently of any
         // other root Spell that may still be awaiting Core::finish.
-        if (me && m_decisionTrace.IsEnabled() && m_partyCoordinator &&
-            m_partyCoordinator->HasActiveEncounter() &&
-            m_partyCoordinatorMapId == me->GetMapId() &&
-            m_partyCoordinatorInstanceId == me->GetInstanceId() &&
-            m_partyCoordinator->GetEncounterId() == m_activeEngineActionEncounterId)
+        if (me && m_decisionTrace.IsEnabled() && m_partyCoordinator)
         {
-            auto const key = std::make_tuple(
-                m_activeEngineActionEncounterId, m_activeEngineActionId, true);
-            auto pendingTrace = m_pendingCastTraceCorrelations.find(key);
-            if (pendingTrace == m_pendingCastTraceCorrelations.end())
+            uint32 const mapId = me->GetMapId();
+            uint32 const instanceId = me->GetInstanceId();
+            PartyBotEngine::PartyCoordinatorEncounterView encounter;
+            if (m_partyCoordinatorMapId == mapId &&
+                m_partyCoordinatorInstanceId == instanceId &&
+                PartyBotEngine::GetPartyCoordinatorEncounterView(
+                    m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+                    WorldTimer::getMSTime(), encounter) &&
+                encounter.encounterId == m_activeEngineActionEncounterId)
             {
-                PendingCastTraceCorrelation correlation;
-                correlation.actionId = m_activeEngineActionId;
-                correlation.encounterId = m_activeEngineActionEncounterId;
-                correlation.targetGuid = traceTargetGuid;
-                correlation.spellId = spellId;
-                pendingTrace = m_pendingCastTraceCorrelations.emplace(
-                    key, std::move(correlation)).first;
-            }
+                auto const key = std::make_tuple(
+                    m_activeEngineActionEncounterId, m_activeEngineActionId, true);
+                auto pendingTrace = m_pendingCastTraceCorrelations.find(key);
+                if (pendingTrace == m_pendingCastTraceCorrelations.end())
+                {
+                    PendingCastTraceCorrelation correlation;
+                    correlation.actionId = m_activeEngineActionId;
+                    correlation.encounterId = m_activeEngineActionEncounterId;
+                    correlation.targetGuid = traceTargetGuid;
+                    correlation.spellId = spellId;
+                    pendingTrace = m_pendingCastTraceCorrelations.emplace(
+                        key, std::move(correlation)).first;
+                }
 
-            if (pendingTrace->second.spellId == spellId &&
-                (!coreTargetGuid || !pendingTrace->second.targetGuid ||
-                 pendingTrace->second.targetGuid == coreTargetGuid))
-            {
-                // Mark before synchronous action-result delivery can prune it.
-                pendingTrace->second.spellBound = true;
-                CapturePendingCastTraceCorrelation(pendingTrace->second);
-                m_pendingCastTraceResultActionId = m_activeEngineActionId;
-                m_pendingCastTraceResultEncounterId = m_activeEngineActionEncounterId;
-                m_pendingCastTraceResultEngineAction = true;
+                if (pendingTrace->second.spellId == spellId &&
+                    (!coreTargetGuid || !pendingTrace->second.targetGuid ||
+                     pendingTrace->second.targetGuid == coreTargetGuid))
+                {
+                    // Mark before synchronous action-result delivery can prune it.
+                    pendingTrace->second.spellBound = true;
+                    CapturePendingCastTraceCorrelation(pendingTrace->second);
+                    m_pendingCastTraceResultActionId = m_activeEngineActionId;
+                    m_pendingCastTraceResultEncounterId = m_activeEngineActionEncounterId;
+                    m_pendingCastTraceResultEngineAction = true;
+                }
             }
         }
         return m_activeEngineActionId;
@@ -1489,9 +1498,18 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
     // Legacy DoCastSpell correlation remains trace-only and never masquerades
     // as an Engine action ID. It is also keyed by its own attempt sequence.
     if (!me || !m_decisionTrace.IsEnabled() || !m_partyCoordinator ||
-        !m_partyCoordinator->HasActiveEncounter() ||
-        !m_pendingCastTraceResultActionId ||
-        m_pendingCastTraceResultEncounterId != m_partyCoordinator->GetEncounterId())
+        !m_pendingCastTraceResultActionId)
+        return 0;
+
+    uint32 const mapId = me->GetMapId();
+    uint32 const instanceId = me->GetInstanceId();
+    PartyBotEngine::PartyCoordinatorEncounterView encounter;
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        !PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            WorldTimer::getMSTime(), encounter) ||
+        m_pendingCastTraceResultEncounterId != encounter.encounterId)
         return 0;
 
     auto const key = std::make_tuple(
@@ -1502,15 +1520,6 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
         pendingTrace->second.spellBound ||
         pendingTrace->second.spellId != spellId ||
         (coreTargetGuid && coreTargetGuid != pendingTrace->second.targetGuid))
-        return 0;
-
-    uint32 const mapId = me->GetMapId();
-    uint32 const instanceId = me->GetInstanceId();
-    if (m_partyCoordinatorMapId != mapId ||
-        m_partyCoordinatorInstanceId != instanceId ||
-        m_partyCoordinator->GetEncounterMapId() != mapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != instanceId ||
-        m_partyCoordinator->GetEncounterId() != pendingTrace->second.encounterId)
         return 0;
 
     pendingTrace->second.spellBound = true;

@@ -17,8 +17,17 @@
 #include <memory>
 #include <vector>
 namespace PartyBotEngine {
+class PartyCoordinator;
 struct PartySnapshot;
 struct EncounterTransition;
+struct PartyCoordinatorEncounterView
+{
+    std::uint64_t encounterId = 0;
+    std::uint32_t groupId = 0;
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint32_t elapsedMs = 0;
+};
 struct PartyMemberStateChange;
 struct EncounterHeartbeat;
 enum class EncounterTraceEventClass : std::uint8_t;
@@ -84,6 +93,12 @@ bool ClosePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId,
                                     std::uint32_t instanceId, std::uint32_t nowMs,
                                     char const* reason,
                                     EncounterTransition& transition);
+// Read a detached active-encounter view from the exact registered shard. The expected
+// shared object is an identity fence only; Hosts must not inspect Coordinator state.
+bool GetPartyCoordinatorEncounterView(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, PartyCoordinatorEncounterView& view);
 // Sample non-Bot member state only through the active exact shard; results are detached values.
 bool ObservePartyCoordinatorMemberStateChanges(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,

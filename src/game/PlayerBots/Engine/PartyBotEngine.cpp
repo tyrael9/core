@@ -137,6 +137,36 @@ bool ClosePartyCoordinatorEncounter(
         transition.instanceId == instanceId;
 }
 
+bool GetPartyCoordinatorEncounterView(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, PartyCoordinatorEncounterView& view)
+{
+    view = PartyCoordinatorEncounterView{};
+    if (!expectedCoordinator || !groupId)
+        return false;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator || coordinator != expectedCoordinator ||
+        !coordinator->HasActiveEncounter())
+        return false;
+
+    std::uint64_t const encounterId = coordinator->GetEncounterId();
+    if (!encounterId ||
+        coordinator->GetEncounterGroupId() != groupId ||
+        coordinator->GetEncounterMapId() != mapId ||
+        coordinator->GetEncounterInstanceId() != instanceId)
+        return false;
+
+    view.encounterId = encounterId;
+    view.groupId = groupId;
+    view.mapId = mapId;
+    view.instanceId = instanceId;
+    view.elapsedMs = coordinator->GetEncounterElapsedMs(nowMs);
+    return true;
+}
+
 bool ObservePartyCoordinatorMemberStateChanges(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     PartySnapshot const& snapshot,

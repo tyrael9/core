@@ -6247,6 +6247,106 @@ void TestClosePartyCoordinatorEncounterUsesExactShard()
     assert(otherGroup->HasActiveEncounter());
 }
 
+void TestGetPartyCoordinatorEncounterViewUsesExactShard()
+{
+    std::uint32_t const groupId = 900181u;
+    std::uint32_t const otherGroupId = 900182u;
+    std::uint32_t const mapId = 81u;
+    std::uint32_t const otherMapId = 82u;
+    std::uint32_t const instanceId = 181u;
+    std::uint32_t const otherInstanceId = 182u;
+    Guid const memberGuid = 994041u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> inactive =
+        PartyCoordinatorRegistry::GetOrCreate(900183u, mapId, instanceId);
+    assert(exact && otherMap && otherInstance && otherGroup && inactive);
+
+    auto startEncounter = [memberGuid](std::shared_ptr<PartyCoordinator> const& coordinator,
+                                       std::uint32_t snapshotGroup,
+                                       std::uint32_t snapshotMap,
+                                       std::uint32_t snapshotInstance)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = snapshotGroup;
+        snapshot.mapId = snapshotMap;
+        snapshot.instanceId = snapshotInstance;
+        snapshot.epoch = 1u;
+        PartyMemberSnapshot member;
+        member.guid = memberGuid;
+        member.online = true;
+        member.alive = true;
+        member.inCombat = true;
+        snapshot.members.push_back(member);
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+        return started.encounterId;
+    };
+
+    std::uint64_t const exactEncounter =
+        startEncounter(exact, groupId, mapId, instanceId);
+    startEncounter(otherMap, groupId, otherMapId, instanceId);
+    startEncounter(otherInstance, groupId, mapId, otherInstanceId);
+    startEncounter(otherGroup, otherGroupId, mapId, instanceId);
+
+    PartyCoordinatorEncounterView view;
+    view.encounterId = 999u;
+    view.groupId = 999u;
+    assert(GetPartyCoordinatorEncounterView(
+        exact, groupId, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == exactEncounter);
+    assert(view.groupId == groupId);
+    assert(view.mapId == mapId);
+    assert(view.instanceId == instanceId);
+    assert(view.elapsedMs == 250u);
+
+    // Identical Map/Instance values in another Group, Map, or Instance are foreign shards.
+    assert(!GetPartyCoordinatorEncounterView(
+        otherMap, groupId, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u && view.groupId == 0u &&
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+    assert(!GetPartyCoordinatorEncounterView(
+        exact, otherGroupId, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+    assert(!GetPartyCoordinatorEncounterView(
+        exact, groupId, otherMapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+    assert(!GetPartyCoordinatorEncounterView(
+        exact, groupId, mapId, otherInstanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+
+    // An unregistered object cannot impersonate the registry's exact shard.
+    std::shared_ptr<PartyCoordinator> stale(new PartyCoordinator());
+    assert(!GetPartyCoordinatorEncounterView(
+        stale, groupId, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+
+    // Inactive and missing shards fail closed and reset the complete output.
+    assert(!GetPartyCoordinatorEncounterView(
+        inactive, 900183u, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u && view.groupId == 0u &&
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+    assert(!GetPartyCoordinatorEncounterView(
+        exact, 900184u, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+    assert(!GetPartyCoordinatorEncounterView(
+        exact, 0u, mapId, instanceId, 1250u, view));
+    assert(view.encounterId == 0u);
+
+    assert(exact->HasActiveEncounter());
+    assert(otherMap->HasActiveEncounter());
+    assert(otherInstance->HasActiveEncounter());
+    assert(otherGroup->HasActiveEncounter());
+}
+
 void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
 {
     std::uint32_t const groupId = 900161u;
@@ -17702,6 +17802,7 @@ int main() {
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
     TestClosePartyCoordinatorEncounterUsesExactShard();
+    TestGetPartyCoordinatorEncounterViewUsesExactShard();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal();

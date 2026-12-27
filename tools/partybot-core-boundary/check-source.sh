@@ -8162,3 +8162,13 @@ if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' "$cast_trace_simulator" |
     exit 1
 fi
 echo "[CoreBoundary] PASS: delayed Core action-terminal fixture uses the exact registered Coordinator shard required by Engine routing."
+
+cast_trace_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
+if ! grep -Fq 'snapshot.groupId = 0x80000000u | (map.GetInstanceId() & 0x7fffffffu);' "$cast_trace_simulator" ||
+   grep -Fq 'group=3 map=33 instance=' "$cast_trace_runner" ||
+   ! grep -Fq 'f24_group_id=' "$cast_trace_runner" ||
+   ! grep -Fq 'group=$f24_group_id' "$cast_trace_runner"; then
+    echo "::error::The delayed-terminal trace fixture must use its isolated high-bit Group shard, and run-ci must match F24 candidate rows using the Group ID parsed from that fixture's summary."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: the delayed-terminal fixture uses an isolated synthetic shard and the run-ci F24 parser follows its emitted Group ID."

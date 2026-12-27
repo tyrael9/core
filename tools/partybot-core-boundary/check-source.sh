@@ -8195,11 +8195,11 @@ close_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 close_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 close_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 close_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
-if grep -nE 'm_partyCoordinator->CloseEncounter\\(' "$close_host_source"; then
+if grep -Fq 'm_partyCoordinator->CloseEncounter(' "$close_host_source"; then
     echo "::error::PartyBotAI must not mutate PartyCoordinator encounter closure directly."
     exit 1
 fi
-close_host_calls="$(grep -Ec 'PartyBotEngine::ClosePartyCoordinatorEncounter\\(' "$close_host_source" || true)"
+close_host_calls="$(grep -Fc 'PartyBotEngine::ClosePartyCoordinatorEncounter(' "$close_host_source" || true)"
 if [[ "$close_host_calls" != "5" ]] ||
    ! grep -Fq 'nowMs, "last_partybot_left_map", transition)' "$close_host_source" ||
    ! grep -Fq 'nowMs, "server_shutdown", transition)' "$close_host_source" ||

@@ -6220,6 +6220,12 @@ void TestClosePartyCoordinatorEncounterUsesExactShard()
         0u, mapId, instanceId, 1300u, "zero_group", transition));
     assert(transition.kind == EncounterTransitionKind::None);
     assert(!ClosePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, 1300u, nullptr, transition));
+    assert(transition.kind == EncounterTransitionKind::None);
+    assert(!ClosePartyCoordinatorEncounter(
+        groupId, mapId, instanceId, 1300u, "", transition));
+    assert(transition.kind == EncounterTransitionKind::None);
+    assert(!ClosePartyCoordinatorEncounter(
         900174u, mapId, instanceId, 1300u, "missing_shard", transition));
     assert(!ClosePartyCoordinatorEncounter(
         groupId, 79u, instanceId, 1300u, "wrong_map", transition));
@@ -6240,6 +6246,7 @@ void TestClosePartyCoordinatorEncounterUsesExactShard()
     assert(otherInstance->HasActiveEncounter());
     assert(otherGroup->HasActiveEncounter());
 }
+
 void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
 {
     std::uint32_t const groupId = 900161u;

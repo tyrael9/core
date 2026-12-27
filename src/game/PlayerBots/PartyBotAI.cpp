@@ -1216,7 +1216,7 @@ bool PartyBotAI::CanTryToCastSpell(Unit const* pTarget, SpellEntry const* pSpell
     return true;
 }
 
-void PartyBotAI::ClearPendingCastTraceCorrelation()
+void PartyBotAI::ClearPendingCastTraceCorrelation() const
 {
     m_pendingCastTraceActionId = 0;
     m_pendingCastTraceEncounterId = 0;

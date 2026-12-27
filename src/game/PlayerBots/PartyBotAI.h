@@ -76,7 +76,7 @@ public:
                              bool success, bool interrupted, bool engineAction,
                              bool hasTargetMissCondition, uint8 targetMissCondition);
     void CapturePendingCastTraceCorrelation();
-    void ClearPendingCastTraceCorrelation();
+    void ClearPendingCastTraceCorrelation() const;
     PartyBotEngine::ItemUseId OnItemUsePreparing(uint64 itemGuid, uint32 itemEntry, uint32 itemCount,
         uint8 bagIndex, uint8 itemSlot, uint8 requestedSpellSlot);
     PartyBotEngine::ItemUseChildId OnItemUseChildPreparing(PartyBotEngine::ItemUseId itemUseId, uint8 slotIndex,
@@ -405,13 +405,13 @@ public:
     mutable uint32 m_pendingCastTraceSpellId = 0;
     mutable bool m_pendingCastTraceSpellBound = false;
     // Keep the exact prepare-time shard alive through asynchronous Core finish.
-    std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTraceCoordinator;
-    uint32 m_pendingCastTraceGroupId = 0;
-    uint32 m_pendingCastTraceMapId = 0;
-    uint32 m_pendingCastTraceInstanceId = 0;
-    uint64 m_pendingCastTraceMapBindingGeneration = 0;
-    uint32 m_pendingCastTraceElapsedAtPrepareMs = 0;
-    uint32 m_pendingCastTracePreparedAtMs = 0;
+    mutable std::shared_ptr<PartyBotEngine::PartyCoordinator> m_pendingCastTraceCoordinator;
+    mutable uint32 m_pendingCastTraceGroupId = 0;
+    mutable uint32 m_pendingCastTraceMapId = 0;
+    mutable uint32 m_pendingCastTraceInstanceId = 0;
+    mutable uint64 m_pendingCastTraceMapBindingGeneration = 0;
+    mutable uint32 m_pendingCastTraceElapsedAtPrepareMs = 0;
+    mutable uint32 m_pendingCastTracePreparedAtMs = 0;
     // Prevent duplicate direct-damage dispatch while awaiting its Core terminal.
     uint64 m_pendingDirectDamageActionId = 0;
     // Group/Raid execution correlation captured before the Core cast is started.

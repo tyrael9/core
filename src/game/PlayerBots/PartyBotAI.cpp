@@ -2103,16 +2103,24 @@ bool PartyBotAI::StartDirectDamage(
         m_pendingDirectDamageActionId || m_pendingGroupRaidActionBound ||
         !identity.encounterId || !identity.encounterGroupId ||
         !identity.encounterMapId || !identity.encounterInstanceId ||
-        !m_partyCoordinator || !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinatorMapId != me->GetMapId() ||
-        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
-        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
-        m_partyCoordinator->GetEncounterGroupId() != identity.encounterGroupId ||
-        m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId ||
+        !m_partyCoordinator ||
         identity.encounterGroupId != command.actor.groupId ||
         identity.encounterMapId != command.actor.actor.mapId ||
         identity.encounterInstanceId != command.actor.actor.instanceId)
+        return false;
+
+    std::uint32_t const mapId = me->GetMapId();
+    std::uint32_t const instanceId = me->GetInstanceId();
+    PartyCoordinatorEncounterView encounter;
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        !GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            WorldTimer::getMSTime(), encounter) ||
+        encounter.encounterId != identity.encounterId ||
+        encounter.groupId != identity.encounterGroupId ||
+        encounter.mapId != identity.encounterMapId ||
+        encounter.instanceId != identity.encounterInstanceId)
         return false;
 
     if (identity.hasGroupRaidAssignment)
@@ -2212,14 +2220,21 @@ bool PartyBotAI::CanCastCrowdControl(
         me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
         spellId != 118u || !targetGuid || !identity.actionId ||
         !identity.encounterId || !me->GetMap() || !m_partyCoordinator ||
-        !m_partyCoordinator->HasActiveEncounter() ||
-        m_partyCoordinatorMapId != me->GetMapId() ||
-        m_partyCoordinatorInstanceId != me->GetInstanceId() ||
-        m_partyCoordinator->GetEncounterId() != identity.encounterId ||
-        m_partyCoordinator->GetEncounterGroupId() != identity.actor.groupId ||
-        m_partyCoordinator->GetEncounterMapId() != identity.actor.actor.mapId ||
-        m_partyCoordinator->GetEncounterInstanceId() != identity.actor.actor.instanceId ||
         m_pendingCrowdControlActionId)
+        return false;
+
+    std::uint32_t const mapId = me->GetMapId();
+    std::uint32_t const instanceId = me->GetInstanceId();
+    PartyCoordinatorEncounterView encounter;
+    if (m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorInstanceId != instanceId ||
+        !GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            WorldTimer::getMSTime(), encounter) ||
+        encounter.encounterId != identity.encounterId ||
+        encounter.groupId != identity.actor.groupId ||
+        encounter.mapId != identity.actor.actor.mapId ||
+        encounter.instanceId != identity.actor.actor.instanceId)
         return false;
 
     CoreCommandGroupActorIdentity const& actor = identity.actor;

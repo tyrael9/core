@@ -3507,6 +3507,15 @@ void BeginContinuationTestEncounter(Fixture& f)
         f.coordinator.ObserveEncounter(f.snapshot, f.context.nowMs, 10000);
     assert(started.kind == EncounterTransitionKind::Started);
     assert(started.encounterId != 0);
+    // The Fixture's pre-existing context was constructed before this encounter.
+    assert(!f.context.encounter.active);
+}
+
+DecisionContext MakeCurrentContinuationTestContext(Fixture& f)
+{
+    DecisionContext context(f.snapshot, f.bot, f.coordinator, f.context.nowMs);
+    assert(context.encounter.active);
+    return context;
 }
 
 ActionCandidate MakeContinuationParent(ActionId actionId = 77)

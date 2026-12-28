@@ -3708,8 +3708,8 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$move_point_dto" ||
    ! grep -Fq "float destinationX = 0.0f;" <<<"$move_point_dto" ||
    ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$move_point_getter" ||
    ! grep -Fq "GetCoreCommandMovePointIdentity(" "$move_point_action" ||
    ! grep -Fq "m_activeEngineActionId != identity.actionId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionEncounterId != identity.encounterId" <<<"$move_point_production_block" ||
@@ -5397,8 +5397,8 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$move_point_dto" ||
    ! grep -Fq "float destinationX = 0.0f;" <<<"$move_point_dto" ||
    ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$move_point_getter" ||
    ! grep -Fq "GetCoreCommandMovePointIdentity(" "$move_point_action" ||
    ! grep -Fq "m_activeEngineActionId != identity.actionId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionEncounterId != identity.encounterId" <<<"$move_point_production_block" ||
@@ -7154,8 +7154,8 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$move_point_dto" ||
    ! grep -Fq "float destinationX = 0.0f;" <<<"$move_point_dto" ||
    ! grep -Fq "identity.actor = GetCoreCommandActorIdentity();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$move_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$move_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$move_point_getter" ||
    ! grep -Fq "GetCoreCommandMovePointIdentity(" "$move_point_action" ||
    ! grep -Fq "m_activeEngineActionId != identity.actionId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionEncounterId != identity.encounterId" <<<"$move_point_production_block" ||

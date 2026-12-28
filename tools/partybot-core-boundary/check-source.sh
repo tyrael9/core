@@ -8302,6 +8302,32 @@ if [[ "$(grep -Fc 'GetPartyCoordinatorEncounterView(' <<<"$encounter_guard_block
 fi
 echo "[CoreBoundary] PASS: direct-damage and crowd-control Host guards consume detached exact-shard encounter identity."
 
+# Lifecycle/observer trace callbacks consume only detached Engine encounter views.
+alive_state_block="$(sed -n '/^void PartyBotAI::OnAliveStateChanged(/,/^}/p' "$cast_view_host_source")"
+damage_taken_block="$(sed -n '/^void PartyBotAI::OnDamageTaken(/,/^}/p' "$cast_view_host_source")"
+attack_start_block="$(sed -n '/^bool PartyBotAI::AttackStart(/,/^}/p' "$cast_view_host_source")"
+lifecycle_trace_blocks="$(printf '%s\n%s\n%s\n' "$alive_state_block" "$damage_taken_block" "$attack_start_block")"
+for forbidden_lifecycle_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
+    if grep -Fq "$forbidden_lifecycle_read" <<<"$lifecycle_trace_blocks"; then
+        echo "::error::Encounter lifecycle trace callbacks must not inspect Coordinator state: $forbidden_lifecycle_read"
+        exit 1
+    fi
+done
+if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$alive_state_block" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$damage_taken_block" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$attack_start_block" || true)" != "1" ]] ||
+   ! grep -Fq 'EncounterTraceEventClass::Important' <<<"$alive_state_block" ||
+   ! grep -Fq 'EncounterTraceEventClass::Detail' <<<"$damage_taken_block" ||
+   ! grep -Fq 'EncounterTraceEventClass::Detail' <<<"$attack_start_block" ||
+   ! grep -Fq 'RecordEncounterAliveState(' <<<"$alive_state_block" ||
+   ! grep -Fq 'RecordEncounterDamageTaken(' <<<"$damage_taken_block" ||
+   ! grep -Fq 'RecordEncounterTargetChange(' <<<"$attack_start_block"; then
+    echo "::error::Lifecycle trace callbacks must retain their event classes and records while using one detached encounter view each."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: alive/damage/legacy target-change traces use detached Engine encounter views with unchanged event classes."
+
+
 # Move-point Host preflight/binding/ownership consumes the detached Engine encounter view.
 move_point_inspect_block="$(sed -n '/^PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(/,/^}/p' "$close_host_source")"
 move_point_bind_block="$(sed -n '/^bool PartyBotAI::BindPointMovementRequest(/,/^}/p' "$close_host_source")"

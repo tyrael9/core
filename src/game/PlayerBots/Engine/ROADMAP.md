@@ -1548,3 +1548,10 @@ The Core Boundary ratchet now forbids direct Coordinator encounter getters in th
 The final Host-side Coordinator encounter reads in `InspectMovePoint()`, `BindPointMovementRequest()` and `OwnsPointMovementRequest()` now consume `GetPartyCoordinatorEncounterView()`. Each path resolves the retained Group/Map/instance shard and checks the detached encounter ID and exact Group/Map/instance identity before admitting, binding or retaining a point-movement request. Existing live Player/Map, movement-generator, cast, request-count, request-identity, Map-lifetime and Player-binding checks remain in Host.
 
 The Core Boundary ratchet forbids direct Coordinator encounter getters in these three methods and requires all three detached-view lookups plus exact identity checks. This is an ownership refactor only; movement candidate policy, point geometry, cancellation/expiry behavior and request lifecycle are unchanged. CI pending.
+
+
+## 52. 2026-12-27 PT — lifecycle trace callbacks use detached Engine encounter view (source-integrated; CI pending)
+
+`OnAliveStateChanged()`, `OnDamageTaken()` and legacy `AttackStart()` target-change tracing now obtain active encounter identity and elapsed time through `GetPartyCoordinatorEncounterView()`. The same exact registered Group/Map/instance Coordinator object fence applies, and trace admission, event class, sequence routing and record payload remain aligned with their existing lifecycle callback responsibilities.
+
+Reservation invalidation/release on death remains an Engine operation on the retained exact shard. Damage/Alive callbacks still invalidate local decision state as before; AttackStart still performs ordinary Core attack/chase behavior. The Core Boundary ratchet forbids direct encounter getters in these three functions and pins one detached-view call plus each original trace record/event class. CI pending.

@@ -8849,6 +8849,7 @@ owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp
 owner_receipt_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHealReceiptSnapshotEvidence|OwnerAddOwnershipSnapshotEvidence)[[:space:]]+(IsCurrentOwnerAssignmentReceipt|HasCompleteGroupRaidOwnerReceiptSnapshot|BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence|CopyUniqueGroupRaidObservationMember|BuildOwnerHealReceiptSnapshotEvidence|BuildOwnerAddOwnershipSnapshotEvidence|CopyCurrentGroupRaidOwnerObservation)' "$owner_receipt_helper_header" ||
+   grep -Eq '^[[:space:]]*inline[[:space:]]' "$owner_receipt_helper_header" ||
    ! grep -Fq 'bool IsCurrentOwnerAssignmentReceipt(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'GroupRaidOwnerReceiptSnapshotIdentityEvidence' "$owner_receipt_helper_header" ||

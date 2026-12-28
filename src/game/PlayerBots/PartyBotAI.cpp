@@ -15,7 +15,7 @@
 */
 
 #include "PartyBotAI.h"
-#include "Engine/PartyCoordinator.h"
+#include "Engine/PartyCoordinatorTraceLimits.h"
 #include "PartyBotMapObserver.h"
 #include "Config/Config.h"
 #include "Log.h"
@@ -6467,13 +6467,13 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         sConfig.GetIntDefault("PlayerBot.EngineEncounterMaxDetailEvents", 1024);
     uint32 const detailBudget = configuredDetailBudget > 0
         ? std::min<uint32>(static_cast<uint32>(configuredDetailBudget),
-                           PartyBotEngine::PartyCoordinator::HardMaxDetailTraceEvents)
+                           PartyBotEngine::kPartyCoordinatorHardMaxDetailTraceEvents)
         : 1u;
     int32 const configuredImportantBudget =
         sConfig.GetIntDefault("PlayerBot.EngineEncounterMaxImportantEvents", 256);
     uint32 const importantBudget = configuredImportantBudget > 0
         ? std::min<uint32>(static_cast<uint32>(configuredImportantBudget),
-                           PartyBotEngine::PartyCoordinator::HardMaxImportantTraceEvents)
+                           PartyBotEngine::kPartyCoordinatorHardMaxImportantTraceEvents)
         : 1u;
 
     auto traceEncounter = [this](PartyBotEngine::EncounterTransition const& transition)

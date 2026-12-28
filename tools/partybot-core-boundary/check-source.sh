@@ -8774,3 +8774,17 @@ if grep -Eq 'm_partyCoordinator->|\*m_partyCoordinator|m_partyCoordinator\.get\(
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotAI retains an opaque Coordinator lease; concrete shard access is simulator-only."
+trace_limits_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorTraceLimits.h"
+if grep -Fq '#include "Engine/PartyCoordinator.h"' "$host_ai_source" ||
+   grep -Fq 'PartyCoordinator::' "$host_ai_source" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorTraceLimits.h"' "$host_ai_source" ||
+   ! grep -Fq 'kPartyCoordinatorHardMaxDetailTraceEvents' "$host_ai_source" ||
+   ! grep -Fq 'kPartyCoordinatorHardMaxImportantTraceEvents' "$host_ai_source" ||
+   ! grep -Fq 'HardMaxDetailTraceEvents = kPartyCoordinatorHardMaxDetailTraceEvents' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h" ||
+   ! grep -Fq 'HardMaxImportantTraceEvents = kPartyCoordinatorHardMaxImportantTraceEvents' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h" ||
+   ! grep -Fq 'constexpr std::uint32_t kPartyCoordinatorHardMaxDetailTraceEvents = 4096u;' "$trace_limits_header" ||
+   ! grep -Fq 'constexpr std::uint32_t kPartyCoordinatorHardMaxImportantTraceEvents = 1024u;' "$trace_limits_header"; then
+    echo "::error::Production PartyBotAI must depend only on shared trace-limit values, not the concrete PartyCoordinator definition."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotAI no longer includes or names the concrete PartyCoordinator type; trace caps are shared value constants."

@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #define MANGOS_PARTYBOT_PARTY_COORDINATOR_H
 #include "PartySnapshot.h"
+#include "PartyCoordinatorTraceLimits.h"
 #include "ObservedDamageEvent.h"
 #include "HostileOwnership.h"
 #include "Formation.h"
@@ -178,8 +179,8 @@ public:
     static std::uint32_t const MaxDetailTraceEvents = 1024;
     static std::uint32_t const MaxImportantTraceEvents = 256;
     // Runtime settings may lower the defaults, but cannot make one encounter unbounded.
-    static std::uint32_t const HardMaxDetailTraceEvents = 4096;
-    static std::uint32_t const HardMaxImportantTraceEvents = 1024;
+    static std::uint32_t const HardMaxDetailTraceEvents = kPartyCoordinatorHardMaxDetailTraceEvents;
+    static std::uint32_t const HardMaxImportantTraceEvents = kPartyCoordinatorHardMaxImportantTraceEvents;
     void ConfigureEncounterTraceBudget(std::uint32_t detailLimit,
                                        std::uint32_t importantLimit);
     std::uint64_t GetEncounterId() const { return m_encounterId; }

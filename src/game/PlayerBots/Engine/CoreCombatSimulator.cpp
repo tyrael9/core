@@ -42973,6 +42973,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     engineActionAI.m_partyCoordinatorGroupId = snapshot.groupId;
     engineActionAI.m_partyCoordinatorMapId = map.GetId();
     engineActionAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
+    engineActionAI.m_partyCoordinatorIncarnationId =
+        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            snapshot.groupId, map.GetId(), map.GetInstanceId());
     engineActionAI.BeginDecisionTraceTick();
     healer->SetAI(&engineActionAI);
     DecisionContext context(snapshot, snapshot.members[0], *coordinator, engineActionNowMs,
@@ -43019,6 +43022,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     ActionId const engineActionId = report.selectedIndices.empty() ? 0 :
         report.candidates[report.selectedIndices[0]].actionId;
     bool const engineActionTraceSetup = traceCoordinatorRegistered &&
+        engineActionAI.m_partyCoordinatorIncarnationId != 0 &&
         traceEncounterStarted && engineActionAI.m_decisionTrace.IsEnabled() &&
         engineActionId != 0;
 

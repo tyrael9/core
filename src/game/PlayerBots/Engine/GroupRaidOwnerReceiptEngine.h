@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_OWNER_RECEIPT_ENGINE_H
 #define MANGOS_PARTYBOT_GROUP_RAID_OWNER_RECEIPT_ENGINE_H
 
-#include "GroupRaidAssignmentAuthority.h"
+#include "GroupRaidAssignmentTypes.h"
 #include "PartySnapshot.h"
 
 namespace PartyBotEngine {

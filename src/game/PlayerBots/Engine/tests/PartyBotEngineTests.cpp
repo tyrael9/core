@@ -3,6 +3,7 @@
 #include "PartyCoordinator.h"
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
+#include "GroupRaidAssignmentTypes.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidOwnerReceiptEngine.h"
 #include "GroupRosterRegistry.h"

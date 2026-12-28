@@ -8816,3 +8816,27 @@ if grep -Fq '#include "GroupRaidObservationRegistry.h"' "$owner_receipt_api_head
     exit 1
 fi
 echo "[CoreBoundary] PASS: owner-receipt registry reads are compiled behind Engine APIs; Host receives detached values and stale Group/epoch queries fail closed."
+
+
+# Shared owner-assignment value contracts are independent of the authority implementation.
+# The receipt helper consumes only types; the mutex/registry authority stays behind its own header.
+assignment_types_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentTypes.h"
+assignment_authority_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidAssignmentAuthority.h"
+owner_receipt_helper_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+if ! grep -Fq '#include "GroupRaidContract.h"' "$assignment_types_header" ||
+   ! grep -Fq 'struct AssignmentSlot' "$assignment_types_header" ||
+   ! grep -Fq 'struct AssignmentCandidate' "$assignment_types_header" ||
+   ! grep -Fq 'struct AuthorizedAssignment' "$assignment_types_header" ||
+   ! grep -Fq 'enum class AuthorityResult' "$assignment_types_header" ||
+   grep -Fq 'class GroupRaidAssignmentAuthority' "$assignment_types_header" ||
+   grep -Fq 'class GroupRaidAssignmentAuthorityRegistry' "$assignment_types_header" ||
+   ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$assignment_authority_header" ||
+   ! grep -Fq 'class GroupRaidAssignmentAuthority' "$assignment_authority_header" ||
+   ! grep -Fq 'class GroupRaidAssignmentAuthorityRegistry' "$assignment_authority_header" ||
+   ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$owner_receipt_helper_header" ||
+   grep -Fq '#include "GroupRaidAssignmentAuthority.h"' "$owner_receipt_helper_header" ||
+   ! grep -Fq '#include "GroupRaidAssignmentTypes.h"' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
+    echo "::error::Owner-receipt value contracts must compile independently from the assignment authority class/registry implementation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: owner-receipt helper includes only shared assignment value types; authority class and registry remain in the implementation header."

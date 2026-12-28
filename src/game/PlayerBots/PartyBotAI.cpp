@@ -6706,16 +6706,48 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             encounterTransition))
         traceEncounter(encounterTransition);
 
-    if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
+    PartyBotEngine::PartyCoordinatorEncounterView encounterView;
+    bool const hasActiveEncounterView = m_decisionTrace.IsEnabled() &&
+        m_partyCoordinator &&
+        PartyBotEngine::GetPartyCoordinatorEncounterView(
+            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            nowMs, encounterView);
+
+    if (hasActiveEncounterView)
     {
         std::vector<PartyBotEngine::PartyMemberStateChange> changes;
         if (PartyBotEngine::ObservePartyCoordinatorMemberStateChanges(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, *snapshot, changes))
             for (PartyBotEngine::PartyMemberStateChange const& change : changes)
-                m_decisionTrace.RecordEncounterPartyMemberState(MakeDecisionTraceActor(m_decisionTrace, me), *m_partyCoordinator, snapshot->groupId, snapshot->mapId,
-                    snapshot->instanceId, m_partyCoordinator->GetEncounterId(),
-                    m_partyCoordinator->GetEncounterElapsedMs(nowMs), change);
+            {
+                PartyBotEngine::DecisionTraceActor const actor =
+                    MakeDecisionTraceActor(m_decisionTrace, me);
+                if (!actor.IsValid() || !change.memberGuid)
+                    continue;
+
+                PartyBotEngine::EncounterTraceEventClass const eventClass =
+                    change.wasAlive != change.isAlive
+                    ? PartyBotEngine::EncounterTraceEventClass::Important
+                    : PartyBotEngine::EncounterTraceEventClass::Detail;
+                if (!AdmitPartyEncounterTrace(m_decisionTrace, actor,
+                        encounterView.encounterId, encounterView.groupId,
+                        encounterView.mapId, encounterView.instanceId,
+                        encounterView.elapsedMs, eventClass))
+                    continue;
+
+                uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
+                    encounterView.groupId, encounterView.mapId,
+                    encounterView.instanceId, encounterView.encounterId,
+                    eventClass);
+                if (!sequence)
+                    continue;
+
+                m_decisionTrace.RecordEncounterPartyMemberState(
+                    actor, encounterView.groupId, encounterView.mapId,
+                    encounterView.instanceId, encounterView.encounterId,
+                    sequence, encounterView.elapsedMs, change);
+            }
     }
 
     if (heartbeatMs && m_decisionTrace.IsEnabled())
@@ -6808,24 +6840,24 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             static_cast<uint32>(report.candidates.size()),
             static_cast<uint32>(report.selectedIndices.size()));
 
-        if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter() &&
+        if (hasActiveEncounterView &&
             AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-                m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                encounterView.encounterId, snapshot->groupId,
                 snapshot->mapId, snapshot->instanceId,
-                m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                encounterView.elapsedMs,
                 PartyBotEngine::EncounterTraceEventClass::Detail))
         {
             uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
+            encounterView.groupId, mapId, instanceId,
+            encounterView.encounterId,
             PartyBotEngine::EncounterTraceEventClass::Detail);
             m_decisionTrace.RecordEncounterDecisionSummary(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
-                snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
-                m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                snapshot->epoch, encounterView.encounterId, sequence,
+                encounterView.elapsedMs,
                 ShadowRoleName(botSnapshot->roleId), decisionSummary);
         }
 
-        if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter())
+        if (hasActiveEncounterView)
         {
             uint32 triggerEvaluated = 0;
             uint32 triggerActive = 0;
@@ -6855,18 +6887,18 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 report.triggerEvaluations.size() - triggerTraceIndices.size());
 
             if (AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-                    m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                    encounterView.encounterId, snapshot->groupId,
                     snapshot->mapId, snapshot->instanceId,
-                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    encounterView.elapsedMs,
                     PartyBotEngine::EncounterTraceEventClass::Detail))
             {
                 uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
+            encounterView.groupId, mapId, instanceId,
+            encounterView.encounterId,
             PartyBotEngine::EncounterTraceEventClass::Detail);
                 m_decisionTrace.RecordEncounterTriggerSummary(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
-                    m_partyCoordinator->GetEncounterId(), sequence,
-                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    encounterView.encounterId, sequence,
+                    encounterView.elapsedMs,
                     static_cast<uint32>(report.triggerEvaluations.size() +
                         report.omittedTriggerEvaluations),
                     triggerEvaluated, triggerActive, triggerInactive,
@@ -6881,18 +6913,18 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 PartyBotEngine::TriggerEvaluation const& trigger =
                     report.triggerEvaluations[triggerIndex];
                 if (AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-                        m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                        encounterView.encounterId, snapshot->groupId,
                         snapshot->mapId, snapshot->instanceId,
-                        m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                        encounterView.elapsedMs,
                         PartyBotEngine::EncounterTraceEventClass::Detail))
                 {
                     uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
+            encounterView.groupId, mapId, instanceId,
+            encounterView.encounterId,
             PartyBotEngine::EncounterTraceEventClass::Detail);
                     m_decisionTrace.RecordEncounterTrigger(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
-                        m_partyCoordinator->GetEncounterId(), sequence,
-                        m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                        encounterView.encounterId, sequence,
+                        encounterView.elapsedMs,
                         ShadowRoleName(botSnapshot->roleId),
                         trigger.strategyName.c_str(), trigger.triggerName.c_str(),
                         trigger.intervalMs, ShadowTriggerStatusName(trigger.status),
@@ -6918,20 +6950,20 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 candidate.targetGuid, candidate.finalPriority,
                 ShadowCandidateStatusName(evaluation.status),
                 evaluation.reason.empty() ? "none" : evaluation.reason.c_str());
-            if (m_decisionTrace.IsEnabled() && m_partyCoordinator->HasActiveEncounter() &&
+            if (hasActiveEncounterView &&
                 AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
-                    m_partyCoordinator->GetEncounterId(), snapshot->groupId,
+                    encounterView.encounterId, snapshot->groupId,
                     snapshot->mapId, snapshot->instanceId,
-                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    encounterView.elapsedMs,
                     PartyBotEngine::EncounterTraceEventClass::Detail))
             {
                 uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(
-            m_partyCoordinator->GetEncounterGroupId(), mapId, instanceId,
-            m_partyCoordinator->GetEncounterId(),
+            encounterView.groupId, mapId, instanceId,
+            encounterView.encounterId,
             PartyBotEngine::EncounterTraceEventClass::Detail);
                 m_decisionTrace.RecordEncounterCandidate(MakeDecisionTraceActor(m_decisionTrace, me), snapshot->groupId, snapshot->mapId, snapshot->instanceId,
-                    snapshot->epoch, m_partyCoordinator->GetEncounterId(), sequence,
-                    m_partyCoordinator->GetEncounterElapsedMs(nowMs),
+                    snapshot->epoch, encounterView.encounterId, sequence,
+                    encounterView.elapsedMs,
                     ShadowRoleName(botSnapshot->roleId),
                     candidate.strategyName.c_str(), candidate.triggerName.c_str(),
                     candidate.actionName.c_str(), candidate.targetGuid, candidate.spellId,

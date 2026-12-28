@@ -8334,6 +8334,30 @@ if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$alive
 fi
 echo "[CoreBoundary] PASS: alive/damage/legacy target-change traces use detached Engine encounter views with unchanged event classes."
 
+# The large shadow observer captures one detached encounter view and reuses its identity
+# for member-state, decision-summary, trigger and candidate trace rows.
+shadow_trace_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$cast_view_host_source")"
+for forbidden_shadow_read in 'm_partyCoordinator->HasActiveEncounter(' 'm_partyCoordinator->GetEncounterId(' 'm_partyCoordinator->GetEncounterGroupId(' 'm_partyCoordinator->GetEncounterMapId(' 'm_partyCoordinator->GetEncounterInstanceId(' 'm_partyCoordinator->GetEncounterElapsedMs('; do
+    if grep -Fq "$forbidden_shadow_read" <<<"$shadow_trace_block"; then
+        echo "::error::UpdatePartyBotEngineShadow must not inspect Coordinator encounter state directly: $forbidden_shadow_read"
+        exit 1
+    fi
+done
+if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$shadow_trace_block" || true)" != "1" ]] ||
+   ! grep -Fq 'bool const hasActiveEncounterView' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'RecordEncounterPartyMemberState(' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'RecordEncounterDecisionSummary(' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'RecordEncounterTriggerSummary(' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'RecordEncounterTrigger(' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'RecordEncounterCandidate(' <<<"$shadow_trace_block" ||
+   grep -Fq '*m_partyCoordinator, snapshot->groupId' <<<"$shadow_trace_block" ||
+   ! grep -Fq 'uint32 sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(' <<<"$shadow_trace_block"; then
+    echo "::error::Shadow trace rows must share one detached encounter view and Engine-routed admission/sequence ownership."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: shadow observer member-state/decision/trigger/candidate traces share one detached Engine encounter view.";
+
+
 
 # Move-point Host preflight/binding/ownership consumes the detached Engine encounter view.
 move_point_inspect_block="$(sed -n '/^PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(/,/^}/p' "$close_host_source")"

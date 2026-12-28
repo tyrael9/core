@@ -81,10 +81,10 @@ public:
                                     uint64 attackerGuid, uint32 damage,
                                     uint32 healthBefore, uint32 healthAfter,
                                     uint32 spellId, uint8 damageType) const;
-    bool RecordEncounterPartyMemberState(
-        DecisionTraceActor const& actor, PartyCoordinator& coordinator,
+    void RecordEncounterPartyMemberState(
+        DecisionTraceActor const& actor,
         uint32 groupId, uint32 mapId, uint32 instanceId,
-        uint64 encounterId, uint32 elapsedMs,
+        uint64 encounterId, uint32 sequence, uint32 elapsedMs,
         PartyMemberStateChange const& change) const;
 
     // Encounter-correlated Shadow summary and candidate records share the coordinator sequence.

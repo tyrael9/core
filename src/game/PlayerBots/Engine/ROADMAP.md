@@ -1555,3 +1555,12 @@ The Core Boundary ratchet forbids direct Coordinator encounter getters in these 
 `OnAliveStateChanged()`, `OnDamageTaken()` and legacy `AttackStart()` target-change tracing now obtain active encounter identity and elapsed time through `GetPartyCoordinatorEncounterView()`. The same exact registered Group/Map/instance Coordinator object fence applies, and trace admission, event class, sequence routing and record payload remain aligned with their existing lifecycle callback responsibilities.
 
 Reservation invalidation/release on death remains an Engine operation on the retained exact shard. Damage/Alive callbacks still invalidate local decision state as before; AttackStart still performs ordinary Core attack/chase behavior. The Core Boundary ratchet forbids direct encounter getters in these three functions and pins one detached-view call plus each original trace record/event class. CI pending.
+
+
+## 53. 2026-12-27 PT — shadow observer trace rows share one detached Engine encounter view (source-integrated; CI pending)
+
+`UpdatePartyBotEngineShadow()` now captures one active `PartyCoordinatorEncounterView` after encounter observation and reuses its exact encounter/Group/Map/instance identity and elapsed time for member-state, decision-summary, trigger-summary, trigger-detail and candidate trace rows. It no longer calls Coordinator encounter getters directly.
+
+Member-state trace admission and sequence allocation now use the existing exact-shard Engine-routed admission/sequence APIs in the Host orchestration path. `DecisionTrace::RecordEncounterPartyMemberState()` accepts a detached sequence and only formats/writes the value-only trace record; it no longer receives a Coordinator reference or performs admission/sequence mutation itself. The same important-vs-detail event classification and trace-limit marker handling are retained through `AdmitPartyEncounterTrace()`.
+
+The Core Boundary ratchet requires exactly one detached-view lookup in this observer, forbids all direct Coordinator encounter getters, pins the five trace record families, and requires sequence allocation through the Engine API. Decision policy, shadow evaluation, NewEngine execution authority, snapshot generation, budgets, and Bot lifecycle are unchanged. CI pending.

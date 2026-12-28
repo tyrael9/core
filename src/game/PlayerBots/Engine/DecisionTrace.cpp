@@ -269,33 +269,17 @@ void DecisionTrace::RecordEncounterDamageTaken(
              healthBefore, healthAfter, spellId, static_cast<uint32>(damageType));
 }
 
-bool DecisionTrace::RecordEncounterPartyMemberState(
-    DecisionTraceActor const& actor, PartyCoordinator& coordinator,
+void DecisionTrace::RecordEncounterPartyMemberState(
+    DecisionTraceActor const& actor,
     uint32 groupId, uint32 mapId, uint32 instanceId,
-    uint64 encounterId, uint32 elapsedMs,
+    uint64 encounterId, uint32 sequence, uint32 elapsedMs,
     PartyMemberStateChange const& change) const
 {
-    if (!m_enabled || !actor.IsValid() || !encounterId || !change.memberGuid)
-        return false;
+    if (!m_enabled || !actor.IsValid() || !encounterId || !sequence ||
+        !change.memberGuid)
+        return;
+
     bool const lifecycle = change.wasAlive != change.isAlive;
-    EncounterTraceEventClass const eventClass = lifecycle
-        ? EncounterTraceEventClass::Important : EncounterTraceEventClass::Detail;
-    EncounterTraceAdmission const admission =
-        coordinator.TryAdmitEncounterTraceEvent(encounterId, eventClass);
-    if (admission == EncounterTraceAdmission::EmitLimitMarker)
-    {
-        uint32 const markerSequence = coordinator.NextEncounterSequence();
-        if (markerSequence)
-            RecordEncounterBoundary(actor, "trace_limit", groupId, mapId,
-                instanceId, encounterId, markerSequence, elapsedMs,
-                lifecycle ? "important_budget_exhausted" : "detail_budget_exhausted");
-        return false;
-    }
-    if (admission != EncounterTraceAdmission::Accepted)
-        return false;
-    uint32 const sequence = coordinator.NextEncounterSequence();
-    if (!sequence)
-        return false;
     char const* event = lifecycle
         ? (change.isAlive ? "party_member_resurrect" : "party_member_death")
         : "party_member_health";
@@ -307,7 +291,6 @@ bool DecisionTrace::RecordEncounterPartyMemberState(
              change.healthBefore, change.healthAfter,
              change.maxHealthBefore, change.maxHealthAfter,
              change.wasAlive ? 1u : 0u, change.isAlive ? 1u : 0u);
-    return true;
 }
 
 void DecisionTrace::RecordEncounterTargetChange(

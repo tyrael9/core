@@ -25,7 +25,15 @@ void CaptureCoreDirectHealSpellProfiles(
 class PartySnapshotBuilder
 {
 public:
-    // Production entry: caller supplies the exact shard and its Group/Map/instance key.
+    // Production entry: route snapshot state by immutable shard incarnation and
+    // exact Group/Map/instance identity; no Coordinator object crosses this boundary.
+    static PartyBotEngine::PartySnapshot const* GetOrBuild(
+        Player* bot, std::uint64_t coordinatorIncarnationId,
+        std::uint32_t groupId, std::uint32_t mapId,
+        std::uint32_t instanceId, std::uint32_t nowMs,
+        std::uint32_t maxAgeMs);
+    // Legacy simulator entry: isolated unregistered fixtures may provide their
+    // private Coordinator directly. Production PartyBotAI must not use this path.
     static PartyBotEngine::PartySnapshot const* GetOrBuild(
         Player* bot, PartyBotEngine::PartyCoordinator& coordinator,
         std::uint32_t groupId, std::uint32_t mapId,
@@ -37,6 +45,12 @@ public:
         std::uint32_t nowMs, std::uint32_t maxAgeMs);
 
 private:
+    static PartyBotEngine::PartySnapshot const* GetOrBuildInternal(
+        Player* bot, PartyBotEngine::PartyCoordinator* legacyCoordinator,
+        std::uint64_t coordinatorIncarnationId,
+        std::uint32_t groupId, std::uint32_t mapId,
+        std::uint32_t instanceId, std::uint32_t nowMs,
+        std::uint32_t maxAgeMs);
     static bool Build(Player* bot, PartyBotEngine::PartySnapshot& snapshot,
                       std::uint32_t epoch, std::uint32_t nowMs);
 };

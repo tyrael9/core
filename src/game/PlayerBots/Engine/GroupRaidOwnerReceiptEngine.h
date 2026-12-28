@@ -10,36 +10,18 @@ namespace PartyBotEngine {
 // verifies that a copied authority row still belongs to the exact current
 // Group membership, owner binding and source-observation horizon. It never
 // resolves Core objects or treats absent Map facts as a terminal result.
-inline bool IsCurrentOwnerAssignmentReceipt(
+bool IsCurrentOwnerAssignmentReceipt(
     GroupRaid::AuthorizedAssignment const& assignment,
     GroupRaid::GroupIdentity const& expectedGroup,
     GroupRaid::MembershipGeneration expectedMembership,
     Guid expectedOwnerGuid,
     GroupRaid::MemberBindingGeneration expectedOwnerBinding,
-    GroupRaid::ObservationEpoch currentObservationEpoch)
-{
-    GroupRaid::AssignmentRecord const& lifecycle = assignment.lifecycle;
-    return expectedGroup.IsValid() && expectedMembership.IsValid() &&
-        expectedOwnerGuid && expectedOwnerBinding.IsValid() &&
-        currentObservationEpoch.IsValid() && assignment.slot.subjectGuid &&
-        lifecycle.IsValid() && lifecycle.ownerGuid == expectedOwnerGuid &&
-        lifecycle.group == expectedGroup &&
-        lifecycle.membership == expectedMembership &&
-        assignment.ownerBinding == expectedOwnerBinding &&
-        lifecycle.sourceObservationEpoch.value <= currentObservationEpoch.value;
-}
+    GroupRaid::ObservationEpoch currentObservationEpoch);
 
 // The initial receipt gate is snapshot-only. Keep it on the Engine side so
 // the owning-Map Host can preserve its early fail-closed ordering without
 // interpreting Group/Raid completeness or observation-epoch policy.
-inline bool HasCompleteGroupRaidOwnerReceiptSnapshot(PartySnapshot const& snapshot)
-{
-    return snapshot.hasCompleteGroupRoster &&
-        snapshot.hasGroupRaidObservation &&
-        snapshot.groupRaidObservation.completeness ==
-            GroupRaid::ObservationCompleteness::Complete &&
-        snapshot.groupRaidObservation.epoch.IsValid();
-}
+bool HasCompleteGroupRaidOwnerReceiptSnapshot(PartySnapshot const& snapshot);
 
 // Detached Group/Raid identity and cursor inputs copied from the snapshot.
 // The Host supplies only the identity read from the live Core Group; this
@@ -51,24 +33,10 @@ struct GroupRaidOwnerReceiptSnapshotIdentityEvidence
     GroupRaid::ObservationEpoch observationEpoch;
 };
 
-inline GroupRaidOwnerReceiptSnapshotIdentityEvidence
+GroupRaidOwnerReceiptSnapshotIdentityEvidence
 BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
     PartySnapshot const& snapshot,
-    GroupRaid::GroupIdentity const& expectedGroup)
-{
-    GroupRaidOwnerReceiptSnapshotIdentityEvidence evidence;
-    if (!expectedGroup.IsValid() ||
-        snapshot.groupIdentity != expectedGroup ||
-        snapshot.groupRoster.group != expectedGroup ||
-        snapshot.groupRaidObservation.group != expectedGroup ||
-        snapshot.groupRaidObservation.membership != snapshot.groupRoster.membership)
-        return evidence;
-
-    evidence.matchesExpectedGroup = true;
-    evidence.membership = snapshot.groupRoster.membership;
-    evidence.observationEpoch = snapshot.groupRaidObservation.epoch;
-    return evidence;
-}
+    GroupRaid::GroupIdentity const& expectedGroup);
 
 // This adapter is the Engine-owned registry boundary for addressed owner
 // receipts. Hosts supply only Group/owner identity and the current tick; no
@@ -77,31 +45,10 @@ BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(
 // This helper deliberately does not decide completeness, partition compatibility,
 // recipient health or live Core eligibility: Pending and InFlight Heal receipts
 // have different evidence gates, and those policy checks stay with their callers.
-inline bool CopyUniqueGroupRaidObservationMember(
+bool CopyUniqueGroupRaidObservationMember(
     GroupRaid::GroupRaidObservation const& observation,
     std::uint64_t expectedMemberGuid,
-    GroupRaid::GroupRaidObservationMember& output)
-{
-    output = GroupRaid::GroupRaidObservationMember();
-    if (!expectedMemberGuid)
-        return false;
-
-    GroupRaid::GroupRaidObservationMember const* matched = nullptr;
-    for (GroupRaid::GroupRaidObservationMember const& member : observation.members)
-    {
-        if (member.rosterMember.guid != expectedMemberGuid)
-            continue;
-        if (matched)
-            return false;
-        matched = &member;
-    }
-
-    if (!matched)
-        return false;
-
-    output = *matched;
-    return true;
-}
+    GroupRaid::GroupRaidObservationMember& output);
 
 // Detached evidence derived only from the published Group/Raid and Bot snapshots.
 // The caller remains responsible for live Core recipient resolution, actual Group
@@ -118,7 +65,7 @@ struct OwnerHealReceiptSnapshotEvidence
     bool botBusy = false;
 };
 
-inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
+OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
     PartySnapshot const& snapshot,
     bool actorIsPriestClass,
     bool botSnapshotIsPriestClass,
@@ -128,65 +75,7 @@ inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(
     PartyMemberSnapshot const& botSnapshot,
     GroupRaid::AuthorizedAssignment const& assignment,
     std::uint32_t actorMapId,
-    std::uint32_t actorInstanceId)
-{
-    OwnerHealReceiptSnapshotEvidence evidence;
-
-    evidence.sameOwningPartition = foundObservedRecipient &&
-        observedRecipient.completeness == GroupRaid::ObservationCompleteness::Complete &&
-        observedRecipient.hasMapObservation &&
-        observedRecipient.partition.mapId == observedOwner.partition.mapId &&
-        observedRecipient.partition.instanceId == observedOwner.partition.instanceId &&
-        observedRecipient.partition.lifetimeGeneration ==
-            observedOwner.partition.lifetimeGeneration &&
-        observedRecipient.partition.mapId == actorMapId &&
-        observedRecipient.partition.instanceId == actorInstanceId &&
-        (observedRecipient.mapObservation.validFields &
-            GroupRaid::MemberFieldHealthResources);
-
-    evidence.supportedHealer = actorIsPriestClass && botSnapshotIsPriestClass &&
-        botSnapshot.roleId == static_cast<std::uint8_t>(PartyRole::Healer) &&
-        observedOwner.mapObservation.isHealerBot &&
-        (observedOwner.mapObservation.validFields &
-            GroupRaid::MemberFieldHealerIdentity) &&
-        (observedOwner.mapObservation.validFields &
-            GroupRaid::MemberFieldHealSpellProfiles);
-
-    DirectHealSpellSnapshot const* uniqueProfile = nullptr;
-    std::size_t matchingProfiles = 0;
-    for (DirectHealSpellSnapshot const& profile : botSnapshot.directHealSpells)
-        if (profile.spellId == assignment.healSpellId && profile.baseHealing &&
-            profile.supportedSingleTargetDirect)
-        {
-            uniqueProfile = &profile;
-            ++matchingProfiles;
-            if (profile.manaCost == assignment.healManaCost &&
-                profile.castTimeMs == assignment.healCastTimeMs &&
-                assignment.healCoverageAmount <= profile.baseHealing)
-                evidence.matchingSpellProfile = true;
-        }
-
-    evidence.validSpellProfile = matchingProfiles == 1u && uniqueProfile &&
-        uniqueProfile->manaCost == assignment.healManaCost &&
-        uniqueProfile->castTimeMs == assignment.healCastTimeMs &&
-        assignment.healCoverageAmount <= uniqueProfile->baseHealing;
-
-    PartyMemberSnapshot const* recipientSnapshot =
-        snapshot.FindMember(assignment.slot.subjectGuid);
-    evidence.foundRecipientSnapshot = recipientSnapshot != nullptr;
-    evidence.validRecipientSnapshot = evidence.sameOwningPartition &&
-        recipientSnapshot && recipientSnapshot->online && recipientSnapshot->alive &&
-        recipientSnapshot->maxHealth &&
-        recipientSnapshot->health < recipientSnapshot->maxHealth &&
-        recipientSnapshot->mapId == actorMapId &&
-        recipientSnapshot->instanceId == actorInstanceId;
-
-    evidence.sameHealAlreadyCasting =
-        botSnapshot.currentSpellId == assignment.healSpellId &&
-        botSnapshot.currentSpellTargetGuid == assignment.slot.subjectGuid;
-    evidence.botBusy = botSnapshot.currentSpellId != 0;
-    return evidence;
-}
+    std::uint32_t actorInstanceId);
 
 // Detached AddOwnership receipt facts copied from the Map-local PartySnapshot and
 // published Group/Raid owner observation. The host combines these values with
@@ -206,37 +95,17 @@ struct OwnerAddOwnershipSnapshotEvidence
     bool mapOwnerVictimMatches = false;
 };
 
-inline OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(
+OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(
     PartySnapshot const& snapshot,
     PartyMemberSnapshot const& botSnapshot,
     GroupRaid::GroupRaidObservationMember const& observedOwner,
-    Guid subjectGuid)
-{
-    OwnerAddOwnershipSnapshotEvidence evidence;
-    evidence.hostilesComplete = snapshot.hostilesComplete;
-    HostileSnapshot const* hostile = subjectGuid
-        ? snapshot.FindHostile(subjectGuid) : nullptr;
-    evidence.hostileFound = hostile != nullptr;
-    evidence.hostileAlive = hostile && hostile->alive;
-    evidence.hostileCrowdControlProtected =
-        hostile && hostile->crowdControlProtected;
-    evidence.snapshotOwnerOnline = botSnapshot.online;
-    evidence.snapshotOwnerAlive = botSnapshot.alive;
-    evidence.snapshotOwnerInCombat = botSnapshot.inCombat;
-    evidence.snapshotOwnerVictimMatches =
-        subjectGuid && botSnapshot.victimGuid == subjectGuid;
-    evidence.mapOwnerAlive = observedOwner.mapObservation.alive;
-    evidence.mapOwnerInCombat = observedOwner.mapObservation.inCombat;
-    evidence.mapOwnerVictimMatches =
-        subjectGuid && observedOwner.mapObservation.victimGuid == subjectGuid;
-    return evidence;
-}
+    Guid subjectGuid);
 
 // Copy the addressed Bot's current owner row out of a Group/Raid value
 // observation. The host supplies only scalar owning-Map identity; no Core
 // object crosses this boundary. Duplicate, stale or contradictory rows fail
 // closed instead of selecting an arbitrary member.
-inline bool CopyCurrentGroupRaidOwnerObservation(
+bool CopyCurrentGroupRaidOwnerObservation(
     GroupRaid::GroupRaidObservation const& observation,
     GroupRaid::GroupIdentity const& expectedGroup,
     GroupRaid::MembershipGeneration expectedMembership,
@@ -244,39 +113,7 @@ inline bool CopyCurrentGroupRaidOwnerObservation(
     GroupRaid::MemberBindingGeneration expectedOwnerBinding,
     std::uint32_t expectedMapId,
     std::uint32_t expectedInstanceId,
-    GroupRaid::GroupRaidObservationMember& output)
-{
-    output = GroupRaid::GroupRaidObservationMember();
-
-    if (!expectedGroup.IsValid() || !expectedMembership.IsValid() ||
-        !expectedOwnerGuid || !expectedOwnerBinding.IsValid() ||
-        observation.completeness != GroupRaid::ObservationCompleteness::Complete ||
-        !observation.epoch.IsValid() ||
-        observation.group != expectedGroup ||
-        observation.membership != expectedMembership)
-        return false;
-
-    GroupRaid::GroupRaidObservationMember const* matched = nullptr;
-    for (GroupRaid::GroupRaidObservationMember const& member : observation.members)
-    {
-        if (member.rosterMember.guid != expectedOwnerGuid)
-            continue;
-        if (matched)
-            return false;
-        matched = &member;
-    }
-
-    if (!matched ||
-        matched->rosterMember.participantKind != GroupRaid::GroupParticipantKind::Bot ||
-        !matched->hasMapObservation ||
-        matched->mapObservation.bindingGeneration != expectedOwnerBinding ||
-        matched->partition.mapId != expectedMapId ||
-        matched->partition.instanceId != expectedInstanceId)
-        return false;
-
-    output = *matched;
-    return true;
-}
+    GroupRaid::GroupRaidObservationMember& output);
 
 // Registry-backed owner receipt reads are compiled in PartyBotEngine.cpp so
 // Host translation units consume only this narrow value API, not registry headers.

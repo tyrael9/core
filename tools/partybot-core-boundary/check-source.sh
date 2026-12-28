@@ -8840,3 +8840,36 @@ if ! grep -Fq '#include "GroupRaidContract.h"' "$assignment_types_header" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: owner-receipt helper includes only shared assignment value types; authority class and registry remain in the implementation header."
+
+
+# Owner-receipt value predicates and evidence projection are compiled Engine operations.
+# Host translation units consume detached value APIs, not inline policy implementations.
+owner_receipt_helper_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_receipt_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHealReceiptSnapshotEvidence|OwnerAddOwnershipSnapshotEvidence)[[:space:]]+(IsCurrentOwnerAssignmentReceipt|HasCompleteGroupRaidOwnerReceiptSnapshot|BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence|CopyUniqueGroupRaidObservationMember|BuildOwnerHealReceiptSnapshotEvidence|BuildOwnerAddOwnershipSnapshotEvidence|CopyCurrentGroupRaidOwnerObservation)' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'bool IsCurrentOwnerAssignmentReceipt(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'GroupRaidOwnerReceiptSnapshotIdentityEvidence BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'bool CopyCurrentGroupRaidOwnerObservation(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'bool IsCurrentOwnerAssignmentReceipt(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'bool CopyCurrentGroupRaidOwnerObservation(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'TestOwnerAssignmentReceiptIdentityFenceIsExactAndFailClosed();' "$owner_receipt_test_source" ||
+   ! grep -Fq 'TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed();' "$owner_receipt_test_source" ||
+   ! grep -Fq 'TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed();' "$owner_receipt_test_source" ||
+   ! grep -Fq 'TestOwnerHealReceiptSnapshotEvidenceIsEngineOwnedAndFailClosed();' "$owner_receipt_test_source" ||
+   ! grep -Fq 'TestOwnerAddOwnershipSnapshotEvidenceIsEngineOwnedAndFailClosed();' "$owner_receipt_test_source" ||
+   ! grep -Fq 'TestCopyCurrentGroupRaidOwnerObservationIsExactAndFailClosed();' "$owner_receipt_test_source"; then
+    echo "::error::Owner-receipt identity/completeness/evidence helpers must be compiled in PartyBotEngine.cpp, with pure exact/fail-closed tests retained."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: owner-receipt value predicates and snapshot evidence projections are compiled Engine functions, not inline Host-visible implementations."

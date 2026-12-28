@@ -8400,7 +8400,9 @@ if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66j_fixture_block" 
    ! grep -Fq 'group->GetId(), map.GetId(), map.GetInstanceId()' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'previousCoordinatorGroupId' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'actionRuntime->m_partyCoordinatorGroupId = group->GetId();' <<<"$f66m_fixture_block" ||
-   ! grep -Fq 'ReservationType::CrowdControl, engineCrowdControlTargetGuid' "$core_combat_simulator_source" ||
+   ! grep -Fq 'f66mCoordinator->ReleaseReservation(' "$core_combat_simulator_source" ||
+   ! grep -Fq 'ReservationType::CrowdControl,' "$core_combat_simulator_source" ||
+   ! grep -Fq 'engineCrowdControlTargetGuid,' "$core_combat_simulator_source" ||
    grep -Fq 'f66mCoordinator->ReleaseOwner(' "$core_combat_simulator_source" ||
    ! grep -Fq 'actionRuntime->m_partyCoordinatorGroupId = previousCoordinatorGroupId;' "$core_combat_simulator_source"; then
     echo "::error::F66j/F66m simulator spell Hosts must use registered exact shards, preserve/restore Group identity, and clean only the fixture CC reservation."

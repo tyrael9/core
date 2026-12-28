@@ -8505,7 +8505,8 @@ if grep -Fq 'PartyCoordinatorRegistry::' <<<"$registry_host_block" ||
    [[ "$(grep -Fc 'PartyBotEngine::GetOrCreatePartyCoordinatorLease(' <<<"$registry_host_block" || true)" != "1" ]] ||
    grep -Fq 'PartyBotEngine::GetOrCreatePartyCoordinator(' <<<"$registry_host_block" ||
    grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_header" ||
-   ! grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_source" ||
+   grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_source" ||
+   ! grep -Fq '#include "Engine/PartyCoordinatorTraceLimits.h"' "$registry_host_source" ||
    ! grep -Fq 'PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(' "$registry_engine_header" ||
    ! grep -Fq 'return PartyCoordinatorLease(' <<<"$registry_lease_engine_block" ||
    ! grep -Fq 'GetOrCreatePartyCoordinator(groupId, mapId, instanceId)' <<<"$registry_lease_engine_block" ||

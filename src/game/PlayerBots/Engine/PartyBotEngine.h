@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #include "Action.h"
 #include "PartyCoordinatorEncounterView.h"
+#include "PartyCoordinatorLease.h"
 #include "ActionResultListener.h"
 #include "CoreSpellTerminalListener.h"
 #include "PartyCoordinatorTerminalDispatch.h"
@@ -57,7 +58,10 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
     GroupRaid::AssignmentEvent const& event);
 // Core lifecycle adapters report target departure as detached identity values.
 // Engine resolves the exact Group/Map shard and owns reservation/lease cleanup.
-// Acquire the shared exact Group/Map/instance shard through the Engine-owned registry.
+// Production Host receives an opaque strong lifetime lease, never a Coordinator capability.
+PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
+// Concrete shard acquisition remains available to Engine/simulator fixtures only.
 // Group zero (Battleground groups) fails closed and remains on the legacy path.
 std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);

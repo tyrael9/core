@@ -8742,3 +8742,26 @@ if grep -Eq 'context\.coordinator\.' "$simulator_source"; then
     exit 1
 fi
 echo "[CoreBoundary] PASS: CoreCombatSimulator consumes detached DecisionContext values without Coordinator reads."
+host_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+host_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+engine_public_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+lease_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorLease.h"
+simulator_lease_access="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorLeaseSimulatorAccess.h"
+if ! grep -Fq 'class PartyCoordinatorLease' "$lease_header" ||
+   ! grep -Fq 'PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(' "$engine_public_header" ||
+   ! grep -Fq 'PartyCoordinatorLease m_partyCoordinator;' "$host_ai_header" ||
+   grep -Fq 'shared_ptr<PartyBotEngine::PartyCoordinator> m_partyCoordinator' "$host_ai_header" ||
+   ! grep -Fq 'GetOrCreatePartyCoordinatorLease(' "$host_ai_source" ||
+   grep -Fq 'GetOrCreatePartyCoordinator(' "$host_ai_source" ||
+   ! grep -Fq 'class PartyCoordinatorLeaseSimulatorAccess' "$simulator_lease_access" ||
+   ! grep -Fq 'PartyCoordinatorLeaseSimulatorAccess.h' "$simulator_source" ||
+   grep -Fq 'PartyCoordinatorLeaseSimulatorAccess' "$host_ai_header" ||
+   grep -Fq 'PartyCoordinatorLeaseSimulatorAccess' "$host_ai_source"; then
+    echo "::error::Production PartyBotAI must retain only an opaque Coordinator lifetime lease; raw Coordinator access is simulator-only."
+    exit 1
+fi
+if grep -Eq 'm_partyCoordinator->|\*m_partyCoordinator|m_partyCoordinator\.get\(' "$host_ai_source"; then
+    echo "::error::Production PartyBotAI may not dereference or extract its Coordinator lifetime lease."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBotAI retains an opaque Coordinator lease; concrete shard access is simulator-only."

@@ -244,8 +244,8 @@ private:
     bool m_hasSnapshot = false;
 };
 
-// Registry holds weak references only. PartyBotAI instances must retain a shared_ptr
-// for the lifetime of their current (group,map,instance) shard.
+// Registry holds weak references only. Production PartyBotAI retains the shard
+// through PartyCoordinatorLease; only Engine/simulator code sees shared_ptr directly.
 class PartyCoordinatorRegistry {
 public:
     static std::shared_ptr<PartyCoordinator> GetOrCreate(std::uint32_t groupId,

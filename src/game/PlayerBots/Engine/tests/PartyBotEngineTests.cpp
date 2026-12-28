@@ -9573,6 +9573,30 @@ PartySnapshot MakeHostileOwnershipSnapshot()
     return snapshot;
 }
 
+void TestPartyCoordinatorLeasePinsWeakRegistryLifetime()
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        std::make_shared<PartyCoordinator>();
+    std::weak_ptr<PartyCoordinator> weakCoordinator = coordinator;
+    PartyCoordinatorLease empty;
+    assert(!empty && empty == nullptr);
+
+    PartyCoordinatorLease lease = coordinator;
+    PartyCoordinatorLease copied = lease;
+    assert(lease.IsValid() && copied.IsValid());
+    assert(lease == copied);
+    assert(lease == coordinator);
+    assert(coordinator == copied);
+
+    coordinator.reset();
+    assert(!weakCoordinator.expired());
+    lease.Reset();
+    assert(!weakCoordinator.expired());
+    copied.Reset();
+    assert(weakCoordinator.expired());
+    assert(!lease && lease == nullptr);
+}
+
 void TestPartyCoordinatorCommandAccessUsesExactShard()
 {
     using namespace PartyBotEngine;
@@ -18541,6 +18565,7 @@ int main() {
     TestGetPartyCoordinatorEncounterViewUsesExactShard();
     TestPartyCoordinatorIncarnationChangesAfterShardRecreation();
     TestDecisionContextCapturesDetachedEncounterView();
+    TestPartyCoordinatorLeasePinsWeakRegistryLifetime();
     TestPartyCoordinatorCommandAccessUsesExactShard();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();

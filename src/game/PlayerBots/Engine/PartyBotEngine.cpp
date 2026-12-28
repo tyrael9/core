@@ -289,6 +289,13 @@ bool MatchesPartySnapshotGroupObservation(
              current.groupRaidObservation.epoch);
 }
 
+PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+{
+    return PartyCoordinatorLease(
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId));
+}
+
 std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
 {

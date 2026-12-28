@@ -61,6 +61,7 @@
 #include "PlayerBots/PartySnapshotBuilder.h"
 #include "PlayerBots/CoreThreatImpactEstimator.h"
 #include "PlayerBots/Engine/PartyCoordinator.h"
+#include "PlayerBots/Engine/PartyCoordinatorLeaseSimulatorAccess.h"
 #include "PlayerBots/Engine/DecisionContext.h"
 #include "PlayerBots/CoreCrowdControlPolicy.h"
 #include "PlayerBots/CoreWarriorDefensiveSpellProfile.h"
@@ -12168,7 +12169,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                         "[PartyBotSimulator] PASS: real WorldSession::LogoutPlayer(false) retired only the departing Bot owner's HealReservations and target rows, preserved the peer Bot's additive Heal slot and active Group-shard encounter, then the last Bot logout closed the encounter and all sessions, Group and registry state were cleaned.");
             }
 
-            priestHealerAI->m_partyCoordinator.reset();
+            priestHealerAI->m_partyCoordinator.Reset();
             priestHealerAI->m_partyCoordinatorMapId = 0;
             priestHealerAI->m_partyCoordinatorInstanceId = 0;
             f53bCoordinator->CloseEncounter(
@@ -14623,7 +14624,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         partyTraceAI.UpdatePartyBotEngineShadow();
         secondPartyTraceAI.UpdatePartyBotEngineShadow();
 
-        std::shared_ptr<PartyCoordinator> sourceCoordinator = partyTraceAI.m_partyCoordinator;
+        std::shared_ptr<PartyCoordinator> sourceCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(partyTraceAI.m_partyCoordinator);
         std::uint64_t const sourceEncounterId = sourceCoordinator
             ? sourceCoordinator->GetEncounterId() : 0;
         bool const sourceShardReady = sourceCoordinator &&
@@ -14687,7 +14688,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
                 partyTraceAI.UpdatePartyBotEngineShadow();
                 secondPartyTraceAI.UpdatePartyBotEngineShadow();
 
-                destinationCoordinator = partyTraceAI.m_partyCoordinator;
+                destinationCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(partyTraceAI.m_partyCoordinator);
                 destinationShardDistinct = destinationCoordinator &&
                     destinationCoordinator != sourceCoordinator &&
                     destinationCoordinator == secondPartyTraceAI.m_partyCoordinator &&
@@ -29991,7 +29992,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
                 actionRuntime->m_newEngineStrategiesRegistered &&
                 !actionRuntime->m_engineShadowStrategiesRegistered &&
                 actionRuntime->m_partyCoordinator &&
-                actionRuntime->m_partyCoordinator->GetFormationSlot(botGuid) == 0 &&
+                PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->GetFormationSlot(botGuid) == 0 &&
                 productionFollow && productionFollow->GetTarget() == firstLeader &&
                 follower->HasUnitState(UNIT_STATE_FOLLOW);
 
@@ -30001,7 +30002,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
             {
                 follower->SetInCombatState();
                 if (actionRuntime->m_partyCoordinator)
-                    actionRuntime->m_partyCoordinator->InvalidateSnapshot();
+                    PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->InvalidateSnapshot();
                 actionRuntime->m_updateTimer.Reset(1000);
                 actionRuntime->UpdateAI(1000);
                 MovementGenerator const* combatMovement =
@@ -30022,7 +30023,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
 
                 follower->ClearInCombat();
                 if (actionRuntime->m_partyCoordinator)
-                    actionRuntime->m_partyCoordinator->InvalidateSnapshot();
+                    PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->InvalidateSnapshot();
                 actionRuntime->m_updateTimer.Reset(1000);
                 actionRuntime->UpdateAI(1000);
                 MovementGenerator const* recoveredMovement =
@@ -30063,7 +30064,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
             if (handedOff)
             {
                 if (actionRuntime->m_partyCoordinator)
-                    actionRuntime->m_partyCoordinator->InvalidateSnapshot();
+                    PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->InvalidateSnapshot();
                 actionRuntime->m_updateTimer.Reset(1000);
                 actionRuntime->UpdateAI(1000);
             }
@@ -30096,7 +30097,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
             if (promotedToLeader)
             {
                 if (actionRuntime->m_partyCoordinator)
-                    actionRuntime->m_partyCoordinator->InvalidateSnapshot();
+                    PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->InvalidateSnapshot();
                 actionRuntime->m_updateTimer.Reset(1000);
                 actionRuntime->UpdateAI(1000);
             }
@@ -30123,7 +30124,7 @@ bool RunEngineCoreFollowPartyMemberActionSmokeTest(Map& map)
                 group->GetLeaderGuid() != firstLeaderGuid)
                 group->ChangeLeader(firstLeaderGuid);
             if (actionRuntime->m_partyCoordinator)
-                actionRuntime->m_partyCoordinator->InvalidateSnapshot();
+                PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator)->InvalidateSnapshot();
             follower->GetMotionMaster()->MoveFollow(
                 nextLeader, 2.5f, 3.14159265358979323846f);
         }
@@ -30556,7 +30557,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
         ai.m_updateTimer.Reset(1000);
         ai.UpdateAI(1000);
 
-        std::shared_ptr<PartyCoordinator> coordinator = ai.m_partyCoordinator;
+        std::shared_ptr<PartyCoordinator> coordinator = PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator);
         if (!sharedCoordinator)
             sharedCoordinator = coordinator;
         else
@@ -30645,7 +30646,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 : nullptr;
         reverseTickNoOps = reverseTickNoOps &&
             ai.m_partyCoordinator &&
-            ai.m_partyCoordinator.get() == sharedCoordinator.get() &&
+            PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator).get() == sharedCoordinator.get() &&
             ai.m_simulatorNewEngineTickCount == 2 &&
             ai.m_simulatorEngineDecisionCycleCount == 2 &&
             ai.m_simulatorEngineCandidateCount == 0 &&
@@ -30704,7 +30705,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     : nullptr;
             rejoinReclaimedSlot =
                 returningAI.m_partyCoordinator &&
-                returningAI.m_partyCoordinator.get() == sharedCoordinator.get() &&
+                PartyCoordinatorLeaseSimulatorAccess::Get(returningAI.m_partyCoordinator).get() == sharedCoordinator.get() &&
                 sharedCoordinator->GetFormationSlot(departingGuid.GetRawValue()) == departingSlot &&
                 sharedCoordinator->GetFormationSlot(players[2]->GetObjectGuid().GetRawValue()) == slotByBot[1] &&
                 sharedCoordinator->GetFormationSlot(players[3]->GetObjectGuid().GetRawValue()) == slotByBot[2] &&
@@ -30788,10 +30789,10 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     ai.m_updateTimer.Reset(1000);
                     ai.UpdateAI(1000);
                     if (!destinationCoordinator)
-                        destinationCoordinator = ai.m_partyCoordinator;
+                        destinationCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator);
                     regroupSharedCoordinator = regroupSharedCoordinator &&
                         ai.m_partyCoordinator &&
-                        ai.m_partyCoordinator.get() == destinationCoordinator.get() &&
+                        PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator).get() == destinationCoordinator.get() &&
                         destinationCoordinator.get() != sharedCoordinator.get() &&
                         ai.m_partyCoordinatorMapId == regroupMap->GetId() &&
                         ai.m_partyCoordinatorInstanceId == regroupMap->GetInstanceId();
@@ -30994,7 +30995,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
             ai.UpdateAI(1000);
             allSourceCoordinatorsReacquired = allSourceCoordinatorsReacquired &&
                 ai.m_partyCoordinator &&
-                ai.m_partyCoordinator.get() == sharedCoordinator.get() &&
+                PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator).get() == sharedCoordinator.get() &&
                 ai.m_partyCoordinatorMapId == map.GetId() &&
                 ai.m_partyCoordinatorInstanceId == map.GetInstanceId();
         }
@@ -31119,7 +31120,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     !bot->HasUnitState(UNIT_STATE_FOLLOW | UNIT_STATE_FOLLOW_MOVE);
                 f52fDeadStateObserved = f52fDeadStateObserved &&
                     ai.m_partyCoordinator &&
-                    ai.m_partyCoordinator.get() == wipeCoordinator.get() &&
+                    PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator).get() == wipeCoordinator.get() &&
                     ai.m_botBehaviorStateMachine.GetState() == BotBehaviorState::Corpse &&
                     noFollowGenerator &&
                     ai.m_simulatorLegacyPolicyEntryCount == 0 &&
@@ -31178,7 +31179,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                         observedFollowTarget, observedFollowSlot);
                 f52fResurrectionRecovered = f52fResurrectionRecovered &&
                     bot->IsAlive() && ai.m_partyCoordinator &&
-                    ai.m_partyCoordinator.get() == wipeCoordinator.get() &&
+                    PartyCoordinatorLeaseSimulatorAccess::Get(ai.m_partyCoordinator).get() == wipeCoordinator.get() &&
                     slotValid && slot == slotByBot[index] &&
                     follow && follow->GetTarget() == leader &&
                     bot->HasUnitState(UNIT_STATE_FOLLOW) &&
@@ -33568,7 +33569,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                 if (ai->m_partyCoordinator &&
                     ai->m_partyCoordinatorMapId == map.GetId() &&
                     ai->m_partyCoordinatorInstanceId == map.GetInstanceId())
-                    ai->m_partyCoordinator->InvalidateSnapshot();
+                    PartyCoordinatorLeaseSimulatorAccess::Get(ai->m_partyCoordinator)->InvalidateSnapshot();
                 ai->m_updateTimer.Reset(1000);
                 ai->UpdateAI(1000);
 
@@ -33578,7 +33579,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     continue;
                 }
                 if (!f55rCoordinator)
-                    f55rCoordinator = ai->m_partyCoordinator;
+                    f55rCoordinator = PartyCoordinatorLeaseSimulatorAccess::Get(ai->m_partyCoordinator);
                 f55rBotCoordinatorsReacquired =
                     f55rBotCoordinatorsReacquired &&
                     ai->m_partyCoordinator == f55rCoordinator &&
@@ -45293,13 +45294,13 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         std::uint32_t const nowMs = WorldTimer::getMSTime();
         PartySnapshot const* initialSnapshot =
             PartySnapshotBuilder::GetOrBuild(
-                f66jPriest, *f66jAI->m_partyCoordinator, nowMs, 0u);
+                f66jPriest, *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator), nowMs, 0u);
         EncounterTransition const encounter =
             initialSnapshot
-                ? f66jAI->m_partyCoordinator->ObserveEncounter(
+                ? PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->ObserveEncounter(
                     *initialSnapshot, nowMs, 1000u)
                 : EncounterTransition();
-        f66jAI->m_partyCoordinator->InvalidateSnapshot();
+        PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->InvalidateSnapshot();
 
         std::shared_ptr<ThreatReservationTerminalListener> threatListener(
             new ThreatReservationTerminalListener(
@@ -45325,7 +45326,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
 
         PartySnapshot const* liveSnapshot =
             PartySnapshotBuilder::GetOrBuild(
-                f66jPriest, *f66jAI->m_partyCoordinator,
+                f66jPriest, *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator),
                 WorldTimer::getMSTime(), 0u);
         PartyMemberSnapshot const* priestMember = liveSnapshot
             ? liveSnapshot->FindMember(
@@ -45385,7 +45386,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             WorldTimer::getMSTime() + 60000u;
         bool const unrelatedReserved =
             snapshotReady &&
-            f66jAI->m_partyCoordinator->TryReserveThreatImpact(
+            PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->TryReserveThreatImpact(
                 unrelatedReservation, WorldTimer::getMSTime());
 
         std::uint32_t f66jTerminalIndex = 0;
@@ -45476,10 +45477,10 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 if (f66jHostile.creature->AI())
                     f66jHostile.creature->AI()->AttackStart(f66jTank);
             }
-            f66jAI->m_partyCoordinator->InvalidateSnapshot();
+            PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->InvalidateSnapshot();
             std::uint32_t const now = WorldTimer::getMSTime();
             PartySnapshot const* snapshot = PartySnapshotBuilder::GetOrBuild(
-                f66jPriest, *f66jAI->m_partyCoordinator, now, 0u);
+                f66jPriest, *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator), now, 0u);
             PartyMemberSnapshot const* botSnapshot = snapshot
                 ? snapshot->FindMember(
                     f66jPriest->GetObjectGuid().GetRawValue()) : nullptr;
@@ -45487,7 +45488,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 return false;
 
             DecisionContext context(
-                *snapshot, *botSnapshot, *f66jAI->m_partyCoordinator, now,
+                *snapshot, *botSnapshot, *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator), now,
                 nullptr, nullptr, f66jAI.get(),
                 &f66jAI->m_partyBotEngine, f66jAI.get());
             DecisionReport report = f66jAI->m_partyBotEngine.Evaluate(context);
@@ -45633,7 +45634,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 ThreatImpactBudgetResult const baselineBudget =
                     AssessThreatImpactBudget(
                         context.snapshot, upperBound.threatImpact,
-                        *f66jAI->m_partyCoordinator, context.nowMs,
+                        *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator), context.nowMs,
                         250u, nullptr, 0u);
                 f66kBudgetBaselineSafe =
                     upperBound.threatImpact.completeness ==
@@ -45662,22 +45663,22 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     competingReservation.hostileGuid =
                         f66jHostile.creature->GetObjectGuid().GetRawValue();
                     competingReservation.actionId =
-                        f66jAI->m_partyCoordinator->NextThreatActionId();
+                        PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->NextThreatActionId();
                     f66kCompetingActionId = competingReservation.actionId;
                     competingReservation.threatPoints = f66kCompetingThreatPoints;
                     competingReservation.expiresAtMs = context.nowMs + 60000u;
                     f66kCompetingReservationAdded =
                         f66kCompetingActionId != unrelatedActionId &&
-                        f66jAI->m_partyCoordinator->TryReserveThreatImpact(
+                        PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->TryReserveThreatImpact(
                             competingReservation, context.nowMs);
                     f66kCompetingOwnerReservationHeld =
                         f66kCompetingReservationAdded &&
-                        f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u;
+                        PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 2u;
                     ThreatImpactBudgetResult const pressuredBudget =
                         f66kCompetingReservationAdded
                             ? AssessThreatImpactBudget(
                                 context.snapshot, upperBound.threatImpact,
-                                *f66jAI->m_partyCoordinator, context.nowMs,
+                                *PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator), context.nowMs,
                                 250u, nullptr, 0u)
                             : ThreatImpactBudgetResult();
                     f66kCompetingBudgetExceeded =
@@ -45737,36 +45738,36 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jTank->Attack(f66jHostile.creature, true);
                 if (f66jHostile.creature->AI())
                     f66jHostile.creature->AI()->AttackStart(f66jTank);
-                f66jAI->m_partyCoordinator->InvalidateSnapshot();
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->InvalidateSnapshot();
             }
             else if (preDispatchMutation == 2u)
             {
                 f66jHostile.creature->RemoveAurasDueToSpell(118u);
-                f66jAI->m_partyCoordinator->InvalidateSnapshot();
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->InvalidateSnapshot();
             }
             else if (preDispatchMutation == 3u && f66kCompetingReservationAdded)
             {
                 // At rejection, only the unrelated row and the injected
                 // competitor may remain; no row may belong to this action.
                 f66kBudgetOwnReservationReleased =
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u &&
-                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                    PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 2u &&
+                    std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                         f66jHostile.creature->GetObjectGuid().GetRawValue(),
                         f66jPriest->GetObjectGuid().GetRawValue(),
                         static_cast<ThreatActionId>(f66kCompetingActionId),
                         WorldTimer::getMSTime()) - 0.25f) < 0.001f;
                 f66kCompetingReservationPreserved =
-                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                    std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                         f66jHostile.creature->GetObjectGuid().GetRawValue(),
                         f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) -
                         (0.25f + f66kCompetingThreatPoints)) < 0.02f;
-                f66jAI->m_partyCoordinator->ReleaseThreatAction(
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->ReleaseThreatAction(
                     static_cast<ThreatActionId>(f66kCompetingActionId),
                     f66jTank->GetObjectGuid().GetRawValue());
                 f66kCompetingReservationCleaned =
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                    PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+                    std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                         f66jHostile.creature->GetObjectGuid().GetRawValue(),
                         f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -45804,8 +45805,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jSuccessSpellPrepared)
             {
                 f66jSuccessReservationHeld =
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() >= 2u &&
-                    f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                    PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() >= 2u &&
+                    PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                         f66jHostile.creature->GetObjectGuid().GetRawValue(),
                         f66jPriest->GetObjectGuid().GetRawValue(), 0,
                         WorldTimer::getMSTime()) > 0.25f;
@@ -45829,8 +45830,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66hEstimatedThreat + 0.02f >=
                     f66jSuccessThreatAfter - f66jSuccessThreatBefore;
             f66jSuccessReservationReleased =
-                f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+                std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                     f66jHostile.creature->GetObjectGuid().GetRawValue(),
                     f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -45864,8 +45865,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jPriest->IsSpellReady(f66eSmite) &&
                 !f66jPriest->HasGCD(f66eSmite);
             f66jFailedReservationHeld =
-                f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+                std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                     f66jHostile.creature->GetObjectGuid().GetRawValue(),
                     f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -45912,7 +45913,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jInterruptedReservationHeld =
                     f66jInterruptedSpellPrepared &&
                     f66jAI->m_pendingDirectDamageActionId == f66jInterruptedActionId &&
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u;
+                    PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 2u;
                 if (f66jInterruptedReservationHeld)
                 {
                     f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
@@ -45931,8 +45932,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                             f66jPriest) - f66jInterruptedThreatBefore) < 0.01f;
                     f66jInterruptedReservationReleased =
                         f66jAI->m_pendingDirectDamageActionId == 0u &&
-                        f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                        std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                        PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+                        std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                             f66jHostile.creature->GetObjectGuid().GetRawValue(),
                             f66jPriest->GetObjectGuid().GetRawValue(), 0,
                             WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -45970,8 +45971,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 f66jPriest->IsSpellReady(f66eSmite) &&
                 !f66jPriest->HasGCD(f66eSmite);
             f66kCcReservationReleased =
-                f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+                std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                     f66jHostile.creature->GetObjectGuid().GetRawValue(),
                     f66jPriest->GetObjectGuid().GetRawValue(), 0,
                     WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -46009,8 +46010,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         }
 
         f66jUnrelatedReservationPreserved =
-            f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-            std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+            PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetThreatReservationCount() == 1u &&
+            std::fabs(PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetReservedThreatImpact(
                 f66jHostile.creature->GetObjectGuid().GetRawValue(),
                 f66jPriest->GetObjectGuid().GetRawValue(), 0,
                 WorldTimer::getMSTime()) - 0.25f) < 0.001f;
@@ -46058,7 +46059,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             snapshotReady ? 1u : 0u,
             static_cast<unsigned long long>(
                 f66jAI && f66jAI->m_partyCoordinator
-                    ? f66jAI->m_partyCoordinator->GetEncounterId() : 0u),
+                    ? PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->GetEncounterId() : 0u),
             f66jHostileTargetingTank ? 1u : 0u,
             unrelatedReserved ? 1u : 0u,
             f66jSuccessDispatched ? 1u : 0u,
@@ -46124,7 +46125,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jPriest->SetAI(f66jPreviousPriestAI);
         f66jAI->m_partyBotEngine.ClearPolicies();
         if (f66jAI->m_partyCoordinator)
-            f66jAI->m_partyCoordinator->ReleaseOwner(
+            PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)->ReleaseOwner(
                 f66jPriest->GetObjectGuid().GetRawValue());
         f66jAI.reset();
     }
@@ -51694,7 +51695,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 // initialized coordinator a precondition for
                                 // the first addressed tick.
                                 if (ownerAI->m_partyCoordinator)
-                                    ownerAI->m_partyCoordinator->InvalidateSnapshot();
+                                    PartyCoordinatorLeaseSimulatorAccess::Get(ownerAI->m_partyCoordinator)->InvalidateSnapshot();
                                 ownerAI->m_updateTimer.Reset(1000u);
                                 ownerAI->UpdateAI(1000u);
                                 if (!ownerAI->m_partyCoordinator)
@@ -51716,7 +51717,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 uint32 const dispatchNow20 = WorldTimer::getMSTime();
                                 PartySnapshot const* snapshot =
                                     PartySnapshotBuilder::GetOrBuild(
-                                        owner, *ownerAI->m_partyCoordinator,
+                                        owner, *PartyCoordinatorLeaseSimulatorAccess::Get(ownerAI->m_partyCoordinator),
                                         dispatchNow20, 0u);
                                 PartyMemberSnapshot const* ownerSnapshot =
                                     snapshot ? snapshot->FindMember(ownerGuid) : nullptr;
@@ -51798,7 +51799,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                 {
                                     DecisionContext context(
                                         *snapshot, *ownerSnapshot,
-                                        *ownerAI->m_partyCoordinator, dispatchNow20,
+                                        *PartyCoordinatorLeaseSimulatorAccess::Get(ownerAI->m_partyCoordinator), dispatchNow20,
                                         nullptr, nullptr, ownerAI, nullptr, ownerAI);
                                     PartyBotEngine actionEngine;
                                     bool const actionRegistered =
@@ -53310,11 +53311,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         mainTank && actionHostile && actionHostile->IsInWorld() &&
                         phase5BotAI->m_partyCoordinator)
                     {
-                        phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                        PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator)->InvalidateSnapshot();
                         uint32 const actionNow = WorldTimer::getMSTime();
                         PartySnapshot const* actionSnapshot =
                             PartySnapshotBuilder::GetOrBuild(
-                                owner, *phase5BotAI->m_partyCoordinator, actionNow, 0u);
+                                owner, *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator), actionNow, 0u);
                         PartyMemberSnapshot const* actionBotSnapshot = actionSnapshot
                             ? actionSnapshot->FindMember(phase5OwnerGuid) : nullptr;
                         bool const actionSnapshotReady = actionSnapshot && actionBotSnapshot &&
@@ -53349,7 +53350,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         phase5cHostileVictimMatches = actionHostile->GetVictim() == mainTank;
                         DecisionContext const actionDiagnosticContext(
                             *actionSnapshot, *actionBotSnapshot,
-                            *phase5BotAI->m_partyCoordinator, actionNow,
+                            *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator), actionNow,
                             nullptr, nullptr, phase5BotAI,
                             &phase5BotAI->m_partyBotEngine, phase5BotAI);
                         char const* const assistRejection =
@@ -53373,7 +53374,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                             PartyMemberSnapshot const* actionBot = actionBotSnapshot;
                             DecisionContext actionContext(
                                 *actionSnapshot, *actionBot,
-                                *phase5BotAI->m_partyCoordinator, actionNow,
+                                *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator), actionNow,
                                 nullptr, nullptr, phase5BotAI,
                                 &phase5BotAI->m_partyBotEngine, phase5BotAI);
                             DecisionReport actionReport =
@@ -53473,11 +53474,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                 ++phase5cResistRetries;
                                 coreTerminalProbe->events.clear();
-                                phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                                PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator)->InvalidateSnapshot();
                                 uint32 const retryNow = WorldTimer::getMSTime();
                                 PartySnapshot const* retrySnapshot =
                                     PartySnapshotBuilder::GetOrBuild(
-                                        owner, *phase5BotAI->m_partyCoordinator,
+                                        owner, *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator),
                                         retryNow, 0u);
                                 PartyMemberSnapshot const* retryBotSnapshot =
                                     retrySnapshot
@@ -53512,7 +53513,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                 DecisionContext retryContext(
                                     *retrySnapshot, *retryBotSnapshot,
-                                    *phase5BotAI->m_partyCoordinator, retryNow,
+                                    *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator), retryNow,
                                     nullptr, nullptr, phase5BotAI,
                                     &phase5BotAI->m_partyBotEngine, phase5BotAI);
                                 DecisionReport retryReport =
@@ -53658,11 +53659,11 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     bool const spellReadyBeforeFailedAttempt =
                                         owner->IsSpellReady(mutableSmite);
 
-                                    phase5BotAI->m_partyCoordinator->InvalidateSnapshot();
+                                    PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator)->InvalidateSnapshot();
                                     uint32 const failedActionNow = WorldTimer::getMSTime();
                                     PartySnapshot const* failedActionSnapshot =
                                         PartySnapshotBuilder::GetOrBuild(
-                                            owner, *phase5BotAI->m_partyCoordinator,
+                                            owner, *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator),
                                             failedActionNow, 0u);
                                     PartyMemberSnapshot const* failedActionBotSnapshot =
                                         failedActionSnapshot
@@ -53696,7 +53697,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                     {
                                         DecisionContext failedActionContext(
                                             *failedActionSnapshot, *failedActionBotSnapshot,
-                                            *phase5BotAI->m_partyCoordinator,
+                                            *PartyCoordinatorLeaseSimulatorAccess::Get(phase5BotAI->m_partyCoordinator),
                                             failedActionNow, nullptr, nullptr, phase5BotAI,
                                             &phase5BotAI->m_partyBotEngine, phase5BotAI);
                                         DecisionReport failedActionReport =
@@ -55209,7 +55210,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         uint32 const dispatchNow = WorldTimer::getMSTime();
                         PartySnapshot const* liveHealSnapshot =
                             PartySnapshotBuilder::GetOrBuild(
-                                healerOwner, *phase6dHealerAI->m_partyCoordinator,
+                                healerOwner, *PartyCoordinatorLeaseSimulatorAccess::Get(phase6dHealerAI->m_partyCoordinator),
                                 dispatchNow, 0u);
                         PartyMemberSnapshot const* liveHealerSnapshot =
                             liveHealSnapshot
@@ -55220,7 +55221,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                         {
                             DecisionContext healContext(
                                 *liveHealSnapshot, *liveHealerSnapshot,
-                                *phase6dHealerAI->m_partyCoordinator,
+                                *PartyCoordinatorLeaseSimulatorAccess::Get(phase6dHealerAI->m_partyCoordinator),
                                 dispatchNow, nullptr, nullptr,
                                 phase6dHealerAI, nullptr, phase6dHealerAI);
                             PartyBotEngine healActionEngine;
@@ -55535,7 +55536,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         if (phase6dHealerAI &&
                                             phase6dHealerAI->m_partyCoordinator)
                                         {
-                                            phase6dHealerAI->m_partyCoordinator->InvalidateSnapshot();
+                                            PartyCoordinatorLeaseSimulatorAccess::Get(phase6dHealerAI->m_partyCoordinator)->InvalidateSnapshot();
                                             phase6gSecondOwnerSnapshotInvalidated = true;
                                         }
                                         phase6gSecondOwnerAuthorityBefore =
@@ -55617,7 +55618,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                             phase6fSecondHealerAI->m_partyCoordinator
                                                 ? PartySnapshotBuilder::GetOrBuild(
                                                     secondHealActor,
-                                                    *phase6fSecondHealerAI->m_partyCoordinator,
+                                                    *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                     secondDispatchNow, 0u)
                                                 : nullptr;
                                         PartyMemberSnapshot const* secondBotSnapshot =
@@ -55633,7 +55634,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                         {
                                             DecisionContext secondHealContext(
                                                 *secondHealSnapshot, *secondBotSnapshot,
-                                                *phase6fSecondHealerAI->m_partyCoordinator,
+                                                *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                 secondDispatchNow, nullptr, nullptr,
                                                 phase6fSecondHealerAI, nullptr,
                                                 phase6fSecondHealerAI);
@@ -55894,7 +55895,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                     PartySnapshot const* attemptSnapshot =
                                                         PartySnapshotBuilder::GetOrBuild(
                                                             secondHealActor,
-                                                            *phase6fSecondHealerAI->m_partyCoordinator,
+                                                            *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                             attemptNow, 0u);
                                                     PartyMemberSnapshot const* attemptBot =
                                                         attemptSnapshot
@@ -55911,7 +55912,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                                     DecisionContext attemptContext(
                                                         *attemptSnapshot, *attemptBot,
-                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                        *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                         attemptNow, nullptr, nullptr,
                                                         phase6fSecondHealerAI, nullptr,
                                                         phase6fSecondHealerAI);
@@ -56365,7 +56366,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                 PartySnapshot const* oldCastSnapshot =
                                                                     PartySnapshotBuilder::GetOrBuild(
                                                                         secondHealActor,
-                                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                                        *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                                         oldCastNow, 0u);
                                                                 PartyMemberSnapshot const* oldCastBot =
                                                                     oldCastSnapshot
@@ -56383,7 +56384,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                                 {
                                                                     DecisionContext oldCastContext(
                                                                         *oldCastSnapshot, *oldCastBot,
-                                                                        *phase6fSecondHealerAI->m_partyCoordinator,
+                                                                        *PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator),
                                                                         oldCastNow, nullptr, nullptr,
                                                                         phase6fSecondHealerAI, nullptr,
                                                                         phase6fSecondHealerAI);

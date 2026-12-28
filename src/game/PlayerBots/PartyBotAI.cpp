@@ -5908,7 +5908,7 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
 
     // Drop only this AI's reference. Any remaining bots keep the old shard alive
     // and will close it when the final bot leaves; a later return can reacquire it.
-    m_partyCoordinator.reset();
+    m_partyCoordinator.Reset();
     m_partyCoordinatorIncarnationId = 0;
     m_partyCoordinatorGroupId = 0;
     m_partyCoordinatorMapId = 0;
@@ -6102,7 +6102,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
             PartyBotEngine::NotifyPartyCoordinatorOwnerReleased(
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
-        m_partyCoordinator.reset();
+        m_partyCoordinator.Reset();
         m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
@@ -6536,7 +6536,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
-        m_partyCoordinator.reset();
+        m_partyCoordinator.Reset();
         m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
@@ -6611,7 +6611,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
-        m_partyCoordinator.reset();
+        m_partyCoordinator.Reset();
         m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
@@ -6622,8 +6622,8 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     }
 
     setSimulatorStage(8u); // supported Group found
-    std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator =
-        PartyBotEngine::GetOrCreatePartyCoordinator(group->GetId(), mapId, instanceId);
+    PartyBotEngine::PartyCoordinatorLease coordinator =
+        PartyBotEngine::GetOrCreatePartyCoordinatorLease(group->GetId(), mapId, instanceId);
     if (!coordinator)
     {
         setSimulatorStage(9u); // Map-local coordinator unavailable

@@ -371,7 +371,8 @@ public:
     std::uint8_t m_currentFollowFormationSlot = 0xff;
 
     // Party/map/instance shard and per-bot decision engine; shard mutation stays map-thread confined.
-    std::shared_ptr<PartyBotEngine::PartyCoordinator> m_partyCoordinator;
+    // Opaque strong lifetime pin; production Host has no Coordinator capability.
+    PartyBotEngine::PartyCoordinatorLease m_partyCoordinator;
     std::shared_ptr<PartyBotEngine::ThreatReservationTerminalListener> m_threatReservationTerminalListener;
     std::shared_ptr<PartyBotEngine::HealReservationTerminalListener> m_healReservationTerminalListener;
     std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> m_controlReservationTerminalListener;

@@ -8223,7 +8223,7 @@ echo "[CoreBoundary] PASS: the delayed-terminal fixture uses an isolated synthet
 # fixture. Its coordinator must live in a distinct registered shard; otherwise
 # AttackStart's GetExisting route fails closed and the 1,025 target switches
 # never exercise the shared detail budget.
-trace_budget_fixture="$(sed -n '/Exercise the actual PartyBotAI target-change callback across two distinct/,/F14: observe an ordinary Player/p' "$cast_trace_simulator")"
+trace_budget_fixture="$(sed -n '/std::shared_ptr<PartyCoordinator> partyTraceCoordinator =/,/F14: observe an ordinary Player/p' "$cast_trace_simulator")"
 if ! grep -Fq 'traceBudgetSnapshot.groupId = 0xc0000000u | (map.GetInstanceId() & 0x3fffffffu);' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' <<<"$trace_budget_fixture" ||

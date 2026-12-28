@@ -6653,39 +6653,46 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         m_partyCoordinatorInstanceId = instanceId;
     }
 
-    // Keep one terminal listener per bot and rebind its weak shard reference
-    // when Group/map/instance ownership changes. A terminal from an old
-    // encounter cannot release a reservation in the new shard.
+    // Production terminal listeners retain only the exact shard key.
+    // Engine resolves the current shard when a Core Spell terminal arrives.
     if (!m_threatReservationTerminalListener)
     {
         std::shared_ptr<PartyBotEngine::ThreatReservationTerminalListener> listener =
             std::make_shared<PartyBotEngine::ThreatReservationTerminalListener>(
-                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+                me->GetObjectGuid().GetRawValue());
         if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
             m_threatReservationTerminalListener = listener;
     }
-    else
-        m_threatReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+    if (m_threatReservationTerminalListener)
+        m_threatReservationTerminalListener->SetShard(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId);
 
-    if (!m_healReservationTerminalListener) {
+    if (!m_healReservationTerminalListener)
+    {
         std::shared_ptr<PartyBotEngine::HealReservationTerminalListener> listener =
             std::make_shared<PartyBotEngine::HealReservationTerminalListener>(
-                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+                me->GetObjectGuid().GetRawValue());
         if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
             m_healReservationTerminalListener = listener;
-    } else
-        m_healReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+    }
+    if (m_healReservationTerminalListener)
+        m_healReservationTerminalListener->SetShard(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId);
 
     if (!m_controlReservationTerminalListener)
     {
         std::shared_ptr<PartyBotEngine::ControlReservationTerminalListener> listener =
             std::make_shared<PartyBotEngine::ControlReservationTerminalListener>(
-                me->GetObjectGuid().GetRawValue(), m_partyCoordinator);
+                me->GetObjectGuid().GetRawValue());
         if (m_partyBotEngine.AddCoreSpellTerminalListener(listener))
             m_controlReservationTerminalListener = listener;
     }
-    else
-        m_controlReservationTerminalListener->SetCoordinator(m_partyCoordinator);
+    if (m_controlReservationTerminalListener)
+        m_controlReservationTerminalListener->SetShard(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId);
 
     PartyBotEngine::ConfigureAndPrunePartyCoordinator(
         m_partyCoordinatorGroupId, m_partyCoordinatorMapId,

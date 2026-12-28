@@ -5556,6 +5556,158 @@ void TestThreatReservationTerminalListenerReleasesNoEncounterTerminalWithoutCros
         9102, ownerGuid, 0, 1000) == 19.0f);
 }
 
+void TestPartyCoordinatorTerminalListenersResolveExactShardKeys()
+{
+    using namespace PartyBotEngine;
+
+    std::uint32_t const groupId = 921003u;
+    std::uint32_t const mapId = 921004u;
+    std::uint32_t const instanceId = 921005u;
+    std::uint32_t const otherMapId = 921006u;
+    Guid const ownerGuid = 921001u;
+    Guid const otherOwnerGuid = 921002u;
+    Guid const hostileGuid = 921007u;
+    Guid const healTargetGuid = 921008u;
+    Guid const controlTargetGuid = 921009u;
+
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> const otherMapCoordinator =
+        GetOrCreatePartyCoordinator(groupId, otherMapId, instanceId);
+    assert(coordinator && otherMapCoordinator);
+
+    PartySnapshot snapshot;
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    snapshot.epoch = 1u;
+    PartyMemberSnapshot member;
+    member.guid = ownerGuid;
+    member.online = true;
+    member.alive = true;
+    member.inCombat = true;
+    snapshot.members.push_back(member);
+    EncounterTransition const started =
+        coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+    assert(started.kind == EncounterTransitionKind::Started);
+    assert(started.encounterId != 0u);
+
+    ThreatReservation threat;
+    threat.ownerGuid = ownerGuid;
+    threat.threatOwnerGuid = ownerGuid;
+    threat.hostileGuid = hostileGuid;
+    threat.actionId = coordinator->NextThreatActionId();
+    threat.threatPoints = 17.0f;
+    threat.expiresAtMs = 5000u;
+    assert(threat.actionId && coordinator->TryReserveThreatImpact(threat, 1000u));
+
+    ThreatReservation otherMapThreat = threat;
+    otherMapThreat.actionId = otherMapCoordinator->NextThreatActionId();
+    otherMapThreat.hostileGuid = hostileGuid + 1u;
+    assert(otherMapThreat.actionId && otherMapThreat.actionId != threat.actionId);
+    assert(otherMapCoordinator->TryReserveThreatImpact(otherMapThreat, 1000u));
+
+    ThreatReservationTerminalListener threatListener(ownerGuid);
+    threatListener.SetShard(groupId, mapId, instanceId);
+    CoreSpellTerminalEvent terminal;
+    terminal.actionId = threat.actionId;
+    terminal.encounterId = started.encounterId + 1u;
+    terminal.status = CoreSpellTerminalStatus::Interrupted;
+    threatListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetThreatReservationCount() == 1u);
+
+    terminal.encounterId = started.encounterId;
+    threatListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetThreatReservationCount() == 0u);
+    assert(otherMapCoordinator->GetThreatReservationCount() == 1u);
+
+    // Rebinding the same listener routes its next terminal to the new exact shard.
+    threatListener.SetShard(groupId, otherMapId, instanceId);
+    terminal.actionId = otherMapThreat.actionId;
+    terminal.encounterId = 0u;
+    threatListener.OnCoreSpellTerminal(terminal);
+    assert(otherMapCoordinator->GetThreatReservationCount() == 0u);
+
+    Reservation heal;
+    heal.type = ReservationType::Heal;
+    heal.targetGuid = healTargetGuid;
+    heal.ownerGuid = ownerGuid;
+    heal.expiresAtMs = 5000u;
+    heal.amount = 450u;
+    heal.spellId = 2050u;
+    heal.actionId = coordinator->NextActionId();
+    assert(heal.actionId && coordinator->TryReserve(heal, 1000u));
+    Reservation otherHeal = heal;
+    otherHeal.ownerGuid = otherOwnerGuid;
+    otherHeal.amount = 300u;
+    otherHeal.actionId = coordinator->NextActionId();
+    assert(coordinator->TryReserve(otherHeal, 1000u));
+
+    HealReservationTerminalListener healListener(ownerGuid);
+    healListener.SetShard(groupId, mapId, instanceId);
+    terminal.actionId = heal.actionId;
+    terminal.targetGuid = healTargetGuid;
+    terminal.spellId = heal.spellId;
+    terminal.encounterId = started.encounterId + 1u;
+    healListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservedAmount(
+        ReservationType::Heal, healTargetGuid, 0, 1000u) == 750u);
+    terminal.encounterId = started.encounterId;
+    healListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservedAmount(
+        ReservationType::Heal, healTargetGuid, 0, 1000u) == 300u);
+
+    Reservation crowdControl;
+    crowdControl.type = ReservationType::CrowdControl;
+    crowdControl.targetGuid = controlTargetGuid;
+    crowdControl.ownerGuid = ownerGuid;
+    crowdControl.expiresAtMs = 5000u;
+    crowdControl.spellId = 118u;
+    crowdControl.actionId = coordinator->NextActionId();
+    assert(coordinator->TryReserve(crowdControl, 1000u));
+    Reservation interrupt = crowdControl;
+    interrupt.type = ReservationType::Interrupt;
+    interrupt.spellId = 1766u;
+    interrupt.actionId = coordinator->NextActionId();
+    assert(coordinator->TryReserve(interrupt, 1000u));
+    Reservation dispel = crowdControl;
+    dispel.type = ReservationType::Dispel;
+    dispel.spellId = 527u;
+    dispel.actionId = coordinator->NextActionId();
+    assert(coordinator->TryReserve(dispel, 1000u));
+
+    ControlReservationTerminalListener controlListener(ownerGuid);
+    controlListener.SetShard(groupId, mapId, instanceId);
+    terminal.targetGuid = controlTargetGuid;
+    terminal.actionId = crowdControl.actionId;
+    terminal.spellId = crowdControl.spellId;
+    terminal.encounterId = started.encounterId + 1u;
+    controlListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservations().size() == 4u);
+
+    terminal.targetGuid = controlTargetGuid + 1u;
+    terminal.encounterId = started.encounterId;
+    controlListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservations().size() == 4u);
+
+    terminal.targetGuid = controlTargetGuid;
+    terminal.actionId = crowdControl.actionId;
+    terminal.spellId = crowdControl.spellId;
+    controlListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservations().size() == 3u);
+    terminal.actionId = interrupt.actionId;
+    terminal.spellId = interrupt.spellId;
+    controlListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservations().size() == 2u);
+    terminal.actionId = dispel.actionId;
+    terminal.spellId = dispel.spellId;
+    terminal.encounterId = 0u;
+    controlListener.OnCoreSpellTerminal(terminal);
+    assert(coordinator->GetReservations().size() == 1u);
+    assert(coordinator->GetReservations().front().type == ReservationType::Heal);
+    assert(coordinator->GetReservations().front().ownerGuid == otherOwnerGuid);
+}
+
 void TestReleaseReservationsForTargetClearsEveryOwnerAndType()
 {
     PartyCoordinator coordinator;
@@ -17969,6 +18121,7 @@ int main() {
     TestActionResultListenersAreBoundedAndSnapshotDuringDispatch();
     TestThreatReservationTerminalListenerReleasesOnlyMatchingOwnerAndEncounter();
     TestThreatReservationTerminalListenerReleasesNoEncounterTerminalWithoutCrossShardCollision();
+    TestPartyCoordinatorTerminalListenersResolveExactShardKeys();
     TestHealReservationsAggregateAcrossBotsAndReleaseOnlyExactCast();
     TestHealReservationTimeoutPrunesPerOwnerAndHandlesClockWrap();
     TestReleaseReservationsForTargetClearsEveryOwnerAndType();

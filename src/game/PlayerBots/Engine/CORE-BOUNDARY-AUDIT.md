@@ -651,7 +651,7 @@ PartySnapshotBuilder has been narrowed to an owning-Map Core capture/projector. 
 
 The pure Engine regression pins exact-shard cache freshness/epoch, stale-age behavior, reservation-change invalidation and fail-closed zero/missing/wrong-identity publication. check-source.sh requires the Host/Engine split and the focused regression. PR-safe [#52229474876](https://github.com/tyrael9/core/actions/runs/52229474876) passed public tests, ratchet, Configure, ARM64/5875 build and simulator-harness syntax. Trusted [#52229467461](https://github.com/tyrael9/core/actions/runs/52229467461) completed successfully, including the private Core-backed simulator runtime. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
 
-Limit: PartyBotAI still retains a shared Coordinator reference for reservation terminal-listener lifetime, detached encounter-view identity and DecisionContext/assignment orchestration. This slice moves snapshot-state ownership, not the complete concrete Coordinator handle out of Host. Source-integrated; CI pending. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
+Limit: PartyBotAI still retains a shared Coordinator reference for detached encounter-view identity and DecisionContext/assignment orchestration. This slice moves snapshot-state ownership, not the complete concrete Coordinator handle out of Host. Trusted-runtime accepted; the 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
 
 
 ## 42. 2026-12-27 PT — current Group/Raid observation view moved into Engine (source-integrated; CI pending)
@@ -661,4 +661,11 @@ The Host PartySnapshotBuilder now constructs a detached GroupIdentity from its l
 The same Engine capture API supplies both cache validation and snapshot population. This preserves incomplete/missing roster behavior, stale-observation behavior, copied value-only data and the old epoch-only observation change check. Pure tests cover current/partial, roster projection, observation epoch, stale age, wrong generation and invalid Group identity. The boundary ratchet pins the Engine/Host split.
 
 No World publisher cadence, Core sampling thread, snapshot schema, combat policy, assignment authority, reservations or Bot lifecycle changed. CI pending. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
+
+
+## 43. 2026-12-27 PT — production Core Spell terminal listeners route by shard key (source-integrated; CI pending)
+
+The production PartyBotAI listener bindings now store Group/Map/instance values rather than passing the current shared Coordinator pointer. Threat, Heal and Control terminal callbacks forward detached owner/action/target/spell/encounter identity to Engine APIs. Engine looks up only the existing exact shard and performs the reservation mutation. Nonzero encounter validation, encounterId=0 out-of-combat terminal support, process-wide action identity and exact action/spell release are preserved. The three legacy weak-pointer listener constructors/setters remain only for standalone simulator fixtures during this migration.
+
+The source ratchet forbids passing PartyCoordinator into the production listener block and requires all three shard-key bindings plus the new Engine dispatch contract. The new pure test covers exact shard selection, encounter mismatch, out-of-encounter release, rebinding and threat/Heal/Control cleanup. This is an ownership refactor only; reservation behavior and Bot lifecycle are unchanged. CI pending. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
 

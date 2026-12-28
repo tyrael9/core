@@ -8510,4 +8510,24 @@ if grep -Fq 'Engine/PartyCoordinator.h' "$party_snapshot_builder_header" ||
     echo "::error::PartySnapshotBuilder must remain a Core-reading Host while Engine owns exact-shard snapshot cache, epoch, reservation reconciliation and publication."
     exit 1
 fi
+
+# Production Core Spell terminal listeners route by exact shard values. The
+# legacy weak Coordinator overload is kept only for standalone simulator fixtures.
+partybot_terminal_listener_block="$(sed -n '/Production terminal listeners retain only the exact shard key/,/PartyBotEngine::ConfigureAndPrunePartyCoordinator/p' "$party_snapshot_host_source")"
+if grep -Fq 'm_partyCoordinator)' <<<"$partybot_terminal_listener_block" ||
+   grep -Fq 'SetCoordinator(m_partyCoordinator)' <<<"$partybot_terminal_listener_block" ||
+   ! grep -Fq 'm_threatReservationTerminalListener->SetShard(' <<<"$partybot_terminal_listener_block" ||
+   ! grep -Fq 'm_healReservationTerminalListener->SetShard(' <<<"$partybot_terminal_listener_block" ||
+   ! grep -Fq 'm_controlReservationTerminalListener->SetShard(' <<<"$partybot_terminal_listener_block" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorThreatActionOnTerminal(' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorTerminalDispatch.h" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorHealReservationOnTerminal(' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorTerminalDispatch.h" ||
+   ! grep -Fq 'void ReleasePartyCoordinatorControlReservationsOnTerminal(' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorTerminalDispatch.h" ||
+   ! grep -Fq 'ReleasePartyCoordinatorThreatActionOnTerminal(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'ReleasePartyCoordinatorHealReservationOnTerminal(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'ReleasePartyCoordinatorControlReservationsOnTerminal(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'TestPartyCoordinatorTerminalListenersResolveExactShardKeys();' "$party_snapshot_engine_tests"; then
+    echo "::error::Production Core Spell terminal listeners must route by exact Group/Map/instance values through Engine."
+    exit 1
+fi
+
 echo "[CoreBoundary] PASS: PartySnapshotBuilder only captures Core values; Engine owns exact-shard snapshot cache, epoch, Heal reconciliation and publication."

@@ -1601,3 +1601,12 @@ The Builder no longer includes either registry header, calls either registry, or
 
 This is a read-ownership refactor only. The World publication cadence, owning-Map capture thread, registry completeness semantics, 5,000 ms observation freshness, snapshot schema/cache age and all combat/assignment/reservation behavior remain unchanged. Trusted/PR-safe validation is pending. The 31 semantic CBA-0 touchpoints remain open, the Architecture Gate remains OPEN and combat feature work remains paused.
 
+
+## 58. 2026-12-27 PT — production Core Spell terminal listeners route by shard key (CI pending)
+
+The three production PartyBotAI Core Spell terminal listeners no longer receive or retain the shared PartyCoordinator object. PartyBotAI binds each persistent listener to the current Group/Map/instance key. On a Core Spell terminal, the listener submits owner/action/target/spell/encounter identity values to an Engine dispatch API; Engine resolves only an existing exact shard and performs the matching threat, Heal, or Control reservation release.
+
+Nonzero encounter IDs are still checked against the shard's current encounter; out-of-encounter terminals remain valid with encounterId=0. Action IDs remain process-wide and nonzero, preventing an old terminal from matching a successor action after listener rebinding. Control release still checks CrowdControl, Interrupt and Dispel independently with exact target/owner/action/spell identity. Standalone simulator fixtures retain the legacy weak Coordinator constructor/setter until those fixtures are migrated; the production Host path is key-only and is protected by the source ratchet.
+
+No reservation policy, terminal outcome classification, Core Spell binding, Action/Spell identity, combat behavior, or Bot lifecycle changed. A new Engine regression covers exact Group/Map/instance routing, nonzero encounter rejection, no-encounter release, shard rebinding and all three listener families. Trusted/PR-safe validation is pending; Architecture Gate remains OPEN and 31 CBA-0 semantic touchpoints remain open.
+

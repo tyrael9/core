@@ -199,6 +199,61 @@ bool NotifyResurrectionReservationReleased(
         ReservationType::Resurrection, targetGuid, ownerGuid);
 }
 
+
+void ReleasePartyCoordinatorThreatActionOnTerminal(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t actionId, std::uint64_t ownerGuid,
+    std::uint64_t encounterId)
+{
+    if (!groupId || !actionId || !ownerGuid)
+        return;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator ||
+        (encounterId && coordinator->GetEncounterId() != encounterId))
+        return;
+    coordinator->ReleaseThreatAction(actionId, ownerGuid);
+}
+
+void ReleasePartyCoordinatorHealReservationOnTerminal(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t targetGuid, std::uint64_t ownerGuid,
+    std::uint64_t actionId, std::uint32_t spellId,
+    std::uint64_t encounterId)
+{
+    if (!groupId || !targetGuid || !ownerGuid || !actionId || !spellId)
+        return;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator ||
+        (encounterId && coordinator->GetEncounterId() != encounterId))
+        return;
+    coordinator->ReleaseReservation(ReservationType::Heal, targetGuid,
+        ownerGuid, actionId, spellId);
+}
+
+void ReleasePartyCoordinatorControlReservationsOnTerminal(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint64_t targetGuid, std::uint64_t ownerGuid,
+    std::uint64_t actionId, std::uint32_t spellId,
+    std::uint64_t encounterId)
+{
+    if (!groupId || !targetGuid || !ownerGuid || !actionId || !spellId)
+        return;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator ||
+        (encounterId && coordinator->GetEncounterId() != encounterId))
+        return;
+
+    coordinator->ReleaseReservation(ReservationType::CrowdControl,
+        targetGuid, ownerGuid, actionId, spellId);
+    coordinator->ReleaseReservation(ReservationType::Interrupt,
+        targetGuid, ownerGuid, actionId, spellId);
+    coordinator->ReleaseReservation(ReservationType::Dispel,
+        targetGuid, ownerGuid, actionId, spellId);
+}
+
 bool ConfigureAndPrunePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint32_t detailLimit, std::uint32_t importantLimit, std::uint32_t nowMs)

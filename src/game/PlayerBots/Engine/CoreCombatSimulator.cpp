@@ -43602,6 +43602,13 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         movementTerminalListener->events[0].pointId == resetExpiryPointB &&
         movementTerminalListener->events[0].status ==
             PointMovementTerminalStatus::Interrupted;
+    bool const resetExpiryBIdentityCaptured = resetExpiryGeneratorB &&
+        healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorB &&
+        resetExpiryGeneratorB->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
+            ->GetRuntimeRequestIdentity() == resetExpiryRequestB &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
+            ->GetPointId() == resetExpiryPointB;
     bool const resetExpiryAResumed = resetExpiryAStillStacked &&
         healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorA &&
         resetExpiryGeneratorA &&
@@ -43626,7 +43633,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
             PointMovementTerminalStatus::Failed &&
         movementTerminalListener->events[1].finalDistance > movementArrivalTolerance;
     bool const resetExpiryPassed = resetExpiryAStarted && resetExpiryBStarted &&
-        resetExpiryGeneratorB && resetExpiryAStillStacked &&
+        resetExpiryBIdentityCaptured && resetExpiryAStillStacked &&
         resetExpiryBInterrupted && resetExpiryAResumed &&
         resetExpiryAFailedClosed;
 

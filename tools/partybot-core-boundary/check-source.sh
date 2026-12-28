@@ -8728,7 +8728,9 @@ trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
 if ! grep -Fq 'EncounterTraceAdmission PartyCoordinatorCommandAccess::TryAdmitEncounterTraceEvent(' "$command_access_engine_source" ||
    ! grep -Fq 'std::uint32_t PartyCoordinatorCommandAccess::NextEncounterSequence()' "$command_access_engine_source" ||
    ! grep -Fq 'context.encounter.elapsedMs' "$trace_source" ||
-   grep -Eq 'context\.coordinator\.(HasActiveEncounter|GetEncounterId|GetEncounterElapsedMs|TryAdmitEncounterTraceEvent|NextEncounterSequence)' "$trace_source"; then
+   ! grep -Fq 'context.coordinator.TryAdmitEncounterTraceEvent(' "$trace_source" ||
+   ! grep -Fq 'context.coordinator.NextEncounterSequence()' "$trace_source" ||
+   grep -Eq 'context\.coordinator\.(HasActiveEncounter|GetEncounterId|GetEncounterElapsedMs)' "$trace_source"; then
     echo "::error::DecisionTrace must consume detached encounter metadata and route trace admission/sequence commands through the exact-shard façade."
     exit 1
 fi

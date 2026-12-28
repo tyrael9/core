@@ -8724,4 +8724,13 @@ if [[ "$derived_context_binding_count" -ne 4 ]] ||
     echo "::error::All four derived Engine DecisionContexts must forward the captured encounter view; do not reconstruct them from a Coordinator and timestamp."
     exit 1
 fi
+trace_source="$ROOT/src/game/PlayerBots/Engine/DecisionTrace.cpp"
+if ! grep -Fq 'EncounterTraceAdmission PartyCoordinatorCommandAccess::TryAdmitEncounterTraceEvent(' "$command_access_engine_source" ||
+   ! grep -Fq 'std::uint32_t PartyCoordinatorCommandAccess::NextEncounterSequence()' "$command_access_engine_source" ||
+   ! grep -Fq 'context.encounter.elapsedMs' "$trace_source" ||
+   grep -Eq 'context\.coordinator\.(HasActiveEncounter|GetEncounterId|GetEncounterElapsedMs|TryAdmitEncounterTraceEvent|NextEncounterSequence)' "$trace_source"; then
+    echo "::error::DecisionTrace must consume detached encounter metadata and route trace admission/sequence commands through the exact-shard façade."
+    exit 1
+fi
 echo "[CoreBoundary] PASS: DecisionContext mutation access is exact-incarnation routed and all derived contexts preserve the captured encounter value."
+echo "[CoreBoundary] PASS: DecisionTrace consumes detached encounter metadata and exact-shard trace commands."

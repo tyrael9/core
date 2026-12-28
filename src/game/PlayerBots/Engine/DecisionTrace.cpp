@@ -337,12 +337,12 @@ namespace
 void DecisionTrace::RecordReservationEvent(
     DecisionContext const& context, ReservationTraceEvent const& event)
 {
-    if (!m_enabled || !context.coordinator.HasActiveEncounter() ||
+    if (!m_enabled || !context.encounter.active ||
         !context.bot.guid)
         return;
 
-    uint64 const encounterId = context.coordinator.GetEncounterId();
-    uint32 const elapsedMs = context.coordinator.GetEncounterElapsedMs(context.nowMs);
+    uint64 const encounterId = context.encounter.encounterId;
+    uint32 const elapsedMs = context.encounter.elapsedMs;
     uint32 const groupId = context.snapshot.groupId;
     uint32 const mapId = context.snapshot.mapId;
     uint32 const instanceId = context.snapshot.instanceId;
@@ -417,12 +417,12 @@ void DecisionTrace::RecordReservationEvent(
 void DecisionTrace::RecordEngineActionEvent(
     DecisionContext const& context, EngineActionTraceEvent const& event)
 {
-    if (!m_enabled || !context.coordinator.HasActiveEncounter() ||
+    if (!m_enabled || !context.encounter.active ||
         !context.bot.guid)
         return;
 
-    uint64 const encounterId = context.coordinator.GetEncounterId();
-    uint32 const elapsedMs = context.coordinator.GetEncounterElapsedMs(context.nowMs);
+    uint64 const encounterId = context.encounter.encounterId;
+    uint32 const elapsedMs = context.encounter.elapsedMs;
     uint32 const groupId = context.snapshot.groupId;
     uint32 const mapId = context.snapshot.mapId;
     uint32 const instanceId = context.snapshot.instanceId;

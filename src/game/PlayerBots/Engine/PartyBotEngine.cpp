@@ -186,6 +186,21 @@ void PartyCoordinatorCommandAccess::InvalidateSnapshot() const
     if (coordinator)
         coordinator->InvalidateSnapshot();
 }
+EncounterTraceAdmission PartyCoordinatorCommandAccess::TryAdmitEncounterTraceEvent(
+    std::uint64_t encounterId, EncounterTraceEventClass eventClass) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator ? coordinator->TryAdmitEncounterTraceEvent(encounterId, eventClass)
+        : EncounterTraceAdmission::Suppressed;
+}
+
+std::uint32_t PartyCoordinatorCommandAccess::NextEncounterSequence() const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator ? coordinator->NextEncounterSequence() : 0u;
+}
 
 bool PartyCoordinatorCommandAccess::TryAssignHostile(
     Guid hostileGuid, Guid ownerGuid, HostileAssignmentKind kind,

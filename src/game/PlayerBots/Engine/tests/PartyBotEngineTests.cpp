@@ -9612,6 +9612,15 @@ void TestPartyCoordinatorCommandAccessUsesExactShard()
     EncounterTransition const started =
         exact->ObserveEncounter(snapshot, 1000u, 30000u);
     assert(started.kind == EncounterTransitionKind::Started);
+    assert(exactAccess.TryAdmitEncounterTraceEvent(
+        started.encounterId, EncounterTraceEventClass::Important) ==
+        EncounterTraceAdmission::Accepted);
+    std::uint32_t const traceSequence = exactAccess.NextEncounterSequence();
+    assert(traceSequence != 0u);
+    assert(wrongMapAccess.TryAdmitEncounterTraceEvent(
+        started.encounterId, EncounterTraceEventClass::Important) ==
+        EncounterTraceAdmission::Suppressed);
+    assert(wrongMapAccess.NextEncounterSequence() == 0u);
 
     Reservation healReservation;
     healReservation.type = ReservationType::Heal;
@@ -9700,6 +9709,10 @@ void TestPartyCoordinatorCommandAccessUsesExactShard()
     assert(replacementIncarnation != 0u);
     assert(replacementIncarnation != staleIncarnation);
     assert(exactAccess.NextActionId() == 0u);
+    assert(exactAccess.NextEncounterSequence() == 0u);
+    assert(exactAccess.TryAdmitEncounterTraceEvent(
+        started.encounterId, EncounterTraceEventClass::Important) ==
+        EncounterTraceAdmission::Suppressed);
     assert(!exactAccess.TryReserveThreatImpact(reservation, 1000u));
 
     PartyCoordinatorShardIdentity replacementIdentity = exactIdentity;

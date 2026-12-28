@@ -60,6 +60,9 @@ public:
     void ReleaseThreatAction(ThreatActionId actionId) const;
     void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid) const;
     void InvalidateSnapshot() const;
+    EncounterTraceAdmission TryAdmitEncounterTraceEvent(
+        std::uint64_t encounterId, EncounterTraceEventClass eventClass) const;
+    std::uint32_t NextEncounterSequence() const;
 
     PartyCoordinatorShardIdentity const& GetShardIdentity() const
     { return m_shardIdentity; }

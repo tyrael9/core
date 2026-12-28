@@ -83,6 +83,16 @@ std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     return PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
 }
 
+std::uint64_t GetPartyCoordinatorIncarnationId(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+{
+    if (!groupId)
+        return 0;
+    std::shared_ptr<PartyCoordinator> const coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    return coordinator ? coordinator->GetIncarnationId() : 0;
+}
+
 PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
     PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint32_t nowMs, std::uint32_t maxAgeMs)
@@ -321,17 +331,18 @@ bool ClosePartyCoordinatorEncounter(
 }
 
 bool GetPartyCoordinatorEncounterView(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint64_t expectedIncarnationId,
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint32_t nowMs, PartyCoordinatorEncounterView& view)
 {
     view = PartyCoordinatorEncounterView{};
-    if (!expectedCoordinator || !groupId)
+    if (!expectedIncarnationId || !groupId)
         return false;
 
     std::shared_ptr<PartyCoordinator> const coordinator =
         PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
-    if (!coordinator || coordinator != expectedCoordinator ||
+    if (!coordinator ||
+        coordinator->GetIncarnationId() != expectedIncarnationId ||
         !coordinator->HasActiveEncounter())
         return false;
 

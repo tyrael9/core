@@ -68,6 +68,9 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
 // Group zero (Battleground groups) fails closed and remains on the legacy path.
 std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
+// Return the immutable incarnation ID of the existing exact shard; zero means absent.
+std::uint64_t GetPartyCoordinatorIncarnationId(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
 // Snapshot construction stays in the owning-Map Host; cache/epoch/reconciliation
 // and publication of the detached value stay in Engine. The Host passes its exact
 // Coordinator object by reference; Engine alone invokes its snapshot-state methods.
@@ -116,10 +119,10 @@ bool ClosePartyCoordinatorEncounter(std::uint32_t groupId, std::uint32_t mapId,
                                     std::uint32_t instanceId, std::uint32_t nowMs,
                                     char const* reason,
                                     EncounterTransition& transition);
-// Read a detached active-encounter view from the exact registered shard. The expected
-// shared object is an identity fence only; Hosts must not inspect Coordinator state.
+// Read a detached active-encounter view from the exact registered shard.
+// The immutable Coordinator incarnation ID replaces a Host-held pointer identity fence.
 bool GetPartyCoordinatorEncounterView(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint64_t expectedIncarnationId,
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint32_t nowMs, PartyCoordinatorEncounterView& view);
 // Sample non-Bot member state only through the active exact shard; results are detached values.

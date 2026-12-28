@@ -8530,4 +8530,36 @@ if grep -Fq 'm_partyCoordinator)' <<<"$partybot_terminal_listener_block" ||
     exit 1
 fi
 
+
+# Coordinator incarnation identity replaces Host-held shared-pointer identity fences.
+partybot_coordinator_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.h"
+partybot_coordinator_source="$ROOT/src/game/PlayerBots/Engine/PartyCoordinator.cpp"
+partybot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+partybot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+partybot_host_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+partybot_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+partybot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+pending_cast_trace_correlation_block="$(sed -n '/struct PendingCastTraceCorrelation/,/^    };/p' "$partybot_host_header")"
+partybot_encounter_view_calls="$(grep -A2 'GetPartyCoordinatorEncounterView(' "$partybot_host_source")"
+if ! grep -Fq 'PartyCoordinator();' "$partybot_coordinator_header" ||
+   ! grep -Fq 'std::uint64_t GetIncarnationId() const' "$partybot_coordinator_header" ||
+   ! grep -Fq 'std::uint64_t m_incarnationId = 0;' "$partybot_coordinator_header" ||
+   ! grep -Fq 'AllocateCoordinatorIncarnationId()' "$partybot_coordinator_source" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' "$partybot_engine_header" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' "$partybot_engine_source" ||
+   ! grep -Fq 'coordinator->GetIncarnationId() != expectedIncarnationId' "$partybot_engine_source" ||
+   grep -Fq 'std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator;' <<<"$pending_cast_trace_correlation_block" ||
+   ! grep -Fq 'uint64 coordinatorIncarnationId = 0;' <<<"$pending_cast_trace_correlation_block" ||
+   ! grep -Fq 'correlation.coordinatorIncarnationId = m_partyCoordinatorIncarnationId;' "$partybot_host_source" ||
+   ! grep -Fq 'traceCoordinatorIncarnationId' "$partybot_host_source" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' "$partybot_host_source" ||
+   [[ "$(grep -Fc 'm_partyCoordinatorIncarnationId,' <<<"$partybot_encounter_view_calls" || true)" != "13" ]] ||
+   grep -Fq 'm_partyCoordinator, m_partyCoordinatorGroupId' <<<"$partybot_encounter_view_calls" ||
+   ! grep -Fq 'void TestPartyCoordinatorIncarnationChangesAfterShardRecreation()' "$partybot_engine_tests" ||
+   ! grep -Fq 'TestPartyCoordinatorIncarnationChangesAfterShardRecreation();' "$partybot_engine_tests"; then
+    echo "::error::Encounter views and pending cast trace correlations must use immutable Coordinator incarnation IDs, not retained Host Coordinator pointers."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Coordinator incarnation ID protects exact-shard encounter views and delayed cast terminals without Host pointer retention."
+
 echo "[CoreBoundary] PASS: PartySnapshotBuilder only captures Core values; Engine owns exact-shard snapshot cache, epoch, Heal reconciliation and publication."

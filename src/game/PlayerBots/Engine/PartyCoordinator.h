@@ -75,6 +75,12 @@ struct EncounterTransition {
 
 class PartyCoordinator {
 public:
+    PartyCoordinator();
+    PartyCoordinator(PartyCoordinator const&) = delete;
+    PartyCoordinator& operator=(PartyCoordinator const&) = delete;
+
+    // Immutable process-wide identity for this concrete registry incarnation.
+    std::uint64_t GetIncarnationId() const { return m_incarnationId; }
     bool TryReserve(Reservation const& reservation, std::uint32_t nowMs);
     bool HasReservation(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
     std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid, Guid exceptOwner, std::uint32_t nowMs);
@@ -191,6 +197,7 @@ public:
     PartySnapshot const* GetSnapshotIfFresh(std::uint32_t nowMs, std::uint32_t maxAgeMs) const;
 
 private:
+    std::uint64_t m_incarnationId = 0;
     bool CopyRecentObservedDamageEventsImpl(
         Guid targetGuid, std::uint32_t nowMs, std::uint32_t windowMs,
         std::vector<ObservedDamageEvent>& events) const;

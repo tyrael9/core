@@ -28,6 +28,29 @@ std::atomic<std::uint64_t>& GetNextEncounterId()
     return nextId;
 }
 
+std::atomic<std::uint64_t>& GetNextCoordinatorIncarnationId()
+{
+    static std::atomic<std::uint64_t> nextId(1);
+    return nextId;
+}
+
+std::uint64_t AllocateCoordinatorIncarnationId()
+{
+    std::atomic<std::uint64_t>& nextId = GetNextCoordinatorIncarnationId();
+    std::uint64_t candidate = nextId.load(std::memory_order_relaxed);
+    while (candidate)
+    {
+        // Exhaustion permanently disables new incarnation tokens rather than
+        // wrapping and allowing a stale cast correlation to match a new shard.
+        std::uint64_t const next = candidate + 1;
+        if (nextId.compare_exchange_weak(
+                candidate, next, std::memory_order_relaxed,
+                std::memory_order_relaxed))
+            return candidate;
+    }
+    return 0;
+}
+
 // Core spell terminals may arrive when no encounter is active and after a Bot
 // has changed map shards. Process-wide IDs prevent a late terminal from one
 // coordinator from colliding with a successor action in another coordinator.
@@ -102,6 +125,10 @@ void PruneExpiredEntries(Registry& registry) {
 }
 }
 
+PartyCoordinator::PartyCoordinator()
+    : m_incarnationId(AllocateCoordinatorIncarnationId())
+{
+}
 
 bool PartyCoordinator::RecordObservedDamage(ObservedDamageEvent const& event,
                                              std::uint32_t nowMs)
@@ -1151,6 +1178,8 @@ std::shared_ptr<PartyCoordinator> PartyCoordinatorRegistry::GetOrCreate(std::uin
     }
 
     std::shared_ptr<PartyCoordinator> coordinator = std::make_shared<PartyCoordinator>();
+    if (!coordinator->GetIncarnationId())
+        return std::shared_ptr<PartyCoordinator>();
     registry[key] = coordinator;
     return coordinator;
 }

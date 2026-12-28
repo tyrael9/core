@@ -6517,6 +6517,23 @@ void TestGetPartyCoordinatorEncounterViewUsesExactShard()
         PartyCoordinatorRegistry::GetOrCreate(900183u, mapId, instanceId);
     assert(exact && otherMap && otherInstance && otherGroup && inactive);
 
+    std::uint64_t const exactIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    std::uint64_t const otherMapIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, otherMapId, instanceId);
+    std::uint64_t const otherInstanceIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, otherInstanceId);
+    std::uint64_t const otherGroupIncarnation =
+        GetPartyCoordinatorIncarnationId(otherGroupId, mapId, instanceId);
+    std::uint64_t const inactiveIncarnation =
+        GetPartyCoordinatorIncarnationId(900183u, mapId, instanceId);
+    assert(exactIncarnation && otherMapIncarnation &&
+        otherInstanceIncarnation && otherGroupIncarnation && inactiveIncarnation);
+    assert(exactIncarnation != otherMapIncarnation);
+    assert(exactIncarnation != otherInstanceIncarnation);
+    assert(exactIncarnation != otherGroupIncarnation);
+    assert(exactIncarnation != inactiveIncarnation);
+
     auto startEncounter = [memberGuid](std::shared_ptr<PartyCoordinator> const& coordinator,
                                        std::uint32_t snapshotGroup,
                                        std::uint32_t snapshotMap,
@@ -6549,45 +6566,48 @@ void TestGetPartyCoordinatorEncounterViewUsesExactShard()
     view.encounterId = 999u;
     view.groupId = 999u;
     assert(GetPartyCoordinatorEncounterView(
-        exact, groupId, mapId, instanceId, 1250u, view));
+        exactIncarnation, groupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == exactEncounter);
     assert(view.groupId == groupId);
     assert(view.mapId == mapId);
     assert(view.instanceId == instanceId);
     assert(view.elapsedMs == 250u);
 
-    // Identical Map/Instance values in another Group, Map, or Instance are foreign shards.
+    // The correct token cannot be replayed against another Group/Map/instance,
+    // even when the supplied shard key looks otherwise plausible.
     assert(!GetPartyCoordinatorEncounterView(
-        otherMap, groupId, mapId, instanceId, 1250u, view));
+        otherMapIncarnation, groupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u && view.groupId == 0u &&
            view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
     assert(!GetPartyCoordinatorEncounterView(
-        exact, otherGroupId, mapId, instanceId, 1250u, view));
+        exactIncarnation, otherGroupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
     assert(!GetPartyCoordinatorEncounterView(
-        exact, groupId, otherMapId, instanceId, 1250u, view));
+        exactIncarnation, groupId, otherMapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
     assert(!GetPartyCoordinatorEncounterView(
-        exact, groupId, mapId, otherInstanceId, 1250u, view));
+        exactIncarnation, groupId, mapId, otherInstanceId, 1250u, view));
     assert(view.encounterId == 0u);
 
-    // An unregistered object cannot impersonate the registry's exact shard.
+    // A token minted for an unregistered standalone object cannot impersonate
+    // the exact registered shard.
     std::shared_ptr<PartyCoordinator> stale(new PartyCoordinator());
     assert(!GetPartyCoordinatorEncounterView(
-        stale, groupId, mapId, instanceId, 1250u, view));
+        stale->GetIncarnationId(), groupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
 
     // Inactive and missing shards fail closed and reset the complete output.
     assert(!GetPartyCoordinatorEncounterView(
-        inactive, 900183u, mapId, instanceId, 1250u, view));
+        inactiveIncarnation, 900183u, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u && view.groupId == 0u &&
            view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
     assert(!GetPartyCoordinatorEncounterView(
-        exact, 900184u, mapId, instanceId, 1250u, view));
+        exactIncarnation, 900184u, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
     assert(!GetPartyCoordinatorEncounterView(
-        exact, 0u, mapId, instanceId, 1250u, view));
+        exactIncarnation, 0u, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
+    assert(GetPartyCoordinatorIncarnationId(900184u, mapId, instanceId) == 0u);
 
     assert(exact->HasActiveEncounter());
     assert(otherMap->HasActiveEncounter());
@@ -6595,6 +6615,71 @@ void TestGetPartyCoordinatorEncounterViewUsesExactShard()
     assert(otherGroup->HasActiveEncounter());
 }
 
+void TestPartyCoordinatorIncarnationChangesAfterShardRecreation()
+{
+    std::uint32_t const groupId = 900194u;
+    std::uint32_t const mapId = 94u;
+    std::uint32_t const instanceId = 194u;
+    Guid const memberGuid = 994044u;
+
+    std::shared_ptr<PartyCoordinator> original =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    assert(original);
+    std::uint64_t const originalIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    assert(originalIncarnation != 0u);
+    assert(originalIncarnation == original->GetIncarnationId());
+
+    auto startEncounter = [memberGuid, groupId, mapId, instanceId](
+        std::shared_ptr<PartyCoordinator> const& coordinator)
+    {
+        PartySnapshot snapshot;
+        snapshot.groupId = groupId;
+        snapshot.mapId = mapId;
+        snapshot.instanceId = instanceId;
+        snapshot.epoch = 1u;
+        PartyMemberSnapshot member;
+        member.guid = memberGuid;
+        member.online = true;
+        member.alive = true;
+        member.inCombat = true;
+        snapshot.members.push_back(member);
+        EncounterTransition const started =
+            coordinator->ObserveEncounter(snapshot, 1000u, 30000u);
+        assert(started.kind == EncounterTransitionKind::Started);
+        return started.encounterId;
+    };
+
+    std::uint64_t const originalEncounter = startEncounter(original);
+    PartyCoordinatorEncounterView view;
+    assert(GetPartyCoordinatorEncounterView(
+        originalIncarnation, groupId, mapId, instanceId, 1100u, view));
+    assert(view.encounterId == originalEncounter);
+
+    // The registry holds weak references. Once its final owner disappears,
+    // the same shard key may acquire a new Coordinator but never the old token.
+    original.reset();
+    assert(GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId) == 0u);
+
+    std::shared_ptr<PartyCoordinator> replacement =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    assert(replacement);
+    std::uint64_t const replacementIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    assert(replacementIncarnation != 0u);
+    assert(replacementIncarnation != originalIncarnation);
+    assert(replacementIncarnation == replacement->GetIncarnationId());
+
+    std::uint64_t const replacementEncounter = startEncounter(replacement);
+    assert(replacementEncounter != originalEncounter);
+    assert(!GetPartyCoordinatorEncounterView(
+        originalIncarnation, groupId, mapId, instanceId, 1100u, view));
+    assert(view.encounterId == 0u && view.groupId == 0u &&
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+    assert(GetPartyCoordinatorEncounterView(
+        replacementIncarnation, groupId, mapId, instanceId, 1100u, view));
+    assert(view.encounterId == replacementEncounter);
+}
 void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
 {
     std::uint32_t const groupId = 900161u;
@@ -18135,6 +18220,7 @@ int main() {
     TestClosePartyCoordinatorEncounterUsesExactShard();
     TestGetOrCreatePartyCoordinatorUsesExactShard();
     TestGetPartyCoordinatorEncounterViewUsesExactShard();
+    TestPartyCoordinatorIncarnationChangesAfterShardRecreation();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal();

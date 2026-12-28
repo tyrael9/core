@@ -1261,7 +1261,7 @@ void PartyBotAI::CapturePendingCastTraceCorrelation(
 {
     if (!me || !m_decisionTrace.IsEnabled() || !correlation.actionId ||
         !correlation.encounterId || !m_partyCoordinator ||
-        !m_partyCoordinatorGroupId)
+        !m_partyCoordinatorGroupId || !m_partyCoordinatorIncarnationId)
         return;
 
     uint32 const mapId = me->GetMapId();
@@ -1271,12 +1271,12 @@ void PartyBotAI::CapturePendingCastTraceCorrelation(
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounter) ||
         encounter.encounterId != correlation.encounterId)
         return;
 
-    correlation.coordinator = m_partyCoordinator;
+    correlation.coordinatorIncarnationId = m_partyCoordinatorIncarnationId;
     correlation.groupId = encounter.groupId;
     correlation.mapId = encounter.mapId;
     correlation.instanceId = encounter.instanceId;
@@ -1330,7 +1330,7 @@ void PartyBotAI::TraceDecision(char const* event, Unit const* pTarget, SpellEntr
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounter))
     {
         if (castResult)
@@ -1462,7 +1462,7 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
             if (m_partyCoordinatorMapId == mapId &&
                 m_partyCoordinatorInstanceId == instanceId &&
                 PartyBotEngine::GetPartyCoordinatorEncounterView(
-                    m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+                    m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
                     WorldTimer::getMSTime(), encounter) &&
                 encounter.encounterId == m_activeEngineActionEncounterId)
             {
@@ -1508,7 +1508,7 @@ uint64 PartyBotAI::OnSpellCastPreparing(uint32 spellId, uint64 coreTargetGuid,
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter) ||
         m_pendingCastTraceResultEncounterId != encounter.encounterId)
         return 0;
@@ -1547,7 +1547,7 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     bool const matchingPendingCast = actionId && encounterId &&
         pendingTraceIt != m_pendingCastTraceCorrelations.end();
     PendingCastTraceCorrelation pendingTrace;
-    std::shared_ptr<PartyBotEngine::PartyCoordinator> traceCoordinator;
+    uint64 traceCoordinatorIncarnationId = 0;
     uint32 traceGroupId = 0;
     uint32 traceMapId = 0;
     uint32 traceInstanceId = 0;
@@ -1568,7 +1568,7 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
             m_pendingCastTraceResultEncounterId = 0;
             m_pendingCastTraceResultEngineAction = false;
         }
-        traceCoordinator = pendingTrace.coordinator;
+        traceCoordinatorIncarnationId = pendingTrace.coordinatorIncarnationId;
         traceGroupId = pendingTrace.groupId;
         traceMapId = pendingTrace.mapId;
         traceInstanceId = pendingTrace.instanceId;
@@ -1638,7 +1638,7 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
         ClearPendingCrowdControlAction();
 
     if (!me || !m_decisionTrace.IsEnabled() || !actionId || !encounterId ||
-        !matchingPendingCast || !traceCoordinator || !traceGroupId)
+        !matchingPendingCast || !traceCoordinatorIncarnationId || !traceGroupId)
         return;
 
     // A delayed terminal may outlive the Host's current Group/Coordinator
@@ -1646,7 +1646,10 @@ void PartyBotAI::OnSpellCastFinished(uint64 actionId, uint64 encounterId,
     // different Map binding/thread after detach/rebind or cross-Map transfer.
     if (me->GetMapId() != traceMapId ||
         me->GetInstanceId() != traceInstanceId ||
-        me->GetMapBindingGeneration() != traceMapBindingGeneration)
+        me->GetMapBindingGeneration() != traceMapBindingGeneration ||
+        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            traceGroupId, traceMapId, traceInstanceId) !=
+            traceCoordinatorIncarnationId)
         return;
 
     uint32 const nowMs = WorldTimer::getMSTime();
@@ -2116,7 +2119,7 @@ bool PartyBotAI::StartDirectDamage(
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter) ||
         encounter.encounterId != identity.encounterId ||
         encounter.groupId != identity.encounterGroupId ||
@@ -2230,7 +2233,7 @@ bool PartyBotAI::CanCastCrowdControl(
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter) ||
         encounter.encounterId != identity.encounterId ||
         encounter.groupId != identity.actor.groupId ||
@@ -3976,7 +3979,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
         !m_partyCoordinator || m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter) ||
         encounter.encounterId != identity.encounterId ||
         encounter.groupId != m_partyCoordinatorGroupId ||
@@ -5119,7 +5122,7 @@ bool PartyBotAI::BindPointMovementRequest(
     if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
         m_partyCoordinatorInstanceId != map->GetInstanceId() ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,
             map->GetId(), map->GetInstanceId(), WorldTimer::getMSTime(),
             encounter) ||
         encounter.encounterId != identity.encounterId ||
@@ -5177,7 +5180,7 @@ bool PartyBotAI::OwnsPointMovementRequest(
     if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
         m_partyCoordinatorInstanceId != map->GetInstanceId() ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,
             map->GetId(), map->GetInstanceId(), WorldTimer::getMSTime(),
             encounter) ||
         encounter.encounterId != identity.encounterId ||
@@ -5472,7 +5475,7 @@ void PartyBotAI::OnAliveStateChanged(bool wasAlive, bool isAlive)
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter))
         return;
 
@@ -5506,7 +5509,7 @@ void PartyBotAI::OnDamageTaken(uint64 attackerGuid, uint32 damage,
     if (m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             WorldTimer::getMSTime(), encounter))
         return;
 
@@ -5567,7 +5570,7 @@ bool PartyBotAI::AttackStart(Unit* pVictim)
             if (m_partyCoordinatorMapId == mapId &&
                 m_partyCoordinatorInstanceId == instanceId &&
                 PartyBotEngine::GetPartyCoordinatorEncounterView(
-                    m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+                    m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
                     WorldTimer::getMSTime(), encounter) &&
                 AdmitPartyEncounterTrace(m_decisionTrace, MakeDecisionTraceActor(m_decisionTrace, me),
                     encounter.encounterId, encounter.groupId, mapId,
@@ -5911,6 +5914,7 @@ void PartyBotAI::OnMapLeave(uint32 mapId, uint32 instanceId)
     // Drop only this AI's reference. Any remaining bots keep the old shard alive
     // and will close it when the final bot leaves; a later return can reacquire it.
     m_partyCoordinator.reset();
+    m_partyCoordinatorIncarnationId = 0;
     m_partyCoordinatorGroupId = 0;
     m_partyCoordinatorMapId = 0;
     m_partyCoordinatorInstanceId = 0;
@@ -6104,6 +6108,7 @@ void PartyBotAI::UpdateAI(uint32 const diff)
                 m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         m_partyCoordinator.reset();
+        m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
@@ -6537,6 +6542,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
+        m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
@@ -6611,6 +6617,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
                 m_partyCoordinatorInstanceId, me->GetObjectGuid().GetRawValue());
         }
         m_partyCoordinator.reset();
+        m_partyCoordinatorIncarnationId = 0;
         m_partyCoordinatorGroupId = 0;
         m_partyCoordinatorMapId = 0;
         m_partyCoordinatorInstanceId = 0;
@@ -6652,6 +6659,11 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         m_partyCoordinatorMapId = mapId;
         m_partyCoordinatorInstanceId = instanceId;
     }
+
+    m_partyCoordinatorIncarnationId =
+        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
+            m_partyCoordinatorInstanceId);
 
     // Production terminal listeners retain only the exact shard key.
     // Engine resolves the current shard when a Core Spell terminal arrives.
@@ -6720,7 +6732,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
     bool const hasActiveEncounterView = m_decisionTrace.IsEnabled() &&
         m_partyCoordinator &&
         PartyBotEngine::GetPartyCoordinatorEncounterView(
-            m_partyCoordinator, m_partyCoordinatorGroupId, mapId, instanceId,
+            m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounterView);
 
     if (hasActiveEncounterView)

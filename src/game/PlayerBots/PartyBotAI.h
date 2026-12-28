@@ -43,7 +43,7 @@ public:
         uint64 targetGuid = 0;
         uint32 spellId = 0;
         bool spellBound = false;
-        std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator;
+        uint64 coordinatorIncarnationId = 0;
         uint32 groupId = 0;
         uint32 mapId = 0;
         uint32 instanceId = 0;
@@ -380,6 +380,7 @@ public:
     uint32 m_partyCoordinatorGroupId = 0;
     uint32 m_partyCoordinatorMapId = 0;
     uint32 m_partyCoordinatorInstanceId = 0;
+    uint64 m_partyCoordinatorIncarnationId = 0;
     uint32 m_engineShadowTraceMs = 0;
     bool m_engineShadowStrategiesRegistered = false;
     bool m_newEngineStrategiesRegistered = false;

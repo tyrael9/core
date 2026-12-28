@@ -702,7 +702,7 @@ Trusted push [#52375731396](https://github.com/tyrael9/core/actions/runs/5237573
 This accepts only the bounded Host include/value-constant boundary. The 31 semantic CBA-0 touchpoints, remaining observer inventory, lifecycle edge cases, residual command-contract/Host-policy audit and overall Architecture Gate remain OPEN. Feature-track work stays paused.
 
 
-## 47. 2026-12-28 PT — owner-receipt registry reads compiled behind Engine API (Trusted runtime pending)
+## 47. 2026-12-28 PT — owner-receipt registry reads compiled behind Engine API (Trusted-runtime accepted)
 
 `GroupRaidOwnerReceiptEngine.h` no longer directly includes `GroupRosterRegistry.h` or `GroupRaidObservationRegistry.h`, and its three registry-backed owner-receipt functions are declarations only. `PartyBotEngine.cpp` owns their lookup implementations and explicitly includes the roster/observation registry headers. `GroupRaidAssignmentAuthority.h` remains included for shared authority contract types and still declares the authority registry type; the Host does not call it, because the lookup wrappers are out of line. Host code continues to receive copied Group/Raid observation and authorized-assignment values, not registry handles. The pure detached-evidence helpers remain value-only and unchanged.
 

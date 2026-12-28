@@ -8227,13 +8227,20 @@ trace_budget_fixture="$(sed -n '/Exercise the actual PartyBotAI target-change ca
 if ! grep -Fq 'traceBudgetSnapshot.groupId = 0xc0000000u | (map.GetInstanceId() & 0x3fffffffu);' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'partyTraceCoordinatorIncarnationId =' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'traceBudgetCoordinatorIncarnationId =' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'traceBudgetCoordinatorIncarnationId &&' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'partyTraceAI.m_partyCoordinatorIncarnationId =' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'secondPartyTraceAI.m_partyCoordinatorIncarnationId =' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'partyTraceCoordinatorIncarnationId;' <<<"$trace_budget_fixture" ||
+   ! grep -Fq 'traceBudgetCoordinatorIncarnationId;' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'traceBudgetCoordinatorRegistered' <<<"$trace_budget_fixture" ||
    grep -Fq 'std::shared_ptr<PartyCoordinator> traceBudgetCoordinator(new PartyCoordinator());' <<<"$trace_budget_fixture" ||
    ! grep -Fq 'reason=detail_budget_exhausted' "$cast_trace_runner"; then
-    echo "::error::The two-Bot detail-budget fixture must use its own registered synthetic shard, and run-ci must retain the exact detail-overflow assertion."
+    echo "::error::The two-Bot detail-budget fixture must bind both PartyBotAI Hosts to each registered shard's immutable incarnation token, restore the original token, and retain the one-shot detail-overflow runtime assertion."
     exit 1
 fi
-echo "[CoreBoundary] PASS: the two-Bot trace-budget fixture uses a distinct registered exact shard and retains the one-shot detail-overflow runtime gate."
+echo "[CoreBoundary] PASS: the two-Bot trace-budget fixture uses registered exact-shard incarnation tokens and retains the one-shot detail-overflow runtime gate."
 
 # Explicit encounter closure is an Engine-owned exact-shard mutation. Host retains
 # lifecycle reason/identity, Map-thread scheduling and terminal trace output only.

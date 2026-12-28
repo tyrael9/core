@@ -41202,6 +41202,15 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool refreshedCandidateSelected = false;
     bool castAccepted = false;
     bool castStillPendingAfterObservation = false;
+    ObjectGuid f62bTargetGuidBeforeEngineCast;
+    bool directControlHostileCreated = false;
+    bool directControlThreatSeeded = false;
+    bool directControlCastAccepted = false;
+    std::uint32_t directControlCastResult =
+        static_cast<std::uint32_t>(SPELL_FAILED_SPELL_UNAVAILABLE);
+    bool directControlVictimSwitched = false;
+    bool directControlAuraApplied = false;
+    bool directControlCleaned = false;
     uint32 tauntObservationTicks = 0u;
     bool targetSwitched = false;
     bool threatNormalized = false;
@@ -42162,6 +42171,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 // facing precondition so it tests Taunt effect/terminal behavior,
                 // not an omitted orientation command.
                 tank->SetFacingToObject(hostile.creature);
+                f62bTargetGuidBeforeEngineCast = tank->GetTargetGuid();
                 DecisionContext context(
                     *snapshot, *botSnapshot, coordinator, nowMs,
                     nullptr, nullptr, tankAI.get(), &engine, tankAI.get());
@@ -42289,6 +42299,76 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
             }
         }
     }
+
+    // Diagnostic control on a second hostile: restore the caster's exact
+    // pre-DoCastSpell target selection, then issue the F62a-style direct Core
+    // CastSpell. It does not contribute to F62b's pass criteria and cannot
+    // mask a failed Engine action; it isolates the Host helper's target
+    // mutation from the underlying Core Taunt SpellEvent.
+    if (tank && victim && groupReady && tauntSpell && castAccepted &&
+        !targetSwitched && !auraApplied && !castStillPendingAfterObservation)
+    {
+        SimulatorActor directControlHostile;
+        directControlHostileCreated = CreateSimulatorActor(
+            map, *info, hostileFaction, 11.0f, 10.0f, directControlHostile);
+        if (directControlHostileCreated && directControlHostile.creature)
+        {
+            uint32 const directVictimDamage = victim->DealDamage(
+                directControlHostile.creature, 100u, nullptr, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            uint32 const directTankDamage = tank->DealDamage(
+                directControlHostile.creature, 20u, nullptr, DIRECT_DAMAGE,
+                SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+            directControlThreatSeeded = directVictimDamage > 0u &&
+                directTankDamage > 0u &&
+                directControlHostile.creature->SelectHostileTarget() &&
+                directControlHostile.creature->GetVictim() == victim;
+            tank->RemoveAllCooldowns(false);
+            tank->ResetGCD();
+            tank->SetTargetGuid(f62bTargetGuidBeforeEngineCast);
+            tank->SetFacingToObject(directControlHostile.creature);
+            SpellCastResult const directResult =
+                tank->CastSpell(directControlHostile.creature, tauntSpell, false);
+            directControlCastResult = static_cast<std::uint32_t>(directResult);
+            directControlCastAccepted = directResult == SPELL_CAST_OK;
+            for (uint32 tick = 0; directControlCastAccepted && tick < 20u; ++tick)
+            {
+                bool const switched =
+                    directControlHostile.creature->SelectHostileTarget() &&
+                    directControlHostile.creature->GetVictim() == tank;
+                bool const aura =
+                    directControlHostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
+                if (switched && (!tauntAuraExpected || aura))
+                    break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                tank->Unit::Update(50u, 50u);
+            }
+            directControlVictimSwitched =
+                directControlHostile.creature->SelectHostileTarget() &&
+                directControlHostile.creature->GetVictim() == tank;
+            directControlAuraApplied =
+                directControlHostile.creature->HasAura(WARRIOR_TAUNT_SPELL_ID);
+            directControlHostile.creature->RemoveAurasDueToSpell(
+                WARRIOR_TAUNT_SPELL_ID);
+            directControlHostile.creature->AttackStop();
+            directControlHostile.creature->CombatStop(true);
+            directControlCleaned = DestroySimulatorActor(
+                map, directControlHostile);
+        }
+    }
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+        "[PartyBotSimulator] F62b direct CastSpell control: created=%u seeded=%u accepted=%u castResult=%u victimSwitched=%u auraApplied=%u cleanup=%u preEngineTarget=%llu finalTarget=%llu.",
+        directControlHostileCreated ? 1u : 0u,
+        directControlThreatSeeded ? 1u : 0u,
+        directControlCastAccepted ? 1u : 0u,
+        directControlCastResult,
+        directControlVictimSwitched ? 1u : 0u,
+        directControlAuraApplied ? 1u : 0u,
+        directControlCleaned ? 1u : 0u,
+        static_cast<unsigned long long>(
+            f62bTargetGuidBeforeEngineCast.GetRawValue()),
+        static_cast<unsigned long long>(
+            tank ? tank->GetTargetGuid().GetRawValue() : 0u));
 
     cleaned = cleanup();
     bool const passed = groupReady && defensiveStanceAccepted &&

@@ -72,8 +72,9 @@ std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
 std::uint64_t GetPartyCoordinatorIncarnationId(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
 // Snapshot construction stays in the owning-Map Host; cache/epoch/reconciliation
-// and publication of the detached value stay in Engine. The Host passes its exact
-// Coordinator object by reference; Engine alone invokes its snapshot-state methods.
+// and publication of the detached value stay in Engine. Production snapshot access
+// resolves the existing exact shard by immutable incarnation ID and key. The
+// Coordinator-reference overloads remain only for isolated, unregistered fixtures.
 PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
     PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint32_t nowMs, std::uint32_t maxAgeMs);
@@ -89,6 +90,25 @@ std::uint32_t NextPartyCoordinatorSnapshotEpoch(
 bool PublishPartyCoordinatorSnapshot(
     PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, PartySnapshot snapshot, std::uint32_t nowMs);
+
+PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs);
+bool ReconcilePartyCoordinatorHealReservationsForMembers(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    std::vector<std::uint64_t> const& memberGuids);
+bool InvalidatePartyCoordinatorSnapshot(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId);
+std::uint32_t NextPartyCoordinatorSnapshotEpoch(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId);
+bool PublishPartyCoordinatorSnapshot(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot snapshot, std::uint32_t nowMs);
 bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
                                 std::uint32_t instanceId, std::uint64_t targetGuid);
 // A dead or departing party member releases target-side and owner-side rows in one exact shard.

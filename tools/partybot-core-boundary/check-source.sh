@@ -3453,8 +3453,8 @@ if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
    ! grep -Fq "std::uint64_t requestIdentity = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint32_t pointId = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$stop_point_dto" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$stop_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$stop_point_getter" ||
    ! grep -Fq "GetCoreCommandPointMovementIdentity()" "$stop_point_action" ||
    grep -nE 'CoreCommandContext|GetCoreCommandContext' "$stop_point_action" ||
    grep -nE 'CoreCommandContext|context\.|CoreCommandCoordinator' <<<"$production_stop_point_block" ||
@@ -5142,8 +5142,8 @@ if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
    ! grep -Fq "std::uint64_t requestIdentity = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint32_t pointId = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$stop_point_dto" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$stop_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$stop_point_getter" ||
    ! grep -Fq "GetCoreCommandPointMovementIdentity()" "$stop_point_action" ||
    grep -nE 'CoreCommandContext|GetCoreCommandContext' "$stop_point_action" ||
    grep -nE 'CoreCommandContext|context\.|CoreCommandCoordinator' <<<"$production_stop_point_block" ||
@@ -6899,8 +6899,8 @@ if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
    ! grep -Fq "std::uint64_t requestIdentity = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint32_t pointId = 0;" <<<"$stop_point_dto" ||
    ! grep -Fq "std::uint64_t encounterId = 0;" <<<"$stop_point_dto" ||
-   ! grep -Fq "identity.encounterId = coordinator.GetEncounterId();" <<<"$stop_point_getter" ||
-   ! grep -Fq "identity.encounterActive = coordinator.HasActiveEncounter();" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterId = encounter.encounterId;" <<<"$stop_point_getter" ||
+   ! grep -Fq "identity.encounterActive = encounter.active;" <<<"$stop_point_getter" ||
    ! grep -Fq "GetCoreCommandPointMovementIdentity()" "$stop_point_action" ||
    grep -nE 'CoreCommandContext|GetCoreCommandContext' "$stop_point_action" ||
    grep -nE 'CoreCommandContext|context\.|CoreCommandCoordinator' <<<"$production_stop_point_block" ||

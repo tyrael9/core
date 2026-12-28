@@ -1675,6 +1675,18 @@ if ! grep -Fq "GetCoreCommandWarriorTauntIdentity(candidate.targetGuid)" "$taunt
     exit 1
 fi
 
+# The F62b Engine Taunt fixture must drive the same Core Unit update path as
+# the already-validated F62a direct-cast control. Player::Update is not a
+# substitute here: the queued SpellEvent must be advanced through Unit::Update.
+warrior_taunt_engine_fixture="$(sed -n '/bool RunEngineCoreWarriorTauntEngineActionSmokeTest(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp")"
+if [[ -z "$warrior_taunt_engine_fixture" ]] ||
+   ! grep -Fq 'tank->Unit::Update(50u, 50u);' <<<"$warrior_taunt_engine_fixture" ||
+   grep -Fq 'tank->Update(50u, 50u);' <<<"$warrior_taunt_engine_fixture"; then
+    echo "::error::F62b must advance the accepted Warrior Taunt SpellEvent through the same explicit Unit::Update path used by F62a."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F62b advances the accepted Taunt through the validated Core Unit::Update SpellEvent path."
+
 runtime_context_count="$(grep -Fc 'CoreCommandContext const&' "$ROOT/src/game/PlayerBots/Engine/CoreCommandRuntime.h" || true)"
 host_context_count="$(grep -Fc 'CoreCommandContext const&' "$partybot_ai_header" || true)"
 if [[ "$runtime_context_count" -ne 0 || "$host_context_count" -ne 0 ]]; then

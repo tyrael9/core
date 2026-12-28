@@ -15,6 +15,7 @@
 */
 
 #include "PartyBotAI.h"
+#include "Engine/PartyCoordinator.h"
 #include "PartyBotMapObserver.h"
 #include "Config/Config.h"
 #include "Log.h"
@@ -6620,7 +6621,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
 
     setSimulatorStage(8u); // supported Group found
     std::shared_ptr<PartyBotEngine::PartyCoordinator> coordinator =
-        PartyBotEngine::PartyCoordinatorRegistry::GetOrCreate(group->GetId(), mapId, instanceId);
+        PartyBotEngine::GetOrCreatePartyCoordinator(group->GetId(), mapId, instanceId);
     if (!coordinator)
     {
         setSimulatorStage(9u); // Map-local coordinator unavailable

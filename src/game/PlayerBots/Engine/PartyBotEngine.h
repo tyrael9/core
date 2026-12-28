@@ -63,6 +63,10 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
     GroupRaid::AssignmentEvent const& event);
 // Core lifecycle adapters report target departure as detached identity values.
 // Engine resolves the exact Group/Map shard and owns reservation/lease cleanup.
+// Acquire the shared exact Group/Map/instance shard through the Engine-owned registry.
+// Group zero (Battleground groups) fails closed and remains on the legacy path.
+std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
 bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
                                 std::uint32_t instanceId, std::uint64_t targetGuid);
 // A dead or departing party member releases target-side and owner-side rows in one exact shard.

@@ -8437,3 +8437,31 @@ echo "[CoreBoundary] PASS: move-point inspect/bind/ownership guards consume deta
 echo "[CoreBoundary] PASS: F15 simulator shutdown fixtures retain exact Group IDs across every Coordinator binding transition."
 
 echo "[CoreBoundary] PASS: all five explicit Host encounter closes are Engine-owned, exact-shard fenced, and covered by detached-transition regressions."
+
+# Production PartyBotAI asks Engine to acquire a shard; registry storage stays
+# behind the Engine API. Simulator fixtures may still register isolated shards.
+registry_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+registry_host_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
+registry_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+registry_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+registry_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+registry_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$registry_host_source")"
+registry_engine_block="$(sed -n '/^std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(/,/^}/p' "$registry_engine_source")"
+if grep -Fq 'PartyCoordinatorRegistry::' <<<"$registry_host_block" ||
+   [[ "$(grep -Fc 'PartyBotEngine::GetOrCreatePartyCoordinator(' <<<"$registry_host_block" || true)" != "1" ]] ||
+   grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_header" ||
+   ! grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_source" ||
+   ! grep -Fq 'std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(' "$registry_engine_header" ||
+   ! grep -Fq 'if (!groupId)' <<<"$registry_engine_block" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId)' <<<"$registry_engine_block" ||
+   ! grep -Fq 'void TestGetOrCreatePartyCoordinatorUsesExactShard()' "$registry_test_source" ||
+   ! grep -Fq 'TestGetOrCreatePartyCoordinatorUsesExactShard();' "$registry_test_source" ||
+   ! grep -Fq 'exact == sameShard' "$registry_test_source" ||
+   ! grep -Fq 'exact != otherGroup' "$registry_test_source" ||
+   ! grep -Fq 'exact != otherMap' "$registry_test_source" ||
+   ! grep -Fq 'exact != otherInstance' "$registry_test_source" ||
+   ! grep -Fq 'GetOrCreatePartyCoordinator(0u, mapId, instanceId)' "$registry_test_source"; then
+    echo "::error::Production Host must obtain Coordinator shards through the fail-closed Engine API; pure tests must pin exact-shard reuse/isolation and zero-Group rejection."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: production Host Coordinator shard acquisition is Engine-routed; exact-shard reuse/isolation and zero-Group rejection are covered."

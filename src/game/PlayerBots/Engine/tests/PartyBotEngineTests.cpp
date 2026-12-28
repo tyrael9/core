@@ -6247,6 +6247,35 @@ void TestClosePartyCoordinatorEncounterUsesExactShard()
     assert(otherGroup->HasActiveEncounter());
 }
 
+void TestGetOrCreatePartyCoordinatorUsesExactShard()
+{
+    std::uint32_t const groupId = 900191u;
+    std::uint32_t const otherGroupId = 900192u;
+    std::uint32_t const mapId = 91u;
+    std::uint32_t const otherMapId = 92u;
+    std::uint32_t const instanceId = 191u;
+    std::uint32_t const otherInstanceId = 192u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> sameShard =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        GetOrCreatePartyCoordinator(otherGroupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        GetOrCreatePartyCoordinator(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        GetOrCreatePartyCoordinator(groupId, mapId, otherInstanceId);
+
+    assert(exact && sameShard && otherGroup && otherMap && otherInstance);
+    assert(exact == sameShard);
+    assert(exact != otherGroup);
+    assert(exact != otherMap);
+    assert(exact != otherInstance);
+    assert(PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId) == exact);
+    assert(!GetOrCreatePartyCoordinator(0u, mapId, instanceId));
+    assert(!PartyCoordinatorRegistry::GetExisting(0u, mapId, instanceId));
+}
 void TestGetPartyCoordinatorEncounterViewUsesExactShard()
 {
     std::uint32_t const groupId = 900181u;
@@ -17802,6 +17831,7 @@ int main() {
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
     TestClosePartyCoordinatorEncounterUsesExactShard();
+    TestGetOrCreatePartyCoordinatorUsesExactShard();
     TestGetPartyCoordinatorEncounterViewUsesExactShard();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();

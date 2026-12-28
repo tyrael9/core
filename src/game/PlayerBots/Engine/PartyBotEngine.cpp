@@ -9,6 +9,14 @@
 #include <limits>
 #include <utility>
 namespace PartyBotEngine {
+std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+{
+    if (!groupId)
+        return std::shared_ptr<PartyCoordinator>();
+    return PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+}
+
 bool NotifyTargetRemovedFromMap(
     std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint64_t targetGuid)

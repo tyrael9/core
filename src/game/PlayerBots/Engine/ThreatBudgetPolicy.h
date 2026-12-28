@@ -38,10 +38,11 @@ using ThreatImpactTotals = std::map<ThreatImpactKey, double>;
 // This remains a limited headroom veto, not a copy of Core's victim selector.
 // If any recipient cannot be resolved to a valid same-party snapshot member
 // and online threat reference, the whole action is Unknown and must fail closed.
+template <class CoordinatorAccess>
 inline ThreatImpactBudgetResult AssessThreatImpactBudget(
     PartySnapshot const& snapshot,
     ThreatImpactEstimate const& estimate,
-    PartyCoordinator const& coordinator,
+    CoordinatorAccess const& coordinator,
     std::uint32_t nowMs,
     std::uint32_t maxSnapshotAgeMs,
     ThreatImpactTotals* alreadySelectedInReport = nullptr,

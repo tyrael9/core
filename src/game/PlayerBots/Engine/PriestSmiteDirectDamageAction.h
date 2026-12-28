@@ -184,10 +184,10 @@ private:
         identity.ownerGuid = context.bot.guid;
         identity.actionId = candidate.actionId;
         identity.threatActionId = candidate.threatActionId;
-        identity.encounterId = context.coordinator.GetEncounterId();
-        identity.encounterGroupId = context.coordinator.GetEncounterGroupId();
-        identity.encounterMapId = context.coordinator.GetEncounterMapId();
-        identity.encounterInstanceId = context.coordinator.GetEncounterInstanceId();
+        identity.encounterId = context.encounter.encounterId;
+        identity.encounterGroupId = context.encounter.groupId;
+        identity.encounterMapId = context.encounter.mapId;
+        identity.encounterInstanceId = context.encounter.instanceId;
         if (!identity.IsValid())
             return false;
 
@@ -206,10 +206,10 @@ private:
             context.snapshot.groupRoster.group != group ||
             context.snapshot.groupRoster.membership !=
                 context.snapshot.groupRaidObservation.membership ||
-            !context.coordinator.HasActiveEncounter() ||
-            context.coordinator.GetEncounterGroupId() != group.coreGroupId ||
-            context.coordinator.GetEncounterMapId() != context.snapshot.mapId ||
-            context.coordinator.GetEncounterInstanceId() != context.snapshot.instanceId)
+            !context.encounter.active ||
+            context.encounter.groupId != group.coreGroupId ||
+            context.encounter.mapId != context.snapshot.mapId ||
+            context.encounter.instanceId != context.snapshot.instanceId)
             return false;
 
         GroupRosterCursor currentRoster;

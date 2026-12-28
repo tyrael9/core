@@ -9612,6 +9612,35 @@ void TestPartyCoordinatorCommandAccessUsesExactShard()
         exact->ObserveEncounter(snapshot, 1000u, 30000u);
     assert(started.kind == EncounterTransitionKind::Started);
 
+    Reservation healReservation;
+    healReservation.type = ReservationType::Heal;
+    healReservation.targetGuid = 9100u;
+    healReservation.ownerGuid = 1002u;
+    healReservation.expiresAtMs = 5000u;
+    healReservation.amount = 45u;
+    healReservation.spellId = 2061u;
+    healReservation.actionId = exactAccess.NextActionId();
+    assert(healReservation.actionId != 0u);
+    assert(exactAccess.TryReserve(healReservation, 1000u));
+    assert(exactAccess.HasReservation(
+        ReservationType::Heal, 9100u, 0u, 1000u));
+    assert(exactAccess.GetReservedAmount(
+        ReservationType::Heal, 9100u, 0u, 1000u) == 45u);
+    assert(wrongMapAccess.HasReservation(
+        ReservationType::Heal, 9100u, 0u, 1000u));
+    assert(wrongMapAccess.GetReservedAmount(
+        ReservationType::Heal, 9100u, 0u, 1000u) == 0xffffffffu);
+    assert(!wrongMapAccess.TryReserve(healReservation, 1000u));
+    assert(exactAccess.ReleaseReservation(
+        ReservationType::Heal, 9100u, 1002u,
+        healReservation.actionId, healReservation.spellId));
+    assert(exactAccess.GetReservedAmount(
+        ReservationType::Heal, 9100u, 0u, 1000u) == 0u);
+
+    exact->ReconcileFormationAssignments(snapshot);
+    assert(exactAccess.GetFormationSlot(1002u) ==
+        exact->GetFormationSlot(1002u));
+
     assert(exactAccess.TryAssignHostile(
         9001u, 1002u, HostileAssignmentKind::SplitAdd,
         snapshot, 5000u, 1000u));
@@ -9619,6 +9648,17 @@ void TestPartyCoordinatorCommandAccessUsesExactShard()
     assert(exactAccess.GetHostileAssignment(9001u, 1000u, lease));
     assert(lease.ownerGuid == 1002u);
     assert(lease.kind == HostileAssignmentKind::SplitAdd);
+    assert(exactAccess.IsHostileAssignmentCurrent(
+        9001u, 1002u, lease.leaseId, snapshot, 1000u));
+    assert(exactAccess.RenewHostileAssignment(
+        9001u, 1002u, lease.leaseId, snapshot, 6000u, 1100u));
+    assert(exactAccess.IsHostileAssignmentCurrent(
+        9001u, 1002u, lease.leaseId, snapshot, 1100u));
+    assert(!wrongMapAccess.IsHostileAssignmentCurrent(
+        9001u, 1002u, lease.leaseId, snapshot, 1100u));
+    exactAccess.ReconcileHostileAssignments(snapshot, 1200u);
+    assert(exactAccess.IsHostileAssignmentCurrent(
+        9001u, 1002u, lease.leaseId, snapshot, 1200u));
     assert(!wrongMapAccess.TryAssignHostile(
         9002u, 1002u, HostileAssignmentKind::TankPeel,
         snapshot, 5000u, 1000u));
@@ -9635,12 +9675,18 @@ void TestPartyCoordinatorCommandAccessUsesExactShard()
     reservation.expiresAtMs = 5000u;
     assert(exactAccess.TryReserveThreatImpact(reservation, 1000u));
     assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 12.5f);
+    assert(exactAccess.GetReservedThreatImpact(
+        9001u, 1002u, 0u, 1000u) == 12.5f);
 
     wrongMapAccess.ReleaseThreatAction(actionId);
     assert(!wrongMapAccess.TryReserveThreatImpact(reservation, 1000u));
     assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 12.5f);
     exactAccess.ReleaseThreatAction(actionId);
     assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 0.0f);
+    exact->SetSnapshot(snapshot);
+    assert(exact->GetSnapshotIfFresh(1000u, 1000u) != nullptr);
+    exactAccess.InvalidateSnapshot();
+    assert(exact->GetSnapshotIfFresh(1000u, 1000u) == nullptr);
 
     std::uint64_t const staleIncarnation = exactIdentity.incarnationId;
     exact.reset();

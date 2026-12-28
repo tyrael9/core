@@ -27,16 +27,39 @@ public:
     explicit PartyCoordinatorCommandAccess(
         PartyCoordinatorShardIdentity shardIdentity);
 
+    bool TryReserve(Reservation const& reservation, std::uint32_t nowMs) const;
+    bool HasReservation(ReservationType type, Guid targetGuid,
+        Guid exceptOwner, std::uint32_t nowMs) const;
+    std::uint32_t GetReservedAmount(ReservationType type, Guid targetGuid,
+        Guid exceptOwner, std::uint32_t nowMs) const;
+    bool ReleaseReservation(ReservationType type, Guid targetGuid,
+        Guid ownerGuid) const;
+    bool ReleaseReservation(ReservationType type, Guid targetGuid,
+        Guid ownerGuid, ActionId actionId, std::uint32_t spellId) const;
+
     bool TryAssignHostile(Guid hostileGuid, Guid ownerGuid,
         HostileAssignmentKind kind, PartySnapshot const& snapshot,
         std::uint32_t expiresAtMs, std::uint32_t nowMs) const;
     bool GetHostileAssignment(Guid hostileGuid, std::uint32_t nowMs,
         HostileOwnershipLease& lease) const;
+    bool IsHostileAssignmentCurrent(Guid hostileGuid, Guid ownerGuid,
+        std::uint64_t leaseId, PartySnapshot const& snapshot,
+        std::uint32_t nowMs) const;
+    bool RenewHostileAssignment(Guid hostileGuid, Guid ownerGuid,
+        std::uint64_t leaseId, PartySnapshot const& snapshot,
+        std::uint32_t expiresAtMs, std::uint32_t nowMs) const;
+    bool ReconcileHostileAssignments(
+        PartySnapshot const& snapshot, std::uint32_t nowMs) const;
+    std::uint8_t GetFormationSlot(Guid botGuid) const;
+
     ActionId NextActionId() const;
     bool TryReserveThreatImpact(
         ThreatReservation const& reservation, std::uint32_t nowMs) const;
+    float GetReservedThreatImpact(Guid hostileGuid, Guid threatOwnerGuid,
+        ThreatActionId exceptActionId, std::uint32_t nowMs) const;
     void ReleaseThreatAction(ThreatActionId actionId) const;
     void ReleaseThreatAction(ThreatActionId actionId, Guid ownerGuid) const;
+    void InvalidateSnapshot() const;
 
     PartyCoordinatorShardIdentity const& GetShardIdentity() const
     { return m_shardIdentity; }

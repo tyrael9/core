@@ -484,6 +484,27 @@ struct DecisionContext {
               ? ResolveBotBehaviorState(partySnapshot, botSnapshot) : resolvedBehaviorState),
           botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
 
+    // Derived Engine contexts clone the narrow access token and the already
+    // captured encounter value; they never reacquire a Coordinator or reread it.
+    DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
+                    PartyCoordinatorCommandAccess const& commandAccess,
+                    PartyCoordinatorEncounterView const& encounterView,
+                    std::uint32_t timeMs,
+                    ReservationTraceSink* traceSink = nullptr,
+                    ValueCache* decisionValueCache = nullptr,
+                    EngineActionObserver* actionObserver = nullptr,
+                    ActionContinuationSink const* continuationSink = nullptr,
+                    CoreCommandRuntime* actionRuntime = nullptr,
+                    BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
+                    std::uint32_t resolvedBehaviorStateElapsedMs = 0)
+        : snapshot(partySnapshot), bot(botSnapshot), coordinator(commandAccess),
+          encounter(encounterView), nowMs(timeMs), reservationTrace(traceSink),
+          valueCache(decisionValueCache), engineActionObserver(actionObserver),
+          continuationSink(continuationSink), coreActionRuntime(actionRuntime),
+          botBehaviorState(resolvedBehaviorState == BotBehaviorState::Unknown
+              ? ResolveBotBehaviorState(partySnapshot, botSnapshot) : resolvedBehaviorState),
+          botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
+
     // Production constructor: consumes only immutable shard and encounter values.
     DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
                     PartyCoordinatorShardIdentity const& shardIdentity,

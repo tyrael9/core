@@ -82,6 +82,111 @@ PartyCoordinator* PartyCoordinatorCommandAccess::Resolve(
     return resolvedShard.get();
 }
 
+bool PartyCoordinatorCommandAccess::TryReserve(
+    Reservation const& reservation, std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->TryReserve(reservation, nowMs);
+}
+
+bool PartyCoordinatorCommandAccess::HasReservation(
+    ReservationType type, Guid targetGuid, Guid exceptOwner,
+    std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    // An unavailable shard must not make a duplicate resurrection/CC look safe.
+    return coordinator ? coordinator->HasReservation(
+        type, targetGuid, exceptOwner, nowMs) : true;
+}
+
+std::uint32_t PartyCoordinatorCommandAccess::GetReservedAmount(
+    ReservationType type, Guid targetGuid, Guid exceptOwner,
+    std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    // Saturating reservation evidence blocks a Heal when the shard is stale.
+    return coordinator ? coordinator->GetReservedAmount(
+        type, targetGuid, exceptOwner, nowMs)
+        : std::numeric_limits<std::uint32_t>::max();
+}
+
+bool PartyCoordinatorCommandAccess::ReleaseReservation(
+    ReservationType type, Guid targetGuid, Guid ownerGuid) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->ReleaseReservation(
+        type, targetGuid, ownerGuid);
+}
+
+bool PartyCoordinatorCommandAccess::ReleaseReservation(
+    ReservationType type, Guid targetGuid, Guid ownerGuid,
+    ActionId actionId, std::uint32_t spellId) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->ReleaseReservation(
+        type, targetGuid, ownerGuid, actionId, spellId);
+}
+
+bool PartyCoordinatorCommandAccess::IsHostileAssignmentCurrent(
+    Guid hostileGuid, Guid ownerGuid, std::uint64_t leaseId,
+    PartySnapshot const& snapshot, std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->IsHostileAssignmentCurrent(
+        hostileGuid, ownerGuid, leaseId, snapshot, nowMs);
+}
+
+bool PartyCoordinatorCommandAccess::RenewHostileAssignment(
+    Guid hostileGuid, Guid ownerGuid, std::uint64_t leaseId,
+    PartySnapshot const& snapshot, std::uint32_t expiresAtMs,
+    std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->RenewHostileAssignment(
+        hostileGuid, ownerGuid, leaseId, snapshot, expiresAtMs, nowMs);
+}
+
+bool PartyCoordinatorCommandAccess::ReconcileHostileAssignments(
+    PartySnapshot const& snapshot, std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->ReconcileHostileAssignments(snapshot, nowMs);
+}
+
+std::uint8_t PartyCoordinatorCommandAccess::GetFormationSlot(Guid botGuid) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator ? coordinator->GetFormationSlot(botGuid) : 0u;
+}
+
+float PartyCoordinatorCommandAccess::GetReservedThreatImpact(
+    Guid hostileGuid, Guid threatOwnerGuid,
+    ThreatActionId exceptActionId, std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator ? coordinator->GetReservedThreatImpact(
+        hostileGuid, threatOwnerGuid, exceptActionId, nowMs)
+        : std::numeric_limits<float>::infinity();
+}
+
+void PartyCoordinatorCommandAccess::InvalidateSnapshot() const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    if (coordinator)
+        coordinator->InvalidateSnapshot();
+}
+
 bool PartyCoordinatorCommandAccess::TryAssignHostile(
     Guid hostileGuid, Guid ownerGuid, HostileAssignmentKind kind,
     PartySnapshot const& snapshot, std::uint32_t expiresAtMs,

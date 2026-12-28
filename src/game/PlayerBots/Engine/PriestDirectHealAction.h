@@ -97,7 +97,7 @@ public:
             reason = "priest_direct_heal_no_missing_health";
             return false;
         }
-        std::uint32_t const uncovered = GetPriestUncoveredMissingHealth(
+        std::uint32_t const uncovered = GetPriestUncoveredMissingHealthWithCommandAccess(
             context.snapshot, *target, context.bot.guid,
             &context.coordinator, context.nowMs);
         if (!uncovered) {
@@ -141,7 +141,7 @@ protected:
         if (!selectedSpell || selectedSpell->manaCost > context.bot.power)
             return Reject("priest_direct_heal_spell_snapshot_invalid");
 
-        std::uint32_t const uncovered = GetPriestUncoveredMissingHealth(
+        std::uint32_t const uncovered = GetPriestUncoveredMissingHealthWithCommandAccess(
             context.snapshot, *target, context.bot.guid,
             &context.coordinator, context.nowMs);
         if (!uncovered)

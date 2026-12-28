@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_HEALER_POLICY_H
 
 #include "PartyCoordinator.h"
+#include "PartyCoordinatorCommandAccess.h"
 #include <algorithm>
 
 namespace PartyBotEngine
@@ -37,12 +38,9 @@ struct HealerDecisionSelection
 // heals/absorbs/current casts or another Bot's live Heal reservation.
 // This function intentionally has no class gate: spell support and class
 // eligibility belong to the adapter, while deficit accounting is shared.
-inline std::uint32_t GetUncoveredMissingHealth(
-    PartySnapshot const& snapshot,
-    PartyMemberSnapshot const& target,
-    Guid healerGuid,
-    PartyCoordinator* coordinator,
-    std::uint32_t nowMs)
+inline std::uint32_t GetUncoveredMissingHealthWithReservationAmount(
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& target,
+    std::uint64_t reserved)
 {
     if (!target.guid || !target.online || !target.alive ||
         !target.maxHealth || target.health >= target.maxHealth ||
@@ -63,13 +61,32 @@ inline std::uint32_t GetUncoveredMissingHealth(
             incoming += caster.currentSpellHealingAmount;
     }
 
+    std::uint64_t const credited = std::min<std::uint64_t>(
+        rawMissing, incoming + reserved);
+    return rawMissing - static_cast<std::uint32_t>(credited);
+}
+
+inline std::uint32_t GetUncoveredMissingHealth(
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& target,
+    Guid healerGuid, PartyCoordinator* coordinator, std::uint32_t nowMs)
+{
     std::uint64_t const reserved = coordinator
         ? coordinator->GetReservedAmount(
             ReservationType::Heal, target.guid, healerGuid, nowMs)
         : 0u;
-    std::uint64_t const credited = std::min<std::uint64_t>(
-        rawMissing, incoming + reserved);
-    return rawMissing - static_cast<std::uint32_t>(credited);
+    return GetUncoveredMissingHealthWithReservationAmount(snapshot, target, reserved);
+}
+
+inline std::uint32_t GetUncoveredMissingHealthWithCommandAccess(
+    PartySnapshot const& snapshot, PartyMemberSnapshot const& target,
+    Guid healerGuid, PartyCoordinatorCommandAccess const* coordinator,
+    std::uint32_t nowMs)
+{
+    std::uint64_t const reserved = coordinator
+        ? coordinator->GetReservedAmount(
+            ReservationType::Heal, target.guid, healerGuid, nowMs)
+        : 0u;
+    return GetUncoveredMissingHealthWithReservationAmount(snapshot, target, reserved);
 }
 
 // Select the most urgent same-shard party member using effective health

@@ -24,6 +24,17 @@ inline std::uint32_t GetPriestUncoveredMissingHealth(
         snapshot, target, healerGuid, coordinator, nowMs);
 }
 
+inline std::uint32_t GetPriestUncoveredMissingHealthWithCommandAccess(
+    PartySnapshot const& snapshot,
+    PartyMemberSnapshot const& target,
+    Guid healerGuid,
+    PartyCoordinatorCommandAccess const* coordinator,
+    std::uint32_t nowMs)
+{
+    return GetUncoveredMissingHealthWithCommandAccess(
+        snapshot, target, healerGuid, coordinator, nowMs);
+}
+
 inline bool SelectPriestHealingTargetWithReservations(
     PartySnapshot const& snapshot, Guid healerGuid,
     PartyCoordinator* coordinator, std::uint32_t nowMs,

@@ -42258,7 +42258,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                     if (switched && (!tauntAuraExpected || aura))
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    tank->Update(50u, 50u);
+                    tank->Unit::Update(50u, 50u);
                     ++tauntObservationTicks;
                 }
                 castStillPendingAfterObservation =

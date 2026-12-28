@@ -354,15 +354,84 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
     return GetOrBuild(bot, coordinator, group->GetId(), map->GetId(),
                       map->GetInstanceId(), nowMs, maxAgeMs);
 }
+
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
     Player* bot, PartyCoordinator& coordinator,
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
+    return GetOrBuildInternal(bot, &coordinator, 0u, groupId, mapId,
+                              instanceId, nowMs, maxAgeMs);
+}
+
+PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
+    Player* bot, std::uint64_t coordinatorIncarnationId,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    return GetOrBuildInternal(bot, nullptr, coordinatorIncarnationId,
+                              groupId, mapId, instanceId, nowMs, maxAgeMs);
+}
+
+PartySnapshot const* PartySnapshotBuilder::GetOrBuildInternal(
+    Player* bot, PartyCoordinator* legacyCoordinator,
+    std::uint64_t coordinatorIncarnationId,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    // Production supplies an immutable incarnation token. Only isolated
+    // simulator fixtures may pass a private, unregistered Coordinator.
+    if ((!legacyCoordinator && !coordinatorIncarnationId) ||
+        (legacyCoordinator && coordinatorIncarnationId))
+        return nullptr;
+
+    auto reconcileMembers = [&](std::vector<Guid> const& memberGuids) -> bool
+    {
+        return legacyCoordinator
+            ? PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(
+                  *legacyCoordinator, groupId, mapId, instanceId, memberGuids)
+            : PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(
+                  coordinatorIncarnationId, groupId, mapId, instanceId, memberGuids);
+    };
+    auto getFreshSnapshot = [&]() -> PartySnapshot const*
+    {
+        return legacyCoordinator
+            ? PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
+                  *legacyCoordinator, groupId, mapId, instanceId, nowMs, maxAgeMs)
+            : PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
+                  coordinatorIncarnationId, groupId, mapId, instanceId, nowMs, maxAgeMs);
+    };
+    auto invalidateSnapshot = [&]() -> bool
+    {
+        return legacyCoordinator
+            ? PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
+                  *legacyCoordinator, groupId, mapId, instanceId)
+            : PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
+                  coordinatorIncarnationId, groupId, mapId, instanceId);
+    };
+    auto nextSnapshotEpoch = [&]() -> std::uint32_t
+    {
+        return legacyCoordinator
+            ? PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(
+                  *legacyCoordinator, groupId, mapId, instanceId)
+            : PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(
+                  coordinatorIncarnationId, groupId, mapId, instanceId);
+    };
+    auto publishSnapshot = [&](PartySnapshot snapshot) -> bool
+    {
+        return legacyCoordinator
+            ? PartyBotEngine::PublishPartyCoordinatorSnapshot(
+                  *legacyCoordinator, groupId, mapId, instanceId,
+                  std::move(snapshot), nowMs)
+            : PartyBotEngine::PublishPartyCoordinatorSnapshot(
+                  coordinatorIncarnationId, groupId, mapId, instanceId,
+                  std::move(snapshot), nowMs);
+    };
+
     // Reservation state must follow live Group membership even while the
     // value-only snapshot itself is still within its short cache window.
-    // The Host samples current Core GUIDs on the owning Map; Engine reconciles
-    // rows and cache state behind the exact shared shard handle.
+    // The Host samples current Core GUIDs on the owning Map; Engine resolves
+    // the exact shard incarnation and owns reservation/cache state.
     if (!groupId || !bot || !bot->IsInWorld() ||
         !bot->GetMap() || bot->GetMapId() != mapId ||
         bot->GetInstanceId() != instanceId || !bot->GetGroup() ||
@@ -391,8 +460,7 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
                 currentMemberGuids.push_back(
                     member->GetObjectGuid().GetRawValue());
             }
-            PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(
-                coordinator, groupId, mapId, instanceId, currentMemberGuids);
+            reconcileMembers(currentMemberGuids);
         }
     }
 
@@ -412,29 +480,21 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
             PartyBotEngine::CapturePartySnapshotGroupObservation(
                 currentGroupIdentity, nowMs);
 
-    if (PartySnapshot const* cached =
-            PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
-                coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs))
+    if (PartySnapshot const* cached = getFreshSnapshot())
     {
         bool const rosterChanged =
             !PartyBotEngine::MatchesPartySnapshotGroupObservation(
                 *cached, currentGroupObservation);
         if (!rosterChanged)
             return cached;
-        PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
-            coordinator, groupId, mapId, instanceId);
+        invalidateSnapshot();
     }
     PartySnapshot snapshot;
-    std::uint32_t const epoch =
-        PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(
-            coordinator, groupId, mapId, instanceId);
+    std::uint32_t const epoch = nextSnapshotEpoch();
     if (!epoch || !Build(bot, snapshot, epoch, nowMs) ||
-        !PartyBotEngine::PublishPartyCoordinatorSnapshot(
-            coordinator, groupId, mapId, instanceId,
-            std::move(snapshot), nowMs))
+        !publishSnapshot(std::move(snapshot)))
         return nullptr;
-    return PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
-        coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs);
+    return getFreshSnapshot();
 }
 
 bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,

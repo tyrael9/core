@@ -8736,3 +8736,9 @@ if ! grep -Fq 'EncounterTraceAdmission PartyCoordinatorCommandAccess::TryAdmitEn
 fi
 echo "[CoreBoundary] PASS: DecisionContext mutation access is exact-incarnation routed and all derived contexts preserve the captured encounter value."
 echo "[CoreBoundary] PASS: DecisionTrace consumes detached encounter metadata and exact-shard trace commands."
+simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+if grep -Eq 'context\.coordinator\.' "$simulator_source"; then
+    echo "::error::CoreCombatSimulator must consume detached DecisionContext values, not Coordinator operations."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: CoreCombatSimulator consumes detached DecisionContext values without Coordinator reads."

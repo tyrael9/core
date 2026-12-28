@@ -394,7 +394,7 @@ public:
             context.bot.classId == MagePolymorphCrowdControlAction::MageClassId &&
             context.bot.roleId == static_cast<std::uint8_t>(PartyRole::RangedDamage) &&
             context.snapshot.hostilesComplete &&
-            context.coordinator.HasActiveEncounter();
+            context.encounter.active;
     }
 
     void CollectCandidates(
@@ -1093,7 +1093,7 @@ bool StartSimulatorTrackedPointMovement(
     attempt.stage = EngineActionTraceStage::Attempt;
     attempt.actionId = actionId;
     attempt.actionName = "simulator_point_movement";
-    attempt.encounterId = context.coordinator.GetEncounterId();
+    attempt.encounterId = context.encounter.encounterId;
     attempt.channel = ActionChannel::Movement;
     attempt.reason = "simulator_point_movement_attempt";
     context.engineActionObserver->OnEngineActionEvent(attempt);
@@ -1947,7 +1947,7 @@ public:
             !std::isfinite(candidate.destinationX) ||
             !std::isfinite(candidate.destinationY) ||
             !std::isfinite(candidate.destinationZ) ||
-            !context.coordinator.HasActiveEncounter() ||
+            !context.encounter.active ||
             mover->HasUnitState(UNIT_STATE_LOST_CONTROL | UNIT_STATE_CAN_NOT_MOVE |
                                 UNIT_STATE_POSSESSED))
         {
@@ -2048,7 +2048,7 @@ private:
         Player& mover) const
     {
         ActionExecutionResult result;
-        uint64 const encounterId = context.coordinator.GetEncounterId();
+        uint64 const encounterId = context.encounter.encounterId;
         if (!candidate.actionId || !encounterId || !context.continuationSink ||
             !candidate.hasDestination ||
             !std::isfinite(m_arrivalTolerance) || m_arrivalTolerance <= 0.0f ||
@@ -2083,7 +2083,7 @@ private:
     ActionExecutionResult ExecuteCore(
         DecisionContext& context, ActionCandidate const& candidate, Player& mover)
     {
-        uint64 const encounterId = context.coordinator.GetEncounterId();
+        uint64 const encounterId = context.encounter.encounterId;
         ActionExecutionResult result;
 
         ActionDependencyRequest request;
@@ -2239,7 +2239,7 @@ public:
             ActionDependencyPrerequisite actionResult;
             actionResult.source = ActionDependencyEventSource::ActionResult;
             actionResult.actionId = candidate.actionId;
-            actionResult.encounterId = context.coordinator.GetEncounterId();
+            actionResult.encounterId = context.encounter.encounterId;
             actionResult.targetGuid = candidate.targetGuid;
             actionResult.spellId = candidate.spellId;
             actionResult.expectedActionName = candidate.actionName;
@@ -2250,7 +2250,7 @@ public:
             ActionDependencyPrerequisite spellTerminal;
             spellTerminal.source = ActionDependencyEventSource::CoreSpellTerminal;
             spellTerminal.actionId = candidate.actionId;
-            spellTerminal.encounterId = context.coordinator.GetEncounterId();
+            spellTerminal.encounterId = context.encounter.encounterId;
             spellTerminal.targetGuid = candidate.targetGuid;
             spellTerminal.spellId = candidate.spellId;
             spellTerminal.requiredStatus = CoreSpellTerminalStatus::Succeeded;

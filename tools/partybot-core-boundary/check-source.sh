@@ -8187,7 +8187,9 @@ fi
 echo "[CoreBoundary] PASS: Core terminal trace consumes its exact keyed correlation before re-entrant Engine continuation dispatch."
 
 cast_trace_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
-if ! grep -Fq 'engineActionAI.m_pendingCastTraceCorrelations.empty()' "$cast_trace_simulator" ||
+if ! grep -Fq 'engineActionAI.m_partyCoordinatorIncarnationId =' "$cast_trace_simulator" ||
+   ! grep -Fq 'engineActionAI.m_partyCoordinatorIncarnationId != 0' "$cast_trace_simulator" ||
+   ! grep -Fq 'engineActionAI.m_pendingCastTraceCorrelations.empty()' "$cast_trace_simulator" ||
    ! grep -Fq 'engineActionAI.m_pendingCastTraceResultActionId == 0' "$cast_trace_simulator" ||
    grep -Fq 'm_pendingCastTraceActionId' "$cast_trace_simulator"; then
     echo "::error::Core-backed simulator must assert all keyed cast trace rows and the synchronous result pair are retired, without referencing the removed single-slot field."

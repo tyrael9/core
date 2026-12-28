@@ -1678,11 +1678,11 @@ fi
 # The F62b Engine Taunt fixture must drive the same Core Unit update path as
 # the already-validated F62a direct-cast control. Player::Update is not a
 # substitute here: the queued SpellEvent must be advanced through Unit::Update.
-warrior_taunt_engine_fixture="$(sed -n '/bool RunEngineCoreWarriorTauntEngineActionSmokeTest(/,/^}/p' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp")"
-if [[ -z "$warrior_taunt_engine_fixture" ]] ||
-   ! grep -Fq 'tank->Unit::Update(50u, 50u);' <<<"$warrior_taunt_engine_fixture" ||
-   grep -Fq 'tank->Update(50u, 50u);' <<<"$warrior_taunt_engine_fixture"; then
-    echo "::error::F62b must advance the accepted Warrior Taunt SpellEvent through the same explicit Unit::Update path used by F62a."
+warrior_taunt_observation="$(sed -n '/This smoke test receives the shared Test map/,/castStillPendingAfterObservation =/p' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp")"
+if [[ -z "$warrior_taunt_observation" ]] ||
+   ! grep -Fq 'tank->Unit::Update(50u, 50u);' <<<"$warrior_taunt_observation" ||
+   grep -Fq 'tank->Update(50u, 50u);' <<<"$warrior_taunt_observation"; then
+    echo "::error::F62b Taunt observation must advance the accepted SpellEvent through the same explicit Unit::Update path used by F62a."
     exit 1
 fi
 echo "[CoreBoundary] PASS: F62b advances the accepted Taunt through the validated Core Unit::Update SpellEvent path."

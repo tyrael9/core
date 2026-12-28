@@ -3703,13 +3703,20 @@ if ! grep -Fq "virtual void CancelPointMovementRequest(std::uint64_t)" <<<"$canc
    ! grep -Fq "m_activeEngineActionEncounterId != identity.encounterId" <<<"$move_point_production_block" ||
    ! grep -Fq "m_activeEngineActionTargetGuid != 0" <<<"$move_point_production_block" ||
    ! grep -Fq "MaNGOS::IsValidMapCoord(identity.destinationX, identity.destinationY, identity.destinationZ)" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_partyCoordinator->HasActiveEncounter()" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterId() != identity.encounterId" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId" <<<"$move_point_production_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterId() != identity.encounterId" <<<"$move_point_bind_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterMapId() != identity.encounterMapId" <<<"$move_point_bind_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterInstanceId() != identity.encounterInstanceId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "PartyBotEngine::GetPartyCoordinatorEncounterView(" <<<"$move_point_production_block" ||
+   ! grep -Fq "encounter.encounterId != identity.encounterId" <<<"$move_point_production_block" ||
+   ! grep -Fq "encounter.groupId != m_partyCoordinatorGroupId" <<<"$move_point_production_block" ||
+   grep -Fq "m_partyCoordinator->HasActiveEncounter()" <<<"$move_point_production_block" ||
+   grep -Fq "m_partyCoordinator->GetEncounterId()" <<<"$move_point_production_block" ||
+   ! grep -Fq "encounter.mapId != identity.encounterMapId" <<<"$move_point_production_block" ||
+   ! grep -Fq "encounter.instanceId != identity.encounterInstanceId" <<<"$move_point_production_block" ||
+   ! grep -Fq "PartyBotEngine::GetPartyCoordinatorEncounterView(" <<<"$move_point_bind_block" ||
+   ! grep -Fq "encounter.encounterId != identity.encounterId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "encounter.groupId != m_partyCoordinatorGroupId" <<<"$move_point_bind_block" ||
+   grep -Fq "m_partyCoordinator->HasActiveEncounter()" <<<"$move_point_bind_block" ||
+   grep -Fq "m_partyCoordinator->GetEncounterId()" <<<"$move_point_bind_block" ||
+   ! grep -Fq "encounter.mapId != identity.encounterMapId" <<<"$move_point_bind_block" ||
+   ! grep -Fq "encounter.instanceId != identity.encounterInstanceId" <<<"$move_point_bind_block" ||
    ! grep -Fq "(m_activeEngineActionTargetGuid &&" <<<"$move_point_bind_block" ||
    ! grep -Fq "m_activeEngineActionTargetGuid != actorIdentity.guid" <<<"$move_point_bind_block" ||
    ! grep -Fq "map->GetLifetimeGeneration()" <<<"$move_point_bind_block" ||

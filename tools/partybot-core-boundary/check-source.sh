@@ -655,7 +655,7 @@ if grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$engine_action_obser
    grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$partybot_action_observer_decl" ||
    grep -Eq 'DecisionContext|context[.]|coordinator[.]' <<<"$partybot_action_observer_impl" ||
    ! grep -Fq 'std::uint64_t encounterId = 0;' "$decision_context" ||
-   ! grep -Fq 'event.encounterId = executionContext.coordinator.GetEncounterId();' "$engine_source" ||
+   ! grep -Fq 'event.encounterId = executionContext.encounter.encounterId;' "$engine_source" ||
    ! grep -Fq 'm_activeEngineActionEncounterId = event.encounterId;' <<<"$partybot_action_observer_impl" ||
    ! grep -Fq 'if (castResult != SPELL_CAST_OK || !m_pendingCrowdControlSpellBound)' <<<"$crowd_control_start_block" ||
    ! grep -Fq 'context.coordinator.ReleaseReservation(' "$crowd_control_action"; then

@@ -423,38 +423,44 @@ The first slice migrates `CapturePendingCastTraceCorrelation()`, `TraceDecision(
 The pure regression covers exact registered-shard success and elapsed time, same-coordinate foreign Group/Map/Instance isolation, wrong expected object rejection, unregistered stale-object rejection, inactive/missing/zero identity failure and complete output reset. The Core Boundary ratchet forbids direct Host encounter getter calls in the three migrated functions and requires all four Engine-view callsites plus the exact-object fence. CI passed. **Trusted-runtime acceptance:** Trusted push [#52169659495](https://github.com/tyrael9/core/actions/runs/52169659495) and matching PR-safe [#52169664757](https://github.com/tyrael9/core/actions/runs/52169664757) both completed successfully on `bb5a151`. The dedicated PartyBot Core workflow passed its pure tests, Core Boundary ratchet and Vanilla 5875 ARM64 build; Trusted push also passed the private Core-backed simulator/runtime gate. Generic `CI Build` was skipped by this branch's configured workflow policy. No simulator fixture exception or assertion relaxation was needed.
 
 This is a read-ownership slice only. No combat decision, trace admission budget, event class, sequence policy, Core Spell callback order, Bot lifecycle, save policy, assignment or role registration changes.
-## 50. 2026-12-27 PT — direct-damage and crowd-control encounter guards use detached Engine view (source-integrated; CI pending)
+## 50. 2026-12-27 PT — direct-damage and crowd-control encounter guards use detached Engine view (Trusted-runtime accepted)
 
 The final Host-side active-encounter reads in `StartDirectDamage()` and `CanCastCrowdControl()` now use `GetPartyCoordinatorEncounterView()`. Both retain their existing action/actor/assignment checks and compare the detached encounter ID plus exact Group/Map/instance identity against the command identity before continuing. The Engine API remains fail-closed on absent, stale, inactive or wrong-object shards.
 
-The Core Boundary ratchet now forbids direct Coordinator encounter getters in these two Host guards and requires both detached-view calls plus the exact identity comparisons. This is a read-ownership refactor only: Core target/Spell legality, damage/CC policy, reservations, assignment authority, callback ordering and Bot lifecycle are unchanged. CI pending.
+The Core Boundary ratchet now forbids direct Coordinator encounter getters in these two Host guards and requires both detached-view calls plus the exact identity comparisons. This is a read-ownership refactor only: Core target/Spell legality, damage/CC policy, reservations, assignment authority, callback ordering and Bot lifecycle are unchanged. Trusted runtime accepted; see the shared evidence below.
 
 
-## 51. 2026-12-27 PT — point-movement Host guards use detached Engine encounter view (source-integrated; CI pending)
+## 51. 2026-12-27 PT — point-movement Host guards use detached Engine encounter view (Trusted-runtime accepted)
 
 The final Host-side Coordinator encounter reads in `InspectMovePoint()`, `BindPointMovementRequest()` and `OwnsPointMovementRequest()` now consume `GetPartyCoordinatorEncounterView()`. Each path resolves the retained Group/Map/instance shard and checks the detached encounter ID and exact Group/Map/instance identity before admitting, binding or retaining a point-movement request. Existing live Player/Map, movement-generator, cast, request-count, request-identity, Map-lifetime and Player-binding checks remain in Host.
 
-The Core Boundary ratchet forbids direct Coordinator encounter getters in these three methods and requires all three detached-view lookups plus exact identity checks. This is an ownership refactor only; movement candidate policy, point geometry, cancellation/expiry behavior and request lifecycle are unchanged. CI pending.
+The Core Boundary ratchet forbids direct Coordinator encounter getters in these three methods and requires all three detached-view lookups plus exact identity checks. This is an ownership refactor only; movement candidate policy, point geometry, cancellation/expiry behavior and request lifecycle are unchanged. Trusted runtime accepted; see the shared evidence below.
 
 
-## 52. 2026-12-27 PT — lifecycle trace callbacks use detached Engine encounter view (source-integrated; CI pending)
+## 52. 2026-12-27 PT — lifecycle trace callbacks use detached Engine encounter view (Trusted-runtime accepted)
 
 `OnAliveStateChanged()`, `OnDamageTaken()` and legacy `AttackStart()` target-change tracing now obtain active encounter identity and elapsed time through `GetPartyCoordinatorEncounterView()`. The same exact registered Group/Map/instance Coordinator object fence applies, and trace admission, event class, sequence routing and record payload remain aligned with their existing lifecycle callback responsibilities.
 
-Reservation invalidation/release on death remains an Engine operation on the retained exact shard. Damage/Alive callbacks still invalidate local decision state as before; AttackStart still performs ordinary Core attack/chase behavior. The Core Boundary ratchet forbids direct encounter getters in these three functions and pins one detached-view call plus each original trace record/event class. CI pending.
+Reservation invalidation/release on death remains an Engine operation on the retained exact shard. Damage/Alive callbacks still invalidate local decision state as before; AttackStart still performs ordinary Core attack/chase behavior. The Core Boundary ratchet forbids direct encounter getters in these three functions and pins one detached-view call plus each original trace record/event class. Trusted runtime accepted; see the shared evidence below.
 
 
-## 53. 2026-12-27 PT — shadow observer trace rows share one detached Engine encounter view (source-integrated; CI pending)
+## 53. 2026-12-27 PT — shadow observer trace rows share one detached Engine encounter view (Trusted-runtime accepted)
 
 `UpdatePartyBotEngineShadow()` now captures one active `PartyCoordinatorEncounterView` after encounter observation and reuses its exact encounter/Group/Map/instance identity and elapsed time for member-state, decision-summary, trigger-summary, trigger-detail and candidate trace rows. It no longer calls Coordinator encounter getters directly.
 
 Member-state trace admission and sequence allocation now use the existing exact-shard Engine-routed admission/sequence APIs in the Host orchestration path. `DecisionTrace::RecordEncounterPartyMemberState()` accepts a detached sequence and only formats/writes the value-only trace record; it no longer receives a Coordinator reference or performs admission/sequence mutation itself. The same important-vs-detail event classification and trace-limit marker handling are retained through `AdmitPartyEncounterTrace()`.
 
-The Core Boundary ratchet requires exactly one detached-view lookup in this observer, forbids all direct Coordinator encounter getters, pins the five trace record families, and requires sequence allocation through the Engine API. Decision policy, shadow evaluation, NewEngine execution authority, snapshot generation, budgets, and Bot lifecycle are unchanged. CI pending.
+The Core Boundary ratchet requires exactly one detached-view lookup in this observer, forbids all direct Coordinator encounter getters, pins the five trace record families, and requires sequence allocation through the Engine API. Decision policy, shadow evaluation, NewEngine execution authority, snapshot generation, budgets, and Bot lifecycle are unchanged. Trusted runtime accepted; see the shared evidence below.
 
 
-## 54. 2026-12-27 PT — simulator spell/CC fixtures use registered exact Coordinator shards (source-integrated; CI pending)
+## 54. 2026-12-27 PT — simulator spell/CC fixtures use registered exact Coordinator shards (Trusted-runtime accepted)
 
 The F66j Engine-dispatched Smite and F66m Mage Polymorph simulator fixtures now acquire their Coordinator through `PartyCoordinatorRegistry::GetOrCreate(Group, Map, instance)` and bind the matching Host `m_partyCoordinatorGroupId`. This is required by the detached encounter-view contract used by production DirectDamage and CrowdControl final preflight; private unregistered Coordinator objects correctly fail closed and are no longer used to simulate those production paths.
 
-F66m saves/restores the prior Host Coordinator Group/Map/instance binding and narrows cleanup to its own CrowdControl target/owner reservation rather than calling broad `ReleaseOwner()`. F14 retains its intentionally private Coordinator because it tests standalone snapshot/member-state sampling and does not use a production exact-shard Host command. No production combat policy, spell behavior, registration, assignment or Bot persistence behavior is changed. CI pending.
+F66m saves/restores the prior Host Coordinator Group/Map/instance binding and narrows cleanup to its own CrowdControl target/owner reservation rather than calling broad `ReleaseOwner()`. F14 retains its intentionally private Coordinator because it tests standalone snapshot/member-state sampling and does not use a production exact-shard Host command. No production combat policy, spell behavior, registration, assignment or Bot persistence behavior is changed. Trusted runtime accepted; see the shared evidence below.
+
+### §49–54 Trusted-runtime acceptance evidence
+
+- Trusted push: [PartyBot Core build #52204195262](https://github.com/tyrael9/core/actions/runs/52204195262) — Linux ARM64 / Vanilla 5875, pure PartyBotEngine tests, Core Boundary, read-only encounter report collector, Configure, server/realm build, simulator harness syntax, fixture-secret preflight and Core-backed simulator all passed (17/17 workflow steps). PR-safe: [#52204199661](https://github.com/tyrael9/core/actions/runs/52204199661) — ARM64 build and required checks passed; Trusted-only simulator steps were skipped by policy.
+- Runtime regressions covered: F66j real Engine-dispatched Smite succeeded, failed-preflight and interrupted terminal paths all passed with reservation isolation; F66m real Mage Polymorph dispatch, Spell binding, successful terminal, late live-CC denial without side effects and targeted reservation cleanup all passed. F59a Tank threat acquisition and F59b aggro recovery passed; every entry in the Test-map stage matrix was `1`.
+- Lifecycle evidence: unmanaged non-PlayerBots member emitted one health, death and resurrection trace; server-shutdown closed the shared encounter and consumed exactly one reserved terminal admission across two PartyBotAI instances. Top-level `CoreMapLifecycle=1`; simulator final result `passed=1 exitCode=0`; GDB inferior exit code `0`; GDB/timeout wrapper exit status `0`; aggregate `Runtime PASS`.

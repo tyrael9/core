@@ -8746,7 +8746,11 @@ if grep -Eq 'context\.coordinator\.' "$simulator_source"; then
     echo "::error::CoreCombatSimulator must consume detached DecisionContext values, not Coordinator operations."
     exit 1
 fi
-echo "[CoreBoundary] PASS: CoreCombatSimulator consumes detached DecisionContext values without Coordinator reads."
+if grep -Eq 'm_partyCoordinator[[:space:]]*->[[:space:]]*|\*[[:space:]]*[[:alnum:]_]+(->|\.)m_partyCoordinator\b|shared_ptr<PartyCoordinator>[^;]*=[[:space:]]*[[:alnum:]_]+(->|\.)m_partyCoordinator\b' "$simulator_source"; then
+    echo "::error::CoreCombatSimulator must unwrap the opaque Host lease only through PartyCoordinatorLeaseSimulatorAccess."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: CoreCombatSimulator consumes detached DecisionContext values without Coordinator reads; lease unwrapping is explicit."
 host_ai_header="$ROOT/src/game/PlayerBots/PartyBotAI.h"
 host_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 engine_public_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"

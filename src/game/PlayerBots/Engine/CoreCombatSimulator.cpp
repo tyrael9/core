@@ -33145,7 +33145,7 @@ bool RunEngineCoreFiveBotFormationSmokeTest(Map& map)
                     {
                         resurrectionAI.UpdatePartyBotEngineShadow();
                         std::shared_ptr<PartyCoordinator> const destinationCoordinator =
-                            resurrectionAI.m_partyCoordinator;
+                            PartyCoordinatorLeaseSimulatorAccess::Get(resurrectionAI.m_partyCoordinator);
                         f52gC8DestinationCoordinatorAcquired =
                             destinationCoordinator &&
                             destinationCoordinator != wipeCoordinator &&
@@ -40280,7 +40280,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 mainTank->GetVictim() == engineCrowdControlTarget.creature;
 
             std::shared_ptr<PartyCoordinator> const previousCoordinator =
-                actionRuntime->m_partyCoordinator;
+                PartyCoordinatorLeaseSimulatorAccess::Get(actionRuntime->m_partyCoordinator);
             uint32 const previousCoordinatorGroupId =
                 actionRuntime->m_partyCoordinatorGroupId;
             uint32 const previousCoordinatorMapId =
@@ -45305,7 +45305,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         std::shared_ptr<ThreatReservationTerminalListener> threatListener(
             new ThreatReservationTerminalListener(
                 f66jPriest->GetObjectGuid().GetRawValue(),
-                f66jAI->m_partyCoordinator));
+                PartyCoordinatorLeaseSimulatorAccess::Get(f66jAI->m_partyCoordinator)));
         std::shared_ptr<F66jTerminalProbe> terminalProbe(
             new F66jTerminalProbe());
         f66jAI->m_threatReservationTerminalListener = threatListener;
@@ -55888,7 +55888,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
                                                     if (!attemptObservationReady)
                                                         return false;
 
-                                                    phase6fSecondHealerAI->m_partyCoordinator
+                                                    PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator)
                                                         ->InvalidateSnapshot();
                                                     uint32 const attemptNow =
                                                         WorldTimer::getMSTime();
@@ -56359,7 +56359,7 @@ bool RunGroupRaidPhase2cScaleSmokeTest(uint32 preferredMapId,
 
                                                             if (oldBindingObservationReady)
                                                             {
-                                                                phase6fSecondHealerAI->m_partyCoordinator
+                                                                PartyCoordinatorLeaseSimulatorAccess::Get(phase6fSecondHealerAI->m_partyCoordinator)
                                                                     ->InvalidateSnapshot();
                                                                 std::uint32_t const oldCastNow =
                                                                     WorldTimer::getMSTime();

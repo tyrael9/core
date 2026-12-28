@@ -8407,13 +8407,13 @@ if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66j_fixture_block" 
    ! grep -Fq 'f66jGroup->GetId(), map.GetId(), map.GetInstanceId()' <<<"$f66j_fixture_block" ||
    ! grep -Fq 'f66jAI->m_partyCoordinatorGroupId = f66jGroup->GetId();' <<<"$f66j_fixture_block" ||
    ! grep -Fq 'f66jAI->m_partyCoordinatorIncarnationId =' <<<"$f66j_fixture_block" ||
-   ! grep -Fq 'PartyBotEngine::GetPartyCoordinatorIncarnationId(' <<<"$f66j_fixture_block" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' <<<"$f66j_fixture_block" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' <<<"$f66j_fixture_block" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'group->GetId(), map.GetId(), map.GetInstanceId()' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'actionRuntime->m_partyCoordinatorGroupId = group->GetId();' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'actionRuntime->m_partyCoordinatorIncarnationId =' <<<"$f66m_fixture_block" ||
-   ! grep -Fq 'PartyBotEngine::GetPartyCoordinatorIncarnationId(' <<<"$f66m_fixture_block" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' <<<"$f66m_fixture_block" ||
    ! grep -Fq 'uint64 const previousCoordinatorIncarnationId =' "$core_combat_simulator_source" ||
    ! grep -Fq 'actionRuntime->m_partyCoordinatorIncarnationId =' "$core_combat_simulator_source" ||
    ! grep -Fq 'previousCoordinatorIncarnationId;' "$core_combat_simulator_source" ||

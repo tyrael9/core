@@ -45234,7 +45234,8 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                     entry.unitGuid == f66jPriest->GetObjectGuid().GetRawValue();
             }
         }
-        bool const snapshotReady = liveSnapshot && priestMember && tankMember &&
+        bool const snapshotReady = f66jCoordinatorRegistered &&
+            liveSnapshot && priestMember && tankMember &&
             f66jThreatRowsSeeded &&
             f66jSnapshotHasTankThreat && f66jSnapshotHasPriestThreat &&
             liveSnapshot->hostilesComplete &&
@@ -45265,7 +45266,6 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         unrelatedReservation.threatPoints = 0.25f;
         unrelatedReservation.expiresAtMs =
             WorldTimer::getMSTime() + 60000u;
-        snapshotReady = snapshotReady && f66jCoordinatorRegistered;
         bool const unrelatedReserved =
             snapshotReady &&
             f66jAI->m_partyCoordinator->TryReserveThreatImpact(

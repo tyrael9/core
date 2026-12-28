@@ -6219,6 +6219,91 @@ void TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard()
     assert(!PublishPartyCoordinatorSnapshot(*exact, groupId, otherMapId, instanceId, snapshot, 1000u));
     assert(!PublishPartyCoordinatorSnapshot(*exact, groupId, mapId, otherInstanceId, snapshot, 1000u));
 }
+void TestPartyCoordinatorSnapshotStateRoutesByIncarnation()
+{
+    std::uint32_t const groupId = 900211u;
+    std::uint32_t const mapId = 111u;
+    std::uint32_t const instanceId = 211u;
+    std::uint32_t const otherMapId = 112u;
+    Guid const ownerGuid = 994111u;
+    Guid const departedTargetGuid = 994112u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    assert(exact && otherMap);
+
+    std::uint64_t const incarnationId =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    assert(incarnationId && incarnationId == exact->GetIncarnationId());
+    assert(!GetPartyCoordinatorSnapshotIfFresh(
+        0u, groupId, mapId, instanceId, 1000u, 250u));
+    assert(!GetPartyCoordinatorSnapshotIfFresh(
+        incarnationId, groupId, otherMapId, instanceId, 1000u, 250u));
+
+    std::uint32_t const epoch = NextPartyCoordinatorSnapshotEpoch(
+        incarnationId, groupId, mapId, instanceId);
+    assert(epoch == 1u);
+    PartySnapshot snapshot;
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    snapshot.epoch = epoch;
+    snapshot.capturedAtMs = 1000u;
+    PartyMemberSnapshot member;
+    member.guid = ownerGuid;
+    member.online = true;
+    snapshot.members.push_back(member);
+    assert(PublishPartyCoordinatorSnapshot(
+        incarnationId, groupId, mapId, instanceId, snapshot, 1000u));
+    PartySnapshot const* cached = GetPartyCoordinatorSnapshotIfFresh(
+        incarnationId, groupId, mapId, instanceId, 1250u, 250u);
+    assert(cached && cached->epoch == epoch && cached->members.size() == 1u);
+    assert(!GetPartyCoordinatorSnapshotIfFresh(
+        incarnationId, groupId, mapId, instanceId, 1251u, 250u));
+    assert(!PublishPartyCoordinatorSnapshot(
+        incarnationId, groupId, mapId, instanceId + 1u, snapshot, 1000u));
+
+    Reservation heal;
+    heal.type = ReservationType::Heal;
+    heal.targetGuid = departedTargetGuid;
+    heal.ownerGuid = ownerGuid;
+    heal.expiresAtMs = 5000u;
+    heal.amount = 30u;
+    heal.spellId = 2050u;
+    heal.actionId = exact->NextActionId();
+    assert(heal.actionId && exact->TryReserve(heal, 1000u));
+    assert(otherMap->TryReserve(heal, 1000u));
+    std::vector<std::uint64_t> const currentMembers = {ownerGuid};
+    assert(ReconcilePartyCoordinatorHealReservationsForMembers(
+        incarnationId, groupId, mapId, instanceId, currentMembers));
+    assert(exact->GetReservations().empty());
+    assert(otherMap->GetReservations().size() == 1u);
+    assert(!GetPartyCoordinatorSnapshotIfFresh(
+        incarnationId, groupId, mapId, instanceId, 1000u, 250u));
+    assert(!InvalidatePartyCoordinatorSnapshot(
+        incarnationId, groupId, otherMapId, instanceId));
+
+    // A recreated shard with the same key must not accept the prior token.
+    exact.reset();
+    std::shared_ptr<PartyCoordinator> replacement =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    assert(replacement);
+    std::uint64_t const replacementIncarnationId =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    assert(replacementIncarnationId &&
+           replacementIncarnationId != incarnationId);
+    assert(!GetPartyCoordinatorSnapshotIfFresh(
+        incarnationId, groupId, mapId, instanceId, 1000u, 250u));
+    assert(!InvalidatePartyCoordinatorSnapshot(
+        incarnationId, groupId, mapId, instanceId));
+    assert(!NextPartyCoordinatorSnapshotEpoch(
+        incarnationId, groupId, mapId, instanceId));
+    assert(NextPartyCoordinatorSnapshotEpoch(
+        replacementIncarnationId, groupId, mapId, instanceId) == 1u);
+}
+
 void TestConfigureAndPrunePartyCoordinatorUsesExactShard()
 {
     std::uint32_t const groupId = 900141u;
@@ -18215,6 +18300,7 @@ int main() {
     TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
     TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
     TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard();
+    TestPartyCoordinatorSnapshotStateRoutesByIncarnation();
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
     TestClosePartyCoordinatorEncounterUsesExactShard();

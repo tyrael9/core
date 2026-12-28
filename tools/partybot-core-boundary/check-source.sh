@@ -2153,6 +2153,7 @@ world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
 master_source="$ROOT/src/mangosd/Master.cpp"
 bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 misc_handler_source="$ROOT/src/game/Handlers/MiscHandler.cpp"
+world_lifecycle_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 bot_config_identifiers=(
     CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
     CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
@@ -2175,13 +2176,18 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
    ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
    ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
    ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
-   ! grep -Fq 'virtual void OnWorldConfigLoaded() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded() {}' "$world_lifecycle_header" ||
    grep -Fq 'OnWorldConfigLoaded(World& world)' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldDataLoaded() {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t) {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldShutdown() {}' "$world_lifecycle_header" ||
    grep -nE 'PlayerBot|PartyBot|BattleBot|Engine|class World;' "$world_lifecycle_header"; then
     echo "::error::World lifecycle must remain a neutral no-argument config notification with no Bot policy in generic World."
+    exit 1
+fi
+lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
+if [[ "$lifecycle_guard_count" -ne 4 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
@@ -2192,7 +2198,11 @@ if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
 fi
-if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
+if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'WorldLifecycleService noOpService;' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
+   ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
@@ -4031,6 +4041,7 @@ world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
 master_source="$ROOT/src/mangosd/Master.cpp"
 bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 misc_handler_source="$ROOT/src/game/Handlers/MiscHandler.cpp"
+world_lifecycle_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 bot_config_identifiers=(
     CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
     CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
@@ -4053,13 +4064,18 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
    ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
    ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
    ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
-   ! grep -Fq 'virtual void OnWorldConfigLoaded() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded() {}' "$world_lifecycle_header" ||
    grep -Fq 'OnWorldConfigLoaded(World& world)' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldDataLoaded() {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t) {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldShutdown() {}' "$world_lifecycle_header" ||
    grep -nE 'PlayerBot|PartyBot|BattleBot|Engine|class World;' "$world_lifecycle_header"; then
     echo "::error::World lifecycle must remain a neutral no-argument config notification with no Bot policy in generic World."
+    exit 1
+fi
+lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
+if [[ "$lifecycle_guard_count" -ne 4 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
@@ -4070,7 +4086,11 @@ if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
 fi
-if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
+if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'WorldLifecycleService noOpService;' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
+   ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
@@ -5788,6 +5808,7 @@ world_lifecycle_header="$ROOT/src/game/Server/WorldLifecycleService.h"
 master_source="$ROOT/src/mangosd/Master.cpp"
 bot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 misc_handler_source="$ROOT/src/game/Handlers/MiscHandler.cpp"
+world_lifecycle_simulator="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 bot_config_identifiers=(
     CONFIG_BOOL_PLAYER_BOT_SHOW_IN_WHO_LIST
     CONFIG_BOOL_PARTY_BOT_SKIP_CHECKS
@@ -5810,13 +5831,18 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
    ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_source" ||
    ! grep -Fq 'WorldLifecycleService* m_lifecycleService = nullptr;' "$world_header" ||
    ! grep -Fq 'void SetLifecycleService(WorldLifecycleService* service)' "$world_header" ||
-   ! grep -Fq 'virtual void OnWorldConfigLoaded() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldConfigLoaded() {}' "$world_lifecycle_header" ||
    grep -Fq 'OnWorldConfigLoaded(World& world)' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldDataLoaded() = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t diff) = 0;' "$world_lifecycle_header" ||
-   ! grep -Fq 'virtual void OnWorldShutdown() = 0;' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldDataLoaded() {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldUpdate(std::uint32_t) {}' "$world_lifecycle_header" ||
+   ! grep -Fq 'virtual void OnWorldShutdown() {}' "$world_lifecycle_header" ||
    grep -nE 'PlayerBot|PartyBot|BattleBot|Engine|class World;' "$world_lifecycle_header"; then
     echo "::error::World lifecycle must remain a neutral no-argument config notification with no Bot policy in generic World."
+    exit 1
+fi
+lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
+if [[ "$lifecycle_guard_count" -ne 4 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
@@ -5827,7 +5853,11 @@ if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
 fi
-if ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
+if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'WorldLifecycleService noOpService;' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
+   ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
+   ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
    ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||

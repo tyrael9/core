@@ -15,6 +15,19 @@
 namespace PartyBotEngine {
 
 namespace {
+std::shared_ptr<PartyCoordinator> ResolvePartyCoordinatorForIncarnation(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId)
+{
+    if (!expectedIncarnationId || !groupId)
+        return std::shared_ptr<PartyCoordinator>();
+    std::shared_ptr<PartyCoordinator> coordinator =
+        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
+    if (!coordinator ||
+        coordinator->GetIncarnationId() != expectedIncarnationId)
+        return std::shared_ptr<PartyCoordinator>();
+    return coordinator;
+}
 bool SameGroupRosterProjection(
     GroupRaid::GroupRosterCursor const& left,
     GroupRaid::GroupRosterCursor const& right)
@@ -147,6 +160,67 @@ bool PublishPartyCoordinatorSnapshot(
     coordinator.SetSnapshot(std::move(snapshot));
     return true;
 }
+
+PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        ResolvePartyCoordinatorForIncarnation(
+            expectedIncarnationId, groupId, mapId, instanceId);
+    if (!coordinator)
+        return nullptr;
+    return GetPartyCoordinatorSnapshotIfFresh(
+        *coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs);
+}
+
+bool ReconcilePartyCoordinatorHealReservationsForMembers(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    std::vector<std::uint64_t> const& memberGuids)
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        ResolvePartyCoordinatorForIncarnation(
+            expectedIncarnationId, groupId, mapId, instanceId);
+    return coordinator && ReconcilePartyCoordinatorHealReservationsForMembers(
+        *coordinator, groupId, mapId, instanceId, memberGuids);
+}
+
+bool InvalidatePartyCoordinatorSnapshot(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId)
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        ResolvePartyCoordinatorForIncarnation(
+            expectedIncarnationId, groupId, mapId, instanceId);
+    return coordinator && InvalidatePartyCoordinatorSnapshot(
+        *coordinator, groupId, mapId, instanceId);
+}
+
+std::uint32_t NextPartyCoordinatorSnapshotEpoch(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId)
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        ResolvePartyCoordinatorForIncarnation(
+            expectedIncarnationId, groupId, mapId, instanceId);
+    return coordinator ? NextPartyCoordinatorSnapshotEpoch(
+        *coordinator, groupId, mapId, instanceId) : 0u;
+}
+
+bool PublishPartyCoordinatorSnapshot(
+    std::uint64_t expectedIncarnationId, std::uint32_t groupId,
+    std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot snapshot, std::uint32_t nowMs)
+{
+    std::shared_ptr<PartyCoordinator> coordinator =
+        ResolvePartyCoordinatorForIncarnation(
+            expectedIncarnationId, groupId, mapId, instanceId);
+    return coordinator && PublishPartyCoordinatorSnapshot(
+        *coordinator, groupId, mapId, instanceId, std::move(snapshot), nowMs);
+}
+
 bool NotifyTargetRemovedFromMap(
     std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint64_t targetGuid)

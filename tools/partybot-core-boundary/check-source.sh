@@ -7499,7 +7499,7 @@ if [[ "$(grep -Fc 'RunOwnerHealCorePreflight(' <<<"$addressed_owner_receipt_bloc
    grep -Fq 'healContext' <<<"$addressed_owner_receipt_block" ||
    grep -Fq 'PartyCoordinator' <<<"$addressed_owner_receipt_orchestrator_block" ||
    ! grep -Fq 'ProcessAddressedGroupRaidAssignments(' <<<"$addressed_owner_receipt_orchestrator_block" ||
-   grep -Fq '*m_partyCoordinator' "$partybot_ai_source" ||
+   grep -Fq 'me, *snapshot, *botSnapshot, *m_partyCoordinator,' "$partybot_ai_source" ||
    ! grep -Fq 'm_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu' <<<"$owner_heal_preflight_adapter" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_pending_heal_handler" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_inflight_heal_handler" ||

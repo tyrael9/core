@@ -8311,7 +8311,7 @@ for forbidden_cast_read in \
 done
 cast_view_calls="$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$cast_trace_blocks" || true)"
 if [[ "$cast_view_calls" != "4" ]] ||
-   ! grep -Fq 'coordinator != expectedCoordinator' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
+   ! grep -Fq 'coordinator->GetIncarnationId() != expectedIncarnationId' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
    ! grep -Fq 'void TestGetPartyCoordinatorEncounterViewUsesExactShard()' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp" ||
    ! grep -Fq 'TestGetPartyCoordinatorEncounterViewUsesExactShard();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
     echo "::error::Cast-trace Host paths must use the detached exact-shard encounter view and must not inspect Coordinator state."

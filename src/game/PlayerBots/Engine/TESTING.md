@@ -2078,7 +2078,7 @@ Source checker [78861291](https://github.com/tyrael9/core/commit/788612917d83e53
 
 This is source-level regression protection only. It does not inject an actual failing query setup at runtime. Deliberate initialization failure injection remains open. Trusted [#51998656711](https://github.com/tyrael9/core/actions/runs/51998656711) / PR-safe [#51998659165](https://github.com/tyrael9/core/actions/runs/51998659165) are validating the new ratchet.
 
- 
+
 ## 2026-12-28 PT — F62b Taunt runtime revalidation and snapshot-incarnation routing
 
 The later F62b regression that had been repeatedly failing after the earlier bounded acceptance is now resolved at the exact Engine/Core dispatch boundary. Trusted push [#7871](https://github.com/tyrael9/core/actions/runs/52257955455) passed all 17 PartyBot Core workflow steps, including the full Core-backed simulator. The F62b marker requires and reported: `gcdInjected=1 liveGcdRejected=1 rejectionNoSideEffect=1 refreshedCandidateSelected=1 castAccepted=1 targetSwitched=1 threatNormalized=1 auraApplied=1 auraRemoved=1 permanentThreatRetained=1 cleanup=1`. Its observed threat moved from Tank 26 / prior victim 100 to Tank 100 / prior victim 100; temporary threat returned to 0 after Aura removal while permanent threat remained. Every Test-map matrix field was 1, final five-Player cleanup passed, `CoreMapLifecycle=1`, simulator `passed=1 exitCode=0`, GDB inferior and timeout wrapper exited 0, and aggregate Runtime PASS completed. PR-safe [#7872](https://github.com/tyrael9/core/actions/runs/52257963353) passed public validation/build; its private simulator was skipped by policy.

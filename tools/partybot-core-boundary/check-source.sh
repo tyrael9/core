@@ -8544,15 +8544,22 @@ if grep -Fq 'Engine/PartyCoordinator.h' "$party_snapshot_builder_header" ||
    ! grep -Fq 'PartyBotEngine::InvalidatePartyCoordinatorSnapshot(' <<<"$party_snapshot_builder_block" ||
    ! grep -Fq 'PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(' <<<"$party_snapshot_builder_block" ||
    ! grep -Fq 'PartyBotEngine::PublishPartyCoordinatorSnapshot(' <<<"$party_snapshot_builder_block" ||
-   ! grep -Fq '*m_partyCoordinator, m_partyCoordinatorGroupId,' "$party_snapshot_host_source" ||
+   ! grep -Fq 'std::uint64_t coordinatorIncarnationId' "$party_snapshot_builder_header" ||
+   ! grep -Fq 'me, m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,' "$party_snapshot_host_source" ||
+   grep -Fq 'me, *m_partyCoordinator, m_partyCoordinatorGroupId,' "$party_snapshot_host_source" ||
    ! grep -Fq 'return GetOrBuild(bot, coordinator, group->GetId(), map->GetId(),' "$party_snapshot_builder_source" ||
    ! grep -Fq 'PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(' "$party_snapshot_engine_header" ||
    ! grep -Fq 'bool PublishPartyCoordinatorSnapshot(' "$party_snapshot_engine_header" ||
+   ! grep -Fq 'ResolvePartyCoordinatorForIncarnation(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId)' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'coordinator->GetIncarnationId() != expectedIncarnationId' "$party_snapshot_engine_source" ||
    ! grep -Fq 'coordinator.ReconcileHealReservationsForMembers(memberGuids);' "$party_snapshot_engine_source" ||
    ! grep -Fq 'coordinator.ReconcileHostileAssignments(snapshot, nowMs);' "$party_snapshot_engine_source" ||
    ! grep -Fq 'coordinator.ReconcileFormationAssignments(snapshot);' "$party_snapshot_engine_source" ||
    ! grep -Fq 'void TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard()' "$party_snapshot_engine_tests" ||
-   ! grep -Fq 'TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard();' "$party_snapshot_engine_tests"; then
+   ! grep -Fq 'TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard();' "$party_snapshot_engine_tests" ||
+   ! grep -Fq 'void TestPartyCoordinatorSnapshotStateRoutesByIncarnation()' "$party_snapshot_engine_tests" ||
+   ! grep -Fq 'TestPartyCoordinatorSnapshotStateRoutesByIncarnation();' "$party_snapshot_engine_tests"; then
     echo "::error::PartySnapshotBuilder must remain a Core-reading Host while Engine owns exact-shard snapshot cache, epoch, reservation reconciliation and publication."
     exit 1
 fi

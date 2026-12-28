@@ -1684,7 +1684,7 @@ PendingActionEnqueueResult PartyBotEngine::QueuePendingAction(
         return PendingActionEnqueueResult::Invalid;
 
     DecisionContext evaluationContext(
-        context.snapshot, context.bot, context.coordinator, context.nowMs,
+        context.snapshot, context.bot, context.coordinator, context.encounter, context.nowMs,
         context.reservationTrace,
         context.valueCache ? context.valueCache : &m_valueCache,
         context.engineActionObserver, this, context.coreActionRuntime);
@@ -1764,7 +1764,7 @@ PendingActionDispatchSummary PartyBotEngine::ExecutePendingActions(
         return summary;
     maxActionsPerDispatch = std::min<std::size_t>(maxActionsPerDispatch, 8);
     DecisionContext executionContext(
-        context.snapshot, context.bot, context.coordinator, context.nowMs,
+        context.snapshot, context.bot, context.coordinator, context.encounter, context.nowMs,
         context.reservationTrace,
         context.valueCache ? context.valueCache : &m_valueCache,
         context.engineActionObserver, this, context.coreActionRuntime);
@@ -1960,7 +1960,7 @@ PendingActionDispatchSummary PartyBotEngine::ExecuteDecisionCycle(
 
 DecisionReport PartyBotEngine::Evaluate(DecisionContext const& context) const {
     DecisionContext evaluationContext(
-        context.snapshot, context.bot, context.coordinator, context.nowMs,
+        context.snapshot, context.bot, context.coordinator, context.encounter, context.nowMs,
         context.reservationTrace,
         context.valueCache ? context.valueCache : &m_valueCache,
         context.engineActionObserver, this, context.coreActionRuntime);
@@ -2076,7 +2076,7 @@ DecisionReport PartyBotEngine::Evaluate(DecisionContext const& context) const {
 }
 void PartyBotEngine::ExecuteSelected(DecisionContext& context, DecisionReport& report) const {
     DecisionContext executionContext(
-        context.snapshot, context.bot, context.coordinator, context.nowMs,
+        context.snapshot, context.bot, context.coordinator, context.encounter, context.nowMs,
         context.reservationTrace,
         context.valueCache ? context.valueCache : &m_valueCache,
         context.engineActionObserver, this, context.coreActionRuntime);

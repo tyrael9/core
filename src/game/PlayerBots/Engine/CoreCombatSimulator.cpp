@@ -14081,7 +14081,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     std::shared_ptr<PartyCoordinator> partyTraceCoordinator =
         PartyCoordinatorRegistry::GetOrCreate(group->GetId(), map.GetId(), map.GetInstanceId());
     std::uint64_t const partyTraceCoordinatorIncarnationId =
-        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+        GetPartyCoordinatorIncarnationId(
             group->GetId(), map.GetId(), map.GetInstanceId());
     PartySnapshot partyTraceSnapshot;
     partyTraceSnapshot.groupId = group->GetId();
@@ -14185,7 +14185,7 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         PartyCoordinatorRegistry::GetOrCreate(
             traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
     std::uint64_t const traceBudgetCoordinatorIncarnationId =
-        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+        GetPartyCoordinatorIncarnationId(
             traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
     bool const traceBudgetCoordinatorRegistered = traceBudgetCoordinator &&
         traceBudgetCoordinatorIncarnationId &&
@@ -40296,7 +40296,7 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             actionRuntime->m_partyCoordinatorMapId = map.GetId();
             actionRuntime->m_partyCoordinatorInstanceId = map.GetInstanceId();
             actionRuntime->m_partyCoordinatorIncarnationId =
-                PartyBotEngine::GetPartyCoordinatorIncarnationId(
+                GetPartyCoordinatorIncarnationId(
                     group->GetId(), map.GetId(), map.GetInstanceId());
             std::shared_ptr<ControlReservationTerminalListener> controlListener =
                 actionRuntime->m_controlReservationTerminalListener;
@@ -42974,7 +42974,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     engineActionAI.m_partyCoordinatorMapId = map.GetId();
     engineActionAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
     engineActionAI.m_partyCoordinatorIncarnationId =
-        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+        GetPartyCoordinatorIncarnationId(
             snapshot.groupId, map.GetId(), map.GetInstanceId());
     engineActionAI.BeginDecisionTraceTick();
     healer->SetAI(&engineActionAI);
@@ -45199,7 +45199,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jAI->m_partyCoordinatorMapId = map.GetId();
         f66jAI->m_partyCoordinatorInstanceId = map.GetInstanceId();
         f66jAI->m_partyCoordinatorIncarnationId =
-            PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            GetPartyCoordinatorIncarnationId(
                 f66jGroup->GetId(), map.GetId(), map.GetInstanceId());
         bool const f66jCoordinatorRegistered =
             f66jAI->m_partyCoordinator &&

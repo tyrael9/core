@@ -3926,7 +3926,7 @@ void TestActionResultAndCoreSpellPrerequisitesAreDistinctAndAnded()
 
     DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
+    engine.ExecuteSelected(activeContext, report);
     ActionId const parentActionId =
         report.candidates[report.selectedIndices[0]].actionId;
     assert(parentActionId != 0);
@@ -3977,7 +3977,7 @@ void TestLateActionResultDependencyRegistrationUsesRecentEventHistory()
 
     DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
+    engine.ExecuteSelected(activeContext, report);
     ActionId const parentActionId = report.candidates[report.selectedIndices[0]].actionId;
     assert(parentActionId != 0);
 
@@ -4330,7 +4330,7 @@ void TestFailedActionResultRejectsMixedDependency()
 
     DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
+    engine.ExecuteSelected(activeContext, report);
     assert(enqueueResult == ActionContinuationEnqueueResult::Queued);
     assert(report.candidates[report.selectedIndices[0]].actionResult == ActionResult::Failed);
     // A failed synchronous adapter result rejects the ActionResult branch;

@@ -14307,12 +14307,45 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     {
         uint32 recorded = 0;
         for (PartyMemberStateChange const& change : changes)
-            if (partyTraceAI.m_decisionTrace.RecordEncounterPartyMemberState(
-                    MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank), unmanagedCoordinator, group->GetId(), map.GetId(),
-                    map.GetInstanceId(), unmanagedStarted.encounterId,
-                    unmanagedCoordinator.GetEncounterElapsedMs(WorldTimer::getMSTime()),
-                    change))
-                ++recorded;
+        {
+            DecisionTraceActor const actor =
+                MakeSimulatorDecisionTraceActor(partyTraceAI.m_decisionTrace, tank);
+            if (!partyTraceAI.m_decisionTrace.IsEnabled() || !actor.IsValid() ||
+                !unmanagedStarted.encounterId || !change.memberGuid)
+                continue;
+
+            bool const lifecycle = change.wasAlive != change.isAlive;
+            EncounterTraceEventClass const eventClass = lifecycle
+                ? EncounterTraceEventClass::Important
+                : EncounterTraceEventClass::Detail;
+            EncounterTraceAdmission const admission =
+                unmanagedCoordinator.TryAdmitEncounterTraceEvent(
+                    unmanagedStarted.encounterId, eventClass);
+            uint32 const elapsedMs =
+                unmanagedCoordinator.GetEncounterElapsedMs(WorldTimer::getMSTime());
+            if (admission == EncounterTraceAdmission::EmitLimitMarker)
+            {
+                uint32 const markerSequence = unmanagedCoordinator.NextEncounterSequence();
+                if (markerSequence)
+                    partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
+                        actor, "trace_limit", group->GetId(), map.GetId(),
+                        map.GetInstanceId(), unmanagedStarted.encounterId,
+                        markerSequence, elapsedMs,
+                        lifecycle ? "important_budget_exhausted"
+                                  : "detail_budget_exhausted");
+                continue;
+            }
+            if (admission != EncounterTraceAdmission::Accepted)
+                continue;
+
+            uint32 const sequence = unmanagedCoordinator.NextEncounterSequence();
+            if (!sequence)
+                continue;
+            partyTraceAI.m_decisionTrace.RecordEncounterPartyMemberState(
+                actor, group->GetId(), map.GetId(), map.GetInstanceId(),
+                unmanagedStarted.encounterId, sequence, elapsedMs, change);
+            ++recorded;
+        }
         return recorded;
     };
 

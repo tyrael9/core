@@ -8103,7 +8103,8 @@ sequence_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 sequence_terminal_block="$(sed -n '/^void PartyBotAI::OnSpellCastFinished(/,/^}/p' "$sequence_host_source")"
 sequence_close_block="$(sed -n '/^EncounterTransition PartyCoordinator::CloseEncounter/,/^}/p' "$sequence_coordinator_source")"
 sequence_call_count="$(grep -Fc 'PartyBotEngine::NextPartyCoordinatorEncounterSequence(' "$sequence_host_source" || true)"
-if [[ "$sequence_call_count" != "11" ]] ||
+# Shadow member-state tracing adds one more Engine-routed sequence allocation (11 -> 12).
+if [[ "$sequence_call_count" != "12" ]] ||
    grep -nE '(m_partyCoordinator->|coordinator\.)NextEncounterSequence\(' "$sequence_host_source" ||
    ! grep -Fq 'std::uint32_t NextPartyCoordinatorEncounterSequence(' "$sequence_api_header" ||
    ! grep -Fq 'EncounterTraceEventClass eventClass)' "$sequence_api_header" ||

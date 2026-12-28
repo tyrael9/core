@@ -28,6 +28,52 @@
 
 #define LOCK_DB_CONN(conn) SqlConnection::Lock guard(conn)
 
+#if defined(MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION)
+namespace
+{
+struct SqlQueryHolderFailureInjectionState
+{
+    bool armed = false;
+    size_t queryIndex = 0;
+    bool triggered = false;
+};
+
+thread_local SqlQueryHolderFailureInjectionState g_sqlQueryHolderFailureInjection;
+
+bool ConsumeSqlQueryHolderFailureInjection(size_t queryIndex)
+{
+    SqlQueryHolderFailureInjectionState& state =
+        g_sqlQueryHolderFailureInjection;
+    if (!state.armed || state.queryIndex != queryIndex)
+        return false;
+
+    state.armed = false;
+    state.triggered = true;
+    return true;
+}
+}
+
+namespace SqlQueryHolderTestHooks
+{
+void ArmFailureOnCurrentThread(size_t queryIndex)
+{
+    g_sqlQueryHolderFailureInjection.armed = true;
+    g_sqlQueryHolderFailureInjection.queryIndex = queryIndex;
+    g_sqlQueryHolderFailureInjection.triggered = false;
+}
+
+bool WasFailureTriggeredOnCurrentThread()
+{
+    return g_sqlQueryHolderFailureInjection.triggered;
+}
+
+void ClearFailureOnCurrentThread()
+{
+    g_sqlQueryHolderFailureInjection = SqlQueryHolderFailureInjectionState();
+}
+}
+#endif
+
 // ---- ASYNC STATEMENTS / TRANSACTIONS ----
 
 bool SqlPlainRequest::Execute(SqlConnection* conn)
@@ -219,6 +265,16 @@ bool SqlQueryHolder::SetPQuery(size_t index, char const* format, ...)
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "SQL Query truncated (and not execute) for format: %s",format);
         return false;
     }
+
+#if defined(MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION)
+    if (ConsumeSqlQueryHolderFailureInjection(index))
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                 "[SqlQueryHolderTestHooks] Injected one-shot SetPQuery failure at index " SIZEFMTD ".",
+                 index);
+        return false;
+    }
+#endif
 
     return SetQuery(index,std::string(szQuery)); // std::string ctor copies szQuery
 }

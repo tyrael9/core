@@ -659,6 +659,10 @@ target_link_libraries(game
 # The production game library never compiles simulator code, even when Trusted
 # CI builds both the production daemon and its dedicated simulator host.
 if(BUILD_PARTYBOT_CORE_SIMULATOR)
+  # Compile the thread-local SQL fault seam only in simulator-enabled builds.
+  # Normal production configurations leave the generic SqlQueryHolder unmodified.
+  target_compile_definitions(shared PRIVATE MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION=1)
+
   add_library(partybot_simulator STATIC
     PlayerBots/Engine/CoreCombatSimulator.cpp
     PlayerBots/Engine/AuraScriptProcSimulator.cpp
@@ -668,6 +672,7 @@ if(BUILD_PARTYBOT_CORE_SIMULATOR)
     PlayerBots/Engine/ScriptMgrSimulatorAccess.cpp
   )
   mangos_target_flags(partybot_simulator)
+  target_compile_definitions(partybot_simulator PRIVATE MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION=1)
   if(GAME_EXTRA_CXX_FLAGS)
     target_compile_options(partybot_simulator PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GAME_EXTRA_CXX_FLAGS}>)
   endif()

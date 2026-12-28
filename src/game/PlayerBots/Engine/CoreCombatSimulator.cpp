@@ -110,6 +110,7 @@
 #include "SpellMgr.h"
 #include "Threat/ThreatManager.h"
 #include "Database/DatabaseEnv.h"
+#include "Database/SqlOperations.h"
 #include "Timer.h"
 #include "World.h"
 
@@ -57519,7 +57520,15 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
         rosterSession->HasSessionOwnedContext() &&
         rosterSession->GetSessionOwnedAI() == rosterEntryIdentity->GetPlayerAI();
 
+    // Fail one real LoginQueryHolder query-slot write on this World/test
+    // thread. The normal SQL format is valid; this forces Initialize() to
+    // return false before WorldSession sets PlayerLoading=true.
+    SqlQueryHolderTestHooks::ArmFailureOnCurrentThread(
+        PLAYER_LOGIN_QUERY_LOADGROUP);
     rosterManager.UpdateManagedBotsOnce();
+    bool const rosterInitializeFailureInjected =
+        SqlQueryHolderTestHooks::WasFailureTriggeredOnCurrentThread();
+    SqlQueryHolderTestHooks::ClearFailureOnCurrentThread();
     bool const rosterRequestRejected = rosterSession &&
         !rosterSession->PlayerLoading();
     std::shared_ptr<PlayerBotEntry> rosterRetainedEntry =
@@ -57607,7 +57616,8 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
 
     bool const rosterPassed =
         rosterAccountAvailable && rosterAddAccepted && rosterSessionBound &&
-        rosterRequestRejected && rosterEntryRetained && rosterEntryOffline &&
+        rosterInitializeFailureInjected && rosterRequestRejected &&
+        rosterEntryRetained && rosterEntryOffline &&
         rosterLoadingCountCleared && rosterSessionContextRetained &&
         rosterNoPlayer && rosterNoPendingQuery && rosterFirstSessionRetired &&
         rosterManagerOnlyAfterFirstFailure && rosterRetryAccepted &&
@@ -57619,9 +57629,11 @@ bool RunLoginQueryHolderManagerRetirementSmokeTest()
         rosterAllSessionsRetired && rosterManagerEntryRemoved &&
         rosterEntryReleased;
     sLog.Out(LOG_BASIC, rosterPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] Roster Bot LoginQueryHolder rejection and same-Entry retry: accountAvailable=%u addAccepted=%u sessionBound=%u requestRejected=%u entryRetained=%u entryOffline=%u loadingCountCleared=%u sessionContextRetained=%u noPlayer=%u noPendingQuery=%u firstSessionRetired=%u managerOnlyAfterFirstFailure=%u retryAccepted=%u retrySameEntry=%u retrySessionBound=%u retryRequestRejected=%u retryEntryRetained=%u retryEntryOffline=%u retryLoadingCountCleared=%u retryNoPlayer=%u retryNoPendingQuery=%u retrySessionRetired=%u managerOnlyAfterRetry=%u allSessionsRetired=%u managerEntryRemoved=%u entryReleased=%u.",
+             "[PartyBotSimulator] Roster Bot LoginQueryHolder Initialize failure and same-Entry retry: accountAvailable=%u addAccepted=%u sessionBound=%u initializeFailureInjected=%u requestRejected=%u entryRetained=%u entryOffline=%u loadingCountCleared=%u sessionContextRetained=%u noPlayer=%u noPendingQuery=%u firstSessionRetired=%u managerOnlyAfterFirstFailure=%u retryAccepted=%u retrySameEntry=%u retrySessionBound=%u retryRequestRejected=%u retryEntryRetained=%u retryEntryOffline=%u retryLoadingCountCleared=%u retryNoPlayer=%u retryNoPendingQuery=%u retrySessionRetired=%u managerOnlyAfterRetry=%u allSessionsRetired=%u managerEntryRemoved=%u entryReleased=%u.",
              rosterAccountAvailable ? 1u : 0u, rosterAddAccepted ? 1u : 0u,
-             rosterSessionBound ? 1u : 0u, rosterRequestRejected ? 1u : 0u,
+             rosterSessionBound ? 1u : 0u,
+             rosterInitializeFailureInjected ? 1u : 0u,
+             rosterRequestRejected ? 1u : 0u,
              rosterEntryRetained ? 1u : 0u, rosterEntryOffline ? 1u : 0u,
              rosterLoadingCountCleared ? 1u : 0u,
              rosterSessionContextRetained ? 1u : 0u, rosterNoPlayer ? 1u : 0u,

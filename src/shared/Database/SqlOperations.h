@@ -149,6 +149,17 @@ class SqlQueryHolder
         uint32 GetSerialId() const { return serialId; }
 };
 
+#if defined(MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION)
+// Simulator-only, thread-local fault seam. It is absent from normal production
+// builds and can fail one SetPQuery call on the current test thread.
+namespace SqlQueryHolderTestHooks
+{
+void ArmFailureOnCurrentThread(size_t queryIndex);
+bool WasFailureTriggeredOnCurrentThread();
+void ClearFailureOnCurrentThread();
+}
+#endif
+
 class SqlQueryHolderEx : public SqlOperation
 {
     private:

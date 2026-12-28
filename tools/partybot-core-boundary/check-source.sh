@@ -23,6 +23,7 @@ player_bot_ai_header_source="$ROOT/src/game/PlayerBots/PlayerBotAI.h"
 playerbot_ai_source="$ROOT/src/game/PlayerBots/PlayerBotAI.cpp"
 playerbot_mgr_source="$ROOT/src/game/PlayerBots/PlayerBotMgr.cpp"
 sql_operations_source="$ROOT/src/shared/Database/SqlOperations.cpp"
+sql_operations_header="$ROOT/src/shared/Database/SqlOperations.h"
 player_header_source="$ROOT/src/game/Objects/Player.h"
 character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
 world_session_header="$ROOT/src/game/Server/WorldSession.h"
@@ -228,6 +229,38 @@ if ! grep -Fq 'SetSize(MAX_PLAYER_LOGIN_QUERY);' <<<"$login_holder_initialize_bl
     exit 1
 fi
 echo "[CoreBoundary] PASS: LoginQueryHolder initialization failure is bounded to query-slot/format validation, and both login callers release the holder before setting PlayerLoading."
+
+# A simulator-only one-shot failure seam must exercise the real Initialize()
+# false path without adding Bot-specific logic to CharacterHandler or production.
+login_holder_simulator_fixture_block="$login_submission_fixture_block"
+simulator_cmake_block="$(sed -n '/^if(BUILD_PARTYBOT_CORE_SIMULATOR)/,/^#add_dependencies game/p' "$game_cmake")"
+if ! grep -Fq '#if defined(MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION)' "$sql_operations_header" ||
+   ! grep -Fq 'namespace SqlQueryHolderTestHooks' "$sql_operations_header" ||
+   ! grep -Fq '#if defined(MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION)' "$sql_operations_source" ||
+   ! grep -Fq 'thread_local SqlQueryHolderFailureInjectionState g_sqlQueryHolderFailureInjection' "$sql_operations_source" ||
+   ! grep -Fq 'state.queryIndex != queryIndex' "$sql_operations_source" ||
+   ! grep -Fq 'state.armed = false;' "$sql_operations_source" ||
+   ! grep -Fq '[SqlQueryHolderTestHooks] Injected one-shot SetPQuery failure' "$sql_operations_source" ||
+   ! grep -Fq 'return false;' <<<"$(sed -n '/ConsumeSqlQueryHolderFailureInjection(index)/,/^#endif/p' "$sql_operations_source")" ||
+   ! grep -Fq 'target_compile_definitions(shared PRIVATE MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION=1)' <<<"$simulator_cmake_block" ||
+   ! grep -Fq 'target_compile_definitions(partybot_simulator PRIVATE MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION=1)' <<<"$simulator_cmake_block" ||
+   ! grep -A2 -F 'option(BUILD_PARTYBOT_CORE_SIMULATOR' "$game_cmake" | grep -Fq 'OFF' ||
+   grep -Fq 'MANGOS_ENABLE_SQL_QUERY_HOLDER_FAILURE_INJECTION' "$mangosd_cmake" ||
+   grep -Fq 'SqlQueryHolderTestHooks' "$character_handler_source" ||
+   grep -Fq 'SqlQueryHolderTestHooks' "$playerbot_mgr_source" ||
+   grep -Fq 'SqlQueryHolderTestHooks' "$world_session_header" ||
+   ! grep -Fq '#include "Database/SqlOperations.h"' "$core_combat_simulator_source" ||
+   ! grep -Fq 'SqlQueryHolderTestHooks::ArmFailureOnCurrentThread(' <<<"$login_holder_simulator_fixture_block" ||
+   ! grep -Fq 'PLAYER_LOGIN_QUERY_LOADGROUP' <<<"$login_holder_simulator_fixture_block" ||
+   ! grep -Fq 'SqlQueryHolderTestHooks::WasFailureTriggeredOnCurrentThread()' <<<"$login_holder_simulator_fixture_block" ||
+   ! grep -Fq 'SqlQueryHolderTestHooks::ClearFailureOnCurrentThread();' <<<"$login_holder_simulator_fixture_block" ||
+   ! grep -Fq 'rosterInitializeFailureInjected && rosterRequestRejected' <<<"$login_holder_simulator_fixture_block" ||
+   ! grep -Fq 'initializeFailureInjected=%u' <<<"$login_holder_simulator_fixture_block"; then
+    echo "::error::LoginQueryHolder Initialize failure must be injected once at the generic SetPQuery boundary, confined to simulator-enabled builds, and proven through the real roster Bot login/retirement/retry fixture."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: simulator-only one-shot SqlQueryHolder failure injection reaches LoginQueryHolder::Initialize through real WorldSession::LoginPlayer, preserving roster Entry/Session retirement and same-Entry retry."
+
 
 # The DB-backed Bot lifecycle fixture must exercise an actual PlayerBotEntry
 # shared between the PlayerBotMgr map and WorldSession, then prove the Session

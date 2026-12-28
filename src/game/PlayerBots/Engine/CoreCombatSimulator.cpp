@@ -14184,13 +14184,14 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     std::shared_ptr<PartyCoordinator> traceBudgetCoordinator =
         PartyCoordinatorRegistry::GetOrCreate(
             traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
-    bool const traceBudgetCoordinatorRegistered = traceBudgetCoordinator &&
-        PartyCoordinatorRegistry::GetExisting(
-            traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId()) ==
-                traceBudgetCoordinator;
     std::uint64_t const traceBudgetCoordinatorIncarnationId =
         PartyBotEngine::GetPartyCoordinatorIncarnationId(
             traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
+    bool const traceBudgetCoordinatorRegistered = traceBudgetCoordinator &&
+        traceBudgetCoordinatorIncarnationId &&
+        PartyCoordinatorRegistry::GetExisting(
+            traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId()) ==
+                traceBudgetCoordinator;
     EncounterTransition traceBudgetStarted;
     if (traceBudgetCoordinatorRegistered)
     {

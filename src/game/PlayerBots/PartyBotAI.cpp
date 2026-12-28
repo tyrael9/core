@@ -645,7 +645,6 @@ namespace
         GroupRaidObservationMember const& observedOwner = context.observedOwner;
         MemberBindingGeneration const& currentBinding = context.currentBinding;
         PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
-        PartyBotEngine::DecisionContext const& healContext = context.healContext;
         std::uint32_t const nowMs = context.nowMs;
         if (assignment.slot.responsibility ==
                 AssignmentResponsibility::Healer)

@@ -8789,3 +8789,30 @@ if grep -Fq '#include "Engine/PartyCoordinator.h"' "$host_ai_source" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBotAI no longer includes or names the concrete PartyCoordinator type; trace caps are shared value constants."
+
+
+# Owner-receipt registry reads are compiled behind the Engine translation unit.
+# The Host sees copied values and a narrow call contract, not registry headers.
+owner_receipt_api_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+owner_receipt_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_receipt_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+owner_receipt_registry_test="$(sed -n '/^void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()/,/^}/p' "$owner_receipt_test_source")"
+if grep -Fq '#include "GroupRaidObservationRegistry.h"' "$owner_receipt_api_header" ||
+   grep -Fq '#include "GroupRosterRegistry.h"' "$owner_receipt_api_header" ||
+   grep -Eq 'inline bool Copy(CurrentGroupRaidOwnerReceiptObservations|PendingGroupRaidAssignmentsForOwner|InFlightGroupRaidAssignmentsForOwner)\(' "$owner_receipt_api_header" ||
+   ! grep -Fq 'bool CopyCurrentGroupRaidOwnerReceiptObservations(' "$owner_receipt_api_header" ||
+   ! grep -Fq 'bool CopyPendingGroupRaidAssignmentsForOwner(' "$owner_receipt_api_header" ||
+   ! grep -Fq 'bool CopyInFlightGroupRaidAssignmentsForOwner(' "$owner_receipt_api_header" ||
+   ! grep -Fq '#include "GroupRaidObservationRegistry.h"' "$owner_receipt_api_source" ||
+   ! grep -Fq '#include "GroupRosterRegistry.h"' "$owner_receipt_api_source" ||
+   ! grep -Fq 'bool CopyCurrentGroupRaidOwnerReceiptObservations(' "$owner_receipt_api_source" ||
+   ! grep -Fq 'bool CopyPendingGroupRaidAssignmentsForOwner(' "$owner_receipt_api_source" ||
+   ! grep -Fq 'bool CopyInFlightGroupRaidAssignmentsForOwner(' "$owner_receipt_api_source" ||
+   grep -Eq 'GroupRosterRegistry::|GroupRaidObservationRegistry::|GroupRaidAssignmentAuthorityRegistry::' "$owner_receipt_host_source" ||
+   ! grep -Fq 'assert(failureStage == 4u);' <<<"$owner_receipt_registry_test" ||
+   ! grep -Fq 'assert(failureStage == 5u);' <<<"$owner_receipt_registry_test"; then
+    echo "::error::Owner-receipt registry lookups must be out-of-line Engine operations; Host headers and source must not expose or query registries, and stale Group/epoch paths must be tested."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: owner-receipt registry reads are compiled behind Engine APIs; Host receives detached values and stale Group/epoch queries fail closed."

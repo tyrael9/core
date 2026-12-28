@@ -9111,6 +9111,28 @@ void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()
         currentRoster, currentObservation, failureStage));
     assert(failureStage == 6u);
 
+    // The registry-backed Engine facade must reject a reused/stale Group ID
+    // and a stale observation epoch before returning receipt rows.
+    GroupIdentity staleGroup = assigned.lifecycle.group;
+    ++staleGroup.generation;
+    GroupRosterCursor staleRoster;
+    GroupRaidObservation staleObservation;
+    failureStage = 0;
+    assert(!CopyCurrentGroupRaidOwnerReceiptObservations(
+        staleGroup, assigned.lifecycle.membership,
+        assigned.lifecycle.sourceObservationEpoch, nowMs,
+        staleRoster, staleObservation, failureStage));
+    assert(failureStage == 4u);
+
+    ObservationEpoch staleExpectedEpoch = assigned.lifecycle.sourceObservationEpoch;
+    ++staleExpectedEpoch.value;
+    failureStage = 0;
+    assert(!CopyCurrentGroupRaidOwnerReceiptObservations(
+        assigned.lifecycle.group, assigned.lifecycle.membership,
+        staleExpectedEpoch, nowMs,
+        staleRoster, staleObservation, failureStage));
+    assert(failureStage == 5u);
+
     std::vector<AuthorizedAssignment> pendingRows;
     std::vector<AuthorizedAssignment> inFlightRows;
     assert(CopyPendingGroupRaidAssignmentsForOwner(

@@ -55,6 +55,67 @@ bool SameGroupRosterProjection(
 }
 }
 
+// Registry-backed receipt reads live in this compiled Engine translation unit.
+// The Host receives copied value rows and never needs registry implementation headers.
+bool CopyCurrentGroupRaidOwnerReceiptObservations(
+    GroupRaid::GroupIdentity const& identity,
+    GroupRaid::MembershipGeneration expectedMembership,
+    GroupRaid::ObservationEpoch expectedEpoch,
+    std::uint32_t nowMs,
+    GroupRaid::GroupRosterCursor& currentRoster,
+    GroupRaid::GroupRaidObservation& currentObservation,
+    std::uint32_t& failureStage)
+{
+    if (!GroupRosterRegistry::Instance().CopyCurrentComplete(
+            identity, currentRoster) ||
+        currentRoster.membership != expectedMembership)
+    {
+        failureStage = 4u;
+        return false;
+    }
+
+    if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+            identity, currentRoster.membership, nowMs,
+            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            currentObservation) ||
+        currentObservation.completeness !=
+            GroupRaid::ObservationCompleteness::Complete ||
+        currentObservation.epoch != expectedEpoch)
+    {
+        failureStage = 5u;
+        return false;
+    }
+
+    failureStage = 6u;
+    return true;
+}
+
+bool CopyPendingGroupRaidAssignmentsForOwner(
+    GroupRaid::GroupIdentity const& identity,
+    std::uint64_t ownerGuid,
+    GroupRaid::MemberBindingGeneration ownerBinding,
+    std::uint32_t nowMs,
+    std::vector<GroupRaid::AuthorizedAssignment>& output)
+{
+    std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> const authority =
+        GroupRaid::GroupRaidAssignmentAuthorityRegistry::Instance().GetExisting(identity);
+    return authority && authority->CopyPendingAssignmentsForOwner(
+        ownerGuid, ownerBinding, nowMs, output);
+}
+
+bool CopyInFlightGroupRaidAssignmentsForOwner(
+    GroupRaid::GroupIdentity const& identity,
+    std::uint64_t ownerGuid,
+    GroupRaid::MemberBindingGeneration ownerBinding,
+    std::uint32_t nowMs,
+    std::vector<GroupRaid::AuthorizedAssignment>& output)
+{
+    std::shared_ptr<GroupRaid::GroupRaidAssignmentAuthority> const authority =
+        GroupRaid::GroupRaidAssignmentAuthorityRegistry::Instance().GetExisting(identity);
+    return authority && authority->CopyInFlightAssignmentsForOwner(
+        ownerGuid, ownerBinding, nowMs, output);
+}
+
 PartyCoordinatorCommandAccess::PartyCoordinatorCommandAccess(
     PartyCoordinator& legacyFixtureCoordinator,
     PartyCoordinatorShardIdentity shardIdentity)

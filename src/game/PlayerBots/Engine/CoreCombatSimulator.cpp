@@ -14080,6 +14080,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     // coordinator so both emitted events have a deterministic shared identity.
     std::shared_ptr<PartyCoordinator> partyTraceCoordinator =
         PartyCoordinatorRegistry::GetOrCreate(group->GetId(), map.GetId(), map.GetInstanceId());
+    std::uint64_t const partyTraceCoordinatorIncarnationId =
+        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            group->GetId(), map.GetId(), map.GetInstanceId());
     PartySnapshot partyTraceSnapshot;
     partyTraceSnapshot.groupId = group->GetId();
     partyTraceSnapshot.mapId = map.GetId();
@@ -14106,6 +14109,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     partyTraceAI.m_partyCoordinatorGroupId = group->GetId();
     partyTraceAI.m_partyCoordinatorMapId = map.GetId();
     partyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
+    partyTraceAI.m_partyCoordinatorIncarnationId =
+        partyTraceCoordinatorIncarnationId;
     partyTraceAI.BeginDecisionTraceTick();
     PlayerAI* const previousTankAIForPartyTrace = tank->AI();
     tank->SetAI(&partyTraceAI);
@@ -14163,6 +14168,8 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     secondPartyTraceAI.m_partyCoordinatorGroupId = group->GetId();
     secondPartyTraceAI.m_partyCoordinatorMapId = map.GetId();
     secondPartyTraceAI.m_partyCoordinatorInstanceId = map.GetInstanceId();
+    secondPartyTraceAI.m_partyCoordinatorIncarnationId =
+        partyTraceCoordinatorIncarnationId;
     secondPartyTraceAI.BeginDecisionTraceTick();
     PlayerAI* const previousDpsAIForPartyTrace = dps->AI();
     dps->SetAI(&secondPartyTraceAI);
@@ -14181,6 +14188,9 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
         PartyCoordinatorRegistry::GetExisting(
             traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId()) ==
                 traceBudgetCoordinator;
+    std::uint64_t const traceBudgetCoordinatorIncarnationId =
+        PartyBotEngine::GetPartyCoordinatorIncarnationId(
+            traceBudgetSnapshot.groupId, map.GetId(), map.GetInstanceId());
     EncounterTransition traceBudgetStarted;
     if (traceBudgetCoordinatorRegistered)
     {
@@ -14191,8 +14201,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
     }
     partyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
     partyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;
+    partyTraceAI.m_partyCoordinatorIncarnationId =
+        traceBudgetCoordinatorIncarnationId;
     secondPartyTraceAI.m_partyCoordinator = traceBudgetCoordinator;
     secondPartyTraceAI.m_partyCoordinatorGroupId = traceBudgetSnapshot.groupId;
+    secondPartyTraceAI.m_partyCoordinatorIncarnationId =
+        traceBudgetCoordinatorIncarnationId;
     if (traceBudgetCoordinatorRegistered &&
         traceBudgetStarted.kind == EncounterTransitionKind::Started)
         partyTraceAI.m_decisionTrace.RecordEncounterBoundary(
@@ -14282,8 +14296,12 @@ bool RunEngineCoreRealGroupThreatSnapshotSmokeTest(
             traceBudgetEnded.sequence, traceBudgetEnded.elapsedMs, traceBudgetEnded.reason);
     partyTraceAI.m_partyCoordinator = partyTraceCoordinator;
     partyTraceAI.m_partyCoordinatorGroupId = group->GetId();
+    partyTraceAI.m_partyCoordinatorIncarnationId =
+        partyTraceCoordinatorIncarnationId;
     secondPartyTraceAI.m_partyCoordinator = partyTraceCoordinator;
     secondPartyTraceAI.m_partyCoordinatorGroupId = group->GetId();
+    secondPartyTraceAI.m_partyCoordinatorIncarnationId =
+        partyTraceCoordinatorIncarnationId;
 
     // F14: observe an ordinary Player (no CombatBotBaseAI) through fresh
     // map-thread snapshots. Damage and resurrection are real Core operations.

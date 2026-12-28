@@ -8383,7 +8383,7 @@ if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$shado
    ! grep -Fq 'RecordEncounterTrigger(' <<<"$shadow_trace_block" ||
    ! grep -Fq 'RecordEncounterCandidate(' <<<"$shadow_trace_block" ||
    grep -Fq '*m_partyCoordinator, snapshot->groupId' <<<"$shadow_trace_block" ||
-   ! grep -Fq 'uint32 sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(' <<<"$shadow_trace_block"; then
+   ! grep -Fq 'uint32 const sequence = PartyBotEngine::NextPartyCoordinatorEncounterSequence(' <<<"$shadow_trace_block"; then
     echo "::error::Shadow trace rows must share one detached encounter view and Engine-routed admission/sequence ownership."
     exit 1
 fi

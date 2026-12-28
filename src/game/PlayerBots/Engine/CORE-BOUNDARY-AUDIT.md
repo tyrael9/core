@@ -644,3 +644,11 @@ The only production PartyCoordinatorRegistry::GetOrCreate() call in PartyBotAI.c
 PartyBotAI.h relies on the existing forward declaration in PartyBotEngine.h; PartyBotAI.cpp includes PartyCoordinator.h explicitly for its implementation-time concrete uses. This change does not alter Group selection, Map-thread affinity, weak registry ownership, snapshots, listener binding, assignment, combat decisions or Bot lifecycle.
 
 Limit: PartyBotAI still retains shared_ptr<PartyCoordinator> for snapshot sampling, reservation terminal listeners and DecisionContext. This slice encapsulates shard acquisition; it does not yet detach Coordinator object ownership from Host or close the 31-touchpoint CBA-0 audit. Source-integrated; CI pending. The Architecture Gate remains OPEN.
+
+## 41. 2026-12-27 PT — PartySnapshotBuilder delegates Coordinator snapshot state to Engine (source-integrated; CI pending)
+
+PartySnapshotBuilder has been narrowed to an owning-Map Core capture/projector. It no longer imports PartyCoordinator.h, accepts PartyCoordinator&, or directly calls Coordinator cache, epoch, Heal reservation reconciliation, hostile ownership, formation or publication methods. It receives the retained shared shard handle only as a lifetime/identity credential and passes it with the exact Group/Map/instance key to value/cache APIs. Engine verifies registered pointer identity, owns freshness/epoch/invalidation, reconciles departed Heal reservations, and publishes the detached PartySnapshot after hostile/formation reconciliation.
+
+The pure Engine regression pins exact-shard cache freshness/epoch, stale-age behavior, wrong-handle rejection, reservation-change invalidation and fail-closed zero/missing/wrong-identity publication. check-source.sh requires the Host/Engine split and the focused regression.
+
+Limit: PartyBotAI still retains a shared Coordinator reference for reservation terminal-listener lifetime, detached encounter-view identity and DecisionContext/assignment orchestration. This slice moves snapshot-state ownership, not the complete concrete Coordinator handle out of Host. Source-integrated; CI pending. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.

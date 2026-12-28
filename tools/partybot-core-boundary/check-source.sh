@@ -8465,3 +8465,33 @@ if grep -Fq 'PartyCoordinatorRegistry::' <<<"$registry_host_block" ||
     exit 1
 fi
 echo "[CoreBoundary] PASS: production Host Coordinator shard acquisition is Engine-routed; exact-shard reuse/isolation and zero-Group rejection are covered."
+
+# Snapshot cache ownership belongs to PartyBotEngine. The Host builder may
+# inspect Core state and publish detached values, but cannot mutate Coordinator.
+party_snapshot_builder_header="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h"
+party_snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+party_snapshot_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+party_snapshot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+party_snapshot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+party_snapshot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+party_snapshot_builder_block="$(sed -n '/^PartySnapshot const\* PartySnapshotBuilder::GetOrBuild(/,/^}/p' "$party_snapshot_builder_source")"
+if grep -Fq 'Engine/PartyCoordinator.h' "$party_snapshot_builder_header" ||
+   grep -Fq 'PartyBotEngine::PartyCoordinator&' "$party_snapshot_builder_header" ||
+   grep -Fq 'coordinator.' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'PartyBotEngine::InvalidatePartyCoordinatorSnapshot(' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'PartyBotEngine::PublishPartyCoordinatorSnapshot(' <<<"$party_snapshot_builder_block" ||
+   ! grep -Fq 'm_partyCoordinator, m_partyCoordinatorGroupId,' "$party_snapshot_host_source" ||
+   ! grep -Fq 'PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(' "$party_snapshot_engine_header" ||
+   ! grep -Fq 'bool PublishPartyCoordinatorSnapshot(' "$party_snapshot_engine_header" ||
+   ! grep -Fq 'registered == expectedCoordinator' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'coordinator->ReconcileHostileAssignments(snapshot, nowMs);' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'coordinator->ReconcileFormationAssignments(snapshot);' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'void TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard()' "$party_snapshot_engine_tests" ||
+   ! grep -Fq 'TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard();' "$party_snapshot_engine_tests"; then
+    echo "::error::PartySnapshotBuilder must remain a Core-reading Host while Engine owns exact-shard snapshot cache, epoch, reservation reconciliation and publication."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartySnapshotBuilder only captures Core values; Engine owns exact-shard snapshot cache, epoch, Heal reconciliation and publication."

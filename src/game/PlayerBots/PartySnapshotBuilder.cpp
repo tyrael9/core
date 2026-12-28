@@ -1,4 +1,5 @@
 #include "PartySnapshotBuilder.h"
+#include "Engine/PartyBotEngine.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "Engine/HealingForecast.h"
 #include "CoreHealObservation.h"
@@ -364,13 +365,20 @@ void CaptureCoreDirectHealSpellProfiles(
         { return left.spellId < right.spellId; });
 }
 
-PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordinator& coordinator,
-                                                       std::uint32_t nowMs, std::uint32_t maxAgeMs)
+PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
+    Player* bot, std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
     // Reservation state must follow live Group membership even while the
     // value-only snapshot itself is still within its short cache window.
-    // GetOrBuild runs on the owning Map thread, so Coordinator mutation stays
-    // shard-confined and no Group/Player callback crosses into this state.
+    // The Host samples current Core GUIDs on the owning Map; Engine reconciles
+    // rows and cache state behind the exact shared shard handle.
+    if (!expectedCoordinator || !groupId || !bot || !bot->IsInWorld() ||
+        !bot->GetMap() || bot->GetMapId() != mapId ||
+        bot->GetInstanceId() != instanceId || !bot->GetGroup() ||
+        bot->GetGroup()->isBGGroup() || bot->GetGroup()->GetId() != groupId)
+        return nullptr;
     if (bot && bot->IsInWorld())
     {
         Group* const group = bot->GetGroup();
@@ -394,9 +402,8 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
                 currentMemberGuids.push_back(
                     member->GetObjectGuid().GetRawValue());
             }
-            if (coordinator.ReconcileHealReservationsForMembers(
-                    currentMemberGuids))
-                coordinator.InvalidateSnapshot();
+            PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(
+                expectedCoordinator, groupId, mapId, instanceId, currentMemberGuids);
         }
     }
 
@@ -426,7 +433,9 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
         }
     }
 
-    if (PartySnapshot const* cached = coordinator.GetSnapshotIfFresh(nowMs, maxAgeMs))
+    if (PartySnapshot const* cached =
+            PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
+                expectedCoordinator, groupId, mapId, instanceId, nowMs, maxAgeMs))
     {
         bool const rosterChanged =
             cached->groupIdentity != currentGroupIdentity ||
@@ -440,15 +449,20 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(Player* bot, PartyCoordina
                  currentGroupRaidObservation.epoch);
         if (!rosterChanged)
             return cached;
-        coordinator.InvalidateSnapshot();
+        PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
+            expectedCoordinator, groupId, mapId, instanceId);
     }
     PartySnapshot snapshot;
-    if (!Build(bot, snapshot, coordinator.NextSnapshotEpoch(), nowMs))
+    std::uint32_t const epoch =
+        PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(
+            expectedCoordinator, groupId, mapId, instanceId);
+    if (!epoch || !Build(bot, snapshot, epoch, nowMs) ||
+        !PartyBotEngine::PublishPartyCoordinatorSnapshot(
+            expectedCoordinator, groupId, mapId, instanceId,
+            std::move(snapshot), nowMs))
         return nullptr;
-    coordinator.ReconcileHostileAssignments(snapshot, nowMs);
-    coordinator.ReconcileFormationAssignments(snapshot);
-    coordinator.SetSnapshot(std::move(snapshot));
-    return coordinator.GetSnapshotIfFresh(nowMs, maxAgeMs);
+    return PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
+        expectedCoordinator, groupId, mapId, instanceId, nowMs, maxAgeMs);
 }
 
 bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,

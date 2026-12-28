@@ -67,6 +67,27 @@ GroupRaid::AuthorityResult ApplyGroupRaidOwnerAssignmentEvent(
 // Group zero (Battleground groups) fails closed and remains on the legacy path.
 std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
+// Snapshot construction stays in the owning-Map Host; cache/epoch/reconciliation
+// and publication of the detached value stay in Engine. The expected shared handle
+// pins the returned cache pointer and fences the exact registered shard.
+PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs);
+bool ReconcilePartyCoordinatorHealReservationsForMembers(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    std::vector<std::uint64_t> const& memberGuids);
+bool InvalidatePartyCoordinatorSnapshot(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
+std::uint32_t NextPartyCoordinatorSnapshotEpoch(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId);
+bool PublishPartyCoordinatorSnapshot(
+    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
+    PartySnapshot snapshot, std::uint32_t nowMs);
 bool NotifyTargetRemovedFromMap(std::uint32_t groupId, std::uint32_t mapId,
                                 std::uint32_t instanceId, std::uint64_t targetGuid);
 // A dead or departing party member releases target-side and owner-side rows in one exact shard.

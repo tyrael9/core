@@ -6691,7 +6691,9 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         m_partyCoordinatorGroupId, m_partyCoordinatorMapId,
         m_partyCoordinatorInstanceId, detailBudget, importantBudget, nowMs);
     PartyBotEngine::PartySnapshot const* snapshot =
-        PartyBotHost::PartySnapshotBuilder::GetOrBuild(me, *m_partyCoordinator, nowMs, 250);
+        PartyBotHost::PartySnapshotBuilder::GetOrBuild(
+            me, m_partyCoordinator, m_partyCoordinatorGroupId,
+            m_partyCoordinatorMapId, m_partyCoordinatorInstanceId, nowMs, 250);
     if (!snapshot)
     {
         setSimulatorStage(11u); // complete PartySnapshot unavailable

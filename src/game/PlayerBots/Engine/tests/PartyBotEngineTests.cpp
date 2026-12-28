@@ -6000,6 +6000,72 @@ void TestNotifyResurrectionReservationReleasedOnlyCleansExactShard()
 }
 
 
+void TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard()
+{
+    std::uint32_t const groupId = 900201u;
+    std::uint32_t const otherGroupId = 900202u;
+    std::uint32_t const mapId = 101u;
+    std::uint32_t const otherMapId = 102u;
+    std::uint32_t const instanceId = 201u;
+    std::uint32_t const otherInstanceId = 202u;
+    Guid const ownerGuid = 994101u;
+    Guid const departedTargetGuid = 994102u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherMap =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, otherMapId, instanceId);
+    std::shared_ptr<PartyCoordinator> otherInstance =
+        PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, otherInstanceId);
+    std::shared_ptr<PartyCoordinator> otherGroup =
+        PartyCoordinatorRegistry::GetOrCreate(otherGroupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> stale = std::make_shared<PartyCoordinator>();
+    assert(exact && otherMap && otherInstance && otherGroup);
+    assert(!GetPartyCoordinatorSnapshotIfFresh(exact, groupId, mapId, instanceId, 1000u, 250u));
+
+    std::uint32_t const epoch = NextPartyCoordinatorSnapshotEpoch(exact, groupId, mapId, instanceId);
+    assert(epoch == 1u);
+    PartySnapshot snapshot;
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    snapshot.epoch = epoch;
+    snapshot.capturedAtMs = 1000u;
+    PartyMemberSnapshot member;
+    member.guid = ownerGuid;
+    member.online = true;
+    snapshot.members.push_back(member);
+    assert(PublishPartyCoordinatorSnapshot(exact, groupId, mapId, instanceId, snapshot, 1000u));
+    PartySnapshot const* cached =
+        GetPartyCoordinatorSnapshotIfFresh(exact, groupId, mapId, instanceId, 1250u, 250u);
+    assert(cached && cached->epoch == epoch && cached->members.size() == 1u);
+    assert(!GetPartyCoordinatorSnapshotIfFresh(exact, groupId, mapId, instanceId, 1251u, 250u));
+    assert(!GetPartyCoordinatorSnapshotIfFresh(stale, groupId, mapId, instanceId, 1000u, 250u));
+
+    Reservation heal;
+    heal.type = ReservationType::Heal;
+    heal.targetGuid = departedTargetGuid;
+    heal.ownerGuid = ownerGuid;
+    heal.expiresAtMs = 5000u;
+    heal.amount = 30u;
+    heal.spellId = 2050u;
+    heal.actionId = exact->NextActionId();
+    assert(heal.actionId && exact->TryReserve(heal, 1000u));
+    std::vector<std::uint64_t> const currentMembers = {ownerGuid};
+    assert(ReconcilePartyCoordinatorHealReservationsForMembers(exact, groupId, mapId, instanceId, currentMembers));
+    assert(exact->GetReservations().empty());
+    assert(!GetPartyCoordinatorSnapshotIfFresh(exact, groupId, mapId, instanceId, 1000u, 250u));
+
+    assert(!NextPartyCoordinatorSnapshotEpoch(stale, groupId, mapId, instanceId));
+    assert(!NextPartyCoordinatorSnapshotEpoch(exact, 0u, mapId, instanceId));
+    assert(!InvalidatePartyCoordinatorSnapshot(exact, 0u, mapId, instanceId));
+    assert(!PublishPartyCoordinatorSnapshot(exact, 0u, mapId, instanceId, snapshot, 1000u));
+    PartySnapshot wrongIdentity = snapshot;
+    wrongIdentity.groupId = otherGroupId;
+    assert(!PublishPartyCoordinatorSnapshot(exact, groupId, mapId, instanceId, wrongIdentity, 1000u));
+    assert(!PublishPartyCoordinatorSnapshot(exact, groupId, otherMapId, instanceId, snapshot, 1000u));
+    assert(!PublishPartyCoordinatorSnapshot(exact, groupId, mapId, otherInstanceId, snapshot, 1000u));
+}
 void TestConfigureAndPrunePartyCoordinatorUsesExactShard()
 {
     std::uint32_t const groupId = 900141u;
@@ -17828,6 +17894,7 @@ int main() {
     TestPartyMemberUnavailableNotificationCleansBothRolesOnExactShard();
     TestNotifyPartyCoordinatorOwnerReleasedOnlyCleansOwnerRowsOnExactShard();
     TestNotifyResurrectionReservationReleasedOnlyCleansExactShard();
+    TestPartyCoordinatorSnapshotStateIsEngineOwnedAndExactShard();
     TestConfigureAndPrunePartyCoordinatorUsesExactShard();
     TestObservePartyCoordinatorEncounterUsesExactShard();
     TestClosePartyCoordinatorEncounterUsesExactShard();

@@ -197,6 +197,7 @@ set (game_SRCS
     PlayerBots/Engine/DecisionTrace.cpp
     PlayerBots/Engine/PartyCoordinator.cpp
     PlayerBots/Engine/PartyBotEngine.cpp
+    PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp
     PlayerBots/Engine/GroupRaidWorldCoordinator.cpp
     PlayerBots/Engine/ObservedDamageNotification.cpp
     PlayerBots/Engine/ProductionStrategies.cpp

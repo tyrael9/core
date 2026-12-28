@@ -7381,7 +7381,7 @@ owner_inflight_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult P
 owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    struct OwnerHealCorePreflightResult/p' "$partybot_ai_source")"
 owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
-owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
    grep -Fq 'for (GroupRaidObservationMember const& member : currentObservation.members)' <<<"$addressed_owner_receipt_block" ||
@@ -8800,7 +8800,7 @@ echo "[CoreBoundary] PASS: PartyBotAI no longer includes or names the concrete P
 # Owner-receipt registry reads are compiled behind the Engine translation unit.
 # The Host sees copied values and a narrow call contract, not registry headers.
 owner_receipt_api_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
-owner_receipt_api_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_receipt_api_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
 owner_receipt_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 owner_receipt_registry_test="$(sed -n '/^void TestEngineOwnsGroupRaidOwnerAssignmentEventMutation()/,/^}/p' "$owner_receipt_test_source")"
@@ -8851,7 +8851,7 @@ echo "[CoreBoundary] PASS: owner-receipt helper includes only shared assignment 
 # Owner-receipt value predicates and evidence projection are compiled Engine operations.
 # Host translation units consume detached value APIs, not inline policy implementations.
 owner_receipt_helper_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
-owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
 owner_receipt_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHealReceiptSnapshotEvidence|OwnerAddOwnershipSnapshotEvidence)[[:space:]]+(IsCurrentOwnerAssignmentReceipt|HasCompleteGroupRaidOwnerReceiptSnapshot|BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence|CopyUniqueGroupRaidObservationMember|BuildOwnerHealReceiptSnapshotEvidence|BuildOwnerAddOwnershipSnapshotEvidence|CopyCurrentGroupRaidOwnerObservation)' "$owner_receipt_helper_header" ||
@@ -8881,3 +8881,24 @@ if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHea
     exit 1
 fi
 echo "[CoreBoundary] PASS: owner-receipt value predicates and snapshot evidence projections are compiled Engine functions, not inline Host-visible implementations."
+
+ 
+# Owner Receipt is a dedicated compiled Engine module, not part of the generic
+# PartyBotEngine translation unit. Both production and pure-test builds must
+# compile the module so declarations cannot silently become link-only dead code.
+owner_receipt_module_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
+generic_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+game_source_list="$ROOT/src/game/CMakeLists.txt"
+pure_engine_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
+if ! grep -Fq 'PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp' "$game_source_list" ||
+   ! grep -Fq 'Engine/GroupRaidOwnerReceiptEngine.cpp' "$pure_engine_runner" ||
+   ! grep -Fq 'bool CopyCurrentGroupRaidOwnerReceiptObservations(' "$owner_receipt_module_source" ||
+   ! grep -Fq 'bool CopyPendingGroupRaidAssignmentsForOwner(' "$owner_receipt_module_source" ||
+   ! grep -Fq 'bool CopyInFlightGroupRaidAssignmentsForOwner(' "$owner_receipt_module_source" ||
+   ! grep -Fq 'BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_module_source" ||
+   ! grep -Fq 'BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_module_source" ||
+   grep -Eq '^(bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHealReceiptSnapshotEvidence|OwnerAddOwnershipSnapshotEvidence)[[:space:]]+(IsCurrentOwnerAssignmentReceipt|HasCompleteGroupRaidOwnerReceiptSnapshot|BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence|CopyUniqueGroupRaidObservationMember|BuildOwnerHealReceiptSnapshotEvidence|BuildOwnerAddOwnershipSnapshotEvidence|CopyCurrentGroupRaidOwnerObservation|CopyCurrentGroupRaidOwnerReceiptObservations|CopyPendingGroupRaidAssignmentsForOwner|CopyInFlightGroupRaidAssignmentsForOwner)\(' "$generic_engine_source"; then
+    echo "::error::Owner Receipt must be compiled as its own Engine module and included by production and pure-test builds."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Owner Receipt implementation is isolated in its dedicated Engine translation unit and compiled by both build paths."

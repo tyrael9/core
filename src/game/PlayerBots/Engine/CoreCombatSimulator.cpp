@@ -41203,6 +41203,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
     bool castAccepted = false;
     bool castStillPendingAfterObservation = false;
     ObjectGuid f62bTargetGuidBeforeEngineCast;
+    ObjectGuid f62bTargetGuidAfterEngineCast;
     bool directControlHostileCreated = false;
     bool directControlThreatSeeded = false;
     bool directControlCastAccepted = false;
@@ -42273,6 +42274,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
                 }
                 castStillPendingAfterObservation =
                     tank->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
+                f62bTargetGuidAfterEngineCast = tank->GetTargetGuid();
 
                 targetSwitched = castAccepted &&
                     hostile.creature->SelectHostileTarget() &&
@@ -42357,7 +42359,7 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         }
     }
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
-        "[PartyBotSimulator] F62b direct CastSpell control: created=%u seeded=%u accepted=%u castResult=%u victimSwitched=%u auraApplied=%u cleanup=%u preEngineTarget=%llu finalTarget=%llu.",
+        "[PartyBotSimulator] F62b direct CastSpell control: created=%u seeded=%u accepted=%u castResult=%u victimSwitched=%u auraApplied=%u cleanup=%u preEngineTarget=%llu postEngineTarget=%llu finalTarget=%llu.",
         directControlHostileCreated ? 1u : 0u,
         directControlThreatSeeded ? 1u : 0u,
         directControlCastAccepted ? 1u : 0u,
@@ -42367,6 +42369,8 @@ bool RunEngineCoreWarriorTauntEngineActionSmokeTest(
         directControlCleaned ? 1u : 0u,
         static_cast<unsigned long long>(
             f62bTargetGuidBeforeEngineCast.GetRawValue()),
+        static_cast<unsigned long long>(
+            f62bTargetGuidAfterEngineCast.GetRawValue()),
         static_cast<unsigned long long>(
             tank ? tank->GetTargetGuid().GetRawValue() : 0u));
 

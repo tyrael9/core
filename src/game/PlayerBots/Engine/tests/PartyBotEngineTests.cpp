@@ -3545,7 +3545,7 @@ void TestCoreSpellSuccessReleasesAndExecutesBoundedContinuation()
 
     ActionCandidate const parent = MakeContinuationParent();
     ActionCandidate const continuation = MakeContinuationCandidate();
-    assert(engine.QueueActionContinuation(f.context, parent, continuation, 1500) ==
+    assert(engine.QueueActionContinuation(MakeCurrentContinuationTestContext(f), parent, continuation, 1500) ==
            ActionContinuationEnqueueResult::Queued);
     assert(engine.GetPendingContinuationCount() == 1);
     assert(engine.GetPendingActionCount() == 0);
@@ -3584,7 +3584,7 @@ void TestFailedInterruptedAndMismatchedTerminalsNeverReleaseContinuations()
         assert(engine.RegisterAction(child));
         ActionCandidate const parent = MakeContinuationParent();
         assert(engine.QueueActionContinuation(
-            f.context, parent, MakeContinuationCandidate(), 1500) ==
+            MakeCurrentContinuationTestContext(f), parent, MakeContinuationCandidate(), 1500) ==
             ActionContinuationEnqueueResult::Queued);
         CoreSpellTerminalEvent terminal;
         terminal.actionId = parent.actionId;
@@ -3609,7 +3609,7 @@ void TestFailedInterruptedAndMismatchedTerminalsNeverReleaseContinuations()
     assert(engine.RegisterAction(child));
     ActionCandidate const parent = MakeContinuationParent();
     assert(engine.QueueActionContinuation(
-        f.context, parent, MakeContinuationCandidate(), 1500) ==
+        MakeCurrentContinuationTestContext(f), parent, MakeContinuationCandidate(), 1500) ==
         ActionContinuationEnqueueResult::Queued);
     CoreSpellTerminalEvent mismatched;
     mismatched.actionId = parent.actionId;
@@ -3634,7 +3634,7 @@ void TestContinuationExpiryEncounterIsolationCapacityAndLateTerminalRace()
         assert(engine.RegisterAction(child));
         ActionCandidate const parent = MakeContinuationParent();
         assert(engine.QueueActionContinuation(
-            f.context, parent, MakeContinuationCandidate(), 100) ==
+            MakeCurrentContinuationTestContext(f), parent, MakeContinuationCandidate(), 100) ==
             ActionContinuationEnqueueResult::Queued);
         CoreSpellTerminalEvent expired;
         expired.actionId = parent.actionId;
@@ -3657,7 +3657,7 @@ void TestContinuationExpiryEncounterIsolationCapacityAndLateTerminalRace()
         assert(engine.RegisterAction(child));
         ActionCandidate const parent = MakeContinuationParent();
         assert(engine.QueueActionContinuation(
-            f.context, parent, MakeContinuationCandidate(), 1000) ==
+            MakeCurrentContinuationTestContext(f), parent, MakeContinuationCandidate(), 1000) ==
             ActionContinuationEnqueueResult::Queued);
         CoreSpellTerminalEvent foreign;
         foreign.actionId = parent.actionId;
@@ -3681,7 +3681,7 @@ void TestContinuationExpiryEncounterIsolationCapacityAndLateTerminalRace()
         child->pendingLifetimeMs = 2000;
         assert(engine.RegisterAction(child));
         assert(engine.QueueActionContinuation(
-            f.context, MakeContinuationParent(500), MakeContinuationCandidate(), 100) ==
+            MakeCurrentContinuationTestContext(f), MakeContinuationParent(500), MakeContinuationCandidate(), 100) ==
             ActionContinuationEnqueueResult::Queued);
         DecisionContext afterExpiry(f.snapshot, f.bot, f.coordinator, 1100);
         PendingActionDispatchSummary const pruned = engine.ExecutePendingActions(afterExpiry);
@@ -3725,15 +3725,15 @@ void TestContinuationExpiryEncounterIsolationCapacityAndLateTerminalRace()
         for (ActionId id = 1; id <= ActionContinuationQueue::Capacity; ++id) {
             ActionCandidate parent = MakeContinuationParent(id);
             assert(engine.QueueActionContinuation(
-                f.context, parent, continuation, 4000) ==
+                MakeCurrentContinuationTestContext(f), parent, continuation, 4000) ==
                 ActionContinuationEnqueueResult::Queued);
         }
         assert(engine.GetPendingContinuationCount() == ActionContinuationQueue::Capacity);
         assert(engine.QueueActionContinuation(
-            f.context, MakeContinuationParent(33), continuation, 4000) ==
+            MakeCurrentContinuationTestContext(f), MakeContinuationParent(33), continuation, 4000) ==
             ActionContinuationEnqueueResult::Full);
         assert(engine.QueueActionContinuation(
-            f.context, MakeContinuationParent(1), continuation, 4000) ==
+            MakeCurrentContinuationTestContext(f), MakeContinuationParent(1), continuation, 4000) ==
             ActionContinuationEnqueueResult::DuplicateParent);
     }
 
@@ -3904,6 +3904,7 @@ void TestActionResultAndCoreSpellPrerequisitesAreDistinctAndAnded()
 {
     Fixture f;
     BeginContinuationTestEncounter(f);
+    DecisionContext activeContext = MakeCurrentContinuationTestContext(f);
     PartyBotEngine::PartyBotEngine engine;
     auto child = std::make_shared<TestAction>("mixed_result_and_spell_child");
     child->pendingLifetimeMs = 2000;
@@ -3923,9 +3924,9 @@ void TestActionResultAndCoreSpellPrerequisitesAreDistinctAndAnded()
     strategy->AddTrigger(trigger);
     engine.AddStrategy(strategy);
 
-    DecisionReport report = engine.Evaluate(f.context);
+    DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(f.context, report);
+    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
     ActionId const parentActionId =
         report.candidates[report.selectedIndices[0]].actionId;
     assert(parentActionId != 0);
@@ -3958,6 +3959,7 @@ void TestLateActionResultDependencyRegistrationUsesRecentEventHistory()
 {
     Fixture f;
     BeginContinuationTestEncounter(f);
+    DecisionContext activeContext = MakeCurrentContinuationTestContext(f);
     PartyBotEngine::PartyBotEngine engine;
     auto parent = std::make_shared<TestAction>("late_action_result_parent");
     auto child = std::make_shared<TestAction>("late_action_result_child");
@@ -3973,9 +3975,9 @@ void TestLateActionResultDependencyRegistrationUsesRecentEventHistory()
     strategy->AddTrigger(trigger);
     engine.AddStrategy(strategy);
 
-    DecisionReport report = engine.Evaluate(f.context);
+    DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(f.context, report);
+    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
     ActionId const parentActionId = report.candidates[report.selectedIndices[0]].actionId;
     assert(parentActionId != 0);
 
@@ -4100,7 +4102,7 @@ void TestPointMovementTerminalDependencyUsesCorrelationStatusAndHistory()
         ActionCandidate continuation = Candidate(
             "movement_interrupted_followup", 25.0f, ActionChannel::Utility);
         continuation.finalPriority = 25.0f;
-        assert(engine.QueueActionDependency(f.context, request, continuation) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, continuation) ==
                ActionContinuationEnqueueResult::Queued);
 
         PointMovementTerminalEvent interrupted;
@@ -4140,7 +4142,7 @@ void TestPointMovementTerminalDependencyUsesCorrelationStatusAndHistory()
         ActionCandidate continuation = Candidate(
             "movement_failed_arrival_followup", 25.0f, ActionChannel::Utility);
         continuation.finalPriority = 25.0f;
-        assert(engine.QueueActionDependency(f.context, request, continuation) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, continuation) ==
                ActionContinuationEnqueueResult::Queued);
 
         PointMovementTerminalEvent failedArrival;
@@ -4226,7 +4228,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
         ActionCandidate continuation = Candidate(
             "item_use_failure_followup", 25.0f, ActionChannel::Utility);
         continuation.finalPriority = 25.0f;
-        assert(engine.QueueActionDependency(f.context, request, continuation) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, continuation) ==
                ActionContinuationEnqueueResult::Queued);
         assert(engine.GetPendingContinuationCount() == 1);
 
@@ -4278,7 +4280,7 @@ void TestItemUseTerminalDependencyUsesCorrelationStatusAndHistory()
             "item_use_queued_success_followup", 25.0f, ActionChannel::Utility);
         continuation.finalPriority = 25.0f;
 
-        assert(engine.QueueActionDependency(f.context, request, continuation) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, continuation) ==
                ActionContinuationEnqueueResult::Queued);
         assert(engine.GetPendingContinuationCount() == 1);
         assert(engine.GetPendingActionCount() == 0);
@@ -4305,6 +4307,7 @@ void TestFailedActionResultRejectsMixedDependency()
 {
     Fixture f;
     BeginContinuationTestEncounter(f);
+    DecisionContext activeContext = MakeCurrentContinuationTestContext(f);
     PartyBotEngine::PartyBotEngine engine;
     auto child = std::make_shared<TestAction>("failed_action_result_child");
     child->pendingLifetimeMs = 2000;
@@ -4325,9 +4328,9 @@ void TestFailedActionResultRejectsMixedDependency()
     strategy->AddTrigger(trigger);
     engine.AddStrategy(strategy);
 
-    DecisionReport report = engine.Evaluate(f.context);
+    DecisionReport report = engine.Evaluate(activeContext);
     assert(report.selectedIndices.size() == 1);
-    engine.ExecuteSelected(f.context, report);
+    engine.ExecuteSelected(MakeCurrentContinuationTestContext(f), report);
     assert(enqueueResult == ActionContinuationEnqueueResult::Queued);
     assert(report.candidates[report.selectedIndices[0]].actionResult == ActionResult::Failed);
     // A failed synchronous adapter result rejects the ActionResult branch;
@@ -4367,7 +4370,7 @@ void TestActionDependenciesRequireAllAndPrerequisites()
     request.prerequisites.push_back(MakePrerequisite(
         1002, encounterId, 23, 2061, CoreSpellTerminalStatus::Succeeded));
 
-    assert(engine.QueueActionDependency(f.context, request, candidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, candidate) ==
            ActionContinuationEnqueueResult::Queued);
     assert(engine.GetPendingContinuationCount() == 1);
 
@@ -4586,7 +4589,7 @@ void TestAlternativeDependencyKeepsRejectedBranchUntilGroupResolution()
     eligibleCandidate.finalPriority = 10.0f;
     rejectedCandidate.finalPriority = 100.0f;
 
-    assert(engine.QueueActionDependency(f.context, eligibleRequest, eligibleCandidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), eligibleRequest, eligibleCandidate) ==
            ActionContinuationEnqueueResult::Queued);
 
     CoreSpellTerminalEvent succeeded;
@@ -4633,7 +4636,7 @@ void TestActionDependenciesRejectFailedAndInvalidAndPrerequisites()
         1101, encounterId, 22, 2050, CoreSpellTerminalStatus::Succeeded));
     request.prerequisites.push_back(MakePrerequisite(
         1102, encounterId, 23, 2061, CoreSpellTerminalStatus::Succeeded));
-    assert(engine.QueueActionDependency(f.context, request, candidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), request, candidate) ==
            ActionContinuationEnqueueResult::Queued);
 
     CoreSpellTerminalEvent success;
@@ -4663,13 +4666,13 @@ void TestActionDependenciesRejectFailedAndInvalidAndPrerequisites()
         1000, MakePrerequisite(1201, encounterId, 22, 2050,
                                CoreSpellTerminalStatus::Succeeded));
     duplicate.prerequisites.push_back(duplicate.prerequisites[0]);
-    assert(engine.QueueActionDependency(f.context, duplicate, candidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), duplicate, candidate) ==
            ActionContinuationEnqueueResult::Invalid);
 
     ActionDependencyRequest wrongEncounter = MakeDependencyRequest(
         1000, MakePrerequisite(1202, encounterId + 1, 22, 2050,
                                CoreSpellTerminalStatus::Succeeded));
-    assert(engine.QueueActionDependency(f.context, wrongEncounter, candidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), wrongEncounter, candidate) ==
            ActionContinuationEnqueueResult::ParentEncounterInactive);
 }
 
@@ -4702,7 +4705,7 @@ void TestActionAlternativeGroupsWaitForAllBranchesAndChoosePriority()
         "alternative_higher", 30.0f, ActionChannel::Utility);
     higherCandidate.finalPriority = 30.0f;
 
-    assert(engine.QueueActionDependency(f.context, lowerRequest, lowerCandidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), lowerRequest, lowerCandidate) ==
            ActionContinuationEnqueueResult::Queued);
     CoreSpellTerminalEvent terminal;
     terminal.actionId = parent.actionId;
@@ -4718,7 +4721,7 @@ void TestActionAlternativeGroupsWaitForAllBranchesAndChoosePriority()
 
     // The second branch is registered after the Core terminal. Its prereq is
     // seeded from the recent-terminal ledger and the group resolves atomically.
-    assert(engine.QueueActionDependency(f.context, higherRequest, higherCandidate) ==
+    assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), higherRequest, higherCandidate) ==
            ActionContinuationEnqueueResult::ReleasedImmediately);
     assert(engine.GetPendingContinuationCount() == 0);
     assert(engine.GetPendingActionCount() == 1);
@@ -4765,9 +4768,9 @@ void TestActionAlternativeGroupsUseFifoForPriorityTiesAndCancelOnExpiry()
             "alternative_second", 20.0f, ActionChannel::Utility);
         firstCandidate.finalPriority = secondCandidate.finalPriority = 20.0f;
 
-        assert(engine.QueueActionDependency(f.context, firstRequest, firstCandidate) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), firstRequest, firstCandidate) ==
                ActionContinuationEnqueueResult::Queued);
-        assert(engine.QueueActionDependency(f.context, secondRequest, secondCandidate) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), secondRequest, secondCandidate) ==
                ActionContinuationEnqueueResult::Queued);
         CoreSpellTerminalEvent terminal;
         terminal.actionId = parent.actionId;
@@ -4808,9 +4811,9 @@ void TestActionAlternativeGroupsUseFifoForPriorityTiesAndCancelOnExpiry()
             "expired_alternative_second", 10.0f, ActionChannel::Utility);
         firstCandidate.finalPriority = 20.0f;
         secondCandidate.finalPriority = 10.0f;
-        assert(engine.QueueActionDependency(f.context, firstRequest, firstCandidate) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), firstRequest, firstCandidate) ==
                ActionContinuationEnqueueResult::Queued);
-        assert(engine.QueueActionDependency(f.context, secondRequest, secondCandidate) ==
+        assert(engine.QueueActionDependency(MakeCurrentContinuationTestContext(f), secondRequest, secondCandidate) ==
                ActionContinuationEnqueueResult::Queued);
         DecisionContext expiryTick(f.snapshot, f.bot, f.coordinator, 1100);
         PendingActionDispatchSummary const pruned = engine.ExecutePendingActions(expiryTick);
@@ -4880,7 +4883,7 @@ void TestReadyContinuationRetriesAfterPendingQueueBackpressure()
         ActionCandidate candidate = Candidate(
             name, static_cast<float>(i + 1), ActionChannel::Utility);
         candidate.finalPriority = static_cast<float>(i + 1);
-        assert(engine.QueuePendingAction(f.context, candidate) ==
+        assert(engine.QueuePendingAction(MakeCurrentContinuationTestContext(f), candidate) ==
                PendingActionEnqueueResult::Queued);
     }
     assert(engine.GetPendingActionCount() == PendingActionQueue::Capacity);

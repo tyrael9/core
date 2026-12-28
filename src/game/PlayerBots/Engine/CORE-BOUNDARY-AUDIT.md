@@ -704,7 +704,7 @@ This accepts only the bounded Host include/value-constant boundary. The 31 seman
 
 ## 47. 2026-12-28 PT — owner-receipt registry reads compiled behind Engine API (Trusted runtime pending)
 
-`GroupRaidOwnerReceiptEngine.h` no longer includes `GroupRosterRegistry.h` or `GroupRaidObservationRegistry.h`, and its three registry-backed owner-receipt functions are declarations only. `PartyBotEngine.cpp` owns the implementations and their registry dependencies. Host code continues to receive copied Group/Raid observation and authorized-assignment values; it has no direct registry access. The pure detached-evidence helpers remain value-only and unchanged.
+`GroupRaidOwnerReceiptEngine.h` no longer directly includes `GroupRosterRegistry.h` or `GroupRaidObservationRegistry.h`, and its three registry-backed owner-receipt functions are declarations only. `PartyBotEngine.cpp` owns their lookup implementations and explicitly includes the roster/observation registry headers. `GroupRaidAssignmentAuthority.h` remains included for shared authority contract types and still declares the authority registry type; the Host does not call it, because the lookup wrappers are out of line. Host code continues to receive copied Group/Raid observation and authorized-assignment values, not registry handles. The pure detached-evidence helpers remain value-only and unchanged.
 
 The source ratchet forbids registry includes/inline definitions in the helper header, requires out-of-line functions and registry includes in `PartyBotEngine.cpp`, and forbids direct registry references from `PartyBotAI.cpp`. The exact stale Group and stale epoch regression assertions preserve failure stages 4 and 5; the current successful query remains stage 6.
 

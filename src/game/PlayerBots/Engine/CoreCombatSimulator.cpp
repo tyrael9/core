@@ -94,6 +94,7 @@
 #include "Server/Packet.h"
 #include "Server/Packets/Misc.h"
 #include "Server/WorldSession.h"
+#include "Server/WorldLifecycleService.h"
 #include "Server/WorldSocket.h"
 #include "PacketBroadcast/PlayerBroadcaster.h"
 #include "IO/Context/IoContext.h"
@@ -49709,8 +49710,53 @@ bool RunTemporaryPartyBotSpawnLifecycleSmokeTest(Map& map)
     return passed;
 }
 
+bool RunWorldLifecycleServiceContractSmokeTest()
+{
+    // A completely optional host may ignore every lifecycle notification.
+    WorldLifecycleService noOpService;
+    noOpService.OnWorldConfigLoaded();
+    noOpService.OnWorldDataLoaded();
+    noOpService.OnWorldUpdate(1u);
+    noOpService.OnWorldShutdown();
+
+    // A different in-process consumer may subscribe to only one boundary.
+    class UpdateOnlyLifecycleProbe final : public WorldLifecycleService
+    {
+    public:
+        void OnWorldUpdate(std::uint32_t diff) override
+        {
+            ++updateCount;
+            lastDiff = diff;
+        }
+
+        std::uint32_t updateCount = 0;
+        std::uint32_t lastDiff = 0;
+    };
+
+    UpdateOnlyLifecycleProbe partialService;
+    partialService.OnWorldConfigLoaded();
+    partialService.OnWorldDataLoaded();
+    partialService.OnWorldUpdate(37u);
+    partialService.OnWorldShutdown();
+
+    bool const passed = partialService.updateCount == 1 &&
+        partialService.lastDiff == 37u;
+    sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+             "[PartyBotSimulator] World lifecycle optional callbacks: noOpBase=1 partialUpdate=%u diff=%u.",
+             partialService.updateCount == 1 ? 1u : 0u,
+             static_cast<unsigned>(partialService.lastDiff));
+    return passed;
+}
+
 bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
 {
+    if (!RunWorldLifecycleServiceContractSmokeTest())
+    {
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "[PartyBotSimulator] Optional World lifecycle callback contract fixture failed.");
+        return false;
+    }
+
     if (!RunPopulateAreaMapBindingSmokeTest())
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

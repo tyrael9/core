@@ -8499,11 +8499,16 @@ registry_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 registry_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 registry_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 registry_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$registry_host_source")"
+registry_lease_engine_block="$(sed -n '/^PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(/,/^}/p' "$registry_engine_source")"
 registry_engine_block="$(sed -n '/^std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(/,/^}/p' "$registry_engine_source")"
 if grep -Fq 'PartyCoordinatorRegistry::' <<<"$registry_host_block" ||
-   [[ "$(grep -Fc 'PartyBotEngine::GetOrCreatePartyCoordinator(' <<<"$registry_host_block" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'PartyBotEngine::GetOrCreatePartyCoordinatorLease(' <<<"$registry_host_block" || true)" != "1" ]] ||
+   grep -Fq 'PartyBotEngine::GetOrCreatePartyCoordinator(' <<<"$registry_host_block" ||
    grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_header" ||
    ! grep -Fq '#include "Engine/PartyCoordinator.h"' "$registry_host_source" ||
+   ! grep -Fq 'PartyCoordinatorLease GetOrCreatePartyCoordinatorLease(' "$registry_engine_header" ||
+   ! grep -Fq 'return PartyCoordinatorLease(' <<<"$registry_lease_engine_block" ||
+   ! grep -Fq 'GetOrCreatePartyCoordinator(groupId, mapId, instanceId)' <<<"$registry_lease_engine_block" ||
    ! grep -Fq 'std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(' "$registry_engine_header" ||
    ! grep -Fq 'if (!groupId)' <<<"$registry_engine_block" ||
    ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId)' <<<"$registry_engine_block" ||

@@ -8146,15 +8146,17 @@ if ! grep -Fq 'std::map<std::tuple<uint64, uint64, bool>, PendingCastTraceCorrel
    ! grep -Fq 'mapBindingGeneration = 0;' "$cast_trace_header" ||
    ! grep -Fq 'CapturePendingCastTraceCorrelation(PendingCastTraceCorrelation& correlation);' "$cast_trace_header" ||
    ! grep -Fq 'CapturePendingCastTraceCorrelation(pendingTrace->second);' <<<"$cast_trace_prepare_block" ||
-   ! grep -Fq 'traceCoordinator = pendingTrace.coordinator;' <<<"$cast_trace_finish_block" ||
+   ! grep -Fq 'coordinatorIncarnationId = 0;' "$cast_trace_header" ||
+   ! grep -Fq 'traceCoordinatorIncarnationId = pendingTrace.coordinatorIncarnationId;' <<<"$cast_trace_finish_block" ||
+   ! grep -Fq 'GetPartyCoordinatorIncarnationId(' <<<"$cast_trace_finish_block" ||
    ! grep -Fq 'me->GetMapBindingGeneration() != traceMapBindingGeneration' <<<"$cast_trace_finish_block" ||
    grep -Fq '!m_partyCoordinator || !m_partyCoordinatorGroupId' <<<"$cast_trace_finish_block" ||
    ! grep -Fq 'std::make_tuple(event.encounterId, event.actionId, true)' "$cast_trace_host" ||
    ! grep -Fq 'it != m_pendingCastTraceCorrelations.end() && !it->second.spellBound' <<<"$cast_trace_clear_block"; then
-    echo "::error::Delayed Core cast terminal trace must retain an exact per-action Coordinator/shard snapshot and reject stale Map bindings."
+    echo "::error::Delayed Core cast terminal trace must retain an exact per-action Coordinator incarnation/shard identity and reject stale Coordinator recreation and Map bindings."
     exit 1
 fi
-echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains keyed prepare-time Coordinator/shard and is Map-binding fenced."
+echo "[CoreBoundary] PASS: delayed Core cast terminal trace retains keyed prepare-time Coordinator incarnation/shard and is Map-binding plus shard-incarnation fenced."
 
 # A new synchronous cast attempt may retire only its own unbound attempt; it
 # must not clear an earlier root Spell awaiting its asynchronous Core terminal.

@@ -40267,6 +40267,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 actionRuntime->m_partyCoordinatorMapId;
             uint32 const previousCoordinatorInstanceId =
                 actionRuntime->m_partyCoordinatorInstanceId;
+            uint64 const previousCoordinatorIncarnationId =
+                actionRuntime->m_partyCoordinatorIncarnationId;
             std::shared_ptr<PartyCoordinator> f66mCoordinator =
                 PartyCoordinatorRegistry::GetOrCreate(
                     group->GetId(), map.GetId(), map.GetInstanceId());
@@ -40274,6 +40276,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             actionRuntime->m_partyCoordinatorGroupId = group->GetId();
             actionRuntime->m_partyCoordinatorMapId = map.GetId();
             actionRuntime->m_partyCoordinatorInstanceId = map.GetInstanceId();
+            actionRuntime->m_partyCoordinatorIncarnationId =
+                PartyBotEngine::GetPartyCoordinatorIncarnationId(
+                    group->GetId(), map.GetId(), map.GetInstanceId());
             std::shared_ptr<ControlReservationTerminalListener> controlListener =
                 actionRuntime->m_controlReservationTerminalListener;
             if (!controlListener)
@@ -40570,6 +40575,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 previousCoordinatorMapId;
             actionRuntime->m_partyCoordinatorInstanceId =
                 previousCoordinatorInstanceId;
+            actionRuntime->m_partyCoordinatorIncarnationId =
+                previousCoordinatorIncarnationId;
         }
         if (bot)
             bot->SetAI(f66mPreviousBotAI);
@@ -45168,6 +45175,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         f66jAI->m_partyCoordinatorGroupId = f66jGroup->GetId();
         f66jAI->m_partyCoordinatorMapId = map.GetId();
         f66jAI->m_partyCoordinatorInstanceId = map.GetInstanceId();
+        f66jAI->m_partyCoordinatorIncarnationId =
+            PartyBotEngine::GetPartyCoordinatorIncarnationId(
+                f66jGroup->GetId(), map.GetId(), map.GetInstanceId());
         bool const f66jCoordinatorRegistered =
             f66jAI->m_partyCoordinator &&
             PartyCoordinatorRegistry::GetExisting(

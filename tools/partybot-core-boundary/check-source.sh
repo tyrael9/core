@@ -3447,7 +3447,12 @@ if ! grep -Fq "OwnsPointMovementRequest(" "$command_runtime" ||
    grep -nE 'CoreCommandContext|GetCoreCommandContext' "$stop_point_action" ||
    grep -nE 'CoreCommandContext|context\.|CoreCommandCoordinator' <<<"$production_stop_point_block" ||
    grep -nE 'CoreCommandContext|context\.' <<<"$runtime_stop_point_block" ||
-   ! grep -Fq "m_partyCoordinator->GetEncounterId()" <<<"$production_stop_point_block" ||
+   ! grep -Fq "PartyBotEngine::GetPartyCoordinatorEncounterView(" <<<"$production_stop_point_block" ||
+   ! grep -Fq "encounter.encounterId != identity.encounterId" <<<"$production_stop_point_block" ||
+   ! grep -Fq "encounter.groupId != m_partyCoordinatorGroupId" <<<"$production_stop_point_block" ||
+   ! grep -Fq "encounter.mapId != identity.encounterMapId" <<<"$production_stop_point_block" ||
+   ! grep -Fq "encounter.instanceId != identity.encounterInstanceId" <<<"$production_stop_point_block" ||
+   grep -Fq "m_partyCoordinator->GetEncounterId()" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetLifetimeGeneration()" <<<"$production_stop_point_block" ||
    ! grep -Fq "GetMapBindingGeneration()" <<<"$production_stop_point_block" ||
    ! grep -Fq "MovementExpired(false)" <<<"$production_stop_point_block" ||

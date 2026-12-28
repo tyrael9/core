@@ -1,5 +1,6 @@
 #include "PartyBotEngine.h"
 #include "PartyCoordinator.h"
+#include "PartyCoordinatorCommandAccess.h"
 #include "PartySnapshot.h"
 #include "PartySnapshotGroupObservation.h"
 #include "GroupRosterRegistry.h"
@@ -52,6 +53,86 @@ bool SameGroupRosterProjection(
     }
     return true;
 }
+}
+
+PartyCoordinatorCommandAccess::PartyCoordinatorCommandAccess(
+    PartyCoordinator& legacyFixtureCoordinator,
+    PartyCoordinatorShardIdentity shardIdentity)
+    : m_legacyFixtureCoordinator(&legacyFixtureCoordinator),
+      m_shardIdentity(shardIdentity)
+{
+}
+
+PartyCoordinatorCommandAccess::PartyCoordinatorCommandAccess(
+    PartyCoordinatorShardIdentity shardIdentity)
+    : m_shardIdentity(shardIdentity)
+{
+}
+
+PartyCoordinator* PartyCoordinatorCommandAccess::Resolve(
+    std::shared_ptr<PartyCoordinator>& resolvedShard) const
+{
+    if (m_legacyFixtureCoordinator)
+        return m_legacyFixtureCoordinator;
+    if (!m_shardIdentity.IsValid())
+        return nullptr;
+    resolvedShard = ResolvePartyCoordinatorForIncarnation(
+        m_shardIdentity.incarnationId, m_shardIdentity.groupId,
+        m_shardIdentity.mapId, m_shardIdentity.instanceId);
+    return resolvedShard.get();
+}
+
+bool PartyCoordinatorCommandAccess::TryAssignHostile(
+    Guid hostileGuid, Guid ownerGuid, HostileAssignmentKind kind,
+    PartySnapshot const& snapshot, std::uint32_t expiresAtMs,
+    std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->TryAssignHostile(
+        hostileGuid, ownerGuid, kind, snapshot, expiresAtMs, nowMs);
+}
+
+bool PartyCoordinatorCommandAccess::GetHostileAssignment(
+    Guid hostileGuid, std::uint32_t nowMs,
+    HostileOwnershipLease& lease) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->GetHostileAssignment(
+        hostileGuid, nowMs, lease);
+}
+
+ActionId PartyCoordinatorCommandAccess::NextActionId() const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator ? coordinator->NextActionId() : 0;
+}
+
+bool PartyCoordinatorCommandAccess::TryReserveThreatImpact(
+    ThreatReservation const& reservation, std::uint32_t nowMs) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    return coordinator && coordinator->TryReserveThreatImpact(reservation, nowMs);
+}
+
+void PartyCoordinatorCommandAccess::ReleaseThreatAction(ThreatActionId actionId) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    if (coordinator)
+        coordinator->ReleaseThreatAction(actionId);
+}
+
+void PartyCoordinatorCommandAccess::ReleaseThreatAction(
+    ThreatActionId actionId, Guid ownerGuid) const
+{
+    std::shared_ptr<PartyCoordinator> resolvedShard;
+    PartyCoordinator* const coordinator = Resolve(resolvedShard);
+    if (coordinator)
+        coordinator->ReleaseThreatAction(actionId, ownerGuid);
 }
 
 PartySnapshotGroupObservationView CapturePartySnapshotGroupObservation(

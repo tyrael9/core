@@ -177,7 +177,7 @@ public:
         ActionDependencyPrerequisite actionResult;
         actionResult.source = ActionDependencyEventSource::ActionResult;
         actionResult.actionId = candidate.actionId;
-        actionResult.encounterId = context.coordinator.GetEncounterId();
+        actionResult.encounterId = context.encounter.encounterId;
         actionResult.targetGuid = candidate.targetGuid;
         actionResult.spellId = candidate.spellId;
         actionResult.expectedActionName = candidate.actionName;
@@ -188,7 +188,7 @@ public:
         ActionDependencyPrerequisite spellTerminal;
         spellTerminal.source = ActionDependencyEventSource::CoreSpellTerminal;
         spellTerminal.actionId = candidate.actionId;
-        spellTerminal.encounterId = context.coordinator.GetEncounterId();
+        spellTerminal.encounterId = context.encounter.encounterId;
         spellTerminal.targetGuid = candidate.targetGuid;
         spellTerminal.spellId = candidate.spellId;
         spellTerminal.requiredStatus = CoreSpellTerminalStatus::Succeeded;
@@ -9572,6 +9572,104 @@ PartySnapshot MakeHostileOwnershipSnapshot()
     return snapshot;
 }
 
+void TestPartyCoordinatorCommandAccessUsesExactShard()
+{
+    using namespace PartyBotEngine;
+    std::uint32_t const groupId = 900196u;
+    std::uint32_t const mapId = 96u;
+    std::uint32_t const instanceId = 196u;
+    std::uint32_t const foreignMapId = 97u;
+
+    std::shared_ptr<PartyCoordinator> exact =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    std::shared_ptr<PartyCoordinator> foreignMap =
+        GetOrCreatePartyCoordinator(groupId, foreignMapId, instanceId);
+    assert(exact && foreignMap);
+
+    PartyCoordinatorShardIdentity exactIdentity;
+    exactIdentity.incarnationId =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    exactIdentity.groupId = groupId;
+    exactIdentity.mapId = mapId;
+    exactIdentity.instanceId = instanceId;
+    assert(exactIdentity.IsValid());
+
+    PartyCoordinatorShardIdentity wrongMapIdentity = exactIdentity;
+    wrongMapIdentity.mapId = foreignMapId;
+    PartyCoordinatorCommandAccess exactAccess(exactIdentity);
+    PartyCoordinatorCommandAccess wrongMapAccess(wrongMapIdentity);
+
+    PartySnapshot snapshot = MakeHostileOwnershipSnapshot();
+    snapshot.groupId = groupId;
+    snapshot.mapId = mapId;
+    snapshot.instanceId = instanceId;
+    for (PartyMemberSnapshot& member : snapshot.members)
+    {
+        member.mapId = mapId;
+        member.instanceId = instanceId;
+    }
+    EncounterTransition const started =
+        exact->ObserveEncounter(snapshot, 1000u, 30000u);
+    assert(started.kind == EncounterTransitionKind::Started);
+
+    assert(exactAccess.TryAssignHostile(
+        9001u, 1002u, HostileAssignmentKind::SplitAdd,
+        snapshot, 5000u, 1000u));
+    HostileOwnershipLease lease;
+    assert(exactAccess.GetHostileAssignment(9001u, 1000u, lease));
+    assert(lease.ownerGuid == 1002u);
+    assert(lease.kind == HostileAssignmentKind::SplitAdd);
+    assert(!wrongMapAccess.TryAssignHostile(
+        9002u, 1002u, HostileAssignmentKind::TankPeel,
+        snapshot, 5000u, 1000u));
+    assert(!wrongMapAccess.GetHostileAssignment(9001u, 1000u, lease));
+
+    ActionId const actionId = exactAccess.NextActionId();
+    assert(actionId != 0u);
+    ThreatReservation reservation;
+    reservation.ownerGuid = 1002u;
+    reservation.threatOwnerGuid = 1002u;
+    reservation.hostileGuid = 9001u;
+    reservation.actionId = actionId;
+    reservation.threatPoints = 12.5f;
+    reservation.expiresAtMs = 5000u;
+    assert(exactAccess.TryReserveThreatImpact(reservation, 1000u));
+    assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 12.5f);
+
+    wrongMapAccess.ReleaseThreatAction(actionId);
+    assert(!wrongMapAccess.TryReserveThreatImpact(reservation, 1000u));
+    assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 12.5f);
+    exactAccess.ReleaseThreatAction(actionId);
+    assert(exact->GetReservedThreatImpact(9001u, 1002u, 0u, 1000u) == 0.0f);
+
+    std::uint64_t const staleIncarnation = exactIdentity.incarnationId;
+    exact.reset();
+    assert(GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId) == 0u);
+    std::shared_ptr<PartyCoordinator> replacement =
+        GetOrCreatePartyCoordinator(groupId, mapId, instanceId);
+    assert(replacement);
+    std::uint64_t const replacementIncarnation =
+        GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId);
+    assert(replacementIncarnation != 0u);
+    assert(replacementIncarnation != staleIncarnation);
+    assert(exactAccess.NextActionId() == 0u);
+    assert(!exactAccess.TryReserveThreatImpact(reservation, 1000u));
+
+    PartyCoordinatorShardIdentity replacementIdentity = exactIdentity;
+    replacementIdentity.incarnationId = replacementIncarnation;
+    PartyCoordinatorCommandAccess replacementAccess(replacementIdentity);
+    assert(replacementAccess.NextActionId() != 0u);
+
+    PartyCoordinator privateFixtureCoordinator;
+    PartyCoordinatorShardIdentity privateIdentity = exactIdentity;
+    privateIdentity.incarnationId = privateFixtureCoordinator.GetIncarnationId();
+    PartyCoordinatorCommandAccess privateAccess(
+        privateFixtureCoordinator, privateIdentity);
+    assert(privateAccess.NextActionId() != 0u);
+    assert(GetPartyCoordinatorIncarnationId(groupId, mapId, instanceId) ==
+        replacementIncarnation);
+}
+
 void TestHostileOwnershipLeasesEnforceExclusiveRolesAndSplitTargets()
 {
     PartyCoordinator coordinator;
@@ -18383,6 +18481,7 @@ int main() {
     TestGetPartyCoordinatorEncounterViewUsesExactShard();
     TestPartyCoordinatorIncarnationChangesAfterShardRecreation();
     TestDecisionContextCapturesDetachedEncounterView();
+    TestPartyCoordinatorCommandAccessUsesExactShard();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal();

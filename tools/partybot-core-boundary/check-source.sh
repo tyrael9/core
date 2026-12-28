@@ -8664,7 +8664,7 @@ if ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_he
    ! grep -Fq 'bool active = false;' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterView.h" ||
    ! grep -Fq 'PartyCoordinatorEncounterView encounter;' <<<"$decision_context_block" ||
    ! grep -Fq 'encounter(CaptureDecisionContextEncounterView(partyCoordinator, timeMs))' <<<"$decision_context_block" ||
-   ! grep -Fq 'PartyCoordinator& coordinator;' <<<"$decision_context_block" ||
+   ! grep -Fq 'PartyCoordinatorCommandAccess coordinator;' <<<"$decision_context_block" ||
    grep -Eq 'coordinator\.(GetEncounter|HasActiveEncounter)' <<<"$decision_context_block" ||
    grep -Eq '(context|executionContext|evaluationContext)\.coordinator\.(GetEncounter|HasActiveEncounter)' "$decision_context_engine_source" ||
    ! grep -Fq 'context.encounter.active' "$decision_context_engine_source" ||
@@ -8675,3 +8675,47 @@ if ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_he
     exit 1
 fi
 echo "[CoreBoundary] PASS: DecisionContext encounter reads are detached values; Coordinator reference remains only for the mutable Engine command surface."
+
+
+# Production DecisionContext mutation access is an Engine-owned exact-shard
+# facade. Only pure/simulator fixtures may construct the legacy raw-pointer path.
+command_access_header="$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorCommandAccess.h"
+command_access_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+command_access_context_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+command_access_host_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+command_access_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+command_access_context_block="$(sed -n '/^struct DecisionContext {/,/^};/p' "$command_access_context_header")"
+command_access_host_block="$(sed -n '/^void PartyBotAI::UpdatePartyBotEngineShadow(/,/^}/p' "$command_access_host_source")"
+if ! grep -Fq 'struct PartyCoordinatorShardIdentity' "$command_access_header" ||
+   ! grep -Fq 'class PartyCoordinatorCommandAccess' "$command_access_header" ||
+   ! grep -Fq 'PartyCoordinator* m_legacyFixtureCoordinator' "$command_access_header" ||
+   ! grep -Fq 'ResolvePartyCoordinatorForIncarnation(' "$command_access_engine_source" ||
+   ! grep -Fq 'PartyCoordinatorCommandAccess::Resolve(' "$command_access_engine_source" ||
+   ! grep -Fq 'bool PartyCoordinatorCommandAccess::TryAssignHostile(' "$command_access_engine_source" ||
+   ! grep -Fq 'bool PartyCoordinatorCommandAccess::GetHostileAssignment(' "$command_access_engine_source" ||
+   ! grep -Fq 'ActionId PartyCoordinatorCommandAccess::NextActionId()' "$command_access_engine_source" ||
+   ! grep -Fq 'bool PartyCoordinatorCommandAccess::TryReserveThreatImpact(' "$command_access_engine_source" ||
+   ! grep -Fq 'void PartyCoordinatorCommandAccess::ReleaseThreatAction(' "$command_access_engine_source" ||
+   ! grep -Fq 'PartyCoordinatorCommandAccess coordinator;' <<<"$command_access_context_block" ||
+   grep -Fq 'PartyCoordinator& coordinator;' <<<"$command_access_context_block" ||
+   ! grep -Fq 'PartyCoordinatorShardIdentity const& shardIdentity' <<<"$command_access_context_block" ||
+   ! grep -Fq 'PartyCoordinatorShardIdentity const coordinatorShard' <<<"$command_access_host_block" ||
+   ! grep -Fq 'coordinatorShard, encounterView' <<<"$command_access_host_block" ||
+   grep -Fq '*m_partyCoordinator,' <<<"$command_access_host_block" ||
+   ! grep -Fq 'void TestPartyCoordinatorCommandAccessUsesExactShard()' "$command_access_tests" ||
+   ! grep -Fq 'TestPartyCoordinatorCommandAccessUsesExactShard();' "$command_access_tests"; then
+    echo "::error::Production DecisionContext must use incarnation-routed PartyCoordinatorCommandAccess; raw Coordinator access is compatibility-only for unregistered fixtures."
+    exit 1
+fi
+for command_access_call in \
+    'evaluationContext.coordinator.TryAssignHostile(' \
+    'evaluationContext.coordinator.GetHostileAssignment(' \
+    'executionContext.coordinator.NextActionId()' \
+    'executionContext.coordinator.TryReserveThreatImpact(' \
+    'executionContext.coordinator.ReleaseThreatAction('; do
+    if ! grep -Fq "$command_access_call" "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"; then
+        echo "::error::Engine mutable operation must remain behind the DecisionContext command-access façade: $command_access_call"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: DecisionContext production mutation access is exact-incarnation routed; legacy pointer access is isolated to fixture construction."

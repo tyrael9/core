@@ -6724,13 +6724,12 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         traceEncounter(encounterTransition);
 
     PartyBotEngine::PartyCoordinatorEncounterView encounterView;
-    bool const hasActiveEncounterView = m_decisionTrace.IsEnabled() &&
-        m_partyCoordinator &&
+    bool const hasActiveEncounterView =
         PartyBotEngine::GetPartyCoordinatorEncounterView(
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
             nowMs, encounterView);
 
-    if (hasActiveEncounterView)
+    if (hasActiveEncounterView && m_decisionTrace.IsEnabled())
     {
         std::vector<PartyBotEngine::PartyMemberStateChange> changes;
         if (PartyBotEngine::ObservePartyCoordinatorMemberStateChanges(
@@ -6834,10 +6833,13 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
             (static_cast<uint32>(behaviorState.previousState) << 8) |
                 static_cast<uint32>(behaviorState.state));
 
-    PartyBotEngine::DecisionContext context(*snapshot, *botSnapshot, *m_partyCoordinator,
-                                               nowMs, &m_decisionTrace, nullptr, this,
-                                               &m_partyBotEngine, this,
-                                               behaviorState.state, behaviorState.elapsedMs);
+    PartyBotEngine::PartyCoordinatorShardIdentity const coordinatorShard{
+        m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,
+        m_partyCoordinatorMapId, m_partyCoordinatorInstanceId};
+    PartyBotEngine::DecisionContext context(
+        *snapshot, *botSnapshot, coordinatorShard, encounterView,
+        nowMs, &m_decisionTrace, nullptr, this, &m_partyBotEngine, this,
+        behaviorState.state, behaviorState.elapsedMs);
     PartyBotEngine::DecisionReport report = m_partyBotEngine.Evaluate(context);
     if (authority == PartyBotEngine::ExecutionAuthorityMode::NewEngine)
         m_partyBotEngine.ExecuteDecisionCycle(context, report);

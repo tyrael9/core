@@ -3,6 +3,7 @@
 
 #include <string>
 #include "PartyCoordinator.h"
+#include "PartyCoordinatorCommandAccess.h"
 #include "PartyCoordinatorEncounterView.h"
 #include "PartySnapshot.h"
 #include "BotBehaviorState.h"
@@ -439,7 +440,30 @@ struct CoreCommandCastIdentity
     bool engineAction = false;
 };
 
+inline PartyCoordinatorShardIdentity MakeLegacyDecisionContextShardIdentity(
+    PartyCoordinator const& partyCoordinator, PartySnapshot const& snapshot)
+{
+    PartyCoordinatorShardIdentity shard;
+    shard.incarnationId = partyCoordinator.GetIncarnationId();
+    shard.groupId = snapshot.groupId;
+    shard.mapId = snapshot.mapId;
+    shard.instanceId = snapshot.instanceId;
+    return shard;
+}
+
+inline PartyCoordinatorEncounterView ValidateDecisionContextEncounterView(
+    PartyCoordinatorShardIdentity const& shard,
+    PartyCoordinatorEncounterView const& supplied)
+{
+    if (!shard.IsValid() || !supplied.active || !supplied.encounterId ||
+        supplied.groupId != shard.groupId || supplied.mapId != shard.mapId ||
+        supplied.instanceId != shard.instanceId)
+        return PartyCoordinatorEncounterView{};
+    return supplied;
+}
+
 struct DecisionContext {
+    // Legacy fixture constructor: supports intentionally unregistered private shards.
     DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
                     PartyCoordinator& partyCoordinator, std::uint32_t timeMs,
                     ReservationTraceSink* traceSink = nullptr,
@@ -449,8 +473,31 @@ struct DecisionContext {
                     CoreCommandRuntime* actionRuntime = nullptr,
                     BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
                     std::uint32_t resolvedBehaviorStateElapsedMs = 0)
-        : snapshot(partySnapshot), bot(botSnapshot), coordinator(partyCoordinator),
+        : snapshot(partySnapshot), bot(botSnapshot),
+          coordinator(partyCoordinator, MakeLegacyDecisionContextShardIdentity(
+              partyCoordinator, partySnapshot)),
           encounter(CaptureDecisionContextEncounterView(partyCoordinator, timeMs)),
+          nowMs(timeMs), reservationTrace(traceSink), valueCache(decisionValueCache),
+          engineActionObserver(actionObserver), continuationSink(continuationSink),
+          coreActionRuntime(actionRuntime),
+          botBehaviorState(resolvedBehaviorState == BotBehaviorState::Unknown
+              ? ResolveBotBehaviorState(partySnapshot, botSnapshot) : resolvedBehaviorState),
+          botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
+
+    // Production constructor: consumes only immutable shard and encounter values.
+    DecisionContext(PartySnapshot const& partySnapshot, PartyMemberSnapshot const& botSnapshot,
+                    PartyCoordinatorShardIdentity const& shardIdentity,
+                    PartyCoordinatorEncounterView const& encounterView,
+                    std::uint32_t timeMs,
+                    ReservationTraceSink* traceSink = nullptr,
+                    ValueCache* decisionValueCache = nullptr,
+                    EngineActionObserver* actionObserver = nullptr,
+                    ActionContinuationSink const* continuationSink = nullptr,
+                    CoreCommandRuntime* actionRuntime = nullptr,
+                    BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
+                    std::uint32_t resolvedBehaviorStateElapsedMs = 0)
+        : snapshot(partySnapshot), bot(botSnapshot), coordinator(shardIdentity),
+          encounter(ValidateDecisionContextEncounterView(shardIdentity, encounterView)),
           nowMs(timeMs), reservationTrace(traceSink), valueCache(decisionValueCache),
           engineActionObserver(actionObserver), continuationSink(continuationSink),
           coreActionRuntime(actionRuntime),
@@ -459,8 +506,9 @@ struct DecisionContext {
           botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
     PartySnapshot const& snapshot;
     PartyMemberSnapshot const& bot;
-    // Retained only for Engine-owned mutable assignment/reservation operations.
-    PartyCoordinator& coordinator;
+    // Narrow mutable operation surface. Production stores a shard token;
+    // only legacy fixtures store a pointer to their private object.
+    PartyCoordinatorCommandAccess coordinator;
     // Immutable read-only encounter value captured at context construction.
     PartyCoordinatorEncounterView encounter;
 

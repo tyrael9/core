@@ -366,7 +366,20 @@ void CaptureCoreDirectHealSpellProfiles(
 }
 
 PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
-    Player* bot, std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
+    Player* bot, PartyCoordinator& coordinator,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+{
+    if (!bot || !bot->IsInWorld())
+        return nullptr;
+    Group* const group = bot->GetGroup();
+    Map* const map = bot->GetMap();
+    if (!group || !map || group->isBGGroup() || !group->GetId())
+        return nullptr;
+    return GetOrBuild(bot, coordinator, group->GetId(), map->GetId(),
+                      map->GetInstanceId(), nowMs, maxAgeMs);
+}
+PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
+    Player* bot, PartyCoordinator& coordinator,
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
     std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
@@ -374,7 +387,7 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
     // value-only snapshot itself is still within its short cache window.
     // The Host samples current Core GUIDs on the owning Map; Engine reconciles
     // rows and cache state behind the exact shared shard handle.
-    if (!expectedCoordinator || !groupId || !bot || !bot->IsInWorld() ||
+    if (!groupId || !bot || !bot->IsInWorld() ||
         !bot->GetMap() || bot->GetMapId() != mapId ||
         bot->GetInstanceId() != instanceId || !bot->GetGroup() ||
         bot->GetGroup()->isBGGroup() || bot->GetGroup()->GetId() != groupId)
@@ -403,7 +416,7 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
                     member->GetObjectGuid().GetRawValue());
             }
             PartyBotEngine::ReconcilePartyCoordinatorHealReservationsForMembers(
-                expectedCoordinator, groupId, mapId, instanceId, currentMemberGuids);
+                coordinator, groupId, mapId, instanceId, currentMemberGuids);
         }
     }
 
@@ -435,7 +448,7 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
 
     if (PartySnapshot const* cached =
             PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
-                expectedCoordinator, groupId, mapId, instanceId, nowMs, maxAgeMs))
+                coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs))
     {
         bool const rosterChanged =
             cached->groupIdentity != currentGroupIdentity ||
@@ -450,19 +463,19 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
         if (!rosterChanged)
             return cached;
         PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
-            expectedCoordinator, groupId, mapId, instanceId);
+            coordinator, groupId, mapId, instanceId);
     }
     PartySnapshot snapshot;
     std::uint32_t const epoch =
         PartyBotEngine::NextPartyCoordinatorSnapshotEpoch(
-            expectedCoordinator, groupId, mapId, instanceId);
+            coordinator, groupId, mapId, instanceId);
     if (!epoch || !Build(bot, snapshot, epoch, nowMs) ||
         !PartyBotEngine::PublishPartyCoordinatorSnapshot(
-            expectedCoordinator, groupId, mapId, instanceId,
+            coordinator, groupId, mapId, instanceId,
             std::move(snapshot), nowMs))
         return nullptr;
     return PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
-        expectedCoordinator, groupId, mapId, instanceId, nowMs, maxAgeMs);
+        coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs);
 }
 
 bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,

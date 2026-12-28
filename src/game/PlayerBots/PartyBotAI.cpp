@@ -6692,7 +6692,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         m_partyCoordinatorInstanceId, detailBudget, importantBudget, nowMs);
     PartyBotEngine::PartySnapshot const* snapshot =
         PartyBotHost::PartySnapshotBuilder::GetOrBuild(
-            me, m_partyCoordinator, m_partyCoordinatorGroupId,
+            me, *m_partyCoordinator, m_partyCoordinatorGroupId,
             m_partyCoordinatorMapId, m_partyCoordinatorInstanceId, nowMs, 250);
     if (!snapshot)
     {

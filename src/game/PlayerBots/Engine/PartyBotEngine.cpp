@@ -17,30 +17,13 @@ std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     return PartyCoordinatorRegistry::GetOrCreate(groupId, mapId, instanceId);
 }
 
-namespace {
-std::shared_ptr<PartyCoordinator> GetExpectedPartyCoordinator(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
-{
-    if (!expectedCoordinator || !groupId)
-        return std::shared_ptr<PartyCoordinator>();
-    std::shared_ptr<PartyCoordinator> const registered =
-        PartyCoordinatorRegistry::GetExisting(groupId, mapId, instanceId);
-    return registered == expectedCoordinator ? registered :
-        std::shared_ptr<PartyCoordinator>();
-}
-}
-
 PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    std::uint32_t nowMs, std::uint32_t maxAgeMs)
+    PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint32_t nowMs, std::uint32_t maxAgeMs)
 {
-    std::shared_ptr<PartyCoordinator> const coordinator =
-        GetExpectedPartyCoordinator(expectedCoordinator, groupId, mapId, instanceId);
-    if (!coordinator)
+    if (!groupId)
         return nullptr;
-    PartySnapshot const* snapshot = coordinator->GetSnapshotIfFresh(nowMs, maxAgeMs);
+    PartySnapshot const* snapshot = coordinator.GetSnapshotIfFresh(nowMs, maxAgeMs);
     if (!snapshot || snapshot->groupId != groupId || snapshot->mapId != mapId ||
         snapshot->instanceId != instanceId || !snapshot->epoch)
         return nullptr;
@@ -48,59 +31,46 @@ PartySnapshot const* GetPartyCoordinatorSnapshotIfFresh(
 }
 
 bool ReconcilePartyCoordinatorHealReservationsForMembers(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    std::vector<std::uint64_t> const& memberGuids)
+    PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t,
+    std::uint32_t, std::vector<std::uint64_t> const& memberGuids)
 {
-    std::shared_ptr<PartyCoordinator> const coordinator =
-        GetExpectedPartyCoordinator(expectedCoordinator, groupId, mapId, instanceId);
-    if (!coordinator)
+    if (!groupId)
         return false;
-    bool const changed = coordinator->ReconcileHealReservationsForMembers(memberGuids);
+    bool const changed = coordinator.ReconcileHealReservationsForMembers(memberGuids);
     if (changed)
-        coordinator->InvalidateSnapshot();
+        coordinator.InvalidateSnapshot();
     return changed;
 }
 
 bool InvalidatePartyCoordinatorSnapshot(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+    PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t,
+    std::uint32_t)
 {
-    std::shared_ptr<PartyCoordinator> const coordinator =
-        GetExpectedPartyCoordinator(expectedCoordinator, groupId, mapId, instanceId);
-    if (!coordinator)
+    if (!groupId)
         return false;
-    coordinator->InvalidateSnapshot();
+    coordinator.InvalidateSnapshot();
     return true;
 }
 
 std::uint32_t NextPartyCoordinatorSnapshotEpoch(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
+    PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t,
+    std::uint32_t)
 {
-    std::shared_ptr<PartyCoordinator> const coordinator =
-        GetExpectedPartyCoordinator(expectedCoordinator, groupId, mapId, instanceId);
-    return coordinator ? coordinator->NextSnapshotEpoch() : 0u;
+    return groupId ? coordinator.NextSnapshotEpoch() : 0u;
 }
 
 bool PublishPartyCoordinatorSnapshot(
-    std::shared_ptr<PartyCoordinator> const& expectedCoordinator,
-    std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId,
-    PartySnapshot snapshot, std::uint32_t nowMs)
+    PartyCoordinator& coordinator, std::uint32_t groupId, std::uint32_t mapId,
+    std::uint32_t instanceId, PartySnapshot snapshot, std::uint32_t nowMs)
 {
-    if (snapshot.groupId != groupId || snapshot.mapId != mapId ||
+    if (!groupId || snapshot.groupId != groupId || snapshot.mapId != mapId ||
         snapshot.instanceId != instanceId || !snapshot.epoch)
         return false;
-    std::shared_ptr<PartyCoordinator> const coordinator =
-        GetExpectedPartyCoordinator(expectedCoordinator, groupId, mapId, instanceId);
-    if (!coordinator)
-        return false;
-    coordinator->ReconcileHostileAssignments(snapshot, nowMs);
-    coordinator->ReconcileFormationAssignments(snapshot);
-    coordinator->SetSnapshot(std::move(snapshot));
+    coordinator.ReconcileHostileAssignments(snapshot, nowMs);
+    coordinator.ReconcileFormationAssignments(snapshot);
+    coordinator.SetSnapshot(std::move(snapshot));
     return true;
 }
-
 bool NotifyTargetRemovedFromMap(
     std::uint32_t groupId, std::uint32_t mapId,
     std::uint32_t instanceId, std::uint64_t targetGuid)

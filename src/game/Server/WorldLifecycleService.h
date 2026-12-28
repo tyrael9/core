@@ -13,10 +13,12 @@ class WorldLifecycleService
     public:
         virtual ~WorldLifecycleService() = default;
 
-        virtual void OnWorldConfigLoaded() = 0;
-        virtual void OnWorldDataLoaded() = 0;
-        virtual void OnWorldUpdate(std::uint32_t diff) = 0;
-        virtual void OnWorldShutdown() = 0;
+        // Hosts may subscribe to only the lifecycle boundaries they need.
+        // Unoverridden notifications are intentionally no-ops.
+        virtual void OnWorldConfigLoaded() {}
+        virtual void OnWorldDataLoaded() {}
+        virtual void OnWorldUpdate(std::uint32_t) {}
+        virtual void OnWorldShutdown() {}
 };
 
 #endif

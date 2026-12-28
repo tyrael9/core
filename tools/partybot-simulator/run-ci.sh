@@ -523,6 +523,11 @@ if ! grep -Fq "[PartyBotSimulator] PASS: F39 emitted a correlated Reached termin
     exit 1
 fi
 
+if ! grep -Fq "[PartyBotSimulator] PASS: F39b MovementExpired(true) interrupted the top stacked Engine point request, reset the previous request, and classified its non-arrival terminal as Failed rather than Reached." "$LOG_FILE"; then
+    echo "[PartyBotSimulator] The F39b reset-expiry typed movement-terminal PASS marker was not found." | tee -a "$LOG_FILE"
+    exit 1
+fi
+
 if ! grep -Fq "[PartyBotSimulator] PASS: F42 real Core aggregated single-slot use/rejection, a two-ON_USE-slot prototype with distinct real spell IDs and finite per-slot charges, and a real delayed Brimstone/Fireball ON_USE cancellation before and after its Core charge mutation." "$LOG_FILE"; then
     echo "[PartyBotSimulator] The F42 real delayed ON_USE cancellation PASS marker was not found." | tee -a "$LOG_FILE"
     exit 1

@@ -45297,6 +45297,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         bool f66jInterruptedNoSideEffects = false;
         bool f66jInterruptedReservationHeld = false;
         bool f66jInterruptedReservationReleased = false;
+        std::uint32_t f66jInterruptedCastTimeMs = 0u;
+        bool f66jInterruptedActionSucceeded = false;
+        bool f66jInterruptedSpellPrepared = false;
         bool f66jUnrelatedReservationPreserved = false;
 
         // F66k: mutate real Core state only after Engine dispatch has bound the
@@ -45738,40 +45741,65 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             std::uint32_t f66jInterruptedHealthBefore = 0;
             float f66jInterruptedThreatBefore = 0.0f;
             std::uint32_t f66jInterruptedManaBefore = 0;
-            bool f66jInterruptedActionSucceeded = false;
-            bool f66jInterruptedSpellPrepared = false;
+            // The success/preflight probes above intentionally use the
+            // instant Smite profile. An instant spell cannot produce an
+            // Interrupted terminal: Core has already resolved it by the time
+            // InterruptSpell can run. For this separate terminal-lifecycle
+            // proof, restore the original timed DBC profile; the direct-damage
+            // threat upper bound is independent of cast time, while Core owns
+            // the real PREPARING -> Interrupted lifecycle.
+            if (f66jMutableSmite)
+                f66jMutableSmite->CastingTimeIndex = f66jOriginalCastingTimeIndex;
+            f66jInterruptedCastTimeMs = f66jMutableSmite
+                ? f66jMutableSmite->GetCastTime(f66jPriest) : 0u;
             bool f66jInterruptedMutationApplied = false;
-            f66jInterruptedDispatched = f66jDispatch(
-                f66jInterruptedActionId, f66jInterruptedHealthBefore,
-                f66jInterruptedThreatBefore, f66jInterruptedManaBefore,
-                0u, f66jInterruptedActionSucceeded,
-                f66jInterruptedSpellPrepared, f66jInterruptedMutationApplied);
+            f66jInterruptedDispatched = f66jInterruptedCastTimeMs > 0u &&
+                f66jDispatch(
+                    f66jInterruptedActionId, f66jInterruptedHealthBefore,
+                    f66jInterruptedThreatBefore, f66jInterruptedManaBefore,
+                    0u, f66jInterruptedActionSucceeded,
+                    f66jInterruptedSpellPrepared, f66jInterruptedMutationApplied);
             if (f66jInterruptedDispatched && f66jInterruptedActionSucceeded &&
                 f66jInterruptedSpellPrepared)
             {
+                Spell* const interruptedSpell =
+                    f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+                f66jInterruptedSpellPrepared =
+                    interruptedSpell && interruptedSpell->m_spellInfo &&
+                    interruptedSpell->m_spellInfo->Id == F66C_PRIEST_SMITE_RANK1;
                 f66jInterruptedReservationHeld =
+                    f66jInterruptedSpellPrepared &&
+                    f66jAI->m_pendingDirectDamageActionId == f66jInterruptedActionId &&
                     f66jAI->m_partyCoordinator->GetThreatReservationCount() == 2u;
-                f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-                // The MainTank-drift attempt above was rejected before Core
-                // Spell creation, so it emits no terminal. The probe contains
-                // only the initial Succeeded event before this Interrupted one.
-                f66jAdvanceTerminal(2u);
-                f66jInterruptedTerminal = terminalProbe->events.size() >= 2u &&
-                    terminalProbe->events.back().actionId == f66jInterruptedActionId &&
-                    terminalProbe->events.back().status ==
-                        CoreSpellTerminalStatus::Interrupted;
-                f66jInterruptedNoSideEffects =
-                    f66jHostile.creature->GetHealth() == f66jInterruptedHealthBefore &&
-                    f66jPriest->GetPower(POWER_MANA) == f66jInterruptedManaBefore &&
-                    std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
-                        f66jPriest) - f66jInterruptedThreatBefore) < 0.01f;
-                f66jInterruptedReservationReleased =
-                    f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
-                    std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
-                        f66jHostile.creature->GetObjectGuid().GetRawValue(),
-                        f66jPriest->GetObjectGuid().GetRawValue(), 0,
-                        WorldTimer::getMSTime()) - 0.25f) < 0.001f;
+                if (f66jInterruptedReservationHeld)
+                {
+                    f66jPriest->InterruptSpell(CURRENT_GENERIC_SPELL, true);
+                    // The MainTank-drift attempt above was rejected before Core
+                    // Spell creation. The probe contains only the initial
+                    // Succeeded event before this exact Interrupted terminal.
+                    f66jAdvanceTerminal(2u);
+                    f66jInterruptedTerminal = terminalProbe->events.size() >= 2u &&
+                        terminalProbe->events.back().actionId == f66jInterruptedActionId &&
+                        terminalProbe->events.back().status ==
+                            CoreSpellTerminalStatus::Interrupted;
+                    f66jInterruptedNoSideEffects =
+                        f66jHostile.creature->GetHealth() == f66jInterruptedHealthBefore &&
+                        f66jPriest->GetPower(POWER_MANA) == f66jInterruptedManaBefore &&
+                        std::fabs(f66jHostile.creature->GetThreatManager().getThreat(
+                            f66jPriest) - f66jInterruptedThreatBefore) < 0.01f;
+                    f66jInterruptedReservationReleased =
+                        f66jAI->m_pendingDirectDamageActionId == 0u &&
+                        f66jAI->m_partyCoordinator->GetThreatReservationCount() == 1u &&
+                        std::fabs(f66jAI->m_partyCoordinator->GetReservedThreatImpact(
+                            f66jHostile.creature->GetObjectGuid().GetRawValue(),
+                            f66jPriest->GetObjectGuid().GetRawValue(), 0,
+                            WorldTimer::getMSTime()) - 0.25f) < 0.001f;
+                }
             }
+            // Keep the later CC/budget denial probes on the proven instant
+            // profile; the original DBC row is restored at fixture teardown.
+            if (f66jMutableSmite)
+                f66jMutableSmite->CastingTimeIndex = 1u;
 
             // F66k-A: inject a real Polymorph after Engine selection but
             // before ExecuteSelected. The fresh owning-Map preflight must veto
@@ -45859,7 +45887,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jFailedDispatched && f66jFailedPreflightRejected &&
             f66jFailedNoSideEffects && f66jFailedReservationHeld &&
             f66jFailedReservationReleased &&
-            f66jInterruptedDispatched && f66jInterruptedTerminal &&
+            f66jInterruptedCastTimeMs > 0u &&
+            f66jInterruptedDispatched && f66jInterruptedActionSucceeded &&
+            f66jInterruptedSpellPrepared && f66jInterruptedTerminal &&
             f66jInterruptedNoSideEffects &&
             f66jInterruptedReservationHeld &&
             f66jInterruptedReservationReleased &&
@@ -45879,7 +45909,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66kCompetingReservationCleaned;
 
         sLog.Out(LOG_BASIC, f66jPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-            "[PartyBotSimulator] F66j Engine-dispatched Smite lifecycle: actor=%u group=%u mtAssigned=%u snapshot=%u encounter=%llu hostileTargetsTank=%u unrelatedSeed=%u successDispatch=%u action=%llu held=%u terminal=%u damage=%u bound=%u threat=%.3f boundThreat=%.3f threatWithin=%u released=%u failedDispatch=%u failedAction=%llu failedPreflightRejected=%u noSideEffects=%u failedHeld=%u failedReleased=%u interruptedDispatch=%u interruptedAction=%llu interruptedTerminal=%u noSideEffects=%u interruptedHeld=%u interruptedReleased=%u unrelatedPreserved=%u pendingCleared=%u.",
+            "[PartyBotSimulator] F66j Engine-dispatched Smite lifecycle: actor=%u group=%u mtAssigned=%u snapshot=%u encounter=%llu hostileTargetsTank=%u unrelatedSeed=%u successDispatch=%u action=%llu held=%u terminal=%u damage=%u bound=%u threat=%.3f boundThreat=%.3f threatWithin=%u released=%u failedDispatch=%u failedAction=%llu failedPreflightRejected=%u noSideEffects=%u failedHeld=%u failedReleased=%u interruptedDispatch=%u interruptedAction=%llu interruptedCastTimeMs=%u interruptedActionSucceeded=%u interruptedSpellPrepared=%u interruptedTerminal=%u noSideEffects=%u interruptedHeld=%u interruptedReleased=%u unrelatedPreserved=%u pendingCleared=%u.",
             f66jActorsReady ? 1u : 0u,
             f66jGroupCreated && f66jPriestAdded ? 1u : 0u,
             f66jMainTankAssigned ? 1u : 0u,
@@ -45908,6 +45938,9 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jFailedReservationReleased ? 1u : 0u,
             f66jInterruptedDispatched ? 1u : 0u,
             static_cast<unsigned long long>(f66jInterruptedActionId),
+            f66jInterruptedCastTimeMs,
+            f66jInterruptedActionSucceeded ? 1u : 0u,
+            f66jInterruptedSpellPrepared ? 1u : 0u,
             f66jInterruptedTerminal ? 1u : 0u,
             f66jInterruptedNoSideEffects ? 1u : 0u,
             f66jInterruptedReservationHeld ? 1u : 0u,

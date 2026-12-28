@@ -2601,6 +2601,32 @@ if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)'
 fi
 echo "[CoreBoundary] PASS: point-movement payload is pointer-free and the bridge revalidates mover GUID/Map lifetime."
 
+# Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
+# requests. The replaced request must be Interrupted; the resumed request must
+# fail closed on its non-arrival distance rather than being reported Reached.
+point_reset_expiry_fixture="$(sed -n '/^    \/\/ F39b:/,/^    \/\/ F43:/p' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp")"
+required_point_reset_expiry_checks=(
+    'MovementExpired(true)'
+    'resetExpiryBInterrupted'
+    'PointMovementTerminalStatus::Interrupted'
+    'resetExpiryAResumed'
+    'resetExpiryAFailedClosed'
+    'PointMovementTerminalStatus::Failed'
+    'finalDistance > movementArrivalTolerance'
+    'PASS: F39b MovementExpired(true) interrupted the top stacked Engine point request'
+)
+if [[ -z "$point_reset_expiry_fixture" ]]; then
+    echo "::error::The F39b Point MovementExpired(true) fixture is missing."
+    exit 1
+fi
+for expected in "${required_point_reset_expiry_checks[@]}"; do
+    if ! grep -Fq "$expected" <<<"$point_reset_expiry_fixture"; then
+        echo "::error::The F39b reset-expiry fixture is missing required check: $expected"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Point MovementExpired(true) tests exact Interrupted and failed-closed reset terminals."
+
 # Item-use observation carries actor GUIDs and strong Core identities; the
 # bridge resolves the actor on the owning Map thread and revalidates its binding.
 item_use_observer_files=(

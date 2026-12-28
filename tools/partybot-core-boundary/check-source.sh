@@ -8882,7 +8882,7 @@ if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHea
 fi
 echo "[CoreBoundary] PASS: owner-receipt value predicates and snapshot evidence projections are compiled Engine functions, not inline Host-visible implementations."
 
- 
+
 # Owner Receipt is a dedicated compiled Engine module, not part of the generic
 # PartyBotEngine translation unit. Both production and pure-test builds must
 # compile the module so declarations cannot silently become link-only dead code.

@@ -2,6 +2,7 @@
 #include "PartyCoordinator.h"
 #include "PartyCoordinatorCommandAccess.h"
 #include "PartySnapshot.h"
+#include "GroupRaidOwnerReceiptEngine.h"
 #include "PartySnapshotGroupObservation.h"
 #include "GroupRosterRegistry.h"
 #include "GroupRaidObservationRegistry.h"

@@ -7381,13 +7381,16 @@ owner_inflight_add_handler="$(sed -n '/^    AddressedOwnerReceiptHandlerResult P
 owner_live_capture_helpers="$(sed -n '/^    PartyBotEngine::OwnerHealRecipientLiveEvidence CaptureOwnerHealRecipientLiveEvidence(/,/^    struct OwnerHealCorePreflightResult/p' "$partybot_ai_source")"
 owner_heal_preflight_adapter="$(sed -n '/^    OwnerHealCorePreflightResult RunOwnerHealCorePreflight(/,/^    AddressedOwnerReceiptHandlerResult ProcessPendingHealOwnerReceipt(/p' "$partybot_ai_source")"
 owner_receipt_engine_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.h"
+owner_receipt_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 recipient_copy_calls="$(grep -Fc 'CopyUniqueGroupRaidObservationMember(' <<<"$addressed_owner_receipt_block" || true)"
 if [[ "$recipient_copy_calls" != "2" ]] ||
    grep -Fq 'for (GroupRaidObservationMember const& member : currentObservation.members)' <<<"$addressed_owner_receipt_block" ||
-   ! grep -Fq 'inline bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'inline OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'observedRecipient.completeness == GroupRaid::ObservationCompleteness::Complete' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'GroupRaid::MemberFieldHealthResources' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'observedRecipient.completeness == GroupRaid::ObservationCompleteness::Complete' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'GroupRaid::MemberFieldHealthResources' "$owner_receipt_engine_source" ||
    ! grep -Fq 'TestCopyUniqueGroupRaidObservationMemberIsExactAndFailClosed' "$partybot_engine_tests"; then
     echo "::error::Owner receipt recipient-row and snapshot-evidence gates must be Engine-owned and covered by pure tests."
     exit 1
@@ -7410,7 +7413,8 @@ if [[ "$heal_snapshot_fact_calls" != "2" ]] ||
    ! grep -Fq 'struct OwnerHealReceiptSnapshotEvidence' "$heal_receipt_engine_header" ||
    ! grep -Fq 'bool foundRecipientSnapshot = false' "$heal_receipt_engine_header" ||
    ! grep -Fq 'PartySnapshot const& snapshot' "$heal_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.FindMember(assignment.slot.subjectGuid)' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'BuildOwnerHealReceiptSnapshotEvidence(' "$heal_receipt_engine_header" ||
+   ! grep -Fq 'snapshot.FindMember(assignment.slot.subjectGuid)' "$owner_receipt_engine_source" ||
    ! grep -Fq 'BuildInFlightHealReceiptEvidence(' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'CanCastDirectHeal(' <<<"$heal_receipt_host_block" ||
    ! grep -Fq 'recipient->GetGroup() == coreGroup' <<<"$owner_live_capture_helpers" ||
@@ -7433,8 +7437,9 @@ if [[ "$add_owner_snapshot_calls" != "2" ||
       "$inflight_add_evidence_calls" != "1" ]] ||
    grep -nE 'snapshot\.hostilesComplete|snapshot\.FindHostile\(|botSnapshot\.(online|alive|inCombat|victimGuid)|observedOwner->mapObservation\.(alive|inCombat|victimGuid)|ownsObservedVictim|completeOwnerPreflight|ownerOrTargetRefutesAssignment|victimDrifted[[:space:]]*=' <<<"$add_owner_receipt_host_block" ||
    ! grep -Fq 'struct OwnerAddOwnershipSnapshotEvidence' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'inline OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.FindHostile(subjectGuid)' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.FindHostile(subjectGuid)' "$owner_receipt_engine_source" ||
    ! grep -Fq 'BuildPendingAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
    ! grep -Fq 'BuildInFlightAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h" ||
    ! grep -Fq 'PendingAddOwnershipReceiptEvidence BuildPendingAddOwnershipReceiptEvidence(' "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp" ||
@@ -7577,12 +7582,13 @@ if grep -nE 'snapshot\.(hasCompleteGroupRoster|hasGroupRaidObservation|groupIden
    ! grep -Fq 'BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'snapshotIdentity.membership' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'snapshotIdentity.observationEpoch' <<<"$group_snapshot_host_block" ||
-   ! grep -Fq 'inline bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.groupRaidObservation.epoch.IsValid()' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.groupIdentity != expectedGroup' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.groupRoster.group != expectedGroup' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.groupRaidObservation.group != expectedGroup' "$owner_receipt_engine_header" ||
-   ! grep -Fq 'snapshot.groupRaidObservation.membership != snapshot.groupRoster.membership' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_engine_header" ||
+   ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.epoch.IsValid()' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.groupIdentity != expectedGroup' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.groupRoster.group != expectedGroup' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.group != expectedGroup' "$owner_receipt_engine_source" ||
+   ! grep -Fq 'snapshot.groupRaidObservation.membership != snapshot.groupRoster.membership' "$owner_receipt_engine_source" ||
    ! grep -Fq 'TestGroupRaidOwnerReceiptSnapshotIdentityEvidenceIsEngineOwnedAndFailClosed' "$partybot_engine_tests" ||
    ! grep -Fq 'actor->GetGroup()' <<<"$group_snapshot_host_block" ||
    ! grep -Fq 'coreGroup->GetLifetimeGeneration()' <<<"$group_snapshot_host_block" ||

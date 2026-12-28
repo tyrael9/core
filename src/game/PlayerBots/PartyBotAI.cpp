@@ -308,7 +308,6 @@ namespace
         PartyBotEngine::GroupRaid::GroupRaidObservationMember const& observedOwner;
         PartyBotEngine::GroupRaid::MemberBindingGeneration const& currentBinding;
         PartyBotEngine::Guid ownerGuid;
-        PartyBotEngine::DecisionContext const& healContext;
         std::uint32_t nowMs;
     };
 
@@ -414,7 +413,8 @@ namespace
         PartyBotEngine::CoreCommandRuntime& coreActionRuntime,
         PartyBotAI* expectedRuntime,
         PlayerAI* actorAI,
-        PartyBotEngine::DecisionContext const& healContext,
+        PartyBotEngine::PartySnapshot const& snapshot,
+        PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
         PartyBotEngine::Guid recipientGuid,
         std::uint32_t spellId,
         bool captureSimulatorDiagnostics)
@@ -438,7 +438,8 @@ namespace
         }
 
         result.accepted = coreActionRuntime.CanCastDirectHeal(
-            healContext.GetCoreCommandDirectHealIdentity(recipientGuid, spellId));
+            PartyBotEngine::BuildCoreCommandDirectHealIdentity(
+                snapshot, botSnapshot, recipientGuid, spellId));
         if (captureSimulatorDiagnostics)
             result.castPreflightStage = expectedRuntime
                 ? expectedRuntime->m_simulatorGroupRaidHealCastPreflightStage : 0u;
@@ -464,7 +465,6 @@ namespace
         GroupRaidObservationMember const& observedOwner = context.observedOwner;
         MemberBindingGeneration const& currentBinding = context.currentBinding;
         PartyBotEngine::Guid const ownerGuid = context.ownerGuid;
-        PartyBotEngine::DecisionContext const& healContext = context.healContext;
         std::uint32_t const nowMs = context.nowMs;
         if (assignment.slot.responsibility ==
                 AssignmentResponsibility::Healer)
@@ -546,8 +546,9 @@ namespace
                 result.heal.healDecisionStage = 7u; // Engine requests owning-Map live Core preflight
                 OwnerHealCorePreflightResult const preflight =
                     RunOwnerHealCorePreflight(
-                        coreActionRuntime, expectedRuntime, actor->AI(), healContext,
-                        assignment.slot.subjectGuid, assignment.healSpellId, true);
+                        coreActionRuntime, expectedRuntime, actor->AI(),
+                        snapshot, botSnapshot, assignment.slot.subjectGuid,
+                        assignment.healSpellId, true);
                 result.heal.healRuntimeIsPartyBot = preflight.runtimeIsPartyBot;
                 result.heal.healRuntimeMatchesActor = preflight.runtimeMatchesActor;
                 result.heal.healRuntimeAuthorityBefore = preflight.runtimeAuthorityBefore;
@@ -686,8 +687,9 @@ namespace
             {
                 OwnerHealCorePreflightResult const preflight =
                     RunOwnerHealCorePreflight(
-                        coreActionRuntime, nullptr, nullptr, healContext,
-                        recipientGuid, assignment.healSpellId, false);
+                        coreActionRuntime, nullptr, nullptr,
+                        snapshot, botSnapshot, recipientGuid,
+                        assignment.healSpellId, false);
                 healEvidence.corePreflight = preflight.accepted
                     ? PartyBotEngine::InFlightHealReceiptPreflight::Accepted
                     : PartyBotEngine::InFlightHealReceiptPreflight::Rejected;
@@ -777,7 +779,6 @@ namespace
         Player* actor,
         PartyBotEngine::PartySnapshot const& snapshot,
         PartyBotEngine::PartyMemberSnapshot const& botSnapshot,
-        PartyBotEngine::PartyCoordinator& coordinator,
         PartyBotEngine::CoreCommandRuntime& coreActionRuntime,
         PartyBotAI* expectedRuntime,
         std::uint32_t nowMs)
@@ -847,14 +848,10 @@ namespace
         // Heal receipt/preflight runs on the assigned Bot's owning Map. This
         // acknowledges an existing global responsibility only; 7C.6d must
         // not select another recipient or start a Core Spell.
-        PartyBotEngine::DecisionContext const healContext(
-            snapshot, botSnapshot, coordinator, nowMs,
-            nullptr, nullptr, nullptr, nullptr, &coreActionRuntime);
-
         AddressedOwnerReceiptHostContext const receiptContext = {
             actor, coreGroup, snapshot, botSnapshot, coreActionRuntime,
             expectedRuntime, identity, currentRoster, currentObservation,
-            *observedOwner, currentBinding, ownerGuid, healContext, nowMs
+            *observedOwner, currentBinding, ownerGuid, nowMs
         };
 
         // Receipt/Start is deliberately not a target-selection action. It is
@@ -6801,7 +6798,7 @@ void PartyBotAI::UpdatePartyBotEngineShadow()
         setSimulatorStage(15u); // entering owning-Map assignment receipt
         AddressedAssignmentProgress const assignmentProgress =
             ProcessAddressedGroupRaidAssignments(
-                me, *snapshot, *botSnapshot, *m_partyCoordinator, *this, this, nowMs);
+                me, *snapshot, *botSnapshot, *this, this, nowMs);
         if (m_simulatorExecutionAuthorityOverride >= 0)
         {
             m_simulatorGroupRaidLeaseRenewalCount += assignmentProgress.renewed;

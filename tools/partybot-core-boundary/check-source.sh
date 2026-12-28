@@ -7492,7 +7492,14 @@ echo "[CoreBoundary] PASS: owner receipt handlers consume detached live-evidence
 # embedded in the responsibility handlers. Engine consumes only its bool result.
 if [[ "$(grep -Fc 'RunOwnerHealCorePreflight(' <<<"$addressed_owner_receipt_block" || true)" != "3" ]] ||
    ! grep -Fq 'coreActionRuntime.CanCastDirectHeal(' <<<"$owner_heal_preflight_adapter" ||
-   ! grep -Fq 'GetCoreCommandDirectHealIdentity(recipientGuid, spellId)' <<<"$owner_heal_preflight_adapter" ||
+   ! grep -Fq 'BuildCoreCommandDirectHealIdentity(' <<<"$owner_heal_preflight_adapter" ||
+   ! grep -Fq 'PartyBotEngine::PartySnapshot const& snapshot' <<<"$owner_heal_preflight_adapter" ||
+   ! grep -Fq 'PartyBotEngine::PartyMemberSnapshot const& botSnapshot' <<<"$owner_heal_preflight_adapter" ||
+   grep -Fq 'DecisionContext' <<<"$owner_heal_preflight_adapter" ||
+   grep -Fq 'healContext' <<<"$addressed_owner_receipt_block" ||
+   grep -Fq 'PartyCoordinator' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   ! grep -Fq 'ProcessAddressedGroupRaidAssignments(' <<<"$addressed_owner_receipt_orchestrator_block" ||
+   grep -Fq '*m_partyCoordinator' "$partybot_ai_source" ||
    ! grep -Fq 'm_simulatorGroupRaidHealCastPreflightStage = 0xfffffffdu' <<<"$owner_heal_preflight_adapter" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_pending_heal_handler" ||
    grep -Fq 'CanCastDirectHeal(' <<<"$owner_inflight_heal_handler" ||

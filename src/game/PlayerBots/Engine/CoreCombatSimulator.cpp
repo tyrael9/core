@@ -43556,6 +43556,96 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
     if (forcedMoveStarted && !forcedCleanupInterrupted)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
+    // F39b: MovementExpired(true) finalizes the top request and resets the
+    // stacked Point generator. That reset stops the replacement spline; the
+    // resumed request must not report Reached merely because its spline is
+    // finalized. Its destination-distance check must classify it as Failed.
+    movementTerminalListener->events.clear();
+    ActionId const resetExpiryActionA = coordinator->NextActionId();
+    uint32 const resetExpiryPointA = enginePointId + 2;
+    std::uint64_t resetExpiryRequestA = 0;
+    bool const resetExpiryAStarted = resetExpiryActionA &&
+        StartSimulatorTrackedPointMovement(
+            movementContext, healer, resetExpiryActionA, resetExpiryPointA,
+            healer->GetPositionX() + 12.0f, healer->GetPositionY(),
+            healer->GetPositionZ(), movementArrivalTolerance,
+            resetExpiryRequestA);
+    MovementGenerator const* const resetExpiryGeneratorA =
+        healer->GetMotionMaster()->GetCurrent();
+
+    ActionId const resetExpiryActionB = coordinator->NextActionId();
+    uint32 const resetExpiryPointB = enginePointId + 3;
+    std::uint64_t resetExpiryRequestB = 0;
+    bool const resetExpiryBStarted = resetExpiryAStarted && resetExpiryActionB &&
+        StartSimulatorTrackedPointMovement(
+            movementContext, healer, resetExpiryActionB, resetExpiryPointB,
+            healer->GetPositionX() + 8.0f, healer->GetPositionY(),
+            healer->GetPositionZ(), movementArrivalTolerance,
+            resetExpiryRequestB);
+    MovementGenerator const* const resetExpiryGeneratorB =
+        healer->GetMotionMaster()->GetCurrent();
+
+    bool resetExpiryAStillStacked = false;
+    for (MotionMaster::const_iterator it = healer->GetMotionMaster()->begin();
+         it != healer->GetMotionMaster()->end(); ++it)
+        if (*it == resetExpiryGeneratorA)
+            resetExpiryAStillStacked = true;
+
+    if (resetExpiryBStarted)
+        healer->GetMotionMaster()->MovementExpired(true);
+
+    bool const resetExpiryBInterrupted =
+        movementTerminalListener->events.size() == 1 &&
+        movementTerminalListener->events[0].actionId == resetExpiryActionB &&
+        movementTerminalListener->events[0].encounterId == coordinator->GetEncounterId() &&
+        movementTerminalListener->events[0].moverGuid == healerMember.guid &&
+        movementTerminalListener->events[0].pointId == resetExpiryPointB &&
+        movementTerminalListener->events[0].status ==
+            PointMovementTerminalStatus::Interrupted;
+    bool const resetExpiryAResumed = resetExpiryAStillStacked &&
+        healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorA &&
+        resetExpiryGeneratorA &&
+        resetExpiryGeneratorA->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorA)
+            ->GetRuntimeRequestIdentity() == resetExpiryRequestA &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorA)
+            ->GetPointId() == resetExpiryPointA;
+    for (uint32 tick = 0;
+         tick < 20 && movementTerminalListener->events.size() < 2; ++tick)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        map.Update(250);
+    }
+    bool const resetExpiryAFailedClosed =
+        movementTerminalListener->events.size() == 2 &&
+        movementTerminalListener->events[1].actionId == resetExpiryActionA &&
+        movementTerminalListener->events[1].encounterId == coordinator->GetEncounterId() &&
+        movementTerminalListener->events[1].moverGuid == healerMember.guid &&
+        movementTerminalListener->events[1].pointId == resetExpiryPointA &&
+        movementTerminalListener->events[1].status ==
+            PointMovementTerminalStatus::Failed &&
+        movementTerminalListener->events[1].finalDistance > movementArrivalTolerance;
+    bool const resetExpiryPassed = resetExpiryAStarted && resetExpiryBStarted &&
+        resetExpiryGeneratorB && resetExpiryAStillStacked &&
+        resetExpiryBInterrupted && resetExpiryAResumed &&
+        resetExpiryAFailedClosed;
+
+    sLog.Out(LOG_BASIC, resetExpiryPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F39b Point MovementExpired(true) reset terminal: aStarted=%u bStarted=%u aStacked=%u bInterrupted=%u aResumed=%u aFailedClosed=%u events=%zu distance=%.3f.",
+        resetExpiryAStarted ? 1u : 0u, resetExpiryBStarted ? 1u : 0u,
+        resetExpiryAStillStacked ? 1u : 0u, resetExpiryBInterrupted ? 1u : 0u,
+        resetExpiryAResumed ? 1u : 0u, resetExpiryAFailedClosed ? 1u : 0u,
+        movementTerminalListener->events.size(),
+        movementTerminalListener->events.size() < 2 ? -1.0f
+            : movementTerminalListener->events[1].finalDistance);
+    if (resetExpiryPassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F39b MovementExpired(true) interrupted the top stacked Engine point request, reset the previous request, and classified its non-arrival terminal as Failed rather than Reached.");
+
+    if (healer->GetMotionMaster()->GetCurrentMovementGeneratorType() ==
+        POINT_MOTION_TYPE)
+        healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
+
     // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.

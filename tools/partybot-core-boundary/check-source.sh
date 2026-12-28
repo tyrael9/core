@@ -8413,6 +8413,22 @@ if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66j_fixture_block" 
 fi
 echo "[CoreBoundary] PASS: F66j DirectDamage and F66m CC simulator Hosts use registered exact Group/Map/instance Coordinator shards and restore isolated Host bindings."
 
+# F66j must use a real timed Core Spell for the Interrupted terminal. The
+# instant Smite profile remains appropriate for the successful impact and
+# preflight-denial probes, but cannot establish an in-flight interruption.
+f66j_interrupted_block="$(sed -n '/restore the original timed DBC profile/,/Keep the later CC\/budget denial probes/p' "$core_combat_simulator_source")"
+if [[ -z "$f66j_interrupted_block" ]] ||
+   ! grep -Fq 'f66jMutableSmite->CastingTimeIndex = f66jOriginalCastingTimeIndex;' <<<"$f66j_interrupted_block" ||
+   ! grep -Fq 'f66jInterruptedCastTimeMs > 0u' <<<"$f66j_interrupted_block" ||
+   ! grep -Fq 'f66jInterruptedActionSucceeded' <<<"$f66j_interrupted_block" ||
+   ! grep -Fq 'f66jInterruptedSpellPrepared' <<<"$f66j_interrupted_block" ||
+   ! grep -Fq 'f66jAI->m_pendingDirectDamageActionId == f66jInterruptedActionId' <<<"$f66j_interrupted_block" ||
+   ! grep -Fq 'CoreSpellTerminalStatus::Interrupted' <<<"$f66j_interrupted_block"; then
+    echo "::error::F66j interrupted terminal must originate from the exact in-flight timed Smite action and retain its reservation until Core reports Interrupted."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F66j interruption fixture uses the original timed Smite profile and asserts exact pending-action Interrupted cleanup."
+
 
 
 # Move-point Host preflight/binding/ownership consumes the detached Engine encounter view.

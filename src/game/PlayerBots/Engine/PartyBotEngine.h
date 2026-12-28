@@ -1,6 +1,7 @@
 #ifndef MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #define MANGOS_PARTYBOT_PARTYBOT_ENGINE_H
 #include "Action.h"
+#include "PartyCoordinatorEncounterView.h"
 #include "ActionResultListener.h"
 #include "CoreSpellTerminalListener.h"
 #include "PartyCoordinatorTerminalDispatch.h"
@@ -21,14 +22,6 @@ namespace PartyBotEngine {
 class PartyCoordinator;
 struct PartySnapshot;
 struct EncounterTransition;
-struct PartyCoordinatorEncounterView
-{
-    std::uint64_t encounterId = 0;
-    std::uint32_t groupId = 0;
-    std::uint32_t mapId = 0;
-    std::uint32_t instanceId = 0;
-    std::uint32_t elapsedMs = 0;
-};
 struct PartyMemberStateChange;
 struct EncounterHeartbeat;
 enum class EncounterTraceEventClass : std::uint8_t;

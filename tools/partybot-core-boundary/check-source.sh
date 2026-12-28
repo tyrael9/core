@@ -8648,3 +8648,30 @@ for token_host_block in \
     fi
 done
 echo "[CoreBoundary] PASS: Direct Damage, Crowd Control and all Move-point Host validation paths use exact-shard incarnation identity without a redundant Coordinator pointer gate."
+
+
+# DecisionContext keeps only the mutable Coordinator command surface by
+# reference. Encounter identity/lifecycle is captured once as a detached value;
+# Engine policy and action continuation scoping must consume that value.
+decision_context_header="$ROOT/src/game/PlayerBots/Engine/DecisionContext.h"
+decision_context_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+decision_context_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
+decision_context_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
+decision_context_block="$(sed -n '/^struct DecisionContext {/,/^};/p' "$decision_context_header")"
+if ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_header" ||
+   ! grep -Fq '#include "PartyCoordinatorEncounterView.h"' "$decision_context_engine_header" ||
+   ! grep -Fq 'struct PartyCoordinatorEncounterView' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterView.h" ||
+   ! grep -Fq 'bool active = false;' "$ROOT/src/game/PlayerBots/Engine/PartyCoordinatorEncounterView.h" ||
+   ! grep -Fq 'PartyCoordinatorEncounterView encounter;' <<<"$decision_context_block" ||
+   ! grep -Fq 'encounter(CaptureDecisionContextEncounterView(partyCoordinator, timeMs))' <<<"$decision_context_block" ||
+   ! grep -Fq 'PartyCoordinator& coordinator;' <<<"$decision_context_block" ||
+   grep -Eq 'coordinator\.(GetEncounter|HasActiveEncounter)' <<<"$decision_context_block" ||
+   grep -Eq '(context|executionContext|evaluationContext)\.coordinator\.(GetEncounter|HasActiveEncounter)' "$decision_context_engine_source" ||
+   ! grep -Fq 'context.encounter.active' "$decision_context_engine_source" ||
+   ! grep -Fq 'executionContext.encounter.encounterId' "$decision_context_engine_source" ||
+   ! grep -Fq 'void TestDecisionContextCapturesDetachedEncounterView()' "$decision_context_tests" ||
+   ! grep -Fq 'TestDecisionContextCapturesDetachedEncounterView();' "$decision_context_tests"; then
+    echo "::error::DecisionContext must capture detached encounter identity once; Engine policy must read the value and reserve Coordinator reference use for mutable operations."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionContext encounter reads are detached values; Coordinator reference remains only for the mutable Engine command surface."

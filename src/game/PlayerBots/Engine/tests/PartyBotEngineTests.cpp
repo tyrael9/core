@@ -6657,13 +6657,15 @@ void TestGetPartyCoordinatorEncounterViewUsesExactShard()
     assert(view.mapId == mapId);
     assert(view.instanceId == instanceId);
     assert(view.elapsedMs == 250u);
+    assert(view.active);
 
     // The correct token cannot be replayed against another Group/Map/instance,
     // even when the supplied shard key looks otherwise plausible.
     assert(!GetPartyCoordinatorEncounterView(
         otherMapIncarnation, groupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u && view.groupId == 0u &&
-           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u &&
+           !view.active);
     assert(!GetPartyCoordinatorEncounterView(
         exactIncarnation, otherGroupId, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
@@ -6685,7 +6687,8 @@ void TestGetPartyCoordinatorEncounterViewUsesExactShard()
     assert(!GetPartyCoordinatorEncounterView(
         inactiveIncarnation, 900183u, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u && view.groupId == 0u &&
-           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u &&
+           !view.active);
     assert(!GetPartyCoordinatorEncounterView(
         exactIncarnation, 900184u, mapId, instanceId, 1250u, view));
     assert(view.encounterId == 0u);
@@ -6760,11 +6763,71 @@ void TestPartyCoordinatorIncarnationChangesAfterShardRecreation()
     assert(!GetPartyCoordinatorEncounterView(
         originalIncarnation, groupId, mapId, instanceId, 1100u, view));
     assert(view.encounterId == 0u && view.groupId == 0u &&
-           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u);
+           view.mapId == 0u && view.instanceId == 0u && view.elapsedMs == 0u &&
+           !view.active);
     assert(GetPartyCoordinatorEncounterView(
         replacementIncarnation, groupId, mapId, instanceId, 1100u, view));
     assert(view.encounterId == replacementEncounter);
 }
+void TestDecisionContextCapturesDetachedEncounterView()
+{
+    PartyCoordinator coordinator;
+    PartySnapshot snapshot;
+    snapshot.groupId = 900195u;
+    snapshot.mapId = 95u;
+    snapshot.instanceId = 195u;
+    snapshot.epoch = 1u;
+    PartyMemberSnapshot bot;
+    bot.guid = 994055u;
+    bot.mapId = snapshot.mapId;
+    bot.instanceId = snapshot.instanceId;
+    bot.online = true;
+    bot.alive = true;
+    bot.inCombat = true;
+    snapshot.members.push_back(bot);
+    EncounterTransition const started = coordinator.ObserveEncounter(snapshot, 1000u, 30000u);
+    assert(started.kind == EncounterTransitionKind::Started && started.encounterId);
+    DecisionContext const context(snapshot, bot, coordinator, 1250u);
+    assert(context.encounter.active);
+    assert(context.encounter.encounterId == started.encounterId);
+    assert(context.encounter.groupId == snapshot.groupId);
+    assert(context.encounter.mapId == snapshot.mapId);
+    assert(context.encounter.instanceId == snapshot.instanceId);
+    assert(context.encounter.elapsedMs == 250u);
+
+    CoreCommandPointMovementIdentity const stopIdentity =
+        context.GetCoreCommandPointMovementIdentity();
+    assert(stopIdentity.encounterActive && stopIdentity.encounterId == started.encounterId);
+    assert(stopIdentity.encounterMapId == snapshot.mapId);
+    assert(stopIdentity.encounterInstanceId == snapshot.instanceId);
+    CoreCommandMovePointIdentity const moveIdentity =
+        context.GetCoreCommandMovePointIdentity(77u, 88u, 1.0f, 2.0f, 3.0f, 0.5f, 7.0f, 0.0f);
+    assert(moveIdentity.encounterActive && moveIdentity.encounterId == started.encounterId);
+    assert(moveIdentity.encounterMapId == snapshot.mapId);
+    assert(moveIdentity.encounterInstanceId == snapshot.instanceId);
+
+    EncounterTransition const ended = coordinator.CloseEncounter(1500u, "decision_context_capture_test");
+    assert(ended.kind == EncounterTransitionKind::Ended);
+    assert(!coordinator.HasActiveEncounter());
+    // The value captured by this synchronous context is stable after Coordinator close.
+    assert(context.encounter.active && context.encounter.encounterId == started.encounterId);
+    assert(context.encounter.elapsedMs == 250u);
+    CoreCommandPointMovementIdentity const retainedStopIdentity =
+        context.GetCoreCommandPointMovementIdentity();
+    assert(retainedStopIdentity.encounterActive && retainedStopIdentity.encounterId == started.encounterId);
+
+    DecisionContext const inactiveContext(snapshot, bot, coordinator, 1600u);
+    assert(!inactiveContext.encounter.active);
+    assert(inactiveContext.encounter.encounterId == 0u);
+    assert(inactiveContext.encounter.groupId == 0u);
+    assert(inactiveContext.encounter.mapId == 0u);
+    assert(inactiveContext.encounter.instanceId == 0u);
+    assert(inactiveContext.encounter.elapsedMs == 0u);
+    CoreCommandMovePointIdentity const inactiveMoveIdentity =
+        inactiveContext.GetCoreCommandMovePointIdentity(78u, 89u, 4.0f, 5.0f, 6.0f, 0.5f, 7.0f, 0.0f);
+    assert(!inactiveMoveIdentity.encounterActive && inactiveMoveIdentity.encounterId == 0u);
+}
+
 void TestObservePartyCoordinatorMemberStateChangesUsesExactShard()
 {
     std::uint32_t const groupId = 900161u;
@@ -18307,6 +18370,7 @@ int main() {
     TestGetOrCreatePartyCoordinatorUsesExactShard();
     TestGetPartyCoordinatorEncounterViewUsesExactShard();
     TestPartyCoordinatorIncarnationChangesAfterShardRecreation();
+    TestDecisionContextCapturesDetachedEncounterView();
     TestObservePartyCoordinatorMemberStateChangesUsesExactShard();
     TestTryBeginPartyCoordinatorHeartbeatUsesExactShard();
     TestTryAdmitPartyCoordinatorTraceEventUsesExactShardAndClosedTerminal();

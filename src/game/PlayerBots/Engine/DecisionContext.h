@@ -3,6 +3,7 @@
 
 #include <string>
 #include "PartyCoordinator.h"
+#include "PartyCoordinatorEncounterView.h"
 #include "PartySnapshot.h"
 #include "BotBehaviorState.h"
 
@@ -11,6 +12,23 @@ class CoreCommandRuntime;
 struct DecisionContext;
 class ActionContinuationSink;
 class ValueCache;
+
+inline PartyCoordinatorEncounterView CaptureDecisionContextEncounterView(
+    PartyCoordinator const& partyCoordinator, std::uint32_t nowMs)
+{
+    PartyCoordinatorEncounterView view;
+    if (!partyCoordinator.HasActiveEncounter())
+        return view;
+    view.encounterId = partyCoordinator.GetEncounterId();
+    view.groupId = partyCoordinator.GetEncounterGroupId();
+    view.mapId = partyCoordinator.GetEncounterMapId();
+    view.instanceId = partyCoordinator.GetEncounterInstanceId();
+    if (!view.encounterId || !view.groupId)
+        return PartyCoordinatorEncounterView{};
+    view.elapsedMs = partyCoordinator.GetEncounterElapsedMs(nowMs);
+    view.active = true;
+    return view;
+}
 
 enum class ReservationTraceStage : std::uint8_t {
     BudgetVeto,
@@ -432,6 +450,7 @@ struct DecisionContext {
                     BotBehaviorState resolvedBehaviorState = BotBehaviorState::Unknown,
                     std::uint32_t resolvedBehaviorStateElapsedMs = 0)
         : snapshot(partySnapshot), bot(botSnapshot), coordinator(partyCoordinator),
+          encounter(CaptureDecisionContextEncounterView(partyCoordinator, timeMs)),
           nowMs(timeMs), reservationTrace(traceSink), valueCache(decisionValueCache),
           engineActionObserver(actionObserver), continuationSink(continuationSink),
           coreActionRuntime(actionRuntime),
@@ -440,7 +459,10 @@ struct DecisionContext {
           botBehaviorStateElapsedMs(resolvedBehaviorStateElapsedMs) {}
     PartySnapshot const& snapshot;
     PartyMemberSnapshot const& bot;
+    // Retained only for Engine-owned mutable assignment/reservation operations.
     PartyCoordinator& coordinator;
+    // Immutable read-only encounter value captured at context construction.
+    PartyCoordinatorEncounterView encounter;
 
     // Returns the same reduced Group/Raid value carried by every Map-local
     // snapshot. Partial observations remain Partial; callers must not treat
@@ -573,15 +595,15 @@ struct DecisionContext {
         identity.actor = GetCoreCommandGroupActorIdentity();
         if (!actionId || !identity.actor.groupId ||
             !identity.actor.groupLifetimeGeneration ||
-            !coordinator.HasActiveEncounter() ||
-            coordinator.GetEncounterGroupId() != identity.actor.groupId ||
-            coordinator.GetEncounterMapId() != snapshot.mapId ||
-            coordinator.GetEncounterInstanceId() != snapshot.instanceId ||
+            !encounter.active ||
+            encounter.groupId != identity.actor.groupId ||
+            encounter.mapId != snapshot.mapId ||
+            encounter.instanceId != snapshot.instanceId ||
             identity.actor.actor.mapId != snapshot.mapId ||
             identity.actor.actor.instanceId != snapshot.instanceId)
             return {};
         identity.actionId = actionId;
-        identity.encounterId = coordinator.GetEncounterId();
+        identity.encounterId = encounter.encounterId;
         if (!identity.encounterId)
             return {};
         return identity;
@@ -606,10 +628,10 @@ struct DecisionContext {
         identity.actor = GetCoreCommandActorIdentity();
         identity.requestIdentity = bot.pointMovementRequestIdentity;
         identity.pointId = bot.pointMovementPointId;
-        identity.encounterId = coordinator.GetEncounterId();
-        identity.encounterMapId = coordinator.GetEncounterMapId();
-        identity.encounterInstanceId = coordinator.GetEncounterInstanceId();
-        identity.encounterActive = coordinator.HasActiveEncounter();
+        identity.encounterId = encounter.encounterId;
+        identity.encounterMapId = encounter.mapId;
+        identity.encounterInstanceId = encounter.instanceId;
+        identity.encounterActive = encounter.active;
         return identity;
     }
     CoreCommandMovePointIdentity GetCoreCommandMovePointIdentity(
@@ -621,10 +643,10 @@ struct DecisionContext {
         identity.actor = GetCoreCommandActorIdentity();
         identity.actionId = actionId;
         identity.pointId = pointId;
-        identity.encounterId = coordinator.GetEncounterId();
-        identity.encounterMapId = coordinator.GetEncounterMapId();
-        identity.encounterInstanceId = coordinator.GetEncounterInstanceId();
-        identity.encounterActive = coordinator.HasActiveEncounter();
+        identity.encounterId = encounter.encounterId;
+        identity.encounterMapId = encounter.mapId;
+        identity.encounterInstanceId = encounter.instanceId;
+        identity.encounterActive = encounter.active;
         identity.destinationX = destinationX;
         identity.destinationY = destinationY;
         identity.destinationZ = destinationZ;

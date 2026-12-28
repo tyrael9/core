@@ -432,6 +432,7 @@ bool GetPartyCoordinatorEncounterView(
     view.mapId = mapId;
     view.instanceId = instanceId;
     view.elapsedMs = coordinator->GetEncounterElapsedMs(nowMs);
+    view.active = true;
     return true;
 }
 
@@ -893,7 +894,7 @@ void PartyBotEngine::NotifyActionResult(
     event.candidate = evaluation.candidate;
     event.candidate.actionId = actionId;
     event.actionId = actionId;
-    event.encounterId = context.coordinator.GetEncounterId();
+    event.encounterId = context.encounter.encounterId;
     event.result = result;
     event.attempted = attempted;
     event.snapshotEpoch = context.snapshot.epoch;
@@ -1021,11 +1022,11 @@ bool PartyBotEngine::ReleaseReadyActionDependencies(
 ActionContinuationEnqueueResult PartyBotEngine::QueueActionDependency(
     DecisionContext const& context, ActionDependencyRequest const& request,
     ActionCandidate const& continuationCandidate) const {
-    if (!context.coordinator.HasActiveEncounter() ||
-        !context.coordinator.GetEncounterId() ||
-        context.snapshot.groupId != context.coordinator.GetEncounterGroupId() ||
-        context.snapshot.mapId != context.coordinator.GetEncounterMapId() ||
-        context.snapshot.instanceId != context.coordinator.GetEncounterInstanceId())
+    if (!context.encounter.active ||
+        !context.encounter.encounterId ||
+        context.snapshot.groupId != context.encounter.groupId ||
+        context.snapshot.mapId != context.encounter.mapId ||
+        context.snapshot.instanceId != context.encounter.instanceId)
         return ActionContinuationEnqueueResult::ParentEncounterInactive;
     if (!context.snapshot.groupId || !context.bot.guid ||
         context.snapshot.mapId != context.bot.mapId ||
@@ -1046,7 +1047,7 @@ ActionContinuationEnqueueResult PartyBotEngine::QueueActionDependency(
     ActionDependencyRequest boundedRequest = request;
     boundedRequest.lifetimeMs = std::min(request.lifetimeMs, actionLifetimeMs);
     for (ActionTerminalPrerequisite const& prerequisite : boundedRequest.prerequisites)
-        if (prerequisite.encounterId != context.coordinator.GetEncounterId())
+        if (prerequisite.encounterId != context.encounter.encounterId)
             return ActionContinuationEnqueueResult::ParentEncounterInactive;
 
     PendingActionQueue::Context pendingContext;
@@ -1054,8 +1055,8 @@ ActionContinuationEnqueueResult PartyBotEngine::QueueActionDependency(
     pendingContext.mapId = context.snapshot.mapId;
     pendingContext.instanceId = context.snapshot.instanceId;
     pendingContext.botGuid = context.bot.guid;
-    pendingContext.encounterId = context.coordinator.GetEncounterId();
-    pendingContext.encounterActive = context.coordinator.HasActiveEncounter();
+    pendingContext.encounterId = context.encounter.encounterId;
+    pendingContext.encounterActive = context.encounter.active;
     pendingContext.scoped = true;
 
     // Validate before consulting terminal history so malformed requests cannot
@@ -1200,7 +1201,7 @@ ActionContinuationEnqueueResult PartyBotEngine::QueueActionContinuation(
     request.lifetimeMs = lifetimeMs;
     ActionTerminalPrerequisite prerequisite;
     prerequisite.actionId = parentCandidate.actionId;
-    prerequisite.encounterId = context.coordinator.GetEncounterId();
+    prerequisite.encounterId = context.encounter.encounterId;
     prerequisite.targetGuid = parentCandidate.targetGuid;
     prerequisite.spellId = parentCandidate.spellId;
     prerequisite.requiredStatus = CoreSpellTerminalStatus::Succeeded;
@@ -1510,8 +1511,8 @@ PendingActionEnqueueResult PartyBotEngine::QueuePendingAction(
     pendingContext.mapId = context.snapshot.mapId;
     pendingContext.instanceId = context.snapshot.instanceId;
     pendingContext.botGuid = context.bot.guid;
-    pendingContext.encounterId = context.coordinator.GetEncounterId();
-    pendingContext.encounterActive = context.coordinator.HasActiveEncounter();
+    pendingContext.encounterId = context.encounter.encounterId;
+    pendingContext.encounterActive = context.encounter.active;
     pendingContext.scoped = true;
     return m_pendingActionQueue.Enqueue(
         evaluation.candidate, context.nowMs, lifetimeMs, pendingContext);
@@ -1586,8 +1587,8 @@ PendingActionDispatchSummary PartyBotEngine::ExecutePendingActions(
     currentContext.mapId = executionContext.snapshot.mapId;
     currentContext.instanceId = executionContext.snapshot.instanceId;
     currentContext.botGuid = executionContext.bot.guid;
-    currentContext.encounterId = executionContext.coordinator.GetEncounterId();
-    currentContext.encounterActive = executionContext.coordinator.HasActiveEncounter();
+    currentContext.encounterId = executionContext.encounter.encounterId;
+    currentContext.encounterActive = executionContext.encounter.active;
     currentContext.scoped = true;
 
     struct PendingWork {
@@ -1906,7 +1907,7 @@ void PartyBotEngine::ExecuteSelected(DecisionContext& context, DecisionReport& r
             EngineActionTraceEvent event;
             event.stage = stage;
             event.actionId = actionId;
-            event.encounterId = executionContext.coordinator.GetEncounterId();
+            event.encounterId = executionContext.encounter.encounterId;
             event.actionName = evaluation.candidate.actionName;
             event.targetGuid = evaluation.candidate.targetGuid;
             event.spellId = evaluation.candidate.spellId;

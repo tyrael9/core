@@ -8851,7 +8851,8 @@ owner_receipt_test_source="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngine
 if grep -Eq 'inline (bool|GroupRaidOwnerReceiptSnapshotIdentityEvidence|OwnerHealReceiptSnapshotEvidence|OwnerAddOwnershipSnapshotEvidence)[[:space:]]+(IsCurrentOwnerAssignmentReceipt|HasCompleteGroupRaidOwnerReceiptSnapshot|BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence|CopyUniqueGroupRaidObservationMember|BuildOwnerHealReceiptSnapshotEvidence|BuildOwnerAddOwnershipSnapshotEvidence|CopyCurrentGroupRaidOwnerObservation)' "$owner_receipt_helper_header" ||
    ! grep -Fq 'bool IsCurrentOwnerAssignmentReceipt(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'bool HasCompleteGroupRaidOwnerReceiptSnapshot(' "$owner_receipt_helper_header" ||
-   ! grep -Fq 'GroupRaidOwnerReceiptSnapshotIdentityEvidence BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'GroupRaidOwnerReceiptSnapshotIdentityEvidence' "$owner_receipt_helper_header" ||
+   ! grep -Fq 'BuildGroupRaidOwnerReceiptSnapshotIdentityEvidence(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'bool CopyUniqueGroupRaidObservationMember(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'OwnerHealReceiptSnapshotEvidence BuildOwnerHealReceiptSnapshotEvidence(' "$owner_receipt_helper_header" ||
    ! grep -Fq 'OwnerAddOwnershipSnapshotEvidence BuildOwnerAddOwnershipSnapshotEvidence(' "$owner_receipt_helper_header" ||

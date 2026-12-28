@@ -45482,6 +45482,15 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             spellPrepared = false;
             mutationApplied = false;
 
+            CoreCommandDirectDamageIdentity const f66jDispatchIdentity =
+                context.GetCoreCommandDirectDamageIdentity(
+                    report.candidates[selectedIndex].candidate.mainTankAssistGuid,
+                    report.candidates[selectedIndex].candidate.targetGuid,
+                    report.candidates[selectedIndex].candidate.spellId);
+            char const* const f66jPreflightBefore =
+                f66jAI->GetDirectDamagePreflightRejectionReason(
+                    f66jDispatchIdentity);
+
             // Inject live changes only after Evaluate selected the candidate,
             // but before ExecuteSelected enters PartyBotAI::StartDirectDamage.
             // Each case must be rejected by the final owning-Map preflight.
@@ -45573,6 +45582,22 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
                 evaluation.actionResult == ActionResult::Success;
             spellPrepared =
                 f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL) != nullptr;
+
+            char const* const f66jPreflightAfter =
+                f66jAI->GetDirectDamagePreflightRejectionReason(
+                    f66jDispatchIdentity);
+            sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+                "[PartyBotSimulator] F66j dispatch diagnostic: action=%llu castTimeMs=%u status=%u result=%u reason=%s preflightBefore=%s preflightAfter=%s pendingAction=%llu currentGeneric=%u currentChannel=%u.",
+                static_cast<unsigned long long>(actionId),
+                f66jMutableSmite ? f66jMutableSmite->GetCastTime(f66jPriest) : 0u,
+                static_cast<uint32>(evaluation.status),
+                static_cast<uint32>(evaluation.actionResult),
+                evaluation.reason.empty() ? "none" : evaluation.reason.c_str(),
+                f66jPreflightBefore ? f66jPreflightBefore : "accepted",
+                f66jPreflightAfter ? f66jPreflightAfter : "accepted",
+                static_cast<unsigned long long>(f66jAI->m_pendingDirectDamageActionId),
+                f66jPriest->GetCurrentSpell(CURRENT_GENERIC_SPELL) ? 1u : 0u,
+                f66jPriest->GetCurrentSpell(CURRENT_CHANNELED_SPELL) ? 1u : 0u);
 
             // If a regression lets the action through despite an injected
             // preflight mutation, interrupt it before advancing Core's event

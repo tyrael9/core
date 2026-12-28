@@ -8623,3 +8623,28 @@ fi
 echo "[CoreBoundary] PASS: Coordinator incarnation ID protects exact-shard encounter views and delayed cast terminals without Host pointer retention."
 
 echo "[CoreBoundary] PASS: PartySnapshotBuilder only captures Core values; Engine owns exact-shard snapshot cache, epoch, Heal reconciliation and publication."
+
+ 
+# Action and movement Host validation is authorized by the immutable Coordinator
+# incarnation and exact Group/Map/instance shard lookup. A retained shared_ptr is
+# still owned for DecisionContext/lifecycle, but its presence is not a second
+# authorization predicate in these five production entry points.
+token_direct_damage_block="$(sed -n '/^bool PartyBotAI::StartDirectDamage(/,/^}/p' "$partybot_host_source")"
+token_crowd_control_block="$(sed -n '/^bool PartyBotAI::CanCastCrowdControl(/,/^}/p' "$partybot_host_source")"
+token_move_point_inspect_block="$(sed -n '/^PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(/,/^}/p' "$partybot_host_source")"
+token_move_point_bind_block="$(sed -n '/^bool PartyBotAI::BindPointMovementRequest(/,/^}/p' "$partybot_host_source")"
+token_move_point_owns_block="$(sed -n '/^bool PartyBotAI::OwnsPointMovementRequest(/,/^}/p' "$partybot_host_source")"
+for token_host_block in \
+    "$token_direct_damage_block" \
+    "$token_crowd_control_block" \
+    "$token_move_point_inspect_block" \
+    "$token_move_point_bind_block" \
+    "$token_move_point_owns_block"; do
+    if grep -Fq '!m_partyCoordinator' <<<"$token_host_block" ||
+       [[ "$(grep -Fc 'GetPartyCoordinatorEncounterView(' <<<"$token_host_block" || true)" != "1" ]] ||
+       [[ "$(grep -Fc 'm_partyCoordinatorIncarnationId' <<<"$token_host_block" || true)" != "1" ]]; then
+        echo "::error::These five Host validation paths must use exactly one incarnation-routed encounter view and may not gate on retained Coordinator pointer presence."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Direct Damage, Crowd Control and all Move-point Host validation paths use exact-shard incarnation identity without a redundant Coordinator pointer gate."

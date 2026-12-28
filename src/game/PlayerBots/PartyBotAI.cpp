@@ -2103,7 +2103,6 @@ bool PartyBotAI::StartDirectDamage(
         m_pendingDirectDamageActionId || m_pendingGroupRaidActionBound ||
         !identity.encounterId || !identity.encounterGroupId ||
         !identity.encounterMapId || !identity.encounterInstanceId ||
-        !m_partyCoordinator ||
         identity.encounterGroupId != command.actor.groupId ||
         identity.encounterMapId != command.actor.actor.mapId ||
         identity.encounterInstanceId != command.actor.actor.instanceId)
@@ -2219,7 +2218,7 @@ bool PartyBotAI::CanCastCrowdControl(
     if (!me || !me->IsInWorld() || !me->IsAlive() ||
         me->GetClass() != CLASS_MAGE || GetRole() != ROLE_RANGE_DPS ||
         spellId != 118u || !targetGuid || !identity.actionId ||
-        !identity.encounterId || !me->GetMap() || !m_partyCoordinator ||
+        !identity.encounterId || !me->GetMap() ||
         m_pendingCrowdControlActionId)
         return false;
 
@@ -3972,7 +3971,7 @@ PartyBotEngine::CoreCommandResult PartyBotAI::InspectMovePoint(
     if (!identity.encounterActive || !identity.encounterId ||
         identity.encounterMapId != actorIdentity.mapId ||
         identity.encounterInstanceId != actorIdentity.instanceId ||
-        !m_partyCoordinator || m_partyCoordinatorMapId != mapId ||
+        m_partyCoordinatorMapId != mapId ||
         m_partyCoordinatorInstanceId != instanceId ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId, mapId, instanceId,
@@ -5115,7 +5114,7 @@ bool PartyBotAI::BindPointMovementRequest(
         return false;
 
     PartyBotEngine::PartyCoordinatorEncounterView encounter;
-    if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
+    if (m_partyCoordinatorMapId != map->GetId() ||
         m_partyCoordinatorInstanceId != map->GetInstanceId() ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,
@@ -5173,7 +5172,7 @@ bool PartyBotAI::OwnsPointMovementRequest(
         return false;
 
     PartyBotEngine::PartyCoordinatorEncounterView encounter;
-    if (!m_partyCoordinator || m_partyCoordinatorMapId != map->GetId() ||
+    if (m_partyCoordinatorMapId != map->GetId() ||
         m_partyCoordinatorInstanceId != map->GetInstanceId() ||
         !PartyBotEngine::GetPartyCoordinatorEncounterView(
             m_partyCoordinatorIncarnationId, m_partyCoordinatorGroupId,

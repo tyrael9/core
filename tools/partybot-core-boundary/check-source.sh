@@ -8718,4 +8718,10 @@ for command_access_call in \
         exit 1
     fi
 done
-echo "[CoreBoundary] PASS: DecisionContext production mutation access is exact-incarnation routed; legacy pointer access is isolated to fixture construction."
+derived_context_binding_count="$(grep -F 'context.coordinator, context.encounter, context.nowMs,' "$command_access_engine_source" | wc -l | tr -d ' ')"
+if [[ "$derived_context_binding_count" -ne 4 ]] ||
+   grep -Fq 'context.coordinator, context.nowMs,' "$command_access_engine_source"; then
+    echo "::error::All four derived Engine DecisionContexts must forward the captured encounter view; do not reconstruct them from a Coordinator and timestamp."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DecisionContext mutation access is exact-incarnation routed and all derived contexts preserve the captured encounter value."

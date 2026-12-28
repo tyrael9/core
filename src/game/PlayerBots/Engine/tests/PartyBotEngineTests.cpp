@@ -5382,7 +5382,8 @@ void TestEngineActionAttemptAndResultTrace()
     assert(started.kind == EncounterTransitionKind::Started);
 
     CaptureReservationTraceSink traceSink;
-    f.context.reservationTrace = &traceSink;
+    DecisionContext context(f.snapshot, f.bot, f.coordinator, f.context.nowMs);
+    context.reservationTrace = &traceSink;
 
     PartyBotEngine::PartyBotEngine engine;
     auto success = std::make_shared<TestAction>("engine_heal");
@@ -5402,9 +5403,9 @@ void TestEngineActionAttemptAndResultTrace()
     strategy->AddTrigger(trigger);
     engine.AddStrategy(strategy);
 
-    DecisionReport report = engine.Evaluate(f.context);
+    DecisionReport report = engine.Evaluate(context);
     assert(report.selectedIndices.size() == 2);
-    engine.ExecuteSelected(f.context, report);
+    engine.ExecuteSelected(context, report);
 
     assert(success->executeCount == 1 && failure->executeCount == 1);
     assert(traceSink.actionEvents.size() == 4);

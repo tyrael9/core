@@ -654,13 +654,13 @@ The pure Engine regression pins exact-shard cache freshness/epoch, stale-age beh
 Limit: PartyBotAI still retains a shared Coordinator reference for detached encounter-view identity and DecisionContext/assignment orchestration. This slice moves snapshot-state ownership, not the complete concrete Coordinator handle out of Host. Trusted-runtime accepted; the 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
 
 
-## 42. 2026-12-27 PT — current Group/Raid observation view moved into Engine (source-integrated; CI pending)
+## 42. 2026-12-27 PT — current Group/Raid observation view moved into Engine (Trusted-runtime accepted)
 
 The Host PartySnapshotBuilder now constructs a detached GroupIdentity from its live Core Group and requests PartySnapshotGroupObservationView from Engine. Engine alone reads GroupRosterRegistry::CopyCurrentComplete and GroupRaidObservationRegistry::CopyCurrent, applies the existing 5,000 ms Group/Raid source-age gate, and compares cached roster projection/member metadata plus observation epoch. The Host no longer includes or calls either registry and no longer owns SameGroupRosterProjection.
 
 The same Engine capture API supplies both cache validation and snapshot population. This preserves incomplete/missing roster behavior, stale-observation behavior, copied value-only data and the old epoch-only observation change check. Pure tests cover current/partial, roster projection, observation epoch, stale age, wrong generation and invalid Group identity. The boundary ratchet pins the Engine/Host split.
 
-No World publisher cadence, Core sampling thread, snapshot schema, combat policy, assignment authority, reservations or Bot lifecycle changed. CI pending. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
+No World publisher cadence, Core sampling thread, snapshot schema, combat policy, assignment authority, reservations or Bot lifecycle changed. Trusted [#52231790051](https://github.com/tyrael9/core/actions/runs/52231790051) and PR-safe [#52231796527](https://github.com/tyrael9/core/actions/runs/52231796527) both completed successfully: pure Engine tests, Core boundary ratchet, Configure, Linux ARM64 / Vanilla 5875 server and realm build, and simulator harness syntax all passed; Trusted also completed the private Core-backed simulator runtime successfully. The 31 semantic CBA-0 touchpoints remain open and the Architecture Gate remains OPEN.
 
 
 ## 43. 2026-12-27 PT — production Core Spell terminal listeners route by shard key (source-integrated; CI pending)

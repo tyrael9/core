@@ -1,13 +1,12 @@
 #include "PartySnapshotBuilder.h"
 #include "Engine/PartyBotEngine.h"
+#include "Engine/PartySnapshotGroupObservation.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "Engine/HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
 #include "Creature.h"
 #include "Group.h"
-#include "PlayerBots/Engine/GroupRosterRegistry.h"
-#include "PlayerBots/Engine/GroupRaidObservationRegistry.h"
 #include "Map.h"
 #include "MovementGenerator.h"
 #include "PointMovementGenerator.h"
@@ -275,30 +274,7 @@ void CaptureHealingForecast(Player* member, Map* map,
             return left.healingPerTick < right.healingPerTick;
         });
 }
-bool SameGroupRosterProjection(
-    GroupRaid::GroupRosterCursor const& left,
-    GroupRaid::GroupRosterCursor const& right)
-{
-    if (left.group != right.group ||
-        left.membership != right.membership ||
-        left.rosterType != right.rosterType ||
-        left.completeness != right.completeness ||
-        left.hasCompleteRoster != right.hasCompleteRoster ||
-        left.members.size() != right.members.size())
-        return false;
 
-    for (std::size_t i = 0; i < left.members.size(); ++i)
-    {
-        GroupRaid::GroupRosterMember const& a = left.members[i];
-        GroupRaid::GroupRosterMember const& b = right.members[i];
-        if (a.guid != b.guid || a.name != b.name ||
-            a.subgroup != b.subgroup || a.assistant != b.assistant ||
-            a.participantKind != b.participantKind ||
-            a.participantProvenance != b.participantProvenance)
-            return false;
-    }
-    return true;
-}
 
 }
 
@@ -421,10 +397,6 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
     }
 
     GroupRaid::GroupIdentity currentGroupIdentity;
-    GroupRaid::GroupRosterCursor currentGroupRoster;
-    bool hasCurrentGroupRoster = false;
-    GroupRaid::GroupRaidObservation currentGroupRaidObservation;
-    bool hasCurrentGroupRaidObservation = false;
     if (bot && bot->IsInWorld())
     {
         Group* const currentGroup = bot->GetGroup();
@@ -433,33 +405,20 @@ PartySnapshot const* PartySnapshotBuilder::GetOrBuild(
             currentGroupIdentity.coreGroupId = currentGroup->GetId();
             currentGroupIdentity.generation =
                 currentGroup->GetLifetimeGeneration();
-            hasCurrentGroupRoster =
-                GroupRosterRegistry::Instance().CopyCurrentComplete(
-                    currentGroupIdentity, currentGroupRoster);
-            if (hasCurrentGroupRoster)
-                hasCurrentGroupRaidObservation =
-                    GroupRaidObservationRegistry::Instance().CopyCurrent(
-                        currentGroupIdentity, currentGroupRoster.membership,
-                        nowMs,
-                        GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-                        currentGroupRaidObservation);
         }
     }
+    PartyBotEngine::PartySnapshotGroupObservationView const
+        currentGroupObservation =
+            PartyBotEngine::CapturePartySnapshotGroupObservation(
+                currentGroupIdentity, nowMs);
 
     if (PartySnapshot const* cached =
             PartyBotEngine::GetPartyCoordinatorSnapshotIfFresh(
                 coordinator, groupId, mapId, instanceId, nowMs, maxAgeMs))
     {
         bool const rosterChanged =
-            cached->groupIdentity != currentGroupIdentity ||
-            cached->hasCompleteGroupRoster != hasCurrentGroupRoster ||
-            (hasCurrentGroupRoster &&
-             !SameGroupRosterProjection(
-                 cached->groupRoster, currentGroupRoster)) ||
-            cached->hasGroupRaidObservation != hasCurrentGroupRaidObservation ||
-            (hasCurrentGroupRaidObservation &&
-             cached->groupRaidObservation.epoch !=
-                 currentGroupRaidObservation.epoch);
+            !PartyBotEngine::MatchesPartySnapshotGroupObservation(
+                *cached, currentGroupObservation);
         if (!rosterChanged)
             return cached;
         PartyBotEngine::InvalidatePartyCoordinatorSnapshot(
@@ -493,14 +452,16 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
     snapshot.groupIdentity.generation = group->GetLifetimeGeneration();
     if (!snapshot.groupIdentity.IsValid())
         return false;
+    PartyBotEngine::PartySnapshotGroupObservationView groupObservation =
+        PartyBotEngine::CapturePartySnapshotGroupObservation(
+            snapshot.groupIdentity, nowMs);
     snapshot.hasCompleteGroupRoster =
-        GroupRosterRegistry::Instance().CopyCurrentComplete(
-            snapshot.groupIdentity, snapshot.groupRoster);
-    snapshot.hasGroupRaidObservation = snapshot.hasCompleteGroupRoster &&
-        GroupRaidObservationRegistry::Instance().CopyCurrent(
-            snapshot.groupIdentity, snapshot.groupRoster.membership, nowMs,
-            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-            snapshot.groupRaidObservation);
+        groupObservation.hasCompleteGroupRoster;
+    snapshot.groupRoster = std::move(groupObservation.groupRoster);
+    snapshot.hasGroupRaidObservation =
+        groupObservation.hasGroupRaidObservation;
+    snapshot.groupRaidObservation =
+        std::move(groupObservation.groupRaidObservation);
     snapshot.groupLeaderGuid = group->GetLeaderGuid().GetRawValue();
     snapshot.mapId = bot->GetMapId();
     snapshot.instanceId = bot->GetInstanceId();

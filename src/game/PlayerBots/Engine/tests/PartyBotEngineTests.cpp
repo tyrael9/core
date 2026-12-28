@@ -1,4 +1,5 @@
 #include "PartyBotEngine.h"
+#include "PartySnapshotGroupObservation.h"
 #include "PartyCoordinator.h"
 #include "Runtime/CoreRuntimeIdentity.h"
 #include "GroupRaidContract.h"
@@ -17744,6 +17745,86 @@ void TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration()
     registry.ClearForTests();
 }
 
+void TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed()
+{
+    using namespace PartyBotEngine;
+    using namespace PartyBotEngine::GroupRaid;
+
+    GroupRosterRegistry& rosterRegistry = GroupRosterRegistry::Instance();
+    GroupRaidObservationRegistry& observationRegistry =
+        GroupRaidObservationRegistry::Instance();
+    rosterRegistry.ClearForTests();
+    observationRegistry.ClearForTests();
+
+    GroupIdentity group;
+    group.coreGroupId = 71388u;
+    group.generation = 4u;
+    std::vector<GroupRosterObservation> frame;
+    frame.push_back(MakeGroupRosterObservation(
+        group, 1u, 1000u, GroupRosterType::Party, 5u));
+    assert(rosterRegistry.PublishFrame(frame) == 1u);
+
+    GroupRosterCursor roster;
+    assert(rosterRegistry.CopyCurrentComplete(group, roster));
+    std::vector<MapMemberPartitionCursor> noPartitions;
+    assert(observationRegistry.ReduceAndPublish(
+        roster, noPartitions, 1100u) ==
+        GroupRaidReductionResult::AcceptedPartial);
+
+    PartySnapshotGroupObservationView current =
+        CapturePartySnapshotGroupObservation(group, 1100u);
+    assert(current.group == group);
+    assert(current.hasCompleteGroupRoster);
+    assert(current.groupRoster.membership.value == 1u);
+    assert(current.groupRoster.members.size() == 5u);
+    assert(current.hasGroupRaidObservation);
+    assert(current.groupRaidObservation.group == group);
+    assert(current.groupRaidObservation.membership ==
+        current.groupRoster.membership);
+
+    PartySnapshot snapshot;
+    snapshot.groupIdentity = group;
+    snapshot.hasCompleteGroupRoster = current.hasCompleteGroupRoster;
+    snapshot.groupRoster = current.groupRoster;
+    snapshot.hasGroupRaidObservation = current.hasGroupRaidObservation;
+    snapshot.groupRaidObservation = current.groupRaidObservation;
+    assert(MatchesPartySnapshotGroupObservation(snapshot, current));
+
+    snapshot.groupRoster.members.front().name = "Changed";
+    assert(!MatchesPartySnapshotGroupObservation(snapshot, current));
+    snapshot.groupRoster = current.groupRoster;
+    ++snapshot.groupRaidObservation.epoch.value;
+    assert(!MatchesPartySnapshotGroupObservation(snapshot, current));
+    snapshot.groupRaidObservation = current.groupRaidObservation;
+
+    // The current complete roster remains visible, but the 5-second
+    // Group/Raid source-age gate rejects an expired observation.
+    PartySnapshotGroupObservationView stale =
+        CapturePartySnapshotGroupObservation(group, 7000u);
+    assert(stale.hasCompleteGroupRoster);
+    assert(!stale.hasGroupRaidObservation);
+    assert(!MatchesPartySnapshotGroupObservation(snapshot, stale));
+
+    GroupIdentity replacement = group;
+    ++replacement.generation;
+    PartySnapshotGroupObservationView wrongGeneration =
+        CapturePartySnapshotGroupObservation(replacement, 1100u);
+    assert(wrongGeneration.group == replacement);
+    assert(!wrongGeneration.hasCompleteGroupRoster);
+    assert(!wrongGeneration.hasGroupRaidObservation);
+    assert(!MatchesPartySnapshotGroupObservation(snapshot, wrongGeneration));
+
+    GroupIdentity invalid;
+    PartySnapshotGroupObservationView missing =
+        CapturePartySnapshotGroupObservation(invalid, 1100u);
+    assert(!missing.hasCompleteGroupRoster);
+    assert(!missing.hasGroupRaidObservation);
+    assert(!MatchesPartySnapshotGroupObservation(snapshot, missing));
+
+    rosterRegistry.ClearForTests();
+    observationRegistry.ClearForTests();
+}
+
 void TestGroupRaidWorldFrameCoordinatorRetiresAbsentAuthorities()
 {
     using namespace PartyBotEngine;
@@ -17847,6 +17928,7 @@ int main() {
     TestMapMemberPartitionRegistryExpiresStaleFramesAcrossClockWrap();
     TestMapMemberPartitionRegistryExpiresEachGroupCursorIndependently();
     TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration();
+    TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed();
     TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
     TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();
     TestGroupRosterIncompleteObservationNeverErasesLastCompleteRoster();

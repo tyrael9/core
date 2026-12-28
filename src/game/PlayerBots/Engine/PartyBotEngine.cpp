@@ -1,5 +1,9 @@
 #include "PartyBotEngine.h"
 #include "PartyCoordinator.h"
+#include "PartySnapshot.h"
+#include "PartySnapshotGroupObservation.h"
+#include "GroupRosterRegistry.h"
+#include "GroupRaidObservationRegistry.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidOwnerReceiptEngine.h"
 #include "ThreatBudgetPolicy.h"
@@ -9,6 +13,68 @@
 #include <limits>
 #include <utility>
 namespace PartyBotEngine {
+
+namespace {
+bool SameGroupRosterProjection(
+    GroupRaid::GroupRosterCursor const& left,
+    GroupRaid::GroupRosterCursor const& right)
+{
+    if (left.group != right.group ||
+        left.membership != right.membership ||
+        left.rosterType != right.rosterType ||
+        left.completeness != right.completeness ||
+        left.hasCompleteRoster != right.hasCompleteRoster ||
+        left.members.size() != right.members.size())
+        return false;
+
+    for (std::size_t i = 0; i < left.members.size(); ++i)
+    {
+        GroupRaid::GroupRosterMember const& a = left.members[i];
+        GroupRaid::GroupRosterMember const& b = right.members[i];
+        if (a.guid != b.guid || a.name != b.name ||
+            a.subgroup != b.subgroup || a.assistant != b.assistant ||
+            a.participantKind != b.participantKind ||
+            a.participantProvenance != b.participantProvenance)
+            return false;
+    }
+    return true;
+}
+}
+
+PartySnapshotGroupObservationView CapturePartySnapshotGroupObservation(
+    GroupRaid::GroupIdentity const& group, std::uint32_t nowMs)
+{
+    PartySnapshotGroupObservationView view;
+    view.group = group;
+    if (!group.IsValid())
+        return view;
+
+    view.hasCompleteGroupRoster =
+        GroupRosterRegistry::Instance().CopyCurrentComplete(
+            group, view.groupRoster);
+    if (view.hasCompleteGroupRoster)
+        view.hasGroupRaidObservation =
+            GroupRaidObservationRegistry::Instance().CopyCurrent(
+                group, view.groupRoster.membership, nowMs,
+                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                view.groupRaidObservation);
+    return view;
+}
+
+bool MatchesPartySnapshotGroupObservation(
+    PartySnapshot const& snapshot,
+    PartySnapshotGroupObservationView const& current)
+{
+    return snapshot.groupIdentity == current.group &&
+        snapshot.hasCompleteGroupRoster == current.hasCompleteGroupRoster &&
+        (!current.hasCompleteGroupRoster ||
+         SameGroupRosterProjection(snapshot.groupRoster, current.groupRoster)) &&
+        snapshot.hasGroupRaidObservation == current.hasGroupRaidObservation &&
+        (!current.hasGroupRaidObservation ||
+         snapshot.groupRaidObservation.epoch ==
+             current.groupRaidObservation.epoch);
+}
+
 std::shared_ptr<PartyCoordinator> GetOrCreatePartyCoordinator(
     std::uint32_t groupId, std::uint32_t mapId, std::uint32_t instanceId)
 {

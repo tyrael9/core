@@ -8475,6 +8475,21 @@ party_snapshot_engine_header="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.h"
 party_snapshot_engine_source="$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
 party_snapshot_engine_tests="$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"
 party_snapshot_builder_block="$(sed -n '/^PartySnapshot const\* PartySnapshotBuilder::GetOrBuild(/,/^bool PartySnapshotBuilder::Build/p' "$party_snapshot_builder_source")"
+snapshot_group_observation_header="$ROOT/src/game/PlayerBots/Engine/PartySnapshotGroupObservation.h"
+if grep -Eq 'GroupRosterRegistry|GroupRaidObservationRegistry|CopyCurrentComplete|SameGroupRosterProjection' "$party_snapshot_builder_source" ||
+   ! grep -Fq '#include "Engine/PartySnapshotGroupObservation.h"' "$party_snapshot_builder_source" ||
+   ! grep -Fq 'PartyBotEngine::CapturePartySnapshotGroupObservation(' "$party_snapshot_builder_source" ||
+   ! grep -Fq 'PartyBotEngine::MatchesPartySnapshotGroupObservation(' "$party_snapshot_builder_source" ||
+   ! grep -Fq 'struct PartySnapshotGroupObservationView' "$snapshot_group_observation_header" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().CopyCurrentComplete(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'GroupRaidObservationRegistry::Instance().CopyCurrent(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'bool MatchesPartySnapshotGroupObservation(' "$party_snapshot_engine_source" ||
+   ! grep -Fq 'void TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed()' "$party_snapshot_engine_tests" ||
+   ! grep -Fq 'TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed();' "$party_snapshot_engine_tests"; then
+    echo "::error::Current Group/Raid registry reads and cached snapshot projection comparison must be Engine-owned; the Host builder must only consume a detached view."
+    exit 1
+fi
+
 if grep -Fq 'Engine/PartyCoordinator.h' "$party_snapshot_builder_header" ||
    ! grep -Fq 'PartyBotEngine::PartyCoordinator& coordinator' "$party_snapshot_builder_header" ||
    grep -Fq 'coordinator.' <<<"$party_snapshot_builder_block" ||

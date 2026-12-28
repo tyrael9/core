@@ -8387,7 +8387,30 @@ if [[ "$(grep -Fc 'PartyBotEngine::GetPartyCoordinatorEncounterView(' <<<"$shado
     echo "::error::Shadow trace rows must share one detached encounter view and Engine-routed admission/sequence ownership."
     exit 1
 fi
-echo "[CoreBoundary] PASS: shadow observer member-state/decision/trigger/candidate traces share one detached Engine encounter view.";
+echo "[CoreBoundary] PASS: shadow observer member-state/decision/trigger/candidate traces share one detached Engine encounter view."
+
+# Spell/CC simulator Hosts use registered exact Group/Map/instance Coordinators.
+f66j_fixture_block="$(sed -n '/std::unique_ptr<PartyBotAI> f66jAI;/,/F66j Engine-dispatched Smite lifecycle/p' "$core_combat_simulator_source")"
+f66m_fixture_block="$(sed -n '/std::shared_ptr<PartyCoordinator> const previousCoordinator =/,/if (controlListener)/p' "$core_combat_simulator_source")"
+f66m_cleanup_block="$(sed -n '/f66mCoordinator->ReleaseReservation(/,/f66mCleanup =/p' "$core_combat_simulator_source")"
+f66m_restore_block="$(sed -n '/actionRuntime->m_partyCoordinator = previousCoordinator;/,/actionRuntime->m_partyCoordinatorInstanceId =/p' "$core_combat_simulator_source")"
+if ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66j_fixture_block" ||
+   ! grep -Fq 'f66jGroup->GetId(), map.GetId(), map.GetInstanceId()' <<<"$f66j_fixture_block" ||
+   ! grep -Fq 'f66jAI->m_partyCoordinatorGroupId = f66jGroup->GetId();' <<<"$f66j_fixture_block" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetExisting(' <<<"$f66j_fixture_block" ||
+   ! grep -Fq 'PartyCoordinatorRegistry::GetOrCreate(' <<<"$f66m_fixture_block" ||
+   ! grep -Fq 'group->GetId(), map.GetId(), map.GetInstanceId()' <<<"$f66m_fixture_block" ||
+   ! grep -Fq 'previousCoordinatorGroupId' <<<"$f66m_fixture_block" ||
+   ! grep -Fq 'actionRuntime->m_partyCoordinatorGroupId = group->GetId();' <<<"$f66m_fixture_block" ||
+   ! grep -Fq 'ReservationType::CrowdControl, engineCrowdControlTargetGuid' <<<"$f66m_cleanup_block" ||
+   grep -Fq 'ReleaseOwner(' "$f66m_cleanup_block" ||
+   ! grep -Fq 'actionRuntime->m_partyCoordinatorGroupId =' <<<"$f66m_restore_block" ||
+   ! grep -Fq 'previousCoordinatorGroupId' <<<"$f66m_restore_block"; then
+    echo "::error::F66j/F66m simulator spell Hosts must use registered exact shards, preserve/restore Group identity, and clean only the fixture CC reservation."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: F66j DirectDamage and F66m CC simulator Hosts use registered exact Group/Map/instance Coordinator shards and restore isolated Host bindings.";
+;
 
 
 

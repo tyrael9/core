@@ -40261,13 +40261,17 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
 
             std::shared_ptr<PartyCoordinator> const previousCoordinator =
                 actionRuntime->m_partyCoordinator;
+            uint32 const previousCoordinatorGroupId =
+                actionRuntime->m_partyCoordinatorGroupId;
             uint32 const previousCoordinatorMapId =
                 actionRuntime->m_partyCoordinatorMapId;
             uint32 const previousCoordinatorInstanceId =
                 actionRuntime->m_partyCoordinatorInstanceId;
-            std::shared_ptr<PartyCoordinator> f66mCoordinator(
-                new PartyCoordinator());
+            std::shared_ptr<PartyCoordinator> f66mCoordinator =
+                PartyCoordinatorRegistry::GetOrCreate(
+                    group->GetId(), map.GetId(), map.GetInstanceId());
             actionRuntime->m_partyCoordinator = f66mCoordinator;
+            actionRuntime->m_partyCoordinatorGroupId = group->GetId();
             actionRuntime->m_partyCoordinatorMapId = map.GetId();
             actionRuntime->m_partyCoordinatorInstanceId = map.GetInstanceId();
             std::shared_ptr<ControlReservationTerminalListener> controlListener =
@@ -40546,7 +40550,9 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
                 bot->ResetGCD();
                 if (bot->GetCurrentSpell(CURRENT_GENERIC_SPELL))
                     bot->InterruptSpell(CURRENT_GENERIC_SPELL, true);
-                f66mCoordinator->ReleaseOwner(botGuid.GetRawValue());
+                f66mCoordinator->ReleaseReservation(
+                    ReservationType::CrowdControl, engineCrowdControlTargetGuid,
+                    botGuid.GetRawValue());
                 f66mCleanup = !actionRuntime->m_pendingCrowdControlActionId &&
                     !f66mCoordinator->HasReservation(
                         ReservationType::CrowdControl,
@@ -40558,6 +40564,8 @@ bool RunEngineCoreDpsAssistGroupSnapshotSmokeTest(
             if (controlListener)
                 controlListener->SetCoordinator(previousCoordinator);
             actionRuntime->m_partyCoordinator = previousCoordinator;
+            actionRuntime->m_partyCoordinatorGroupId =
+                previousCoordinatorGroupId;
             actionRuntime->m_partyCoordinatorMapId =
                 previousCoordinatorMapId;
             actionRuntime->m_partyCoordinatorInstanceId =
@@ -45155,10 +45163,16 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
             f66jHostile.creature->GetThreatManager().getThreat(f66jPriest) == 0.0f &&
             f66jHostile.creature->GetVictim() == f66jTank;
 
-        f66jAI->m_partyCoordinator =
-            std::make_shared<PartyCoordinator>();
+        f66jAI->m_partyCoordinator = PartyCoordinatorRegistry::GetOrCreate(
+            f66jGroup->GetId(), map.GetId(), map.GetInstanceId());
+        f66jAI->m_partyCoordinatorGroupId = f66jGroup->GetId();
         f66jAI->m_partyCoordinatorMapId = map.GetId();
         f66jAI->m_partyCoordinatorInstanceId = map.GetInstanceId();
+        bool const f66jCoordinatorRegistered =
+            f66jAI->m_partyCoordinator &&
+            PartyCoordinatorRegistry::GetExisting(
+                f66jGroup->GetId(), map.GetId(), map.GetInstanceId()) ==
+                    f66jAI->m_partyCoordinator;
         std::uint32_t const nowMs = WorldTimer::getMSTime();
         PartySnapshot const* initialSnapshot =
             PartySnapshotBuilder::GetOrBuild(
@@ -45251,6 +45265,7 @@ bool RunEngineCoreSmiteDamageSmokeTest(Map& map)
         unrelatedReservation.threatPoints = 0.25f;
         unrelatedReservation.expiresAtMs =
             WorldTimer::getMSTime() + 60000u;
+        snapshotReady = snapshotReady && f66jCoordinatorRegistered;
         bool const unrelatedReserved =
             snapshotReady &&
             f66jAI->m_partyCoordinator->TryReserveThreatImpact(

@@ -451,3 +451,10 @@ Reservation invalidation/release on death remains an Engine operation on the ret
 Member-state trace admission and sequence allocation now use the existing exact-shard Engine-routed admission/sequence APIs in the Host orchestration path. `DecisionTrace::RecordEncounterPartyMemberState()` accepts a detached sequence and only formats/writes the value-only trace record; it no longer receives a Coordinator reference or performs admission/sequence mutation itself. The same important-vs-detail event classification and trace-limit marker handling are retained through `AdmitPartyEncounterTrace()`.
 
 The Core Boundary ratchet requires exactly one detached-view lookup in this observer, forbids all direct Coordinator encounter getters, pins the five trace record families, and requires sequence allocation through the Engine API. Decision policy, shadow evaluation, NewEngine execution authority, snapshot generation, budgets, and Bot lifecycle are unchanged. CI pending.
+
+
+## 54. 2026-12-27 PT — simulator spell/CC fixtures use registered exact Coordinator shards (source-integrated; CI pending)
+
+The F66j Engine-dispatched Smite and F66m Mage Polymorph simulator fixtures now acquire their Coordinator through `PartyCoordinatorRegistry::GetOrCreate(Group, Map, instance)` and bind the matching Host `m_partyCoordinatorGroupId`. This is required by the detached encounter-view contract used by production DirectDamage and CrowdControl final preflight; private unregistered Coordinator objects correctly fail closed and are no longer used to simulate those production paths.
+
+F66m saves/restores the prior Host Coordinator Group/Map/instance binding and narrows cleanup to its own CrowdControl target/owner reservation rather than calling broad `ReleaseOwner()`. F14 retains its intentionally private Coordinator because it tests standalone snapshot/member-state sampling and does not use a production exact-shard Host command. No production combat policy, spell behavior, registration, assignment or Bot persistence behavior is changed. CI pending.

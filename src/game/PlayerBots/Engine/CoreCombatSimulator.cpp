@@ -50177,7 +50177,64 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     bool const noPolicyInboundPacketQueueBlocked =
         !noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
 
-    // No provider is installed on this Session. Attaching only the neutral
+    // A provider swap must re-evaluate the socketless packet capability.
+    // This Session has no SessionOwnedAIContext, so the current provider is
+    // the only path that can authorize its real queued ClientPacket.
+    providerA.RegisterChatBot(noPolicyPlayerGuid);
+    noPolicyPacketSession.SetSessionPolicy(&providerA);
+    bool const providerSwapSocketlessProviderAAllowed =
+        providerA.CanProcessPacketsWithoutSocket(noPolicyPlayerGuid) &&
+        noPolicyPacketSession.CanProcessPackets();
+    PacketFilter providerSwapSocketlessProviderAFilter(&noPolicyPacketSession);
+    providerSwapSocketlessProviderAFilter.SetProcessType(PACKET_PROCESS_MAP);
+    noPolicyPacketSession.ProcessPackets(providerSwapSocketlessProviderAFilter);
+    bool const providerSwapSocketlessProviderAQueueDequeued =
+        noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
+
+    noPolicyPacketSession.SetSessionPolicy(&providerB);
+    bool const providerSwapSocketlessProviderBDenied =
+        !providerB.CanProcessPacketsWithoutSocket(noPolicyPlayerGuid) &&
+        !noPolicyPacketSession.CanProcessPackets();
+    noPolicyPacketSession.QueuePacket(std::unique_ptr<ClientPacket const>(
+        new NullClientPacket(CMSG_BUG)));
+    PacketFilter providerSwapSocketlessProviderBFilter(&noPolicyPacketSession);
+    providerSwapSocketlessProviderBFilter.SetProcessType(PACKET_PROCESS_MAP);
+    noPolicyPacketSession.ProcessPackets(providerSwapSocketlessProviderBFilter);
+    bool const providerSwapSocketlessProviderBQueueBlocked =
+        !noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
+
+    noPolicyPacketSession.SetSessionPolicy(&providerA);
+    bool const providerSwapSocketlessProviderAReboundAllowed =
+        providerA.CanProcessPacketsWithoutSocket(noPolicyPlayerGuid) &&
+        noPolicyPacketSession.CanProcessPackets();
+    PacketFilter providerSwapSocketlessProviderAReboundFilter(
+        &noPolicyPacketSession);
+    providerSwapSocketlessProviderAReboundFilter.SetProcessType(PACKET_PROCESS_MAP);
+    noPolicyPacketSession.ProcessPackets(providerSwapSocketlessProviderAReboundFilter);
+    bool const providerSwapSocketlessProviderAReboundQueueDequeued =
+        noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
+
+    noPolicyPacketSession.SetSessionPolicy(nullptr);
+    bool const providerSwapSocketlessDetachedFallbackDenied =
+        !noPolicyPacketSession.CanProcessPackets();
+    noPolicyPacketSession.QueuePacket(std::unique_ptr<ClientPacket const>(
+        new NullClientPacket(CMSG_BUG)));
+    PacketFilter providerSwapSocketlessDetachedFilter(&noPolicyPacketSession);
+    providerSwapSocketlessDetachedFilter.SetProcessType(PACKET_PROCESS_MAP);
+    noPolicyPacketSession.ProcessPackets(providerSwapSocketlessDetachedFilter);
+    bool const providerSwapSocketlessDetachedQueueBlocked =
+        !noPolicyPacketSession.HasRecentPacket(PACKET_PROCESS_MAP);
+    bool const providerSwapSocketlessPacketMatrixPassed =
+        providerSwapSocketlessProviderAAllowed &&
+        providerSwapSocketlessProviderAQueueDequeued &&
+        providerSwapSocketlessProviderBDenied &&
+        providerSwapSocketlessProviderBQueueBlocked &&
+        providerSwapSocketlessProviderAReboundAllowed &&
+        providerSwapSocketlessProviderAReboundQueueDequeued &&
+        providerSwapSocketlessDetachedFallbackDenied &&
+        providerSwapSocketlessDetachedQueueBlocked;
+
+// No provider is installed on this Session. Attaching only the neutral
     // SessionOwnedAIContext must unlock the exact packet that remained queued.
     noPolicyPacketAI.reset(new SimulatorSessionOwnedAIProbe());
     noPolicyPacketContext.reset(
@@ -50375,6 +50432,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
         ordinaryRaceChangeAllowed && noPolicyContextDefaultsPassed && providerSwapMatrixPassed &&
+        providerSwapSocketlessPacketMatrixPassed &&
         genericContextClientOriginSuppressed &&
         genericContextRaceChangeDenied && clientMoverIdentityBound &&
         sessionOwnedMovementSuppressed && ordinaryClientMovementRecognized &&
@@ -50404,7 +50462,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u noPolicyContextDefaults=%u providerSwapMatrix=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u noPolicyContextDefaults=%u providerSwapMatrix=%u providerSwapSocketlessPackets=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -50461,7 +50519,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              chatBotProviderOfflineContextDenied ? 1u : 0u,
              chatBotProviderOfflineContextQueueBlocked ? 1u : 0u,
              noPolicyContextDefaultsPassed ? 1u : 0u,
-             providerSwapMatrixPassed ? 1u : 0u);
+             providerSwapMatrixPassed ? 1u : 0u,
+             providerSwapSocketlessPacketMatrixPassed ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

@@ -9429,3 +9429,30 @@ if ! grep -Fq 'WorldSession providerSwapSession(' <<<"$policy_provider_rebind_bl
     exit 1
 fi
 echo "[CoreBoundary] PASS: live WorldSessionPolicy A/B/A replacement and detach preserve SessionOwnedAIContext identity and immediately re-evaluate capabilities."
+
+# Socketless packet eligibility must follow live WorldSessionPolicy replacement.
+# This Session has no SessionOwnedAIContext, so the provider capability is the
+# only path that can authorize its real queued ClientPacket.
+socketless_provider_rebind_block="$(sed -n '/A provider swap must re-evaluate the socketless packet capability/,/No provider is installed on this Session. Attaching only the neutral/p' <<<"$session_policy_fixture_block")"
+if ! grep -Fq 'providerA.RegisterChatBot(noPolicyPlayerGuid);' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'noPolicyPacketSession.SetSessionPolicy(&providerA);' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'noPolicyPacketSession.SetSessionPolicy(&providerB);' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'noPolicyPacketSession.SetSessionPolicy(nullptr);' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerA.CanProcessPacketsWithoutSocket(noPolicyPlayerGuid)' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerB.CanProcessPacketsWithoutSocket(noPolicyPlayerGuid)' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderAAllowed' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderAQueueDequeued' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderBDenied' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderBQueueBlocked' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderAReboundAllowed' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessProviderAReboundQueueDequeued' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessDetachedFallbackDenied' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessDetachedQueueBlocked' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessPacketMatrixPassed =' <<<"$socketless_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSocketlessPacketMatrixPassed &&' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'providerSwapSocketlessPackets=%u' "$core_combat_simulator_source" ||
+   ! grep -Fq 'providerSwapSocketlessPacketMatrixPassed ? 1u : 0u' "$core_combat_simulator_source"; then
+    echo "::error::Socketless packet eligibility must re-evaluate the current WorldSessionPolicy provider through A/B/A replacement and null-detach on a real queued packet."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: socketless Session packet eligibility immediately follows provider A/B/A replacement and null-detach; queued packets are consumed or retained accordingly."

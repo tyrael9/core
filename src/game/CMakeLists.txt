@@ -194,6 +194,7 @@ set (game_SRCS
     PlayerBots/PartyBotAI.cpp
     PlayerBots/PartyBotDamageObserver.cpp
     PlayerBots/PartyBotMapObserver.cpp
+    PlayerBots/PartyBotMapSnapshotObserver.cpp
     PlayerBots/PartyBotItemUseObserver.cpp
     PlayerBots/PartyBotSpellActionObserver.cpp
     PlayerBots/PartyBotPointMovementObserver.cpp

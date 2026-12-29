@@ -9070,7 +9070,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Fq '#include "Engine/MapMemberPartitionRegistry.h"' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$partybot_map_observer_source" ||
    ! grep -Fq 'PublishGroupRosterObservationFrame(frame)' "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp" ||
-   ! grep -Fq '#include "PartyBotMapObservationCapture.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq '#include "PartyBotMapObservationCapture.h"' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
    ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
    grep -Fq 'map.GetPlayers()' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$map_observation_capture_source" ||

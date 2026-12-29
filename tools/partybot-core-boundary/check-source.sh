@@ -36,6 +36,9 @@ map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservation
 party_spell_correlation_store_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp"
 party_spell_correlation_store_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.h"
 party_spell_correlation_store_test="$ROOT/src/game/PlayerBots/tests/PartyBotSpellActionCorrelationStoreTests.cpp"
+party_item_use_correlation_store_source="$ROOT/src/game/PlayerBots/PartyBotItemUseCorrelationStore.cpp"
+party_item_use_correlation_store_header="$ROOT/src/game/PlayerBots/PartyBotItemUseCorrelationStore.h"
+party_item_use_correlation_store_test="$ROOT/src/game/PlayerBots/tests/PartyBotItemUseCorrelationStoreTests.cpp"
 core_heal_capture_header="$ROOT/src/game/PlayerBots/CoreHealObservationCapture.h"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
@@ -2437,18 +2440,35 @@ if [[ -z "$item_use_binding_helper" ]] ||
     exit 1
 fi
 
-# Removing the Player from its Map must retire both dispatch and child rows for
-# that exact actor/Map lifetime; stale terminal events cannot bind after re-add.
+# ItemUse correlation state is detached Host data; live actor/Map/binding checks stay in Observer.
 item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$item_use_partybot_bridge")"
-if [[ -z "$item_use_map_remove_block" ]] ||
-   ! grep -Fq "m_itemUseDispatches.begin()" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "m_itemUseChildren.begin()" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "it->second.actorGuid == actorGuid" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "it->second.mapLifetimeGeneration ==" <<<"$item_use_map_remove_block" ||
-   ! grep -Fq "observation.mapLifetimeGeneration" <<<"$item_use_map_remove_block"; then
-    echo "::error::Map removal must retire ItemUse dispatch/child correlation for the exact actor and Map lifetime."
+item_use_map_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$item_use_partybot_bridge")"
+if [[ -z "$item_use_map_remove_block" || -z "$item_use_map_destroy_block" ]] ||
+   ! grep -Fq "PartyBotHost::RecordPartyBotItemUseDispatchCorrelation(dispatchId, value)" <<<"$item_use_started_block" ||
+   ! grep -Fq "PartyBotHost::RecordPartyBotItemUseChildCorrelation(spellIdentity, child)" <<<"$item_use_child_prepare_block" ||
+   ! grep -Fq "PartyBotHost::TakePartyBotItemUseDispatchCorrelation(dispatchId, dispatch)" <<<"$item_use_dispatch_finished_block" ||
+   ! grep -Fq "PartyBotHost::TakePartyBotItemUseChildCorrelation(identity, child)" <<<"$item_use_child_finished_block" ||
+   ! grep -Fq "PartyBotHost::CopyPartyBotItemUseChildCorrelation(identity, child)" <<<"$item_use_mutation_block" ||
+   ! grep -Fq "RetirePartyBotItemUseCorrelationsOnPlayerRemoval(" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "RetirePartyBotItemUseCorrelationsOnMapDestroying(" <<<"$item_use_map_destroy_block" ||
+   ! grep -Fq "observation.mapLifetimeGeneration" <<<"$item_use_map_remove_block" ||
+   ! grep -Fq "observation.mapLifetimeGeneration" <<<"$item_use_map_destroy_block" ||
+   grep -Eq "m_itemUseMutex|m_itemUseDispatches|m_itemUseChildren" "$item_use_partybot_bridge" ||
+   ! grep -Fq "std::map<CoreRuntime::ItemUseDispatchId" "$party_item_use_correlation_store_source" ||
+   ! grep -Fq "std::map<CoreRuntime::SpellRuntimeId" "$party_item_use_correlation_store_source" ||
+   ! grep -Fq "std::lock_guard<std::mutex> lock(m_mutex)" "$party_item_use_correlation_store_source" ||
+   ! grep -Fq "value.actorGuid==actor" "$party_item_use_correlation_store_source" ||
+   ! grep -Fq "value.mapLifetimeGeneration==life" "$party_item_use_correlation_store_source" ||
+   ! grep -Fq "bool CopyPartyBotItemUseChildCorrelation(" "$party_item_use_correlation_store_header" ||
+   grep -Eq "(Player|Unit|Group|Map|Spell|Aura)[[:space:]]*\*" "$party_item_use_correlation_store_header" ||
+   ! grep -Fq "TestPlayerRemovalAndMapDestroyRetireOnlyExactLifetimes();" "$party_item_use_correlation_store_test" ||
+   ! grep -Fq "TestChildRowsCanBeCopiedForMutationThenConsumedAtTerminal();" "$party_item_use_correlation_store_test" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotItemUseCorrelationStore.cpp' "$ROOT/src/game/CMakeLists.txt" || true)" != "1" ]] ||
+   ! grep -Fq "PartyBotItemUseCorrelationStore.cpp" "$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"; then
+    echo "::error::ItemUse correlation must be isolated in a pointer-free Host store with exact Player/Map-lifetime cleanup and copy/consume regression coverage."
     exit 1
 fi
+echo "[CoreBoundary] PASS: ItemUse dispatch/child correlation is isolated from MapObserver; live Map-binding checks remain in the observer."
 
 # PartyBotAI consumes these callbacks as Engine tracker observations only.
 item_use_ai_preparing="$(sed -n '/^PartyBotEngine::ItemUseId PartyBotAI::OnItemUsePreparing(/,/^}/p' "$item_use_partybot_ai")"

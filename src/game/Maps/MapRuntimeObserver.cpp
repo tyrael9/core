@@ -2,6 +2,8 @@
 #include <array>
 #include <atomic>
 #include <limits>
+#include "Map.h"
+#include "Objects/Player.h"
 namespace
 {
 constexpr std::size_t MaxMapRuntimeObservers = 8;
@@ -46,7 +48,31 @@ bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer)
 }
 void NotifyMapUpdateFinished(Map& map)
 {
-    NotifyObservers([&map](MapRuntimeObserver& o){ o.OnMapUpdateFinished(map); });
+    // Build the detached frame inside this passive boundary. Allocation or
+    // observer failures must never escape into authoritative Map::Update.
+    try
+    {
+        MapUpdateFinishedObservation observation;
+        observation.mapId = map.GetId();
+        observation.instanceId = map.GetInstanceId();
+        observation.mapLifetimeGeneration = map.GetLifetimeGeneration();
+        for (auto itr = map.GetPlayers().begin();
+             itr != map.GetPlayers().end(); ++itr)
+        {
+            Player* const player = itr->getSource();
+            if (!player || !player->IsInWorld() || player->GetMap() != &map)
+                continue;
+            observation.playerGuids.push_back(
+                player->GetObjectGuid().GetRawValue());
+        }
+        NotifyObservers([&observation](MapRuntimeObserver& o) {
+            o.OnMapUpdateFinished(observation);
+        });
+    }
+    catch (...)
+    {
+        // Passive snapshot capture is best-effort and cannot change Map update.
+    }
 }
 void NotifyMapDestroying(MapDestroyingObservation const& observation)
 {

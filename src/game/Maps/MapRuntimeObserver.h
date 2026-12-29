@@ -53,6 +53,17 @@ struct PointMovementFinishedObservation
     float finalDistance = 0.0f;
 };
 
+// A completed Map update exports only the exact Map incarnation and the
+// Player GUIDs present on that Map. Consumers may re-resolve each actor on the
+// owning Map thread, but no Map/Player object is borrowed across this boundary.
+struct MapUpdateFinishedObservation
+{
+    std::uint32_t mapId = 0;
+    std::uint32_t instanceId = 0;
+    std::uint64_t mapLifetimeGeneration = 0;
+    std::vector<std::uint64_t> playerGuids;
+};
+
 // Map destruction and Player removal are passive lifecycle facts. These
 // payloads deliberately carry identities/scalars instead of borrowing Core
 // Map/Player objects into observer implementations.
@@ -88,16 +99,14 @@ struct PlayerItemUseMutationObservation
     bool itemExistsAfter = false;
 };
 // Generic Map/actor runtime notifications only. Map callbacks run on the
-// owning Map thread. OnMapUpdateFinished is the one synchronous borrowed Map
-// view for owner-thread observation capture; remaining lifecycle, movement,
-// spell and item notifications carry detached values. Borrowed views may not
-// be retained or used across threads. Register during initialization;
-// unregister only after Map workers join.
+// owning Map thread and carry detached identities/values; consumers must
+// re-resolve actors locally and validate the exact Map incarnation. Register
+// during initialization; unregister only after Map workers join.
 class MapRuntimeObserver
 {
 public:
     virtual ~MapRuntimeObserver() = default;
-    virtual void OnMapUpdateFinished(Map&) {}
+    virtual void OnMapUpdateFinished(MapUpdateFinishedObservation const& observation) {}
     virtual void OnMapDestroying(MapDestroyingObservation const&) {}
     virtual void OnPlayerRemovingFromMap(PlayerRemovingFromMapObservation const&) {}
     // Core-owned request identity and copied movement facts; delivery remains

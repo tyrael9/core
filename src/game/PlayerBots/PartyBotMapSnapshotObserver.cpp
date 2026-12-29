@@ -1,7 +1,6 @@
 #include "Common.h"
 #include "PartyBotMapSnapshotObserver.h"
 #include "Maps/MapRuntimeObserver.h"
-#include "Maps/Map.h"
 #include "PartyBotMapObservationCapture.h"
 #include "Engine/GroupRaidObservationStore.h"
 
@@ -10,10 +9,11 @@ namespace
 class PartyBotMapSnapshotObserver final : public MapRuntimeObserver
 {
 public:
-    void OnMapUpdateFinished(Map& map) override
+    void OnMapUpdateFinished(
+        MapUpdateFinishedObservation const& observation) override
     {
         PartyBotHost::MapMemberPartitionFrame const frame =
-            PartyBotHost::CapturePartyBotMapMemberPartitionFrame(map);
+            PartyBotHost::CapturePartyBotMapMemberPartitionFrame(observation);
         PartyBotEngine::GroupRaid::PublishMapMemberPartitionObservationFrame(
             frame.partition, frame.sampledAtMs, frame.observations);
     }

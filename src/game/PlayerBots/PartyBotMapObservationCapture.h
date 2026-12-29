@@ -2,10 +2,10 @@
 #define MANGOS_PARTYBOT_MAP_OBSERVATION_CAPTURE_H
 
 #include "Engine/GroupRaidObservationReducer.h"
+#include "Maps/MapRuntimeObserver.h"
 #include <cstdint>
 #include <vector>
 
-class Map;
 
 namespace PartyBotHost
 {
@@ -19,7 +19,8 @@ struct MapMemberPartitionFrame
 };
 
 // Host-only Core sampling; the returned frame contains values only.
-MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map);
+MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
+    MapUpdateFinishedObservation const& observation);
 
 }
 

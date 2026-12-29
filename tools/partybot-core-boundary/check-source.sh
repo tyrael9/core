@@ -31,6 +31,7 @@ character_handler_source="$ROOT/src/game/Handlers/CharacterHandler.cpp"
 world_session_header="$ROOT/src/game/Server/WorldSession.h"
 spell_source="$ROOT/src/game/Spells/Spell.cpp"
 map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
+map_runtime_observer_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 point_movement_observer_source="$ROOT/src/game/PlayerBots/PartyBotPointMovementObserver.cpp"
@@ -9110,7 +9111,14 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$partybot_map_observer_source" ||
    ! grep -Fq 'PublishGroupRosterObservationFrame(frame)' "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp" ||
    ! grep -Fq '#include "PartyBotMapObservationCapture.h"' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
-   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
+   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(observation)' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
+   grep -Fq 'OnMapUpdateFinished(Map&)' "$map_runtime_observer_header" ||
+   grep -Fq 'o.OnMapUpdateFinished(map)' "$map_runtime_observer_source" ||
+   ! grep -Fq 'OnMapUpdateFinished(MapUpdateFinishedObservation const& observation)' "$map_runtime_observer_header" ||
+   ! grep -Fq 'observation.playerGuids.push_back(' "$map_runtime_observer_source" ||
+   ! grep -Fq 'MapUpdateFinishedObservation observation;' "$map_runtime_observer_source" ||
+   ! grep -Fq 'ObjectGuid(playerGuid)' "$map_observation_capture_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() !=' "$map_observation_capture_source" ||
    grep -Fq 'map.GetPlayers()' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$map_observation_capture_source" ||
    ! grep -Fq '#include "CoreHealObservationCapture.h"' "$map_observation_capture_source" ||
@@ -9121,7 +9129,9 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Fq 'void CaptureCoreIncomingHealCredits(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
    grep -Fq 'void CaptureCoreDirectHealSpellProfiles(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_observation_capture_source" ||
-   ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
+   ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(' "$map_observation_capture_source" ||
+   ! grep -Fq 'MapUpdateFinishedObservation const& observation' "$map_observation_capture_source" ||
+   grep -Fq 'CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
    ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$map_observation_capture_source" ||
    ! grep -Fq 'return captured;' "$map_observation_capture_source" ||
    ! grep -Fq 'local.sampledAtMs = captured.sampledAtMs;' "$map_observation_capture_source" ||

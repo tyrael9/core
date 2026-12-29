@@ -7,6 +7,7 @@
 #include "Objects/Player.h"
 #include "Group/Group.h"
 #include "World.h"
+#include "ObjectAccessor.h"
 #include "PlayerBotMgr.h"
 #include "CombatBotBaseAI.h"
 #include "PartyBotAI.h"
@@ -20,7 +21,8 @@
 
 namespace PartyBotHost
 {
-MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
+MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
+    MapUpdateFinishedObservation const& observation)
 {
     MapMemberPartitionFrame captured;
 
@@ -28,15 +30,30 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
     using namespace PartyBotEngine::GroupRaid;
 
     captured.partition = {
-        map.GetId(), map.GetInstanceId(), map.GetLifetimeGeneration() };
+        observation.mapId, observation.instanceId,
+        observation.mapLifetimeGeneration };
     captured.sampledAtMs = WorldTimer::getMSTime();
+    if (!observation.mapLifetimeGeneration)
+        return captured;
+
     std::map<std::uint32_t, MapMemberPartitionObservation> observationsByGroup;
 
-    for (auto itr = map.GetPlayers().begin();
-         itr != map.GetPlayers().end(); ++itr)
+    // MapRuntimeObserver carries only actor identities. Resolve each Player
+    // inside the Host on the owning Map thread and fence it to this exact
+    // Map lifetime before reading Group, Spell, Aura or threat facts.
+    for (std::uint64_t const playerGuid : observation.playerGuids)
     {
-        Player* const player = itr->getSource();
-        if (!player || !player->IsInWorld() || player->GetMap() != &map)
+        if (!playerGuid)
+            continue;
+        Player* const player =
+            sObjectAccessor.FindPlayer(ObjectGuid(playerGuid));
+        if (!player || !player->IsInWorld())
+            continue;
+        Map* const map = player->GetMap();
+        if (!map || map->GetId() != observation.mapId ||
+            map->GetInstanceId() != observation.instanceId ||
+            map->GetLifetimeGeneration() !=
+                observation.mapLifetimeGeneration)
             continue;
 
         Group* const group = player->GetGroup();
@@ -130,7 +147,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
         // existing local HealerPolicy. Only guaranteed HoT lower bounds and
         // audited all-school absorb pools become Group-wide value credit.
         PartyBotHost::CaptureCoreIncomingHealCredits(
-            player, &map, member.periodicHealRemainingAmount,
+            player, map, member.periodicHealRemainingAmount,
             member.allSchoolAbsorbRemainingAmount);
         member.validFields |= MemberFieldIncomingHealCredit;
 
@@ -177,8 +194,8 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
             if (healTarget && healTarget->IsInWorld() &&
                 healTarget->GetTypeId() == TYPEID_PLAYER &&
                 healTarget->GetMap() == &map &&
-                healTarget->GetMapId() == map.GetId() &&
-                healTarget->GetInstanceId() == map.GetInstanceId() &&
+                healTarget->GetMapId() == map->GetId() &&
+                healTarget->GetInstanceId() == map->GetInstanceId() &&
                 group->IsMember(healTarget->GetObjectGuid()) &&
                 healTarget->GetObjectGuid().GetRawValue() ==
                     currentSpell->m_targets.getUnitTargetGuid().GetRawValue())
@@ -201,8 +218,8 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
                     if (PartyBotEngine::CopyPartyBotSpellActionCorrelation(
                             currentSpell->GetRuntimeIdentityGeneration(),
                             player->GetObjectGuid().GetRawValue(),
-                            map.GetId(), map.GetInstanceId(),
-                            map.GetLifetimeGeneration(), correlation) &&
+                            map->GetId(), map->GetInstanceId(),
+                            map->GetLifetimeGeneration(), correlation) &&
                         correlation.spellId == member.inFlightHealSpellId &&
                         correlation.targetGuid == member.inFlightHealTargetGuid)
                     {

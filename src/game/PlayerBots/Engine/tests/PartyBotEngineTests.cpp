@@ -18529,7 +18529,9 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
 
-    GroupIdentity const group{99101u, 7u};
+    GroupIdentity group;
+    group.coreGroupId = 99101u;
+    group.generation = 7u;
     GroupRosterObservation roster;
     roster.group = group;
     roster.sampledAtMs = 100u;
@@ -18547,7 +18549,10 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
     assert(rosterCursor.membership.IsValid());
     assert(rosterCursor.members.size() == 1u);
 
-    MapPartitionIdentity const partition{0u, 0u, 71u};
+    MapPartitionIdentity partition;
+    partition.mapId = 0u;
+    partition.instanceId = 0u;
+    partition.lifetimeGeneration = 71u;
     MapMemberPartitionObservation local;
     local.group = group;
     local.membership = rosterCursor.membership;

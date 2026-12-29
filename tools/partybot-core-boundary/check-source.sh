@@ -32,6 +32,7 @@ world_session_header="$ROOT/src/game/Server/WorldSession.h"
 spell_source="$ROOT/src/game/Spells/Spell.cpp"
 map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
 map_runtime_observer_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
+map_source="$ROOT/src/game/Maps/Map.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 point_movement_observer_source="$ROOT/src/game/PlayerBots/PartyBotPointMovementObserver.cpp"
@@ -9115,9 +9116,12 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Fq 'OnMapUpdateFinished(Map&)' "$map_runtime_observer_header" ||
    grep -Fq 'o.OnMapUpdateFinished(map)' "$map_runtime_observer_source" ||
    ! grep -Fq 'OnMapUpdateFinished(MapUpdateFinishedObservation const& observation)' "$map_runtime_observer_header" ||
-   ! grep -Fq 'if (!HasObservers())' "$map_runtime_observer_source" ||
-   ! grep -Fq 'observation.playerGuids.push_back(' "$map_runtime_observer_source" ||
-   ! grep -Fq 'MapUpdateFinishedObservation observation;' "$map_runtime_observer_source" ||
+   ! grep -Fq 'bool HasMapRuntimeObservers()' "$map_runtime_observer_source" ||
+   ! grep -Fq 'return HasObservers();' "$map_runtime_observer_source" ||
+   ! grep -Fq 'if (HasMapRuntimeObservers())' "$map_source" ||
+   ! grep -Fq 'observation.playerGuids.push_back(' "$map_source" ||
+   ! grep -Fq 'MapUpdateFinishedObservation observation;' "$map_source" ||
+   ! grep -Fq 'o.OnMapUpdateFinished(observation)' "$map_runtime_observer_source" ||
    ! grep -Fq 'ObjectGuid(playerGuid)' "$map_observation_capture_source" ||
    ! grep -Fq 'map->GetLifetimeGeneration() !=' "$map_observation_capture_source" ||
    ! grep -Fq 'healTarget->GetMap() == map' "$map_observation_capture_source" ||

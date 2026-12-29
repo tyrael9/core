@@ -1107,7 +1107,33 @@ void Map::Update(uint32 t_diff)
                 m_visibilityDistance = World::GetMaxVisibleDistanceOnContinents();
         }
     }
-    NotifyMapUpdateFinished(*this);
+    // Build the detached Map-update frame only when the optional observer
+    // registry has subscribers. Projection is local to this Core Map TU;
+    // no borrowed Map/Player object crosses the observer boundary.
+    if (HasMapRuntimeObservers())
+    {
+        try
+        {
+            MapUpdateFinishedObservation observation;
+            observation.mapId = GetId();
+            observation.instanceId = GetInstanceId();
+            observation.mapLifetimeGeneration = GetLifetimeGeneration();
+            for (auto itr = GetPlayers().begin();
+                 itr != GetPlayers().end(); ++itr)
+            {
+                Player* const player = itr->getSource();
+                if (!player || !player->IsInWorld() || player->GetMap() != this)
+                    continue;
+                observation.playerGuids.push_back(
+                    player->GetObjectGuid().GetRawValue());
+            }
+            NotifyMapUpdateFinished(observation);
+        }
+        catch (...)
+        {
+            // Passive snapshot capture is best-effort and cannot change Map update.
+        }
+    }
     m_updateFinished = true;
 }
 

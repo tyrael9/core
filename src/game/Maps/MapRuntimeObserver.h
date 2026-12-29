@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <vector>
 #include "Runtime/CoreRuntimeIdentity.h"
-class Map;
 enum class PlayerItemUseMutationKind : std::uint8_t { SpellCharge = 0, StackCountChanged = 1, ItemDestroyed = 2, ReagentConsumed = 3 };
 enum class PlayerItemUseMutationPhase : std::uint8_t { BeforeEffects = 0, AfterEffects = 2 };
 struct PlayerSpellTargetResultObservation
@@ -125,7 +124,8 @@ public:
 };
 bool RegisterMapRuntimeObserver(MapRuntimeObserver* observer);
 bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer);
-void NotifyMapUpdateFinished(Map& map);
+bool HasMapRuntimeObservers();
+void NotifyMapUpdateFinished(MapUpdateFinishedObservation const& observation);
 void NotifyMapDestroying(MapDestroyingObservation const& observation);
 void NotifyPlayerRemovingFromMap(PlayerRemovingFromMapObservation const& observation);
 void NotifyPointMovementFinished(PointMovementFinishedObservation const& observation);

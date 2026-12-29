@@ -9020,7 +9020,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq '#include "GroupRosterRegistry.h"' "$group_raid_observation_store_source" ||
    ! grep -Fq '#include "MapMemberPartitionRegistry.h"' "$group_raid_observation_store_source" ||
    ! grep -Fq 'GroupRosterRegistry::Instance().PublishFrame(observations)' "$group_raid_observation_store_source" ||
-   ! grep -Fq 'GroupRaid::CopyCurrentCompleteGroupRoster(group, cursor)' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().CopyCurrentComplete(group, cursor)' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().ExpireStalePartitions(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().PublishFrame(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'MapMemberPartitionRegistry::Instance().InvalidateMember(' "$group_raid_observation_store_source" ||
@@ -9059,6 +9059,12 @@ if ! grep -Fq '#include "GroupRaidObservationRegistry.h"' "$group_raid_observati
    ! grep -Fq 'CopyCurrentGroupRaidObservation(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'GroupRaidObservationDefaultMaxSourceAgeMs()' "$group_raid_observation_store_source" ||
    ! grep -Fq 'GroupRaidObservationDefaultMaxSampleSkewMs()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().CopyAllCurrentComplete(cursors)' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationRegistry::Instance().BeginFrame()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationRegistry::Instance().ReduceAndPublish(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationRegistry::Instance().EndFrame()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationRegistry::Instance().CopyCurrent(' "$group_raid_observation_store_source" ||
    ! grep -Fq 'TestGroupRaidObservationStoreFacadeOwnsRegistryOperations();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
     echo "::error::GroupRaidObservationStore must own the remaining Engine-side roster, partition and Group/Raid observation registry calls."
     exit 1

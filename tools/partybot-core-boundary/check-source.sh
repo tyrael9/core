@@ -9408,3 +9408,24 @@ if ! grep -Fq 'noPolicyContextSession.SetSessionOwnedContext(noPolicyContext);' 
     exit 1
 fi
 echo "[CoreBoundary] PASS: non-null SessionOwnedAIContext without a policy provider preserves generic save/item/race/account/BG/keep-alive/Who defaults."
+
+# One live Session may replace its borrowed WorldSessionPolicy provider, but
+# each provider must outlive the Session and every decision must be re-read.
+policy_provider_rebind_block="$(sed -n '/SimulatorSessionPolicyPlayerBotMgr providerA;/,/WorldSession temporarySession(/p' <<<"$session_policy_fixture_block")"
+if ! grep -Fq 'WorldSession providerSwapSession(' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.SetSessionOwnedContext(providerSwapContext);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.SetSessionPolicy(&providerA);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.SetSessionPolicy(&providerB);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.SetSessionPolicy(nullptr);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.CanSavePlayerData()' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList()' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.CanLoadCharacterForSession(' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid)' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get()' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerSwapMatrixPassed &&' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'providerSwapMatrix=%u' "$core_combat_simulator_source" ||
+   ! grep -Fq 'providerSwapMatrixPassed ? 1u : 0u' "$core_combat_simulator_source"; then
+    echo "::error::WorldSessionPolicy provider replacement must re-evaluate live capabilities while preserving SessionOwnedAIContext and provider lifetimes."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: live WorldSessionPolicy A/B/A replacement and detach preserve SessionOwnedAIContext identity and immediately re-evaluate capabilities."

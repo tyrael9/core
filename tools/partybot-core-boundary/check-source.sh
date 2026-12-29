@@ -7949,7 +7949,7 @@ player_removal_api="$(sed -n '/^struct PlayerRemovingFromMapObservation$/,/^};/p
 map_removal_core_block="$(sed -n '/^void Map::Remove(Player\* player, bool remove)/,/^}/p' "$map_source")"
 map_destroy_core_block="$(sed -n '/^Map::~Map()/,/^}/p' "$map_source")"
 map_removal_host_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$partybot_map_observer_source")"
-map_destroy_host_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$partybot_map_observer_source")"
+map_destroy_host_block="$(sed -n '/^    void OnMapDestroying(/,/^private:/p' "$partybot_map_observer_source")"
 if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
    ! grep -Fq "std::uint32_t mapId = 0;" <<<"$map_destroying_api" ||
    ! grep -Fq "std::uint32_t instanceId = 0;" <<<"$map_destroying_api" ||

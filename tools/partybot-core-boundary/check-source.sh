@@ -7469,7 +7469,8 @@ echo "[CoreBoundary] PASS: passive damage observer forwards detached values; Eng
 # The World observer is a trigger only. Group/Raid observation reduction,
 # candidate production (including Heal coverage), and global assignment
 # arbitration are Engine responsibilities; Core contributes only timestamps.
-world_update_finished_block="$(sed -n '/^    void OnWorldMapUpdateFinished() override/,/^    }/p' "$partybot_map_observer_source")"
+# The generic World lifecycle host forwards only detached timestamps to the Engine coordinator.
+world_update_finished_block="$(sed -n '/^void OnPartyBotWorldMapUpdateFinished()/,/^}/p' "$partybot_world_lifecycle_source")"
 if [[ "$(grep -Fc 'ProcessGroupRaidWorldFrame(' <<<"$world_update_finished_block" || true)" != "1" ]] ||
    grep -nE 'GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry|GroupRaidAssignmentAuthorityRegistry|CopyPartitionsForGroup|BuildGroupRaidCandidateBatch|AppendGroupRaidHealCandidates|Arbitrate\(' <<<"$world_update_finished_block" ||
    ! grep -Fq 'WorldTimer::getMSTime()' <<<"$world_update_finished_block" ||

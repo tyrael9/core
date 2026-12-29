@@ -32,6 +32,7 @@ map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 map_observation_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
+world_roster_capture_source="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.cpp"
 map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
 party_spell_correlation_store_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp"
 party_spell_correlation_store_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.h"
@@ -3908,7 +3909,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$world_roster_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||
@@ -5600,7 +5601,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$world_roster_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||
@@ -7367,7 +7368,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$world_roster_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||

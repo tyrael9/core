@@ -186,6 +186,13 @@ bool ValidatePartyBotSimulatorDatabases()
 // Main function
 int Master::Run()
 {
+    // WorldSession stores a non-owning WorldSessionPolicy pointer. Its
+    // destructor may still query CanSavePlayerData() while World::~World()
+    // removes residual Sessions. Construct the provider Singleton first:
+    // Singleton destruction is registered with std::atexit and callbacks run
+    // in reverse registration order, so World/Sessions are destroyed first.
+    PlayerBotMgr& playerBotMgr = sPlayerBotMgr;
+
 #ifdef PARTYBOT_CORE_SIMULATOR
     bool const partyBotSimulator = sConfig.GetBoolDefault("PartyBot.Simulator.Enable", false);
     if (partyBotSimulator && !ValidatePartyBotSimulatorDatabases())
@@ -249,8 +256,8 @@ int Master::Run()
     }
 
     // Assemble the optional World lifecycle host before config and data loading.
-    sWorld.SetLifecycleService(&sPlayerBotMgr);
-    sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
+    sWorld.SetLifecycleService(&playerBotMgr);
+    sWorld.SetSessionPolicyProvider(&playerBotMgr);
 
     // Initialize the World
     sWorld.SetInitialWorldSettings();

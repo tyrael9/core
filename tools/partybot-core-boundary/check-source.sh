@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-
+singleton_impl_header="$ROOT/src/framework/Policies/SingletonImp.h"
+singleton_lifetime_source="$ROOT/src/framework/Policies/ObjectLifeTime.cpp"
 
 # Simulator fixtures must live outside the generic game library.
 game_cmake="$ROOT/src/game/CMakeLists.txt"
@@ -52,6 +53,28 @@ map_source="$ROOT/src/game/Maps/Map.cpp"
 world_source="$ROOT/src/game/World.cpp"
 world_session_source="$ROOT/src/game/Server/WorldSession.cpp"
 core_combat_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
+
+# WorldSessions retain a non-owning policy provider. Register PlayerBotMgr
+# before World so std::atexit LIFO destroys World and residual Sessions first.
+master_run_block="$(sed -n '/^int Master::Run()/,/^}/p' "$master_source")"
+world_destructor_block="$(sed -n '/^World::~World()/,/^void World::NotifyWorldMapUpdateStarting()/p' "$world_source")"
+world_session_destructor_block="$(sed -n '/^WorldSession::~WorldSession()/,/^void WorldSession::SetSessionOwnedContext(/p' "$world_session_source")"
+manager_singleton_line="$(grep -nF 'PlayerBotMgr& playerBotMgr = sPlayerBotMgr;' <<<"$master_run_block" | head -1 | cut -d: -f1)"
+first_world_singleton_line="$(grep -nF 'sWorld' <<<"$master_run_block" | head -1 | cut -d: -f1)"
+if [[ -z "$manager_singleton_line" || -z "$first_world_singleton_line" ]] ||
+   (( manager_singleton_line >= first_world_singleton_line )) ||
+   [[ "$(grep -Fc 'sWorld.SetLifecycleService(&playerBotMgr);' <<<"$master_run_block")" != "1" ]] ||
+   [[ "$(grep -Fc 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' <<<"$master_run_block")" != "1" ]] ||
+   ! grep -Fq 'LifeTimePolicy::ScheduleCall(&DestroySingleton);' "$singleton_impl_header" ||
+   ! grep -Fq 'at_exit(destroyer);' "$singleton_impl_header" ||
+   ! grep -Fq 'std::atexit((void (*)())p);' "$singleton_lifetime_source" ||
+   ! grep -Fq 'LogoutPlayer(CanSavePlayerData());' <<<"$world_session_destructor_block" ||
+   ! grep -Fq 'delete m_sessions.begin()->second;' <<<"$world_destructor_block"; then
+    echo "::error::WorldSession's non-owning policy provider must outlive World::~World Session destruction; initialize PlayerBotMgr before the World Singleton."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PlayerBotMgr provider Singleton is registered before World so std::atexit LIFO keeps the policy alive through residual WorldSession destruction."
+
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 session_owned_ai_probe_block="$(sed -n '/^class SimulatorSessionOwnedAIProbe final/,/^class SimulatorSessionOwnedContextProbe/p' "$core_combat_simulator_source")"
 session_policy_fixture_block="$(sed -n '/^bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)/,/^bool RunGroupRaidPhase2cScaleSmokeTest(/p' "$core_combat_simulator_source")"
@@ -2123,7 +2146,7 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
    ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$session_policy_world_header" ||
    ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$session_policy_world_header" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$session_policy_world_source" ||
    grep -Fq 'session->SetSessionPolicy(this);' "$session_policy_bot_mgr_source"; then
     echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
@@ -2236,8 +2259,8 @@ if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecyc
    ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
    ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
    ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
-   ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetLifecycleService(&playerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
    ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
    ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||
@@ -4067,7 +4090,7 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
    ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$session_policy_world_header" ||
    ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$session_policy_world_header" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$session_policy_world_source" ||
    grep -Fq 'session->SetSessionPolicy(this);' "$session_policy_bot_mgr_source"; then
     echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
@@ -4180,8 +4203,8 @@ if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecyc
    ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
    ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
    ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
-   ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetLifecycleService(&playerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
    ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
    ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||
@@ -5761,7 +5784,7 @@ if grep -nE "PlayerBotMgr|sPlayerBotMgr|ForceAccountConnection|IsSavingAllowed|I
    ! grep -Fq '#include "WorldSessionPolicy.h"' "$bot_mgr_header" ||
    ! grep -Fq 'WorldSessionPolicy const* m_sessionPolicyProvider = nullptr;' "$session_policy_world_header" ||
    ! grep -Fq 'void SetSessionPolicyProvider(WorldSessionPolicy const* policy)' "$session_policy_world_header" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 's->SetSessionPolicy(m_sessionPolicyProvider);' "$session_policy_world_source" ||
    grep -Fq 'session->SetSessionPolicy(this);' "$session_policy_bot_mgr_source"; then
     echo "::error::WorldSession host policy must be generic, optional and scalar-only; the composition root injects one provider and World attaches it to every session."
@@ -5949,8 +5972,8 @@ if ! grep -Fq 'bool RunWorldLifecycleServiceContractSmokeTest()' "$world_lifecyc
    ! grep -Fq 'partialService.OnWorldUpdate(37u);' "$world_lifecycle_simulator" ||
    ! grep -Fq 'if (!RunWorldLifecycleServiceContractSmokeTest())' "$world_lifecycle_simulator" ||
    ! grep -Fq '#include "PlayerBots/PlayerBotMgr.h"' "$master_source" ||
-   ! grep -Fq 'sWorld.SetLifecycleService(&sPlayerBotMgr);' "$master_source" ||
-   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetLifecycleService(&playerBotMgr);' "$master_source" ||
+   ! grep -Fq 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' "$master_source" ||
    ! grep -Fq 'class PlayerBotMgr : public WorldSessionPolicy, public WorldLifecycleService' "$bot_mgr_header" ||
    ! grep -Fq 'void OnWorldConfigLoaded() override;' "$bot_mgr_header" ||
    ! grep -Fq 'void PlayerBotMgr::LoadHostConfig()' "$bot_mgr_source" ||

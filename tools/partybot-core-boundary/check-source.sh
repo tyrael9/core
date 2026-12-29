@@ -7425,9 +7425,12 @@ if [[ "$(grep -Fc 'ProcessGroupRaidWorldFrame(' <<<"$world_update_finished_block
    grep -Fq 'GroupRaidAssignmentAuthority.h' "$partybot_map_observer_source" ||
    grep -Fq 'GroupRaidCandidateProducer.h' "$partybot_map_observer_source" ||
    ! grep -Fq 'ProcessGroupRaidWorldFrame(' "$group_raid_world_coordinator_header" ||
-   ! grep -Fq 'GroupRosterRegistry::Instance().CopyAllCurrentComplete' "$group_raid_world_coordinator_source" ||
-   ! grep -Fq 'MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup' "$group_raid_world_coordinator_source" ||
-   ! grep -Fq 'groupObservationRegistry.ReduceAndPublish(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'CopyAllCurrentCompleteGroupRosters(currentGroupRosters)' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'CopyMapMemberPartitionsForGroup(roster.group, partitions)' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'BeginGroupRaidObservationFrame()' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'ReduceAndPublishGroupRaidObservation(' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'EndGroupRaidObservationFrame()' "$group_raid_world_coordinator_source" ||
+   ! grep -Fq 'CopyCurrentGroupRaidObservation(' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'authority->PublishObservation(observation)' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'BuildGroupRaidCandidateBatch(' "$group_raid_world_coordinator_source" ||
    ! grep -Fq 'authority->CopyActiveHealAssignments(' "$group_raid_world_coordinator_source" ||

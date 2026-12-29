@@ -9387,3 +9387,24 @@ if ! grep -Fq 'bool RegisterPartyBotMapSnapshotObserver();' "$map_snapshot_obser
     exit 1
 fi
 echo "[CoreBoundary] PASS: Map snapshot capture has a dedicated owning-Map observer; lifecycle routing is separate and five subscriptions register atomically."
+
+# A non-null SessionOwnedAIContext with no WorldSessionPolicy provider must
+# retain the generic fallback matrix for every policy-backed Session capability.
+no_policy_context_fallback_block="$(sed -n '/WorldSession noPolicyContextSession(/,/WorldSession ordinarySession(/p' <<<"$session_policy_fixture_block")"
+if ! grep -Fq 'noPolicyContextSession.SetSessionOwnedContext(noPolicyContext);' <<<"$no_policy_context_fallback_block" ||
+   grep -Fq 'noPolicyContextSession.SetSessionPolicy(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.CanSavePlayerData()' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.ShouldMarkItemUseSpellClientStarted(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.CanChangeCharacterRace(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq 'noPolicyContextSession.CanLoadCharacterForSession(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.CanLoadCharacterForSession(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq 'noPolicyContextSession.CanReceiveBattlegroundReward(' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.ShouldKeepSessionAlive()' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq '!noPolicyContextSession.ShouldIncludeSessionOwnedPlayersInWhoList()' <<<"$no_policy_context_fallback_block" ||
+   ! grep -Fq 'noPolicyContextDefaultsPassed &&' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'noPolicyContextDefaults=%u' "$core_combat_simulator_source" ||
+   ! grep -Fq 'noPolicyContextDefaultsPassed ? 1u : 0u' "$core_combat_simulator_source"; then
+    echo "::error::SessionOwnedAIContext without WorldSessionPolicy must retain the exact generic capability fallback matrix."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: non-null SessionOwnedAIContext without a policy provider preserves generic save/item/race/account/BG/keep-alive/Who defaults."

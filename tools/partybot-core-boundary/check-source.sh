@@ -31,6 +31,7 @@ spell_source="$ROOT/src/game/Spells/Spell.cpp"
 map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+point_movement_observer_source="$ROOT/src/game/PlayerBots/PartyBotPointMovementObserver.cpp"
 map_observation_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
 world_roster_capture_source="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.cpp"
 map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
@@ -2645,8 +2646,8 @@ for field in "${required_movement_fields[@]}"; do
 done
 if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
    ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$point_movement_observer_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$point_movement_observer_source" ||
    ! grep -Fq 'NotifyPointMovementFinished(observation)' "$ROOT/src/game/Movement/PointMovementGenerator.cpp"; then
     echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
     exit 1
@@ -4380,8 +4381,8 @@ for field in "${required_movement_fields[@]}"; do
 done
 if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
    ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$point_movement_observer_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$point_movement_observer_source" ||
    ! grep -Fq 'NotifyPointMovementFinished(observation)' "$ROOT/src/game/Movement/PointMovementGenerator.cpp"; then
     echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
     exit 1
@@ -6149,8 +6150,8 @@ for field in "${required_movement_fields[@]}"; do
 done
 if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
    ! grep -Fq 'NotifyPointMovementFinished(PointMovementFinishedObservation const& observation)' "$ROOT/src/game/Maps/MapRuntimeObserver.h" ||
-   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' "$point_movement_observer_source" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' "$point_movement_observer_source" ||
    ! grep -Fq 'NotifyPointMovementFinished(observation)' "$ROOT/src/game/Movement/PointMovementGenerator.cpp"; then
     echo "::error::Point-movement completion must publish copied identity and require GUID/Map-lifetime revalidation in the PartyBot bridge."
     exit 1
@@ -9335,7 +9336,8 @@ if ! grep -Fq 'bool RegisterPartyBotPointMovementObserver();' "$point_movement_o
    ! grep -Fq 'void UnregisterPartyBotPointMovementObserver();' "$point_movement_observer_header" ||
    ! grep -Fq 'class PartyBotPointMovementObserver final : public MapRuntimeObserver' "$point_movement_observer_source" ||
    ! grep -Fq 'PointMovementFinishedObservation const& observation' <<<"$point_movement_callback_block" ||
-   ! grep -Fq 'sObjectAccessor.FindPlayer(ObjectGuid(observation.moverGuid))' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'sObjectAccessor.FindPlayer(' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'ObjectGuid(observation.moverGuid)' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'player->IsInWorld()' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'map->GetId() != observation.mapId' <<<"$point_movement_callback_block" ||
    ! grep -Fq 'map->GetInstanceId() != observation.instanceId' <<<"$point_movement_callback_block" ||

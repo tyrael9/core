@@ -9021,6 +9021,8 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
    ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$map_observation_capture_source" ||
    ! grep -Fq 'return captured;' "$map_observation_capture_source" ||
+   ! grep -Fq 'local.sampledAtMs = captured.sampledAtMs;' "$map_observation_capture_source" ||
+   grep -Fq 'local.captured.sampledAtMs' "$map_observation_capture_source" ||
    grep -Eq '(Player|Unit|Group|Spell|Aura)[[:space:]]*\*' "$map_observation_capture_header" ||
    [[ "$(grep -Fc 'PlayerBots/PartyBotMapObservationCapture.cpp' "$game_cmake" || true)" != "1" ]] ||
    ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||

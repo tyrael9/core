@@ -2607,6 +2607,7 @@ echo "[CoreBoundary] PASS: point-movement payload is pointer-free and the bridge
 point_reset_expiry_fixture="$(sed -n '/^    \/\/ F39b:/,/^    \/\/ F43:/p' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp")"
 required_point_reset_expiry_checks=(
     'MovementExpired(true)'
+    'resetExpiryBIdentityCaptured'
     'resetExpiryBInterrupted'
     'PointMovementTerminalStatus::Interrupted'
     'resetExpiryAResumed'
@@ -2625,7 +2626,14 @@ for expected in "${required_point_reset_expiry_checks[@]}"; do
         exit 1
     fi
 done
-echo "[CoreBoundary] PASS: Point MovementExpired(true) tests exact Interrupted and failed-closed reset terminals."
+reset_expiry_identity_line="$(grep -nF 'bool const resetExpiryBIdentityCaptured' <<<"$point_reset_expiry_fixture" | head -n 1 | cut -d: -f1)"
+reset_expiry_call_line="$(grep -nF 'GetMotionMaster()->MovementExpired(true)' <<<"$point_reset_expiry_fixture" | head -n 1 | cut -d: -f1)"
+if [[ -z "$reset_expiry_identity_line" || -z "$reset_expiry_call_line" ]] ||
+   (( reset_expiry_identity_line >= reset_expiry_call_line )); then
+    echo "::error::F39b must capture the exact current B generator/request identity before MovementExpired(true) removes it."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Point MovementExpired(true) tests exact pre-expiry identity, Interrupted replacement and failed-closed reset terminals."
 
 # Item-use observation carries actor GUIDs and strong Core identities; the
 # bridge resolves the actor on the owning Map thread and revalidates its binding.

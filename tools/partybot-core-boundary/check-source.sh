@@ -2503,14 +2503,16 @@ if ! grep -Fq 'namespace PartyBotHost' "$core_threat_estimator_host" ||
    [[ "$(grep -Fc 'PartyBotEngine::IsSupportedDirectHealTargetMode(' "$core_heal_observation_host")" -ne 2 ]] ||
    ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
    ! grep -Fq '#include "CoreThreatImpactEstimator.h"' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp" ||
-   ! grep -Fq '#include "CoreHealObservation.h"' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp" ||
+   ! grep -Fq '#include "CoreHealObservation.h"' "$map_observation_capture_source" ||
+   grep -Fq '#include "CoreHealObservation.h"' "$partybot_map_observer_source" ||
    ! grep -Fq 'PlayerBots/CoreThreatImpactEstimator.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
    grep -Fq 'PlayerBots/Engine/CoreThreatImpactEstimator.h' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
    ! grep -Fq 'PartyBotHost::EstimateSupportedInstantDirectHealThreat(' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
    ! grep -Fq 'PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(' "$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp" ||
    ! grep -Fq 'PartyBotHost::EstimateSupportedInstantDirectHealThreat(' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
    ! grep -Fq 'PartyBotHost::EstimateSupportedDirectDamageThreatUpperBound(' "$ROOT/src/game/PlayerBots/PartyBotAI.cpp" ||
-   ! grep -Fq 'PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(' "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"; then
+   ! grep -Fq 'PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(' "$map_observation_capture_source" ||
+   grep -Fq 'PartyBotHost::CoreHealObservation::EstimateInFlightDirectHeal(' "$partybot_map_observer_source"; then
     echo "::error::Core-backed threat/Heal estimators must be reached only through the PartyBots Host."
     exit 1
 fi

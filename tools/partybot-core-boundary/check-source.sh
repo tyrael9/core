@@ -9078,7 +9078,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq 'void CaptureCoreDirectHealSpellProfiles(' "$core_heal_capture_header" ||
    grep -Fq 'void CaptureCoreIncomingHealCredits(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
    grep -Fq 'void CaptureCoreDirectHealSpellProfiles(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
-   ! grep -Fq '#include "PartyBotMapObserver.h"' "$map_observation_capture_source" ||
+   ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_observation_capture_source" ||
    ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
    ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$map_observation_capture_source" ||
    ! grep -Fq 'return captured;' "$map_observation_capture_source" ||

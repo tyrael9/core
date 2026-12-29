@@ -9198,3 +9198,18 @@ if ! grep -Fq 'virtual void OnWorldMapUpdateStarting() {}' "$world_lifecycle_ser
     exit 1
 fi
 echo "[CoreBoundary] PASS: World Map-update phase callbacks route through WorldLifecycleService and PartyBot Host preserves roster publication, 5000ms expiry, and post-worker arbitration."
+
+
+# The World-phase unit fixture has migrated with the production callback API.
+world_phase_unit_test="$ROOT/src/game/AI/tests/PlayerDamageObserverTests.cpp"
+recording_map_observer_block="$(sed -n '/class RecordingMapObserver final/,/^};/p' "$world_phase_unit_test")"
+if ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_phase_unit_test" ||
+   ! grep -Fq 'class RecordingWorldLifecycleProbe final : public WorldLifecycleService' "$world_phase_unit_test" ||
+   ! grep -Fq 'noOpWorldLifecycle.OnWorldMapUpdateStarting();' "$world_phase_unit_test" ||
+   ! grep -Fq 'worldLifecycle.OnWorldMapUpdateFinished();' "$world_phase_unit_test" ||
+   grep -Eq 'OnWorldMapUpdate(Starting|Finished)' <<< "$recording_map_observer_block" ||
+   grep -Eq 'NotifyWorldMapUpdate(Starting|Finished)' "$world_phase_unit_test"; then
+    echo "::error::World Map-update phase tests must target WorldLifecycleService; MapRuntimeObserver tests must stay Map-scoped."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: World Map-update lifecycle tests exercise optional no-op and explicit phase hooks outside MapRuntimeObserver."

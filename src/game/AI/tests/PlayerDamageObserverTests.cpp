@@ -1,5 +1,6 @@
 #include "AI/PlayerDamageObserver.h"
 #include "Maps/MapRuntimeObserver.h"
+#include "Server/WorldLifecycleService.h"
 #include <cassert>
 #include <cstdint>
 #include <type_traits>
@@ -13,8 +14,6 @@ namespace
 class RecordingMapObserver final : public MapRuntimeObserver
 {
 public:
-    void OnWorldMapUpdateStarting() override { ++starts; }
-    void OnWorldMapUpdateFinished() override { ++finishes; }
     void OnPointMovementFinished(
         PointMovementFinishedObservation const& observation) override
     {
@@ -50,7 +49,7 @@ public:
     { ++childFinished; lastActorGuid=actorGuid; lastSpellIdentity=identity; lastSpellId=spellId; lastSuccess=success; lastInterrupted=interrupted; }
     void OnPlayerItemUseMutation(std::uint64_t actorGuid, CoreRuntime::SpellRuntimeId identity, PlayerItemUseMutationObservation const& event) override
     { ++mutations; lastActorGuid=actorGuid; lastSpellIdentity=identity; lastMutation=event; }
-    unsigned starts=0, finishes=0, itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
+    unsigned itemUseStarts=0, childPreparing=0, slotSkipped=0, dispatchFinished=0, childFinished=0, mutations=0;
     unsigned movementFinished=0;
     unsigned spellFinished=0;
     unsigned mapDestroyed=0;
@@ -64,6 +63,15 @@ public:
     std::uint8_t lastBag=0,lastItemSlot=0,lastRequested=0,lastSlot=0xff;
     bool lastTriggered=false,lastSuccess=false,lastInterrupted=false;
     PlayerItemUseMutationObservation lastMutation;
+};
+
+class RecordingWorldLifecycleProbe final : public WorldLifecycleService
+{
+public:
+    void OnWorldMapUpdateStarting() override { ++starts; }
+    void OnWorldMapUpdateFinished() override { ++finishes; }
+    unsigned starts = 0;
+    unsigned finishes = 0;
 };
 
 class RecordingObserver final : public PlayerDamageObserver
@@ -185,20 +193,27 @@ int main()
     assert(mapObserver.itemUseStarts == 0 && mapObserverSecond.itemUseStarts == 0);
     assert(mapObserver.childPreparing == 0 && mapObserverSecond.childPreparing == 0);
     assert(mapObserver.mutations == 0 && mapObserverSecond.mutations == 0);
+    // World-level Map phase callbacks are optional lifecycle-service hooks,
+    // not subscriptions in the Map/actor observer registry.
+    WorldLifecycleService noOpWorldLifecycle;
+    noOpWorldLifecycle.OnWorldMapUpdateStarting();
+    noOpWorldLifecycle.OnWorldMapUpdateFinished();
+    RecordingWorldLifecycleProbe worldLifecycle;
+    worldLifecycle.OnWorldMapUpdateStarting();
+    worldLifecycle.OnWorldMapUpdateFinished();
+    assert(worldLifecycle.starts == 1 && worldLifecycle.finishes == 1);
+    worldLifecycle.OnWorldMapUpdateStarting();
+    assert(worldLifecycle.starts == 2 && worldLifecycle.finishes == 1);
+    worldLifecycle.OnWorldMapUpdateFinished();
+    assert(worldLifecycle.starts == 2 && worldLifecycle.finishes == 2);
+
+    // Map observer registration remains idempotent and independent.
     assert(RegisterMapRuntimeObserver(&mapObserver));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
-    NotifyWorldMapUpdateStarting();
-    NotifyWorldMapUpdateFinished();
-    assert(mapObserver.starts == 1 && mapObserver.finishes == 1);
-    assert(mapObserverSecond.starts == 1 && mapObserverSecond.finishes == 1);
     assert(UnregisterMapRuntimeObserver(&mapObserver));
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
-    NotifyWorldMapUpdateStarting();
-    assert(mapObserver.starts == 1 && mapObserverSecond.starts == 2);
     assert(UnregisterMapRuntimeObserver(&mapObserverSecond));
-    NotifyWorldMapUpdateFinished();
-    assert(mapObserverSecond.finishes == 1);
     assert(RegisterMapRuntimeObserver(&mapObserverSecond));
     NotifyMapDestroying(mapDestroying);
     NotifyPlayerRemovingFromMap(playerRemoval);

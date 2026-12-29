@@ -9071,7 +9071,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$partybot_map_observer_source" ||
    ! grep -Fq 'PublishGroupRosterObservationFrame(frame)' "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp" ||
    ! grep -Fq '#include "PartyBotMapObservationCapture.h"' "$partybot_map_observer_source" ||
-   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
    grep -Fq 'map.GetPlayers()' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$map_observation_capture_source" ||
    ! grep -Fq '#include "CoreHealObservationCapture.h"' "$map_observation_capture_source" ||
@@ -9090,7 +9090,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Eq '(Player|Unit|Group|Spell|Aura)[[:space:]]*\*' "$map_observation_capture_header" ||
    [[ "$(grep -Fc 'PlayerBots/PartyBotMapObservationCapture.cpp' "$game_cmake" || true)" != "1" ]] ||
    ! grep -Fq 'ExpireStaleMapMemberPartitions(sampledAtMs, 5000u)' "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp" ||
-   ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp" ||
    ! grep -Fq 'InvalidateMapMemberPartitionMember(' "$partybot_map_observer_source" ||
    ! grep -Fq 'RetireMapMemberPartition(' "$partybot_map_observer_source" ||
    grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry' "$group_raid_observation_store_header" ||
@@ -9115,6 +9115,7 @@ echo "[CoreBoundary] PASS: Map Host captures live Core values; Engine facade exc
 # pure tests may still address registry implementations directly.
 storage_consumer_sources=(
     "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+    "$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp"
     "$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
     "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
@@ -9357,3 +9358,32 @@ if ! grep -Fq 'bool RegisterPartyBotPointMovementObserver();' "$point_movement_o
     exit 1
 fi
 echo "[CoreBoundary] PASS: Point movement completion is isolated from Map lifecycle routing with exact mover/Map validation and atomic observer registration."
+
+# The one borrowed Map& callback is a dedicated Host snapshot subscription,
+# separate from Player/Map teardown routing. The capture remains synchronous
+# on the owning Map thread and publishes only a detached Engine observation.
+map_snapshot_observer_header="$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.h"
+map_snapshot_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp"
+map_snapshot_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+map_snapshot_callback_block="$(sed -n '/^    void OnMapUpdateFinished(/,/^    }/p' "$map_snapshot_observer_source")"
+map_snapshot_registration_failure="$(sed -n '/if (!RegisterPartyBotMapSnapshotObserver())/,/^    }/p' "$map_snapshot_lifecycle_source")"
+if ! grep -Fq 'bool RegisterPartyBotMapSnapshotObserver();' "$map_snapshot_observer_header" ||
+   ! grep -Fq 'void UnregisterPartyBotMapSnapshotObserver();' "$map_snapshot_observer_header" ||
+   ! grep -Fq 'class PartyBotMapSnapshotObserver final : public MapRuntimeObserver' "$map_snapshot_observer_source" ||
+   ! grep -Fq 'void OnMapUpdateFinished(Map& map) override' <<<"$map_snapshot_callback_block" ||
+   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' <<<"$map_snapshot_callback_block" ||
+   ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' <<<"$map_snapshot_callback_block" ||
+   grep -Eq 'OnMapUpdateFinished|PartyBotMapObservationCapture' "$map_snapshot_lifecycle_source" ||
+   ! grep -Fq '#include "PartyBotMapSnapshotObserver.h"' "$map_snapshot_lifecycle_source" ||
+   ! grep -Fq 'RegisterPartyBotMapSnapshotObserver()' "$map_snapshot_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotMapSnapshotObserver()' "$map_snapshot_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotPointMovementObserver();' <<<"$map_snapshot_registration_failure" ||
+   ! grep -Fq 'UnregisterPartyBotSpellActionObserver();' <<<"$map_snapshot_registration_failure" ||
+   ! grep -Fq 'UnregisterPartyBotItemUseObserver();' <<<"$map_snapshot_registration_failure" ||
+   ! grep -Fq 'UnregisterMapRuntimeObserver(&s_partyBotMapObserver);' <<<"$map_snapshot_registration_failure" ||
+   ! grep -Fq 'UnregisterPartyBotMapSnapshotObserver();' "$map_snapshot_lifecycle_source" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotMapSnapshotObserver.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::Owning-Map snapshot callback must use a dedicated Host observer with detached capture and full aggregate rollback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Map snapshot capture has a dedicated owning-Map observer; lifecycle routing is separate and five subscriptions register atomically."

@@ -31,6 +31,8 @@ spell_source="$ROOT/src/game/Spells/Spell.cpp"
 map_runtime_observer_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+map_observation_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
+map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 group_raid_observation_store_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.h"
@@ -9011,7 +9013,16 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Fq '#include "Engine/MapMemberPartitionRegistry.h"' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$partybot_map_observer_source" ||
    ! grep -Fq 'PublishGroupRosterObservationFrame(groupRosterFrame)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$partybot_map_observer_source" ||
+   ! grep -Fq '#include "PartyBotMapObservationCapture.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$partybot_map_observer_source" ||
+   grep -Fq 'map.GetPlayers()' "$partybot_map_observer_source" ||
+   ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$map_observation_capture_source" ||
+   ! grep -Fq '#include "PartyBotMapObserver.h"' "$map_observation_capture_source" ||
+   ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
+   ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$map_observation_capture_source" ||
+   ! grep -Fq 'return captured;' "$map_observation_capture_source" ||
+   grep -Eq '(Player|Unit|Group|Spell|Aura)[[:space:]]*\*' "$map_observation_capture_header" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotMapObservationCapture.cpp' "$game_cmake" || true)" != "1" ]] ||
    ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||
    ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' "$partybot_map_observer_source" ||
    ! grep -Fq 'InvalidateMapMemberPartitionMember(' "$partybot_map_observer_source" ||
@@ -9038,6 +9049,7 @@ echo "[CoreBoundary] PASS: Map Host captures live Core values; Engine facade exc
 # pure tests may still address registry implementations directly.
 storage_consumer_sources=(
     "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+    "$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
     "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"

@@ -593,8 +593,9 @@ fi
 echo "[CoreBoundary] PASS: Spell prepare/finish publish detached generic observations; Bot correlation remains outside Spell.cpp."
 
 # Spell correlation state is a Host-only value store, not Observer routing state.
-party_spell_prepare_block="$(sed -n '/^    void OnPlayerSpellPreparing(/,/^    void OnPlayerSpellFinished(/p' "$partybot_map_observer_source")"
-party_spell_terminal_block="$(sed -n '/^    void OnPlayerSpellFinished(/,/^    void OnPlayerItemUseStarted(/p' "$partybot_map_observer_source")"
+partybot_spell_action_observer_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionObserver.cpp"
+party_spell_prepare_block="$(sed -n '/^    void OnPlayerSpellPreparing(/,/^    void OnPlayerSpellFinished(/p' "$partybot_spell_action_observer_source")"
+party_spell_terminal_block="$(sed -n '/^    void OnPlayerSpellFinished(/,/^};/p' "$partybot_spell_action_observer_source")"
 party_spell_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$partybot_map_observer_source")"
 party_spell_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^private:/p' "$partybot_map_observer_source")"
 if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_spell_prepare_block" ||
@@ -9292,3 +9293,32 @@ for callback in OnPlayerItemUseStarted OnPlayerItemUseChildPreparing OnPlayerIte
     fi
 done
 echo "[CoreBoundary] PASS: ItemUse lifecycle routing has a dedicated Host observer; Map observer registration is atomic and all six callback contracts remain present."
+
+
+# Spell prepare/finish callbacks are a dedicated Host observer subscription;
+# Player-removal and Map-destroy cleanup remains on the Map lifecycle observer.
+spell_action_observer_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionObserver.h"
+spell_action_observer_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionObserver.cpp"
+partybot_map_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+if ! grep -Fq 'bool RegisterPartyBotSpellActionObserver();' "$spell_action_observer_header" ||
+   ! grep -Fq 'void UnregisterPartyBotSpellActionObserver();' "$spell_action_observer_header" ||
+   ! grep -Fq 'class PartyBotSpellActionObserver final : public MapRuntimeObserver' "$spell_action_observer_source" ||
+   ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$spell_action_observer_source" ||
+   ! grep -Fq '#include "PartyBotSpellActionObserver.h"' "$partybot_map_lifecycle_source" ||
+   ! grep -Fq 'RegisterPartyBotSpellActionObserver()' "$partybot_map_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotSpellActionObserver()' "$partybot_map_lifecycle_source" ||
+   ! grep -Fq 'if (!RegisterPartyBotSpellActionObserver())' "$partybot_map_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotItemUseObserver();' "$partybot_map_lifecycle_source" ||
+   ! grep -Fq 'UnregisterMapRuntimeObserver(&s_partyBotMapObserver);' "$partybot_map_lifecycle_source" ||
+   grep -Eq 'OnPlayerSpell(Preparing|Finished)' "$partybot_map_lifecycle_source" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotSpellActionObserver.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::Spell prepare/finish routing must have its own Host observer; Map lifecycle cleanup and aggregate registration rollback must remain intact."
+    exit 1
+fi
+for callback in OnPlayerSpellPreparing OnPlayerSpellFinished; do
+    if ! grep -Fq "void ${callback}(" "$spell_action_observer_source"; then
+        echo "::error::Spell Action observer is missing callback ${callback}."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: Spell prepare/finish routing has a dedicated Host observer; Map lifecycle cleanup remains separate and all three subscriptions register atomically."

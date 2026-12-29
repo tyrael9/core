@@ -43591,6 +43591,16 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         if (*it == resetExpiryGeneratorA)
             resetExpiryAStillStacked = true;
 
+    // Capture B's exact current-generator/request identity before expiry:
+    // MovementExpired(true) finalizes and removes B by design.
+    bool const resetExpiryBIdentityCaptured = resetExpiryGeneratorB &&
+        healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorB &&
+        resetExpiryGeneratorB->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
+            ->GetRuntimeRequestIdentity() == resetExpiryRequestB &&
+        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
+            ->GetPointId() == resetExpiryPointB;
+
     if (resetExpiryBStarted)
         healer->GetMotionMaster()->MovementExpired(true);
 
@@ -43602,13 +43612,6 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         movementTerminalListener->events[0].pointId == resetExpiryPointB &&
         movementTerminalListener->events[0].status ==
             PointMovementTerminalStatus::Interrupted;
-    bool const resetExpiryBIdentityCaptured = resetExpiryGeneratorB &&
-        healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorB &&
-        resetExpiryGeneratorB->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
-        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
-            ->GetRuntimeRequestIdentity() == resetExpiryRequestB &&
-        static_cast<PointMovementGenerator<Player> const*>(resetExpiryGeneratorB)
-            ->GetPointId() == resetExpiryPointB;
     bool const resetExpiryAResumed = resetExpiryAStillStacked &&
         healer->GetMotionMaster()->GetCurrent() == resetExpiryGeneratorA &&
         resetExpiryGeneratorA &&
@@ -43638,8 +43641,9 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         resetExpiryAFailedClosed;
 
     sLog.Out(LOG_BASIC, resetExpiryPassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-        "[PartyBotSimulator] F39b Point MovementExpired(true) reset terminal: aStarted=%u bStarted=%u aStacked=%u bInterrupted=%u aResumed=%u aFailedClosed=%u events=%zu distance=%.3f.",
+        "[PartyBotSimulator] F39b Point MovementExpired(true) reset terminal: aStarted=%u bStarted=%u bIdentityCaptured=%u aStacked=%u bInterrupted=%u aResumed=%u aFailedClosed=%u events=%zu distance=%.3f.",
         resetExpiryAStarted ? 1u : 0u, resetExpiryBStarted ? 1u : 0u,
+        resetExpiryBIdentityCaptured ? 1u : 0u,
         resetExpiryAStillStacked ? 1u : 0u, resetExpiryBInterrupted ? 1u : 0u,
         resetExpiryAResumed ? 1u : 0u, resetExpiryAFailedClosed ? 1u : 0u,
         movementTerminalListener->events.size(),

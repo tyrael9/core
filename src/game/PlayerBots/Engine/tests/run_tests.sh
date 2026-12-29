@@ -11,7 +11,8 @@ OUT_DAMAGE_OBSERVER="$(mktemp /tmp/player-damage-observer-tests.XXXXXX)"
 OUT_DAMAGE_ADAPTER="$(mktemp /tmp/partybot-damage-adapter-tests.XXXXXX)"
 OUT_GROUP_LIFETIME="$(mktemp /tmp/group-lifetime-generation-tests.XXXXXX)"
 OUT_RANDOM_REFRESH="$(mktemp /tmp/random-bot-refresh-schedule-tests.XXXXXX)"
-trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH"' EXIT
+OUT_SPELL_CORRELATION="$(mktemp /tmp/partybot-spell-correlation-store-tests.XXXXXX)"
+trap 'rm -f "$OUT" "$OUT_SOURCE_SET" "$OUT_SPELL_RATE" "$OUT_RAID_REDUCER" "$OUT_RAID_AUTHORITY" "$OUT_RAID_CANDIDATES" "$OUT_DAMAGE_OBSERVER" "$OUT_DAMAGE_ADAPTER" "$OUT_GROUP_LIFETIME" "$OUT_RANDOM_REFRESH" "$OUT_SPELL_CORRELATION"' EXIT
 c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     -I "$ROOT/src/game" \
     -I "$ROOT/src/game/PlayerBots/Engine" \
@@ -70,6 +71,15 @@ c++ -std=c++14 -Wall -Wextra -pedantic -pthread \
     "$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp" \
     -o "$OUT_GROUP_LIFETIME"
 "$OUT_GROUP_LIFETIME"
+
+c++ -std=c++14 -Wall -Wextra -pedantic \
+    -I "$ROOT/src/game" \
+    -I "$ROOT/src/game/PlayerBots" \
+    -I "$ROOT/src/game/PlayerBots/Engine" \
+    "$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp" \
+    "$ROOT/src/game/PlayerBots/tests/PartyBotSpellActionCorrelationStoreTests.cpp" \
+    -o "$OUT_SPELL_CORRELATION"
+"$OUT_SPELL_CORRELATION"
 
 c++ -std=c++14 -Wall -Wextra -pedantic \
     -I "$ROOT/src/game/PlayerBots" \

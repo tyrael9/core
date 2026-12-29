@@ -33,6 +33,9 @@ snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 map_observation_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
 map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
+party_spell_correlation_store_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp"
+party_spell_correlation_store_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.h"
+party_spell_correlation_store_test="$ROOT/src/game/PlayerBots/tests/PartyBotSpellActionCorrelationStoreTests.cpp"
 core_heal_capture_header="$ROOT/src/game/PlayerBots/CoreHealObservationCapture.h"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
@@ -585,19 +588,35 @@ if ! grep -Fq '#include "MapRuntimeObserver.h"' "$spell_source" ||
 fi
 echo "[CoreBoundary] PASS: Spell prepare/finish publish detached generic observations; Bot correlation remains outside Spell.cpp."
 
-# The optional Bot adapter may correlate the generic event on the owning Map,
-# but it must not select or dispatch a cast from the notification callback.
+# Spell correlation state is a Host-only value store, not Observer routing state.
 party_spell_prepare_block="$(sed -n '/^    void OnPlayerSpellPreparing(/,/^    void OnPlayerSpellFinished(/p' "$partybot_map_observer_source")"
+party_spell_terminal_block="$(sed -n '/^    void OnPlayerSpellFinished(/,/^    void OnPlayerItemUseStarted(/p' "$partybot_map_observer_source")"
+party_spell_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$partybot_map_observer_source")"
+party_spell_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$partybot_map_observer_source")"
 if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'partyBotAI->OnSpellCastPreparing(' <<<"$party_spell_prepare_block" ||
-   ! grep -Fq 'RecordSpellCorrelation(observation.spellRuntimeId, correlation)' <<<"$party_spell_prepare_block" ||
-   grep -Eq 'CastSpell|DoCastSpell|AttackStart|CoreCommandRuntime' <<<"$party_spell_prepare_block"; then
-    echo "::error::The PartyBot spell observer must only validate identity/correlate spell events; it cannot choose or dispatch casts."
+   ! grep -Fq 'PartyBotEngine::RecordPartyBotSpellActionCorrelation(' <<<"$party_spell_prepare_block" ||
+   grep -Eq 'CastSpell|DoCastSpell|AttackStart|CoreCommandRuntime' <<<"$party_spell_prepare_block" ||
+   ! grep -Fq 'PartyBotHost::TakePartyBotSpellActionCorrelationValue(' <<<"$party_spell_terminal_block" ||
+   ! grep -Fq 'RetirePartyBotSpellActionCorrelationsOnPlayerRemoval(' <<<"$party_spell_remove_block" ||
+   ! grep -Fq 'RetirePartyBotSpellActionCorrelationsOnMapDestroying(' <<<"$party_spell_destroy_block" ||
+   grep -Eq 'm_spellCorrelations|m_detachedSpellCorrelations|m_spellCorrelationMutex|RecordSpellCorrelation|CopySpellCorrelation|RetireSpellCorrelation' "$partybot_map_observer_source" ||
+   ! grep -Fq 'std::map<CoreRuntime::SpellRuntimeId' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'std::set<CoreRuntime::SpellRuntimeId> m_detachedSpellCorrelations' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'currentSpellRuntimeIds.begin(), currentSpellRuntimeIds.end()' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'm_detachedSpellCorrelations.insert(it->first)' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'bool CopyPartyBotSpellActionCorrelationValue(' "$party_spell_correlation_store_header" ||
+   grep -Eq '(Player|Unit|Group|Map|Spell|Aura)[[:space:]]*\*' "$party_spell_correlation_store_header" ||
+   ! grep -Fq 'TestPlayerRemovalPreservesOnlyLiveRootSpellAndMapDestroyKeepsDetached();' "$party_spell_correlation_store_test" ||
+   ! grep -Fq 'TestRecordClearsDetachedMarkerAndRetireRequiresExactOwnerBinding();' "$party_spell_correlation_store_test" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotSpellActionCorrelationStore.cpp' "$ROOT/src/game/CMakeLists.txt" || true)" != "1" ]] ||
+   ! grep -Fq 'PartyBotSpellActionCorrelationStore.cpp' "$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"; then
+    echo "::error::Spell correlation must live in a pointer-free Host store with exact detach/Map-destroy lifecycle and pure regression coverage."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PartyBot spell preparation adapter validates actor Map lifetime and only correlates Bot actions."
+echo "[CoreBoundary] PASS: Spell correlation storage/lifecycle is isolated from MapObserver and covered by pure Host-store tests."
 
 simulator_runner="$ROOT/tools/partybot-simulator/run-ci.sh"
 simulator_workflow="$ROOT/.github/workflows/partybot-core-build.yml"

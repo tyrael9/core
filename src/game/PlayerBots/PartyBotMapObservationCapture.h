@@ -6,7 +6,6 @@
 #include <vector>
 
 class Map;
-class Player;
 
 namespace PartyBotHost
 {
@@ -22,9 +21,6 @@ struct MapMemberPartitionFrame
 // Host-only Core sampling; the returned frame contains values only.
 MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map);
 
-// Copy a PartyBot follow target/formation from a live Player on its owner thread.
-bool CopyPartyBotFollowMovementObservation(
-    Player* player, std::uint64_t& targetGuid, std::uint8_t& formationSlot);
 }
 
 #endif

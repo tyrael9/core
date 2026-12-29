@@ -596,7 +596,7 @@ echo "[CoreBoundary] PASS: Spell prepare/finish publish detached generic observa
 party_spell_prepare_block="$(sed -n '/^    void OnPlayerSpellPreparing(/,/^    void OnPlayerSpellFinished(/p' "$partybot_map_observer_source")"
 party_spell_terminal_block="$(sed -n '/^    void OnPlayerSpellFinished(/,/^    void OnPlayerItemUseStarted(/p' "$partybot_map_observer_source")"
 party_spell_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$partybot_map_observer_source")"
-party_spell_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$partybot_map_observer_source")"
+party_spell_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^private:/p' "$partybot_map_observer_source")"
 if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' <<<"$party_spell_prepare_block" ||
    ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$party_spell_prepare_block" ||
@@ -2406,7 +2406,7 @@ item_use_child_prepare_block="$(sed -n '/^    void OnPlayerItemUseChildPreparing
 item_use_slot_skipped_block="$(sed -n '/^    void OnPlayerItemUseSlotSkipped(/,/^    void OnPlayerItemUseDispatchFinished(/p' "$item_use_partybot_bridge")"
 item_use_dispatch_finished_block="$(sed -n '/^    void OnPlayerItemUseDispatchFinished(/,/^    void OnPlayerItemUseChildFinished(/p' "$item_use_partybot_bridge")"
 item_use_child_finished_block="$(sed -n '/^    void OnPlayerItemUseChildFinished(/,/^    void OnPlayerItemUseMutation(/p' "$item_use_partybot_bridge")"
-item_use_mutation_block="$(sed -n '/^    void OnPlayerItemUseMutation(/,/^    void OnWorldMapUpdateStarting(/p' "$item_use_partybot_bridge")"
+item_use_mutation_block="$(sed -n '/^    void OnPlayerItemUseMutation(/,/^    void OnMapUpdateFinished(/p' "$item_use_partybot_bridge")"
 item_use_binding_helper="$(sed -n '/^    static bool IsCurrentItemUseBinding(/,/^    }/p' "$item_use_partybot_bridge")"
 for callback_block in \
     "$item_use_started_block" \
@@ -2445,7 +2445,7 @@ fi
 
 # ItemUse correlation state is detached Host data; live actor/Map/binding checks stay in Observer.
 item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$item_use_partybot_bridge")"
-item_use_map_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^    void OnWorldMapUpdateFinished(/p' "$item_use_partybot_bridge")"
+item_use_map_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^private:/p' "$item_use_partybot_bridge")"
 if [[ -z "$item_use_map_remove_block" || -z "$item_use_map_destroy_block" ]] ||
    ! grep -Fq "PartyBotHost::RecordPartyBotItemUseDispatchCorrelation(dispatchId, value)" <<<"$item_use_started_block" ||
    ! grep -Fq "PartyBotHost::RecordPartyBotItemUseChildCorrelation(spellIdentity, child)" <<<"$item_use_child_prepare_block" ||
@@ -9229,6 +9229,7 @@ echo "[CoreBoundary] PASS: World Map-update lifecycle tests exercise optional no
 observer_public_header="$ROOT/src/game/PlayerBots/PartyBotMapObserver.h"
 spell_correlation_public_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.h"
 map_capture_public_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
+follow_capture_public_header="$ROOT/src/game/PlayerBots/PartyBotFollowMovementCapture.h"
 map_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
@@ -9239,10 +9240,12 @@ if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class 
    ! grep -Fq 'bool RecordPartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
    ! grep -Fq 'bool CopyPartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
    ! grep -Fq 'void RetirePartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
-   ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$map_capture_public_header" ||
+   ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$follow_capture_public_header" ||
+   ! grep -Fq 'Player& player' "$follow_capture_public_header" ||
+   ! grep -Fq '#include "PartyBotFollowMovementCapture.h"' "$map_capture_source" ||
    ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$map_capture_source" ||
    ! grep -Fq 'PartyBotHost::CopyPartyBotFollowMovementObservation(' "$snapshot_builder_source" ||
-   ! grep -Fq '#include "PlayerBots/PartyBotMapObservationCapture.h"' "$snapshot_builder_source" ||
+   ! grep -Fq '#include "PlayerBots/PartyBotFollowMovementCapture.h"' "$snapshot_builder_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$partybot_ai_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_capture_source" ||
    grep -Fq '#include "PartyBotMapObserver.h"' "$partybot_ai_source" ||

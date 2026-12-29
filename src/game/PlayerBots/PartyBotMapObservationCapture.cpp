@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "PartyBotMapObservationCapture.h"
+#include "PartyBotFollowMovementCapture.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "CoreHealObservationCapture.h"
 #include "Maps/Map.h"
@@ -232,12 +233,11 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
 }
 
 bool CopyPartyBotFollowMovementObservation(
-    Player* player, std::uint64_t& targetGuid, std::uint8_t& formationSlot)
+    Player& player, std::uint64_t& targetGuid, std::uint8_t& formationSlot)
 {
     targetGuid = 0;
     formationSlot = 0xff;
-    PartyBotAI* const botAI = player
-        ? dynamic_cast<PartyBotAI*>(player->AI()) : nullptr;
+    PartyBotAI* const botAI = dynamic_cast<PartyBotAI*>(player.AI());
     return botAI && botAI->CopyFollowMovementObservation(
         targetGuid, formationSlot);
 }

@@ -1,7 +1,7 @@
 #include "PartySnapshotBuilder.h"
 #include "Engine/PartyBotEngine.h"
 #include "Engine/PartySnapshotGroupObservation.h"
-#include "PlayerBots/PartyBotMapObservationCapture.h"
+#include "PlayerBots/PartyBotFollowMovementCapture.h"
 #include "Engine/HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
@@ -836,7 +836,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
         }
 
         PartyBotHost::CopyPartyBotFollowMovementObservation(
-            member, memberData.followTargetGuid, memberData.followFormationSlot);
+            *member, memberData.followTargetGuid, memberData.followFormationSlot);
 
         if (currentMovement &&
             currentMovement->GetMovementGeneratorType() == POINT_MOTION_TYPE)

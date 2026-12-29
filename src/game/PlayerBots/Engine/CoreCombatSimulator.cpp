@@ -48385,6 +48385,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             sWorld.UpdateSessions(0);
             rosterSessionRetired = sWorld.FindSession(rosterEntry->accountId) == nullptr;
         }
+        else if (rosterSession)
+            rosterSession->SetSessionPolicy(&sPlayerBotMgr);
     }
     CharacterDatabase.DirectPExecute(
         "DELETE FROM `playerbot` WHERE `char_guid` = %u", botGuid);
@@ -48433,6 +48435,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         sWorld.FindSession(botAccount) == botSession;
     if (!botSessionRegistered)
     {
+        if (botSession)
+            botSession->SetSessionPolicy(&sPlayerBotMgr);
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] Production PlayerBotMgr::AddBot did not register the expected Bot Session.");
         return false;
@@ -48944,6 +48948,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
         botManager.FindManagedBot(creatorAI);
     if (!creatorAddAccepted || !creatorEntry)
     {
+        if (creatorEntry)
+            botManager.RemoveRuntimeBot(creatorEntry->playerGUID);
         sWorld.SetSessionPolicyProvider(&sPlayerBotMgr);
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[PartyBotSimulator] AddBot(PlayerBotAI*) did not register its generated entry.");
@@ -48962,6 +48968,8 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
     if (!creatorSessionRegistered)
     {
         botManager.RemoveRuntimeBot(creatorGuid);
+        if (creatorSession)
+            creatorSession->SetSessionPolicy(&sPlayerBotMgr);
         return false;
     }
 

@@ -109,6 +109,20 @@ if [[ -z "$login_set_ai_line" || -z "$login_set_player_line" || -z "$login_callb
 fi
 echo "[CoreBoundary] PASS: generic non-Bot SessionOwnedAI receives Player::AddToWorld OnPlayerLogin after SetAI/SetPlayer and is removed through the real logout path."
 
+# Any failed DB-backed simulator registration must detach any live Session
+# from its stack-local WorldSessionPolicy provider before that provider leaves scope.
+if ! grep -Fq 'else if (rosterSession)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'rosterSession->SetSessionPolicy(&sPlayerBotMgr);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'if (botSession)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botSession->SetSessionPolicy(&sPlayerBotMgr);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'if (creatorSession)' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'creatorSession->SetSessionPolicy(&sPlayerBotMgr);' <<<"$database_session_fixture_block" ||
+   ! grep -Fq 'botManager.RemoveRuntimeBot(creatorEntry->playerGUID);' <<<"$database_session_fixture_block"; then
+    echo "::error::Failed DB-backed Session fixture paths must rebind live Sessions away from stack-local WorldSessionPolicy providers before scope exit."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: DB-backed simulator failure paths detach live Sessions from stack-local policy providers before scope exit."
+
 # The simulator must drive real DB-backed Session login, LoadFromDB account
 # authorization, the in-LoadFromDB BeforeAddToMap hook, Map insertion and
 # SaveToDB readback through its disposable CharacterDatabase.

@@ -1,0 +1,49 @@
+#include "Common.h"
+#include "PartyBotPointMovementObserver.h"
+#include "Maps/MapRuntimeObserver.h"
+#include "Maps/Map.h"
+#include "Objects/Player.h"
+#include "ObjectAccessor.h"
+#include "PartyBotAI.h"
+
+namespace
+{
+class PartyBotPointMovementObserver final : public MapRuntimeObserver
+{
+public:
+    void OnPointMovementFinished(
+        PointMovementFinishedObservation const& observation) override
+    {
+        if (!observation.moverGuid || !observation.requestIdentity ||
+            !observation.mapLifetimeGeneration)
+            return;
+
+        Player* const player = sObjectAccessor.FindPlayer(
+            ObjectGuid(observation.moverGuid));
+        if (!player || !player->IsInWorld())
+            return;
+        Map* const map = player->GetMap();
+        if (!map || map->GetId() != observation.mapId ||
+            map->GetInstanceId() != observation.instanceId ||
+            map->GetLifetimeGeneration() != observation.mapLifetimeGeneration)
+            return;
+
+        PartyBotAI* const partyBotAI = dynamic_cast<PartyBotAI*>(player->AI());
+        if (partyBotAI)
+            partyBotAI->OnPointMovementFinished(
+                observation.requestIdentity, observation.pointId,
+                observation.naturalCompletion, observation.finalDistance);
+    }
+};
+PartyBotPointMovementObserver s_partyBotPointMovementObserver;
+}
+
+bool RegisterPartyBotPointMovementObserver()
+{
+    return RegisterMapRuntimeObserver(&s_partyBotPointMovementObserver);
+}
+
+void UnregisterPartyBotPointMovementObserver()
+{
+    UnregisterMapRuntimeObserver(&s_partyBotPointMovementObserver);
+}

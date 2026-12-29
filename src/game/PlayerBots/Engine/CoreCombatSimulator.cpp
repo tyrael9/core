@@ -48385,8 +48385,13 @@ bool RunDatabaseBackedSessionLoginSmokeTest()
             sWorld.UpdateSessions(0);
             rosterSessionRetired = sWorld.FindSession(rosterEntry->accountId) == nullptr;
         }
-        else if (rosterSession)
-            rosterSession->SetSessionPolicy(&sPlayerBotMgr);
+
+        // A failed retirement must not leave the live Session pointing at
+        // this stack-local Manager's non-owning WorldSessionPolicy provider.
+        WorldSession* const survivingRosterSession =
+            sWorld.FindSession(rosterEntry->accountId);
+        if (survivingRosterSession)
+            survivingRosterSession->SetSessionPolicy(&sPlayerBotMgr);
     }
     CharacterDatabase.DirectPExecute(
         "DELETE FROM `playerbot` WHERE `char_guid` = %u", botGuid);

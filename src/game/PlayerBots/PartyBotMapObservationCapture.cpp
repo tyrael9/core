@@ -193,7 +193,7 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(
             Unit* const healTarget = currentSpell->m_targets.getUnitTarget();
             if (healTarget && healTarget->IsInWorld() &&
                 healTarget->GetTypeId() == TYPEID_PLAYER &&
-                healTarget->GetMap() == &map &&
+                healTarget->GetMap() == map &&
                 healTarget->GetMapId() == map->GetId() &&
                 healTarget->GetInstanceId() == map->GetInstanceId() &&
                 group->IsMember(healTarget->GetObjectGuid()) &&

@@ -14,6 +14,13 @@ std::array<std::atomic<MapRuntimeObserver*>, MaxMapRuntimeObservers> s_observers
     ATOMIC_VAR_INIT(nullptr), ATOMIC_VAR_INIT(nullptr)
 }};
 std::atomic<std::uint64_t> s_nextCoreRuntimeIdentityGeneration(0);
+bool HasObservers()
+{
+    for (auto& slot : s_observers)
+        if (slot.load(std::memory_order_acquire))
+            return true;
+    return false;
+}
 template<class Callback>
 void NotifyObservers(Callback callback)
 {
@@ -48,6 +55,11 @@ bool UnregisterMapRuntimeObserver(MapRuntimeObserver* observer)
 }
 void NotifyMapUpdateFinished(Map& map)
 {
+    // Preserve the optional-observer no-op: do not copy a per-Map player
+    // frame when no runtime observer is registered.
+    if (!HasObservers())
+        return;
+
     // Build the detached frame inside this passive boundary. Allocation or
     // observer failures must never escape into authoritative Map::Update.
     try

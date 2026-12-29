@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 singleton_impl_header="$ROOT/src/framework/Policies/SingletonImp.h"
+singleton_lifetime_header="$ROOT/src/framework/Policies/ObjectLifeTime.h"
 singleton_lifetime_source="$ROOT/src/framework/Policies/ObjectLifeTime.cpp"
 
 # Simulator fixtures must live outside the generic game library.
@@ -66,7 +67,7 @@ if [[ -z "$manager_singleton_line" || -z "$first_world_singleton_line" ]] ||
    [[ "$(grep -Fc 'sWorld.SetLifecycleService(&playerBotMgr);' <<<"$master_run_block")" != "1" ]] ||
    [[ "$(grep -Fc 'sWorld.SetSessionPolicyProvider(&playerBotMgr);' <<<"$master_run_block")" != "1" ]] ||
    ! grep -Fq 'LifeTimePolicy::ScheduleCall(&DestroySingleton);' "$singleton_impl_header" ||
-   ! grep -Fq 'at_exit(destroyer);' "$singleton_impl_header" ||
+   ! grep -Fq 'at_exit(destroyer);' "$singleton_lifetime_header" ||
    ! grep -Fq 'std::atexit((void (*)())p);' "$singleton_lifetime_source" ||
    ! grep -Fq 'LogoutPlayer(CanSavePlayerData());' <<<"$world_session_destructor_block" ||
    ! grep -Fq 'delete m_sessions.begin()->second;' <<<"$world_destructor_block"; then

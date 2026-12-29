@@ -11,8 +11,7 @@
 #include "CombatBotBaseAI.h"
 #include "PartyBotAI.h"
 #include "Spell.h"
-#include "Engine/GroupRosterRegistry.h"
-#include "Engine/MapMemberPartitionRegistry.h"
+#include "Engine/GroupRaidObservationStore.h"
 #include "Engine/GroupRaidWorldCoordinator.h"
 #include "CoreHealObservation.h"
 #include "PartySnapshotBuilder.h"
@@ -267,10 +266,10 @@ public:
     
             groupRosterFrame.push_back(std::move(observation));
         }
-        PartyBotEngine::GroupRosterRegistry::Instance().PublishFrame(groupRosterFrame);
+        PartyBotEngine::GroupRaid::PublishGroupRosterObservationFrame(groupRosterFrame);
         // Expire stalled Map observations after the previous fan-out has joined
         // and before the next one starts. Map/Group cursors retain epoch fencing.
-        PartyBotEngine::MapMemberPartitionRegistry::Instance().ExpireStalePartitions(
+        PartyBotEngine::GroupRaid::ExpireStaleMapMemberPartitions(
             rosterSampledAtMs, 5000u);
     }
     void OnMapUpdateFinished(Map& map) override
@@ -298,7 +297,7 @@ public:
             GroupIdentity const identity = {
                 group->GetId(), group->GetLifetimeGeneration() };
             GroupRosterCursor roster;
-            if (!PartyBotEngine::GroupRosterRegistry::Instance().CopyCurrentComplete(identity, roster))
+            if (!PartyBotEngine::GroupRaid::CopyCurrentCompleteGroupRoster(identity, roster))
                 continue;
     
             MapMemberPartitionObservation& local = observationsByGroup[group->GetId()];
@@ -480,7 +479,7 @@ public:
         for (auto& entry : observationsByGroup)
             frame.push_back(std::move(entry.second));
     
-        PartyBotEngine::MapMemberPartitionRegistry::Instance().PublishFrame(
+        PartyBotEngine::GroupRaid::PublishMapMemberPartitionObservationFrame(
             partition, sampledAtMs, frame);
     }
     void OnPlayerRemovingFromMap(
@@ -564,7 +563,7 @@ public:
             PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
                 observation.mapId, observation.instanceId,
                 observation.mapLifetimeGeneration };
-            PartyBotEngine::MapMemberPartitionRegistry::Instance().InvalidateMember(
+            PartyBotEngine::GroupRaid::InvalidateMapMemberPartitionMember(
                 partition, actorGuid, oldBindingGeneration,
                 tombstoneBindingGeneration, WorldTimer::getMSTime());
         }
@@ -645,7 +644,7 @@ public:
         PartyBotEngine::GroupRaid::MapPartitionIdentity const partition = {
             observation.mapId, observation.instanceId,
             observation.mapLifetimeGeneration };
-        PartyBotEngine::MapMemberPartitionRegistry::Instance().RetirePartition(
+        PartyBotEngine::GroupRaid::RetireMapMemberPartition(
             partition);
     }
     void OnWorldMapUpdateFinished() override

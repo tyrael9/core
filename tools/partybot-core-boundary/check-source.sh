@@ -33,6 +33,8 @@ snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
+group_raid_observation_store_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.h"
+group_raid_observation_store_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.cpp"
 player_source="$ROOT/src/game/Objects/Player.cpp"
 player_taxi_source="$ROOT/src/game/Objects/PlayerTaxi.cpp"
 map_source="$ROOT/src/game/Maps/Map.cpp"
@@ -8999,3 +9001,32 @@ if ! grep -Fq 'PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp' "$game_source_
     exit 1
 fi
 echo "[CoreBoundary] PASS: Owner Receipt implementation is isolated in its dedicated Engine translation unit and compiled by both build paths."
+
+# Map-local live Core capture stays in the Host, but all GroupRoster and
+# MapMemberPartition registry operations must cross one compiled Engine facade.
+if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(PublishFrame|CopyCurrentComplete|ExpireStalePartitions|InvalidateMember|RetirePartition)' "$partybot_map_observer_source" ||
+   grep -Fq '#include "Engine/GroupRosterRegistry.h"' "$partybot_map_observer_source" ||
+   grep -Fq '#include "Engine/MapMemberPartitionRegistry.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq 'PublishGroupRosterObservationFrame(groupRosterFrame)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'InvalidateMapMemberPartitionMember(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'RetireMapMemberPartition(' "$partybot_map_observer_source" ||
+   grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry' "$group_raid_observation_store_header" ||
+   ! grep -Fq '#include "GroupRosterRegistry.h"' "$group_raid_observation_store_source" ||
+   ! grep -Fq '#include "MapMemberPartitionRegistry.h"' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().PublishFrame(observations)' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRosterRegistry::Instance().CopyCurrentComplete(group, cursor)' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().ExpireStalePartitions(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().PublishFrame(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().InvalidateMember(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'MapMemberPartitionRegistry::Instance().RetirePartition(partition)' "$group_raid_observation_store_source" ||
+   [[ "$(grep -Fc 'PlayerBots/Engine/GroupRaidObservationStore.cpp' "$game_cmake" || true)" != "1" ]] ||
+   [[ "$(grep -Fc 'Engine/GroupRaidObservationStore.cpp' "$pure_engine_runner" || true)" != "1" ]] ||
+   ! grep -Fq 'TestGroupRaidObservationStoreFacadeOwnsRegistryOperations();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
+    echo "::error::PartyBotMapObserver may capture live Core values but must access GroupRoster/MapMemberPartition storage only through the compiled Engine facade."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Map Host captures live Core values; Engine facade exclusively owns GroupRoster/MapMemberPartition registry operations."

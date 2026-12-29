@@ -10,6 +10,7 @@
 #include "MapMemberPartitionRegistry.h"
 #include "GroupRaidObservationRegistry.h"
 #include "GroupRaidWorldCoordinator.h"
+#include "GroupRaidObservationStore.h"
 #include "ObservedDamageNotification.h"
 #include "HostileOwnership.h"
 #include "ItemUseAggregate.h"
@@ -18522,6 +18523,63 @@ void TestObservedDamageNotificationRoutesOnlyExactActiveEncounterShard()
     assert(copied.front().attackerGuid == event.attackerGuid);
 }
 
+void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
+{
+    using namespace PartyBotEngine::GroupRaid;
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+
+    GroupIdentity const group{99101u, 7u};
+    GroupRosterObservation roster;
+    roster.group = group;
+    roster.sampledAtMs = 100u;
+    roster.completeness = ObservationCompleteness::Complete;
+    roster.rosterType = GroupRosterType::Party;
+    GroupRosterMember member;
+    member.guid = 99001u;
+    member.participantKind = GroupParticipantKind::Human;
+    member.participantProvenance = GroupParticipantProvenance::LiveWorldSession;
+    roster.members.push_back(member);
+
+    assert(PublishGroupRosterObservationFrame({roster}) == 1u);
+    GroupRosterCursor rosterCursor;
+    assert(CopyCurrentCompleteGroupRoster(group, rosterCursor));
+    assert(rosterCursor.membership.IsValid());
+    assert(rosterCursor.members.size() == 1u);
+
+    MapPartitionIdentity const partition{0u, 0u, 71u};
+    MapMemberPartitionObservation local;
+    local.group = group;
+    local.membership = rosterCursor.membership;
+    local.partition = partition;
+    local.sampledAtMs = 100u;
+    local.completeness = ObservationCompleteness::Complete;
+    MapMemberObservation localMember;
+    localMember.memberGuid = member.guid;
+    localMember.bindingGeneration.value = 7u;
+    localMember.validFields = MemberFieldHealthResources | MemberFieldCombat;
+    localMember.health = 80u;
+    localMember.maxHealth = 100u;
+    localMember.alive = true;
+    local.members.push_back(localMember);
+
+    assert(PublishMapMemberPartitionObservationFrame(
+        partition, 100u, {local}));
+    assert(InvalidateMapMemberPartitionMember(
+        partition, member.guid, 7u, 8u, 200u));
+
+    local.sampledAtMs = 300u;
+    local.members.front().bindingGeneration.value = 9u;
+    assert(PublishMapMemberPartitionObservationFrame(
+        partition, 300u, {local}));
+    assert(ExpireStaleMapMemberPartitions(6000u, 5000u) == 1u);
+    assert(RetireMapMemberPartition(partition));
+    assert(!RetireMapMemberPartition(partition));
+
+    GroupRosterRegistry::Instance().ClearForTests();
+    MapMemberPartitionRegistry::Instance().ClearForTests();
+}
+
 int main() {
     TestMapMemberPartitionCursorFencesIdentityMembershipAndFreshness();
     TestMapMemberPartitionRejectsMalformedDuplicateAndStaleBindings();
@@ -18530,6 +18588,7 @@ int main() {
     TestMapMemberPartitionRegistryExpiresStaleFramesAcrossClockWrap();
     TestMapMemberPartitionRegistryExpiresEachGroupCursorIndependently();
     TestGroupRosterRegistryPublishesOnlyCurrentCompleteGeneration();
+    TestGroupRaidObservationStoreFacadeOwnsRegistryOperations();
     TestPartySnapshotGroupObservationViewIsEngineOwnedAndFailClosed();
     TestGroupRosterAcceptsFiveTwentyFortyMembersAndPreservesUnknown();
     TestGroupRosterMembershipGenerationTracksOnlyGuidSetChanges();

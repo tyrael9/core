@@ -3,6 +3,7 @@
 #include "PartyBotItemUseObserver.h"
 #include "PartyBotMapObservationCapture.h"
 #include "PartyBotSpellActionCorrelationStore.h"
+#include "PartyBotItemUseCorrelationStore.h"
 #include "Maps/MapRuntimeObserver.h"
 #include "Maps/Map.h"
 #include "Objects/Player.h"

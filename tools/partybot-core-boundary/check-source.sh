@@ -9137,3 +9137,28 @@ if ! grep -Fq '#include "GroupRaidObservationRegistry.h"' "$group_raid_observati
     exit 1
 fi
 echo "[CoreBoundary] PASS: all production Host/Engine Group/Raid observation storage calls route through GroupRaidObservationStore."
+
+
+# World-thread roster capture is Host-only: sample live Group slots and Bot
+# provenance before Map fan-out, then publish detached values from the observer.
+world_roster_capture_source="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.cpp"
+world_roster_capture_header="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.h"
+if ! grep -Fq '#include "PartyBotWorldRosterObservationCapture.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq 'CapturePartyBotWorldRosterObservationFrame(rosterSampledAtMs)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'PublishGroupRosterObservationFrame(groupRosterFrame)' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||
+   grep -Eq 'sObjectMgr\.GetGroupMap|sPlayerBotMgr\.IsPermanentBot|Group::MemberSlotList' "$partybot_map_observer_source" ||
+   ! grep -Fq '#include "Group/Group.h"' "$world_roster_capture_source" ||
+   ! grep -Fq '#include "ObjectMgr.h"' "$world_roster_capture_source" ||
+   ! grep -Fq '#include "PlayerBotMgr.h"' "$world_roster_capture_source" ||
+   ! grep -Fq 'sObjectMgr.GetGroupMapBegin()' "$world_roster_capture_source" ||
+   ! grep -Fq 'sPlayerBotMgr.IsPermanentBot(' "$world_roster_capture_source" ||
+   ! grep -Fq 'value.guid = member->guid.GetRawValue()' "$world_roster_capture_source" ||
+   ! grep -Fq 'value.name = member->name' "$world_roster_capture_source" ||
+   ! grep -Fq 'return groupRosterFrame;' "$world_roster_capture_source" ||
+   grep -Eq '(Player|Group)[[:space:]]*\*' "$world_roster_capture_header" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotWorldRosterObservationCapture.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::World roster capture must remain a Host-only World-thread value projection; the observer only publishes the detached frame and preserves expiry ordering."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: World-thread Group roster capture is isolated from Observer routing and publishes detached values before Map fan-out."

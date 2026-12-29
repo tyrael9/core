@@ -1,16 +1,14 @@
 #include "Common.h"
 #include "PartyBotMapObserver.h"
 #include "PartyBotMapObservationCapture.h"
+#include "PartyBotWorldRosterObservationCapture.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "PartyBotItemUseCorrelationStore.h"
 #include "Maps/MapRuntimeObserver.h"
 #include "Maps/Map.h"
 #include "Objects/Player.h"
-#include "Group/Group.h"
-#include "ObjectMgr.h"
 #include "ObjectAccessor.h"
 #include "World.h"
-#include "PlayerBotMgr.h"
 #include "PartyBotAI.h"
 #include "Engine/GroupRaidObservationStore.h"
 #include "Engine/GroupRaidWorldCoordinator.h"
@@ -198,62 +196,12 @@ public:
 
     void OnWorldMapUpdateStarting() override
     {
-        // Group::MemberSlot is the authoritative offline-preserving roster. Copy
-        // only scalar/string values here on the World thread, before Map updates
-        // fan out to worker threads; never publish GroupReference Player pointers.
-        std::vector<PartyBotEngine::GroupRaid::GroupRosterObservation> groupRosterFrame;
-        uint32 const rosterSampledAtMs = WorldTimer::getMSTime();
-        for (auto groupItr = sObjectMgr.GetGroupMapBegin();
-             groupItr != sObjectMgr.GetGroupMapEnd(); ++groupItr)
-        {
-            Group* const group = groupItr->second;
-            if (!group || group->isBGGroup() || !group->GetId() ||
-                !group->GetLifetimeGeneration())
-                continue;
-    
-            PartyBotEngine::GroupRaid::GroupRosterObservation observation;
-            observation.group.coreGroupId = group->GetId();
-            observation.group.generation = group->GetLifetimeGeneration();
-            observation.sampledAtMs = rosterSampledAtMs;
-            observation.completeness =
-                PartyBotEngine::GroupRaid::ObservationCompleteness::Complete;
-            observation.rosterType = group->isRaidGroup()
-                ? PartyBotEngine::GroupRaid::GroupRosterType::Raid
-                : PartyBotEngine::GroupRaid::GroupRosterType::Party;
-            observation.members.reserve(group->GetMembersCount());
-    
-            for (Group::MemberSlotList::const_iterator member =
-                     group->GetMemberSlots().begin();
-                 member != group->GetMemberSlots().end(); ++member)
-            {
-                PartyBotEngine::GroupRaid::GroupRosterMember value;
-                value.guid = member->guid.GetRawValue();
-                value.name = member->name;
-                value.subgroup = member->group;
-                value.assistant = member->assistant;
-                // PlayerBotMgr retains authoritative Bot identities, including offline Bots.
-                if (sPlayerBotMgr.IsPermanentBot(member->guid.GetCounter()))
-                {
-                    value.participantKind =
-                        PartyBotEngine::GroupRaid::GroupParticipantKind::Bot;
-                    value.participantProvenance =
-                        PartyBotEngine::GroupRaid::GroupParticipantProvenance::PlayerBotRegistry;
-                }
-                else
-                {
-                    value.participantKind =
-                        PartyBotEngine::GroupRaid::GroupParticipantKind::Human;
-                    value.participantProvenance =
-                        PartyBotEngine::GroupRaid::GroupParticipantProvenance::CharacterCache;
-                }
-                observation.members.push_back(std::move(value));
-            }
-    
-            groupRosterFrame.push_back(std::move(observation));
-        }
+        // Capture detached roster values before Map workers fan out. Keep the
+        // expiry fence after the previous fan-out has joined and before this one.
+        std::uint32_t const rosterSampledAtMs = WorldTimer::getMSTime();
+        std::vector<PartyBotEngine::GroupRaid::GroupRosterObservation> const groupRosterFrame =
+            PartyBotHost::CapturePartyBotWorldRosterObservationFrame(rosterSampledAtMs);
         PartyBotEngine::GroupRaid::PublishGroupRosterObservationFrame(groupRosterFrame);
-        // Expire stalled Map observations after the previous fan-out has joined
-        // and before the next one starts. Map/Group cursors retain epoch fencing.
         PartyBotEngine::GroupRaid::ExpireStaleMapMemberPartitions(
             rosterSampledAtMs, 5000u);
     }

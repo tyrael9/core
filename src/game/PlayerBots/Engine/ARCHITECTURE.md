@@ -390,3 +390,12 @@ Source review found that `PopulateAreaBotAI::BeforeAddToMap()` created a destina
 The actual `PopulateAreaBotAI::BeforeAddToMap()` callback is now exercised inside the DB-backed `LoadFromDB()` flow at Trusted #51654126758; it changes the source Map and the final Map insertion retains the destination Map/instance/position. This does not cover later dungeon/taxi fallback or online reattach across a replacement Session. Feature work remains paused until the full Architecture Gate closes.
 
 Trusted #51654126758 now accepts the actual PopulationAreaBotAI callback inside disposable-DB LoginQueryHolder/LoadFromDB, including the source-to-destination Map/instance transition and final destination position after Map insertion. The remaining lifecycle gates are later dungeon/taxi fallback ordering, online reattach through a replacement Session, and deliberate QueryHolder failure. Keep combat features paused until these narrower lifecycle edges and the remaining 31-touchpoint/observer audit close.
+
+
+### ItemUse correlation store — Trusted runtime acceptance
+
+The full Trusted run [#52433143139](https://github.com/tyrael9/core/actions/runs/52433143139) passed pure store tests, the complete Core Boundary ratchet, Configure, Linux ARM64/Vanilla 5875 server+realm production build and Core-backed simulator (CoreMapLifecycle=1, aggregate Runtime PASS). The earlier F62b failure was also resolved in that run; no causal link to the ItemUse extraction is asserted.
+
+### World-thread Group roster capture adapter (§79; validation pending)
+
+The Core Group-slot traversal and permanent-Bot provenance lookup have moved to Host-only PartyBotWorldRosterObservationCapture.*. The observer retains only the World-thread callback orchestration: obtain one sample timestamp, capture the detached DTO frame, publish it through GroupRaidObservationStore, then expire stale Map partitions using the existing 5000ms bound. The Host capture header exports value types only; Group/ObjectMgr/PlayerBotMgr dependencies remain in its .cpp. No Group/Player pointers cross the adapter boundary and no worker-thread timing or Engine policy changes.

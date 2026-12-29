@@ -197,6 +197,7 @@ set (game_SRCS
     PlayerBots/PartyBotSpellActionCorrelationStore.cpp
     PlayerBots/PartyBotItemUseCorrelationStore.cpp
     PlayerBots/PartyBotMapObservationCapture.cpp
+    PlayerBots/PartyBotWorldRosterObservationCapture.cpp
     PlayerBots/Engine/DecisionTrace.cpp
     PlayerBots/Engine/PartyCoordinator.cpp
     PlayerBots/Engine/PartyBotEngine.cpp

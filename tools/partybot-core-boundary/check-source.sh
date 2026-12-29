@@ -9322,3 +9322,36 @@ for callback in OnPlayerSpellPreparing OnPlayerSpellFinished; do
     fi
 done
 echo "[CoreBoundary] PASS: Spell prepare/finish routing has a dedicated Host observer; Map lifecycle cleanup remains separate and all three subscriptions register atomically."
+
+# Point movement completion is an independent Host observer subscription. The
+# generic event remains pointer-free; the bridge re-resolves the same live
+# Player and validates its exact Map/instance/lifetime before notifying AI.
+point_movement_observer_header="$ROOT/src/game/PlayerBots/PartyBotPointMovementObserver.h"
+point_movement_observer_source="$ROOT/src/game/PlayerBots/PartyBotPointMovementObserver.cpp"
+point_movement_map_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+point_movement_callback_block="$(sed -n '/^    void OnPointMovementFinished(/,/^    }/p' "$point_movement_observer_source")"
+point_movement_registration_failure="$(sed -n '/if (!RegisterPartyBotPointMovementObserver())/,/^    }/p' "$point_movement_map_lifecycle_source")"
+if ! grep -Fq 'bool RegisterPartyBotPointMovementObserver();' "$point_movement_observer_header" ||
+   ! grep -Fq 'void UnregisterPartyBotPointMovementObserver();' "$point_movement_observer_header" ||
+   ! grep -Fq 'class PartyBotPointMovementObserver final : public MapRuntimeObserver' "$point_movement_observer_source" ||
+   ! grep -Fq 'PointMovementFinishedObservation const& observation' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'sObjectAccessor.FindPlayer(ObjectGuid(observation.moverGuid))' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'player->IsInWorld()' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'map->GetId() != observation.mapId' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'map->GetInstanceId() != observation.instanceId' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'map->GetLifetimeGeneration() != observation.mapLifetimeGeneration' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'dynamic_cast<PartyBotAI*>(player->AI())' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'observation.requestIdentity, observation.pointId' <<<"$point_movement_callback_block" ||
+   ! grep -Fq 'observation.naturalCompletion, observation.finalDistance' <<<"$point_movement_callback_block" ||
+   grep -Fq 'OnPointMovementFinished' "$point_movement_map_lifecycle_source" ||
+   ! grep -Fq '#include "PartyBotPointMovementObserver.h"' "$point_movement_map_lifecycle_source" ||
+   ! grep -Fq 'RegisterPartyBotPointMovementObserver()' "$point_movement_map_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotPointMovementObserver()' "$point_movement_map_lifecycle_source" ||
+   ! grep -Fq 'UnregisterPartyBotSpellActionObserver();' <<<"$point_movement_registration_failure" ||
+   ! grep -Fq 'UnregisterPartyBotItemUseObserver();' <<<"$point_movement_registration_failure" ||
+   ! grep -Fq 'UnregisterMapRuntimeObserver(&s_partyBotMapObserver);' <<<"$point_movement_registration_failure" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotPointMovementObserver.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::Point movement completion must use a dedicated observer with exact live-player/Map fences and aggregate registration rollback."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: Point movement completion is isolated from Map lifecycle routing with exact mover/Map validation and atomic observer registration."

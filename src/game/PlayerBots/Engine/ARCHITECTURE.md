@@ -442,7 +442,7 @@ Trusted [#52568385777](https://github.com/tyrael9/core/actions/runs/52568385777)
 
 **2026-12-29 Host inventory checkpoint:** the bounded review of all 47 C++ source/header files under `src/game/PlayerBots/` outside `Engine/` found no Host-side direct GroupRoster/MapMemberPartition/GroupRaid registry use. The only `PartyCoordinator&` Host API is the explicitly simulator-only legacy snapshot-builder overload; production uses the immutable Coordinator incarnation ID. See `CORE-BOUNDARY-AUDIT.md` §3.2. This does not close the method-level Host-policy audit.
 
-**Pending simulator lifetime correction:** the DB-backed roster fixture now rebinds any Session still returned by `World::FindSession()` after its retirement attempt, preventing the local roster Manager from leaving a dangling non-owning policy pointer on that active Session. The implementation/ratchet are in commits `1c74feb` / `a6d8d3c`; Trusted and PR validation are still running at this documentation checkpoint.
+**Pending simulator lifetime correction:** the DB-backed roster fixture now rebinds any Session still returned by `World::FindSession()` after its retirement attempt, preventing the local roster Manager from leaving a dangling non-owning policy pointer on that active Session. The implementation/ratchet are in commits `1c74feb` / `a6d8d3c`. PR-safe [#52622192749](https://github.com/tyrael9/core/actions/runs/52622192749) passed its public validation/build path; Trusted [#52622183675](https://github.com/tyrael9/core/actions/runs/52622183675) has passed all public checks, build and fixture-secret preflight, with Core-backed simulator runtime pending.
 
 
 ### WorldSessionPolicy full capability replacement matrix (§88; Trusted-runtime and PR-safe build accepted)

@@ -10,6 +10,7 @@
 #include "Maps/Map.h"
 #include "World.h"
 #include "Engine/GroupRaidObservationStore.h"
+#include "Engine/PartyBotEngine.h"
 namespace
 {
 class PartyBotMapObserver final : public MapRuntimeObserver

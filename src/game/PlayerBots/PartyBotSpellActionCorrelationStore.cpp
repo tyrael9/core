@@ -1,5 +1,4 @@
 #include "PartyBotSpellActionCorrelationStore.h"
-#include "PartyBotMapObserver.h"
 #include <algorithm>
 #include <map>
 #include <mutex>

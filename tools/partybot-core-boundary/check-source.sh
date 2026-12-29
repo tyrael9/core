@@ -9086,7 +9086,7 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    grep -Fq 'local.captured.sampledAtMs' "$map_observation_capture_source" ||
    grep -Eq '(Player|Unit|Group|Spell|Aura)[[:space:]]*\*' "$map_observation_capture_header" ||
    [[ "$(grep -Fc 'PlayerBots/PartyBotMapObservationCapture.cpp' "$game_cmake" || true)" != "1" ]] ||
-   ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||
+   ! grep -Fq 'ExpireStaleMapMemberPartitions(sampledAtMs, 5000u)' "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp" ||
    ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' "$partybot_map_observer_source" ||
    ! grep -Fq 'InvalidateMapMemberPartitionMember(' "$partybot_map_observer_source" ||
    ! grep -Fq 'RetireMapMemberPartition(' "$partybot_map_observer_source" ||
@@ -9113,6 +9113,7 @@ echo "[CoreBoundary] PASS: Map Host captures live Core values; Engine facade exc
 storage_consumer_sources=(
     "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
     "$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
+    "$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
     "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
     "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
@@ -9151,10 +9152,11 @@ echo "[CoreBoundary] PASS: all production Host/Engine Group/Raid observation sto
 # provenance before Map fan-out, then publish detached values from the observer.
 world_roster_capture_source="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.cpp"
 world_roster_capture_header="$ROOT/src/game/PlayerBots/PartyBotWorldRosterObservationCapture.h"
-if ! grep -Fq '#include "PartyBotWorldRosterObservationCapture.h"' "$partybot_map_observer_source" ||
-   ! grep -Fq 'CapturePartyBotWorldRosterObservationFrame(rosterSampledAtMs)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'PublishGroupRosterObservationFrame(groupRosterFrame)' "$partybot_map_observer_source" ||
-   ! grep -Fq 'ExpireStaleMapMemberPartitions(' "$partybot_map_observer_source" ||
+world_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotWorldLifecycle.cpp"
+if ! grep -Fq '#include "PartyBotWorldRosterObservationCapture.h"' "$world_lifecycle_source" ||
+   ! grep -Fq 'CapturePartyBotWorldRosterObservationFrame(sampledAtMs)' "$world_lifecycle_source" ||
+   ! grep -Fq 'PublishGroupRosterObservationFrame(frame)' "$world_lifecycle_source" ||
+   ! grep -Fq 'ExpireStaleMapMemberPartitions(sampledAtMs, 5000u)' "$world_lifecycle_source" ||
    grep -Eq 'sObjectMgr\.GetGroupMap|sPlayerBotMgr\.IsPermanentBot|Group::MemberSlotList' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Group/Group.h"' "$world_roster_capture_source" ||
    ! grep -Fq '#include "ObjectMgr.h"' "$world_roster_capture_source" ||
@@ -9220,3 +9222,34 @@ if ! grep -Fq '#include "Server/WorldLifecycleService.h"' "$world_phase_unit_tes
     exit 1
 fi
 echo "[CoreBoundary] PASS: World Map-update lifecycle tests exercise optional no-op and explicit phase hooks outside MapRuntimeObserver."
+
+# Observer registration, Host value stores and Map snapshot capture are
+# separate interfaces. Do not make higher-level consumers include the
+# observer subscription header just to reach a value-store/capture helper.
+observer_public_header="$ROOT/src/game/PlayerBots/PartyBotMapObserver.h"
+spell_correlation_public_header="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.h"
+map_capture_public_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
+map_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
+snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
+partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
+spell_store_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp"
+if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class Player' "$observer_public_header" ||
+   ! grep -Fq 'bool RegisterPartyBotMapObserver();' "$observer_public_header" ||
+   ! grep -Fq 'void UnregisterPartyBotMapObserver();' "$observer_public_header" ||
+   ! grep -Fq 'bool RecordPartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
+   ! grep -Fq 'bool CopyPartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
+   ! grep -Fq 'void RetirePartyBotSpellActionCorrelation(' "$spell_correlation_public_header" ||
+   ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$map_capture_public_header" ||
+   ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$map_capture_source" ||
+   ! grep -Fq 'PartyBotHost::CopyPartyBotFollowMovementObservation(' "$snapshot_builder_source" ||
+   ! grep -Fq '#include "PlayerBots/PartyBotMapObservationCapture.h"' "$snapshot_builder_source" ||
+   ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$partybot_ai_source" ||
+   ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_capture_source" ||
+   grep -Fq '#include "PartyBotMapObserver.h"' "$partybot_ai_source" ||
+   grep -Fq '#include "PartyBotMapObserver.h"' "$map_capture_source" ||
+   grep -Fq '#include "PartyBotMapObserver.h"' "$spell_store_source" ||
+   grep -Fq 'CopyPartyBotFollowMovementObservation(' "$partybot_map_observer_source"; then
+    echo "::error::PartyBotMapObserver.h must remain registration-only; Spell correlation and live follow observation must use their narrow Host interfaces."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: PartyBot observer registration, Spell correlation storage and live follow observation use separate narrow headers."

@@ -1,7 +1,7 @@
 #include "PartySnapshotBuilder.h"
 #include "Engine/PartyBotEngine.h"
 #include "Engine/PartySnapshotGroupObservation.h"
-#include "PlayerBots/PartyBotMapObserver.h"
+#include "PlayerBots/PartyBotMapObservationCapture.h"
 #include "Engine/HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"
@@ -835,7 +835,7 @@ bool PartySnapshotBuilder::Build(Player* bot, PartySnapshot& snapshot,
                     chaseTarget->GetObjectGuid().GetRawValue();
         }
 
-        CopyPartyBotFollowMovementObservation(
+        PartyBotHost::CopyPartyBotFollowMovementObservation(
             member, memberData.followTargetGuid, memberData.followFormationSlot);
 
         if (currentMovement &&

@@ -23,4 +23,22 @@ void RetirePartyBotSpellActionCorrelationsOnPlayerRemoval(
 void RetirePartyBotSpellActionCorrelationsOnMapDestroying(
     std::uint32_t mapId, std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration);
 }
+
+// Narrow Engine-facing correlation API. The implementation delegates to the
+// Host-owned value store and retains no Core object pointers.
+namespace PartyBotEngine
+{
+bool RecordPartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    SpellActionCorrelation const& correlation);
+bool CopyPartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    std::uint64_t actorGuid, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration,
+    SpellActionCorrelation& correlation);
+void RetirePartyBotSpellActionCorrelation(
+    CoreRuntime::SpellRuntimeId spellRuntimeId,
+    std::uint64_t actorGuid, std::uint32_t mapId,
+    std::uint32_t instanceId, std::uint64_t mapLifetimeGeneration);
+}
 #endif

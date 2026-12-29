@@ -1,6 +1,6 @@
 #include "Common.h"
 #include "PartyBotMapObservationCapture.h"
-#include "PartyBotMapObserver.h"
+#include "PartyBotSpellActionCorrelationStore.h"
 #include "CoreHealObservationCapture.h"
 #include "Maps/Map.h"
 #include "Objects/Player.h"
@@ -8,6 +8,7 @@
 #include "World.h"
 #include "PlayerBotMgr.h"
 #include "CombatBotBaseAI.h"
+#include "PartyBotAI.h"
 #include "Spell.h"
 #include "CoreHealObservation.h"
 #include "Engine/GroupRaidObservationStore.h"
@@ -228,5 +229,16 @@ MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)
 
     return captured;
 
+}
+
+bool CopyPartyBotFollowMovementObservation(
+    Player* player, std::uint64_t& targetGuid, std::uint8_t& formationSlot)
+{
+    targetGuid = 0;
+    formationSlot = 0xff;
+    PartyBotAI* const botAI = player
+        ? dynamic_cast<PartyBotAI*>(player->AI()) : nullptr;
+    return botAI && botAI->CopyFollowMovementObservation(
+        targetGuid, formationSlot);
 }
 } // namespace PartyBotHost

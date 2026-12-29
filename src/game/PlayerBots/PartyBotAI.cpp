@@ -16,7 +16,7 @@
 
 #include "PartyBotAI.h"
 #include "Engine/PartyCoordinatorTraceLimits.h"
-#include "PartyBotMapObserver.h"
+#include "PartyBotSpellActionCorrelationStore.h"
 #include "Config/Config.h"
 #include "Log.h"
 #include "Player.h"

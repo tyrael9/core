@@ -284,19 +284,6 @@ private:
 };
 PartyBotMapObserver s_partyBotMapObserver;
 }
-namespace PartyBotEngine
-{
-bool CopyPartyBotFollowMovementObservation(
-    Player* player, std::uint64_t& targetGuid, std::uint8_t& formationSlot)
-{
-    targetGuid = 0;
-    formationSlot = 0xff;
-    PartyBotAI* const botAI = player
-        ? dynamic_cast<PartyBotAI*>(player->AI()) : nullptr;
-    return botAI && botAI->CopyFollowMovementObservation(
-        targetGuid, formationSlot);
-}
-}
 bool RegisterPartyBotMapObserver()
 {
     return RegisterMapRuntimeObserver(&s_partyBotMapObserver);

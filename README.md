@@ -32,3 +32,6 @@ This project is an independent continuation of the Elysium / LightsHope codebase
 - [Discord](https://discord.gg/x9a2jt7)
 - [Script Editor](https://github.com/brotalnia/scripteditor)
 - [Script Converter](https://github.com/vmangos/ScriptConverter)
+
+### PartyBot Engine development
+The in-process PartyBotEngine workstream is tracked separately from content progression. The Architecture Gate remains open, so combat feature work is paused while Core/Engine ownership boundaries and lifecycle validation are completed. Current progress is tracked in the [PartyBot Engine roadmap](src/game/PlayerBots/Engine/ROADMAP.md), [architecture contract](src/game/PlayerBots/Engine/ARCHITECTURE.md), and [Core boundary audit](src/game/PlayerBots/Engine/CORE-BOUNDARY-AUDIT.md). Current bounded focus: §85, separating owning-Map snapshot capture from Map teardown lifecycle routing.

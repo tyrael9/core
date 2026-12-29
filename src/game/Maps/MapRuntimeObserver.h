@@ -87,12 +87,12 @@ struct PlayerItemUseMutationObservation
     std::int32_t beforeCharges = 0, afterCharges = 0;
     bool itemExistsAfter = false;
 };
-// Generic runtime notifications only. World callbacks run on the World
-// thread; Map callbacks run on the owning Map thread. OnMapUpdateFinished is
-// the one synchronous borrowed Map view for owner-thread observation capture;
-// lifecycle, movement, spell and item notifications carry detached values.
-// Borrowed views may not be retained or used across threads. Register during
-// initialization; unregister only after Map workers join.
+// Generic Map/actor runtime notifications only. Map callbacks run on the
+// owning Map thread. OnMapUpdateFinished is the one synchronous borrowed Map
+// view for owner-thread observation capture; remaining lifecycle, movement,
+// spell and item notifications carry detached values. Borrowed views may not
+// be retained or used across threads. Register during initialization;
+// unregister only after Map workers join.
 class MapRuntimeObserver
 {
 public:

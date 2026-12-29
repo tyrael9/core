@@ -398,7 +398,7 @@ The full Trusted run [#52433143139](https://github.com/tyrael9/core/actions/runs
 
 ### World-thread Group roster capture adapter (§79; validation pending)
 
-The Core Group-slot traversal and permanent-Bot provenance lookup have moved to Host-only PartyBotWorldRosterObservationCapture.*. The observer retains only the World-thread callback orchestration: obtain one sample timestamp, capture the detached DTO frame, publish it through GroupRaidObservationStore, then expire stale Map partitions using the existing 5000ms bound. The Host capture header exports value types only; Group/ObjectMgr/PlayerBotMgr dependencies remain in its .cpp. No Group/Player pointers cross the adapter boundary and no worker-thread timing or Engine policy changes.
+The Core Group-slot traversal and permanent-Bot provenance lookup have moved to Host-only PartyBotWorldRosterObservationCapture.*. The WorldLifecycleService start callback now delegates through PlayerBotMgr to PartyBotWorldLifecycle.*: that Host module captures the detached DTO frame, publishes it through GroupRaidObservationStore, then expires stale Map partitions using the existing 5000ms bound. The capture header exports value types only; Group/ObjectMgr/PlayerBotMgr dependencies remain in its .cpp. No Group/Player pointers cross the adapter boundary and no worker-thread timing or Engine policy changes.
 
 ### World Map-update phase ownership — WorldLifecycleService (§80; validation pending)
 

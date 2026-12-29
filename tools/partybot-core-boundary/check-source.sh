@@ -2215,14 +2215,16 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
     exit 1
 fi
 lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
-if [[ "$lifecycle_guard_count" -ne 4 ]]; then
-    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
+if [[ "$lifecycle_guard_count" -ne 6 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected six guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
    grep -Fq 'OnWorldConfigLoaded(*this)' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateStarting()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateFinished()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
@@ -4156,14 +4158,16 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
     exit 1
 fi
 lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
-if [[ "$lifecycle_guard_count" -ne 4 ]]; then
-    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
+if [[ "$lifecycle_guard_count" -ne 6 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected six guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
    grep -Fq 'OnWorldConfigLoaded(*this)' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateStarting()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateFinished()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1
@@ -5923,14 +5927,16 @@ if grep -nE 'PlayerBotMgr|sPlayerBotMgr|PlayerBotAutoEquip|PlayerBot.ShowInWhoLi
     exit 1
 fi
 lifecycle_guard_count="$(grep -Fc 'if (m_lifecycleService)' "$world_source" || true)"
-if [[ "$lifecycle_guard_count" -ne 4 ]]; then
-    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected four guards, found $lifecycle_guard_count)."
+if [[ "$lifecycle_guard_count" -ne 6 ]]; then
+    echo "::error::Every optional World lifecycle dispatch must remain null-guarded (expected six guards, found $lifecycle_guard_count)."
     exit 1
 fi
 if ! grep -Fq 'm_lifecycleService->OnWorldConfigLoaded()' "$world_source" ||
    grep -Fq 'OnWorldConfigLoaded(*this)' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldDataLoaded()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldUpdate(diff)' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateStarting()' "$world_source" ||
+   ! grep -Fq 'm_lifecycleService->OnWorldMapUpdateFinished()' "$world_source" ||
    ! grep -Fq 'm_lifecycleService->OnWorldShutdown()' "$world_source"; then
     echo "::error::World is missing a required neutral lifecycle callback."
     exit 1

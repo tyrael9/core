@@ -738,7 +738,7 @@ The ItemUse dispatch and child correlation maps have been moved out of `PartyBot
 
 ### World-thread Group roster capture adapter (§79; validation pending)
 
-The World callback's live sObjectMgr.GetGroupMapBegin() / Group::MemberSlot iteration and sPlayerBotMgr.IsPermanentBot() provenance lookup now belong to PartyBotWorldRosterObservationCapture.cpp. PartyBotMapObserver::OnWorldMapUpdateStarting() calls the capture once using its original timestamp, publishes the returned detached frame, and expires Map partitions after the previous Map fan-out has joined. The source ratchet verifies Observer has no remaining Group-slot traversal or permanent-Bot registry read, the capture returns scalar/string DTOs only, and the production CMake target includes the adapter exactly once. Runtime acceptance remains pending.
+The World callback's live sObjectMgr.GetGroupMapBegin() / Group::MemberSlot iteration and sPlayerBotMgr.IsPermanentBot() provenance lookup now belong to PartyBotWorldRosterObservationCapture.cpp. PlayerBotMgr::OnWorldMapUpdateStarting() delegates through PartyBotWorldLifecycle.cpp to capture once on the World thread, publish the detached frame, and expire Map partitions after the previous Map fan-out has joined. §80 moves the phase dispatch itself into WorldLifecycleService and keeps MapRuntimeObserver Map/actor scoped. The source ratchet verifies the Host capture returns scalar/string DTOs only, and the production CMake target includes the adapter exactly once. Runtime acceptance remains pending.
 
 ### World Map-update lifecycle routing (§80; Trusted validation pending)
 

@@ -9,6 +9,8 @@
 
 namespace
 {
+// ItemUse event forwarding is isolated here; Map snapshot and teardown hooks
+// remain owned by PartyBotMapObserver.
 Player* FindItemUseObserverActor(std::uint64_t actorGuid)
 {
     return actorGuid

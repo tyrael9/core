@@ -50018,6 +50018,72 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     noPolicyContextSession.SetSessionOwnedContext(
         std::shared_ptr<SessionOwnedAIContext>());
 
+    // Keep two non-owning policy providers alive for the entire Session
+    // lifetime. Rebinding the pointer must change capability decisions
+    // immediately without replacing the attached PlayerAI context.
+    static uint32 const providerSwapAccount = botAccount + 7u;
+    static uint32 const providerSwapGuid = managedBotGuid + 7u;
+    static uint32 const providerSwapDatabaseAccount = providerSwapAccount + 1u;
+    SimulatorSessionPolicyPlayerBotMgr providerA;
+    SimulatorSessionPolicyPlayerBotMgr providerB;
+    providerA.SetSavingAllowed(true);
+    providerA.SetShowInWhoList(true);
+    providerA.RegisterManagedBot(providerSwapGuid, providerSwapAccount);
+    providerB.SetSavingAllowed(false);
+    providerB.SetShowInWhoList(false);
+    WorldSession providerSwapSession(
+        providerSwapAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> providerSwapAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> providerSwapContext(
+        new SimulatorSessionOwnedContextProbe(providerSwapAI.get(), false));
+    providerSwapSession.SetSessionOwnedContext(providerSwapContext);
+    providerSwapSession.SetSessionPolicy(&providerA);
+    bool const providerAState =
+        providerSwapSession.HasSessionOwnedContext() &&
+        providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get() &&
+        providerSwapSession.CanSavePlayerData() &&
+        providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList() &&
+        providerSwapSession.CanLoadCharacterForSession(
+            providerSwapGuid, providerSwapDatabaseAccount) &&
+        !providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid) &&
+        providerSwapSession.ShouldKeepSessionAlive();
+    providerSwapSession.SetSessionPolicy(&providerB);
+    bool const providerBState =
+        providerSwapSession.HasSessionOwnedContext() &&
+        providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get() &&
+        !providerSwapSession.CanSavePlayerData() &&
+        !providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList() &&
+        !providerSwapSession.CanLoadCharacterForSession(
+            providerSwapGuid, providerSwapDatabaseAccount) &&
+        providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid) &&
+        providerSwapSession.ShouldKeepSessionAlive();
+    providerSwapSession.SetSessionPolicy(&providerA);
+    bool const providerAReboundState =
+        providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get() &&
+        providerSwapSession.CanSavePlayerData() &&
+        providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList() &&
+        providerSwapSession.CanLoadCharacterForSession(
+            providerSwapGuid, providerSwapDatabaseAccount) &&
+        !providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid);
+    providerSwapSession.SetSessionPolicy(nullptr);
+    bool const providerDetachedFallbackState =
+        providerSwapSession.HasSessionOwnedContext() &&
+        providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get() &&
+        !providerSwapSession.CanSavePlayerData() &&
+        !providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList() &&
+        !providerSwapSession.CanLoadCharacterForSession(
+            providerSwapGuid, providerSwapDatabaseAccount) &&
+        providerSwapSession.CanLoadCharacterForSession(
+            providerSwapGuid, providerSwapAccount) &&
+        providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid) &&
+        !providerSwapSession.ShouldKeepSessionAlive();
+    bool const providerSwapMatrixPassed =
+        providerAState && providerBState && providerAReboundState &&
+        providerDetachedFallbackState;
+    providerSwapSession.SetSessionOwnedContext(
+        std::shared_ptr<SessionOwnedAIContext>());
+
     // Temporary accounts without an attached AI context are kept alive by
     // their scalar account lease. Refresh restores a nearly-expired lease.
     WorldSession temporarySession(temporaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -50308,7 +50374,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         exactBotAccountAuthorized && unrelatedCharacterAccountDenied &&
         wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
-        ordinaryRaceChangeAllowed && noPolicyContextDefaultsPassed &&
+        ordinaryRaceChangeAllowed && noPolicyContextDefaultsPassed && providerSwapMatrixPassed &&
         genericContextClientOriginSuppressed &&
         genericContextRaceChangeDenied && clientMoverIdentityBound &&
         sessionOwnedMovementSuppressed && ordinaryClientMovementRecognized &&
@@ -50338,7 +50404,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u noPolicyContextDefaults=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u noPolicyContextDefaults=%u providerSwapMatrix=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -50394,7 +50460,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              chatBotProviderContextQueueDequeued ? 1u : 0u,
              chatBotProviderOfflineContextDenied ? 1u : 0u,
              chatBotProviderOfflineContextQueueBlocked ? 1u : 0u,
-             noPolicyContextDefaultsPassed ? 1u : 0u);
+             noPolicyContextDefaultsPassed ? 1u : 0u,
+             providerSwapMatrixPassed ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

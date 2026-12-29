@@ -3867,7 +3867,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true)"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||
@@ -5559,7 +5559,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true)"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||
@@ -7326,7 +7326,7 @@ group_lifetime_api="$ROOT/src/game/Group/Group.h"
 group_lifetime_test="$ROOT/src/game/Group/tests/GroupLifetimeGenerationTests.cpp"
 group_lifetime_runner="$ROOT/src/game/PlayerBots/Engine/tests/run_tests.sh"
 group_lifetime_observer="$partybot_map_observer_source"
-group_lifetime_zero_guard_count="$(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true)"
+group_lifetime_zero_guard_count="$(( $(grep -Fc '!group->GetLifetimeGeneration()' "$group_lifetime_observer" || true) + $(grep -Fc '!group->GetLifetimeGeneration()' "$map_observation_capture_source" || true) ))"
 if ! grep -Fq "class GroupLifetimeGenerationCounter" "$group_lifetime_header" ||
    ! grep -Fq "std::atomic<Value> m_lastIssued" "$group_lifetime_header" ||
    ! grep -Fq "compare_exchange_weak" "$group_lifetime_header" ||

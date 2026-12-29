@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "PartyBotMapObservationCapture.h"
 #include "PartyBotMapObserver.h"
+#include "CoreHealObservationCapture.h"
 #include "Maps/Map.h"
 #include "Objects/Player.h"
 #include "Group/Group.h"

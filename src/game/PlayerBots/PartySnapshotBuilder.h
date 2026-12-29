@@ -2,6 +2,7 @@
 #define MANGOS_PARTYBOT_PARTY_SNAPSHOT_BUILDER_H
 
 #include "Engine/GroupRaidContract.h"
+#include "CoreHealObservationCapture.h"
 #include "Engine/PartySnapshot.h"
 #include <cstdint>
 #include <vector>
@@ -12,16 +13,6 @@ namespace PartyBotEngine { class PartyCoordinator; }
 
 namespace PartyBotHost
 {
-// Core-facing snapshot capture lives in the host adapter, not the policy module.
-// All calls must run on the owning Map thread and immediately copy to value data.
-void CaptureCoreIncomingHealCredits(
-    Player* member, Map* map,
-    std::uint32_t& periodicHealRemainingAmount,
-    std::uint32_t& allSchoolAbsorbRemainingAmount);
-void CaptureCoreDirectHealSpellProfiles(
-    Player* member,
-    std::vector<PartyBotEngine::GroupRaid::MapMemberDirectHealSpellProfile>& profiles);
-
 class PartySnapshotBuilder
 {
 public:

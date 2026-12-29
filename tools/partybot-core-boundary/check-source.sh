@@ -33,6 +33,7 @@ snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 map_observation_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
 map_observation_capture_header="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.h"
+core_heal_capture_header="$ROOT/src/game/PlayerBots/CoreHealObservationCapture.h"
 group_raid_world_coordinator_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.h"
 group_raid_world_coordinator_source="$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
 group_raid_observation_store_header="$ROOT/src/game/PlayerBots/Engine/GroupRaidObservationStore.h"
@@ -9019,6 +9020,13 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
    ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' "$partybot_map_observer_source" ||
    grep -Fq 'map.GetPlayers()' "$partybot_map_observer_source" ||
    ! grep -Fq '#include "Engine/GroupRaidObservationStore.h"' "$map_observation_capture_source" ||
+   ! grep -Fq '#include "CoreHealObservationCapture.h"' "$map_observation_capture_source" ||
+   grep -Fq '#include "PartySnapshotBuilder.h"' "$map_observation_capture_source" ||
+   ! grep -Fq '#include "CoreHealObservationCapture.h"' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
+   ! grep -Fq 'void CaptureCoreIncomingHealCredits(' "$core_heal_capture_header" ||
+   ! grep -Fq 'void CaptureCoreDirectHealSpellProfiles(' "$core_heal_capture_header" ||
+   grep -Fq 'void CaptureCoreIncomingHealCredits(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
+   grep -Fq 'void CaptureCoreDirectHealSpellProfiles(' "$ROOT/src/game/PlayerBots/PartySnapshotBuilder.h" ||
    ! grep -Fq '#include "PartyBotMapObserver.h"' "$map_observation_capture_source" ||
    ! grep -Fq 'MapMemberPartitionFrame CapturePartyBotMapMemberPartitionFrame(Map& map)' "$map_observation_capture_source" ||
    ! grep -Fq 'CopyCurrentCompleteGroupRoster(identity, roster)' "$map_observation_capture_source" ||

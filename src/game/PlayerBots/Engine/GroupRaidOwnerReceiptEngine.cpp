@@ -1,6 +1,5 @@
 #include "GroupRaidOwnerReceiptEngine.h"
-#include "GroupRosterRegistry.h"
-#include "GroupRaidObservationRegistry.h"
+#include "GroupRaidObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include <cstddef>
 #include <cstdint>
@@ -231,7 +230,7 @@ bool CopyCurrentGroupRaidOwnerReceiptObservations(
     GroupRaid::GroupRaidObservation& currentObservation,
     std::uint32_t& failureStage)
 {
-    if (!GroupRosterRegistry::Instance().CopyCurrentComplete(
+    if (!GroupRaid::CopyCurrentCompleteGroupRoster(
             identity, currentRoster) ||
         currentRoster.membership != expectedMembership)
     {
@@ -239,9 +238,9 @@ bool CopyCurrentGroupRaidOwnerReceiptObservations(
         return false;
     }
 
-    if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+    if (!GroupRaid::CopyCurrentGroupRaidObservation(
             identity, currentRoster.membership, nowMs,
-            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+            GroupRaid::GroupRaidObservationDefaultMaxSourceAgeMs(),
             currentObservation) ||
         currentObservation.completeness !=
             GroupRaid::ObservationCompleteness::Complete ||

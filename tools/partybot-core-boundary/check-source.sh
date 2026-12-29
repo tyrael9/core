@@ -9030,3 +9030,33 @@ if grep -Eq 'GroupRosterRegistry|MapMemberPartitionRegistry|::Instance\\(\\)\\.(
     exit 1
 fi
 echo "[CoreBoundary] PASS: Map Host captures live Core values; Engine facade exclusively owns GroupRoster/MapMemberPartition registry operations."
+
+# All production Engine/Host consumers route observation storage through the
+# compiled facade. Concrete registries are included/called only by its .cpp;
+# pure tests may still address registry implementations directly.
+storage_consumer_sources=(
+    "$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+    "$ROOT/src/game/PlayerBots/Engine/GroupRaidWorldCoordinator.cpp"
+    "$ROOT/src/game/PlayerBots/Engine/PartyBotEngine.cpp"
+    "$ROOT/src/game/PlayerBots/Engine/GroupRaidOwnerReceiptEngine.cpp"
+)
+for consumer in "${storage_consumer_sources[@]}"; do
+    if grep -Eq '#include ["<](GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry)\.h[">]|(GroupRosterRegistry|MapMemberPartitionRegistry|GroupRaidObservationRegistry)::Instance' "$consumer"; then
+        echo "::error::Production Host/Engine consumer must route Group/Raid observation storage through GroupRaidObservationStore."
+        exit 1
+    fi
+done
+if ! grep -Fq '#include "GroupRaidObservationRegistry.h"' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'CopyAllCurrentCompleteGroupRosters(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'CopyMapMemberPartitionsForGroup(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'BeginGroupRaidObservationFrame()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'ReduceAndPublishGroupRaidObservation(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'EndGroupRaidObservationFrame()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'CopyCurrentGroupRaidObservation(' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationDefaultMaxSourceAgeMs()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'GroupRaidObservationDefaultMaxSampleSkewMs()' "$group_raid_observation_store_source" ||
+   ! grep -Fq 'TestGroupRaidObservationStoreFacadeOwnsRegistryOperations();' "$ROOT/src/game/PlayerBots/Engine/tests/PartyBotEngineTests.cpp"; then
+    echo "::error::GroupRaidObservationStore must own the remaining Engine-side roster, partition and Group/Raid observation registry calls."
+    exit 1
+fi
+echo "[CoreBoundary] PASS: all production Host/Engine Group/Raid observation storage calls route through GroupRaidObservationStore."

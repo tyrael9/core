@@ -4,8 +4,7 @@
 #include "PartySnapshot.h"
 #include "GroupRaidOwnerReceiptEngine.h"
 #include "PartySnapshotGroupObservation.h"
-#include "GroupRosterRegistry.h"
-#include "GroupRaidObservationRegistry.h"
+#include "GroupRaidObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "ThreatBudgetPolicy.h"
 #include <algorithm>
@@ -265,13 +264,12 @@ PartySnapshotGroupObservationView CapturePartySnapshotGroupObservation(
         return view;
 
     view.hasCompleteGroupRoster =
-        GroupRosterRegistry::Instance().CopyCurrentComplete(
-            group, view.groupRoster);
+        GroupRaid::CopyCurrentCompleteGroupRoster(group, view.groupRoster);
     if (view.hasCompleteGroupRoster)
         view.hasGroupRaidObservation =
-            GroupRaidObservationRegistry::Instance().CopyCurrent(
+            GroupRaid::CopyCurrentGroupRaidObservation(
                 group, view.groupRoster.membership, nowMs,
-                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                GroupRaid::GroupRaidObservationDefaultMaxSourceAgeMs(),
                 view.groupRaidObservation);
     return view;
 }

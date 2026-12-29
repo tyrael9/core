@@ -2,6 +2,7 @@
 
 #include "GroupRosterRegistry.h"
 #include "MapMemberPartitionRegistry.h"
+#include "GroupRaidObservationRegistry.h"
 
 namespace PartyBotEngine
 {
@@ -49,6 +50,58 @@ bool InvalidateMapMemberPartitionMember(
 bool RetireMapMemberPartition(MapPartitionIdentity const& partition)
 {
     return MapMemberPartitionRegistry::Instance().RetirePartition(partition);
+}
+
+std::size_t CopyAllCurrentCompleteGroupRosters(
+    std::vector<GroupRosterCursor>& cursors)
+{
+    return GroupRosterRegistry::Instance().CopyAllCurrentComplete(cursors);
+}
+
+std::size_t CopyMapMemberPartitionsForGroup(
+    GroupIdentity const& group,
+    std::vector<MapMemberPartitionCursor>& cursors)
+{
+    return MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
+        group, cursors);
+}
+
+void BeginGroupRaidObservationFrame()
+{
+    GroupRaidObservationRegistry::Instance().BeginFrame();
+}
+
+GroupRaidReductionResult ReduceAndPublishGroupRaidObservation(
+    GroupRosterCursor const& roster,
+    std::vector<MapMemberPartitionCursor> const& partitions,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs, std::uint32_t maxSkewMs)
+{
+    return GroupRaidObservationRegistry::Instance().ReduceAndPublish(
+        roster, partitions, nowMs, maxAgeMs, maxSkewMs);
+}
+
+void EndGroupRaidObservationFrame()
+{
+    GroupRaidObservationRegistry::Instance().EndFrame();
+}
+
+bool CopyCurrentGroupRaidObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    GroupRaidObservation& observation)
+{
+    return GroupRaidObservationRegistry::Instance().CopyCurrent(
+        group, membership, nowMs, maxAgeMs, observation);
+}
+
+std::uint32_t GroupRaidObservationDefaultMaxSourceAgeMs()
+{
+    return GroupRaidObservationRegistry::DefaultMaxSourceAgeMs;
+}
+
+std::uint32_t GroupRaidObservationDefaultMaxSampleSkewMs()
+{
+    return GroupRaidObservationRegistry::DefaultMaxSampleSkewMs;
 }
 
 } // namespace GroupRaid

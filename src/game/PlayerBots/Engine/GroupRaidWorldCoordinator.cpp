@@ -1,8 +1,6 @@
 #include "GroupRaidWorldCoordinator.h"
 
-#include "GroupRosterRegistry.h"
-#include "MapMemberPartitionRegistry.h"
-#include "GroupRaidObservationRegistry.h"
+#include "GroupRaidObservationStore.h"
 #include "GroupRaidAssignmentAuthority.h"
 #include "GroupRaidCandidateProducer.h"
 
@@ -21,22 +19,18 @@ void ProcessGroupRaidWorldFrame(
     // The World thread is the single reduction/publication point after every
     // Map partition has finished its current observation tick.
     std::vector<GroupRosterCursor> currentGroupRosters;
-    GroupRosterRegistry::Instance().CopyAllCurrentComplete(currentGroupRosters);
-
-    GroupRaidObservationRegistry& groupObservationRegistry =
-        GroupRaidObservationRegistry::Instance();
-    groupObservationRegistry.BeginFrame();
+    CopyAllCurrentCompleteGroupRosters(currentGroupRosters);
+    BeginGroupRaidObservationFrame();
     for (GroupRosterCursor const& roster : currentGroupRosters)
     {
         std::vector<MapMemberPartitionCursor> partitions;
-        MapMemberPartitionRegistry::Instance().CopyPartitionsForGroup(
-            roster.group, partitions);
-        groupObservationRegistry.ReduceAndPublish(
+        CopyMapMemberPartitionsForGroup(roster.group, partitions);
+        ReduceAndPublishGroupRaidObservation(
             roster, partitions, observationSampledAtMs,
-            GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
-            GroupRaidObservationRegistry::DefaultMaxSampleSkewMs);
+            GroupRaidObservationDefaultMaxSourceAgeMs(),
+            GroupRaidObservationDefaultMaxSampleSkewMs());
     }
-    groupObservationRegistry.EndFrame();
+    EndGroupRaidObservationFrame();
 
     // One World-thread producer builds one complete candidate batch from all
     // Map partitions and submits it once to the process-wide Group authority.
@@ -54,9 +48,9 @@ void ProcessGroupRaidWorldFrame(
             continue;
 
         GroupRaidObservation observation;
-        if (!groupObservationRegistry.CopyCurrent(
+        if (!CopyCurrentGroupRaidObservation(
                 roster.group, roster.membership, arbitrationNowMs,
-                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                GroupRaidObservationDefaultMaxSourceAgeMs(),
                 observation))
             continue;
 

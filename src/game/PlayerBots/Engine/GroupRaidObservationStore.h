@@ -1,7 +1,7 @@
 #ifndef MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_STORE_H
 #define MANGOS_PARTYBOT_GROUP_RAID_OBSERVATION_STORE_H
 
-#include "GroupRaidContract.h"
+#include "GroupRaidObservationReducer.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -27,6 +27,26 @@ bool InvalidateMapMemberPartitionMember(
     std::uint64_t expectedBindingGeneration,
     std::uint64_t tombstoneBindingGeneration, std::uint32_t sampledAtMs);
 bool RetireMapMemberPartition(MapPartitionIdentity const& partition);
+
+// Compiled Engine consumers use the same storage boundary for World reduction,
+// snapshot observation copies and Owner Receipt preflight reads.
+std::size_t CopyAllCurrentCompleteGroupRosters(
+    std::vector<GroupRosterCursor>& cursors);
+std::size_t CopyMapMemberPartitionsForGroup(
+    GroupIdentity const& group,
+    std::vector<MapMemberPartitionCursor>& cursors);
+void BeginGroupRaidObservationFrame();
+GroupRaidReductionResult ReduceAndPublishGroupRaidObservation(
+    GroupRosterCursor const& roster,
+    std::vector<MapMemberPartitionCursor> const& partitions,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs, std::uint32_t maxSkewMs);
+void EndGroupRaidObservationFrame();
+bool CopyCurrentGroupRaidObservation(
+    GroupIdentity const& group, MembershipGeneration membership,
+    std::uint32_t nowMs, std::uint32_t maxAgeMs,
+    GroupRaidObservation& observation);
+std::uint32_t GroupRaidObservationDefaultMaxSourceAgeMs();
+std::uint32_t GroupRaidObservationDefaultMaxSampleSkewMs();
 
 } // namespace GroupRaid
 } // namespace PartyBotEngine

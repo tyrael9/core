@@ -18528,6 +18528,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
     using namespace PartyBotEngine::GroupRaid;
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
 
     GroupIdentity group;
     group.coreGroupId = 99101u;
@@ -18548,6 +18549,9 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
     assert(CopyCurrentCompleteGroupRoster(group, rosterCursor));
     assert(rosterCursor.membership.IsValid());
     assert(rosterCursor.members.size() == 1u);
+    std::vector<GroupRosterCursor> allRosters;
+    assert(CopyAllCurrentCompleteGroupRosters(allRosters) == 1u);
+    assert(allRosters.size() == 1u && allRosters.front().group == group);
 
     MapPartitionIdentity partition;
     partition.mapId = 0u;
@@ -18570,6 +18574,30 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 
     assert(PublishMapMemberPartitionObservationFrame(
         partition, 100u, {local}));
+    std::vector<MapMemberPartitionCursor> partitions;
+    assert(CopyMapMemberPartitionsForGroup(group, partitions) == 1u);
+    assert(partitions.size() == 1u &&
+        partitions.front().partition == partition &&
+        partitions.front().members.size() == 1u);
+    assert(GroupRaidObservationDefaultMaxSourceAgeMs() == 5000u);
+    assert(GroupRaidObservationDefaultMaxSampleSkewMs() == 1000u);
+
+    BeginGroupRaidObservationFrame();
+    assert(ReduceAndPublishGroupRaidObservation(
+        rosterCursor, partitions, 100u,
+        GroupRaidObservationDefaultMaxSourceAgeMs(),
+        GroupRaidObservationDefaultMaxSampleSkewMs()) ==
+        GroupRaidReductionResult::AcceptedComplete);
+    EndGroupRaidObservationFrame();
+    GroupRaidObservation reduced;
+    assert(CopyCurrentGroupRaidObservation(
+        group, rosterCursor.membership, 100u,
+        GroupRaidObservationDefaultMaxSourceAgeMs(), reduced));
+    assert(reduced.completeness == ObservationCompleteness::Complete);
+    assert(reduced.members.size() == 1u &&
+        reduced.members.front().hasMapObservation &&
+        reduced.members.front().mapObservation.health == 80u);
+
     assert(InvalidateMapMemberPartitionMember(
         partition, member.guid, 7u, 8u, 200u));
 
@@ -18583,6 +18611,7 @@ void TestGroupRaidObservationStoreFacadeOwnsRegistryOperations()
 
     GroupRosterRegistry::Instance().ClearForTests();
     MapMemberPartitionRegistry::Instance().ClearForTests();
+    GroupRaidObservationRegistry::Instance().ClearForTests();
 }
 
 int main() {

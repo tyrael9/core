@@ -440,6 +440,10 @@ Trusted [#52568385777](https://github.com/tyrael9/core/actions/runs/52568385777)
 
 **Current focus (§89):** finish the explicit keep/move/remove disposition of the 31 semantic CBA-0 touchpoints, then close the residual Host-policy ownership and observer inventory with evidence-backed source/ratchet slices. Continue the remaining external Session lifecycle review—authenticated TCP/client login, arbitrary reconnect/disconnect and crash recovery—without changing ordinary Core semantics. The Architecture Gate remains OPEN and feature tracks remain paused.
 
+**2026-12-29 Host inventory checkpoint:** the bounded review of all 47 C++ source/header files under `src/game/PlayerBots/` outside `Engine/` found no Host-side direct GroupRoster/MapMemberPartition/GroupRaid registry use. The only `PartyCoordinator&` Host API is the explicitly simulator-only legacy snapshot-builder overload; production uses the immutable Coordinator incarnation ID. See `CORE-BOUNDARY-AUDIT.md` §3.2. This does not close the method-level Host-policy audit.
+
+**Pending simulator lifetime correction:** the DB-backed roster fixture now rebinds any Session still returned by `World::FindSession()` after its retirement attempt, preventing the local roster Manager from leaving a dangling non-owning policy pointer on that active Session. The implementation/ratchet are in commits `1c74feb` / `a6d8d3c`; Trusted and PR validation are still running at this documentation checkpoint.
+
 
 ### WorldSessionPolicy full capability replacement matrix (§88; Trusted-runtime and PR-safe build accepted)
 

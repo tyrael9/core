@@ -2695,6 +2695,35 @@ if ! grep -Fq 'OnPointMovementFinished(PointMovementFinishedObservation const&)'
 fi
 echo "[CoreBoundary] PASS: point-movement payload is pointer-free and the bridge revalidates mover GUID/Map lifetime."
 
+
+# A real Map::Remove(false) calls the owning PlayerAI's OnMapLeave before
+# releasing the Player. The Bot bridge must retire pending PointMovement
+# correlation before a late Core terminal can be associated with the old actor.
+point_map_leave_fixture="$(sed -n '/^    \/\/ F39c:/,/^    \/\/ F43:/p' "$core_combat_simulator_source")"
+required_point_map_leave_checks=(
+    'PartyBotAI::PendingPointMovementRequest f39cPendingRequest'
+    'm_pendingPointMovementRequests.emplace('
+    'MovePointWithObservation('
+    'GetRuntimeRequestIdentity() == f39cRequestIdentity'
+    'map.Remove(f39cPlayer, false)'
+    'm_pendingPointMovementRequests.empty()'
+    'OnPointMovementFinished('
+    'f39cPointMovementLeavePassed'
+    '!f39cPointMovementLeavePassed'
+    'PASS: F39c Map::Remove(false) invoked the PartyBotAI Map-leave cleanup'
+)
+if [[ -z "$point_map_leave_fixture" ]]; then
+    echo "::error::The F39c Point Movement Map-leave cleanup fixture is missing."
+    exit 1
+fi
+for expected in "${required_point_map_leave_checks[@]}"; do
+    if ! grep -Fq "$expected" <<<"$point_map_leave_fixture"; then
+        echo "::error::F39c Point Movement Map-leave fixture is missing required lifecycle assertion: $expected"
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: real Map::Remove(false) retires the PartyBotAI pending PointMovement correlation before a late terminal can reuse the departed actor."
+
 # Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
 # requests. The replaced request must be Interrupted; the resumed request must
 # fail closed on its non-arrival distance rather than being reported Reached.

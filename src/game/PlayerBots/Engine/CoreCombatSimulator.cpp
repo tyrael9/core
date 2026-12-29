@@ -43658,6 +43658,98 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         POINT_MOTION_TYPE)
         healer->GetMotionMaster()->ClearType(POINT_MOTION_TYPE);
 
+    // F39c: a real Map::Remove(false) must retire the PartyBotAI bridge's
+    // pending point-movement correlation before the detached Player's
+    // MotionMaster is destroyed without a guaranteed Finalize callback.
+    WorldSession f39cSession(730039u, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    Player* f39cPlayer = nullptr;
+    bool const f39cPlayerCreated = CreateSimulatorPlayer(
+        map, 1u, f39cSession, f39cPlayer,
+        healer->GetPositionX() + 18.0f, healer->GetPositionY() + 3.0f,
+        healer->GetPositionZ(), CLASS_PRIEST, 0u);
+    PartyBotAI* f39cAI = nullptr;
+    if (f39cPlayerCreated)
+    {
+        f39cAI = new PartyBotAI(
+            f39cPlayer, map.GetId(), map.GetInstanceId(),
+            f39cPlayer->GetPositionX(), f39cPlayer->GetPositionY(),
+            f39cPlayer->GetPositionZ(), f39cPlayer->GetOrientation());
+        f39cAI->SetPlayer(f39cPlayer);
+        f39cPlayer->SetAI(f39cAI);
+    }
+    ObjectGuid const f39cPlayerGuid =
+        f39cPlayer ? f39cPlayer->GetObjectGuid() : ObjectGuid();
+    std::uint64_t const f39cRequestIdentity =
+        f39cPlayer ? MotionMaster::GenerateMovementRequestIdentity() : 0u;
+    std::uint32_t const f39cPointId = enginePointId + 4u;
+    PartyBotAI::PendingPointMovementRequest f39cPendingRequest;
+    f39cPendingRequest.actionId = 1u;
+    f39cPendingRequest.encounterId = 1u;
+    f39cPendingRequest.pointId = f39cPointId;
+    f39cPendingRequest.arrivalTolerance = movementArrivalTolerance;
+    f39cPendingRequest.mapId = map.GetId();
+    f39cPendingRequest.instanceId = map.GetInstanceId();
+    f39cPendingRequest.mapLifetimeGeneration = map.GetLifetimeGeneration();
+    f39cPendingRequest.ownerBindingGeneration = f39cPlayer
+        ? f39cPlayer->GetMapBindingGeneration() : 0u;
+    bool const f39cPendingRecorded = f39cAI && f39cRequestIdentity &&
+        f39cPendingRequest.mapLifetimeGeneration &&
+        f39cPendingRequest.ownerBindingGeneration &&
+        f39cAI->m_pendingPointMovementRequests.emplace(
+            f39cRequestIdentity, f39cPendingRequest).second;
+    bool const f39cNativeMoveStarted = f39cPendingRecorded &&
+        f39cPlayer->GetMotionMaster()->MovePointWithObservation(
+            f39cPointId, f39cPlayer->GetPositionX() + 8.0f,
+            f39cPlayer->GetPositionY(), f39cPlayer->GetPositionZ(),
+            MOVE_NONE, f39cRequestIdentity);
+    MovementGenerator const* const f39cGenerator =
+        f39cPlayer ? f39cPlayer->GetMotionMaster()->GetCurrent() : nullptr;
+    bool const f39cGeneratorIdentityBound = f39cNativeMoveStarted &&
+        f39cGenerator &&
+        f39cGenerator->GetMovementGeneratorType() == POINT_MOTION_TYPE &&
+        static_cast<PointMovementGenerator<Player> const*>(f39cGenerator)
+            ->GetRuntimeRequestIdentity() == f39cRequestIdentity;
+    if (f39cGeneratorIdentityBound)
+        map.Remove(f39cPlayer, false);
+    bool const f39cMapRemoveDetachedPlayer = f39cGeneratorIdentityBound &&
+        !f39cPlayer->IsInWorld() &&
+        map.GetUnit(f39cPlayerGuid) == nullptr &&
+        f39cPlayer->GetMapBindingGeneration() == 0u;
+    bool const f39cMapLeaveClearedPendingRequest =
+        f39cMapRemoveDetachedPlayer && f39cAI->m_pendingPointMovementRequests.empty();
+
+    // Simulate a late terminal racing with actor retirement. Once OnMapLeave
+    // has cleared the bridge row, it must not dispatch an Engine terminal.
+    if (f39cMapRemoveDetachedPlayer)
+        f39cAI->OnPointMovementFinished(
+            f39cRequestIdentity, f39cPointId, true, 0.0f);
+    bool const f39cLateTerminalIgnored =
+        f39cAI && f39cAI->m_pendingPointMovementRequests.empty();
+
+    // Logout the still-owned but already Map-detached Player. MotionMaster's
+    // destructor is intentionally allowed to release its Generator without
+    // borrowing a potentially destroyed Unit to synthesize a terminal.
+    if (f39cSession.GetPlayer())
+        f39cSession.LogoutPlayer(false);
+    bool const f39cSessionRetired = !f39cSession.GetPlayer() &&
+        sObjectAccessor.FindPlayer(f39cPlayerGuid) == nullptr;
+    bool const f39PointMovementLeavePassed =
+        f39cPlayerCreated && f39cPendingRecorded && f39cNativeMoveStarted &&
+        f39cGeneratorIdentityBound && f39cMapRemoveDetachedPlayer &&
+        f39cMapLeaveClearedPendingRequest && f39cLateTerminalIgnored &&
+        f39cSessionRetired;
+    sLog.Out(LOG_BASIC,
+        f39PointMovementLeavePassed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
+        "[PartyBotSimulator] F39c Point movement Map-leave cleanup: playerCreated=%u pendingRecorded=%u nativeMoveStarted=%u generatorIdentityBound=%u mapRemoveDetached=%u pendingCleared=%u lateTerminalIgnored=%u sessionRetired=%u.",
+        f39cPlayerCreated ? 1u : 0u, f39cPendingRecorded ? 1u : 0u,
+        f39cNativeMoveStarted ? 1u : 0u, f39cGeneratorIdentityBound ? 1u : 0u,
+        f39cMapRemoveDetachedPlayer ? 1u : 0u,
+        f39cMapLeaveClearedPendingRequest ? 1u : 0u,
+        f39cLateTerminalIgnored ? 1u : 0u, f39cSessionRetired ? 1u : 0u);
+    if (f39PointMovementLeavePassed)
+        sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL,
+            "[PartyBotSimulator] PASS: F39c Map::Remove(false) invoked the PartyBotAI Map-leave cleanup, retired the pending PointMovement correlation, and ignored a late terminal before Session/MotionMaster destruction.");
+
     // F43: exercise the reusable resolver-free MovePointAction. It must never
     // overwrite an unrelated active generator, and request acceptance is not
     // considered arrival until the correlated Core terminal says Reached.
@@ -44297,6 +44389,7 @@ bool RunEngineCorePlayerSpellHealSmokeTest(Map& map)
         !continuationDispatched || !f35MultiDependencyDispatched ||
         !f35MultiCoreTerminalsPassed || !f35AlternativeGroupPassed ||
         !f36MixedDependencyPassed || !f39MovementTerminalPassed ||
+        !f39PointMovementLeavePassed ||
         !decisionSummaryTracePassed || !movePointFixturePassed ||
         !stopPointFixturePassed || !cleaned)
     {

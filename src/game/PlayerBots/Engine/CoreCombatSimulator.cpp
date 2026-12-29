@@ -47752,21 +47752,39 @@ public:
     void SetShowInWhoList(bool visible) { m_confShowInWhoList = visible; }
     void SetItemUseClientOriginAllowed(bool allowed)
     {
+        m_itemUseClientOriginOverride = true;
         m_itemUseClientOriginAllowed = allowed;
     }
     bool ShouldMarkItemUseSpellClientStarted(
-        uint32 /*playerGuid*/, bool /*hasSessionOwnedContext*/) const override
+        uint32 /*playerGuid*/, bool hasSessionOwnedContext) const override
     {
-        return m_itemUseClientOriginAllowed;
+        return m_itemUseClientOriginOverride
+            ? m_itemUseClientOriginAllowed : !hasSessionOwnedContext;
     }
     void SetRaceChangeAllowed(bool allowed)
     {
+        m_raceChangeOverride = true;
         m_raceChangeAllowed = allowed;
     }
     bool CanChangeCharacterRace(
-        uint32 /*playerGuid*/, bool /*hasSessionOwnedContext*/) const override
+        uint32 /*playerGuid*/, bool hasSessionOwnedContext) const override
     {
-        return m_raceChangeAllowed;
+        return m_raceChangeOverride
+            ? m_raceChangeAllowed : !hasSessionOwnedContext;
+    }
+    void SetKeepAliveAllowed(bool allowed)
+    {
+        m_keepAliveOverride = true;
+        m_keepAliveAllowed = allowed;
+    }
+    bool ShouldKeepSessionAlive(
+        uint32 accountId, bool hasSessionOwnedContext,
+        bool sessionOwnedContextOffline) const override
+    {
+        return m_keepAliveOverride
+            ? m_keepAliveAllowed
+            : PlayerBotMgr::ShouldKeepSessionAlive(
+                accountId, hasSessionOwnedContext, sessionOwnedContextOffline);
     }
 
     void RegisterChatBot(uint32 playerGuid)
@@ -47884,8 +47902,12 @@ public:
         Update(1);
     }
 private:
+    bool m_itemUseClientOriginOverride = false;
     bool m_itemUseClientOriginAllowed = false;
+    bool m_raceChangeOverride = false;
     bool m_raceChangeAllowed = false;
+    bool m_keepAliveOverride = false;
+    bool m_keepAliveAllowed = false;
 };
 
 class SimulatorPlayerCreatorAI final : public PlayerCreatorAI
@@ -50051,11 +50073,13 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     providerA.SetShowInWhoList(true);
     providerA.SetItemUseClientOriginAllowed(true);
     providerA.SetRaceChangeAllowed(true);
+    providerA.SetKeepAliveAllowed(true);
     providerA.RegisterManagedBot(providerSwapGuid, providerSwapAccount);
     providerB.SetSavingAllowed(false);
     providerB.SetShowInWhoList(false);
     providerB.SetItemUseClientOriginAllowed(false);
     providerB.SetRaceChangeAllowed(false);
+    providerB.SetKeepAliveAllowed(false);
     WorldSession providerSwapSession(
         providerSwapAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
     std::shared_ptr<SimulatorSessionOwnedAIProbe> providerSwapAI(
@@ -50090,7 +50114,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         !providerSwapSession.CanLoadCharacterForSession(
             providerSwapGuid, providerSwapDatabaseAccount) &&
         providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid) &&
-        providerSwapSession.ShouldKeepSessionAlive();
+        !providerSwapSession.ShouldKeepSessionAlive();
     providerSwapSession.SetSessionPolicy(&providerA);
     bool const providerAReboundItemUseRace =
         providerSwapSession.ShouldMarkItemUseSpellClientStarted(providerSwapGuid) &&
@@ -50098,6 +50122,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     bool const providerAReboundState =
         providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get() &&
         providerAReboundItemUseRace &&
+        providerSwapSession.ShouldKeepSessionAlive() &&
         providerSwapSession.CanSavePlayerData() &&
         providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList() &&
         providerSwapSession.CanLoadCharacterForSession(

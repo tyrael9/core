@@ -3,11 +3,10 @@
 #include "PartyBotItemUseObserver.h"
 #include "PartyBotSpellActionObserver.h"
 #include "PartyBotPointMovementObserver.h"
-#include "PartyBotMapObservationCapture.h"
+#include "PartyBotMapSnapshotObserver.h"
 #include "PartyBotSpellActionCorrelationStore.h"
 #include "PartyBotItemUseCorrelationStore.h"
 #include "Maps/MapRuntimeObserver.h"
-#include "Maps/Map.h"
 #include "World.h"
 #include "Engine/GroupRaidObservationStore.h"
 #include "Engine/PartyBotEngine.h"
@@ -16,13 +15,6 @@ namespace
 class PartyBotMapObserver final : public MapRuntimeObserver
 {
 public:
-    void OnMapUpdateFinished(Map& map) override
-    {
-        PartyBotHost::MapMemberPartitionFrame const frame =
-            PartyBotHost::CapturePartyBotMapMemberPartitionFrame(map);
-        PartyBotEngine::GroupRaid::PublishMapMemberPartitionObservationFrame(
-            frame.partition, frame.sampledAtMs, frame.observations);
-    }
     void OnPlayerRemovingFromMap(
         PlayerRemovingFromMapObservation const& observation) override
     {
@@ -100,10 +92,20 @@ bool RegisterPartyBotMapObserver()
         UnregisterMapRuntimeObserver(&s_partyBotMapObserver);
         return false;
     }
+
+    if (!RegisterPartyBotMapSnapshotObserver())
+    {
+        UnregisterPartyBotPointMovementObserver();
+        UnregisterPartyBotSpellActionObserver();
+        UnregisterPartyBotItemUseObserver();
+        UnregisterMapRuntimeObserver(&s_partyBotMapObserver);
+        return false;
+    }
     return true;
 }
 void UnregisterPartyBotMapObserver()
 {
+    UnregisterPartyBotMapSnapshotObserver();
     UnregisterPartyBotPointMovementObserver();
     UnregisterPartyBotSpellActionObserver();
     UnregisterPartyBotItemUseObserver();

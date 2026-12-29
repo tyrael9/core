@@ -2,6 +2,7 @@
 #include "Engine/PartyBotEngine.h"
 #include "Engine/PartySnapshotGroupObservation.h"
 #include "PlayerBots/PartyBotFollowMovementCapture.h"
+#include "PlayerBots/PartyBotSpellActionCorrelationStore.h"
 #include "Engine/HealingForecast.h"
 #include "CoreHealObservation.h"
 #include "CombatBotBaseAI.h"

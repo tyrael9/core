@@ -9246,6 +9246,7 @@ if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class 
    ! grep -Fq 'bool CopyPartyBotFollowMovementObservation(' "$map_capture_source" ||
    ! grep -Fq 'PartyBotHost::CopyPartyBotFollowMovementObservation(' "$snapshot_builder_source" ||
    ! grep -Fq '#include "PlayerBots/PartyBotFollowMovementCapture.h"' "$snapshot_builder_source" ||
+   ! grep -Fq '#include "PlayerBots/PartyBotSpellActionCorrelationStore.h"' "$snapshot_builder_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$partybot_ai_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_capture_source" ||
    grep -Fq '#include "PartyBotMapObserver.h"' "$partybot_ai_source" ||

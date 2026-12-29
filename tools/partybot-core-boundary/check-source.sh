@@ -9420,6 +9420,17 @@ if ! grep -Fq 'WorldSession providerSwapSession(' <<<"$policy_provider_rebind_bl
    ! grep -Fq 'providerSwapSession.CanSavePlayerData()' <<<"$policy_provider_rebind_block" ||
    ! grep -Fq 'providerSwapSession.ShouldIncludeSessionOwnedPlayersInWhoList()' <<<"$policy_provider_rebind_block" ||
    ! grep -Fq 'providerSwapSession.CanLoadCharacterForSession(' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerA.SetItemUseClientOriginAllowed(true);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerB.SetItemUseClientOriginAllowed(false);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerA.SetRaceChangeAllowed(true);' <<<"$policy_provider_rebind_block" ||
+   ! grep -Fq 'providerB.SetRaceChangeAllowed(false);' <<<"$policy_provider_rebind_block" ||
+   [[ "$(grep -Fc 'providerSwapSession.ShouldMarkItemUseSpellClientStarted(providerSwapGuid)' <<<"$policy_provider_rebind_block")" != "4" ]] ||
+   [[ "$(grep -Fc 'providerSwapSession.CanChangeCharacterRace(providerSwapGuid)' <<<"$policy_provider_rebind_block")" != "4" ]] ||
+   ! grep -Fq 'providerSwapItemUseRacePassed &&' <<<"$session_policy_fixture_block" ||
+   ! grep -Fq 'providerSwapItemUseRace=%u' "$core_combat_simulator_source" ||
+   ! grep -Fq 'providerSwapItemUseRacePassed ? 1u : 0u' "$core_combat_simulator_source" ||
+   ! grep -Fq 'bool ShouldMarkItemUseSpellClientStarted(' "$core_combat_simulator_source" ||
+   ! grep -Fq 'bool CanChangeCharacterRace(' "$core_combat_simulator_source" ||
    ! grep -Fq 'providerSwapSession.CanReceiveBattlegroundReward(providerSwapGuid)' <<<"$policy_provider_rebind_block" ||
    ! grep -Fq 'providerSwapSession.GetSessionOwnedAI() == providerSwapAI.get()' <<<"$policy_provider_rebind_block" ||
    ! grep -Fq 'providerSwapMatrixPassed &&' <<<"$session_policy_fixture_block" ||
@@ -9428,7 +9439,7 @@ if ! grep -Fq 'WorldSession providerSwapSession(' <<<"$policy_provider_rebind_bl
     echo "::error::WorldSessionPolicy provider replacement must re-evaluate live capabilities while preserving SessionOwnedAIContext and provider lifetimes."
     exit 1
 fi
-echo "[CoreBoundary] PASS: live WorldSessionPolicy A/B/A replacement and detach preserve SessionOwnedAIContext identity and immediately re-evaluate capabilities."
+echo "[CoreBoundary] PASS: live WorldSessionPolicy A/B/A replacement and detach re-evaluate every Session capability, including ItemUse origin and Race Change."
 
 # Socketless packet eligibility must follow live WorldSessionPolicy replacement.
 # This Session has no SessionOwnedAIContext, so the provider capability is the

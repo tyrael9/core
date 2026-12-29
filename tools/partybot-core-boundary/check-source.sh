@@ -691,7 +691,7 @@ if grep -Eq "GetFollowDistance|GetFollowAngle" "$targeted_movement_header" "$cor
    ! grep -Fq "std::uint8_t, float, float" "$core_command_runtime_header" ||
    ! grep -Fq "MoveFollow(target, followDistance, followAngle)" "$partybot_ai_source" ||
    ! grep -Fq "CopyPartyBotFollowMovementObservation" "$snapshot_builder_source" ||
-   ! grep -Fq "CopyFollowMovementObservation" "$partybot_map_observer_source" ||
+   ! grep -Fq "CopyFollowMovementObservation" "$map_observation_capture_source" ||
    grep -Fq '"PlayerBots/PartyBotAI.h"' "$snapshot_builder_source"; then
     echo "::error::Follow policy geometry must stay in Engine; the PartyBot host may only validate live state, forward scalar MoveFollow parameters, and publish value-only observations."
     exit 1

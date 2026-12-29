@@ -2708,8 +2708,7 @@ required_point_map_leave_checks=(
     'map.Remove(f39cPlayer, false)'
     'm_pendingPointMovementRequests.empty()'
     'OnPointMovementFinished('
-    'f39cPointMovementLeavePassed'
-    '!f39cPointMovementLeavePassed'
+    'bool const f39PointMovementLeavePassed ='
     'PASS: F39c Map::Remove(false) invoked the PartyBotAI Map-leave cleanup'
 )
 if [[ -z "$point_map_leave_fixture" ]]; then
@@ -2723,6 +2722,10 @@ for expected in "${required_point_map_leave_checks[@]}"; do
     fi
 done
 echo "[CoreBoundary] PASS: real Map::Remove(false) retires the PartyBotAI pending PointMovement correlation before a late terminal can reuse the departed actor."
+if ! grep -Fq '!f39PointMovementLeavePassed' "$core_combat_simulator_source"; then
+    echo "::error::F39c Point Movement Map-leave proof must participate in the aggregate Core-backed simulator result."
+    exit 1
+fi
 
 # Exercise MotionMaster's reset=true expiry path with two stacked Engine Point
 # requests. The replaced request must be Interrupted; the resumed request must

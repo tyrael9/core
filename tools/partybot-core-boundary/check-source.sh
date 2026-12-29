@@ -7943,7 +7943,10 @@ if [[ -z "$map_destroying_api" || -z "$player_removal_api" ]] ||
    grep -nE "OnMapDestroying\([^)]*(Map|Player)[[:space:]]*[*&]|OnPlayerRemovingFromMap\([^)]*(Map|Player)[[:space:]]*[*&]|NotifyMapDestroying\([^)]*(Map|Player)[[:space:]]*[*&]|NotifyPlayerRemovingFromMap\([^)]*(Map|Player)[[:space:]]*[*&]" "$map_runtime_header" "$map_runtime_source" ||
    [[ -z "$map_removal_host_block" || -z "$map_destroy_host_block" ]] ||
    grep -nE "Map const&|Player const&|Map[[:space:]]*\*|Player[[:space:]]*\*" <<<"$map_removal_host_block$map_destroy_host_block" ||
-   ! grep -Fq "observation.currentSpellRuntimeIds.begin()" <<<"$map_removal_host_block" ||
+   ! grep -Fq "observation.currentSpellRuntimeIds" <<<"$map_removal_host_block" ||
+   ! grep -Fq "currentSpellRuntimeIds.begin()" "$party_spell_correlation_store_source" ||
+   ! grep -Fq "currentSpellRuntimeIds.end()" "$party_spell_correlation_store_source" ||
+   ! grep -Fq "m_detachedSpellCorrelations.insert(it->first)" "$party_spell_correlation_store_source" ||
    ! grep -Fq "observation.mapBindingGeneration" <<<"$map_removal_host_block" ||
    ! grep -Fq "observation.groupId" <<<"$map_removal_host_block" ||
    ! grep -Fq "observation.mapLifetimeGeneration" <<<"$map_destroy_host_block" ||

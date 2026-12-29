@@ -9390,7 +9390,7 @@ echo "[CoreBoundary] PASS: Map snapshot capture has a dedicated owning-Map obser
 
 # A non-null SessionOwnedAIContext with no WorldSessionPolicy provider must
 # retain the generic fallback matrix for every policy-backed Session capability.
-no_policy_context_fallback_block="$(sed -n '/WorldSession noPolicyContextSession(/,/WorldSession ordinarySession(/p' <<<"$session_policy_fixture_block")"
+no_policy_context_fallback_block="$(sed -n '/WorldSession noPolicyContextSession(/,/WorldSession temporarySession(/p' <<<"$session_policy_fixture_block")"
 if ! grep -Fq 'noPolicyContextSession.SetSessionOwnedContext(noPolicyContext);' <<<"$no_policy_context_fallback_block" ||
    grep -Fq 'noPolicyContextSession.SetSessionPolicy(' <<<"$no_policy_context_fallback_block" ||
    ! grep -Fq '!noPolicyContextSession.CanSavePlayerData()' <<<"$no_policy_context_fallback_block" ||

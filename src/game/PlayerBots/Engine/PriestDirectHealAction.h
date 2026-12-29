@@ -4,8 +4,7 @@
 #include "CoreCommandAction.h"
 #include "PriestHealingPolicy.h"
 #include "GroupRaidAssignmentAuthority.h"
-#include "GroupRosterRegistry.h"
-#include "GroupRaidObservationRegistry.h"
+#include "GroupRaidObservationStore.h"
 #include <algorithm>
 
 namespace PartyBotEngine
@@ -227,14 +226,14 @@ private:
             return false;
 
         GroupRosterCursor currentRoster;
-        if (!GroupRosterRegistry::Instance().CopyCurrentComplete(group, currentRoster) ||
+        if (!GroupRaid::CopyCurrentCompleteGroupRoster(group, currentRoster) ||
             currentRoster.membership != context.snapshot.groupRoster.membership)
             return false;
 
         GroupRaidObservation currentObservation;
-        if (!GroupRaidObservationRegistry::Instance().CopyCurrent(
+        if (!GroupRaid::CopyCurrentGroupRaidObservation(
                 group, currentRoster.membership, context.nowMs,
-                GroupRaidObservationRegistry::DefaultMaxSourceAgeMs,
+                GroupRaid::GroupRaidObservationDefaultMaxSourceAgeMs(),
                 currentObservation) ||
             currentObservation.completeness != ObservationCompleteness::Complete ||
             currentObservation.epoch != context.snapshot.groupRaidObservation.epoch ||

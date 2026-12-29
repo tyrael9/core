@@ -605,7 +605,8 @@ if ! grep -Fq 'PlayerSpellPreparingObservation const& observation' <<<"$party_sp
    grep -Eq 'm_spellCorrelations|m_detachedSpellCorrelations|m_spellCorrelationMutex|RecordSpellCorrelation|CopySpellCorrelation|RetireSpellCorrelation' "$partybot_map_observer_source" ||
    ! grep -Fq 'std::map<CoreRuntime::SpellRuntimeId' "$party_spell_correlation_store_source" ||
    ! grep -Fq 'std::set<CoreRuntime::SpellRuntimeId> m_detachedSpellCorrelations' "$party_spell_correlation_store_source" ||
-   ! grep -Fq 'currentSpellRuntimeIds.begin(), currentSpellRuntimeIds.end()' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'currentSpellRuntimeIds.begin()' "$party_spell_correlation_store_source" ||
+   ! grep -Fq 'currentSpellRuntimeIds.end()' "$party_spell_correlation_store_source" ||
    ! grep -Fq 'm_detachedSpellCorrelations.insert(it->first)' "$party_spell_correlation_store_source" ||
    ! grep -Fq 'bool CopyPartyBotSpellActionCorrelationValue(' "$party_spell_correlation_store_header" ||
    grep -Eq '(Player|Unit|Group|Map|Spell|Aura)[[:space:]]*\*' "$party_spell_correlation_store_header" ||

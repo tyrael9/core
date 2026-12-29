@@ -9262,3 +9262,32 @@ if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class 
     exit 1
 fi
 echo "[CoreBoundary] PASS: PartyBot observer registration, Spell correlation storage and live follow observation use separate narrow headers, including the simulator Host."
+
+
+# ItemUse lifecycle callbacks are a separate Host observer subscription. Keep
+# live actor/Map/binding validation with this callback owner, not the Map
+# snapshot/Spell/Map-lifecycle observer.
+item_use_observer_public_header="$ROOT/src/game/PlayerBots/PartyBotItemUseObserver.h"
+item_use_observer_source="$ROOT/src/game/PlayerBots/PartyBotItemUseObserver.cpp"
+partybot_map_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+if ! grep -Fq 'bool RegisterPartyBotItemUseObserver();' "$item_use_observer_public_header" ||
+   ! grep -Fq 'void UnregisterPartyBotItemUseObserver();' "$item_use_observer_public_header" ||
+   ! grep -Fq 'class PartyBotItemUseObserver final : public MapRuntimeObserver' "$item_use_observer_source" ||
+   ! grep -Fq '#include "PartyBotItemUseCorrelationStore.h"' "$item_use_observer_source" ||
+   ! grep -Fq '#include "PartyBotItemUseObserver.h"' "$partybot_map_observer_source" ||
+   ! grep -Fq 'RegisterPartyBotItemUseObserver()' "$partybot_map_observer_source" ||
+   ! grep -Fq 'UnregisterPartyBotItemUseObserver()' "$partybot_map_observer_source" ||
+   ! grep -Fq 'if (!RegisterPartyBotItemUseObserver())' "$partybot_map_observer_source" ||
+   ! grep -Fq 'UnregisterMapRuntimeObserver(&s_partyBotMapObserver);' "$partybot_map_observer_source" ||
+   grep -Eq 'FindItemUseObserverActor|IsCurrentItemUseBinding|OnPlayerItemUse(Started|ChildPreparing|SlotSkipped|DispatchFinished|ChildFinished|Mutation)' "$partybot_map_observer_source" ||
+   [[ "$(grep -Fc 'PlayerBots/PartyBotItemUseObserver.cpp' "$game_cmake" || true)" != "1" ]]; then
+    echo "::error::ItemUse lifecycle routing must live in its own Host observer, be registered with rollback, and be compiled exactly once."
+    exit 1
+fi
+for callback in OnPlayerItemUseStarted OnPlayerItemUseChildPreparing OnPlayerItemUseSlotSkipped OnPlayerItemUseDispatchFinished OnPlayerItemUseChildFinished OnPlayerItemUseMutation; do
+    if ! grep -Fq "void ${callback}(" "$item_use_observer_source"; then
+        echo "::error::ItemUse observer is missing callback ${callback}."
+        exit 1
+    fi
+done
+echo "[CoreBoundary] PASS: ItemUse lifecycle routing has a dedicated Host observer; Map observer registration is atomic and all six callback contracts remain present."

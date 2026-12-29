@@ -9234,6 +9234,7 @@ map_capture_source="$ROOT/src/game/PlayerBots/PartyBotMapObservationCapture.cpp"
 snapshot_builder_source="$ROOT/src/game/PlayerBots/PartySnapshotBuilder.cpp"
 partybot_ai_source="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 spell_store_source="$ROOT/src/game/PlayerBots/PartyBotSpellActionCorrelationStore.cpp"
+spell_correlation_simulator_source="$ROOT/src/game/PlayerBots/Engine/CoreCombatSimulator.cpp"
 if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class Player' "$observer_public_header" ||
    ! grep -Fq 'bool RegisterPartyBotMapObserver();' "$observer_public_header" ||
    ! grep -Fq 'void UnregisterPartyBotMapObserver();' "$observer_public_header" ||
@@ -9249,6 +9250,10 @@ if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class 
    ! grep -Fq '#include "PlayerBots/PartyBotSpellActionCorrelationStore.h"' "$snapshot_builder_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$partybot_ai_source" ||
    ! grep -Fq '#include "PartyBotSpellActionCorrelationStore.h"' "$map_capture_source" ||
+   ! grep -Fq '#include "PlayerBots/PartyBotSpellActionCorrelationStore.h"' "$spell_correlation_simulator_source" || \
+   ! grep -Fq 'CopyPartyBotSpellActionCorrelation(' "$spell_correlation_simulator_source" || \
+   ! grep -Fq 'RecordPartyBotSpellActionCorrelation(' "$spell_correlation_simulator_source" || \
+   ! grep -Fq 'RetirePartyBotSpellActionCorrelation(' "$spell_correlation_simulator_source" || \
    grep -Fq '#include "PartyBotMapObserver.h"' "$partybot_ai_source" ||
    grep -Fq '#include "PartyBotMapObserver.h"' "$map_capture_source" ||
    grep -Fq '#include "PartyBotMapObserver.h"' "$spell_store_source" ||
@@ -9256,4 +9261,4 @@ if grep -Eq 'SpellActionCorrelation|CopyPartyBotFollowMovementObservation|class 
     echo "::error::PartyBotMapObserver.h must remain registration-only; Spell correlation and live follow observation must use their narrow Host interfaces."
     exit 1
 fi
-echo "[CoreBoundary] PASS: PartyBot observer registration, Spell correlation storage and live follow observation use separate narrow headers."
+echo "[CoreBoundary] PASS: PartyBot observer registration, Spell correlation storage and live follow observation use separate narrow headers, including the simulator Host."

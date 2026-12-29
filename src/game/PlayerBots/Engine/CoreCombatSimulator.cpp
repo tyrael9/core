@@ -103,6 +103,7 @@
 #include "AI/PlayerAI.h"
 #include "PlayerBots/PartyBotAI.h"
 #include "PlayerBots/PlayerBotAI.h"
+#include "PlayerBots/PartyBotSpellActionCorrelationStore.h"
 #include "PlayerBots/PartyBotMapObserver.h"
 #include "PlayerBots/PlayerBotMgr.h"
 #include "Spell.h"

@@ -2362,7 +2362,8 @@ done
 # free of borrowed Player/Spell objects.
 item_use_runtime_header="$ROOT/src/game/Maps/MapRuntimeObserver.h"
 item_use_runtime_source="$ROOT/src/game/Maps/MapRuntimeObserver.cpp"
-item_use_partybot_bridge="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
+item_use_partybot_bridge="$ROOT/src/game/PlayerBots/PartyBotItemUseObserver.cpp"
+item_use_partybot_lifecycle="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
 item_use_partybot_ai="$ROOT/src/game/PlayerBots/PartyBotAI.cpp"
 item_use_observer_interface="$(sed -n '/^class MapRuntimeObserver$/,/^};/p' "$item_use_runtime_header")"
 required_item_use_callbacks=(
@@ -2444,8 +2445,8 @@ if [[ -z "$item_use_binding_helper" ]] ||
 fi
 
 # ItemUse correlation state is detached Host data; live actor/Map/binding checks stay in Observer.
-item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$item_use_partybot_bridge")"
-item_use_map_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^private:/p' "$item_use_partybot_bridge")"
+item_use_map_remove_block="$(sed -n '/^    void OnPlayerRemovingFromMap(/,/^    void OnPointMovementFinished(/p' "$item_use_partybot_lifecycle")"
+item_use_map_destroy_block="$(sed -n '/^    void OnMapDestroying(/,/^};/p' "$item_use_partybot_lifecycle")"
 if [[ -z "$item_use_map_remove_block" || -z "$item_use_map_destroy_block" ]] ||
    ! grep -Fq "PartyBotHost::RecordPartyBotItemUseDispatchCorrelation(dispatchId, value)" <<<"$item_use_started_block" ||
    ! grep -Fq "PartyBotHost::RecordPartyBotItemUseChildCorrelation(spellIdentity, child)" <<<"$item_use_child_prepare_block" ||

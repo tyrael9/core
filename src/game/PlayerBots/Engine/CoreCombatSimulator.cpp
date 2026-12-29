@@ -49972,6 +49972,52 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
     botSession.SetSessionOwnedContext(std::shared_ptr<SessionOwnedAIContext>());
     bool const ordinaryPlayerSaveAllowed = botSession.CanSavePlayerData();
 
+    // A neutral SessionOwnedAIContext without a WorldSessionPolicy provider
+    // must use generic fail-closed defaults: no Bot-specific save, item,
+    // race-change or keep-alive authority may be inferred from the context.
+    static uint32 const noPolicyContextAccount = botAccount + 6u;
+    static uint32 const noPolicyContextGuid = managedBotGuid + 6u;
+    WorldSession noPolicyContextSession(
+        noPolicyContextAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
+    std::shared_ptr<SimulatorSessionOwnedAIProbe> noPolicyContextAI(
+        new SimulatorSessionOwnedAIProbe());
+    std::shared_ptr<SimulatorSessionOwnedContextProbe> noPolicyContext(
+        new SimulatorSessionOwnedContextProbe(noPolicyContextAI.get(), false));
+    noPolicyContextSession.SetSessionOwnedContext(noPolicyContext);
+    bool const noPolicyContextIdentity =
+        noPolicyContextSession.HasSessionOwnedContext() &&
+        noPolicyContextSession.GetSessionOwnedAI() == noPolicyContextAI.get();
+    bool const noPolicyContextSaveDenied =
+        !noPolicyContextSession.CanSavePlayerData();
+    bool const noPolicyContextClientOriginSuppressed =
+        !noPolicyContextSession.ShouldMarkItemUseSpellClientStarted(
+            noPolicyContextGuid);
+    bool const noPolicyContextRaceChangeDenied =
+        !noPolicyContextSession.CanChangeCharacterRace(noPolicyContextGuid);
+    bool const noPolicyContextAccountEqualityAllowed =
+        noPolicyContextSession.CanLoadCharacterForSession(
+            noPolicyContextGuid, noPolicyContextAccount);
+    bool const noPolicyContextAccountMismatchDenied =
+        !noPolicyContextSession.CanLoadCharacterForSession(
+            noPolicyContextGuid, noPolicyContextAccount + 1u);
+    bool const noPolicyContextBattlegroundRewardAllowed =
+        noPolicyContextSession.CanReceiveBattlegroundReward(
+            noPolicyContextGuid);
+    bool const noPolicyContextKeepAliveDenied =
+        !noPolicyContextSession.ShouldKeepSessionAlive();
+    bool const noPolicyContextWhoListHidden =
+        !noPolicyContextSession.ShouldIncludeSessionOwnedPlayersInWhoList();
+    bool const noPolicyContextDefaultsPassed =
+        noPolicyContextIdentity && noPolicyContextSaveDenied &&
+        noPolicyContextClientOriginSuppressed &&
+        noPolicyContextRaceChangeDenied &&
+        noPolicyContextAccountEqualityAllowed &&
+        noPolicyContextAccountMismatchDenied &&
+        noPolicyContextBattlegroundRewardAllowed &&
+        noPolicyContextKeepAliveDenied && noPolicyContextWhoListHidden;
+    noPolicyContextSession.SetSessionOwnedContext(
+        std::shared_ptr<SessionOwnedAIContext>());
+
     // Temporary accounts without an attached AI context are kept alive by
     // their scalar account lease. Refresh restores a nearly-expired lease.
     WorldSession temporarySession(temporaryAccount, nullptr, SEC_PLAYER, 0, LOCALE_enUS);
@@ -50262,7 +50308,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         exactBotAccountAuthorized && unrelatedCharacterAccountDenied &&
         wrongSessionAccountDenied && ordinaryAccountEqualityAllowed &&
         ordinaryAccountMismatchDenied && ordinaryItemClientOriginAllowed &&
-        ordinaryRaceChangeAllowed && genericContextClientOriginSuppressed &&
+        ordinaryRaceChangeAllowed && noPolicyContextDefaultsPassed &&
+        genericContextClientOriginSuppressed &&
         genericContextRaceChangeDenied && clientMoverIdentityBound &&
         sessionOwnedMovementSuppressed && ordinaryClientMovementRecognized &&
         sessionOwnedMovementRestored && clientMoverReset &&
@@ -50291,7 +50338,7 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
         sessionCapabilitiesPassed;
 
     sLog.Out(LOG_BASIC, passed ? LOG_LVL_MINIMAL : LOG_LVL_ERROR,
-             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u.",
+             "[PartyBotSimulator] WorldSession policy boundary: identity=%u saveDenied=%u onlineKeepAlive=%u removal=%u offlineReleased=%u configuredSave=%u ordinarySave=%u temporaryLease=%u leaseExpired=%u chatSocketless=%u ordinarySocketlessRejected=%u ordinaryPolicyQueueBlocked=%u aiPacket=%u kickRemoval=%u loginCallback=%u loginCleanup=%u clientMoverBound=%u sessionOwnedMovementSuppressed=%u ordinaryClientMovementRecognized=%u sessionOwnedMovementRestored=%u clientMoverReset=%u temporaryAIInstalled=%u sessionOwnedContextRetained=%u temporaryAIReattached=%u mapDetachRemoved=%u sessionOwnerSurvivedDetach=%u mapReAdd=%u mapBindingAdvanced=%u mapReAddIdentity=%u mapReAddCallback=%u botClientOrigin=%u botRaceDenied=%u exactAccount=%u unrelatedGuidDenied=%u wrongAccountDenied=%u ordinaryEquality=%u ordinaryMismatchDenied=%u ordinaryClientOrigin=%u ordinaryRaceChange=%u genericContextClientOrigin=%u genericContextRaceDenied=%u botBgRewardDenied=%u ordinaryBgRewardAllowed=%u genericContextBgRewardAllowed=%u whoListDefaultHidden=%u whoListEnabled=%u whoListNoPolicyHidden=%u missingPlayerReplacementRemoval=%u chatInboundDequeued=%u noPolicyNoContextDenied=%u noPolicyQueueBlocked=%u noPolicyContextAllowed=%u noPolicyContextDequeued=%u noPolicyOfflineDenied=%u noPolicyOfflineQueueBlocked=%u chatBotProviderAllowed=%u chatBotProviderDequeued=%u chatBotOfflineDenied=%u chatBotOfflineQueueBlocked=%u noPolicyContextDefaults=%u.",
              contextIdentity ? 1u : 0u, saveDenied ? 1u : 0u,
              onlineKeepAlive ? 1u : 0u, removalForwarded ? 1u : 0u,
              offlineReleased ? 1u : 0u, configuredSaveAllowed ? 1u : 0u,
@@ -50346,7 +50393,8 @@ bool RunWorldSessionPolicyBoundarySmokeTest(Map& map)
              chatBotProviderAllowsActiveContext ? 1u : 0u,
              chatBotProviderContextQueueDequeued ? 1u : 0u,
              chatBotProviderOfflineContextDenied ? 1u : 0u,
-             chatBotProviderOfflineContextQueueBlocked ? 1u : 0u);
+             chatBotProviderOfflineContextQueueBlocked ? 1u : 0u,
+             noPolicyContextDefaultsPassed ? 1u : 0u);
     if (!passed)
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,

@@ -9415,9 +9415,9 @@ if ! grep -Fq 'bool RegisterPartyBotPointMovementObserver();' "$point_movement_o
 fi
 echo "[CoreBoundary] PASS: Point movement completion is isolated from Map lifecycle routing with exact mover/Map validation and atomic observer registration."
 
-# The one borrowed Map& callback is a dedicated Host snapshot subscription,
-# separate from Player/Map teardown routing. The capture remains synchronous
-# on the owning Map thread and publishes only a detached Engine observation.
+# The Map-update callback carries a detached Map/instance/lifetime and
+# Player-GUID frame into the dedicated Host snapshot subscription, separate
+# from Player/Map teardown routing. Host re-resolves live actors on the owner thread.
 map_snapshot_observer_header="$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.h"
 map_snapshot_observer_source="$ROOT/src/game/PlayerBots/PartyBotMapSnapshotObserver.cpp"
 map_snapshot_lifecycle_source="$ROOT/src/game/PlayerBots/PartyBotMapObserver.cpp"
@@ -9426,8 +9426,10 @@ map_snapshot_registration_failure="$(sed -n '/if (!RegisterPartyBotMapSnapshotOb
 if ! grep -Fq 'bool RegisterPartyBotMapSnapshotObserver();' "$map_snapshot_observer_header" ||
    ! grep -Fq 'void UnregisterPartyBotMapSnapshotObserver();' "$map_snapshot_observer_header" ||
    ! grep -Fq 'class PartyBotMapSnapshotObserver final : public MapRuntimeObserver' "$map_snapshot_observer_source" ||
-   ! grep -Fq 'void OnMapUpdateFinished(Map& map) override' <<<"$map_snapshot_callback_block" ||
-   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(map)' <<<"$map_snapshot_callback_block" ||
+   ! grep -Fq 'void OnMapUpdateFinished(' <<<"$map_snapshot_callback_block" ||
+   ! grep -Fq 'MapUpdateFinishedObservation const& observation' <<<"$map_snapshot_callback_block" ||
+   ! grep -Fq 'CapturePartyBotMapMemberPartitionFrame(observation)' <<<"$map_snapshot_callback_block" ||
+   grep -Fq 'OnMapUpdateFinished(Map& map)' <<<"$map_snapshot_callback_block" ||
    ! grep -Fq 'PublishMapMemberPartitionObservationFrame(' <<<"$map_snapshot_callback_block" ||
    grep -Eq 'OnMapUpdateFinished|PartyBotMapObservationCapture' "$map_snapshot_lifecycle_source" ||
    ! grep -Fq '#include "PartyBotMapSnapshotObserver.h"' "$map_snapshot_lifecycle_source" ||
@@ -9442,7 +9444,7 @@ if ! grep -Fq 'bool RegisterPartyBotMapSnapshotObserver();' "$map_snapshot_obser
     echo "::error::Owning-Map snapshot callback must use a dedicated Host observer with detached capture and full aggregate rollback."
     exit 1
 fi
-echo "[CoreBoundary] PASS: Map snapshot capture has a dedicated owning-Map observer; lifecycle routing is separate and five subscriptions register atomically."
+echo "[CoreBoundary] PASS: Map snapshot capture consumes a detached Map-update frame in a dedicated owning-Map observer; lifecycle routing is separate and five subscriptions register atomically."
 
 # A non-null SessionOwnedAIContext with no WorldSessionPolicy provider must
 # retain the generic fallback matrix for every policy-backed Session capability.
